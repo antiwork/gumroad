@@ -1866,10 +1866,13 @@ class Subscription < ApplicationRecord
 
   # Memberships whose `status` is "pending_failure", as SQL mirroring `pending_failure?`. Only subscriptions with
   # the Indian-mandate flag go through Ruby: that exception depends on the card and a feature flag.
+  # `purchases` has no (subscription_id, created_at) index, so finding a membership's newest purchase reads all of
+  # its renewals; the seller's failed purchases narrow that to memberships that have ever failed.
   def self.pending_failure_ids_for(seller, product: nil)
+    ever_failed = Purchase.where(seller_id: seller.id, purchase_state: "failed").where.not(subscription_id: nil).select(:subscription_id)
     newest_purchase_state = Purchase.where("purchases.subscription_id = subscriptions.id")
       .order(created_at: :desc, id: :desc).limit(1).select(:purchase_state)
-    scope = active.not_is_installment_plan.where(seller_id: seller.id, deactivated_at: nil)
+    scope = active.not_is_installment_plan.where(seller_id: seller.id, deactivated_at: nil, id: ever_failed)
       .where("(#{newest_purchase_state.to_sql}) = ?", "failed")
     scope = scope.where(link_id: product.id) if product
     mandate_flag = flag_mapping["flags"][:renewal_disabled_due_to_indian_card_mandate]
