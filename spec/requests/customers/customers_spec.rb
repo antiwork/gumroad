@@ -248,6 +248,29 @@ describe "Sales page", type: :system, js: true do
         expect(page).to have_button("3", exact: true)
       end
 
+      it "filters to failing memberships without offering to email them" do
+        travel(1.minute) do
+          create(:membership_purchase, link: membership, seller:, subscription: purchase2.subscription, is_original_subscription_purchase: false, purchase_state: "failed")
+        end
+        index_model_records(Purchase)
+        login_as seller
+        visit customers_path
+
+        expect(find(:table_row, { "Email" => "customer2@gumroad.com" })).to have_text("Failure pending")
+
+        toggle_disclosure "Filter"
+        check "Show active customers only"
+        expect(page).to have_link("Email these customers")
+
+        check "Failure pending (1)"
+        expect(page).to have_text("All sales (1)")
+        expect(page).to have_nth_table_row_record(1, "Customer 2", exact_text: false)
+        expect(page).not_to have_link("Email these customers")
+
+        uncheck "Failure pending (1)"
+        expect(page).to have_link("Email these customers")
+      end
+
       it "prevents selecting the same product in both bought and not bought filters" do
         login_as seller
         visit customers_path
