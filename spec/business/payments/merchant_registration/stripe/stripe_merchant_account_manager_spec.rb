@@ -14740,6 +14740,47 @@ describe StripeMerchantAccountManager, :vcr do
       end
     end
 
+    context "when the seller removed the representative's personal tax ID after the last sync" do
+      let(:passphrase) { GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD") }
+      let(:user_compliance_info) { create(:user_compliance_info_business, user:, country: "India", individual_tax_id: "123456789") }
+
+      before do
+        allow(Stripe::Account).to receive(:list_persons)
+          .with(stripe_account.id, relationship: { representative: true }, limit: 1)
+          .and_return("data" => [representative_person])
+      end
+
+      def captured_person_update(last_synced_info)
+        captured_attributes = nil
+        expect(Stripe::Account).to receive(:update_person) do |_account_id, _person_id, attributes|
+          captured_attributes = attributes
+          true
+        end
+
+        described_class.update_person(user, stripe_account, last_synced_info.external_id, passphrase)
+        captured_attributes
+      end
+
+      def submit_compliance_params(params)
+        allow(described_class).to receive(:handle_new_user_compliance_info)
+        result = UpdateUserComplianceInfo.new(compliance_params: ActionController::Parameters.new(params), user:).process
+        expect(result).to eq(success: true)
+      end
+
+      it "does not resend the removed ID from the last synced revision" do
+        submit_compliance_params(clear_individual_tax_id: true)
+
+        expect(user.reload.alive_user_compliance_info.individual_tax_id.present?).to be false
+        expect(captured_person_update(user_compliance_info)).not_to include(:id_number, :ssn_last_4)
+      end
+
+      it "still sends a replacement ID" do
+        submit_compliance_params(individual_tax_id: "987654321")
+
+        expect(captured_person_update(user_compliance_info)[:id_number]).to eq("987654321")
+      end
+    end
+
     context "individual→company transition" do
       def stub_owner_list(persons)
         allow(Stripe::Account).to receive(:list_persons)

@@ -125,9 +125,10 @@ class UpdateUserComplianceInfo
         return { success: false, error_message: birthday_error } if birthday_error
 
         old_compliance_info = current_compliance_info
-        return { success: false, error_message: CLEAR_PERSONAL_TAX_ID_ERROR } if clear_individual_tax_id_rejected?(old_compliance_info)
-
         compliance_info_changed = compliance_info_changed?(old_compliance_info)
+        # A changed submission is checked in dup_and_save_compliance_info, against the shape it persists.
+        return { success: false, error_message: CLEAR_PERSONAL_TAX_ID_ERROR } if !compliance_info_changed && clear_individual_tax_id_rejected?(old_compliance_info)
+
         old_compliance_info.reload if old_compliance_info.persisted? && (encrypted_compliance_info_params_present? || clear_individual_tax_id?)
         unless compliance_info_changed
           UserComplianceInfoRequest.handle_new_user_compliance_info(old_compliance_info)
@@ -264,6 +265,10 @@ class UpdateUserComplianceInfo
 
       ActiveRecord::Base.transaction do
         assign_compliance_params(new_compliance_info, old_compliance_info)
+        if clear_individual_tax_id_rejected?(new_compliance_info)
+          new_compliance_info.errors.add(:base, CLEAR_PERSONAL_TAX_ID_ERROR)
+          raise ActiveRecord::Rollback
+        end
         saved = old_compliance_info.mark_deleted(validate: false)
         raise ActiveRecord::Rollback unless saved
         saved = new_compliance_info.save
@@ -292,10 +297,10 @@ class UpdateUserComplianceInfo
 
     # Only the shape whose blank field is a supported state (Stripe asks for a document instead);
     # everywhere else the ID is required and clearing it would just fail verification later.
-    def clear_individual_tax_id_rejected?(old_compliance_info)
+    def clear_individual_tax_id_rejected?(compliance_info)
       return false unless clear_individual_tax_id?
 
-      !(old_compliance_info.is_business && old_compliance_info.business_country_code == "US" && old_compliance_info.country_code != "US")
+      !(compliance_info.is_business && compliance_info.business_country_code == "US" && compliance_info.country_code != "US")
     end
 
     def compliance_info_changed?(old_compliance_info)
