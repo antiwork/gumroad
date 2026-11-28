@@ -2,6 +2,7 @@
 
 class Follower::CreateService
   RETIRED_NEWSLETTER_MESSAGE = Follower::RETIRED_NEWSLETTER_MESSAGE
+  CONFIRM_RATE_GATED_MESSAGE = "This creator can't take new followers right now."
 
   delegate :followers, to: :followed_user
 
@@ -34,6 +35,8 @@ class Follower::CreateService
     # account may no longer transact, it should not be able to make us send mail
     # on its behalf either.
     return unless followed_user.account_active?
+    # A seller whose follow requests almost nobody confirms may not make us send more.
+    return confirm_rate_gated_follower if confirmation_mail_needed? && Follower::ConfirmRateGate.closed_for?(followed_user)
     # A retired newsletter takes no new or revived subscribers; callers show the error to the visitor.
     return retired_newsletter_follower if FeatureAnnouncementNewsletterCutover.retired_for?(followed_user.id)
 
@@ -76,6 +79,21 @@ class Follower::CreateService
       concurrent_repeat = e.is_a?(ActiveRecord::RecordInvalid) && e.record.errors.of_kind?(:product_id, :taken)
       Rails.logger.error("Cannot record waitlist entry for follower #{@follower.id}. Exception: #{e.message}") unless concurrent_repeat
       @waitlist_entry = @follower.waitlist_entries.find_by(product: waitlist_product)
+    end
+
+    # Imported follows and a signed-in visitor following with their own verified address are
+    # confirmed on the spot, so no request goes out and the gate has nothing to stop.
+    def confirmation_mail_needed?
+      follower_attributes[:source] != Follower::From::CSV_IMPORT && !active_session_with_verified_email?
+    end
+
+    # The visitor sees why the form refused; the seller is checked for suspension at most
+    # once an hour, since a ring keeps submitting.
+    def confirm_rate_gated_follower
+      if Rails.cache.write("follow_harvester_check_queued:#{followed_user.id}", true, expires_in: 1.hour, unless_exist: true)
+        SuspendFollowHarvesterJob.perform_async(followed_user.id)
+      end
+      Follower.new(user: followed_user, email: follower_email).tap { _1.errors.add(:base, CONFIRM_RATE_GATED_MESSAGE) }
     end
 
     def retired_newsletter_follower
