@@ -203,7 +203,6 @@ const CustomersPage = ({
     createdBefore != null ||
     country != null ||
     activeCustomersOnly ||
-    failurePendingOnly ||
     minimumLicenseUses != null;
 
   const emailFilterParams = React.useMemo(() => {
@@ -250,7 +249,7 @@ const CustomersPage = ({
     <div className="h-full">
       <PageHeader
         title="Sales"
-        empty={customers.length === 0 && searchQuery === null && !hasActiveFilters}
+        empty={customers.length === 0 && searchQuery === null && !hasActiveFilters && !failurePendingOnly}
         actions={
           <div className="flex flex-wrap gap-2">
             <Search value={searchQuery ?? ""} onSearch={(query) => updateQuery({ query })} placeholder="Search sales" />
@@ -420,7 +419,7 @@ const CustomersPage = ({
                       onChange={(e) => updateQuery({ failurePendingOnly: e.target.checked })}
                     />
                     <FieldsetDescription>
-                      Memberships whose latest payment failed and are still being retried.
+                      Memberships whose latest payment failed but haven't ended yet.
                     </FieldsetDescription>
                   </CardContent>
                 </Card>
@@ -464,7 +463,8 @@ const CustomersPage = ({
                 </div>
               </PopoverContent>
             </Popover>
-            {can_send_emails && hasActiveFilters ? (
+            {/* The email composer has no failure-pending audience, so it would reach every customer. */}
+            {can_send_emails && hasActiveFilters && !failurePendingOnly ? (
               <NavigationButton color="accent" href={Routes.new_email_path(emailFilterParams)}>
                 <Envelope aria-hidden="true" className="size-5" />
                 Email these customers
@@ -602,7 +602,7 @@ const CustomersPage = ({
         ) : (
           <Placeholder>
             <PlaceholderImage src={placeholder} />
-            {searchQuery !== null ? (
+            {searchQuery !== null || failurePendingOnly ? (
               <h2>No sales found</h2>
             ) : (
               <>
