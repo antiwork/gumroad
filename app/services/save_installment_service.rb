@@ -34,7 +34,8 @@ class SaveInstallmentService
         elsif params[:publish].present?
           publish_installment
         elsif params[:send_preview_email].present?
-          installment.send_preview_email(preview_email_recipient)
+          # A failed save leaves the post without an id, so a preview would render from an unsaved record.
+          installment.send_preview_email(preview_email_recipient) unless error.present?
         end
 
         raise ActiveRecord::Rollback if error.present?
