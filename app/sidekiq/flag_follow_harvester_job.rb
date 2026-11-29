@@ -1,14 +1,9 @@
 # frozen_string_literal: true
 
-# Queues a seller for risk review when its follow requests trip Follower::ConfirmRateGate and it
-# has never made a sale: the form may be a mail relay to addresses that never asked
-# (gumroad-private#1465).
-#
-# It only flags (flagged_for_fraud, the state the review queue reads) and never suspends. Anyone can
-# fill a stranger's form with addresses that will never confirm, so this rate on its own must not
-# take a new seller down.
-#
-# A seller with a paid sale, a verified seller, and a seller a human marked compliant are left alone.
+# Queues a seller for risk review when its follow requests trip Follower::ConfirmRateGate and it has
+# never made a paid sale. Anyone can fill a stranger's form with addresses that never confirm, so
+# this rate on its own must not take a new seller down: it flags (flagged_for_fraud, the state the
+# review queue reads) and never suspends.
 class FlagFollowHarvesterJob
   include Sidekiq::Job
   sidekiq_options retry: 3, queue: :default
