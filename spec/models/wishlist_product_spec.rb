@@ -74,6 +74,14 @@ describe WishlistProduct do
         expect(wishlist_product).to be_invalid
         expect(wishlist_product.errors.full_messages.first).to eq "Quantity must be greater than 0"
       end
+
+      it "rejects a quantity that overflows the 4-byte integer column" do
+        wishlist_product.quantity = 9_999_999_999_999
+
+        expect(wishlist_product).to be_invalid
+        expect(wishlist_product.errors.full_messages.first).to eq "Quantity must be less than or equal to 2147483647"
+        expect { wishlist_product.save }.not_to raise_error
+      end
     end
 
     context "when the product is buy-only" do
