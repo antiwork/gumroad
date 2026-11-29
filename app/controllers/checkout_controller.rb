@@ -14,6 +14,7 @@ class CheckoutController < ApplicationController
     load_arrival_props = -> { arrival_props ||= checkout_presenter.checkout_arrival_props(params: checkout_params) }
     rendered_products = checkout_rendered_products(cart_presenter.cart, checkout_presenter.checkout_seller_context(arrival_props: load_arrival_props.call))
     set_checkout_analytics_meta_tags(rendered_products)
+    record_checkout_page_view(rendered_products)
     render inertia: "Checkout/Show", props: {
       # A legacy /checkout link whose tier is closed or sold out adds no line, so the page says why.
       # In the page rather than as a flash: a toast floats over the Checkout heading on a narrow
@@ -135,6 +136,21 @@ class CheckoutController < ApplicationController
   end
 
   private
+    # Only full page loads: every cart edit re-requests `checkout_payment` as a partial reload.
+    def record_checkout_page_view(rendered_products)
+      return if request.headers["X-Inertia-Partial-Data"].present? || is_bot? || impersonating_user&.id
+
+      CheckoutPageViewRecorder.new(
+        permalinks: rendered_products.map { _1[:cart_key].first },
+        browser_guid: cookies[:_gumroad_guid],
+        logged_in_user:,
+        current_seller_id: current_seller&.id,
+        ip: request.remote_ip
+      ).record!
+    rescue StandardError => e
+      ErrorNotifier.notify(e)
+    end
+
     # Mirrors computeInitialCheckout in Checkout/initialCheckout.ts; keep the two in sync.
     def checkout_rendered_products(cart, seller_context)
       saved = seller_context[:clear_cart] ? [] : checkout_style_cart_products(cart)

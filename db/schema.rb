@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_26_000010) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_27_000002) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -607,6 +607,19 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_26_000010) do
     t.index ["processor_transaction_id"], name: "index_charges_on_processor_transaction_id", unique: true
     t.index ["seller_id"], name: "index_charges_on_seller_id"
     t.index ["stripe_payment_intent_id"], name: "index_charges_on_stripe_payment_intent_id"
+  end
+
+  create_table "checkout_funnel_dailies", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "seller_id", null: false
+    t.bigint "product_id", null: false
+    t.date "date", null: false
+    t.integer "visitors", default: 0, null: false
+    t.integer "abandoned", default: 0, null: false
+    t.datetime "computed_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["product_id", "date"], name: "index_checkout_funnel_dailies_on_product_id_and_date", unique: true
+    t.index ["seller_id", "date"], name: "index_checkout_funnel_dailies_on_seller_id_and_date"
   end
 
   create_table "collaborator_invitations", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|

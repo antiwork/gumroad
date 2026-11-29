@@ -622,3 +622,8 @@ dispatch_product_publish_schedules:
   cron: "* * * * *" # Every minute
   class: DispatchProductPublishSchedulesJob
   description: Re-enqueues lost scheduled product publishes, resolves stuck claims and resends unsent notices
+
+checkout_funnel_rollup:
+  cron: "30 1 * * *"
+  class: CheckoutFunnelRollupJob
+  description: Rolls checkout visits up to per-product daily visitors and abandoned counts

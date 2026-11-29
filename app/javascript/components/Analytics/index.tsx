@@ -3,9 +3,11 @@ import { pickBy } from "lodash-es";
 import * as React from "react";
 
 import {
+  AnalyticsCheckoutFunnel,
   AnalyticsDataByReferral,
   AnalyticsDataByState,
   AnalyticsFileDownloads,
+  fetchAnalyticsDataByCheckout,
   fetchAnalyticsDataByFile,
   fetchAnalyticsDataByReferral,
   fetchAnalyticsDataByState,
@@ -14,6 +16,7 @@ import { assertDefined } from "$app/utils/assert";
 import { AbortError, request, ResponseError } from "$app/utils/request";
 
 import { AnalyticsLayout } from "$app/components/Analytics/AnalyticsLayout";
+import { CheckoutFunnelTable } from "$app/components/Analytics/CheckoutFunnelTable";
 import { ExportSalesPopover } from "$app/components/Analytics/ExportSalesPopover";
 import { FileDownloadsTable } from "$app/components/Analytics/FileDownloadsTable";
 import { LazySalesChart, warmSalesChart } from "$app/components/Analytics/loadChart";
@@ -372,6 +375,27 @@ const Analytics = ({
     };
   }, [startTime, endTime, show_file_downloads, hasContent]);
 
+  // Loaded on its own, like the downloads above: a failure here never touches the chart.
+  const [checkoutFunnel, setCheckoutFunnel] = React.useState<AnalyticsCheckoutFunnel | null | "loading">("loading");
+  React.useEffect(() => {
+    if (!hasContent) return;
+    let obsolete = false;
+    setCheckoutFunnel("loading");
+    const { response, abort } = fetchAnalyticsDataByCheckout({ startTime, endTime });
+    response.then(
+      (funnel) => {
+        if (!obsolete) setCheckoutFunnel(funnel);
+      },
+      () => {
+        if (!obsolete) setCheckoutFunnel(null);
+      },
+    );
+    return () => {
+      obsolete = true;
+      abort.abort();
+    };
+  }, [startTime, endTime, hasContent]);
+
   // Stable between renders so the downloads table's "Show more" isn't reset by unrelated updates.
   const selectedProducts = React.useMemo(
     () => products.filter((product) => product.selected).map((product) => product.unique_permalink),
@@ -450,6 +474,19 @@ const Analytics = ({
             />
           ) : (
             <AnalyticsTableSkeleton label="locations" columns={4} />
+          )}
+          {checkoutFunnel === "loading" ? (
+            <AnalyticsTableSkeleton label="checkout funnel" columns={4} />
+          ) : (
+            <CheckoutFunnelTable
+              funnel={checkoutFunnel}
+              selectedProducts={selectedProducts}
+              csvUrl={Routes.analytics_data_by_checkout_path({
+                format: "csv",
+                start_time: startTime,
+                end_time: endTime,
+              })}
+            />
           )}
           {show_file_downloads ? (
             fileDownloads.status === "loading" ? (

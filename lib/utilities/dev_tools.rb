@@ -67,7 +67,7 @@ class DevTools
             DevTools.reimport_follower_events_for_user!(follower.user)
           end
         end
-        [ProductPageView].each do |model|
+        [ProductPageView, CheckoutPageView].each do |model|
           print "Recreating index #{model.index_name}"
           do_with_time do
             model.__elasticsearch__.create_index!(force: true)
