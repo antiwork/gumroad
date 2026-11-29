@@ -87,11 +87,11 @@ class Follower::CreateService
       follower_attributes[:source] != Follower::From::CSV_IMPORT && !active_session_with_verified_email?
     end
 
-    # The visitor sees why the form refused; the seller is checked for suspension at most
+    # The visitor sees why the form refused; the seller is queued for risk review at most
     # once an hour, since a ring keeps submitting.
     def confirm_rate_gated_follower
       if Rails.cache.write("follow_harvester_check_queued:#{followed_user.id}", true, expires_in: 1.hour, unless_exist: true)
-        SuspendFollowHarvesterJob.perform_async(followed_user.id)
+        FlagFollowHarvesterJob.perform_async(followed_user.id)
       end
       Follower.new(user: followed_user, email: follower_email).tap { _1.errors.add(:base, CONFIRM_RATE_GATED_MESSAGE) }
     end

@@ -13,8 +13,8 @@
 # accounts measured 3.9%-10.1% confirmed (gumroad-private#1465). Below MIN_CONFIRM_RATE,
 # over at least MIN_REQUESTS recent requests, the seller can no longer make us send it.
 #
-# A seller that trips the gate and has never sold is suspended for fraud by
-# SuspendFollowHarvesterJob: it exists only to make us send mail.
+# A seller that trips the gate and has never sold is queued for risk review by
+# FlagFollowHarvesterJob: it may exist only to make us send mail.
 class Follower::ConfirmRateGate
   WINDOW = 30.days
   # Requests younger than this have not had a fair chance to be confirmed yet.

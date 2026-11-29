@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-describe SuspendFollowHarvesterJob do
+describe FlagFollowHarvesterJob do
   let(:seller) { create(:user) }
 
   def harvest!(seller)
@@ -13,18 +13,26 @@ describe SuspendFollowHarvesterJob do
     end)
   end
 
-  it "suspends a seller that never sold and trips the gate, with the evidence in the comment" do
+  it "flags a seller that never sold and trips the gate for review, with the evidence in the comment" do
     harvest!(seller)
 
     described_class.new.perform(seller.id)
 
-    expect(seller.reload).to be_suspended_for_fraud
+    expect(seller.reload).to be_flagged_for_fraud
+    expect(seller).not_to be_suspended
     comment = seller.comments.last
     expect(comment.author_name).to eq(described_class::AUTHOR_NAME)
     expect(comment.content).to include("0 of 120 follow requests", "never made a paid sale")
   end
 
-  it "only gates a seller with a paid sale" do
+  it "does not flag a seller that is already in the review queue" do
+    harvest!(seller)
+    seller.flag_for_fraud!(author_name: "someone")
+
+    expect { described_class.new.perform(seller.id) }.not_to change { seller.reload.comments.count }
+  end
+
+  it "leaves a seller with a paid sale alone" do
     harvest!(seller)
     MerchantAccount.find_or_create_by!(user_id: nil, charge_processor_id: StripeChargeProcessor.charge_processor_id) { _1.charge_processor_alive_at = Time.current }
     create(:purchase, link: create(:product, user: seller, price_cents: 500), seller:)
@@ -32,10 +40,11 @@ describe SuspendFollowHarvesterJob do
 
     described_class.new.perform(seller.id)
 
-    expect(seller.reload).not_to be_suspended
+    expect(seller.reload).not_to be_flagged_for_fraud
+    expect(seller).not_to be_suspended
   end
 
-  it "only gates a seller a human marked compliant" do
+  it "leaves a seller a human marked compliant alone" do
     harvest!(seller)
     seller.mark_compliant!(author_name: "admin")
 
@@ -44,13 +53,13 @@ describe SuspendFollowHarvesterJob do
     expect(seller.reload).to be_compliant
   end
 
-  it "suspends a seller whose only sales are free claims" do
+  it "flags a seller whose only sales are free claims" do
     harvest!(seller)
     create(:free_purchase, link: create(:product, user: seller, price_cents: 0), seller:)
 
     described_class.new.perform(seller.id)
 
-    expect(seller.reload).to be_suspended_for_fraud
+    expect(seller.reload).to be_flagged_for_fraud
   end
 
   it "leaves a seller whose requests confirm" do
@@ -58,6 +67,6 @@ describe SuspendFollowHarvesterJob do
 
     described_class.new.perform(seller.id)
 
-    expect(seller.reload).not_to be_suspended
+    expect(seller.reload).not_to be_flagged_for_fraud
   end
 end

@@ -383,7 +383,7 @@ describe Follower::CreateService do
     before { allow(Follower::ConfirmRateGate).to receive(:closed_for?).with(user).and_return(true) }
 
     it "refuses a follow that would need a confirmation email and queues the harvester check once" do
-      expect(SuspendFollowHarvesterJob).to receive(:perform_async).with(user.id).once
+      expect(FlagFollowHarvesterJob).to receive(:perform_async).with(user.id).once
 
       first = described_class.perform(followed_user: user, follower_email: "a@example.com")
       second = described_class.perform(followed_user: user, follower_email: "b@example.com")
