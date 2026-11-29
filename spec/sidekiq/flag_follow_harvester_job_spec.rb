@@ -25,6 +25,40 @@ describe FlagFollowHarvesterJob do
     expect(comment.content).to include("0 of 120 follow requests", "never made a paid sale")
   end
 
+  {
+    "a suspension" => ->(user) { user.suspend_for_fraud!(author_name: "admin") },
+    "a compliance review" => ->(user) { user.mark_compliant!(author_name: "admin") },
+    "verification" => ->(user) { user.update!(verified: true) }
+  }.each do |decision, apply_decision|
+    it "preserves #{decision} committed after the initial seller lookup" do
+      harvest!(seller)
+      allow(User).to receive(:find_by).with(id: seller.id).and_wrap_original do |lookup, **args|
+        stale_seller = lookup.call(**args)
+        apply_decision.call(User.find(seller.id))
+        stale_seller
+      end
+
+      described_class.new.perform(seller.id)
+
+      expect(seller.reload).not_to be_flagged_for_fraud
+      expect(seller.comments.where(author_name: described_class::AUTHOR_NAME)).not_to exist
+      case decision
+      when "a suspension" then expect(seller).to be_suspended_for_fraud
+      when "a compliance review" then expect(seller).to be_compliant
+      when "verification" then expect(seller).to be_verified
+      end
+    end
+  end
+
+  it "does not flag a verified seller" do
+    harvest!(seller)
+    seller.update!(verified: true)
+
+    described_class.new.perform(seller.id)
+
+    expect(seller.reload).not_to be_flagged_for_fraud
+  end
+
   it "does not flag a seller that is already in the review queue" do
     harvest!(seller)
     seller.flag_for_fraud!(author_name: "someone")
