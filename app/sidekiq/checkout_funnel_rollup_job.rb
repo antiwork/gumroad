@@ -9,7 +9,10 @@
 # late purchases settle; no history before the index existed is backfilled.
 class CheckoutFunnelRollupJob
   include Sidekiq::Job
+  include RecurringLockTtl
+
   sidekiq_options retry: 3, queue: :low, lock: :until_executed
+  recurring_lock_ttl max_attempt: 2.hours
 
   RECOMPUTE_DAYS = 3
   BATCH_SIZE = 1_000
