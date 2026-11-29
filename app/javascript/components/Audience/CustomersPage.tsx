@@ -602,7 +602,7 @@ const CustomersPage = ({
         ) : (
           <Placeholder>
             <PlaceholderImage src={placeholder} />
-            {searchQuery !== null ? (
+            {searchQuery !== null || failurePendingOnly ? (
               <h2>No sales found</h2>
             ) : (
               <>
