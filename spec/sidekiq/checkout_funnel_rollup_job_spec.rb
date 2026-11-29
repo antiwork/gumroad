@@ -61,7 +61,7 @@ describe CheckoutFunnelRollupJob, :elasticsearch_wait_for_refresh do
   end
 
   it "matches by the email on the visitor's cart" do
-    create(:cart, :guest, browser_guid: "g1", email: "buyer@example.com")
+    create(:cart, :guest, browser_guid: "g1", email: "Buyer@Example.com")
     visit(product, "g1")
     purchase(product, at: now - 1.hour, email: "buyer@example.com", browser_guid: "elsewhere")
 

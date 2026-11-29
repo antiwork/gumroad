@@ -83,10 +83,11 @@ class CheckoutFunnelRollupJob
       product_ids = batch.map { _1[:product_id] }.uniq
       user_ids = batch.filter_map { _1[:user_id] }.uniq
 
-      emails_by_guid = Cart.where(browser_guid: guids).where.not(email: nil).pluck(:browser_guid, :email).group_by(&:first).transform_values { |rows| rows.map(&:last).uniq }
+      emails_by_guid = Cart.where(browser_guid: guids).where.not(email: nil).pluck(:browser_guid, :email).group_by(&:first).transform_values { |rows| rows.map { _2.downcase }.uniq }
       emails = emails_by_guid.values.flatten.uniq
       by_guid = purchases_by(:browser_guid, guids, product_ids)
       by_user = purchases_by(:purchaser_id, user_ids, product_ids)
+      # MySQL matches emails case-insensitively; the hash lookups below must too.
       by_email = purchases_by(:email, emails, product_ids)
 
       batch.reject do |visit|
@@ -104,7 +105,7 @@ class CheckoutFunnelRollupJob
 
       Purchase.all_success_states.where(column => values, link_id: product_ids)
         .pluck(column, :link_id, :created_at)
-        .group_by { |value, product_id, _| [value, product_id] }
+        .group_by { |value, product_id, _| [column == :email ? value.downcase : value, product_id] }
         .transform_values { |rows| rows.map(&:last) }
     end
 end

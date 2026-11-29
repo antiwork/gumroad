@@ -29,7 +29,7 @@ class CheckoutPageView
       conflicts: "proceed",
       refresh: true,
       body: { query: { bool: { should: filters, minimum_should_match: 1 } } }
-    )["deleted"]
+    )["deleted"].to_i
   end
 
   def self.delete_older_than!(time)
@@ -37,6 +37,6 @@ class CheckoutPageView
       index: index_name,
       conflicts: "proceed",
       body: { query: { range: { timestamp: { lt: time.utc.iso8601 } } } }
-    )["deleted"]
+    )["deleted"].to_i
   end
 end
