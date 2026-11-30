@@ -14,7 +14,7 @@ class Settings::ThirdPartyAnalyticsController < Settings::BaseController
   def update
     current_seller.with_lock do
       current_seller.assign_attributes(third_party_analytics_params.except(:snippets))
-      ThirdPartyAnalytic.save_third_party_analytics(third_party_analytics_params[:snippets] || [], current_seller)
+      ThirdPartyAnalytic.save_third_party_analytics(third_party_analytics_snippets, current_seller)
 
       if current_seller.save
         save_meta_conversions_access_token
@@ -42,6 +42,17 @@ class Settings::ThirdPartyAnalyticsController < Settings::BaseController
         :facebook_meta_tag,
         snippets: [[:id, :code, :location, :name, :product]],
       )
+    end
+
+    def third_party_analytics_snippets
+      snippets = third_party_analytics_params[:snippets]
+      return [] if snippets.nil?
+
+      # A form-encoded body sends `user[snippets][0][code]=…`, which strong params hands
+      # back as a hash keyed by index rather than the array of objects the settings page sends.
+      raise ThirdPartyAnalytic::ThirdPartyAnalyticInvalid, "Invalid analytics configuration." unless snippets.is_a?(Array)
+
+      snippets
     end
 
     def save_meta_conversions_access_token
