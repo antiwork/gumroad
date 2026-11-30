@@ -194,6 +194,20 @@ describe EmailsController, type: :controller, inertia: true do
       expect(inertia.props).to have_key(:context)
     end
 
+    it "opens an email owned through a product" do
+      legacy = create(:product_installment, seller: nil, link: create(:product, user: seller))
+      get :edit, params: { id: legacy.external_id }
+
+      expect(response).to be_successful
+      expect(inertia.props.dig(:installment, :external_id)).to eq(legacy.external_id)
+    end
+
+    it "respects the email's explicit seller when its product belongs to the current seller" do
+      email = create(:product_installment, seller: create(:user), link: create(:product, user: seller))
+
+      expect { get :edit, params: { id: email.external_id } }.to raise_error(ActionController::RoutingError)
+    end
+
     context "when installment doesn't exist" do
       it "returns 404" do
         expect { get :edit, params: { id: "nonexistent" } }.to raise_error(ActionController::RoutingError)

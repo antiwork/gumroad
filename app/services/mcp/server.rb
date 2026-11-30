@@ -31,6 +31,10 @@ module Mcp
     DISCOVER_CACHE = { ttlMs: 0, cacheScope: "public" }.freeze
     # Mcp::Events follows ChatGPT's draft of the extension, which another client would misread.
     EVENTS_CONNECTOR = "chatgpt"
+    EMAIL_PAGE_FIELDS = {
+      "limit" => { type: "integer", description: "1-50, default 20." },
+      "cursor" => { type: "string", description: "next_cursor from the previous page." }
+    }.freeze
     EMAIL_STATES = [Installment::DRAFT, Installment::SCHEDULED, Installment::PUBLISHED].freeze
     EMAIL_AUDIENCES = {
       "everyone" => Installment::AUDIENCE_TYPE,
@@ -587,23 +591,26 @@ module Mcp
                }, required: %w[code], destructive: true),
           tool("list_emails", "The creator's emails to their audience (posts), newest first: subject, audience, state (draft, scheduled or published), and the link to edit each one in Gumroad. Workflow emails are listed by list_workflows.", {
                  "state" => { type: "string", enum: EMAIL_STATES, description: "Only emails in this state." },
-                 "limit" => { type: "integer", description: "1-50, default 20." }
+                 **EMAIL_PAGE_FIELDS
                }, read_only: true),
+          tool("get_draft_email", "Read a draft email, including its saved HTML body. Use it before editing the body to preserve existing content and embedded offers.", {
+                 "id" => { type: "string", description: "Email id from list_emails or create_draft_email." }
+               }, required: %w[id], read_only: true),
           tool("create_draft_email", "Write a draft email to the creator's audience. It is saved as a draft and never sent or scheduled by this tool: the creator reviews it and sends it from the edit link in Gumroad.", {
                  "subject" => { type: "string", description: "Email subject." },
                  "body" => { type: "string", description: "Email body as simple HTML: <p>, <h2>, <h3>, <ul>, <ol>, <li>, <a>, <strong>, <em>, <blockquote>." },
-                 "audience" => { type: "string", enum: EMAIL_AUDIENCES.keys, description: "Who it would go to: everyone (customers and followers, the default), customers, followers, or the buyers of one product." },
+                 "audience" => { type: "string", enum: EMAIL_AUDIENCES.keys, description: "Who it would go to: everyone (customers, followers, and affiliates, the default), customers, followers, or the buyers of one product." },
                  "product_id" => { type: "string", description: "Product id or permalink. Required when audience is product." }
                }, required: %w[subject body]),
-          tool("update_draft_email", "Change the subject or body of a draft email. Pass only the fields to change; the new body replaces the old one. Scheduled and sent emails can only be changed in Gumroad.", {
+          tool("update_draft_email", "Change the subject or body of a draft email. Pass only the fields to change. Before replacing the body, read its HTML with get_draft_email. Scheduled and sent emails can only be changed in Gumroad.", {
                  "id" => { type: "string", description: "Email id from list_emails or create_draft_email." },
                  "subject" => { type: "string", description: "New subject." },
                  "body" => { type: "string", description: "New body as simple HTML." }
                }, required: %w[id], destructive: true),
-          tool("list_workflows", "The creator's workflows (automated email sequences), newest first: name, audience, trigger, whether it is published, its emails with their delays, and the link to edit it in Gumroad.", {}, read_only: true),
-          tool("create_draft_workflow", "Write a draft workflow: a sequence of emails that Gumroad sends after someone buys or follows. It is saved unpublished and sends nothing until the creator publishes it in Gumroad from the edit link.", {
+          tool("list_workflows", "The creator's workflows (automated email sequences), newest first: name, audience, trigger, whether it is published, its emails with their delays, and the link to edit it in Gumroad.", EMAIL_PAGE_FIELDS, read_only: true),
+          tool("create_draft_workflow", "Write a draft workflow: a sequence of emails that Gumroad sends after someone buys, follows, or becomes an affiliate. It is saved unpublished and sends nothing until the creator publishes it in Gumroad from the edit link.", {
                  "name" => { type: "string", description: "Workflow name, shown only to the creator." },
-                 "audience" => { type: "string", enum: WORKFLOW_AUDIENCES.keys, description: "Whose actions start it: a purchase of any product (customers, the default), a purchase of one product (product), a new follower (followers), or either (everyone)." },
+                 "audience" => { type: "string", enum: WORKFLOW_AUDIENCES.keys, description: "Whose actions start it: a purchase of any product (customers, the default), a purchase of one product (product), a new follower (followers), or any purchase, follow, or affiliate signup (everyone)." },
                  "product_id" => { type: "string", description: "Product id or permalink. Required when audience is product." },
                  "emails" => { type: "array", minItems: 1, maxItems: MAX_WORKFLOW_EMAILS, description: "The emails, in order.", items: {
                    type: "object", additionalProperties: false, required: %w[subject body delay_amount delay_unit],
@@ -1822,7 +1829,14 @@ module Mcp
         require_scopes!(:edit_emails, :account)
         emails = Installment.ordered_updates(user, nil).reorder(nil).includes(:installment_rule, :link)
         emails = emails.public_send(args["state"]) if args.key?("state")
-        { emails: emails.order(created_at: :desc, id: :desc).limit(limit_for(args, default: 20)).map { email_payload(_1) } }
+        page, next_cursor = paginate(emails, args, default: 20, table: "installments")
+        { emails: page.map { email_payload(_1) }, next_cursor: }.compact
+      end
+
+      def tool_get_draft_email(args)
+        require_scopes!(:edit_emails, :account)
+        email = find_draft_email!(args["id"])
+        { email: email_payload(email).merge(body: email.message) }
       end
 
       def tool_create_draft_email(args)
@@ -1852,24 +1866,30 @@ module Mcp
         require_scopes!(:edit_emails, :account)
         raise Error.new("Pass at least one of subject or body", code: -32602) if args.slice("subject", "body").empty?
 
-        email = Installment.ordered_updates(user, nil).reorder(nil).find_by_external_id(args["id"])
-        raise ToolError, "The email was not found." if email.nil?
-
         subject, body = draft_text!(args, required: false)
-        email.with_lock do
-          raise ToolError, "This email is #{email_state(email)}. Change it in Gumroad." unless email_state(email) == Installment::DRAFT
-
+        Installment.transaction do
+          email = find_draft_email!(args["id"], lock: true)
+          email.seller ||= user
           email.name = subject if subject
           email.message = SaveContentUpsellsService.new(seller: user, content: body, old_content: email.message).from_html if body
           email.save!
+          { email: email_payload(email) }
         end
-        { email: email_payload(email) }
       end
 
-      def tool_list_workflows(_args)
+      def find_draft_email!(id, lock: false)
+        email = Installment.owned_by_seller(user).alive.not_workflow_installment.lock(lock).find_by_external_id(id)
+        raise ToolError, "The email was not found." unless email
+        raise ToolError, "This email is #{email.display_type}. Change it in Gumroad." unless email.display_type == Installment::DRAFT
+
+        email
+      end
+
+      def tool_list_workflows(args)
         require_scopes!(:edit_emails, :account)
-        workflows = user.workflows.alive.includes(:link, alive_installments_in_delivery_order: :installment_rule).order(created_at: :desc, id: :desc)
-        { workflows: workflows.map { workflow_payload(_1) } }
+        workflows = user.workflows.alive.preload(:link, alive_installments_in_delivery_order: :installment_rule)
+        page, next_cursor = paginate(workflows, args, default: 20, table: "workflows")
+        { workflows: page.map { workflow_payload(_1) }, next_cursor: }.compact
       end
 
       def tool_create_draft_workflow(args)
@@ -1940,6 +1960,9 @@ module Mcp
           raise Error.new("#{at} must be an object", code: -32602) unless email.is_a?(Hash)
           unknown = email.keys - %w[subject body delay_amount delay_unit]
           raise Error.new("#{at} has an unknown field: #{unknown.first}", code: -32602) if unknown.any?
+          %w[subject body].each do |field|
+            raise Error.new("#{at}.#{field} must be a string", code: -32602) unless email[field].is_a?(String)
+          end
           subject, body = draft_text!(email, required: true)
           amount = email["delay_amount"]
           raise Error.new("#{at}.delay_amount must be a non-negative integer", code: -32602) unless amount.is_a?(Integer) && amount >= 0
@@ -1950,22 +1973,15 @@ module Mcp
         end
       end
 
-      def email_state(email)
-        if email.published? then Installment::PUBLISHED
-        elsif email.ready_to_publish? then Installment::SCHEDULED
-        else Installment::DRAFT
-        end
-      end
-
       def email_payload(email)
         {
           id: email.external_id,
           subject: email.name,
           audience: EMAIL_AUDIENCES.key(email.installment_type) || email.installment_type,
           product_id: email.link&.external_id,
-          state: email_state(email),
+          state: email.display_type,
           published_at: email.published_at&.iso8601,
-          scheduled_for: email_state(email) == Installment::SCHEDULED ? email.installment_rule&.to_be_published_at&.iso8601 : nil,
+          scheduled_for: email.display_type == Installment::SCHEDULED ? email.installment_rule&.to_be_published_at&.iso8601 : nil,
           edit_url: Rails.application.routes.url_helpers.edit_email_url(email.external_id, host: UrlService.domain_with_protocol)
         }
       end

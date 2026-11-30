@@ -60,6 +60,25 @@ describe "MCP email and workflow drafts" do
     end
   end
 
+  describe "get_draft_email" do
+    it "reads the saved HTML of a draft before a partial edit" do
+      email = create(:installment, seller: @seller, message: "<p>Keep <strong>this</strong>.</p>")
+
+      expect(content(call_tool("get_draft_email", { id: email.external_id })).fetch("email"))
+        .to include("id" => email.external_id, "body" => email.message)
+    end
+
+    it "only reads the connected seller's drafts" do
+      foreign = create(:installment, seller: create(:user))
+      sent = create(:installment, seller: @seller, published_at: 1.day.ago)
+      scheduled = create(:scheduled_installment, seller: @seller)
+
+      [foreign, sent, scheduled].each do |email|
+        expect(tool_error(call_tool("get_draft_email", { id: email.external_id }))).to be_present
+      end
+    end
+  end
+
   describe "update_draft_email" do
     it "changes the subject and body of a draft" do
       id = content(call_tool("create_draft_email", { subject: "Draft", body: "<p>One</p>" }))["email"]["id"]
@@ -68,6 +87,16 @@ describe "MCP email and workflow drafts" do
 
       expect(email).to include("subject" => "Final", "state" => "draft")
       expect(Installment.find_by_external_id(id).message).to eq("<p>Two</p>")
+    end
+
+    it "edits a legacy product email and retains its audience" do
+      email = create(:product_installment, link: @product, seller: nil)
+      email.bought_products = [@product.unique_permalink]
+      email.save!(validate: false)
+
+      result = content(call_tool("update_draft_email", { id: email.external_id, subject: "Revised" }))
+      expect(result.fetch("email")).to include("subject" => "Revised")
+      expect(email.reload).to have_attributes(seller: @seller, bought_products: [@product.unique_permalink])
     end
 
     it "leaves a sent email alone" do
@@ -79,6 +108,18 @@ describe "MCP email and workflow drafts" do
   end
 
   describe "list_emails" do
+    it "pages through drafts with the same timestamp" do
+      now = Time.current.change(usec: 0)
+      first, last = create_list(:installment, 2, seller: @seller, created_at: now)
+      create(:installment, seller: @seller, created_at: now, published_at: now)
+
+      page = content(call_tool("list_emails", { state: "draft", limit: 1 }))
+      expect(page.fetch("emails").pluck("id")).to eq([last.external_id])
+      page = content(call_tool("list_emails", { state: "draft", limit: 1, cursor: page.fetch("next_cursor") }))
+      expect(page.fetch("emails").pluck("id")).to eq([first.external_id])
+      expect(page).not_to have_key("next_cursor")
+    end
+
     it "lists the creator's emails by state" do
       draft_id = content(call_tool("create_draft_email", { subject: "Draft", body: "<p>One</p>" }))["email"]["id"]
       create(:installment, seller: @seller, installment_type: Installment::AUDIENCE_TYPE, name: "Sent", published_at: 1.day.ago)
@@ -113,6 +154,23 @@ describe "MCP email and workflow drafts" do
       workflow = content(call_tool("create_draft_workflow", { name: "Onboarding", emails: }))["workflow"]
 
       expect(workflow["audience"]).to eq("customers")
+    end
+
+    %w[subject body].each do |field|
+      it "rejects a non-string #{field} in a workflow email" do
+        response = call_tool("create_draft_workflow", { name: "Onboarding", emails: [emails.first.merge(field.to_sym => 42)] })
+        expect(response.fetch("error")).to include("code" => -32602, "message" => "emails[0].#{field} must be a string")
+        expect(Workflow.count).to eq(0)
+      end
+    end
+
+    it "pages through workflows with the same timestamp" do
+      first, last = create_list(:workflow, 2, seller: @seller, created_at: Time.current.change(usec: 0))
+      page = content(call_tool("list_workflows", { limit: 1 }))
+      expect(page.fetch("workflows").pluck("id")).to eq([last.external_id])
+      page = content(call_tool("list_workflows", { limit: 1, cursor: page.fetch("next_cursor") }))
+      expect(page.fetch("workflows").pluck("id")).to eq([first.external_id])
+      expect(page).not_to have_key("next_cursor")
     end
 
     it "saves nothing when an email is invalid" do
