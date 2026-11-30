@@ -705,6 +705,14 @@ describe CheckoutController, type: :controller, inertia: true do
         expect(inertia.props.deep_symbolize_keys[:recommended_products]).to eq([product_cards.first.merge(co_purchase: true)])
       end
 
+      it "falls back to the default limit when limit is not a single integer" do
+        expect(RecommendedProducts::CheckoutService).to receive(:fetch_for_cart).with(hash_including(limit: 6)).and_return([])
+
+        get :show, params: { cart_product_ids: [cart_product.external_id], on_discover_page: "false", limit: ["5"] }, session: { recommender_model_name: }
+
+        expect(response).to be_successful
+      end
+
       it "returns empty array when recommendations time out" do
         allow(RecommendedProducts::CheckoutService).to receive(:fetch_for_cart).and_raise(Timeout::Error)
 
