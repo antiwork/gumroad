@@ -2455,6 +2455,54 @@ describe UpdateUserComplianceInfo do
           expect(user.reload.alive_user_compliance_info.id).to eq(compliance_info.id)
         end
       end
+
+      context "when the same submission also changes the account's shape" do
+        def submit(**shape)
+          described_class.new(compliance_params: ActionController::Parameters.new(clear_individual_tax_id: true, **shape), user:).process
+        end
+
+        it "clears the ID when the form echoes the unchanged shape" do
+          allow(StripeMerchantAccountManager).to receive(:handle_new_user_compliance_info)
+
+          expect(submit(is_business: true, country: "IN", business_country: "US", phone: "5555555555")).to eq(success: true)
+
+          current = user.reload.alive_user_compliance_info
+          expect(current.individual_tax_id.present?).to be false
+          expect(current.phone).to eq("5555555555")
+          expect(current.business_tax_id.decrypt(pw)).to eq("123456789")
+        end
+
+        [
+          ["moves the representative to the US", { is_business: true, country: "US", business_country: "US" }],
+          ["moves the business out of the US", { is_business: true, country: "IN", business_country: "CA" }],
+          ["switches to an individual account", { is_business: false }],
+        ].each do |description, shape|
+          it "rejects the clear when it #{description}, and saves nothing" do
+            expect(StripeMerchantAccountManager).not_to receive(:handle_new_user_compliance_info)
+
+            expect(submit(**shape)).to eq(success: false, error_message: described_class::CLEAR_PERSONAL_TAX_ID_ERROR)
+
+            current = user.reload.alive_user_compliance_info
+            expect(current.id).to eq(compliance_info.id)
+            expect(current.individual_tax_id.decrypt(pw)).to eq("123456789")
+          end
+        end
+
+        context "when the stored representative is in the US" do
+          let(:rep_country) { "United States" }
+
+          it "clears the ID when the submission moves the representative outside the US" do
+            allow(StripeMerchantAccountManager).to receive(:handle_new_user_compliance_info)
+
+            expect(submit(is_business: true, country: "IN", business_country: "US")).to eq(success: true)
+
+            current = user.reload.alive_user_compliance_info
+            expect(current.country).to eq("India")
+            expect(current.individual_tax_id.present?).to be false
+            expect(current.business_tax_id.decrypt(pw)).to eq("123456789")
+          end
+        end
+      end
     end
   end
 end
