@@ -252,6 +252,19 @@ describe SaveInstallmentService do
       )
     end
 
+    it "does not send a preview email when the installment fails to save" do
+      expect(PostSendgridApi).to_not receive(:process)
+      expect(ErrorNotifier).to_not receive(:notify)
+
+      service = described_class.new(seller:, installment:, params: params.deep_merge(installment: { message: "<p><br></p>" }, send_preview_email: true), preview_email_recipient:)
+
+      expect do
+        service.process
+      end.to_not change { Installment.count }
+
+      expect(service.error).to eq("Please include a message as part of the update.")
+    end
+
     it "sends a preview email to the impersonated user" do
       gumroad_admin = create(:admin_user)
       expect_any_instance_of(Installment).to receive(:send_preview_email).with(gumroad_admin)

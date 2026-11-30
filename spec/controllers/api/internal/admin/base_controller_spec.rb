@@ -110,6 +110,18 @@ describe Api::Internal::Admin::BaseController do
       expect(response.body).to eq({ success: false, message: "authorization is invalid" }.to_json)
     end
 
+    it "rejects requests with a token whose actor account was closed" do
+      actor = create(:admin_user)
+      plaintext_token = AdminApiToken.mint!(actor_user_id: actor.id)
+      actor.update!(deleted_at: Time.current)
+      request.headers["Authorization"] = "Bearer #{plaintext_token}"
+
+      get :index
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.body).to eq({ success: false, message: "authorization is invalid" }.to_json)
+    end
+
     it "rejects requests with an expired per-actor admin token" do
       actor = create(:admin_user)
       plaintext_token = AdminApiToken.mint!(actor_user_id: actor.id, expires_at: 1.minute.ago)

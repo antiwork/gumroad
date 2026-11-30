@@ -590,6 +590,18 @@ describe PurchaseSearchService do
       expect(get_records(seller_query: "unrelated@elsewhere.com")).to match_array([other])
     end
 
+    # `?query[]=x` and `?query[a]=x` reach the service as an Array or ActionController::Parameters,
+    # where `strip` in the fulltext build does not exist, so the request 500'd. A term is a scalar
+    # in every URL the clients build, so a non-scalar is not one to match on.
+    { "an array" => ["xavier"], "a hash" => { "a" => "xavier" } }.each do |label, shape|
+      it "ignores a seller query that arrives as #{label}" do
+        purchase = create(:purchase, email: "xavier@paypal.com")
+        index_model_records(Purchase)
+
+        expect(get_records(seller_query: shape)).to match_array([purchase])
+      end
+    end
+
     it "supports fulltext/autocomplete search as a buyer" do
       seller_1 = create(:user, name: "Daniel Vassallo")
       product_1 = create(:product, name: "Everyone Can Build a Twitter Audience", user: seller_1, description: "Last year I left a cushy job at <strong>Amazon</strong> to work for myself.")

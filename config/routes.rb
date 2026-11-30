@@ -524,6 +524,13 @@ Rails.application.routes.draw do
             end
           end
 
+          # A blast the daily large-email limit deferred to the next night, sent now by staff.
+          resources :post_email_blasts, only: [] do
+            member do
+              post :send_now
+            end
+          end
+
           resources :payouts, only: [:index] do
             collection do
               post :pause
@@ -1340,6 +1347,7 @@ Rails.application.routes.draw do
     # React Router routes
     scope module: :api, defaults: { format: :json } do
       namespace :internal do
+        resource :omnibar_search, only: [:show]
         post "/customers/:purchase_id/single_customer_email", to: "customers/single_customer_emails#create", as: :single_customer_email
 
         resources :installments, only: [] do

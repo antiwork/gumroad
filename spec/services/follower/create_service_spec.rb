@@ -378,4 +378,27 @@ describe Follower::CreateService do
       it_behaves_like "refuses the follow"
     end
   end
+
+  describe "confirm-rate gate" do
+    before { allow(Follower::ConfirmRateGate).to receive(:closed_for?).with(user).and_return(true) }
+
+    it "refuses a follow that would need a confirmation email and queues the harvester check once" do
+      expect(FlagFollowHarvesterJob).to receive(:perform_async).with(user.id).once
+
+      first = described_class.perform(followed_user: user, follower_email: "a@example.com")
+      second = described_class.perform(followed_user: user, follower_email: "b@example.com")
+
+      expect(first.errors.full_messages).to eq([described_class::CONFIRM_RATE_GATED_MESSAGE])
+      expect(second.errors.full_messages).to eq([described_class::CONFIRM_RATE_GATED_MESSAGE])
+      expect(Follower.where(followed_id: user.id)).to be_empty
+      expect(ActionMailer::Base.deliveries).to be_empty
+    end
+
+    it "still takes a CSV import, which sends no email" do
+      result = described_class.perform(followed_user: user, follower_email: "c@example.com",
+                                       follower_attributes: { source: Follower::From::CSV_IMPORT })
+
+      expect(result).to be_confirmed
+    end
+  end
 end

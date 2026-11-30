@@ -260,7 +260,7 @@ class Api::V2::UsersController < Api::V2::BaseController
   end
 
   def ifttt_sale_trigger
-    limit = params[:limit] || 50
+    limit = Integer(params[:limit], exception: false) || 50
 
     sales = current_resource_owner.sales
       .successful_or_preorder_authorization_successful

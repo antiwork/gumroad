@@ -23,7 +23,7 @@ module Product::Tags
   end
 
   def tag!(name)
-    name = name.downcase
+    name = Tag.normalize_name(name)
     product_tagging = product_taggings.new
     tag = Tag.find_by(name:) || Tag.new
     if tag.new_record?
@@ -35,10 +35,11 @@ module Product::Tags
   end
 
   def has_tag?(name)
-    tags.pluck(:name).include?(name.downcase)
+    tags.pluck(:name).include?(Tag.normalize_name(name))
   end
 
   def untag!(name)
+    name = Tag.normalize_name(name)
     product_taggings.where(tag: Tag.find_by(name:)).destroy_all if has_tag?(name)
   end
 
@@ -55,9 +56,10 @@ module Product::Tags
     # `tag!`/`untag!` each take an X-lock on a `tags` row (the counter cache), so both halves run in
     # one pass ordered by that row's id rather than two passes that can deadlock. The row is resolved
     # the way those methods resolve it — equivalent spellings share a slot — with removals first.
-    ids_by_name = work.map { |name, _| name.downcase }.uniq.index_with { |name| Tag.find_by(name:)&.id }
+    ids_by_name = work.map { |name, _| Tag.normalize_name(name) }.uniq.index_with { |name| Tag.find_by(name:)&.id }
     work.sort_by! do |name, action|
-      [ids_by_name[name.downcase] || Float::INFINITY, action == :remove ? 0 : 1, name.downcase]
+      key = Tag.normalize_name(name)
+      [ids_by_name[key] || Float::INFINITY, action == :remove ? 0 : 1, key]
     end
     work.each { |name, action| action == :remove ? untag!(name) : tag!(name) }
   end

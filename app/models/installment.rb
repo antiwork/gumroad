@@ -119,6 +119,10 @@ class Installment < ApplicationRecord
   scope :profile_only,                    -> { not_send_emails.shown_on_profile }
   scope :visible_on_profile,              -> { alive.published.audience_type.shown_on_profile.not_workflow_installment }
 
+  # Older posts identify the seller only through their product.
+  scope :legacy_posts_for, ->(seller) { not_workflow_installment.where(seller_id: nil, link_id: seller.links.visible.select(:id)) }
+  scope :owned_by_seller, ->(seller) { where(seller:).or(legacy_posts_for(seller)) }
+
   scope :ordered_updates, -> (user, type) {
     order_clause = if type == DRAFT
       { updated_at: :desc }
@@ -129,7 +133,7 @@ class Installment < ApplicationRecord
     #   - Keep all unpublished updates at the top
     #   - Sort unpublished updates by `created_at DESC` and sort published updates by `published_at DESC`
     by_seller_sql = where(seller: user).to_sql
-    by_product_sql = where(link_id: user.links.visible.select(:id)).to_sql
+    by_product_sql = legacy_posts_for(user).to_sql
     from("((#{by_seller_sql}) UNION (#{by_product_sql})) installments")
       .alive
       .not_workflow_installment

@@ -106,6 +106,7 @@ const pageProps = (profileSettings: ProfileSettingsForm) => ({
     wishlist_options: [],
   },
   profile_version: "layout-version",
+  known_product_id_limit: 0,
   custom_html_pages_enabled: false,
   has_custom_landing_page: false,
   // A data: URL, so happy-dom loads the preview stylesheet without a network lookup.

@@ -1240,6 +1240,17 @@ describe User, :vcr do
     end
 
     context "when user can be deactivated" do
+      it "revokes the user's admin API tokens and leaves other actors' tokens alone" do
+        staff = create(:admin_user)
+        own_token = create(:admin_api_token, actor_user: @user)
+        other_token = create(:admin_api_token, actor_user: staff)
+
+        expect(@user.reload.deactivate!).to be_truthy
+
+        expect(own_token.reload.revoked_at).to be_present
+        expect(other_token.reload.revoked_at).to be_nil
+      end
+
       it "deactivates the user" do
         freeze_time do
           delete_at = Time.current

@@ -3700,6 +3700,23 @@ describe UrlRedirectsController, inertia: true do
           .to raise_error(ActionController::RoutingError)
       end
 
+      it "404s the download page and file delivery when the seller is suspended" do
+        seller.update!(user_risk_state: "suspended_for_tos_violation")
+
+        expect { get :download_page, params: { id: url_redirect.token } }
+          .to raise_error(ActionController::RoutingError)
+        expect { get :download_product_files, params: { id: url_redirect.token, product_file_ids: [installment.product_files.last.external_id] } }
+          .to raise_error(ActionController::RoutingError)
+      end
+
+      it "redirects a poll to the expired page when the seller is suspended" do
+        seller.update!(user_risk_state: "suspended_for_fraud")
+
+        poll_for_media_locations
+
+        expect(response).to redirect_to(url_redirect_expired_page_path(url_redirect.token))
+      end
+
       it "still 404s an installment without files on an ordinary page load" do
         installment.product_files.last.mark_deleted!
 
@@ -3834,6 +3851,72 @@ describe UrlRedirectsController, inertia: true do
         expect(response.parsed_body[@audio.external_id]).to eq([@url_redirect.signed_location_for_file(@audio)])
         expect(response.parsed_body[@video.external_id]).to eq([@url_redirect.hls_playlist_or_smil_xml_path(@video), @url_redirect.signed_location_for_file(@video)])
       end
+    end
+  end
+
+  describe "player routes after access has ended" do
+    let(:product) { create(:product) }
+    let(:video) { create(:streamable_video) }
+    let(:purchase) { create(:purchase, link: product) }
+    let!(:url_redirect) { create(:url_redirect, link: product, purchase:) }
+
+    before { product.product_files << video }
+
+    def request_media_urls
+      get :media_urls, params: { id: url_redirect.token, file_ids: [video.external_id] }, format: :json
+    end
+
+    def request_smil
+      get :smil, params: { id: url_redirect.token, product_file_id: video.external_id }
+    end
+
+    it "serves both routes while access is open" do
+      request_media_urls
+      expect(response).to be_successful
+      expect(response.parsed_body).to have_key(video.external_id)
+
+      expect { request_smil }.to change(ConsumptionEvent, :count).by(1)
+      expect(response).to be_successful
+    end
+
+    {
+      "a refund" => ->(purchase, _url_redirect) { purchase.update!(stripe_refunded: true) },
+      "a chargeback" => ->(purchase, _url_redirect) { purchase.update!(chargeback_date: Time.current) },
+      "revoked access" => ->(purchase, _url_redirect) { purchase.update!(is_access_revoked: true) },
+    }.each do |reason, end_access|
+      context "after #{reason}" do
+        before { end_access.call(purchase, url_redirect) }
+
+        it "does not return media urls" do
+          request_media_urls
+
+          expect(response).to have_http_status(:not_found)
+          expect(response.body).not_to include("Signature")
+        end
+
+        it "does not return the manifest or log a watch event" do
+          expect do
+            expect { request_smil }.to raise_error(ActionController::RoutingError)
+          end.not_to change(ConsumptionEvent, :count)
+        end
+      end
+    end
+
+    it "keeps serving after a chargeback was reversed" do
+      purchase.update!(chargeback_date: Time.current, chargeback_reversed: true)
+
+      request_media_urls
+
+      expect(response).to be_successful
+    end
+
+    it "does not serve an expired rental" do
+      purchase.update_column(:rental_expired, true)
+
+      request_media_urls
+      expect(response).to have_http_status(:not_found)
+
+      expect { request_smil }.to raise_error(ActionController::RoutingError)
     end
   end
 

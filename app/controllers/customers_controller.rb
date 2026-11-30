@@ -60,7 +60,7 @@ class CustomersController < Sellers::BaseController
   }.freeze
 
   def paged
-    params[:page] = params[:page].to_i - 1
+    params[:page] = scalar_page_param.to_i - 1
     sort_field = SORT_KEY_TO_SEARCH_FIELD[params.dig(:sort, :key)]
     sort_direction = params.dig(:sort, :direction) == "asc" ? "asc" : "desc"
     sales = fetch_sales(
@@ -134,7 +134,15 @@ class CustomersController < Sellers::BaseController
     # requests past it to that window so a deep page renders the last page rather than
     # an ES "Result window is too large" rejection.
     def page_offset
-      params[:page].to_i.clamp(0, MAX_RESULT_WINDOW / CUSTOMERS_PER_PAGE - 1) * CUSTOMERS_PER_PAGE
+      scalar_page_param.to_i.clamp(0, MAX_RESULT_WINDOW / CUSTOMERS_PER_PAGE - 1) * CUSTOMERS_PER_PAGE
+    end
+
+    # A page can arrive as a nested query (`?page[a]=1`), which strong params exposes as
+    # ActionController::Parameters; only a scalar carries a page number, so anything else
+    # is treated as no page and pagination falls back to the first page.
+    def scalar_page_param
+      page = params[:page]
+      page if page.is_a?(String) || page.is_a?(Integer)
     end
 
     def total_pages(total)

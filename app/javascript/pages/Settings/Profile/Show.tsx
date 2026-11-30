@@ -78,6 +78,7 @@ type ProfilePageProps = {
   profile_settings: ProfileSettingsForm;
   editable_profile: ProfileEditorProps;
   profile_version: string;
+  known_product_id_limit: number;
   custom_html_pages_enabled: boolean;
   has_custom_landing_page: boolean;
   seller_fonts_css_source: string;
@@ -92,6 +93,7 @@ export default function SettingsPage() {
     profile_settings,
     editable_profile,
     profile_version,
+    known_product_id_limit,
     custom_html_pages_enabled,
     has_custom_landing_page,
     seller_fonts_css_source,
@@ -243,6 +245,7 @@ export default function SettingsPage() {
               sections,
               displayedPostIds: editableProfile.posts.map((post) => post.id),
               profileVersion: profile_version,
+              knownProductIdLimit: known_product_id_limit,
             }
           : {}),
       });

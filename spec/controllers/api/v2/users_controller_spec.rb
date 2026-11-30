@@ -359,6 +359,16 @@ describe Api::V2::UsersController do
         expect(response).to be_successful
         expect(response.parsed_body["data"].length).to eq(4)
       end
+
+      it "falls back to the default limit when limit is not a single integer" do
+        get @action, params: @params.merge(limit: ["10"])
+
+        expect(response).to be_successful
+        expect(response.parsed_body).to eq(JSON.parse({
+          success: true,
+          data: @user.sales.successful_or_preorder_authorization_successful.order("created_at DESC").limit(50).map(&:as_json_for_ifttt)
+        }.to_json))
+      end
     end
   end
 end

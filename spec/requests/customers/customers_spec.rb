@@ -248,6 +248,46 @@ describe "Sales page", type: :system, js: true do
         expect(page).to have_button("3", exact: true)
       end
 
+      it "filters to failing memberships without offering to email them" do
+        travel(1.minute) do
+          create(:membership_purchase, link: membership, seller:, subscription: purchase2.subscription, is_original_subscription_purchase: false, purchase_state: "failed")
+        end
+        other_membership = create(:membership_product, user: seller, name: "Other membership")
+        failing_in_uganda = create(:membership_purchase, link: other_membership, seller:, full_name: "Customer 7", email: "customer7@gumroad.com", country: "Uganda", created_at: 8.days.ago)
+        travel(1.minute) do
+          create(:membership_purchase, link: other_membership, seller:, subscription: failing_in_uganda.subscription, is_original_subscription_purchase: false, purchase_state: "failed")
+        end
+        index_model_records(Purchase)
+        login_as seller
+        visit customers_path
+
+        expect(find(:table_row, { "Email" => "customer2@gumroad.com" })).to have_text("Failure pending")
+
+        toggle_disclosure "Filter"
+        check "Show active customers only"
+        expect(page).to have_link("Email these customers")
+
+        check "Show failure pending only (2)"
+        expect(page).to have_table("Failure pending (2)")
+        expect(page).to have_nth_table_row_record(1, "Customer 2", exact_text: false)
+        expect(page).to have_nth_table_row_record(2, "Customer 7", exact_text: false)
+        expect(page).not_to have_link("Email these customers")
+
+        select "Uganda", from: "From"
+        expect(page).to have_table("Failure pending (1)")
+        expect(page).to have_nth_table_row_record(1, "Customer 7", exact_text: false)
+        expect(page).to have_field("Show failure pending only (2)", checked: true)
+
+        select_combo_box_option search: "Product 1", from: "Customers who bought"
+        expect(page).to have_section("No sales found")
+
+        click_on "Clear value"
+        select "Anywhere", from: "From"
+        uncheck "Show failure pending only (2)"
+        expect(page).to have_selector("caption", text: "All sales")
+        expect(page).to have_link("Email these customers")
+      end
+
       it "prevents selecting the same product in both bought and not bought filters" do
         login_as seller
         visit customers_path

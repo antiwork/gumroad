@@ -212,6 +212,39 @@ describe Settings::ThirdPartyAnalyticsController, type: :controller, inertia: tr
       end
     end
 
+    context "when snippets arrive as an array" do
+      it "saves them" do
+        put :update, params: {
+          user: {
+            snippets: [{ code: "<span>snippet</span>", location: "all", name: "Snippet 1", product: "#all_products" }]
+          }
+        }
+
+        expect(response).to have_http_status :see_other
+        expect(seller.reload.third_party_analytics.count).to eq(1)
+        expect(seller.third_party_analytics.first.analytics_code).to eq("<span>snippet</span>")
+      end
+    end
+
+    context "when snippets arrive as an index-keyed hash" do
+      it "rejects the payload instead of raising" do
+        expect(ErrorNotifier).not_to receive(:notify)
+
+        put :update, params: {
+          user: {
+            snippets: {
+              "0" => { code: "<b id=\"g83\">G83MARKER</b>", location: "all", name: "g83-marker", product: "#all_products" }
+            }
+          }
+        }
+
+        expect(response).to redirect_to(settings_third_party_analytics_path)
+        expect(response).to have_http_status :found
+        expect(flash[:alert]).to eq("Invalid analytics configuration.")
+        expect(seller.reload.third_party_analytics.count).to eq(0)
+      end
+    end
+
     context "when updating throws an error" do
       it "returns an error response" do
         allow_any_instance_of(User).to receive(:update).and_raise(StandardError)

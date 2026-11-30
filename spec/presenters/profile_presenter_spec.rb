@@ -303,6 +303,7 @@ describe ProfilePresenter do
           },
           memberships: [ProductPresenter.card_for_web(product: membership_product, show_seller: false)],
           profile_version: a_kind_of(String),
+          known_product_id_limit: a_kind_of(Integer),
           seller_fonts_css_source: SellerProfile.seller_fonts_css_source,
           theme_options: {
             border_radii: SellerProfile::BORDER_RADIUS_CHOICES.symbolize_keys,

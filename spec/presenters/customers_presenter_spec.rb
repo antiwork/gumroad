@@ -85,6 +85,25 @@ describe CustomersPresenter do
       end
     end
 
+    describe "failure_pending_count" do
+      before do
+        travel(1.minute) do
+          create(:membership_purchase, link: membership, seller:, subscription: purchase2.subscription, is_original_subscription_purchase: false, purchase_state: "failed")
+        end
+      end
+
+      it "counts the seller's failing memberships" do
+        expect(presenter.customers_props[:failure_pending_count]).to eq(1)
+      end
+
+      it "only counts the page's product when the page is scoped to one" do
+        other_membership = create(:membership_product, user: seller)
+
+        expect(described_class.new(pundit_user:, product: membership).customers_props[:failure_pending_count]).to eq(1)
+        expect(described_class.new(pundit_user:, product: other_membership).customers_props[:failure_pending_count]).to eq(0)
+      end
+    end
+
     describe "can_send_emails" do
       context "when the seller has a customers audience" do
         before { create(:purchase, link: product, seller:, email: "contactable@gumroad.com", can_contact: true) }

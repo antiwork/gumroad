@@ -54,6 +54,35 @@ describe EmailsController, type: :controller, inertia: true do
     end
   end
 
+  # `?page[]=2` (array) and `?page[a]=b` (hash) arrive as a non-scalar, where `to_i` does not exist;
+  # `?query[]=a` reaches `strip`. Both are scalars in every URL the client builds, so anything else
+  # is not one to honour.
+  shared_examples "an emails list page that ignores a non-scalar param" do |action, component, factory|
+    { "an array" => ["2"], "a hash" => { "a" => "b" } }.each do |label, shape|
+      it "answers the first page when page arrives as #{label}" do
+        create_list(factory, 26, seller:)
+
+        get action, params: { page: shape }
+
+        expect(response).to be_successful
+        expect(inertia.component).to eq(component)
+        # 25 rows is a full first page of the 26 created here, and a second page exists — the
+        # request answered page 1 rather than a later one.
+        expect(inertia.props[:installments].size).to eq(25)
+        expect(inertia.props[:pagination][:next]).to eq(2)
+      end
+    end
+
+    it "answers the first page when query arrives as an array" do
+      create_list(factory, 1, seller:)
+
+      get action, params: { query: ["a"] }
+
+      expect(response).to be_successful
+      expect(inertia.component).to eq(component)
+    end
+  end
+
   describe "GET index" do
     it_behaves_like "authorize called for action", :get, :index do
       let(:record) { Installment }
@@ -98,6 +127,7 @@ describe EmailsController, type: :controller, inertia: true do
       before { create(:installment, seller:, published_at: 1.day.ago) }
 
       it_behaves_like "an emails list page that skips has_posts and emails_view on partial reloads", :published, "Emails/Published"
+      it_behaves_like "an emails list page that ignores a non-scalar param", :published, "Emails/Published", :published_installment
     end
   end
 
@@ -125,6 +155,7 @@ describe EmailsController, type: :controller, inertia: true do
       before { create(:scheduled_installment, seller:) }
 
       it_behaves_like "an emails list page that skips has_posts and emails_view on partial reloads", :scheduled, "Emails/Scheduled"
+      it_behaves_like "an emails list page that ignores a non-scalar param", :scheduled, "Emails/Scheduled", :scheduled_installment
     end
   end
 
@@ -152,6 +183,7 @@ describe EmailsController, type: :controller, inertia: true do
       before { create(:installment, seller:) }
 
       it_behaves_like "an emails list page that skips has_posts and emails_view on partial reloads", :drafts, "Emails/Drafts"
+      it_behaves_like "an emails list page that ignores a non-scalar param", :drafts, "Emails/Drafts", :installment
     end
   end
 
@@ -192,6 +224,20 @@ describe EmailsController, type: :controller, inertia: true do
       expect(inertia.component).to eq("Emails/Edit")
       expect(inertia.props).to have_key(:installment)
       expect(inertia.props).to have_key(:context)
+    end
+
+    it "opens an email owned through a product" do
+      legacy = create(:product_installment, seller: nil, link: create(:product, user: seller))
+      get :edit, params: { id: legacy.external_id }
+
+      expect(response).to be_successful
+      expect(inertia.props.dig(:installment, :external_id)).to eq(legacy.external_id)
+    end
+
+    it "respects the email's explicit seller when its product belongs to the current seller" do
+      email = create(:product_installment, seller: create(:user), link: create(:product, user: seller))
+
+      expect { get :edit, params: { id: email.external_id } }.to raise_error(ActionController::RoutingError)
     end
 
     context "when installment doesn't exist" do

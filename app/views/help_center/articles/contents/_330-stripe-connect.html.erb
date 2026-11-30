@@ -9,7 +9,8 @@
     <li><a href="#disconnect">Disconnect your Stripe account</a></li>
   </ul>
   <p>Connecting your Stripe account allows you to receive payments directly to your Stripe account at the time of sale.</p>
-  <p>This is valid for all purchases made via a credit card or Apple/Google Pay. Gumroad will still retain its 10% + $0.50 <a href="66-gumroads-fees" target="_blank">fee</a>, any VAT/GST charged, and any affiliate commission.</p>
+  <p>This is valid for all purchases made via a credit card or Apple/Google Pay. For other connected accounts, Gumroad will still retain its 10% + $0.50 <a href="66-gumroads-fees" target="_blank">fee</a>, any VAT/GST charged, and any affiliate commission.</p>
+  <p>For sales through a Brazilian connected Stripe account, Gumroad charges a 0% fee and does not collect or remit sales tax, VAT, or GST. You still pay Stripe’s card processing fees.</p>
   <p>When you connect your own Stripe account, you pay Stripe directly for the card processing fees. You can learn about Stripe's <a href="https://stripe.com/pricing">card processing fees here</a>. </p>
   <h3 id="connect">Connect with Stripe</h3>
   <p>Go to your <a href="https://gumroad.com/settings/payments">payment settings</a> and select “Stripe”.</p>
@@ -18,7 +19,8 @@
   <p><i>Note:</i> If you do not already have a Stripe account connected to Gumroad, you will not see a Stripe option in your payment settings, and new Stripe connections can no longer be created (except for creators in Brazil). This is expected, not a problem with your account. Your payouts go to the payout method you set up in your payment settings.</p>
   <p>Alternatively, you can also login/signup to Gumroad with your Stripe account!</p>
   <h3 id="get-paid">Get paid to Stripe</h3>
-  <p>Once connected, all sales via a credit card or Apple/Google pay will be credited to your Stripe account at the time of sale. Gumroad will only retain its 10% + $0.50 fee, any VAT/GST charged, and any affiliate commission.</p>
+  <p>Once connected, all sales via a credit card or Apple/Google pay will be credited to your Stripe account at the time of sale. For other connected accounts, Gumroad will only retain its 10% + $0.50 fee, any VAT/GST charged, and any affiliate commission.</p>
+  <p>For sales through a Brazilian connected Stripe account, Gumroad charges a 0% fee and does not collect or remit sales tax, VAT, or GST. You still pay Stripe’s card processing fees.</p>
   <p>As always, <a href="46-what-currency-does-gumroad-use">we will charge the customer in USD</a>, but if you do not have a USD bank account connected to your Stripe account, Stripe will convert the payments to your default currency based on <a href="https://dashboard.stripe.com/currency_conversion">their exchange rates</a>. If you have multiple currency support in your Stripe account and a USD bank account, then the amount will remain in USD.</p>
   <p>You will also find the Stripe transaction ID, fee amount, and fee currency for these sales in the <a href="74-the-analytics-dashboard#sales-csv">sales CSV export</a>. </p>
   <p>These payouts will be listed on your <a href="https://gumroad.com/payouts">payouts page</a> under “Stripe Connect Payouts”. This is not a debit, but the amount that has already been paid to your Stripe at the time of sale. Any unpaid balance collected before you connect your Stripe account will still get paid out via the previous payment method.</p>

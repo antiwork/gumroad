@@ -175,6 +175,22 @@ describe ApplicationController do
     end
   end
 
+  describe "open redirect protection" do
+    controller do
+      def index
+        redirect_to "/login"
+      end
+    end
+
+    it "answers 400 when the Host header is not a parseable host" do
+      @request.host = "evil.example\\#@x"
+
+      get :index
+
+      expect(response).to have_http_status(:bad_request)
+    end
+  end
+
   describe "#set_default_page_title" do
     controller(ApplicationController) do
       before_action :set_default_page_title

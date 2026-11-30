@@ -1161,6 +1161,9 @@ module StripeMerchantAccountManager
     if last_attributes
       last_attributes[:email] = nil
       last_attributes[:phone] = nil
+      # Same deep_merge trap as the company tax ID in update_account: a personal ID the current record
+      # omits (removed by the seller, or not sendable) would be resent from the last synced one.
+      last_attributes.except!(*(IDENTITY_SUBHASH_KEYS - current_attributes.keys))
       diff_attributes = get_diff_attributes(current_attributes, last_attributes)
     end
 

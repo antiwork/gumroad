@@ -1864,21 +1864,22 @@ class Subscription < ApplicationRecord
     free_trial_ends_at.to_fs(:formatted_date_full_month)
   end
 
-  # Memberships inside the failed-payment retry window, matching what `status` reports as "pending_failure".
-  def self.pending_failure_ids_for(seller)
-    active.where(seller_id: seller.id, deactivated_at: nil).where(<<~SQL.squish).find_each.filter_map do |subscription|
-      EXISTS (
-        SELECT 1 FROM purchases failed
-        WHERE failed.subscription_id = subscriptions.id AND failed.purchase_state = 'failed'
-          AND NOT EXISTS (
-            SELECT 1 FROM purchases newer
-            WHERE newer.subscription_id = failed.subscription_id
-              AND (newer.created_at > failed.created_at OR (newer.created_at = failed.created_at AND newer.id > failed.id))
-          )
-      )
-    SQL
-      subscription.id if !subscription.is_installment_plan? && subscription.status == "pending_failure"
-    end
+  # Memberships whose `status` is "pending_failure", as SQL mirroring `pending_failure?`. Only subscriptions with
+  # the Indian-mandate flag go through Ruby: that exception depends on the card and a feature flag.
+  # `purchases` has no (subscription_id, created_at) index, so finding a membership's newest purchase reads all of
+  # its renewals; the seller's failed purchases narrow that to memberships that have ever failed.
+  def self.pending_failure_ids_for(seller, product: nil)
+    ever_failed = Purchase.where(seller_id: seller.id, purchase_state: "failed").where.not(subscription_id: nil).select(:subscription_id)
+    newest_purchase_state = Purchase.where("purchases.subscription_id = subscriptions.id")
+      .order(created_at: :desc, id: :desc).limit(1).select(:purchase_state)
+    scope = active.not_is_installment_plan.where(seller_id: seller.id, deactivated_at: nil, id: ever_failed)
+      .where("(#{newest_purchase_state.to_sql}) = ?", "failed")
+    scope = scope.where(link_id: product.id) if product
+    mandate_flag = flag_mapping["flags"][:renewal_disabled_due_to_indian_card_mandate]
+    ids, mandate_ids = scope.pluck(:id, :flags).partition { |_, flags| flags & mandate_flag == 0 }.map { |rows| rows.map(&:first) }
+    return ids if mandate_ids.empty?
+
+    ids + where(id: mandate_ids).select { _1.status == "pending_failure" }.map(&:id)
   end
 
   def pending_failure?
