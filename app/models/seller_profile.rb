@@ -54,11 +54,17 @@ class SellerProfile < ApplicationRecord
   end
 
   # Fingerprint only the pages/sections editor's state. Theme saves update this row too, so using
-  # updated_at would falsely reject an otherwise current layout from another tab.
+  # updated_at would falsely reject an otherwise current layout from another tab. Section rows are
+  # hashed by content, not updated_at: Link#add_to_profile_sections rewrites auto-add sections on
+  # every product a partner import creates, so their shown_products is left out.
   def layout_version
-    section_updated_at = seller.seller_profile_sections.on_profile.maximum(:updated_at)
     tabs = Array(json_data["tabs"]).map { [_1["name"], Array(_1["sections"])] }
-    Digest::SHA256.hexdigest([tabs, section_updated_at&.iso8601(6)].to_json)
+    sections = seller.seller_profile_sections.on_profile.order(:id).map do |section|
+      data = section.json_data
+      data = data.except("shown_products") if data["add_new_products"]
+      [section.id, section.type, section.header, section.flags, data]
+    end
+    Digest::SHA256.hexdigest([tabs, sections].to_json)
   end
 
   # The share image as a CDN URL, or nil when the seller has not uploaded one.

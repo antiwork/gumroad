@@ -355,6 +355,23 @@ describe Settings::ProfileController, :vcr, type: :controller, inertia: true do
         )
       end
 
+      it "does not reject a loaded layout while an import auto-adds products to an add-new-products section" do
+        section = create(:seller_profile_products_section, seller:, header: "Section 1", add_new_products: true, shown_products: [])
+        seller.seller_profile.update!(json_data: { tabs: [{ name: "Tab 1", sections: [section.id] }] })
+        loaded_version = seller.seller_profile.layout_version
+
+        section.update!(shown_products: [create(:product, user: seller).id])
+
+        put :update, params: {
+          sections: [{ id: section.external_id, header: "Renamed" }],
+          tabs: [{ name: "Tab 1", sections: [section.external_id] }],
+          profile_version: loaded_version,
+        }, as: :json
+
+        expect(flash[:notice]).to eq("Changes saved!")
+        expect(section.reload.header).to eq "Renamed"
+      end
+
       it "does not reject an empty layout after another tab creates the profile with only theme changes" do
         loaded_version = seller.seller_profile.layout_version
         expect(seller.seller_profile).not_to be_persisted
