@@ -18,6 +18,9 @@ export type ProductsSection = Section & {
   default_product_sort: ProfileSortKey;
   show_filters: boolean;
   add_new_products: boolean;
+  // Fingerprint of shown_products as loaded. Echoed back on save so the server can tell a product
+  // list another tab changed from one a partner import appended to. Absent on a new section.
+  shown_products_version?: string;
 };
 
 export type PostsSection = Section & {

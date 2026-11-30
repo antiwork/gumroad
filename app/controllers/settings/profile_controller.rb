@@ -28,8 +28,8 @@ class Settings::ProfileController < Settings::BaseController
     # Reject a stale layout before mutating anything (including the avatar), so a rejected save leaves
     # the profile untouched. The locked re-check inside the transaction is authoritative; this is an
     # early-out that avoids a partial write - e.g. attaching/purging the avatar - when we already know
-    # the layout is stale.
-    return respond_error(STALE_PROFILE_MESSAGE) if stale_layout_submission?
+    # the save would be refused.
+    return respond_error(STALE_PROFILE_MESSAGE) if stale_layout_submission? || stale_products_list_submission?
 
     if permitted_params[:profile_picture_blob_id].present?
       return respond_error("The logo is already removed. Please refresh the page and try again.") if ActiveStorage::Blob.find_signed(permitted_params[:profile_picture_blob_id]).nil?
@@ -68,7 +68,7 @@ class Settings::ProfileController < Settings::BaseController
         if permitted_params[:sections]
           save_service = SellerProfileSections::SaveService.new(seller: current_seller)
           permitted_params[:sections].each do |section_attributes|
-            section = save_service.upsert!(section_attributes, keep_products_after: permitted_params[:known_product_id_limit])
+            section = save_service.upsert!(section_attributes, keep_products_after: permitted_params[:known_product_id_limit], guard_products_list: true)
             section_ids_by_param_id[section_attributes[:id]] = section.id
           end
         end
@@ -101,7 +101,7 @@ class Settings::ProfileController < Settings::BaseController
         current_seller.clear_products_cache if permitted_params[:profile_picture_blob_id].present?
       end
       respond_success
-    rescue StaleProfileError
+    rescue StaleProfileError, SellerProfileSections::SaveService::StaleProductsListError
       respond_error(STALE_PROFILE_MESSAGE)
     rescue ActiveRecord::RecordInvalid => e
       respond_error(e.record.errors.full_messages.to_sentence)
@@ -120,6 +120,31 @@ class Settings::ProfileController < Settings::BaseController
 
     def submitted_version_stale?(seller_profile)
       permitted_params[:profile_version].blank? || seller_profile.layout_version != permitted_params[:profile_version]
+    end
+
+    # An add-new-products section's list is outside the layout fingerprint (an import rewrites it on
+    # every product it creates), so a conflict on one is invisible to the version check above. The
+    # save re-checks this under the lock; this early-out keeps a rejected save from leaving the
+    # avatar behind, same as the layout check.
+    def stale_products_list_submission?
+      entries = Array(permitted_params[:sections]).select { _1[:shown_products] || _1[:shown_products_version].present? }
+      return false if entries.empty?
+
+      sections = current_seller.seller_profile_sections.on_profile
+                                .where(id: entries.filter_map { ObfuscateIds.decrypt(_1[:id]) })
+                                .index_by(&:id)
+      entries.any? do |attributes|
+        section = sections[ObfuscateIds.decrypt(attributes[:id])]
+        next false if section.nil?
+
+        SellerProfileSections::SaveService.products_list_conflict?(
+          section:,
+          attributes:,
+          submitted_ids: Array(attributes[:shown_products]).map { ObfuscateIds.decrypt(_1) },
+          limit: permitted_params[:known_product_id_limit],
+          list_version: attributes[:shown_products_version],
+        )
+      end
     end
 
     def authorize

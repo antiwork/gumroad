@@ -384,7 +384,7 @@ describe Settings::ProfileController, :vcr, type: :controller, inertia: true do
         section.update!(shown_products: section.shown_products + [imported.id])
 
         put :update, params: {
-          sections: [{ id: section.external_id, header: "Renamed", shown_products: [old_a.external_id] }],
+          sections: [{ id: section.external_id, header: "Renamed", shown_products: [old_a.external_id], shown_products_version: SellerProfileProductsSection.products_version([old_a.id, old_b.id]) }],
           tabs: [{ name: "Tab 1", sections: [section.external_id] }],
           profile_version: loaded_version,
           known_product_id_limit: limit,
@@ -392,6 +392,142 @@ describe Settings::ProfileController, :vcr, type: :controller, inertia: true do
 
         expect(flash[:notice]).to eq("Changes saved!")
         expect(section.reload).to have_attributes(header: "Renamed", shown_products: [old_a.id, imported.id])
+      end
+
+      it "writes the seller's order and appends what the import added after the page loaded" do
+        first = create(:product, user: seller)
+        second = create(:product, user: seller)
+        third = create(:product, user: seller)
+        section = create(:seller_profile_products_section, seller:, header: "Section 1", add_new_products: true, shown_products: [first.id, second.id, third.id])
+        seller.seller_profile.update!(json_data: { tabs: [{ name: "Tab 1", sections: [section.id] }] })
+        loaded_version = seller.seller_profile.layout_version
+        limit = seller.links.maximum(:id)
+
+        imported = create(:product, user: seller)
+        section.update!(shown_products: section.shown_products + [imported.id])
+
+        put :update, params: {
+          sections: [{
+            id: section.external_id,
+            # Reordered, and `second` unticked.
+            shown_products: [third.external_id, first.external_id],
+            shown_products_version: SellerProfileProductsSection.products_version([first.id, second.id, third.id]),
+          }],
+          tabs: [{ name: "Tab 1", sections: [section.external_id] }],
+          profile_version: loaded_version,
+          known_product_id_limit: limit,
+        }, as: :json
+
+        expect(flash[:notice]).to eq("Changes saved!")
+        expect(section.reload.shown_products).to eq([third.id, first.id, imported.id])
+      end
+
+      it "rejects a save whose product list the other tab changed, which the layout version cannot see" do
+        known_a = create(:product, user: seller)
+        known_b = create(:product, user: seller)
+        section = create(:seller_profile_products_section, seller:, header: "Section 1", add_new_products: true, shown_products: [known_a.id, known_b.id])
+        seller.seller_profile.update!(json_data: { tabs: [{ name: "Tab 1", sections: [section.id] }] })
+        loaded_version = seller.seller_profile.layout_version
+        limit = seller.links.maximum(:id)
+        loaded_list_version = SellerProfileProductsSection.products_version([known_a.id, known_b.id])
+
+        # The other tab unticked a product. An add-new-products list is outside the layout
+        # fingerprint, so this alone leaves the profile version untouched.
+        section.update!(shown_products: [known_a.id])
+        expect(seller.seller_profile.reload.layout_version).to eq(loaded_version)
+
+        put :update, params: {
+          sections: [{ id: section.external_id, shown_products: [known_a.external_id, known_b.external_id], shown_products_version: loaded_list_version }],
+          tabs: [{ name: "Tab 1", sections: [section.external_id] }],
+          profile_version: loaded_version,
+          known_product_id_limit: limit,
+        }, as: :json
+
+        expect(response).to redirect_to(profile_path)
+        expect(flash[:alert]).to include("changed somewhere else")
+        expect(section.reload.shown_products).to eq([known_a.id])
+      end
+
+      it "rejects a save with no list version that would drop a product it cannot account for" do
+        known_a = create(:product, user: seller)
+        known_b = create(:product, user: seller)
+        section = create(:seller_profile_products_section, seller:, header: "Section 1", add_new_products: true, shown_products: [known_a.id, known_b.id])
+        seller.seller_profile.update!(json_data: { tabs: [{ name: "Tab 1", sections: [section.id] }] })
+
+        put :update, params: {
+          sections: [{ id: section.external_id, shown_products: [known_a.external_id] }],
+          tabs: [{ name: "Tab 1", sections: [section.external_id] }],
+          profile_version: seller.seller_profile.layout_version,
+          known_product_id_limit: seller.links.maximum(:id),
+        }, as: :json
+
+        expect(response).to redirect_to(profile_path)
+        expect(flash[:alert]).to include("changed somewhere else")
+        expect(section.reload.shown_products).to eq([known_a.id, known_b.id])
+      end
+
+      it "still saves a page from a tab with no list version when it drops nothing" do
+        known_a = create(:product, user: seller)
+        known_b = create(:product, user: seller)
+        section = create(:seller_profile_products_section, seller:, header: "Section 1", add_new_products: true, shown_products: [known_a.id, known_b.id])
+        seller.seller_profile.update!(json_data: { tabs: [{ name: "Tab 1", sections: [section.id] }] })
+
+        put :update, params: {
+          sections: [{ id: section.external_id, header: "Renamed", shown_products: [known_b.external_id, known_a.external_id] }],
+          tabs: [{ name: "Tab 1", sections: [section.external_id] }],
+          profile_version: seller.seller_profile.layout_version,
+          known_product_id_limit: seller.links.maximum(:id),
+        }, as: :json
+
+        expect(flash[:notice]).to eq("Changes saved!")
+        expect(section.reload).to have_attributes(header: "Renamed", shown_products: [known_b.id, known_a.id])
+      end
+
+      it "leaves the avatar unchanged when a product list conflict rejects the save" do
+        known = create(:product, user: seller)
+        section = create(:seller_profile_products_section, seller:, header: "Section 1", add_new_products: true, shown_products: [known.id])
+        seller.seller_profile.update!(json_data: { tabs: [{ name: "Tab 1", sections: [section.id] }] })
+        seller.avatar.attach(file_fixture("test.png"))
+        original_blob_id = seller.avatar.blob.id
+        loaded_list_version = SellerProfileProductsSection.products_version(section.shown_products)
+
+        section.update!(shown_products: [])
+
+        new_blob = ActiveStorage::Blob.create_and_upload!(io: fixture_file_upload("smilie.png"), filename: "smilie.png")
+        put :update, params: {
+          profile_picture_blob_id: new_blob.signed_id,
+          sections: [{ id: section.external_id, shown_products: [known.external_id], shown_products_version: loaded_list_version }],
+          tabs: [{ name: "Tab 1", sections: [section.external_id] }],
+          profile_version: seller.seller_profile.layout_version,
+          known_product_id_limit: seller.links.maximum(:id),
+        }, as: :json
+
+        expect(flash[:alert]).to include("changed somewhere else")
+        expect(seller.reload.avatar.blob.id).to eq(original_blob_id)
+      end
+
+      it "rolls back a save that hits the conflict under the lock after an earlier section was written" do
+        first = create(:seller_profile_products_section, seller:, header: "First", add_new_products: true, shown_products: [])
+        second = create(:seller_profile_products_section, seller:, header: "Second", add_new_products: true, shown_products: [])
+        seller.seller_profile.update!(json_data: { tabs: [{ name: "Tab 1", sections: [first.id, second.id] }] })
+        limit = seller.links.maximum(:id)
+        # Early-out sees both sections clean; the locked re-check rejects the second one, after the
+        # first has already been updated inside the transaction.
+        allow(SellerProfileSections::SaveService).to receive(:products_list_conflict?).and_return(false, false, false, true)
+
+        put :update, params: {
+          sections: [
+            { id: first.external_id, header: "First renamed", shown_products: [], shown_products_version: SellerProfileProductsSection.products_version([]) },
+            { id: second.external_id, header: "Second renamed", shown_products: [], shown_products_version: SellerProfileProductsSection.products_version([]) },
+          ],
+          tabs: [{ name: "Tab 1", sections: [first.external_id, second.external_id] }],
+          profile_version: seller.seller_profile.layout_version,
+          known_product_id_limit: limit,
+        }, as: :json
+
+        expect(flash[:alert]).to include("changed somewhere else")
+        expect(first.reload.header).to eq("First")
+        expect(second.reload.header).to eq("Second")
       end
 
       it "does not re-add auto-added products once the seller turns add-new-products off" do

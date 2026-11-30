@@ -226,4 +226,54 @@ describe SellerProfileSections::SaveService do
       expect(seller.seller_profile_products_sections.sole.header).to eq("Mine")
     end
   end
+
+  describe "#upsert! with guard_products_list" do
+    let!(:known_a) { create(:product, user: seller) }
+    let!(:known_b) { create(:product, user: seller) }
+    let!(:limit) { seller.links.maximum(:id) }
+    let(:section) { create(:seller_profile_products_section, seller:, header: "Section", shown_products: [known_a.id, known_b.id], add_new_products: true) }
+    let(:loaded_list_version) { SellerProfileProductsSection.products_version([known_a.id, known_b.id]) }
+
+    it "keeps a product the import added since the page loaded, after the order the editor sends" do
+      imported = create(:product, user: seller)
+      section.update!(shown_products: section.shown_products + [imported.id])
+
+      service.upsert!(section_params(id: section.external_id, shown_products: [known_b.external_id], shown_products_version: loaded_list_version), keep_products_after: limit, guard_products_list: true)
+
+      expect(section.reload.shown_products).to eq([known_b.id, imported.id])
+    end
+
+    it "refuses a list another editor changed since the page loaded" do
+      section.update!(shown_products: [known_a.id])
+
+      expect do
+        service.upsert!(section_params(id: section.external_id, shown_products: [known_a.external_id, known_b.external_id], shown_products_version: loaded_list_version), keep_products_after: limit, guard_products_list: true)
+      end.to raise_error(described_class::StaleProductsListError)
+
+      expect(section.reload.shown_products).to eq([known_a.id])
+    end
+
+    it "refuses a save with no list version that would drop a product it cannot account for" do
+      expect do
+        service.upsert!(section_params(id: section.external_id, shown_products: [known_a.external_id]), keep_products_after: limit, guard_products_list: true)
+      end.to raise_error(described_class::StaleProductsListError)
+    end
+
+    it "accepts a save with no list version that drops nothing" do
+      imported = create(:product, user: seller)
+      section.update!(shown_products: section.shown_products + [imported.id])
+
+      service.upsert!(section_params(id: section.external_id, header: "Renamed", shown_products: [known_a.external_id, known_b.external_id]), keep_products_after: limit, guard_products_list: true)
+
+      expect(section.reload).to have_attributes(header: "Renamed", shown_products: [known_a.id, known_b.id, imported.id])
+    end
+
+    it "does not guard a section that is not add-new-products" do
+      section.update!(add_new_products: false)
+
+      service.upsert!(section_params(id: section.external_id, shown_products: []), keep_products_after: limit, guard_products_list: true)
+
+      expect(section.reload.shown_products).to eq([])
+    end
+  end
 end
