@@ -118,7 +118,7 @@ export const OmnibarTrigger = ({
       <button
         type="button"
         // The padding takes the target past 24px; the matching margin keeps the header's layout.
-        className={classNames("-m-1 cursor-pointer rounded p-1 all-unset", focusRing, className)}
+        className={classNames("-m-1 cursor-pointer rounded all-unset p-1", focusRing, className)}
         aria-label="Search"
         aria-haspopup="dialog"
         onClick={() => onOpen()}
@@ -139,7 +139,7 @@ export const OmnibarTrigger = ({
       <button
         type="button"
         className={classNames(
-          "box-border flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded px-3 py-2 text-left all-unset",
+          "box-border flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded all-unset px-3 py-2 text-left",
           focusRing,
         )}
         aria-haspopup="dialog"
@@ -157,7 +157,7 @@ export const OmnibarTrigger = ({
       {canDictate && microphone && !compact ? (
         <button
           type="button"
-          className={classNames("box-border flex cursor-pointer items-center rounded px-3 all-unset", focusRing)}
+          className={classNames("box-border flex cursor-pointer items-center rounded all-unset px-3", focusRing)}
           aria-label="Dictate"
           aria-haspopup="dialog"
           onClick={() => onOpen({ dictate: true })}
@@ -353,7 +353,7 @@ const OmnibarPanel = ({ onClose, pages, actions, pageSearch, dictate, agents = [
             aria-label="Dictate"
             aria-pressed={dictation.listening}
             className={classNames(
-              "cursor-pointer rounded p-2 all-unset",
+              "cursor-pointer rounded all-unset p-2",
               focusRing,
               // Filled while listening, so the state does not rest on colour alone.
               dictation.listening && "bg-foreground text-background",
@@ -367,7 +367,7 @@ const OmnibarPanel = ({ onClose, pages, actions, pageSearch, dictate, agents = [
             <Microphone className="size-5" aria-hidden />
           </button>
         ) : null}
-        <Dialog.Close className={classNames("cursor-pointer rounded p-2 all-unset", focusRing)} aria-label="Close">
+        <Dialog.Close className={classNames("cursor-pointer rounded all-unset p-2", focusRing)} aria-label="Close">
           <X className="size-5" />
         </Dialog.Close>
       </div>
