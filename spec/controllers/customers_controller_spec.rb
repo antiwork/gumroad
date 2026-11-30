@@ -181,6 +181,17 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
       expect(response.parsed_body.deep_symbolize_keys[:customers].size).to eq(3)
     end
 
+    # `?query[]=x` and `?query[a]=x` reach the service as an Array or ActionController::Parameters,
+    # where the fulltext build's String methods do not exist.
+    { "an array" => ["customer1"], "a hash" => { "a" => "customer1" } }.each do |label, shape|
+      it "ignores a query param that arrives as #{label}" do
+        get :paged, params: { page: 1, query: shape }
+
+        expect(response).to be_successful
+        expect(response.parsed_body.deep_symbolize_keys[:customers].size).to eq(3)
+      end
+    end
+
     it "ignores a non-numeric amount filter instead of raising" do
       seller.update!(currency_type: Currency::EUR)
       allow(controller).to receive(:get_rate).and_return("1.0")

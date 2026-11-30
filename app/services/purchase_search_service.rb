@@ -106,6 +106,10 @@ class PurchaseSearchService
 
   def initialize(options = {})
     @options = DEFAULT_OPTIONS.merge(options)
+    # A term can arrive as an array or nested query (`?query[]=x`, `?query[a]=x`), which has no
+    # term to match on; only a scalar is one.
+    seller_query = @options[:seller_query]
+    @options[:seller_query] = seller_query.is_a?(String) ? seller_query : nil
     apply_for_library
     build_body
   end
