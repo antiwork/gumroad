@@ -1,38 +1,12 @@
 import { Link, usePage } from "@inertiajs/react";
 import * as React from "react";
 
-import { SettingPage as Page } from "$app/parsers/settings";
+import { settingPaths, settingTitles, type SettingPage as Page } from "$app/parsers/settings";
 
 import { Button } from "$app/components/Button";
 import { PageHeader } from "$app/components/ui/PageHeader";
 import { Tabs, Tab } from "$app/components/ui/Tabs";
 import { useReactNativeMessage } from "$app/components/useReactNativeMessage";
-
-const PAGE_TITLES = {
-  main: "Settings",
-  profile: "Profile",
-  team: "Team",
-  payments: "Payments",
-  billing: "Billing",
-  authorized_applications: "Applications",
-  password: "Password and authentication",
-  social_connections: "Social connections",
-  third_party_analytics: "Third-party analytics",
-  advanced: "Advanced",
-};
-
-const PAGE_PATHS: Record<Page, () => string> = {
-  main: () => Routes.settings_main_path(),
-  profile: () => Routes.settings_profile_path(),
-  team: () => Routes.settings_team_path(),
-  payments: () => Routes.settings_payments_path(),
-  billing: () => Routes.settings_billing_path(),
-  authorized_applications: () => Routes.settings_authorized_applications_path(),
-  password: () => Routes.settings_password_path(),
-  social_connections: () => Routes.settings_social_connections_path(),
-  third_party_analytics: () => Routes.settings_third_party_analytics_path(),
-  advanced: () => Routes.settings_advanced_path(),
-};
 
 // The connector page is the public setup page at /mcp, not a Settings page, so this is a plain link
 // out of Settings rather than a route. It opens in a new tab so the seller keeps this page.
@@ -103,7 +77,7 @@ export const Layout = ({ onSave, pages, currentPage, children, canUpdate }: Prop
           {pages.map((page) => (
             <React.Fragment key={page}>
               <Tab isSelected={currentPage === page} asChild>
-                <Link href={PAGE_PATHS[page]()}>{PAGE_TITLES[page]}</Link>
+                <Link href={settingPaths[page]()}>{settingTitles[page]}</Link>
               </Tab>
               {page === "authorized_applications" ? <ConnectorTab /> : null}
             </React.Fragment>

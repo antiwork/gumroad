@@ -16,6 +16,13 @@ describe "Custom context in the HTML layouts", type: :request do
 
   def layout_settings(id) = JSON.parse(document.at_css("##{id}")["data-settings"])
 
+  it "skips the dashboard destinations on a signed-in buyer's checkout" do
+    expect(OmnibarNavigationPresenter).not_to receive(:new)
+    get checkout_path
+    expect(response).to be_successful
+    expect(JSON.parse(document.at_css("[data-page]")["data-page"]).fetch("props")).not_to have_key("omnibar_navigation")
+  end
+
   it "builds the custom context once on an Inertia page" do
     expect(RenderingExtension).to receive(:custom_context).once.and_call_original
 

@@ -49,6 +49,15 @@ vi.mock("@inertiajs/react", () => ({
   router: { on: () => () => undefined, visit: () => undefined },
 }));
 
+const viewport = vi.hoisted(() => ({ desktop: true }));
+vi.mock("$app/components/HeaderNavContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/components/HeaderNavContext")>()),
+  useIsBelowWide: () => !viewport.desktop,
+}));
+afterEach(() => {
+  viewport.desktop = true;
+});
+
 beforeEach(() => linkPropsByText.clear());
 
 // The nav builds every href through js-routes, which the app injects as a global.
@@ -425,6 +434,34 @@ describe("dashboard header nav", () => {
     expect(header?.className.split(" ")).toEqual(expect.arrayContaining(["hidden", "lg:flex"]));
   });
 
+  it.each([true, false])("opens one search surface on desktop (%s)", (desktop) => {
+    viewport.desktop = desktop;
+    renderNav({
+      withUser: (user) => {
+        user.headerNav = true;
+      },
+    });
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+    const field = screen.getByRole("combobox");
+    expect(field.closest('[role="dialog"]') !== null).toBe(!desktop);
+    expect(screen.getAllByRole("listbox")).toHaveLength(1);
+  });
+
+  it("opens the phone search dialog on the tap", () => {
+    viewport.desktop = false;
+    renderNav({
+      withUser: (user) => {
+        user.headerNav = true;
+      },
+    });
+    const bar = screen.getByRole("link", { name: "Gumroad home" }).parentElement;
+    if (!bar) throw new Error("Expected the phone navigation bar");
+
+    fireEvent.click(within(bar).getByRole("button", { name: "Search" }));
+
+    expect(within(screen.getByRole("dialog", { name: "Search" })).getByRole("combobox")).toBeTruthy();
+  });
+
   // The header drops links from the end when it runs out of room.
   it("puts the core destinations before the promoted ones", () => {
     renderNav({
@@ -458,7 +495,7 @@ describe("dashboard nav search", () => {
     if (!trigger) throw new Error("Expected a search trigger in the nav");
     fireEvent.click(trigger);
   };
-  const optionNames = () => screen.getAllByRole("option").map((option) => option.textContent);
+  const optionNames = () => screen.queryAllByRole("option").map((option) => option.textContent);
 
   it("offers every destination, including the ones still under Everything else", () => {
     renderNav();
@@ -466,7 +503,11 @@ describe("dashboard nav search", () => {
 
     openSearch();
 
-    expect(optionNames()).toEqual(expect.arrayContaining(["Home", "Workflows", "Sales", "Settings", "Help"]));
+    expect(optionNames()).toEqual(["New product", "New email", "New workflow", "Products", "Sales", "Payouts"]);
+    for (const name of ["Home", "Workflows", "Settings", "Help"]) {
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: name } });
+      expect(optionNames()).toContain(name);
+    }
   });
 
   it("offers the create actions the user's policies allow", () => {
@@ -493,6 +534,7 @@ describe("dashboard nav search", () => {
 
     openSearch();
 
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "community" } });
     expect(optionNames()).not.toContain("Community");
   });
 
@@ -502,20 +544,21 @@ describe("dashboard nav search", () => {
     renderNav({ path: "/customers?query=ada" });
 
     openSearch();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "community" } });
     fireEvent.click(screen.getByRole("option", { name: "Community" }));
 
     expect(sessionStorage.getItem("communities:referrer")).toBe("/customers?query=ada");
   });
 
-  // With a microphone beside it, the narrow sidebar field cut "Search" to "S…". The open bar keeps one.
-  it("keeps the sidebar field to the label and the shortcut where the browser can dictate", () => {
+  it("offers text search even when the browser exposes speech recognition", () => {
     Reflect.set(window, "webkitSpeechRecognition", vi.fn());
     try {
       renderNav();
 
       expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();
       openSearch();
-      expect(screen.getByRole("button", { name: "Dictate" })).toBeTruthy();
+      expect(screen.getByRole("combobox")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();
     } finally {
       Reflect.deleteProperty(window, "webkitSpeechRecognition");
     }

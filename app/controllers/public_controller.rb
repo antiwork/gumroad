@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class PublicController < ApplicationController
+  share_omnibar_navigation only: %i[widgets charge license_key_lookup api ping]
+
   include ActionView::Helpers::NumberHelper
 
   before_action { opt_out_of_header(:csp) } # for the use of external JS on public pages

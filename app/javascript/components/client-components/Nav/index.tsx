@@ -28,6 +28,7 @@ import { type LinkPrefetchOption } from "@inertiajs/core";
 import { Link } from "@inertiajs/react";
 import * as React from "react";
 
+import { settingPaths, settingTitles, type SettingPage } from "$app/parsers/settings";
 import { escapeRegExp } from "$app/utils";
 import { classNames } from "$app/utils/classNames";
 import { type OmnibarAgent, type OmnibarShortcut } from "$app/utils/omnibar";
@@ -38,19 +39,23 @@ import { HeaderNav } from "$app/components/client-components/Nav/header";
 import { CloseOnNavigate } from "$app/components/CloseOnNavigate";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
 import { useAppDomain, useDiscoverUrl } from "$app/components/DomainSettings";
+import { useIsBelowWide } from "$app/components/HeaderNavContext";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Nav as NavFramework, NavSection } from "$app/components/Nav";
-import { OmnibarDialog, OmnibarTrigger, useOmnibar } from "$app/components/Omnibar";
+import { OmnibarDialog, OmnibarHeader, OmnibarTrigger, useOmnibar } from "$app/components/Omnibar";
 import { usePageSearch } from "$app/components/PageSearch";
 import { useRunOnce } from "$app/components/useRunOnce";
 
+export type OmnibarNavigation = {
+  settings: SettingPage[];
+  destinations: { title: string; href: string; section: string; keywords?: string; external?: true }[];
+};
+
 type Props = {
+  navigation?: OmnibarNavigation | undefined;
   title: string;
   compact?: boolean;
 };
-
-// Matches the phone bar's transition in Nav.tsx (duration-200), less a beat so the two overlap.
-const SEARCH_EXPAND_MS = 180;
 
 export const matchesCurrentPath = ({
   href,
@@ -147,8 +152,9 @@ const renderOverflowItem = ({ key, visible: _visible, keywords: _keywords, ...li
   <ClientNavLink key={key} {...link} prefetch={false} />
 );
 
-export const Nav = (props: Props) => {
+export const Nav = ({ navigation, ...props }: Props) => {
   const routeParams = { host: useAppDomain() };
+  const dashboardRoot = Routes.root_url(routeParams);
   const loggedInUser = useLoggedInUser();
   const currentSeller = useCurrentSeller();
   const discoverUrl = useDiscoverUrl();
@@ -338,6 +344,7 @@ export const Nav = (props: Props) => {
   const pages: OmnibarShortcut[] = [
     ...visibleItems.map(({ key, text, href, keywords, onClick }) => ({
       id: key,
+      showOnEmpty: ["products", "sales", "payouts"].includes(key),
       title: text,
       href,
       keywords,
@@ -345,11 +352,31 @@ export const Nav = (props: Props) => {
     })),
     {
       id: "settings",
+      showOnEmpty: false,
       title: "Settings",
       href: Routes.settings_main_url(routeParams),
       keywords: "account preferences",
     },
-    { id: "help", title: "Help", href: Routes.help_center_root_url(routeParams), keywords: "support docs" },
+    ...(navigation?.settings ?? [])
+      .filter((page) => page !== "main")
+      .map((page) => ({
+        id: `settings-${page}`,
+        title: settingTitles[page],
+        href: new URL(settingPaths[page](), dashboardRoot).href,
+        section: "Settings",
+      })),
+    ...(navigation?.destinations ?? []).map((item) => ({
+      ...item,
+      id: item.href,
+      href: new URL(item.href, dashboardRoot).href,
+    })),
+    {
+      showOnEmpty: false,
+      id: "help",
+      title: "Help",
+      href: Routes.help_center_root_url(routeParams),
+      keywords: "support docs",
+    },
   ];
   const policies = loggedInUser?.policies;
   const actions: OmnibarShortcut[] = [
@@ -376,6 +403,17 @@ export const Nav = (props: Props) => {
   const pinned = visibleItems.filter(isPinned);
   // On trial: a horizontal header on wide screens. Phones keep the drawer either way.
   const headerNav = !!loggedInUser?.headerNav;
+  const belowWide = useIsBelowWide();
+  const headerSearch = headerNav && !belowWide;
+  const panel = {
+    pages,
+    actions,
+    pageSearch,
+    agents,
+    onClose: omnibar.hide,
+    query: omnibar.query,
+    setQuery: omnibar.setQuery,
+  };
   // The header drops links from the end when it runs out of room, so the core ones go first.
   const isCore = (item: NavItem) => CORE_ITEMS.includes(item.key);
   const headerLinks = [...pinned.filter(isCore), ...pinned.filter((item) => !isCore(item))];
@@ -385,53 +423,21 @@ export const Nav = (props: Props) => {
     visibleItems.find(matchesCurrentPath)?.key ?? ""
   ];
   const headerActions = [...actions].sort((a, b) => Number(b.id === sectionAction) - Number(a.id === sectionAction));
-  // On a phone the search field first takes the whole bar, then the search bar opens over it.
-  const [searchExpanding, setSearchExpanding] = React.useState(false);
-  React.useEffect(() => {
-    if (!searchExpanding) return;
-    const timeout = window.setTimeout(() => {
-      omnibar.show();
-      setSearchExpanding(false);
-    }, SEARCH_EXPAND_MS);
-    return () => window.clearTimeout(timeout);
-  }, [searchExpanding]);
-  const openPhoneSearch = () => {
-    const reduceMotion =
-      typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduceMotion) omnibar.show();
-    else setSearchExpanding(true);
-  };
 
   return (
     <>
       <NavFramework
         footer={<NavbarFooter />}
-        headerAction={<OmnibarTrigger variant="icon" onOpen={omnibar.show} />}
-        search={
-          // The sidebar is too narrow for "Search", the shortcut and a microphone: the label was cut to "S…".
-          // The open bar has the microphone and says it takes questions.
+        headerNav={headerNav}
+        headerAction={
           <OmnibarTrigger
-            variant="field"
+            variant="icon"
             onOpen={omnibar.show}
-            microphone={false}
-            className="mx-6 mb-6 hidden lg:flex"
+            canAsk={agents.length > 0}
+            className={headerNav ? "m-0 grid size-11 place-items-center p-0" : ""}
           />
         }
-        {...(headerNav && {
-          className: "lg:hidden",
-          phoneBar: {
-            search: (
-              <OmnibarTrigger
-                variant="field"
-                compact
-                onOpen={openPhoneSearch}
-                canAsk={agents.length > 0}
-                className="flex h-10 min-w-0 flex-1"
-              />
-            ),
-            searchExpanded: searchExpanding || omnibar.open,
-          },
-        })}
+        search={<OmnibarTrigger variant="field" onOpen={omnibar.show} className="mx-6 mb-6 hidden lg:flex" />}
         {...props}
       >
         <CloseOnNavigate />
@@ -446,19 +452,10 @@ export const Nav = (props: Props) => {
           more={overflow}
           actions={headerActions}
           homeHref={Routes.root_url()}
-          onOpenSearch={omnibar.show}
-          canAsk={agents.length > 0}
+          search={headerSearch ? <OmnibarHeader {...panel} open={omnibar.open} onOpen={omnibar.show} /> : null}
         />
       ) : null}
-      <OmnibarDialog
-        open={omnibar.open}
-        dictate={omnibar.dictate}
-        onClose={omnibar.hide}
-        pages={pages}
-        actions={actions}
-        pageSearch={pageSearch}
-        agents={agents}
-      />
+      {headerSearch ? null : <OmnibarDialog open={omnibar.open} {...panel} />}
     </>
   );
 };

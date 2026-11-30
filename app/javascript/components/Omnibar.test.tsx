@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { type OmnibarProduct, type OmnibarSale } from "$app/data/omnibar";
 
-import { OmnibarDialog, OmnibarTrigger, useOmnibar } from "$app/components/Omnibar";
+import { OmnibarDialog, OmnibarHeader, OmnibarTrigger, useOmnibar } from "$app/components/Omnibar";
 
 const visit = vi.fn();
 vi.mock("@inertiajs/react", () => ({ router: { visit: (href: string) => visit(href) } }));
@@ -66,8 +66,9 @@ const Harness = () => {
     <>
       <OmnibarTrigger variant="field" onOpen={omnibar.show} />
       <OmnibarDialog
+        query={omnibar.query}
+        setQuery={omnibar.setQuery}
         open={omnibar.open}
-        dictate={omnibar.dictate}
         onClose={omnibar.hide}
         pages={pages}
         actions={actions}
@@ -78,23 +79,6 @@ const Harness = () => {
 
 const trigger = () => screen.getByRole("button", { name: "Search" });
 
-// A stand-in for the browser's recogniser: `hear` plays back what it would have heard.
-class FakeRecognition {
-  static last: FakeRecognition | null = null;
-  lang = "";
-  interimResults = false;
-  onresult: ((event: { results: { transcript: string }[][] }) => void) | null = null;
-  onend: (() => void) | null = null;
-  onerror: ((event: { error: string }) => void) | null = null;
-  start = vi.fn();
-  abort = vi.fn();
-  constructor() {
-    FakeRecognition.last = this;
-  }
-  hear(...phrases: string[]) {
-    this.onresult?.({ results: phrases.map((transcript) => [{ transcript }]) });
-  }
-}
 const openBar = () => {
   render(<Harness />);
   trigger().focus();
@@ -124,11 +108,68 @@ const deferred = <T,>() => {
   };
 };
 
+describe("desktop header omnibar", () => {
+  const Header = () => {
+    const { open, show, hide, query, setQuery } = useOmnibar();
+    return (
+      <>
+        <button type="button">Outside</button>
+        <OmnibarHeader
+          query={query}
+          setQuery={setQuery}
+          open={open}
+          onOpen={show}
+          onClose={hide}
+          pages={pages}
+          actions={actions}
+        />
+      </>
+    );
+  };
+
+  it("accepts text in the closed field and keeps the same input after dismissal", async () => {
+    render(<Header />);
+    const field = screen.getByRole("combobox");
+    expect(field.getAttribute("aria-expanded")).toBe("false");
+
+    type(field, "widget");
+    expect(document.activeElement).toBe(field);
+    await settleSearch();
+    expect(screen.getByRole("option", { name: "Beautiful widget" })).toBeTruthy();
+    fireEvent.keyDown(field, { key: "Escape" });
+
+    expect(screen.getByRole("combobox")).toBe(field);
+    expect(field).toHaveProperty("value", "");
+    expect(field.hasAttribute("aria-activedescendant")).toBe(false);
+    expect(searchProducts.mock.calls[0]?.[1].aborted).toBe(true);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.click(field);
+    expect(activeOption(field)?.textContent).toBe("New product");
+  });
+
+  it("restores shortcut focus and lets focus leave the field", () => {
+    document.body.classList.add("mac");
+    render(<Header />);
+    const outside = screen.getByRole("button", { name: "Outside" });
+    const field = screen.getByRole("combobox");
+    outside.focus();
+    fireEvent.keyDown(outside, { key: "k", metaKey: true });
+    expect(document.activeElement).toBe(field);
+    fireEvent.keyDown(field, { key: "k", metaKey: true });
+    expect(document.activeElement).toBe(outside);
+    fireEvent.click(field);
+    act(() => outside.focus());
+    expect(document.activeElement).toBe(outside);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+});
+
 describe("Omnibar", () => {
   it("opens from the field with the cursor in it and every place and action listed", () => {
     const input = openBar();
 
     expect(document.activeElement).toBe(input);
+    expect(input).toHaveProperty("placeholder", "Search dashboard");
     expect(optionNames()).toEqual(["New product", "Products", "Sales", "Payouts", "Community", "Discover"]);
     expect(within(screen.getByRole("group", { name: "Go to" })).getAllByRole("option")).toHaveLength(5);
     expect(activeOption(input)?.textContent).toBe("New product");
@@ -407,21 +448,25 @@ describe("Omnibar", () => {
   describe("keyboard shortcut", () => {
     const press = (init: KeyboardEventInit) => fireEvent.keyDown(document.body, { key: "k", code: "KeyK", ...init });
 
-    it("opens on Ctrl+K and keeps the key from the browser", () => {
+    it("toggles on Ctrl+K and keeps the key from the browser", () => {
       render(<Harness />);
 
       // fireEvent returns false when the handler prevented the default action.
       expect(press({ ctrlKey: true })).toBe(false);
       expect(screen.getByRole("combobox")).toBeTruthy();
+      expect(press({ ctrlKey: true })).toBe(false);
+      expect(screen.queryByRole("combobox")).toBeNull();
     });
 
-    it("opens on ⌘K on a Mac", () => {
+    it("toggles on ⌘K on a Mac and ignores key repeat", () => {
       document.body.className = "mac";
       render(<Harness />);
 
       press({ metaKey: true });
-
+      press({ metaKey: true, repeat: true });
       expect(screen.getByRole("combobox")).toBeTruthy();
+      fireEvent.keyDown(screen.getByRole("combobox"), { key: "k", metaKey: true });
+      expect(screen.queryByRole("combobox")).toBeNull();
     });
 
     // Ctrl+K deletes to the end of the line in every macOS text field.
@@ -479,40 +524,6 @@ describe("Omnibar", () => {
 });
 
 describe("Omnibar extras", () => {
-  afterEach(() => {
-    Reflect.deleteProperty(window, "webkitSpeechRecognition");
-    FakeRecognition.last = null;
-  });
-
-  it("offers no microphone where the browser cannot dictate", () => {
-    openBar();
-
-    expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();
-  });
-
-  it("opens listening from the field's microphone and types what it hears", () => {
-    Reflect.set(window, "webkitSpeechRecognition", FakeRecognition);
-    render(<Harness />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
-    const input = screen.getByRole<HTMLInputElement>("combobox");
-    expect(FakeRecognition.last?.start).toHaveBeenCalled();
-    expect(input.placeholder).toBe("Listening…");
-
-    act(() => FakeRecognition.last?.hear("pro", "widget"));
-    expect(input.value).toBe("pro widget");
-  });
-
-  it("says so when the microphone is blocked", () => {
-    Reflect.set(window, "webkitSpeechRecognition", FakeRecognition);
-    render(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
-
-    act(() => FakeRecognition.last?.onerror?.({ error: "not-allowed" }));
-
-    expect(screen.getByRole("alert").textContent).toContain("microphone is blocked");
-  });
-
   it("filters the page being viewed without leaving it", () => {
     const onSearch = vi.fn();
     const Page = () => {
@@ -521,6 +532,8 @@ describe("Omnibar extras", () => {
         <>
           <OmnibarTrigger variant="field" onOpen={omnibar.show} />
           <OmnibarDialog
+            query={omnibar.query}
+            setQuery={omnibar.setQuery}
             open={omnibar.open}
             onClose={omnibar.hide}
             pages={pages}
@@ -550,6 +563,8 @@ describe("Omnibar extras", () => {
         <>
           <OmnibarTrigger variant="field" onOpen={omnibar.show} canAsk />
           <OmnibarDialog
+            query={omnibar.query}
+            setQuery={omnibar.setQuery}
             open={omnibar.open}
             onClose={omnibar.hide}
             pages={[]}
@@ -562,7 +577,9 @@ describe("Omnibar extras", () => {
     render(<Page />);
     fireEvent.click(screen.getByRole("button", { name: "Search or ask" }));
 
-    type(screen.getByRole("combobox", { name: "Search products, sales and pages, or ask Claude" }), "x");
+    const input = screen.getByRole("combobox", { name: "Search products, sales and pages, or ask Claude" });
+    expect(input).toHaveProperty("placeholder", "Search or ask");
+    type(input, "x");
     fireEvent.click(screen.getByRole("option", { name: /Ask Claude “x”/u }));
 
     expect(open).toHaveBeenCalledWith("https://claude.example/?q=x", "_blank", "noopener");

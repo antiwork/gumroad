@@ -29,6 +29,9 @@ export type OmnibarShortcut = {
   title: string;
   href: string;
   keywords?: string;
+  section?: string;
+  showOnEmpty?: boolean;
+  external?: true;
   onSelect?: (() => void) | undefined;
 };
 // Each group: undefined while its request is out, null when it failed.
@@ -48,10 +51,34 @@ export const matchesQuery = (query: string, ...values: (string | null | undefine
     .every((term) => text.includes(term));
 };
 
-const shortcutItems = (kind: "page" | "action", shortcuts: OmnibarShortcut[], query: string): OmnibarItem[] =>
-  shortcuts
-    .filter((shortcut) => matchesQuery(query, shortcut.title, shortcut.keywords))
-    .map(({ id, title, href, onSelect }) => ({ id: `${kind}:${id}`, kind, title, href, onSelect }));
+const matchesDestinationName = (term: string, title: string, section?: string) =>
+  [title, ...(section ? [`${section} ${title}`, `${title} ${section}`] : [])].some((name) => normalize(name) === term);
+
+const shortcutItems = (kind: "page" | "action", shortcuts: OmnibarShortcut[], query: string): OmnibarItem[] => {
+  const term = normalize(query);
+  const rank = (shortcut: OmnibarShortcut) => {
+    const title = normalize(shortcut.title);
+    if (matchesDestinationName(term, shortcut.title, shortcut.section)) return 0;
+    if (title.startsWith(term)) return 1;
+    return 2;
+  };
+  return shortcuts
+    .filter((shortcut) =>
+      term
+        ? matchesQuery(term, shortcut.title, shortcut.section, shortcut.keywords)
+        : !shortcut.section && shortcut.showOnEmpty !== false,
+    )
+    .sort((a, b) => rank(a) - rank(b))
+    .map(({ id, title, href, section, onSelect, external }) => ({
+      id: `${kind}:${id}`,
+      kind,
+      title,
+      href,
+      ...(section && { detail: section }),
+      ...(external && { external }),
+      onSelect,
+    }));
+};
 
 /**
  * The bar's rows, in the order they are shown. A row only ever appears below the rows already on
@@ -108,12 +135,14 @@ export const buildOmnibarGroups = ({
         : [];
   const goTo = { title: "Go to", items: shortcutItems("page", pages, trimmed) };
   const quickActions = { title: "Quick actions", items: shortcutItems("action", actions, trimmed) };
-  const groups: OmnibarGroup[] = [
-    { title: "On this page", items: onThisPage },
-    // Unfiltered, the places fill the panel, so the few actions lead. Once typing, places lead:
-    // "pro" and Enter opens Products, not a new product.
-    ...(trimmed ? [goTo, quickActions] : [quickActions, goTo]),
-  ];
+  const localSearch = { title: "On this page", items: onThisPage };
+  const exactDestination =
+    trimmed && goTo.items[0] && matchesDestinationName(normalize(trimmed), goTo.items[0].title, goTo.items[0].detail);
+  const groups: OmnibarGroup[] = exactDestination
+    ? [goTo, localSearch, quickActions]
+    : trimmed
+      ? [localSearch, goTo, quickActions]
+      : [localSearch, quickActions, goTo];
   const productsSettled = results.products !== undefined;
   const settled = productsSettled && results.sales !== undefined;
 

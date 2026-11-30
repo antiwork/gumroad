@@ -31,7 +31,7 @@ describe "Dashboard header nav", type: :system, js: true do
         expect(page).to have_link("Home")
         expect(page).to have_link("Products")
         expect(page).to have_link("Sales")
-        expect(page).to have_button("Search")
+        expect(page).to have_field("Search products, sales and pages")
         expect(page).to have_link("New product")
         expect(page).not_to have_button("Everything else")
 
@@ -68,11 +68,28 @@ describe "Dashboard header nav", type: :system, js: true do
     it "opens the search bar from the field in the middle" do
       visit dashboard_path
 
-      within(header) { click_on "Search" }
-      fill_in "Search products, sales and pages", with: "widg"
+      within(header) { fill_in "Search products, sales and pages", with: "widg" }
       find("[role=option]", text: "Beautiful widget").click
 
       expect(page).to have_current_path(edit_link_path(product))
+    end
+
+    it "opens Billing with Enter from a page that has its own search" do
+      visit products_path
+      field = within(header) { find_field("Search products, sales and pages") }
+      field.set("billing")
+      expect(find("[role=option][aria-selected=true]", text: "Billing")[:href]).to eq(settings_billing_url(host: DOMAIN))
+      field.send_keys(:enter)
+      expect(page).to have_current_path(settings_billing_path)
+    end
+
+    it "links to dashboard subsections from Saved on a seller subdomain" do
+      visit wishlists_url(host: seller.subdomain_with_protocol)
+      field = within(header) { find_field("Search products, sales and pages") }
+      field.set("drafts")
+      expect(find("[role=option][aria-selected=true]", text: "Drafts")[:href]).to eq(drafts_emails_url(host: DOMAIN))
+      field.set("billing")
+      expect(find("[role=option][aria-selected=true]", text: "Billing")[:href]).to eq(settings_billing_url(host: DOMAIN))
     end
 
     it "logs out from the account menu at the right end" do
@@ -97,8 +114,7 @@ describe "Dashboard header nav", type: :system, js: true do
       visit products_path
 
       expect(page).not_to have_button("Toggle Search")
-      within(header) { click_on "Search" }
-      fill_in "Search products, sales and pages", with: "widg"
+      within(header) { fill_in "Search products, sales and pages", with: "widg" }
       find("[role=option]", text: "Search products for “widg”").click
 
       expect(page).to have_current_path(products_path, ignore_query: true)

@@ -8,6 +8,7 @@ import { HeaderNav, useWrappedChildren } from "$app/components/client-components
 import { CurrentSellerProvider, type CurrentSeller } from "$app/components/CurrentSeller";
 import { DomainSettingsProvider } from "$app/components/DomainSettings";
 import { LoggedInUserProvider, type LoggedInUser } from "$app/components/LoggedInUser";
+import { OmnibarHeader, useOmnibar } from "$app/components/Omnibar";
 
 vi.mock("@inertiajs/react", () => ({
   Link: ({
@@ -118,9 +119,23 @@ const user: LoggedInUser = {
   },
 };
 
+const Search = () => {
+  const { open, show, hide, query, setQuery } = useOmnibar();
+  return (
+    <OmnibarHeader
+      query={query}
+      setQuery={setQuery}
+      open={open}
+      onOpen={show}
+      onClose={hide}
+      pages={[]}
+      actions={actions}
+    />
+  );
+};
+
 const renderHeader = (props: Partial<React.ComponentProps<typeof HeaderNav>> = {}, path = "/products") => {
   window.history.replaceState({}, "", path);
-  const onOpenSearch = vi.fn();
   render(
     <DomainSettingsProvider
       value={{
@@ -135,12 +150,12 @@ const renderHeader = (props: Partial<React.ComponentProps<typeof HeaderNav>> = {
     >
       <LoggedInUserProvider value={user}>
         <CurrentSellerProvider value={seller}>
-          <HeaderNav links={links} more={more} actions={actions} homeHref="/" onOpenSearch={onOpenSearch} {...props} />
+          <HeaderNav links={links} more={more} actions={actions} homeHref="/" search={<Search />} {...props} />
         </CurrentSellerProvider>
       </LoggedInUserProvider>
     </DomainSettingsProvider>,
   );
-  return { onOpenSearch, nav: screen.getByRole("navigation", { name: "Main" }) };
+  return { nav: screen.getByRole("navigation", { name: "Main" }) };
 };
 const menuItems = () => screen.getAllByRole("menuitem").map((entry) => entry.textContent);
 
@@ -161,11 +176,11 @@ describe("HeaderNav", () => {
   });
 
   it("opens search from the field in the middle", () => {
-    const { onOpenSearch, nav } = renderHeader();
+    const { nav } = renderHeader();
 
-    fireEvent.click(within(nav).getByRole("button", { name: "Search" }));
+    fireEvent.click(within(nav).getByRole("combobox"));
 
-    expect(onOpenSearch).toHaveBeenCalledTimes(1);
+    expect(within(nav).getByRole("listbox")).toBeTruthy();
   });
 
   describe("More", () => {
@@ -319,7 +334,7 @@ describe("HeaderNav rows", () => {
     const { nav } = renderHeader();
 
     const { top, links } = rows(nav);
-    expect(within(top).getByRole("button", { name: "Search" })).toBeTruthy();
+    expect(within(top).getByRole("combobox")).toBeTruthy();
     expect(within(top).queryByRole("link", { name: "Products" })).toBeNull();
     expect(within(links).getByRole("link", { name: "Products" })).toBeTruthy();
   });
@@ -327,7 +342,9 @@ describe("HeaderNav rows", () => {
   it("gives search and the create button the same height", () => {
     const { nav } = renderHeader();
 
-    expect(within(nav).getByRole("button", { name: "Search" }).parentElement?.className.split(" ")).toContain("h-12");
+    const { top } = rows(nav);
+    expect(top.children[1]?.contains(within(nav).getByRole("combobox"))).toBe(true);
+    expect(top.children[1]?.classList.contains("h-12")).toBe(true);
     expect(within(nav).getByRole("link", { name: "New product" }).parentElement?.className.split(" ")).toContain(
       "h-12",
     );
@@ -337,8 +354,8 @@ describe("HeaderNav rows", () => {
   it("centres the search field and caps its width", () => {
     const { nav } = renderHeader();
 
-    expect(within(nav).getByRole("button", { name: "Search" }).parentElement?.parentElement?.className).toContain(
-      "grid-cols-[minmax(max-content,1fr)_minmax(0,48rem)_minmax(max-content,1fr)]",
+    expect(rows(nav).top.className).toContain(
+      "grid-cols-[minmax(max-content,1fr)_minmax(0,22rem)_minmax(max-content,1fr)]",
     );
   });
 });

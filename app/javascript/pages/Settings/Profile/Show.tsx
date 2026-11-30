@@ -88,6 +88,7 @@ type ProfilePageProps = {
 } & ProfileProps;
 
 export default function SettingsPage() {
+  const page = usePage();
   const {
     creator_profile,
     profile_settings,
@@ -100,7 +101,7 @@ export default function SettingsPage() {
     theme_options,
     username,
     email_confirmation,
-  } = cast<ProfilePageProps>(usePage().props);
+  } = cast<ProfilePageProps>(page.props);
   const loggedInUser = useLoggedInUser();
   const [creatorProfile, setCreatorProfile] = React.useState(creator_profile);
   React.useEffect(() => setCreatorProfile(creator_profile), [creator_profile]);
@@ -154,7 +155,18 @@ export default function SettingsPage() {
   );
 
   const uid = React.useId();
-  const [tab, setTab] = React.useState<ProfileSettingsTab>("about");
+  const url = new URL(page.url, "http://localhost");
+  const requestedTab = url.searchParams.get("tab");
+  const customLandingPageActive = custom_html_pages_enabled && has_custom_landing_page;
+  const tab =
+    requestedTab === "design" || requestedTab === "share" || (requestedTab === "pages" && !customLandingPageActive)
+      ? requestedTab
+      : "about";
+  const setTab = (next: ProfileSettingsTab) => {
+    if (next === "about") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    router.replace({ url: url.pathname + url.search + url.hash, preserveScroll: true, preserveState: true });
+  };
   const profileUrl = creatorProfile.subdomain ? Routes.root_url({ host: creatorProfile.subdomain }) : Routes.root_url();
 
   const [isSaving, setIsSaving] = React.useState(false);
@@ -291,7 +303,6 @@ export default function SettingsPage() {
   // the group's tab stop.
   const hasChosenFont = FONT_CHOICES.includes(profileSettings.font);
 
-  const customLandingPageActive = custom_html_pages_enabled && has_custom_landing_page;
   const showPagesTab = !customLandingPageActive;
   const showCustomLandingPagePreview = customLandingPageActive && tab !== "design";
   const showThemeWithoutPublicUrl = customLandingPageActive && tab === "design";

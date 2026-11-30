@@ -10,7 +10,6 @@ import { matchesCurrentPath, type NavItem } from "$app/components/client-compone
 import { AccountPopover } from "$app/components/client-components/Nav/footer";
 import { Logo } from "$app/components/Logo";
 import { NavigationButtonInertia } from "$app/components/NavigationButton";
-import { OmnibarTrigger } from "$app/components/Omnibar";
 import { Popover, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { Menu, MenuItem } from "$app/components/ui/Menu";
 
@@ -110,7 +109,7 @@ const CreateButton = ({ actions }: { actions: OmnibarShortcut[] }) => {
   const [first, ...others] = actions;
   if (!first) return null;
   // The two halves read as one button, so neither lifts on its own.
-  const joined = "whitespace-nowrap hover:translate-0 hover:shadow-none";
+  const joined = "border-accent-foreground whitespace-nowrap hover:translate-0 hover:shadow-none";
 
   return (
     // h-12 matches the search field, and both halves stretch to it.
@@ -118,7 +117,7 @@ const CreateButton = ({ actions }: { actions: OmnibarShortcut[] }) => {
       <NavigationButtonInertia
         href={first.href}
         color="accent"
-        className={classNames(joined, others.length > 0 && "rounded-r-none")}
+        className={classNames(joined, insetRing, "focus-visible:outline-solid", others.length > 0 && "rounded-r-none")}
       >
         {first.title}
       </NavigationButtonInertia>
@@ -163,15 +162,13 @@ export const HeaderNav = ({
   more,
   actions,
   homeHref,
-  onOpenSearch,
-  canAsk = false,
+  search,
 }: {
   links: NavItem[];
   more: NavItem[];
   actions: OmnibarShortcut[];
   homeHref: string;
-  onOpenSearch: (options?: { dictate?: boolean }) => void;
-  canAsk?: boolean;
+  search: React.ReactNode;
 }) => {
   const [rowRef, wrapped, slack] = useWrappedChildren(links.map((item) => item.key));
   const menuItems = [...links.filter((item) => wrapped.includes(item.key)), ...more];
@@ -179,21 +176,21 @@ export const HeaderNav = ({
   const row = "flex items-center bg-black px-4 text-white lg:px-8 dark:text-foreground";
 
   return (
-    // Two rows, 4rem and 3rem: the layout publishes their sum as --dashboard-header-height.
+    // Two rows, 5rem and 3rem: the layout publishes their sum as --dashboard-header-height.
     <nav aria-label="Main" className="hidden shrink-0 flex-col lg:flex">
       {/* Equal side columns keep the capped search in the middle of the screen; each still grows
           to fit its content, so on a narrow screen the search gives way before they do. */}
       <div
         className={classNames(
           row,
-          "grid h-16 grid-cols-[minmax(max-content,1fr)_minmax(0,48rem)_minmax(max-content,1fr)] gap-4",
+          "grid h-20 grid-cols-[minmax(max-content,1fr)_minmax(0,22rem)_minmax(max-content,1fr)] gap-8",
         )}
       >
-        <a href={homeHref} aria-label="Dashboard" className="flex items-center justify-self-start no-underline">
+        <a href={homeHref} aria-label="Gumroad dashboard" className="flex items-center justify-self-start no-underline">
           <Logo className="text-2xl" />
         </a>
-        <OmnibarTrigger variant="field" onOpen={onOpenSearch} canAsk={canAsk} className="flex h-12 w-full" />
-        <div className="flex items-center gap-4 justify-self-end">
+        {search}
+        <div className="flex items-center gap-6 justify-self-end">
           <CreateButton actions={actions} />
           <AccountPopover placement="header" />
         </div>

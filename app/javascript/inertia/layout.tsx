@@ -3,7 +3,7 @@ import React from "react";
 
 import MetaTags, { type MetaTag } from "$app/layouts/components/MetaTags";
 
-import { Nav } from "$app/components/client-components/Nav";
+import { Nav, type OmnibarNavigation } from "$app/components/client-components/Nav";
 import { CurrentSellerProvider, parseCurrentSeller } from "$app/components/CurrentSeller";
 import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { type LoggedInUser, LoggedInUserProvider, parseLoggedInUser } from "$app/components/LoggedInUser";
@@ -13,6 +13,7 @@ import Alert, { type AlertPayload } from "$app/components/server-components/Aler
 import { useFlashMessage } from "$app/components/useFlashMessage";
 
 type PageProps = {
+  omnibar_navigation?: OmnibarNavigation;
   _inertia_meta?: MetaTag[];
   flash?: AlertPayload | null;
   logged_in_user: LoggedInUser | null;
@@ -38,7 +39,8 @@ type PageProps = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  const { flash, logged_in_user, current_seller, is_mobile_app_web_view } = usePage<PageProps>().props;
+  const { flash, logged_in_user, current_seller, is_mobile_app_web_view, omnibar_navigation } =
+    usePage<PageProps>().props;
   useFlashMessage(flash);
   const loggedInUser = parseLoggedInUser(logged_in_user);
 
@@ -54,11 +56,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               id="inertia-shell"
               className={
                 loggedInUser?.headerNav
-                  ? "flex h-dvh flex-col lg:[--dashboard-header-height:7rem]"
+                  ? "flex h-dvh flex-col lg:[--dashboard-header-height:8rem]"
                   : "flex h-dvh flex-col lg:flex-row"
               }
             >
-              {logged_in_user && !is_mobile_app_web_view ? <Nav title="Dashboard" /> : null}
+              {logged_in_user && !is_mobile_app_web_view ? (
+                <Nav title="Dashboard" navigation={omnibar_navigation} />
+              ) : null}
               <main scroll-region="" className="flex flex-1 flex-col overflow-y-auto [contain:paint]">
                 {/* Without the nav there is no search bar, so pages keep their own search. */}
                 <HeaderNavContext.Provider
