@@ -174,6 +174,13 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
       expect(response.parsed_body.deep_symbolize_keys[:customers].size).to eq(3)
     end
 
+    it "ignores a nested page param instead of raising" do
+      get :paged, params: { page: { a: "1" } }
+
+      expect(response).to be_successful
+      expect(response.parsed_body.deep_symbolize_keys[:customers].size).to eq(3)
+    end
+
     it "ignores a non-numeric amount filter instead of raising" do
       seller.update!(currency_type: Currency::EUR)
       allow(controller).to receive(:get_rate).and_return("1.0")
