@@ -39,10 +39,9 @@ import { HeaderNav } from "$app/components/client-components/Nav/header";
 import { CloseOnNavigate } from "$app/components/CloseOnNavigate";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
 import { useAppDomain, useDiscoverUrl } from "$app/components/DomainSettings";
-import { useIsBelowWide } from "$app/components/HeaderNavContext";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Nav as NavFramework, NavSection } from "$app/components/Nav";
-import { OmnibarDialog, OmnibarHeader, OmnibarTrigger, useOmnibar } from "$app/components/Omnibar";
+import { OmnibarDialog, OmnibarTrigger, useOmnibar } from "$app/components/Omnibar";
 import { usePageSearch } from "$app/components/PageSearch";
 import { useRunOnce } from "$app/components/useRunOnce";
 
@@ -53,7 +52,6 @@ export type OmnibarNavigation = {
 
 type Props = {
   navigation?: OmnibarNavigation | undefined;
-  showFirstProductAction?: boolean;
   title: string;
   compact?: boolean;
 };
@@ -153,7 +151,7 @@ const renderOverflowItem = ({ key, visible: _visible, keywords: _keywords, ...li
   <ClientNavLink key={key} {...link} prefetch={false} />
 );
 
-export const Nav = ({ navigation, showFirstProductAction = false, ...props }: Props) => {
+export const Nav = ({ navigation, ...props }: Props) => {
   const routeParams = { host: useAppDomain() };
   const dashboardRoot = Routes.root_url(routeParams);
   const loggedInUser = useLoggedInUser();
@@ -405,8 +403,6 @@ export const Nav = ({ navigation, showFirstProductAction = false, ...props }: Pr
 
   const pinned = visibleItems.filter(isPinned);
   // On trial: a horizontal header on wide screens. Phones keep the drawer either way.
-  const belowWide = useIsBelowWide();
-  const headerSearch = headerNav && !belowWide;
   const panel = {
     pages,
     actions,
@@ -449,14 +445,11 @@ export const Nav = ({ navigation, showFirstProductAction = false, ...props }: Pr
         <HeaderNav
           links={headerLinks}
           more={overflow}
-          firstProductHref={
-            showFirstProductAction && policies?.product.create ? Routes.new_product_url(routeParams) : undefined
-          }
           homeHref={Routes.root_url()}
-          search={headerSearch ? <OmnibarHeader {...panel} open={omnibar.open} onOpen={omnibar.show} /> : null}
+          search={<OmnibarTrigger variant="compact" onOpen={omnibar.show} canAsk={agents.length > 0} />}
         />
       ) : null}
-      {headerSearch ? null : <OmnibarDialog open={omnibar.open} sidebar={!headerNav} {...panel} />}
+      <OmnibarDialog open={omnibar.open} sidebar={!headerNav} {...panel} />
     </>
   );
 };

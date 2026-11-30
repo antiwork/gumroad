@@ -24,6 +24,11 @@ describe "Dashboard header nav", type: :system, js: true do
   context "for a seller on the trial" do
     before { Feature.activate_user(:dashboard_header_nav, seller) }
 
+    def open_search
+      within(header) { click_button "Search" }
+      find("[role=dialog] input[role=combobox]:focus")
+    end
+
     it "keeps creation off Home after the first product" do
       visit dashboard_path
 
@@ -31,7 +36,7 @@ describe "Dashboard header nav", type: :system, js: true do
         expect(page).to have_link("Home")
         expect(page).to have_link("Products")
         expect(page).to have_link("Sales")
-        expect(page).to have_field("Search products, sales and pages")
+        expect(page).to have_button("Search")
         expect(page).not_to have_link("New product")
         expect(page).not_to have_link("Create your first product")
         expect(page).not_to have_button("Everything else")
@@ -57,7 +62,7 @@ describe "Dashboard header nav", type: :system, js: true do
 
     it "opens creation commands from search on Home" do
       visit dashboard_path
-      within(header) { fill_in "Search products, sales and pages", with: "new email" }
+      open_search.set("new email")
       find("[role=option]", text: "New email").click
       expect(page).to have_current_path(new_email_path)
     end
@@ -65,10 +70,13 @@ describe "Dashboard header nav", type: :system, js: true do
     context "before the first product" do
       let!(:product) { nil }
 
-      it "opens the editor from a single labeled button on Home" do
+      it "opens the editor from the product card in Getting started" do
         visit dashboard_path
-        expect(page).to have_link("Create your first product", exact: true, count: 1)
-        within(header) { click_on "Create your first product", exact: true }
+        expect(header).not_to have_link(href: new_product_path)
+        within("main") do
+          expect(page).to have_link(href: new_product_path, count: 1)
+          find_link(href: new_product_path, text: "Create your first product").click
+        end
         expect(page).to have_current_path(new_product_path)
       end
 
@@ -80,27 +88,30 @@ describe "Dashboard header nav", type: :system, js: true do
       end
     end
 
-    it "opens the search bar from the field in the middle" do
+    it "opens a product from the search dialog" do
       visit dashboard_path
 
-      within(header) { fill_in "Search products, sales and pages", with: "widg" }
+      open_search.set("widg")
       find("[role=option]", text: "Beautiful widget").click
 
       expect(page).to have_current_path(edit_link_path(product))
     end
 
-    it "opens Billing with Enter from a page that has its own search" do
-      visit products_path
-      field = within(header) { find_field("Search products, sales and pages") }
+    it "moves focus from Home to Billing details after Enter" do
+      visit dashboard_path
+      field = open_search
       field.set("billing")
       expect(find("[role=option][aria-selected=true]", text: "Billing")[:href]).to eq(settings_billing_url(host: DOMAIN))
       field.send_keys(:enter)
       expect(page).to have_current_path(settings_billing_path)
+      expect(page).to have_css("main h2:focus", text: "Billing details")
+      send_keys(:tab)
+      expect(page).to have_css("main :focus")
     end
 
     it "links to dashboard subsections from Saved on a seller subdomain" do
       visit wishlists_url(host: seller.subdomain_with_protocol)
-      field = within(header) { find_field("Search products, sales and pages") }
+      field = open_search
       field.set("drafts")
       expect(find("[role=option][aria-selected=true]", text: "Drafts")[:href]).to eq(drafts_emails_url(host: DOMAIN))
       field.set("billing")
@@ -130,12 +141,13 @@ describe "Dashboard header nav", type: :system, js: true do
       visit products_path
 
       expect(page).not_to have_button("Toggle Search")
-      within(header) { fill_in "Search products, sales and pages", with: "widg" }
+      open_search.set("widg")
       find("[role=option]", text: "Search products for “widg”").click
 
       expect(page).to have_current_path(products_path, ignore_query: true)
       expect(page).to have_link("Beautiful widget")
       expect(page).not_to have_link("Plain gadget")
+      expect(page).to have_css("main:focus, main :focus")
 
       click_on "Clear search for widg"
       expect(page).to have_link("Plain gadget")

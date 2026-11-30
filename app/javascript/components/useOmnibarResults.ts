@@ -19,16 +19,28 @@ import { normalizeSearchQuery } from "$app/components/Search";
 const SEARCH_DELAY_MS = 250;
 // What a keydown reports while an input method is composing, in browsers that end the composition
 // before the Enter that commits it.
-export const isComposing = (event: React.KeyboardEvent) =>
-  event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+export const isComposing = (event: KeyboardEvent) => event.isComposing || event.keyCode === 229;
 
-const visit = (href: string, newTab: boolean) => {
+const focusDestination = (subsection: boolean) => {
+  const main = document.querySelector("main");
+  if (!main || document.querySelector('[role="dialog"][data-state="open"]')) return;
+  // Settings and other tabbed pages share a header. The content heading names the destination.
+  const headings = Array.from(main.querySelectorAll<HTMLElement>("h1, h2")).filter(
+    (heading) => heading.getBoundingClientRect().height > 1,
+  );
+  const target = (subsection && headings.find((heading) => heading.tagName === "H2")) || headings[0] || main;
+  target.tabIndex = -1;
+  target.focus();
+};
+
+const visit = (href: string, newTab: boolean, onSuccess?: () => void) => {
+  const callbacks = onSuccess ? { onSuccess } : {};
   const url = new URL(href, window.location.href);
   if (newTab) window.open(href, "_blank", "noopener");
   else if (url.origin !== window.location.origin) window.location.assign(href);
   else if (url.pathname === window.location.pathname && url.searchParams.has("tab")) {
-    router.push({ url: href, preserveState: true, preserveScroll: true });
-  } else router.visit(href);
+    router.push({ url: href, preserveState: true, preserveScroll: true, ...callbacks });
+  } else router.visit(href, callbacks);
 };
 
 export type PanelProps = {
@@ -49,10 +61,8 @@ export const useOmnibarResults = ({
   actions,
   pageSearch,
   agents = [],
-  open,
-  onOpen,
   sidebar = false,
-}: PanelProps & { open: boolean; onOpen?: (() => void) | undefined; sidebar?: boolean }) => {
+}: PanelProps & { sidebar?: boolean }) => {
   const [firstAgent] = agents;
   const fieldLabel = firstAgent
     ? `Search products, sales and pages, or ask ${firstAgent.name}`
@@ -66,17 +76,10 @@ export const useOmnibarResults = ({
   const optionId = (id: string) => `${uid}-${id}`;
 
   const trimmed = query.trim();
-  const searchable = open && isSearchable(query);
+  const searchable = isSearchable(query);
   // Results for an earlier query say nothing about this one.
   const results: OmnibarResults = search.query === trimmed ? search : {};
   const searching = searchable && (results.products === undefined || results.sales === undefined);
-
-  React.useEffect(() => {
-    if (open) return;
-    pendingEnter.current = false;
-    setActiveId(null);
-    setSearch((previous) => (previous.query ? { query: "" } : previous));
-  }, [open]);
 
   React.useEffect(() => {
     if (!searchable) return;
@@ -104,24 +107,22 @@ export const useOmnibarResults = ({
 
   const groups = React.useMemo(
     () =>
-      open
-        ? buildOmnibarGroups({
-            rankDestinations: !sidebar,
-            query,
-            pages,
-            actions,
-            results,
-            searchLinks: {
-              sales: (value) => Routes.customers_path({ query: value }),
-              products: (value) => Routes.products_path({ query: value }),
-            },
-            pageSearch: pageSearch
-              ? { label: pageSearch.label, onSearch: pageSearch.onSearch, active: pageSearch.value !== "" }
-              : null,
-            agents,
-          })
-        : [],
-    [open, sidebar, query, pages, actions, results.products, results.sales, pageSearch, agents],
+      buildOmnibarGroups({
+        rankDestinations: !sidebar,
+        query,
+        pages,
+        actions,
+        results,
+        searchLinks: {
+          sales: (value) => Routes.customers_path({ query: value }),
+          products: (value) => Routes.products_path({ query: value }),
+        },
+        pageSearch: pageSearch
+          ? { label: pageSearch.label, onSearch: pageSearch.onSearch, active: pageSearch.value !== "" }
+          : null,
+        agents,
+      }),
+    [sidebar, query, pages, actions, results.products, results.sales, pageSearch, agents],
   );
   const items = groups.flatMap((group) => group.items);
   const activeItemId = nextActiveId(items, activeId);
@@ -132,7 +133,15 @@ export const useOmnibarResults = ({
       item.onSelect?.();
       onClose();
     }
-    if (!item.stay) visit(item.href, newTab || item.external === true);
+    if (item.stay) {
+      if (!sidebar) requestAnimationFrame(() => focusDestination(false));
+    } else {
+      visit(
+        item.href,
+        newTab || item.external === true,
+        sidebar ? undefined : () => focusDestination(item.kind === "page" && !!item.detail),
+      );
+    }
   };
 
   React.useEffect(() => {
@@ -185,23 +194,17 @@ export const useOmnibarResults = ({
     autoComplete: "off",
     value: query,
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-      if (!open) onOpen?.();
       pendingEnter.current = false;
       setQuery(normalizeSearchQuery(event.target.value));
     },
     onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
       // Enter and the arrows belong to an input method while it is composing.
-      if (isComposing(event)) return;
+      if (isComposing(event.nativeEvent)) return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        if (open) setActiveId(moveActiveId(items, activeItemId, event.key === "ArrowDown" ? 1 : -1));
-        else onOpen?.();
+        setActiveId(moveActiveId(items, activeItemId, event.key === "ArrowDown" ? 1 : -1));
       } else if (event.key === "Enter") {
         event.preventDefault();
-        if (!open) {
-          onOpen?.();
-          return;
-        }
         const item = items.find(({ id }) => id === activeItemId);
         if (item) select(item, event.metaKey || event.ctrlKey);
         else pendingEnter.current = searching;

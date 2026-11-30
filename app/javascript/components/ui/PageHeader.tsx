@@ -7,22 +7,6 @@ import { HeaderNavContext, isSectionTitle, TextTabsContext } from "$app/componen
 import { usePageSlots } from "$app/components/PageSlots";
 
 /**
- * Keeps Home’s first-product action on phones. The desktop trial places it in the navigation.
- */
-export const InHeaderNav = ({ children }: { children: React.ReactNode }) =>
-  React.useContext(HeaderNavContext) ? (
-    <div data-in-header-nav className="contents lg:hidden">
-      {children}
-    </div>
-  ) : (
-    children
-  );
-
-// A wide screen does not show what InHeaderNav wraps, so there it does not count as a control.
-const EMPTY_ON_WIDE =
-  "lg:[&:not(:has(:is(a,button,input,select,[role=tab]):not([data-in-header-nav],[data-in-header-nav]_*)))]:hidden";
-
-/**
  * For an empty page's placeholder: an action its page header would have carried, shown only where
  * the header leaves it out (see `empty`).
  */
@@ -52,7 +36,7 @@ export const PageHeader = React.forwardRef<
   const { footer } = usePageSlots();
   const actionsInFooter = headerNav && !titleInHeader && footer !== null;
   // Hidden while it holds no control: a search that is not filtering renders nothing.
-  const hiddenWhileEmpty = classNames("[&:not(:has(:is(a,button,input,select,[role=tab])))]:hidden", EMPTY_ON_WIDE);
+  const hiddenWhileEmpty = "[&:not(:has(:is(a,button,input,select,[role=tab])))]:hidden";
 
   return (
     <header
@@ -60,8 +44,8 @@ export const PageHeader = React.forwardRef<
         "flex flex-col gap-4 border-b border-border p-4 md:p-8",
         titleInHeader &&
           "lg:min-h-16 lg:flex-row-reverse lg:flex-wrap lg:items-center lg:justify-between lg:gap-y-2 lg:py-2",
-        // On a wide screen the title is hidden, so a header holding no control is an empty box.
-        titleInHeader && EMPTY_ON_WIDE,
+        // Keep the page heading in the accessibility tree when the header has no visible controls.
+        titleInHeader && "lg:[&:not(:has(:is(a,button,input,select,[role=tab])))]:sr-only",
         className,
       )}
       ref={ref}

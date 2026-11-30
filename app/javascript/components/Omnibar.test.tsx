@@ -5,10 +5,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { type OmnibarProduct, type OmnibarSale } from "$app/data/omnibar";
 
-import { OmnibarDialog, OmnibarHeader, OmnibarTrigger, useOmnibar } from "$app/components/Omnibar";
+import { OmnibarDialog, OmnibarTrigger, useOmnibar } from "$app/components/Omnibar";
 
-const visit = vi.fn();
-vi.mock("@inertiajs/react", () => ({ router: { visit: (href: string) => visit(href) } }));
+const visit = vi.hoisted(() => vi.fn());
+vi.mock("@inertiajs/react", () => ({ router: { visit } }));
 
 const searchProducts = vi.fn<(query: string, signal: AbortSignal) => Promise<OmnibarProduct[]>>();
 const searchSales = vi.fn<(query: string, signal: AbortSignal) => Promise<OmnibarSale[]>>();
@@ -64,7 +64,7 @@ const Harness = () => {
   const omnibar = useOmnibar();
   return (
     <>
-      <OmnibarTrigger variant="field" onOpen={omnibar.show} />
+      <OmnibarTrigger variant="compact" onOpen={omnibar.show} />
       <OmnibarDialog
         query={omnibar.query}
         setQuery={omnibar.setQuery}
@@ -77,7 +77,7 @@ const Harness = () => {
   );
 };
 
-const trigger = () => screen.getByRole("button", { name: "Search" });
+const trigger = () => screen.getByRole("button", { name: /^Search(?: (?:⌘K|Ctrl\+K))?$/u });
 
 const openBar = () => {
   render(<Harness />);
@@ -108,64 +108,29 @@ const deferred = <T,>() => {
   };
 };
 
-describe("desktop header omnibar", () => {
-  const Header = () => {
-    const { open, show, hide, query, setQuery } = useOmnibar();
-    return (
+describe("desktop search button", () => {
+  it("returns focus to the prior control when the shortcut closes the dialog", async () => {
+    document.body.classList.add("mac");
+    render(
       <>
         <button type="button">Outside</button>
-        <OmnibarHeader
-          query={query}
-          setQuery={setQuery}
-          open={open}
-          onOpen={show}
-          onClose={hide}
-          pages={pages}
-          actions={actions}
-        />
-      </>
+        <Harness />
+      </>,
     );
-  };
-
-  it("accepts text in the closed field and keeps the same input after dismissal", async () => {
-    render(<Header />);
-    const field = screen.getByRole("combobox");
-    expect(field.getAttribute("aria-expanded")).toBe("false");
-
-    type(field, "widget");
-    expect(document.activeElement).toBe(field);
-    await settleSearch();
-    expect(screen.getByRole("option", { name: "Beautiful widget" })).toBeTruthy();
-    fireEvent.keyDown(field, { key: "Escape" });
-
-    expect(screen.getByRole("combobox")).toBe(field);
-    expect(field).toHaveProperty("value", "");
-    expect(field.hasAttribute("aria-activedescendant")).toBe(false);
-    expect(searchProducts.mock.calls[0]?.[1].aborted).toBe(true);
-    expect(screen.queryByRole("listbox")).toBeNull();
-    fireEvent.click(field);
-    expect(activeOption(field)?.textContent).toBe("New product");
-  });
-
-  it("restores shortcut focus and lets focus leave the field", () => {
-    document.body.classList.add("mac");
-    render(<Header />);
     const outside = screen.getByRole("button", { name: "Outside" });
-    const field = screen.getByRole("combobox");
     outside.focus();
     fireEvent.keyDown(outside, { key: "k", metaKey: true });
-    expect(document.activeElement).toBe(field);
-    fireEvent.keyDown(field, { key: "k", metaKey: true });
+    const input = screen.getByRole("combobox");
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "k", metaKey: true });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(outside);
-    fireEvent.click(field);
-    act(() => outside.focus());
-    expect(document.activeElement).toBe(outside);
-    expect(screen.queryByRole("listbox")).toBeNull();
   });
 });
 
 describe("Omnibar", () => {
-  it("opens from the field with the cursor in it and every place and action listed", () => {
+  it("focuses the dialog input and lists the available places and actions", () => {
     const input = openBar();
 
     expect(document.activeElement).toBe(input);
@@ -202,7 +167,7 @@ describe("Omnibar", () => {
     fireEvent.keyDown(input, { key: "ArrowDown" });
     fireEvent.keyDown(input, { key: "Enter" });
 
-    expect(visit).toHaveBeenCalledWith("/products");
+    expect(visit).toHaveBeenCalledWith("/products", { onSuccess: expect.any(Function) });
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
@@ -221,7 +186,7 @@ describe("Omnibar", () => {
 
     fireEvent.click(screen.getByRole("option", { name: "Payouts" }));
 
-    expect(visit).toHaveBeenCalledWith("/payouts");
+    expect(visit).toHaveBeenCalledWith("/payouts", { onSuccess: expect.any(Function) });
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
@@ -262,10 +227,10 @@ describe("Omnibar", () => {
     fireEvent.click(screen.getByRole("option", { name: "Community" }));
 
     expect(rememberReferrer).toHaveBeenCalledTimes(1);
-    expect(visit).toHaveBeenCalledWith("/communities");
+    expect(visit).toHaveBeenCalledWith("/communities", { onSuccess: expect.any(Function) });
   });
 
-  it("puts focus back on the field that opened it", async () => {
+  it("puts focus back on the button that opened it", async () => {
     const input = openBar();
 
     fireEvent.keyDown(input, { key: "Escape" });
@@ -368,7 +333,7 @@ describe("Omnibar", () => {
         "Couldn't search your products and sales. You can still jump to a page.",
       );
       fireEvent.keyDown(input, { key: "Enter" });
-      expect(visit).toHaveBeenCalledWith("/payouts");
+      expect(visit).toHaveBeenCalledWith("/payouts", { onSuccess: expect.any(Function) });
     });
 
     it("says so when only sales could not be searched", async () => {
@@ -390,7 +355,8 @@ describe("Omnibar", () => {
       type(input, "z");
 
       expect(screen.getByRole("status").textContent).toBe("Keep typing to search your products and sales.");
-      expect(input.getAttribute("aria-expanded")).toBe("false");
+      expect(input.getAttribute("aria-expanded")).toBe("true");
+      expect(screen.getByRole("listbox").id).toBe(input.getAttribute("aria-controls"));
     });
 
     // "Copy" on an email link in a mail client puts the whole mailto: link on the clipboard.
@@ -413,7 +379,7 @@ describe("Omnibar", () => {
         expect(visit).not.toHaveBeenCalled();
         await settleSearch();
 
-        expect(visit).toHaveBeenCalledWith("/products/p1/edit");
+        expect(visit).toHaveBeenCalledWith("/products/p1/edit", { onSuccess: expect.any(Function) });
         expect(screen.queryByRole("combobox")).toBeNull();
       });
 

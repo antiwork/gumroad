@@ -238,7 +238,7 @@ describe("DashboardPage getting started", () => {
 describe("DashboardPage New product button", () => {
   const creator: LoggedInUser = {
     ...loggedInUser,
-    policies: { ...loggedInUser.policies, product: { create: true } },
+    policies: { ...loggedInUser.policies, product: { create: true }, settings_payments_user: { show: true } },
   };
   it("shows beside the sidebar", () => {
     renderDashboard(minor, {}, creator);
@@ -246,10 +246,21 @@ describe("DashboardPage New product button", () => {
     expect(screen.getByRole("link", { name: "New product" })).toBeTruthy();
   });
 
-  it("keeps the trial's first-product action on phones and leaves it out after creation", () => {
+  it("keeps the first-product action in its original checklist position", () => {
+    renderDashboard(
+      minor,
+      { getting_started_dismissed: false, getting_started_stats: { first_product: false } },
+      { ...creator, headerNav: true },
+    );
+    const card = screen.getByRole("link", { name: /Create your first product/u });
+    expect(card.parentElement?.children[2]).toBe(card);
+    expect(card.getAttribute("data-status")).toBe("pending");
+    expect(screen.queryByRole("link", { name: "New product" })).toBeNull();
+  });
+
+  it("keeps one first-product link when the checklist is dismissed and removes it after creation", () => {
     renderDashboard(minor, { getting_started_stats: { first_product: false } }, { ...creator, headerNav: true });
-    const first = screen.getByRole("link", { name: "Create your first product" });
-    expect(first.parentElement?.classList.contains("lg:hidden")).toBe(true);
+    expect(screen.getByRole("link", { name: "Create your first product" })).toBeTruthy();
     cleanup();
     renderDashboard(minor, { getting_started_stats: { first_product: true } }, { ...creator, headerNav: true });
     expect(screen.queryByRole("link", { name: /^(New product|Create your first product)$/u })).toBeNull();

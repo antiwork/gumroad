@@ -69,14 +69,13 @@ const useOmnibarShortcut = () => {
 };
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
-/** "field" looks like a search field and is placed by `className`; "icon" is the phone header's button. */
 export const OmnibarTrigger = ({
   variant,
   onOpen,
   className,
   canAsk = false,
 }: {
-  variant: "field" | "icon";
+  variant: "field" | "icon" | "compact";
   onOpen: () => void;
   className?: string;
   // With an assistant connected the bar takes questions too, and says so.
@@ -97,6 +96,31 @@ export const OmnibarTrigger = ({
         onClick={onOpen}
       >
         <SearchIcon className="size-5" aria-hidden />
+      </button>
+    );
+  }
+
+  if (variant === "compact") {
+    return (
+      <button
+        type="button"
+        className="group flex h-12 shrink-0 cursor-pointer items-center rounded-lg all-unset focus-visible:outline-none"
+        aria-haspopup="dialog"
+        aria-keyshortcuts={shortcut?.keys}
+        onClick={(event) => {
+          event.currentTarget.focus();
+          onOpen();
+        }}
+      >
+        <span className="flex h-9 items-center gap-2 rounded-lg border border-white/40 px-3 whitespace-nowrap group-hover:border-white/70 group-hover:text-accent group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-white forced-colors:border-[ButtonText]">
+          <SearchIcon className="size-[1.125rem] shrink-0 translate-y-px" aria-hidden />
+          <span className="inline-flex items-baseline gap-2 leading-none">
+            {label}
+            {shortcut ? (
+              <kbd className="font-[inherit] text-sm leading-none text-white/70">{shortcut.label}</kbd>
+            ) : null}
+          </span>
+        </span>
       </button>
     );
   }
@@ -148,241 +172,129 @@ const KindIcon = ({
   return <Icon className={className} aria-hidden />;
 };
 
-type HeaderField = {
-  open: boolean;
-  onOpen: () => void;
-  inputRef: React.RefObject<HTMLInputElement>;
-};
-
-const OmnibarPanel = ({ header, ...props }: PanelProps & { header?: HeaderField }) => {
-  const open = header?.open ?? true;
+const OmnibarPanel = (props: PanelProps) => {
   const shortcut = useOmnibarShortcut();
   const placeholder = props.agents?.length ? "Search or ask" : "Search dashboard";
-  const { onClose } = props;
-  const { uid, listId, searching, groups, items, activeItemId, note, inputProps, optionProps } = useOmnibarResults({
-    ...props,
-    open,
-    onOpen: header?.onOpen,
-  });
+  const { uid, listId, searching, groups, items, activeItemId, note, inputProps, optionProps } =
+    useOmnibarResults(props);
   return (
     <>
-      <div
-        className={classNames(
-          "flex h-12 shrink-0 items-center",
-          header ? "h-[calc(3rem-2px)]" : "border-b-2 border-transparent has-[input:focus-visible]:border-foreground",
-        )}
-      >
-        <InputGroup
-          className="h-full min-h-0 min-w-0 flex-1 cursor-text rounded-none border-0 bg-transparent pr-0 focus-within:outline-none"
-          onClick={
-            header
-              ? () => {
-                  header.inputRef.current?.focus();
-                  header.onOpen();
-                }
-              : undefined
-          }
-        >
+      <div className="flex h-12 shrink-0 items-center border-b-2 border-transparent has-[input:focus-visible]:border-foreground lg:border-b-0">
+        <InputGroup className="h-full min-h-0 min-w-0 flex-1 cursor-text rounded-none border-0 bg-transparent pr-0 focus-within:outline-none">
           <label htmlFor={uid} aria-hidden className="flex shrink-0 cursor-text">
             {searching ? <LoadingSpinner className="size-5" /> : <SearchIcon className="size-5 text-muted" />}
           </label>
           <Input
             id={uid}
-            ref={header?.inputRef}
             className="mr-0 h-full min-w-0 py-0 pr-0 placeholder:text-foreground/65 focus:outline-none"
-            aria-keyshortcuts={header ? shortcut?.keys : undefined}
             {...inputProps}
-            aria-expanded={header ? open : items.length > 0}
-            aria-controls={open ? listId : undefined}
+            aria-expanded
+            aria-controls={listId}
             placeholder={placeholder}
           />
         </InputGroup>
-        {open ? (
-          <button
-            type="button"
-            className={classNames(
-              "grid h-full w-12 shrink-0 cursor-pointer place-items-center rounded text-foreground/70 all-unset hover:bg-active-bg hover:text-foreground",
-              focusRing,
-              "focus-visible:-outline-offset-2",
-            )}
-            aria-label="Close"
-            onClick={() => {
-              header?.inputRef.current?.focus();
-              onClose();
-            }}
-          >
-            <X className="size-4" aria-hidden />
-          </button>
-        ) : (
-          <label
-            htmlFor={uid}
-            className="grid h-full w-12 shrink-0 cursor-text place-items-center"
-            onClick={header?.onOpen}
-          >
-            {shortcut ? (
-              <kbd
-                aria-hidden
-                className="rounded bg-active-bg px-1.5 font-[inherit] text-sm whitespace-nowrap text-foreground/70"
-              >
-                {shortcut.label}
-              </kbd>
-            ) : null}
-          </label>
-        )}
+        <button
+          type="button"
+          className={classNames(
+            "grid h-full w-12 shrink-0 cursor-pointer place-items-center rounded text-foreground/70 all-unset hover:bg-active-bg hover:text-foreground",
+            focusRing,
+            "focus-visible:-outline-offset-2",
+          )}
+          aria-label="Close"
+          onClick={props.onClose}
+        >
+          <X className="size-4" aria-hidden />
+        </button>
       </div>
-      {open ? (
-        <>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-foreground/20 p-2">
-            <div id={listId} role="listbox" aria-label="Results" className="grid gap-3">
-              {groups.map((group, index) => {
-                const headingId = `${uid}-group-${index}`;
-                return (
-                  <div key={group.title} role="group" aria-labelledby={headingId} className="grid">
-                    <div
-                      id={headingId}
-                      role="presentation"
-                      className="px-2 pt-1 pb-0.5 text-sm font-medium text-foreground/70"
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-foreground/20 p-2">
+        <div id={listId} role="listbox" aria-label="Results" className="grid gap-3">
+          {groups.map((group, index) => {
+            const headingId = `${uid}-group-${index}`;
+            return (
+              <div key={group.title} role="group" aria-labelledby={headingId} className="grid">
+                <div
+                  id={headingId}
+                  role="presentation"
+                  className="px-2 pt-1 pb-0.5 text-sm font-medium text-foreground/70"
+                >
+                  {group.title}
+                </div>
+                {group.items.map((item) => {
+                  const active = item.id === activeItemId;
+                  return (
+                    <a
+                      key={item.id}
+                      {...optionProps(item)}
+                      className={classNames(
+                        "relative flex min-h-11 items-center gap-2 rounded px-2 py-2 leading-snug no-underline sm:min-h-10",
+                        active &&
+                          "bg-active-bg before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground forced-colors:outline-1 forced-colors:-outline-offset-1",
+                      )}
                     >
-                      {group.title}
-                    </div>
-                    {group.items.map((item) => {
-                      const active = item.id === activeItemId;
-                      return (
-                        <a
-                          key={item.id}
-                          {...optionProps(item)}
-                          className={classNames(
-                            "relative flex min-h-11 items-center gap-2 rounded px-2 py-2 leading-snug no-underline sm:min-h-10",
-                            active &&
-                              "bg-active-bg before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground forced-colors:outline-1 forced-colors:-outline-offset-1",
-                          )}
-                        >
-                          <KindIcon kind={item.kind} />
+                      <KindIcon kind={item.kind} />
+                      <span
+                        className={classNames(
+                          "flex min-w-0 flex-1 flex-col",
+                          item.kind === "page" && "flex-row items-baseline gap-2",
+                        )}
+                      >
+                        <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere" title={item.title}>
+                          {item.title}
+                        </span>
+                        {item.detail ? (
                           <span
                             className={classNames(
-                              "flex min-w-0 flex-1 flex-col",
-                              item.kind === "page" && "flex-row items-baseline gap-2",
+                              "min-w-0 text-sm text-foreground/70",
+                              item.kind === "page" ? "max-w-1/2 truncate" : "line-clamp-2 wrap-anywhere",
                             )}
+                            title={item.detail}
                           >
-                            <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere" title={item.title}>
-                              {item.title}
-                            </span>
-                            {item.detail ? (
-                              <span
-                                className={classNames(
-                                  "min-w-0 text-sm text-foreground/70",
-                                  item.kind === "page" ? "max-w-1/2 truncate" : "line-clamp-2 wrap-anywhere",
-                                )}
-                                title={item.detail}
-                              >
-                                {item.detail}
-                              </span>
-                            ) : null}
+                            {item.detail}
                           </span>
-                        </a>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
-            {/* One live region: a note is shown, a bare result count is only announced. */}
-            <p
-              role="status"
-              className={note || (searching && items.length === 0) ? "px-2 py-3 text-sm text-foreground/70" : "sr-only"}
-            >
-              {searching ? "Searching" : (note ?? `${items.length} ${items.length === 1 ? "result" : "results"}`)}
-            </p>
-          </div>
-          {shortcut ? (
-            <div
-              aria-hidden
-              className="hidden flex-wrap items-center gap-x-4 bg-body px-4 py-2 text-sm text-foreground/70 sm:flex"
-            >
-              {items.length > 0 ? (
-                <>
-                  <span>
-                    <kbd className="font-[inherit]">↑↓</kbd> Move
-                  </span>
-                  <span>
-                    <kbd className="font-[inherit]">↵</kbd> Open
-                  </span>
-                </>
-              ) : null}
+                        ) : null}
+                      </span>
+                    </a>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+        {/* One live region: a note is shown, a bare result count is only announced. */}
+        <p
+          role="status"
+          className={note || (searching && items.length === 0) ? "px-2 py-3 text-sm text-foreground/70" : "sr-only"}
+        >
+          {searching ? "Searching" : (note ?? `${items.length} ${items.length === 1 ? "result" : "results"}`)}
+        </p>
+      </div>
+      {shortcut ? (
+        <div
+          aria-hidden
+          className="hidden flex-wrap items-center gap-x-4 bg-body px-4 py-2 text-sm text-foreground/70 sm:flex"
+        >
+          {items.length > 0 ? (
+            <>
               <span>
-                <kbd className="font-[inherit]">Esc</kbd> Close
+                <kbd className="font-[inherit]">↑↓</kbd> Move
               </span>
-            </div>
+              <span>
+                <kbd className="font-[inherit]">↵</kbd> Open
+              </span>
+            </>
           ) : null}
-        </>
+          <span>
+            <kbd className="font-[inherit]">Esc</kbd> Close
+          </span>
+        </div>
       ) : null}
     </>
   );
 };
 
-export const OmnibarHeader = ({
-  open,
-  onOpen,
-  onClose,
-  ...panel
-}: PanelProps & { open: boolean; onOpen: () => void }) => {
-  const shell = React.useRef<HTMLDivElement>(null);
-  const inputRef = React.useRef<HTMLInputElement>(null);
-  const returnFocus = React.useRef<HTMLElement | null>(null);
-
-  React.useLayoutEffect(() => {
-    if (open) {
-      const focused = document.activeElement;
-      returnFocus.current = focused instanceof HTMLElement && !shell.current?.contains(focused) ? focused : null;
-      inputRef.current?.focus();
-    } else {
-      returnFocus.current?.focus();
-      returnFocus.current = null;
-    }
-  }, [open]);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const dismissOutside = (event: Event) => {
-      if (event.target instanceof Node && !shell.current?.contains(event.target)) {
-        returnFocus.current = null;
-        onClose();
-      }
-    };
-    document.addEventListener("pointerdown", dismissOutside, true);
-    document.addEventListener("focusin", dismissOutside);
-    return () => {
-      document.removeEventListener("pointerdown", dismissOutside, true);
-      document.removeEventListener("focusin", dismissOutside);
-    };
-  }, [open, onClose]);
-
-  return (
-    <div className="relative h-12 min-w-0">
-      <div
-        ref={shell}
-        className={classNames(
-          "absolute inset-x-0 top-0 flex flex-col overflow-hidden rounded border border-border bg-background text-foreground focus-within:outline-2 focus-within:outline-indicator dark:border-foreground/60",
-          open && "z-50 max-h-[min(70dvh,calc(100dvh-2rem))] shadow dark:shadow-none",
-        )}
-        onKeyDown={(event) => {
-          if (open && event.key === "Escape" && !isComposing(event)) {
-            event.preventDefault();
-            event.stopPropagation();
-            inputRef.current?.focus();
-            onClose();
-          }
-        }}
-      >
-        <OmnibarPanel header={{ open, onOpen, inputRef }} onClose={onClose} {...panel} />
-      </div>
-    </div>
-  );
-};
-
 const SidebarPanel = (props: PanelProps) => {
   const { uid, listId, fieldLabel, searching, groups, items, activeItemId, note, inputProps, optionProps } =
-    useOmnibarResults({ ...props, open: true, sidebar: true });
+    useOmnibarResults({ ...props, sidebar: true });
   const inputRef = React.useRef<HTMLInputElement>(null);
   const dictation = useDictation((text) => props.setQuery(normalizeSearchQuery(text)));
   const canDictate = React.useMemo(isDictationSupported, []);
@@ -501,14 +413,25 @@ export const OmnibarDialog = ({
           aria-describedby={undefined}
           className={classNames(
             "fixed inset-x-0 top-0 z-51 mx-auto flex max-h-dvh w-full flex-col border-b border-border bg-background text-foreground sm:top-[10vh] sm:max-h-[70vh] sm:max-w-xl sm:rounded sm:border sm:shadow-lg",
-            !sidebar && "dark:shadow-none",
+            !sidebar &&
+              "lg:top-[min(18dvh,8rem)] lg:max-w-lg lg:shadow lg:outline-indicator lg:has-[input:focus-visible]:outline-2 dark:shadow-none",
           )}
+          onEscapeKeyDown={(event) => {
+            if (!sidebar && isComposing(event)) event.preventDefault();
+          }}
           onOpenAutoFocus={() => {
             returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            returnFocus.current?.focus();
+            // A cached visit can focus the new page before Radix finishes closing the dialog.
+            if (
+              sidebar ||
+              document.activeElement === document.body ||
+              (event.currentTarget instanceof HTMLElement && event.currentTarget.contains(document.activeElement))
+            ) {
+              returnFocus.current?.focus();
+            }
           }}
         >
           <Dialog.Title className="sr-only">Search</Dialog.Title>

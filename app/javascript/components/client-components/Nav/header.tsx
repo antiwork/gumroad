@@ -7,9 +7,8 @@ import { classNames } from "$app/utils/classNames";
 import { matchesCurrentPath, type NavItem } from "$app/components/client-components/Nav";
 import { AccountPopover } from "$app/components/client-components/Nav/footer";
 import { Logo } from "$app/components/Logo";
-import { NavigationButtonInertia } from "$app/components/NavigationButton";
 import { Popover, PopoverContent, PopoverTrigger } from "$app/components/Popover";
-import { Menu, MenuItem } from "$app/components/ui/Menu";
+import { focusFirstMenuItem, Menu, MenuItem, moveMenuFocus } from "$app/components/ui/Menu";
 
 const linkClasses = "flex shrink-0 items-center px-3 no-underline hover:text-accent";
 // The row of links clips what does not fit, so its rings are drawn inside the link. On a
@@ -69,7 +68,7 @@ const MoreMenu = ({ items, pull }: { items: NavItem[]; pull: number }) => {
         className={classNames(
           "gap-1",
           linkClasses,
-          "h-12",
+          "h-full shrink-0",
           insetRing,
           "focus-visible:outline-solid",
           holdsCurrent && currentClasses,
@@ -78,7 +77,12 @@ const MoreMenu = ({ items, pull }: { items: NavItem[]; pull: number }) => {
         More
         <ChevronDown className="size-5" aria-hidden />
       </PopoverTrigger>
-      <PopoverContent className="p-0" aria-label="More destinations">
+      <PopoverContent
+        className="p-0"
+        aria-label="More destinations"
+        onOpenAutoFocus={focusFirstMenuItem}
+        onKeyDown={moveMenuFocus}
+      >
         <Menu className="border-0 shadow-none">
           {items.map((item) => (
             <MenuItem key={item.key} asChild>
@@ -101,64 +105,31 @@ const MoreMenu = ({ items, pull }: { items: NavItem[]; pull: number }) => {
   );
 };
 
-/**
- * The dashboard's nav across the top of a wide screen: the logo, search, create and the account
- * menu on a black row, and the destinations as text links on a row under it. Phones keep the drawer.
- *
- * `links` are the destinations to show, most important first; the ones there is no room for join
- * `more` in the menu.
- */
 export const HeaderNav = ({
   links,
   more,
-  firstProductHref,
   homeHref,
   search,
 }: {
   links: NavItem[];
   more: NavItem[];
-  firstProductHref?: string | undefined;
   homeHref: string;
   search: React.ReactNode;
 }) => {
   const [rowRef, wrapped, slack] = useWrappedChildren(links.map((item) => item.key));
   const menuItems = [...links.filter((item) => wrapped.includes(item.key)), ...more];
-  // The same gutter as the page under it, so the logo sits over the page's title.
-  const row = "flex items-center bg-black px-4 text-white lg:px-8 dark:text-foreground";
-
   return (
-    // Two rows, 5rem and 3rem: the layout publishes their sum as --dashboard-header-height.
-    <nav aria-label="Main" className="hidden shrink-0 flex-col lg:flex">
-      {/* Equal side columns keep the capped search in the middle of the screen; each still grows
-          to fit its content, so on a narrow screen the search gives way before they do. */}
-      <div
-        className={classNames(
-          row,
-          "grid h-20 grid-cols-[minmax(max-content,1fr)_minmax(0,22rem)_minmax(max-content,1fr)] gap-8",
-        )}
-      >
-        <a href={homeHref} aria-label="Gumroad dashboard" className="flex items-center justify-self-start no-underline">
-          <Logo className="text-2xl" />
-        </a>
-        {search}
-        <div className="flex items-center gap-6 justify-self-end">
-          {firstProductHref ? (
-            <NavigationButtonInertia
-              href={firstProductHref}
-              color="accent"
-              className={classNames("h-12 whitespace-nowrap", insetRing)}
-            >
-              Create your first product
-            </NavigationButtonInertia>
-          ) : null}
-          <AccountPopover placement="header" />
-        </div>
-      </div>
-      {/* The links' own padding insets their text, so the row's gutter is that much smaller. */}
-      <div className={classNames(row, "h-12 lg:px-5")}>
+    <nav
+      aria-label="Main"
+      className="hidden h-16 shrink-0 items-center gap-8 bg-black px-8 text-white lg:flex dark:text-foreground"
+    >
+      <a href={homeHref} aria-label="Gumroad dashboard" className="flex shrink-0 items-center no-underline">
+        <Logo className="text-xl" />
+      </a>
+      <div className="flex h-full min-w-0 flex-1 items-center">
         <div
           ref={rowRef}
-          className="flex h-12 min-w-0 flex-wrap overflow-hidden"
+          className="flex h-full min-w-0 flex-wrap overflow-hidden"
           // A clipped row can still be scrolled, by find-in-page for one, to its hidden lines.
           onScroll={(event) => {
             event.currentTarget.scrollTop = 0;
@@ -176,7 +147,7 @@ export const HeaderNav = ({
                 {...(item.onClick && { onClick: item.onClick })}
                 className={classNames(
                   linkClasses,
-                  "h-12",
+                  "h-full",
                   insetRing,
                   current && currentClasses,
                   // On a clipped line, so in More instead. Invisible, not unmounted: it is still measured.
@@ -189,6 +160,10 @@ export const HeaderNav = ({
           })}
         </div>
         {menuItems.length > 0 ? <MoreMenu items={menuItems} pull={slack} /> : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-4">
+        {search}
+        <AccountPopover placement="header" />
       </div>
     </nav>
   );

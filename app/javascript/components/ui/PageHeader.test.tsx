@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { PageSlotsProvider, usePageSlotRefs } from "$app/components/PageSlots";
-import { InHeaderNav, PageHeader, PlaceholderAction } from "$app/components/ui/PageHeader";
+import { PageHeader, PlaceholderAction } from "$app/components/ui/PageHeader";
 import { Tab, Tabs } from "$app/components/ui/Tabs";
 
 afterEach(cleanup);
@@ -69,27 +69,6 @@ describe("PageHeader", () => {
     renderEmpty(true);
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     expect(screen.getByRole("link", { name: "Start selling" })).toBeTruthy();
-  });
-
-  it("keeps an action the header nav already offers for phones only", () => {
-    const renderAction = (headerNav: boolean) =>
-      render(
-        <HeaderNavContext.Provider value={headerNav}>
-          <InHeaderNav>
-            <a href="/products/new">New product</a>
-          </InHeaderNav>
-        </HeaderNavContext.Provider>,
-      );
-
-    renderAction(false);
-    expect(screen.getByRole("link", { name: "New product" })).toBeTruthy();
-    cleanup();
-
-    // A wide screen has it in the header; a phone's bar has no create button.
-    renderAction(true);
-    const wrapper = screen.getByRole("link", { name: "New product" }).parentElement;
-    expect(wrapper?.className.split(" ")).toEqual(expect.arrayContaining(["contents", "lg:hidden"]));
-    expect(wrapper?.hasAttribute("data-in-header-nav")).toBe(true);
   });
 
   it("puts a form page's buttons in the bar under the page, and keeps its title on a phone", () => {

@@ -29,7 +29,7 @@ import { DownloadTaxFormsPopover } from "$app/components/server-components/Dashb
 import { Stats } from "$app/components/Stats";
 import { Alert } from "$app/components/ui/Alert";
 import { Card, CardContent } from "$app/components/ui/Card";
-import { InHeaderNav, PageHeader } from "$app/components/ui/PageHeader";
+import { PageHeader } from "$app/components/ui/PageHeader";
 import { Placeholder, PlaceholderImage } from "$app/components/ui/Placeholder";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "$app/components/ui/Table";
 import { useUserAgentInfo } from "$app/components/UserAgent";
@@ -91,6 +91,14 @@ type GettingStartedItemType = {
   rel?: string;
 };
 
+const firstProductItem: GettingStartedItemType = {
+  name: "Showtime",
+  getCompleted: (stats) => !!stats.first_product,
+  link: Routes.new_product_path(),
+  IconComponent: FirstProductIcon,
+  description: "Create your first product.",
+};
+
 const GETTING_STARTED_ITEMS: GettingStartedItemType[] = [
   {
     name: "Welcome aboard",
@@ -106,13 +114,7 @@ const GETTING_STARTED_ITEMS: GettingStartedItemType[] = [
     IconComponent: CustomizeProfileIcon,
     description: "Customize your profile.",
   },
-  {
-    name: "Showtime",
-    getCompleted: (stats) => !!stats.first_product,
-    link: Routes.new_product_path(),
-    IconComponent: FirstProductIcon,
-    description: "Create your first product.",
-  },
+  firstProductItem,
   {
     name: "Build your tribe",
     getCompleted: (stats) => !!stats.first_follower,
@@ -159,15 +161,13 @@ type GettingStartedItemProps = {
   description: string;
 };
 
-const Greeter = ({ showCreateButton }: { showCreateButton: boolean }) => (
+const Greeter = () => (
   <Placeholder>
     <PlaceholderImage src={placeholderImage} />
     <h2>We're here to help you get paid for your work.</h2>
-    {showCreateButton ? (
-      <NavigationButton href={Routes.new_product_path()} color="accent">
-        Create your first product
-      </NavigationButton>
-    ) : null}
+    <NavigationButton href={Routes.new_product_path()} color="accent">
+      Create your first product
+    </NavigationButton>
     <a href="/help/article/149-adding-a-product" target="_blank" rel="noreferrer">
       Learn more about creating products
     </a>
@@ -182,6 +182,7 @@ const GettingStartedItem = ({
   description,
   minimized,
 }: GettingStartedItemProps) => {
+  const headerNav = React.useContext(HeaderNavContext);
   const commonClasses = "relative";
 
   const iconClasses = completed ? "text-green" : "text-dark-gray";
@@ -210,6 +211,17 @@ const GettingStartedItem = ({
   );
 
   if (completed) {
+    if (headerNav) {
+      return (
+        <div
+          className="relative flex items-center justify-center rounded border border-border bg-background px-4 py-3 text-center text-foreground"
+          data-status="completed"
+        >
+          {content}
+          <span className="sr-only">Completed</span>
+        </div>
+      );
+    }
     return (
       <Button color="filled" className={cx(commonClasses, "cursor-default!")} data-status="completed">
         {content}
@@ -333,6 +345,19 @@ export const DashboardPage = ({
   const [gettingStartedDismissed, setGettingStartedDismissed] = React.useState<boolean>(getting_started_dismissed);
   const [showDismissConfirmation, setShowDismissConfirmation] = React.useState<boolean>(false);
 
+  const ChecklistControl = headerNav ? "button" : "a";
+  const checklistControlProps = headerNav ? { type: "button" as const } : { href: "#" };
+  const showGettingStarted =
+    loggedInUser?.policies.settings_payments_user.show &&
+    !gettingStartedDismissed &&
+    Object.values(getting_started_stats).some((value) => !value);
+  const checklistItems = GETTING_STARTED_ITEMS.flatMap((item) => {
+    if (!headerNav || item !== firstProductItem || getting_started_stats.first_product) return [item];
+    return needsFirstProduct
+      ? [{ ...item, name: "Create your first product", description: "Start with a draft." }]
+      : [];
+  });
+
   useRunOnce(() => {
     try {
       setGettingStartedMinimized(window.localStorage.getItem(GETTING_STARTED_MINIMIZED_KEY) === "true");
@@ -369,21 +394,14 @@ export const DashboardPage = ({
             {tax_center_enabled
               ? null
               : Object.keys(tax_forms).length > 0 && <DownloadTaxFormsPopover taxForms={tax_forms} />}
-            {(headerNav ? needsFirstProduct : loggedInUser?.policies.product.create) ? (
-              <InHeaderNav>
-                <NavigationButton href={Routes.new_product_path()} color="accent">
-                  {headerNav ? "Create your first product" : "New product"}
-                </NavigationButton>
-              </InHeaderNav>
+            {!headerNav && loggedInUser?.policies.product.create ? (
+              <NavigationButton href={Routes.new_product_path()} color="accent">
+                New product
+              </NavigationButton>
             ) : null}
           </>
         }
-        className={cx(
-          "border-b-0 sm:border-b",
-          headerNav &&
-            needsFirstProduct &&
-            "max-sm:[&>div:first-child]:flex-col max-sm:[&>div:first-child]:items-stretch",
-        )}
+        className="border-b-0 sm:border-b"
       />
       <PasskeySetupPrompt />
       {email_confirmation ||
@@ -448,100 +466,108 @@ export const DashboardPage = ({
         </div>
       ) : null}
 
-      {loggedInUser?.policies.settings_payments_user.show
-        ? !gettingStartedDismissed &&
-          Object.values(getting_started_stats).some((v) => !v) && (
-            <div className="grid gap-4 p-4 md:p-8">
-              <div className="flex items-center justify-between">
-                <h2>Getting started</h2>
-                <div className="flex items-center gap-2">
-                  <a
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      toggleGettingStarted();
-                    }}
-                    aria-label={gettingStartedMinimized ? "Expand getting started" : "Minimize getting started"}
-                    className="flex items-center gap-1"
-                  >
-                    <span>{gettingStartedMinimized ? "Show more" : "Show less"}</span>
-                    {gettingStartedMinimized ? (
-                      <ChevronsUpDown className="size-5" />
-                    ) : (
-                      <ChevronsDownUp className="size-5" />
-                    )}
-                  </a>
-                  <a
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setShowDismissConfirmation(true);
-                    }}
-                    aria-label="Dismiss getting started"
-                    className="flex items-center"
-                  >
-                    <X className="size-5" />
-                  </a>
-                </div>
-              </div>
-              <div className="grid w-full grid-cols-1 gap-4 min-[2000px]:grid-cols-8 sm:grid-cols-2 xl:grid-cols-4">
-                {GETTING_STARTED_ITEMS.map((item) => (
-                  <GettingStartedItem
-                    key={item.name}
-                    {...item}
-                    completed={item.getCompleted(getting_started_stats)}
-                    minimized={gettingStartedMinimized}
-                  />
-                ))}
-              </div>
-              {!gettingStartedMinimized && social_connections?.length ? (
-                <Card>
-                  <CardContent className="grid gap-3">
-                    <h3>Connect a social account (optional)</h3>
-                    <p>
-                      If we ever review your account, a connected social account gives us more to go on. It is not
-                      identity verification, and it does not guarantee approval or a payout date. We only read your
-                      public profile and never post for you.
-                    </p>
-                    {connectedSocialNames.length ? <p>Connected: {connectedSocialNames.join(", ")}</p> : null}
-                    <div>
-                      <NavigationButton
-                        href={Routes.settings_social_connections_path({ social_connect_origin: "onboarding" })}
-                      >
-                        {connectedSocialNames.length ? "Manage connections" : "Connect an account"}
-                      </NavigationButton>
-                    </div>
-                  </CardContent>
-                </Card>
-              ) : null}
-              <Modal
-                open={showDismissConfirmation}
-                onClose={() => setShowDismissConfirmation(false)}
-                title="Hide getting started checklist?"
-                footer={
-                  <>
-                    <Button onClick={() => setShowDismissConfirmation(false)}>Cancel</Button>
-                    <Button
-                      color="danger"
-                      onClick={() => {
-                        setShowDismissConfirmation(false);
-                        void dismissGettingStarted();
-                      }}
-                    >
-                      Yes, hide it
-                    </Button>
-                  </>
+      {showGettingStarted ? (
+        <div className="grid gap-4 p-4 md:p-8">
+          <div className="flex items-center justify-between">
+            <h2>Getting started</h2>
+            <div className="flex items-center gap-2">
+              <ChecklistControl
+                {...checklistControlProps}
+                onClick={(e) => {
+                  e.preventDefault();
+                  toggleGettingStarted();
+                }}
+                aria-label={
+                  headerNav
+                    ? undefined
+                    : gettingStartedMinimized
+                      ? "Expand getting started"
+                      : "Minimize getting started"
                 }
+                aria-expanded={headerNav ? !gettingStartedMinimized : undefined}
+                aria-controls={headerNav ? "getting-started-items" : undefined}
+                className={cx("flex items-center gap-1", headerNav && "-my-2 min-h-11 cursor-pointer underline")}
               >
-                <p>The checklist will be permanently hidden and cannot be brought back.</p>
-              </Modal>
+                <span>{gettingStartedMinimized ? "Show more" : "Show less"}</span>
+                {gettingStartedMinimized ? (
+                  <ChevronsUpDown className="size-5" />
+                ) : (
+                  <ChevronsDownUp className="size-5" />
+                )}
+              </ChecklistControl>
+              <ChecklistControl
+                {...checklistControlProps}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setShowDismissConfirmation(true);
+                }}
+                aria-label="Dismiss getting started"
+                className={cx("flex items-center", headerNav && "-my-2 -mr-3 size-11 cursor-pointer justify-center")}
+              >
+                <X className="size-5" />
+              </ChecklistControl>
             </div>
-          )
-        : null}
+          </div>
+          <div
+            id="getting-started-items"
+            className="grid w-full grid-cols-1 gap-4 min-[2000px]:grid-cols-8 sm:grid-cols-2 xl:grid-cols-4"
+          >
+            {checklistItems.map((item) => (
+              <GettingStartedItem
+                key={item.name}
+                {...item}
+                completed={item.getCompleted(getting_started_stats)}
+                minimized={gettingStartedMinimized}
+              />
+            ))}
+          </div>
+          {!gettingStartedMinimized && social_connections?.length ? (
+            <Card>
+              <CardContent className="grid gap-3">
+                <h3>Connect a social account (optional)</h3>
+                <p>
+                  If we ever review your account, a connected social account gives us more to go on. It is not identity
+                  verification, and it does not guarantee approval or a payout date. We only read your public profile
+                  and never post for you.
+                </p>
+                {connectedSocialNames.length ? <p>Connected: {connectedSocialNames.join(", ")}</p> : null}
+                <div>
+                  <NavigationButton
+                    href={Routes.settings_social_connections_path({ social_connect_origin: "onboarding" })}
+                  >
+                    {connectedSocialNames.length ? "Manage connections" : "Connect an account"}
+                  </NavigationButton>
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
+          <Modal
+            open={showDismissConfirmation}
+            onClose={() => setShowDismissConfirmation(false)}
+            title="Hide getting started checklist?"
+            footer={
+              <>
+                <Button onClick={() => setShowDismissConfirmation(false)}>Cancel</Button>
+                <Button
+                  color="danger"
+                  onClick={() => {
+                    setShowDismissConfirmation(false);
+                    void dismissGettingStarted();
+                  }}
+                >
+                  Yes, hide it
+                </Button>
+              </>
+            }
+          >
+            <p>The checklist will be permanently hidden and cannot be brought back.</p>
+          </Modal>
+        </div>
+      ) : null}
 
-      {needsFirstProduct ? (
+      {needsFirstProduct && (!headerNav || !showGettingStarted) ? (
         <div className="p-4 md:p-8">
-          <Greeter showCreateButton={!headerNav} />
+          <Greeter />
         </div>
       ) : null}
 

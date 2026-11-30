@@ -49,15 +49,6 @@ vi.mock("@inertiajs/react", () => ({
   router: { on: () => () => undefined, visit: () => undefined },
 }));
 
-const viewport = vi.hoisted(() => ({ desktop: true }));
-vi.mock("$app/components/HeaderNavContext", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$app/components/HeaderNavContext")>()),
-  useIsBelowWide: () => !viewport.desktop,
-}));
-afterEach(() => {
-  viewport.desktop = true;
-});
-
 beforeEach(() => linkPropsByText.clear());
 
 // The nav builds every href through js-routes, which the app injects as a global.
@@ -434,8 +425,7 @@ describe("dashboard header nav", () => {
     expect(header?.className.split(" ")).toEqual(expect.arrayContaining(["hidden", "lg:flex"]));
   });
 
-  it.each([true, false])("opens one search surface on desktop (%s)", (desktop) => {
-    viewport.desktop = desktop;
+  it("opens one dialog from the shortcut", () => {
     renderNav({
       withUser: (user) => {
         user.headerNav = true;
@@ -443,12 +433,11 @@ describe("dashboard header nav", () => {
     });
     fireEvent.keyDown(document, { key: "k", ctrlKey: true });
     const field = screen.getByRole("combobox");
-    expect(field.closest('[role="dialog"]') !== null).toBe(!desktop);
+    expect(screen.getByRole("dialog").contains(field)).toBe(true);
     expect(screen.getAllByRole("listbox")).toHaveLength(1);
   });
 
   it("opens the phone search dialog on the tap", () => {
-    viewport.desktop = false;
     renderNav({
       withUser: (user) => {
         user.headerNav = true;
@@ -555,7 +544,6 @@ describe("dashboard nav search", () => {
   it.each([true, false])("limits the microphone change to the header trial (%s)", (trial) => {
     Reflect.set(window, "webkitSpeechRecognition", vi.fn());
     try {
-      viewport.desktop = false;
       renderNav({
         withUser: (user) => {
           user.headerNav = trial;

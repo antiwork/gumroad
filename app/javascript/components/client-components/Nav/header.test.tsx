@@ -8,7 +8,7 @@ import { HeaderNav, useWrappedChildren } from "$app/components/client-components
 import { CurrentSellerProvider, type CurrentSeller } from "$app/components/CurrentSeller";
 import { DomainSettingsProvider } from "$app/components/DomainSettings";
 import { LoggedInUserProvider, type LoggedInUser } from "$app/components/LoggedInUser";
-import { OmnibarHeader, useOmnibar } from "$app/components/Omnibar";
+import { OmnibarDialog, OmnibarTrigger, useOmnibar } from "$app/components/Omnibar";
 
 vi.mock("@inertiajs/react", () => ({
   Link: ({
@@ -122,15 +122,10 @@ const user: LoggedInUser = {
 const Search = () => {
   const { open, show, hide, query, setQuery } = useOmnibar();
   return (
-    <OmnibarHeader
-      query={query}
-      setQuery={setQuery}
-      open={open}
-      onOpen={show}
-      onClose={hide}
-      pages={[]}
-      actions={actions}
-    />
+    <>
+      <OmnibarTrigger variant="compact" onOpen={show} />
+      <OmnibarDialog query={query} setQuery={setQuery} open={open} onClose={hide} pages={[]} actions={actions} />
+    </>
   );
 };
 
@@ -175,12 +170,13 @@ describe("HeaderNav", () => {
     expect(within(nav).getByRole("link", { name: "Sales" }).getAttribute("aria-current")).toBeNull();
   });
 
-  it("opens search from the field in the middle", () => {
+  it("opens a single search field in a dialog", () => {
     const { nav } = renderHeader();
 
-    fireEvent.click(within(nav).getByRole("combobox"));
+    expect(within(nav).queryByRole("combobox")).toBeNull();
+    fireEvent.click(within(nav).getByRole("button", { name: /^Search(?: (?:⌘K|Ctrl\+K))?$/u }));
 
-    expect(within(nav).getByRole("listbox")).toBeTruthy();
+    expect(within(screen.getByRole("dialog", { name: "Search" })).getByRole("combobox")).toBe(document.activeElement);
   });
 
   describe("More", () => {
@@ -268,17 +264,6 @@ describe("HeaderNav", () => {
     });
   });
 
-  it("only shows the first-product link when Home supplies it", () => {
-    const { nav } = renderHeader({ firstProductHref: "/products/new" });
-    expect(within(nav).getByRole("link", { name: "Create your first product" }).getAttribute("href")).toBe(
-      "/products/new",
-    );
-    expect(within(nav).queryByRole("button", { name: "Create something else" })).toBeNull();
-    cleanup();
-    const { nav: returning } = renderHeader();
-    expect(within(returning).queryByRole("link", { name: "Create your first product" })).toBeNull();
-  });
-
   it("puts the account menu at the right end, with Help and Logout in it", () => {
     const { nav } = renderHeader();
 
@@ -295,40 +280,6 @@ describe("HeaderNav", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
 
     expect(screen.queryByRole("menuitem")).toBeNull();
-  });
-});
-
-describe("HeaderNav rows", () => {
-  const rows = (nav: HTMLElement) => {
-    const [top, links] = [...nav.children].filter((child): child is HTMLDivElement => child instanceof HTMLDivElement);
-    if (!top || !links) throw new Error("Expected two rows in the header");
-    return { top, links };
-  };
-
-  it("puts the links on their own row under the search", () => {
-    const { nav } = renderHeader();
-
-    const { top, links } = rows(nav);
-    expect(within(top).getByRole("combobox")).toBeTruthy();
-    expect(within(top).queryByRole("link", { name: "Products" })).toBeNull();
-    expect(within(links).getByRole("link", { name: "Products" })).toBeTruthy();
-  });
-
-  it("gives search and the first-product button the same height", () => {
-    const { nav } = renderHeader({ firstProductHref: "/products/new" });
-    const { top } = rows(nav);
-    expect(top.children[1]?.contains(within(nav).getByRole("combobox"))).toBe(true);
-    expect(top.children[1]?.classList.contains("h-12")).toBe(true);
-    expect(within(nav).getByRole("link", { name: "Create your first product" }).classList.contains("h-12")).toBe(true);
-  });
-
-  // Equal side columns centre the field; its own column caps it on a very wide screen.
-  it("centres the search field and caps its width", () => {
-    const { nav } = renderHeader();
-
-    expect(rows(nav).top.className).toContain(
-      "grid-cols-[minmax(max-content,1fr)_minmax(0,22rem)_minmax(max-content,1fr)]",
-    );
   });
 });
 

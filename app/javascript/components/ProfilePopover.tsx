@@ -5,6 +5,7 @@ import { classNames } from "$app/utils/classNames";
 
 import { Popover, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { Avatar } from "$app/components/ui/Avatar";
+import { focusFirstMenuItem, moveMenuFocus } from "$app/components/ui/Menu";
 
 type User = { name: string | null; email: string | null; avatarUrl: string };
 
@@ -32,27 +33,30 @@ export const DashboardNavProfilePopover = ({
         // The header shows the name only where there is room, so the trigger is named here.
         {...(placement === "header" && { "aria-label": `${user?.name || user?.email || "Your"} account` })}
         className={classNames(
-          "group flex items-center justify-between overflow-hidden all-unset hover:text-accent",
+          "group flex items-center overflow-hidden all-unset hover:text-accent",
           placement === "sidebar"
-            ? "border-t border-white/50 px-6 py-4 dark:border-foreground/50"
+            ? "justify-between border-t border-white/50 px-6 py-4 dark:border-foreground/50"
             : // outline-solid replaces the trigger's own outline-none, which would otherwise hide the ring.
-              "max-w-56 shrink-0 gap-2 rounded px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current focus-visible:outline-solid",
+              "box-border h-12 max-w-56 min-w-12 shrink-0 justify-center gap-0.5 rounded-lg px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current focus-visible:outline-solid",
         )}
       >
-        <div className="flex-1 truncate">
+        <div className={placement === "header" ? "flex min-w-0 items-center gap-2" : "flex-1 truncate"}>
           <Avatar
-            className={classNames(
-              "border-white! dark:border-foreground/35!",
-              placement === "sidebar" ? "mr-3" : "min-[1800px]:mr-3",
-            )}
+            className={classNames("border-white! dark:border-foreground/35!", placement === "sidebar" && "mr-3")}
             src={user?.avatarUrl}
             alt={placement === "sidebar" ? "Your avatar" : ""}
           />
-          <span className={placement === "header" ? "hidden min-[1800px]:inline" : undefined}>
+          <span className={placement === "header" ? "hidden truncate min-[1800px]:inline" : undefined}>
             {user?.name || user?.email}
           </span>
         </div>
-        <ChevronDown className="size-5 shrink-0 group-data-[state=open]:rotate-180" />
+        <ChevronDown
+          aria-hidden
+          className={classNames(
+            "shrink-0 group-data-[state=open]:rotate-180",
+            placement === "header" ? "size-4" : "size-5",
+          )}
+        />
       </PopoverTrigger>
       {placement === "sidebar" ? (
         <PopoverContent
@@ -66,7 +70,15 @@ export const DashboardNavProfilePopover = ({
           {children}
         </PopoverContent>
       ) : (
-        <PopoverContent side="bottom" align="end" className="min-w-56 px-2 py-1" onClick={closeOnChoice}>
+        <PopoverContent
+          side="bottom"
+          align="end"
+          aria-label="Account"
+          onOpenAutoFocus={focusFirstMenuItem}
+          onKeyDown={moveMenuFocus}
+          className="min-w-56 px-2 py-1"
+          onClick={closeOnChoice}
+        >
           {children}
         </PopoverContent>
       )}
