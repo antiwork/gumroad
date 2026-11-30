@@ -1346,10 +1346,11 @@ const CartItemComponent = ({
         <CartItemQuantity>{item.quantity}</CartItemQuantity>
       </div>
 
-      {/* min-w-33 = two cartActionButtonClasses widths (w-15) plus the gap-3 between
+      {/* From sm up, min-w-33 = two cartActionButtonClasses widths (w-15) plus the gap-3 between
           them. Without it, a wide CartItemEnd (long price strings on free-trial
-          memberships) squeezes this zero-basis column until the buttons stack. */}
-      <CartItemMain className="min-w-33">
+          memberships) squeezes this zero-basis column until the buttons stack. Below sm the floor is
+          dropped so the nowrap price keeps its width and the title truncates instead. */}
+      <CartItemMain className="min-w-0 sm:min-w-33">
         <CartItemTitle>
           {/* dir="auto" lets RTL product names render right-to-left (gumroad-private#1259). */}
           <a href={item.product.url} className="no-underline" dir="auto">
@@ -1448,12 +1449,12 @@ const CartItemComponent = ({
               <s className="text-sm font-normal text-muted" aria-label="Original price">
                 {listedPrice}
               </s>
-              <span className="current-price text-base font-bold sm:text-lg" aria-label="Price">
+              <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
                 {discountedPrice}
               </span>
             </span>
           ) : (
-            <span className="current-price text-base font-bold sm:text-lg" aria-label="Price">
+            <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
               {listedPrice}
             </span>
           );
