@@ -124,8 +124,9 @@ class EmailsController < Sellers::BaseController
     end
 
     def set_installment
-      @installment = current_seller.installments.alive.find_by_external_id(params[:id])
+      @installment = Installment.owned_by_seller(current_seller).alive.find_by_external_id(params[:id])
       e404 unless @installment
+      @installment.seller ||= current_seller
     end
 
     def save_installment
