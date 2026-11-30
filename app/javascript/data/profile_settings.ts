@@ -66,6 +66,7 @@ export const updateProfileSettings = async (
     // Ids of the posts the editor listed, so the server leaves other posts in a posts section alone.
     displayedPostIds?: string[];
     profileVersion?: string | null;
+    knownProductIdLimit?: number;
   },
 ) => {
   const {
@@ -74,6 +75,7 @@ export const updateProfileSettings = async (
     sections,
     displayedPostIds,
     profileVersion,
+    knownProductIdLimit,
     font,
     background_color,
     highlight_color,
@@ -108,6 +110,7 @@ export const updateProfileSettings = async (
           }
         : {}),
       ...(profileVersion !== undefined ? { profile_version: profileVersion } : {}),
+      ...(knownProductIdLimit !== undefined ? { known_product_id_limit: knownProductIdLimit } : {}),
     },
   });
   const json = cast<{ success: false; error_message: string } | { success: true }>(await response.json());

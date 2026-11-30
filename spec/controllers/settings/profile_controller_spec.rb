@@ -372,6 +372,45 @@ describe Settings::ProfileController, :vcr, type: :controller, inertia: true do
         expect(section.reload.header).to eq "Renamed"
       end
 
+      it "keeps products auto-added since the editor loaded, and still removes ones the seller unticked" do
+        old_a = create(:product, user: seller)
+        old_b = create(:product, user: seller)
+        section = create(:seller_profile_products_section, seller:, header: "Section 1", add_new_products: true, shown_products: [old_a.id, old_b.id])
+        seller.seller_profile.update!(json_data: { tabs: [{ name: "Tab 1", sections: [section.id] }] })
+        loaded_version = seller.seller_profile.layout_version
+        limit = seller.links.maximum(:id)
+
+        imported = create(:product, user: seller)
+        section.update!(shown_products: section.shown_products + [imported.id])
+
+        put :update, params: {
+          sections: [{ id: section.external_id, header: "Renamed", shown_products: [old_a.external_id] }],
+          tabs: [{ name: "Tab 1", sections: [section.external_id] }],
+          profile_version: loaded_version,
+          known_product_id_limit: limit,
+        }, as: :json
+
+        expect(flash[:notice]).to eq("Changes saved!")
+        expect(section.reload).to have_attributes(header: "Renamed", shown_products: [old_a.id, imported.id])
+      end
+
+      it "does not re-add auto-added products once the seller turns add-new-products off" do
+        section = create(:seller_profile_products_section, seller:, header: "Section 1", add_new_products: true, shown_products: [])
+        seller.seller_profile.update!(json_data: { tabs: [{ name: "Tab 1", sections: [section.id] }] })
+        loaded_version = seller.seller_profile.layout_version
+        limit = seller.links.maximum(:id) || 0
+        section.update!(shown_products: [create(:product, user: seller).id])
+
+        put :update, params: {
+          sections: [{ id: section.external_id, add_new_products: false, shown_products: [] }],
+          tabs: [{ name: "Tab 1", sections: [section.external_id] }],
+          profile_version: loaded_version,
+          known_product_id_limit: limit,
+        }, as: :json
+
+        expect(section.reload).to have_attributes(add_new_products: false, shown_products: [])
+      end
+
       it "does not reject an empty layout after another tab creates the profile with only theme changes" do
         loaded_version = seller.seller_profile.layout_version
         expect(seller.seller_profile).not_to be_persisted

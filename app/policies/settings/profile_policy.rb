@@ -29,6 +29,7 @@ class Settings::ProfilePolicy < ApplicationPolicy
     [
       :profile_picture_blob_id,
       :profile_version,
+      :known_product_id_limit,
       {
         user: user_attributes,
         seller_profile: [:font, :background_color, :highlight_color, :border_radius, :button_hover],
