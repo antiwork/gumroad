@@ -22,8 +22,8 @@ class EmailsController < Sellers::BaseController
     presenter = PaginatedInstallmentsPresenter.new(
       seller: current_seller,
       type: Installment::PUBLISHED,
-      page: params[:page],
-      query: params[:query],
+      page: string_param(:page),
+      query: string_param(:query),
     )
     props = presenter.props
     render inertia: "Emails/Published", props: {
@@ -40,8 +40,8 @@ class EmailsController < Sellers::BaseController
     presenter = PaginatedInstallmentsPresenter.new(
       seller: current_seller,
       type: Installment::SCHEDULED,
-      page: params[:page],
-      query: params[:query],
+      page: string_param(:page),
+      query: string_param(:query),
     )
     props = presenter.props
     render inertia: "Emails/Scheduled", props: {
@@ -58,8 +58,8 @@ class EmailsController < Sellers::BaseController
     presenter = PaginatedInstallmentsPresenter.new(
       seller: current_seller,
       type: Installment::DRAFT,
-      page: params[:page],
-      query: params[:query],
+      page: string_param(:page),
+      query: string_param(:query),
     )
     props = presenter.props
     render inertia: "Emails/Drafts", props: {
@@ -107,6 +107,13 @@ class EmailsController < Sellers::BaseController
   end
 
   private
+    # A page number and a search term are scalars in the URLs the page builds. An array- or
+    # hash-shaped param is neither, and reaches Integer-/String-only code (to_i, strip) if passed on.
+    def string_param(name)
+      value = params[name]
+      value.is_a?(String) ? value : ""
+    end
+
     def set_default_page_title
       set_meta_tag(title: "Emails")
     end
