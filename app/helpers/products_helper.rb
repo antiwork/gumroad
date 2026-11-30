@@ -2,7 +2,6 @@
 
 module ProductsHelper
   include CdnUrlHelper
-  include Pagy::Backend
   include CustomDomainConfig
 
   def files_data(product)
@@ -107,16 +106,5 @@ module ProductsHelper
       body: data
     }
     ElasticsearchIndexerWorker.perform_async("index", job_params.deep_stringify_keys)
-  end
-
-  def sort_and_paginate_products(collection:, user_id:, key: nil, direction: nil, page: 1, per_page: LinksController::PER_PAGE)
-    direction = direction == "desc" ? "desc" : "asc"
-    page = 1 if page.to_i <= 0
-    if collection.elasticsearch_key?(key)
-      collection.elasticsearch_sorted_and_paginated_by(key:, direction:, page:, per_page:, user_id:)
-    else
-      pagination, products = pagy(collection.sorted_by(key:, direction:, user_id:).order(created_at: :desc), limit: per_page, page:, overflow: :last_page)
-      [PagyPresenter.new(pagination).props, products]
-    end
   end
 end
