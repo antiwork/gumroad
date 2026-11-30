@@ -24,6 +24,10 @@ class UrlRedirectsController < ApplicationController
   before_action :hide_layouts, only: %i[
     show download_product_files smil hls_playlist download_subtitle_file subtitle_file_vtt
   ]
+  # media_urls and smil are fetched by the player with the page's own cookies, so they skip the
+  # purchaser and email-confirmation gates in check_permissions. They must still honour the ways
+  # access ends, or a token kept after a refund keeps streaming (and smil keeps logging watches).
+  before_action :require_access_not_ended, only: %i[media_urls smil]
   # smil does not run check_permissions, so this must precede the rental stamp.
   # Otherwise a leaked token starts the viewing window and the request still 404s.
   before_action :require_seller_for_test_purchase, only: %i[media_urls smil change_purchaser]
@@ -543,6 +547,19 @@ class UrlRedirectsController < ApplicationController
       end
 
       e404
+    end
+
+    def require_access_not_ended
+      purchase = @url_redirect.purchase
+      access_ended = @url_redirect.rental_expired? ||
+        (purchase.present? &&
+          (purchase.stripe_refunded ||
+            (purchase.chargeback_date.present? && !purchase.chargeback_reversed) ||
+            purchase.is_access_revoked ||
+            (purchase.subscription.present? && !purchase.subscription.grant_access_to_product?)))
+      return unless access_ended
+
+      action_name == "media_urls" ? e404_json : e404
     end
 
     def fetch_url_redirect

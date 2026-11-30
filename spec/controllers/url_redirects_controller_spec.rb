@@ -3854,6 +3854,72 @@ describe UrlRedirectsController, inertia: true do
     end
   end
 
+  describe "player routes after access has ended" do
+    let(:product) { create(:product) }
+    let(:video) { create(:streamable_video) }
+    let(:purchase) { create(:purchase, link: product) }
+    let!(:url_redirect) { create(:url_redirect, link: product, purchase:) }
+
+    before { product.product_files << video }
+
+    def request_media_urls
+      get :media_urls, params: { id: url_redirect.token, file_ids: [video.external_id] }, format: :json
+    end
+
+    def request_smil
+      get :smil, params: { id: url_redirect.token, product_file_id: video.external_id }
+    end
+
+    it "serves both routes while access is open" do
+      request_media_urls
+      expect(response).to be_successful
+      expect(response.parsed_body).to have_key(video.external_id)
+
+      expect { request_smil }.to change(ConsumptionEvent, :count).by(1)
+      expect(response).to be_successful
+    end
+
+    {
+      "a refund" => ->(purchase, _url_redirect) { purchase.update!(stripe_refunded: true) },
+      "a chargeback" => ->(purchase, _url_redirect) { purchase.update!(chargeback_date: Time.current) },
+      "revoked access" => ->(purchase, _url_redirect) { purchase.update!(is_access_revoked: true) },
+    }.each do |reason, end_access|
+      context "after #{reason}" do
+        before { end_access.call(purchase, url_redirect) }
+
+        it "does not return media urls" do
+          request_media_urls
+
+          expect(response).to have_http_status(:not_found)
+          expect(response.body).not_to include("Signature")
+        end
+
+        it "does not return the manifest or log a watch event" do
+          expect do
+            expect { request_smil }.to raise_error(ActionController::RoutingError)
+          end.not_to change(ConsumptionEvent, :count)
+        end
+      end
+    end
+
+    it "keeps serving after a chargeback was reversed" do
+      purchase.update!(chargeback_date: Time.current, chargeback_reversed: true)
+
+      request_media_urls
+
+      expect(response).to be_successful
+    end
+
+    it "does not serve an expired rental" do
+      purchase.update_column(:rental_expired, true)
+
+      request_media_urls
+      expect(response).to have_http_status(:not_found)
+
+      expect { request_smil }.to raise_error(ActionController::RoutingError)
+    end
+  end
+
   describe "POST 'save_last_content_page'" do
     let(:product) { create(:product_with_pdf_file) }
     let(:purchase) { create(:purchase, link: product) }
