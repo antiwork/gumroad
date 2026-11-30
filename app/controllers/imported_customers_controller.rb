@@ -36,11 +36,20 @@ class ImportedCustomersController < ApplicationController
       products = Link.by_unique_permalinks(params[:link_id])
       imported_customers = imported_customers.where(link_id: products)
     end
-    page = params[:page].to_i
-    imported_customers = imported_customers.limit(CustomersController::CUSTOMERS_PER_PAGE).offset(page.to_i * CustomersController::CUSTOMERS_PER_PAGE)
+    page = scalar_page_param.to_i
+    imported_customers = imported_customers.limit(CustomersController::CUSTOMERS_PER_PAGE).offset(page * CustomersController::CUSTOMERS_PER_PAGE)
     render json: {
       customers: imported_customers.as_json(pundit_user:),
       begin_loading_imported_customers: true
     }
   end
+
+  private
+    # A page can arrive as a nested query (`?page[a]=1`), which strong params exposes as
+    # ActionController::Parameters; only a scalar carries a page number, so anything else
+    # is treated as no page and pagination falls back to the first page.
+    def scalar_page_param
+      page = params[:page]
+      page if page.is_a?(String) || page.is_a?(Integer)
+    end
 end

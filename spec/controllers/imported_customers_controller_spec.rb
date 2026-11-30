@@ -34,6 +34,18 @@ describe ImportedCustomersController do
       expect(response.parsed_body["customers"].length).to eq 15
       expect(response.parsed_body["begin_loading_imported_customers"]).to eq true
     end
+
+    # `?page[]=1` and `?page[a]=1` arrive as an Array or ActionController::Parameters, where
+    # `to_i` does not exist, so the request 500'd. The page is a scalar in every URL the
+    # client builds, so a non-scalar is not one to honour.
+    { "an array" => ["1"], "a hash" => { "a" => "1" } }.each do |label, shape|
+      it "answers the first page when page arrives as #{label}" do
+        get :index, params: { link_id: @product.unique_permalink, page: shape }
+
+        expect(response).to be_successful
+        expect(response.parsed_body["customers"].length).to eq 20
+      end
+    end
   end
 
   describe "DELETE destroy" do
