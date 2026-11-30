@@ -71,6 +71,17 @@ describe Api::Internal::Admin::BaseController do
       }.as_json)
     end
 
+    it "rejects a token whose actor account has been closed" do
+      actor = create(:admin_user)
+      plaintext_token = AdminApiToken.mint!(actor_user_id: actor.id)
+      actor.update!(deleted_at: Time.current)
+      request.headers["Authorization"] = "Bearer #{plaintext_token}"
+
+      get :index
+
+      expect(response).to have_http_status(:unauthorized)
+    end
+
     it "allows requests with a per-actor admin token" do
       actor = create(:admin_user)
       plaintext_token = AdminApiToken.mint!(actor_user_id: actor.id)

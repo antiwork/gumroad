@@ -911,6 +911,7 @@ class User < ApplicationRecord
         cancel_active_subscriptions!
         invalidate_active_sessions!
         revoke_all_oauth_access!
+        AdminApiToken.where(actor_user_id: id, revoked_at: nil).find_each(&:revoke!)
         clear_team_member_flags!
 
         true

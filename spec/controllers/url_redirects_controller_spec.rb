@@ -3854,6 +3854,40 @@ describe UrlRedirectsController, inertia: true do
     end
   end
 
+  describe "media_urls and smil after access ends" do
+    let(:product) { create(:product) }
+    let(:video) { create(:streamable_video, link: product) }
+    let(:purchase) { create(:purchase, link: product) }
+    let(:url_redirect) { create(:url_redirect, link: product, purchase:) }
+
+    before { product.product_files << video }
+
+    {
+      "a refund" => -> (purchase, _) { purchase.update!(stripe_refunded: true) },
+      "a chargeback" => -> (purchase, _) { purchase.update!(chargeback_date: Time.current) },
+      "revoked access" => -> (purchase, _) { purchase.update!(is_access_revoked: true) },
+      "an expired rental" => -> (purchase, _) { purchase.update!(is_rental: true); purchase.update_column(:rental_expired, true) },
+    }.each do |name, withdraw|
+      it "does not serve media urls after #{name}" do
+        withdraw.call(purchase, url_redirect)
+
+        get :media_urls, params: { id: url_redirect.token, file_ids: [video.external_id] }, format: :json
+
+        expect(response).to have_http_status(:not_found)
+      end
+
+      it "does not serve the manifest or record a watch event after #{name}" do
+        withdraw.call(purchase, url_redirect)
+
+        expect do
+          expect do
+            get :smil, params: { id: url_redirect.token, product_file_id: video.external_id }
+          end.to raise_error(ActionController::RoutingError)
+        end.not_to change(ConsumptionEvent, :count)
+      end
+    end
+  end
+
   describe "POST 'save_last_content_page'" do
     let(:product) { create(:product_with_pdf_file) }
     let(:purchase) { create(:purchase, link: product) }

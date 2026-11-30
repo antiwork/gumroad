@@ -21,6 +21,7 @@ class UrlRedirectsController < ApplicationController
                                              download_archive download_product_files
                                              save_last_content_page play]
   before_action :require_product_build_player, only: :play
+  before_action :require_active_access, only: %i[media_urls smil]
   before_action :hide_layouts, only: %i[
     show download_product_files smil hls_playlist download_subtitle_file subtitle_file_vtt
   ]
@@ -631,6 +632,22 @@ class UrlRedirectsController < ApplicationController
       forwardable_query_params = { id: @url_redirect.token, destination: params[:action] }
       forwardable_query_params[:display] = params[:display] if params[:display].present?
       redirect_to confirm_page_path(forwardable_query_params)
+    end
+
+    # media_urls and smil are fetched by the player with the page's cookies, so they skip the
+    # purchaser and email gates; they must still stop once access has ended.
+    def require_active_access
+      purchase = @url_redirect.purchase
+      access_ended = @url_redirect.rental_expired? ||
+        (purchase.present? && (
+          purchase.stripe_refunded ||
+          (purchase.chargeback_date.present? && !purchase.chargeback_reversed) ||
+          purchase.is_access_revoked ||
+          (purchase.subscription.present? && !purchase.subscription.grant_access_to_product?)
+        ))
+      return unless access_ended
+
+      request.format.json? ? e404_json : e404
     end
 
     def create_consumption_event!(event_type)

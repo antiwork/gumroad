@@ -56,7 +56,7 @@ class Api::Internal::Admin::BaseController < Api::Internal::BaseController
     def authorize_admin_token!
       token = bearer_token
       admin_api_token = AdminApiToken.authenticate(token)
-      return render_invalid_authorization unless admin_api_token
+      return render_invalid_authorization unless admin_api_token&.actor_user&.alive?
       return render_insufficient_scope unless admin_api_token.scope == required_token_scope
 
       set_current_admin_actor!(admin_api_token.actor_user, admin_token: admin_api_token)

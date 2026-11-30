@@ -35,6 +35,29 @@ describe ConsumptionAnalyticsController do
       expect(event.consumed_at).to eq(params[:consumed_at])
     end
 
+    it "rejects a purchase_id that does not belong to the url_redirect" do
+      other_purchase = create(:purchase, link: @purchased_link, purchase_state: :successful)
+
+      expect do
+        post(:create, params: {
+               event_type: "read",
+               url_redirect_id: @url_redirect.external_id,
+               purchase_id: other_purchase.external_id,
+               platform: "android",
+             })
+      end.not_to change(ConsumptionEvent, :count)
+
+      expect(response.parsed_body["success"]).to be(false)
+    end
+
+    it "rejects a url_redirect that does not exist" do
+      expect do
+        post(:create, params: { event_type: "read", url_redirect_id: ObfuscateIds.encrypt(0), platform: "android" })
+      end.not_to change(ConsumptionEvent, :count)
+
+      expect(response.parsed_body["success"]).to be(false)
+    end
+
     it "uses the url_redirect's purchase id if one is not provided" do
       params = {
         event_type: "read",

@@ -2,8 +2,7 @@
 
 module CreateConsumptionEvent
   # The other types (downloads, archive downloads, download-page views) are written server-side as
-  # they happen. Nothing checks the posted file or purchase against the url_redirect, so accepting
-  # them here would let anyone with a file's external id inflate its download counts.
+  # they happen; accepting them here would let anyone with a file's external id inflate download counts.
   CLIENT_EVENT_TYPES = [
     ConsumptionEvent::EVENT_TYPE_LISTEN,
     ConsumptionEvent::EVENT_TYPE_READ,
@@ -20,8 +19,15 @@ module CreateConsumptionEvent
       url_redirect_id = ObfuscateIds.decrypt(params[:url_redirect_id])
       # A malformed ciphertext decrypts to nil, which fails the model's presence validation the same way.
       return false if url_redirect_id.blank?
+      url_redirect = UrlRedirect.find_by(id: url_redirect_id)
+      return false if url_redirect.nil?
+
+      # The purchase and product come from the url_redirect; a posted purchase_id could otherwise
+      # attach events to any purchase.
+      purchase_id = url_redirect.purchase_id
+      return false if params[:purchase_id].present? && ObfuscateIds.decrypt(params[:purchase_id]) != purchase_id
       product_file_id = ObfuscateIds.decrypt(params[:product_file_id]) if params[:product_file_id].present?
-      purchase_id = params[:purchase_id].present? ? ObfuscateIds.decrypt(params[:purchase_id]) : UrlRedirect.find(url_redirect_id)&.purchase_id
+      product_file_id = nil unless product_file_id && url_redirect.alive_product_files.exists?(id: product_file_id)
       product_id = Purchase.find_by(id: purchase_id)&.link_id
       consumed_at = params[:consumed_at].present? ? Time.zone.parse(params[:consumed_at]) : Time.current
 

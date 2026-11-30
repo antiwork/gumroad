@@ -1107,6 +1107,14 @@ describe User, :vcr do
     let(:gumroad) { create(:user, email: ApplicationMailer::ADMIN_EMAIL, is_team_member: true) }
     let!(:membership) { create(:team_membership, seller: gumroad, user: staff) }
 
+    it "revokes the closing user's admin API tokens" do
+      token = AdminApiToken.mint_with_plaintext!(actor_user_id: staff.id).last
+
+      expect(staff.deactivate!).to eq(true)
+
+      expect(token.reload).not_to be_active
+    end
+
     it "clears the closing user's staff flag and preserves memberships and other flags" do
       other_membership = create(:team_membership, user: staff)
       memberships = staff.user_memberships.reload.map(&:attributes)
