@@ -316,6 +316,7 @@ export default function SettingsPage() {
   const renderTab = (key: ProfileSettingsTab, label: string) => (
     <Tab
       isSelected={tab === key}
+      {...(loggedInUser?.headerNav && { id: `${uid}-tab-${key}`, "aria-controls": `${uid}-panel` })}
       className="cursor-pointer"
       onClick={() => setTab(key)}
       onKeyDown={(e) => {
@@ -445,7 +446,13 @@ export default function SettingsPage() {
         </PageHeader>
       )}
       <WithPreviewSidebar>
-        <div>
+        <div
+          {...(loggedInUser?.headerNav && {
+            id: `${uid}-panel`,
+            role: "tabpanel",
+            "aria-labelledby": `${uid}-tab-${tab}`,
+          })}
+        >
           {email_confirmation ? (
             <div className="p-4 pb-0 md:p-8 md:pb-0">
               <EmailConfirmationBanner {...email_confirmation}>

@@ -24,11 +24,12 @@ export const isComposing = (event: KeyboardEvent) => event.isComposing || event.
 const focusDestination = (subsection: boolean) => {
   const main = document.querySelector("main");
   if (!main || document.querySelector('[role="dialog"][data-state="open"]')) return;
-  // Settings and other tabbed pages share a header. The content heading names the destination.
-  const headings = Array.from(main.querySelectorAll<HTMLElement>("h1, h2")).filter(
-    (heading) => heading.getBoundingClientRect().height > 1,
+  // Settings pages share a header. A panel or content heading names the selected subsection.
+  const targets = Array.from(main.querySelectorAll<HTMLElement>('h1, h2, [role="tabpanel"]')).filter(
+    (element) => !element.closest("[inert]") && element.getBoundingClientRect().height > 1,
   );
-  const target = (subsection && headings.find((heading) => heading.tagName === "H2")) || headings[0] || main;
+  const target =
+    (subsection && targets.find((element) => element.matches('h2, [role="tabpanel"]'))) || targets[0] || main;
   target.tabIndex = -1;
   target.focus();
 };
