@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class RecommendedProductsController < ApplicationController
+  # The More-like-this editor block asks for 3, so that is the fallback for a `limit` that is not a
+  # single integer.
+  DEFAULT_LIMIT = 3
+
   def index
     product_infos = fetch_recommended_product_infos
     results = product_infos.map do |product_info|
@@ -23,7 +27,8 @@ class RecommendedProductsController < ApplicationController
     end
 
     def limit
-      @_limit ||= params.require(:limit).to_i
+      # A non-scalar `limit` (an array or a hash from a duplicated field) is not one to honour.
+      @_limit ||= Integer(params.require(:limit), 10, exception: false) || DEFAULT_LIMIT
     end
 
     def fetch_recommended_product_infos

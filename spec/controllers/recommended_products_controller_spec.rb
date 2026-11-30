@@ -81,5 +81,29 @@ describe RecommendedProductsController do
 
       expect(response).to have_http_status(:ok)
     end
+
+    it "falls back to the default limit when limit is not a single integer" do
+      expect(RecommendedProducts::CheckoutService).to receive(:fetch_for_cart)
+        .with(hash_including(limit: 3)).and_return([])
+
+      get :index, params: { cart_product_ids: [cart_product.external_id], limit: ["5"] }, session: { recommender_model_name: }
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "falls back to the default limit when limit is a hash of values" do
+      expect(RecommendedProducts::CheckoutService).to receive(:fetch_for_cart)
+        .with(hash_including(limit: 3)).and_return([])
+
+      get :index, params: { cart_product_ids: [cart_product.external_id], limit: { a: "5" } }, session: { recommender_model_name: }
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "still rejects a missing limit" do
+      expect do
+        get :index, params: { cart_product_ids: [cart_product.external_id] }, session: { recommender_model_name: }
+      end.to raise_error(ActionController::ParameterMissing)
+    end
   end
 end
