@@ -45,6 +45,9 @@ class ProfilePresenter
     # between, the payload may be newer than this token — which makes the next save a harmless
     # false-stale rejection rather than letting a stale token wave a lost update through.
     profile_version = seller.seller_profile.layout_version
+    # Newest product id this editor can know about. A save leaves products created after it in
+    # add-new-products sections, because a partner import may auto-add them while the editor is open.
+    known_product_id_limit = seller.links.maximum(:id) || 0
     # Settings::ProfileController#update rejects every save until the seller is confirmed, so gate
     # this on `confirmed?` rather than `has_unconfirmed_email?` — the latter is also true for a
     # confirmed seller with a pending address change, who can still save.
@@ -74,6 +77,7 @@ class ProfilePresenter
         # can reject a stale pages/sections write. Unsaved empty profiles use the same fingerprint
         # as a newly persisted profile whose layout is still empty.
         profile_version:,
+        known_product_id_limit:,
         memberships: memberships.map { |product| ProductPresenter.card_for_web(product:, show_seller: false) },
         seller_fonts_css_source: SellerProfile.seller_fonts_css_source,
         # The lengths behind each choice, so the preview draws exactly what the storefront will.
