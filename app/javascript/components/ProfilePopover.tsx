@@ -76,7 +76,7 @@ export const DashboardNavProfilePopover = ({
           aria-label="Account"
           onOpenAutoFocus={focusFirstMenuItem}
           onKeyDown={moveMenuFocus}
-          className="min-w-56 px-2 py-1"
+          className="min-w-56 p-0 dark:shadow-none"
           onClick={closeOnChoice}
         >
           {children}

@@ -78,7 +78,7 @@ const MoreMenu = ({ items, pull }: { items: NavItem[]; pull: number }) => {
         <ChevronDown className="size-5" aria-hidden />
       </PopoverTrigger>
       <PopoverContent
-        className="p-0"
+        className="p-0 dark:shadow-none"
         aria-label="More destinations"
         onOpenAutoFocus={focusFirstMenuItem}
         onKeyDown={moveMenuFocus}

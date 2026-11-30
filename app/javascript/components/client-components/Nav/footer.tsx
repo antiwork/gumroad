@@ -2,6 +2,8 @@ import { ArrowOutRightSquareHalf, Book, Cog, Group, Plus, Store } from "@boxicon
 import { Link } from "@inertiajs/react";
 import React from "react";
 
+import { classNames } from "$app/utils/classNames";
+
 import { ClientNavLink } from "$app/components/client-components/Nav";
 import { CreateBrandAccountModal } from "$app/components/CreateBrandAccountModal";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
@@ -22,7 +24,7 @@ export const AccountPopover = ({ placement }: { placement: "sidebar" | "header" 
   return (
     <>
       <DashboardNavProfilePopover user={currentSeller} placement={placement}>
-        <Menu className="flex flex-col border-0! shadow-none! dark:border!">
+        <Menu className={classNames("flex flex-col border-0! shadow-none!", placement === "sidebar" && "dark:border!")}>
           {teamMemberships != null && teamMemberships.length > 0 ? (
             <>
               {teamMemberships.map((teamMembership) => (
