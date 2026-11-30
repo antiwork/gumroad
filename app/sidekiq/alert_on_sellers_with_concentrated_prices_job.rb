@@ -24,8 +24,7 @@ class AlertOnSellersWithConcentratedPricesJob
       service = Radar::SellerPriceConcentrationScanService
 
       [
-        "#{scan[:truncated] ? "At least " : ""}#{count_of(sellers.size, "seller")} sold most of their paid sales at a few fixed prices.",
-        ("The scan stopped at #{service::MAX_CANDIDATES} sellers, so others in this window are not counted here." if scan[:truncated]),
+        "#{count_of(sellers.size, "seller")} sold most of their paid sales at a few fixed prices.",
         "",
         *lines,
         ("…and #{omitted} more." if omitted.positive?),

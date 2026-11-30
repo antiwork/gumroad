@@ -58,4 +58,11 @@ describe Radar::SellerPriceConcentrationScanService do
 
     expect(described_class.call[:sellers]).to be_empty
   end
+
+  it "only reads sellers who sold in the active window" do
+    seller = seller_selling(fixed_prices * 10)
+    seller.sales.update_all(created_at: 3.days.ago)
+
+    expect(described_class.call[:sellers]).to be_empty
+  end
 end
