@@ -56,6 +56,20 @@ describe Product::Tags do
       expect(@product.reload.tags.pluck(:name)).to eq(["alpha"])
     end
 
+    it "reuses an existing tag when the submitted spelling differs only in whitespace" do
+      existing = create(:tag, name: "greeting cards")
+
+      expect { @product.save_tags!(["greeting  cards"]) }.not_to change { Tag.count }
+      expect(@product.reload.tags).to eq([existing])
+    end
+
+    it "keeps an existing tag when the product that already has it is saved with a whitespace variant" do
+      @product.save_tags!(["greeting cards"])
+
+      expect { @product.save_tags!([" greeting  cards "]) }.not_to change { Tag.count }
+      expect(@product.reload.tags.pluck(:name)).to eq(["greeting cards"])
+    end
+
     it "orders by the tag row a name resolves to, not the spelling" do
       accented = create(:tag, name: "café")
       plain = create(:tag, name: "zeta")

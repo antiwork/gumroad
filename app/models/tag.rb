@@ -55,9 +55,16 @@ class Tag < ApplicationRecord
     save!
   end
 
+  # A tag's stored form. Lookups that must find an existing row resolve the submitted spelling
+  # through this, so a name differing only in case or whitespace reuses that row instead of
+  # inserting a duplicate the uniqueness validator (which runs on the cleaned name) rejects.
+  def self.normalize_name(name)
+    name.to_s.downcase.strip.gsub(/[[:space:]]+/, " ")
+  end
+
   private
     def clean_name
       return if name.nil?
-      self.name = name.downcase.strip.gsub(/[[:space:]]+/, " ")
+      self.name = Tag.normalize_name(name)
     end
 end
