@@ -254,7 +254,7 @@ class CheckoutController < ApplicationController
         purchaser: logged_in_user,
         cart_product_ids: browser_cart_product_ids,
         recommender_model_name: session[:recommender_model_name],
-        limit: params[:limit].present? ? params[:limit].to_i : 6,
+        limit: Integer(params[:limit], 10, exception: false) || 6,
         recommendation_type: params[:recommendation_type],
       }
 
