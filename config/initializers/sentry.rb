@@ -15,6 +15,7 @@ Sentry.init do |config|
     "ActionController::BadRequest",
     "Mime::Type::InvalidMimeType",
     "ActionController::ParameterMissing",
+    "ActionController::Redirecting::OpenRedirectError",
   ]
 
   # Installed Gumhead apps still post prompts and the seller's bearer token to

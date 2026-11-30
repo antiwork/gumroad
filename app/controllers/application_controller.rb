@@ -3,6 +3,11 @@
 class ApplicationController < ActionController::Base
   protect_from_forgery
 
+  # Rails builds the location of a relative redirect from the request's own Host, then refuses it
+  # when that Host is not a parseable hostname (a scanner sending `Host: evil.example\#@x`). Answer
+  # such a request as the malformed one it is instead of letting the raise become a 500.
+  rescue_from ActionController::Redirecting::OpenRedirectError, with: :render_bad_request
+
   include LoggedInUser
   include PunditAuthorization
   include AffiliateQueryParams
@@ -274,6 +279,10 @@ class ApplicationController < ActionController::Base
     # 404 helper
     def e404
       raise ActionController::RoutingError, "Not Found"
+    end
+
+    def render_bad_request
+      head :bad_request
     end
 
     def e404_json
