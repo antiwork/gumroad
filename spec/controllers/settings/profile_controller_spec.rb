@@ -506,6 +506,49 @@ describe Settings::ProfileController, :vcr, type: :controller, inertia: true do
         expect(seller.reload.avatar.blob.id).to eq(original_blob_id)
       end
 
+      context "when the conflict appears after the early check, before the lock" do
+        let(:known) { create(:product, user: seller) }
+        let!(:section) { create(:seller_profile_products_section, seller:, header: "Section 1", add_new_products: true, shown_products: [known.id]) }
+
+        before do
+          seller.seller_profile.update!(json_data: { tabs: [{ name: "Tab 1", sections: [section.id] }] })
+          seller.avatar.attach(file_fixture("test.png"))
+          @original_blob_id = seller.avatar.blob.id
+          @loaded_list_version = SellerProfileProductsSection.products_version(section.shown_products)
+          @loaded_version = seller.seller_profile.layout_version
+          # The early check saw no conflict; the other editor saves right after it.
+          allow_any_instance_of(described_class).to receive(:stale_products_list_submission?).and_return(false)
+          allow_any_instance_of(described_class).to receive(:stale_layout_submission?).and_return(false)
+          section.update!(shown_products: [])
+        end
+
+        let(:save_params) do
+          {
+            sections: [{ id: section.external_id, shown_products: [known.external_id], shown_products_version: @loaded_list_version }],
+            tabs: [{ name: "Tab 1", sections: [section.external_id] }],
+            profile_version: @loaded_version,
+            known_product_id_limit: seller.links.maximum(:id),
+          }
+        end
+
+        it "keeps the current avatar when the save replaces it" do
+          new_blob = ActiveStorage::Blob.create_and_upload!(io: fixture_file_upload("smilie.png"), filename: "smilie.png")
+
+          put :update, params: save_params.merge(profile_picture_blob_id: new_blob.signed_id), as: :json
+
+          expect(flash[:alert]).to include("changed somewhere else")
+          expect(seller.reload.avatar.blob.id).to eq(@original_blob_id)
+        end
+
+        it "keeps the current avatar when the save removes it" do
+          put :update, params: save_params.merge(profile_picture_blob_id: nil), as: :json
+
+          expect(flash[:alert]).to include("changed somewhere else")
+          expect(seller.reload.avatar).to be_attached
+          expect(seller.avatar.blob.id).to eq(@original_blob_id)
+        end
+      end
+
       it "rolls back a save that hits the conflict under the lock after an earlier section was written" do
         first = create(:seller_profile_products_section, seller:, header: "First", add_new_products: true, shown_products: [])
         second = create(:seller_profile_products_section, seller:, header: "Second", add_new_products: true, shown_products: [])

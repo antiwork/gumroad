@@ -31,26 +31,11 @@ class Settings::ProfileController < Settings::BaseController
     # the save would be refused.
     return respond_error(STALE_PROFILE_MESSAGE) if stale_layout_submission? || stale_products_list_submission?
 
-    if permitted_params[:profile_picture_blob_id].present?
-      return respond_error("The logo is already removed. Please refresh the page and try again.") if ActiveStorage::Blob.find_signed(permitted_params[:profile_picture_blob_id]).nil?
-      begin
-        current_seller.avatar.attach permitted_params[:profile_picture_blob_id]
-      rescue ActiveRecord::RecordNotUnique
-        current_seller.avatar.reload
-      end
-    elsif permitted_params.has_key?(:profile_picture_blob_id) && current_seller.avatar.attached?
-      current_seller.avatar.purge
+    if permitted_params[:profile_picture_blob_id].present? && ActiveStorage::Blob.find_signed(permitted_params[:profile_picture_blob_id]).nil?
+      return respond_error("The logo is already removed. Please refresh the page and try again.")
     end
 
-    # Validate the pending avatar here, before the lock below. #with_locked_seller_profile locks the
-    # seller, and lock! reloads it - which marks the attachment above as persisted. User#avatar_is_valid
-    # only inspects a new_record? attachment, so after that reload the dimension and format checks
-    # silently pass and an undersized avatar saves. Checked only when an attachment is actually
-    # pending, to keep unrelated seller validation state out of this path.
-    if current_seller.attachment_changes.any? && !current_seller.valid?
-      return respond_error(current_seller.errors.full_messages.to_sentence)
-    end
-
+    removed_avatar_blob = nil
     begin
       current_seller.with_locked_seller_profile do |seller_profile|
         # Optimistic concurrency: the helper loaded this profile with a locking/current read. Reject
@@ -95,11 +80,21 @@ class Settings::ProfileController < Settings::BaseController
           end
           seller_profile.json_data["tabs"] = tabs
         end
+        # The avatar changes last, under the lock and inside the transaction: a save refused above, or
+        # by a failed validation here, then leaves the avatar as it was. The early-outs before the lock
+        # are only a shortcut - another editor can still save between them and this lock. Validated
+        # right after the change, because the attachment is new only until the next reload.
+        removed_avatar_blob = apply_avatar_change
+        if current_seller.attachment_changes.any? && !current_seller.valid?
+          raise ActiveRecord::RecordInvalid.new(current_seller)
+        end
         seller_profile.assign_attributes(permitted_params[:seller_profile]) if permitted_params[:seller_profile].present?
         seller_profile.save!
         current_seller.update!(permitted_params[:user]) if permitted_params[:user]
         current_seller.clear_products_cache if permitted_params[:profile_picture_blob_id].present?
       end
+      # Purging deletes the file at once, so it waits until the transaction has committed.
+      removed_avatar_blob&.purge
       respond_success
     rescue StaleProfileError, SellerProfileSections::SaveService::StaleProductsListError
       respond_error(STALE_PROFILE_MESSAGE)
@@ -111,6 +106,23 @@ class Settings::ProfileController < Settings::BaseController
   end
 
   private
+    # Attaches or detaches the avatar the form asks for. Returns the blob to purge after the commit
+    # when the avatar is removed, nil otherwise.
+    def apply_avatar_change
+      if permitted_params[:profile_picture_blob_id].present?
+        begin
+          current_seller.avatar.attach permitted_params[:profile_picture_blob_id]
+        rescue ActiveRecord::RecordNotUnique
+          current_seller.avatar.reload
+        end
+        nil
+      elsif permitted_params.has_key?(:profile_picture_blob_id) && current_seller.avatar.attached?
+        blob = current_seller.avatar.blob
+        current_seller.avatar.detach
+        blob
+      end
+    end
+
     def stale_layout_submission?
       return false unless permitted_params[:tabs] || permitted_params[:sections]
 
