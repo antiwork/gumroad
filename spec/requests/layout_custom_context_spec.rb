@@ -16,8 +16,16 @@ describe "Custom context in the HTML layouts", type: :request do
 
   def layout_settings(id) = JSON.parse(document.at_css("##{id}")["data-settings"])
 
+  it "only sends dashboard destinations to users on the header trial" do
+    expect(OmnibarNavigationPresenter).not_to receive(:new)
+    get dashboard_path
+    expect(response).to be_successful
+    expect(JSON.parse(document.at_css("[data-page]")["data-page"]).fetch("props")).not_to have_key("omnibar_navigation")
+  end
+
   it "skips the dashboard destinations on a signed-in buyer's checkout" do
     expect(OmnibarNavigationPresenter).not_to receive(:new)
+    Feature.activate_user(:dashboard_header_nav, seller)
     get checkout_path
     expect(response).to be_successful
     expect(JSON.parse(document.at_css("[data-page]")["data-page"]).fetch("props")).not_to have_key("omnibar_navigation")

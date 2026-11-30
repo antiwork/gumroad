@@ -54,7 +54,12 @@ export const matchesQuery = (query: string, ...values: (string | null | undefine
 const matchesDestinationName = (term: string, title: string, section?: string) =>
   [title, ...(section ? [`${section} ${title}`, `${title} ${section}`] : [])].some((name) => normalize(name) === term);
 
-const shortcutItems = (kind: "page" | "action", shortcuts: OmnibarShortcut[], query: string): OmnibarItem[] => {
+const shortcutItems = (
+  kind: "page" | "action",
+  shortcuts: OmnibarShortcut[],
+  query: string,
+  rankDestinations: boolean,
+): OmnibarItem[] => {
   const term = normalize(query);
   const rank = (shortcut: OmnibarShortcut) => {
     const title = normalize(shortcut.title);
@@ -62,22 +67,21 @@ const shortcutItems = (kind: "page" | "action", shortcuts: OmnibarShortcut[], qu
     if (title.startsWith(term)) return 1;
     return 2;
   };
-  return shortcuts
-    .filter((shortcut) =>
-      term
-        ? matchesQuery(term, shortcut.title, shortcut.section, shortcut.keywords)
-        : !shortcut.section && shortcut.showOnEmpty !== false,
-    )
-    .sort((a, b) => rank(a) - rank(b))
-    .map(({ id, title, href, section, onSelect, external }) => ({
-      id: `${kind}:${id}`,
-      kind,
-      title,
-      href,
-      ...(section && { detail: section }),
-      ...(external && { external }),
-      onSelect,
-    }));
+  const matches = shortcuts.filter((shortcut) =>
+    term
+      ? matchesQuery(term, shortcut.title, shortcut.section, shortcut.keywords)
+      : !shortcut.section && shortcut.showOnEmpty !== false,
+  );
+  if (rankDestinations && term) matches.sort((a, b) => rank(a) - rank(b));
+  return matches.map(({ id, title, href, section, onSelect, external }) => ({
+    id: `${kind}:${id}`,
+    kind,
+    title,
+    href,
+    ...(section && { detail: section }),
+    ...(external && { external }),
+    onSelect,
+  }));
 };
 
 /**
@@ -93,8 +97,10 @@ export const buildOmnibarGroups = ({
   searchLinks,
   pageSearch,
   agents = [],
+  rankDestinations = true,
 }: {
   agents?: OmnibarAgent[];
+  rankDestinations?: boolean;
   query: string;
   pages: OmnibarShortcut[];
   actions: OmnibarShortcut[];
@@ -133,11 +139,14 @@ export const buildOmnibarGroups = ({
             },
           ]
         : [];
-  const goTo = { title: "Go to", items: shortcutItems("page", pages, trimmed) };
-  const quickActions = { title: "Quick actions", items: shortcutItems("action", actions, trimmed) };
+  const goTo = { title: "Go to", items: shortcutItems("page", pages, trimmed, rankDestinations) };
+  const quickActions = { title: "Quick actions", items: shortcutItems("action", actions, trimmed, rankDestinations) };
   const localSearch = { title: "On this page", items: onThisPage };
   const exactDestination =
-    trimmed && goTo.items[0] && matchesDestinationName(normalize(trimmed), goTo.items[0].title, goTo.items[0].detail);
+    rankDestinations &&
+    trimmed &&
+    goTo.items[0] &&
+    matchesDestinationName(normalize(trimmed), goTo.items[0].title, goTo.items[0].detail);
   const groups: OmnibarGroup[] = exactDestination
     ? [goTo, localSearch, quickActions]
     : trimmed

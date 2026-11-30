@@ -20,7 +20,12 @@ class CreatorHomePresenter
   def creator_home_props
     has_sale = seller.sales.not_is_bundle_product_purchase.successful_or_preorder_authorization_successful.exists?
 
-    first_product = seller.links.visible.exists?
+    # The trial offers product creation once, even if the seller deletes their first product.
+    first_product = if Feature.active?(:dashboard_header_nav, pundit_user.user)
+      seller.links.exists?
+    else
+      seller.links.visible.exists?
+    end
     getting_started_dismissed = seller.has_dismissed_getting_started_checklist?
 
     getting_started_stats = if getting_started_dismissed

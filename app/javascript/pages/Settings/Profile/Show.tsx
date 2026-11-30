@@ -155,14 +155,20 @@ export default function SettingsPage() {
   );
 
   const uid = React.useId();
+  const [localTab, setLocalTab] = React.useState<ProfileSettingsTab>("about");
   const url = new URL(page.url, "http://localhost");
   const requestedTab = url.searchParams.get("tab");
   const customLandingPageActive = custom_html_pages_enabled && has_custom_landing_page;
-  const tab =
+  const linkedTab =
     requestedTab === "design" || requestedTab === "share" || (requestedTab === "pages" && !customLandingPageActive)
       ? requestedTab
       : "about";
+  const tab = loggedInUser?.headerNav ? linkedTab : localTab;
   const setTab = (next: ProfileSettingsTab) => {
+    if (!loggedInUser?.headerNav) {
+      setLocalTab(next);
+      return;
+    }
     if (next === "about") url.searchParams.delete("tab");
     else url.searchParams.set("tab", next);
     router.replace({ url: url.pathname + url.search + url.hash, preserveScroll: true, preserveState: true });

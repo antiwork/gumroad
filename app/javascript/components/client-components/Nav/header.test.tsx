@@ -150,7 +150,7 @@ const renderHeader = (props: Partial<React.ComponentProps<typeof HeaderNav>> = {
     >
       <LoggedInUserProvider value={user}>
         <CurrentSellerProvider value={seller}>
-          <HeaderNav links={links} more={more} actions={actions} homeHref="/" search={<Search />} {...props} />
+          <HeaderNav links={links} more={more} homeHref="/" search={<Search />} {...props} />
         </CurrentSellerProvider>
       </LoggedInUserProvider>
     </DomainSettingsProvider>,
@@ -268,40 +268,15 @@ describe("HeaderNav", () => {
     });
   });
 
-  describe("create button", () => {
-    it("goes straight to the first thing the user may create", () => {
-      const { nav } = renderHeader();
-
-      expect(within(nav).getByRole("link", { name: "New product" }).getAttribute("href")).toBe("/products/new");
-    });
-
-    it("keeps the other things to create behind the arrow", () => {
-      const { nav } = renderHeader();
-
-      fireEvent.click(within(nav).getByRole("button", { name: "Create something else" }));
-
-      expect(menuItems()).toEqual(["New email", "New workflow"]);
-      expect(screen.getByRole("menuitem", { name: "New email" }).getAttribute("href")).toBe("/emails/new");
-    });
-
-    // PopoverTrigger strips the outline from its child; the arrow puts one back.
-    it("shows a focus ring on the arrow", () => {
-      const { nav } = renderHeader();
-
-      const classes = within(nav).getByRole("button", { name: "Create something else" }).className.split(" ");
-      expect(classes).toContain("focus-visible:outline-solid");
-      expect(classes).not.toContain("focus-visible:outline-none");
-    });
-
-    it("has no arrow when there is one thing to create, and is absent when there is none", () => {
-      const { nav } = renderHeader({ actions: actions.slice(1, 2) });
-      expect(within(nav).getByRole("link", { name: "New email" })).toBeTruthy();
-      expect(within(nav).queryByRole("button", { name: "Create something else" })).toBeNull();
-      cleanup();
-
-      const { nav: bare } = renderHeader({ actions: [] });
-      expect(within(bare).queryByRole("link", { name: /^New /u })).toBeNull();
-    });
+  it("only shows the first-product link when Home supplies it", () => {
+    const { nav } = renderHeader({ firstProductHref: "/products/new" });
+    expect(within(nav).getByRole("link", { name: "Create your first product" }).getAttribute("href")).toBe(
+      "/products/new",
+    );
+    expect(within(nav).queryByRole("button", { name: "Create something else" })).toBeNull();
+    cleanup();
+    const { nav: returning } = renderHeader();
+    expect(within(returning).queryByRole("link", { name: "Create your first product" })).toBeNull();
   });
 
   it("puts the account menu at the right end, with Help and Logout in it", () => {
@@ -339,15 +314,12 @@ describe("HeaderNav rows", () => {
     expect(within(links).getByRole("link", { name: "Products" })).toBeTruthy();
   });
 
-  it("gives search and the create button the same height", () => {
-    const { nav } = renderHeader();
-
+  it("gives search and the first-product button the same height", () => {
+    const { nav } = renderHeader({ firstProductHref: "/products/new" });
     const { top } = rows(nav);
     expect(top.children[1]?.contains(within(nav).getByRole("combobox"))).toBe(true);
     expect(top.children[1]?.classList.contains("h-12")).toBe(true);
-    expect(within(nav).getByRole("link", { name: "New product" }).parentElement?.className.split(" ")).toContain(
-      "h-12",
-    );
+    expect(within(nav).getByRole("link", { name: "Create your first product" }).classList.contains("h-12")).toBe(true);
   });
 
   // Equal side columns centre the field; its own column caps it on a very wide screen.

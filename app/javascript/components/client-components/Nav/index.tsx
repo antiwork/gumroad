@@ -53,6 +53,7 @@ export type OmnibarNavigation = {
 
 type Props = {
   navigation?: OmnibarNavigation | undefined;
+  showFirstProductAction?: boolean;
   title: string;
   compact?: boolean;
 };
@@ -152,7 +153,7 @@ const renderOverflowItem = ({ key, visible: _visible, keywords: _keywords, ...li
   <ClientNavLink key={key} {...link} prefetch={false} />
 );
 
-export const Nav = ({ navigation, ...props }: Props) => {
+export const Nav = ({ navigation, showFirstProductAction = false, ...props }: Props) => {
   const routeParams = { host: useAppDomain() };
   const dashboardRoot = Routes.root_url(routeParams);
   const loggedInUser = useLoggedInUser();
@@ -329,7 +330,9 @@ export const Nav = ({ navigation, ...props }: Props) => {
   const visibleItems = navItems.filter((item) => item.visible);
   const overflow = visibleItems.filter((item) => !isPinned(item));
 
-  const omnibar = useOmnibar();
+  const headerNav = !!loggedInUser?.headerNav;
+  const destinations = headerNav ? navigation : undefined;
+  const omnibar = useOmnibar(headerNav);
   // Each opens the assistant's own chat with the question typed in; its Gumroad connector does the rest.
   const askQuestion = (question: string) => encodeURIComponent(`In my Gumroad store: ${question}`);
   const agents: OmnibarAgent[] = (loggedInUser?.askAgents ?? []).map((agent) =>
@@ -344,7 +347,7 @@ export const Nav = ({ navigation, ...props }: Props) => {
   const pages: OmnibarShortcut[] = [
     ...visibleItems.map(({ key, text, href, keywords, onClick }) => ({
       id: key,
-      showOnEmpty: ["products", "sales", "payouts"].includes(key),
+      showOnEmpty: !headerNav || ["products", "sales", "payouts"].includes(key),
       title: text,
       href,
       keywords,
@@ -352,12 +355,12 @@ export const Nav = ({ navigation, ...props }: Props) => {
     })),
     {
       id: "settings",
-      showOnEmpty: false,
+      showOnEmpty: !headerNav,
       title: "Settings",
       href: Routes.settings_main_url(routeParams),
       keywords: "account preferences",
     },
-    ...(navigation?.settings ?? [])
+    ...(destinations?.settings ?? [])
       .filter((page) => page !== "main")
       .map((page) => ({
         id: `settings-${page}`,
@@ -365,13 +368,13 @@ export const Nav = ({ navigation, ...props }: Props) => {
         href: new URL(settingPaths[page](), dashboardRoot).href,
         section: "Settings",
       })),
-    ...(navigation?.destinations ?? []).map((item) => ({
+    ...(destinations?.destinations ?? []).map((item) => ({
       ...item,
       id: item.href,
       href: new URL(item.href, dashboardRoot).href,
     })),
     {
-      showOnEmpty: false,
+      showOnEmpty: !headerNav,
       id: "help",
       title: "Help",
       href: Routes.help_center_root_url(routeParams),
@@ -402,7 +405,6 @@ export const Nav = ({ navigation, ...props }: Props) => {
 
   const pinned = visibleItems.filter(isPinned);
   // On trial: a horizontal header on wide screens. Phones keep the drawer either way.
-  const headerNav = !!loggedInUser?.headerNav;
   const belowWide = useIsBelowWide();
   const headerSearch = headerNav && !belowWide;
   const panel = {
@@ -417,13 +419,6 @@ export const Nav = ({ navigation, ...props }: Props) => {
   // The header drops links from the end when it runs out of room, so the core ones go first.
   const isCore = (item: NavItem) => CORE_ITEMS.includes(item.key);
   const headerLinks = [...pinned.filter(isCore), ...pinned.filter((item) => !isCore(item))];
-  // The header's create button leads with what the section being viewed makes, since the pages
-  // no longer carry a "New email" or "New workflow" button of their own.
-  const sectionAction = { emails: "new-email", workflows: "new-workflow" }[
-    visibleItems.find(matchesCurrentPath)?.key ?? ""
-  ];
-  const headerActions = [...actions].sort((a, b) => Number(b.id === sectionAction) - Number(a.id === sectionAction));
-
   return (
     <>
       <NavFramework
@@ -437,7 +432,11 @@ export const Nav = ({ navigation, ...props }: Props) => {
             className={headerNav ? "m-0 grid size-11 place-items-center p-0" : ""}
           />
         }
-        search={<OmnibarTrigger variant="field" onOpen={omnibar.show} className="mx-6 mb-6 hidden lg:flex" />}
+        search={
+          headerNav ? null : (
+            <OmnibarTrigger variant="field" onOpen={omnibar.show} className="mx-6 mb-6 hidden lg:flex" />
+          )
+        }
         {...props}
       >
         <CloseOnNavigate />
@@ -450,12 +449,14 @@ export const Nav = ({ navigation, ...props }: Props) => {
         <HeaderNav
           links={headerLinks}
           more={overflow}
-          actions={headerActions}
+          firstProductHref={
+            showFirstProductAction && policies?.product.create ? Routes.new_product_url(routeParams) : undefined
+          }
           homeHref={Routes.root_url()}
           search={headerSearch ? <OmnibarHeader {...panel} open={omnibar.open} onOpen={omnibar.show} /> : null}
         />
       ) : null}
-      {headerSearch ? null : <OmnibarDialog open={omnibar.open} {...panel} />}
+      {headerSearch ? null : <OmnibarDialog open={omnibar.open} sidebar={!headerNav} {...panel} />}
     </>
   );
 };

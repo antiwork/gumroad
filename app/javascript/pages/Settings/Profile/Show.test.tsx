@@ -56,8 +56,12 @@ vi.mock("@inertiajs/react", () => ({
   Link: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
 }));
 const canUpdate = vi.hoisted(() => ({ current: true }));
+const headerNav = vi.hoisted(() => ({ current: false }));
 vi.mock("$app/components/LoggedInUser", () => ({
-  useLoggedInUser: () => ({ policies: { settings_profile: { update: canUpdate.current } } }),
+  useLoggedInUser: () => ({
+    headerNav: headerNav.current,
+    policies: { settings_profile: { update: canUpdate.current } },
+  }),
 }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 // The storefront inside the preview needs app-wide providers; these tests read the theme variables
@@ -168,10 +172,17 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  headerNav.current = false;
   vi.clearAllMocks();
 });
 
 describe("Profile settings design tab", () => {
+  it.each([false, true])("only writes the selected tab to the URL during the header trial (%s)", (trial) => {
+    headerNav.current = trial;
+    renderDesignTab();
+    expect(new URL(page.state.url, "http://localhost").searchParams.get("tab")).toBe(trial ? "design" : null);
+  });
+
   it("selects the matching color preset when the stored colors are uppercase", () => {
     renderDesignTab(settings({ background_color: "#FFFFFF", highlight_color: "#000000" }));
 

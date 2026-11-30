@@ -3,9 +3,7 @@ import { Link } from "@inertiajs/react";
 import * as React from "react";
 
 import { classNames } from "$app/utils/classNames";
-import { type OmnibarShortcut } from "$app/utils/omnibar";
 
-import { Button } from "$app/components/Button";
 import { matchesCurrentPath, type NavItem } from "$app/components/client-components/Nav";
 import { AccountPopover } from "$app/components/client-components/Nav/footer";
 import { Logo } from "$app/components/Logo";
@@ -103,53 +101,6 @@ const MoreMenu = ({ items, pull }: { items: NavItem[]; pull: number }) => {
   );
 };
 
-// One click for the first thing the user may create; the rest are behind the arrow.
-const CreateButton = ({ actions }: { actions: OmnibarShortcut[] }) => {
-  const [open, setOpen] = React.useState(false);
-  const [first, ...others] = actions;
-  if (!first) return null;
-  // The two halves read as one button, so neither lifts on its own.
-  const joined = "border-accent-foreground whitespace-nowrap hover:translate-0 hover:shadow-none";
-
-  return (
-    // h-12 matches the search field, and both halves stretch to it.
-    <div className="flex h-12 shrink-0 items-stretch">
-      <NavigationButtonInertia
-        href={first.href}
-        color="accent"
-        className={classNames(joined, insetRing, "focus-visible:outline-solid", others.length > 0 && "rounded-r-none")}
-      >
-        {first.title}
-      </NavigationButtonInertia>
-      {others.length > 0 ? (
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              color="accent"
-              aria-label="Create something else"
-              // Inset: the ring is the button's text colour, which the black bar would swallow.
-              className={classNames(joined, "-ml-px rounded-l-none px-2", insetRing, "focus-visible:outline-solid")}
-            >
-              <ChevronDown className="size-5" aria-hidden />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="p-0" aria-label="Create">
-            <Menu className="border-0 shadow-none">
-              {others.map((action) => (
-                <MenuItem key={action.id} asChild>
-                  <Link href={action.href} className="no-underline" onClick={() => setOpen(false)}>
-                    {action.title}
-                  </Link>
-                </MenuItem>
-              ))}
-            </Menu>
-          </PopoverContent>
-        </Popover>
-      ) : null}
-    </div>
-  );
-};
-
 /**
  * The dashboard's nav across the top of a wide screen: the logo, search, create and the account
  * menu on a black row, and the destinations as text links on a row under it. Phones keep the drawer.
@@ -160,13 +111,13 @@ const CreateButton = ({ actions }: { actions: OmnibarShortcut[] }) => {
 export const HeaderNav = ({
   links,
   more,
-  actions,
+  firstProductHref,
   homeHref,
   search,
 }: {
   links: NavItem[];
   more: NavItem[];
-  actions: OmnibarShortcut[];
+  firstProductHref?: string | undefined;
   homeHref: string;
   search: React.ReactNode;
 }) => {
@@ -191,7 +142,15 @@ export const HeaderNav = ({
         </a>
         {search}
         <div className="flex items-center gap-6 justify-self-end">
-          <CreateButton actions={actions} />
+          {firstProductHref ? (
+            <NavigationButtonInertia
+              href={firstProductHref}
+              color="accent"
+              className={classNames("h-12 whitespace-nowrap", insetRing)}
+            >
+              Create your first product
+            </NavigationButtonInertia>
+          ) : null}
           <AccountPopover placement="header" />
         </div>
       </div>

@@ -4,8 +4,9 @@ import React from "react";
 import { EmailTab } from "$app/data/installments";
 
 import { Button } from "$app/components/Button";
+import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Search } from "$app/components/Search";
-import { InHeaderNav, PageHeader } from "$app/components/ui/PageHeader";
+import { PageHeader } from "$app/components/ui/PageHeader";
 import { Tab, Tabs } from "$app/components/ui/Tabs";
 
 type LayoutProps = {
@@ -36,11 +37,7 @@ export const EmailsLayout = ({
       {hasPosts && onQueryChange ? (
         <Search value={query ?? ""} onSearch={onQueryChange} placeholder="Search emails" />
       ) : null}
-      {!hideNewButton && (
-        <InHeaderNav>
-          <NewEmailButton />
-        </InHeaderNav>
-      )}
+      {!hideNewButton && <NewEmailButton />}
     </>
   );
 
@@ -68,6 +65,9 @@ export const EmailsLayout = ({
 };
 
 export const NewEmailButton = ({ copyFrom }: { copyFrom?: string } = {}) => {
+  const user = useLoggedInUser();
+  if (user?.headerNav && !user.policies.installment.create) return null;
+
   const href = copyFrom ? Routes.new_email_path({ copy_from: copyFrom }) : Routes.new_email_path();
 
   return (

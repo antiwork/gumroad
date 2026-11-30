@@ -7,8 +7,7 @@ import { HeaderNavContext, isSectionTitle, TextTabsContext } from "$app/componen
 import { usePageSlots } from "$app/components/PageSlots";
 
 /**
- * Wraps a page action the header nav already offers on every page ("New product"), so wide
- * screens do not show it twice. A phone's bar has no create button, so there the page keeps it.
+ * Keeps Home’s first-product action on phones. The desktop trial places it in the navigation.
  */
 export const InHeaderNav = ({ children }: { children: React.ReactNode }) =>
   React.useContext(HeaderNavContext) ? (

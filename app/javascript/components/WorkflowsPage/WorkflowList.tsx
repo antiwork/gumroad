@@ -10,7 +10,6 @@ import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Modal } from "$app/components/Modal";
 import { Search } from "$app/components/Search";
 import { showAlert } from "$app/components/server-components/Alert";
-import { InHeaderNav } from "$app/components/ui/PageHeader";
 import { Placeholder, PlaceholderImage } from "$app/components/ui/Placeholder";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "$app/components/ui/Table";
 import { Layout } from "$app/components/WorkflowsPage";
@@ -49,7 +48,7 @@ const WorkflowList = ({ workflows }: WorkflowListProps) => {
     workflows.length > 0 ? (
       <>
         <Search value={query} onSearch={setQuery} placeholder="Search workflows" />
-        <InHeaderNav>{newWorkflowButton}</InHeaderNav>
+        {newWorkflowButton}
       </>
     ) : (
       newWorkflowButton

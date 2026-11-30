@@ -11,6 +11,7 @@ import { Button, NavigationButton } from "$app/components/Button";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
 import { useAppDomain } from "$app/components/DomainSettings";
 import { type EmailConfirmation, EmailConfirmationBanner } from "$app/components/EmailConfirmationBanner";
+import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { CliIcon } from "$app/components/icons/getting-started/CliIcon";
 import { CustomizeProfileIcon } from "$app/components/icons/getting-started/CustomizeProfileIcon";
 import { EmailBlastIcon } from "$app/components/icons/getting-started/EmailBlastIcon";
@@ -158,13 +159,15 @@ type GettingStartedItemProps = {
   description: string;
 };
 
-const Greeter = () => (
+const Greeter = ({ showCreateButton }: { showCreateButton: boolean }) => (
   <Placeholder>
     <PlaceholderImage src={placeholderImage} />
     <h2>We're here to help you get paid for your work.</h2>
-    <NavigationButton href={Routes.new_product_path()} color="accent">
-      Create your first product
-    </NavigationButton>
+    {showCreateButton ? (
+      <NavigationButton href={Routes.new_product_path()} color="accent">
+        Create your first product
+      </NavigationButton>
+    ) : null}
     <a href="/help/article/149-adding-a-product" target="_blank" rel="noreferrer">
       Learn more about creating products
     </a>
@@ -323,6 +326,8 @@ export const DashboardPage = ({
 }: DashboardPageProps) => {
   const loggedInUser = useLoggedInUser();
   const currentSeller = useCurrentSeller();
+  const headerNav = React.useContext(HeaderNavContext);
+  const needsFirstProduct = !getting_started_stats.first_product && !!loggedInUser?.policies.product.create;
   const connectedSocialNames = (social_connections ?? []).filter((c) => c.connected).map((c) => c.name);
   const [gettingStartedMinimized, setGettingStartedMinimized] = React.useState<boolean>(false);
   const [gettingStartedDismissed, setGettingStartedDismissed] = React.useState<boolean>(getting_started_dismissed);
@@ -364,20 +369,21 @@ export const DashboardPage = ({
             {tax_center_enabled
               ? null
               : Object.keys(tax_forms).length > 0 && <DownloadTaxFormsPopover taxForms={tax_forms} />}
-            {/* "accent" is the design system's highlight color (Gumroad pink by default) — the
-                same style as the New product button on the Products page. Hidden for team
-                members whose role can't create products, and on wide screens where the header
-                nav has its own. */}
-            {loggedInUser?.policies.product.create ? (
+            {(headerNav ? needsFirstProduct : loggedInUser?.policies.product.create) ? (
               <InHeaderNav>
                 <NavigationButton href={Routes.new_product_path()} color="accent">
-                  New product
+                  {headerNav ? "Create your first product" : "New product"}
                 </NavigationButton>
               </InHeaderNav>
             ) : null}
           </>
         }
-        className="border-b-0 sm:border-b"
+        className={cx(
+          "border-b-0 sm:border-b",
+          headerNav &&
+            needsFirstProduct &&
+            "max-sm:[&>div:first-child]:flex-col max-sm:[&>div:first-child]:items-stretch",
+        )}
       />
       <PasskeySetupPrompt />
       {email_confirmation ||
@@ -533,9 +539,9 @@ export const DashboardPage = ({
           )
         : null}
 
-      {!getting_started_stats.first_product && loggedInUser?.policies.product.create ? (
+      {needsFirstProduct ? (
         <div className="p-4 md:p-8">
-          <Greeter />
+          <Greeter showCreateButton={!headerNav} />
         </div>
       ) : null}
 

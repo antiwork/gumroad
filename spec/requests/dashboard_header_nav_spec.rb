@@ -24,7 +24,7 @@ describe "Dashboard header nav", type: :system, js: true do
   context "for a seller on the trial" do
     before { Feature.activate_user(:dashboard_header_nav, seller) }
 
-    it "puts the destinations, search, create and the account menu in one bar" do
+    it "keeps creation off Home after the first product" do
       visit dashboard_path
 
       within(header) do
@@ -32,7 +32,8 @@ describe "Dashboard header nav", type: :system, js: true do
         expect(page).to have_link("Products")
         expect(page).to have_link("Sales")
         expect(page).to have_field("Search products, sales and pages")
-        expect(page).to have_link("New product")
+        expect(page).not_to have_link("New product")
+        expect(page).not_to have_link("Create your first product")
         expect(page).not_to have_button("Everything else")
 
         click_on "Products"
@@ -54,15 +55,29 @@ describe "Dashboard header nav", type: :system, js: true do
       expect(page).to have_current_path(workflows_path)
     end
 
-    it "creates something other than a product from the arrow beside New product" do
+    it "opens creation commands from search on Home" do
       visit dashboard_path
+      within(header) { fill_in "Search products, sales and pages", with: "new email" }
+      find("[role=option]", text: "New email").click
+      expect(page).to have_current_path(new_email_path)
+    end
 
-      within(header) do
-        click_on "Create something else"
-        click_on "New email"
+    context "before the first product" do
+      let!(:product) { nil }
+
+      it "opens the editor from a single labeled button on Home" do
+        visit dashboard_path
+        expect(page).to have_link("Create your first product", exact: true, count: 1)
+        within(header) { click_on "Create your first product", exact: true }
+        expect(page).to have_current_path(new_product_path)
       end
 
-      expect(page).to have_current_path(new_email_path)
+      it "keeps creation in Products after the first product is deleted" do
+        create(:product, user: seller, deleted_at: Time.current)
+        visit dashboard_path
+        expect(header).to have_link("Home")
+        expect(page).not_to have_link("Create your first product", exact: true)
+      end
     end
 
     it "opens the search bar from the field in the middle" do
@@ -103,10 +118,11 @@ describe "Dashboard header nav", type: :system, js: true do
       expect(page).to have_content("Log in")
     end
 
-    it "does not repeat New product in the page's own header" do
+    it "places New product in Products beside its tabs" do
       visit products_path
 
-      expect(page).to have_link("New product", count: 1)
+      expect(header).not_to have_link("New product")
+      within("main") { expect(page).to have_link("New product", count: 1) }
     end
 
     it "searches the page being viewed from the search bar, in place of the page's own search" do

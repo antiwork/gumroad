@@ -246,11 +246,12 @@ describe("DashboardPage New product button", () => {
     expect(screen.getByRole("link", { name: "New product" })).toBeTruthy();
   });
 
-  // The header nav has its own on a wide screen. A phone's bar does not, so the page keeps it there.
-  it("shows on phones only under the header nav", () => {
-    renderDashboard(minor, {}, { ...creator, headerNav: true });
-
-    const wrapper = screen.getByRole("link", { name: "New product" }).parentElement;
-    expect(wrapper?.className.split(" ")).toContain("lg:hidden");
+  it("keeps the trial's first-product action on phones and leaves it out after creation", () => {
+    renderDashboard(minor, { getting_started_stats: { first_product: false } }, { ...creator, headerNav: true });
+    const first = screen.getByRole("link", { name: "Create your first product" });
+    expect(first.parentElement?.classList.contains("lg:hidden")).toBe(true);
+    cleanup();
+    renderDashboard(minor, { getting_started_stats: { first_product: true } }, { ...creator, headerNav: true });
+    expect(screen.queryByRole("link", { name: /^(New product|Create your first product)$/u })).toBeNull();
   });
 });

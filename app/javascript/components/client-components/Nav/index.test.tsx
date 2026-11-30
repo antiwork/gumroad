@@ -503,7 +503,9 @@ describe("dashboard nav search", () => {
 
     openSearch();
 
-    expect(optionNames()).toEqual(["New product", "New email", "New workflow", "Products", "Sales", "Payouts"]);
+    expect(optionNames()).toEqual(
+      expect.arrayContaining(["New product", "Products", "Payouts", "Workflows", "Settings", "Help"]),
+    );
     for (const name of ["Home", "Workflows", "Settings", "Help"]) {
       fireEvent.change(screen.getByRole("combobox"), { target: { value: name } });
       expect(optionNames()).toContain(name);
@@ -550,15 +552,20 @@ describe("dashboard nav search", () => {
     expect(sessionStorage.getItem("communities:referrer")).toBe("/customers?query=ada");
   });
 
-  it("offers text search even when the browser exposes speech recognition", () => {
+  it.each([true, false])("limits the microphone change to the header trial (%s)", (trial) => {
     Reflect.set(window, "webkitSpeechRecognition", vi.fn());
     try {
-      renderNav();
-
-      expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();
+      viewport.desktop = false;
+      renderNav({
+        withUser: (user) => {
+          user.headerNav = trial;
+        },
+      });
       openSearch();
       expect(screen.getByRole("combobox")).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();
+      expect(!!screen.queryByRole("button", { name: "Dictate" })).toBe(!trial);
+      fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+      expect(!!screen.queryByRole("dialog")).toBe(!trial);
     } finally {
       Reflect.deleteProperty(window, "webkitSpeechRecognition");
     }

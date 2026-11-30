@@ -14,6 +14,7 @@ import { useFlashMessage } from "$app/components/useFlashMessage";
 
 type PageProps = {
   omnibar_navigation?: OmnibarNavigation;
+  creator_home?: { getting_started_stats: { first_product: boolean } };
   _inertia_meta?: MetaTag[];
   flash?: AlertPayload | null;
   logged_in_user: LoggedInUser | null;
@@ -39,7 +40,7 @@ type PageProps = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  const { flash, logged_in_user, current_seller, is_mobile_app_web_view, omnibar_navigation } =
+  const { flash, logged_in_user, current_seller, is_mobile_app_web_view, omnibar_navigation, creator_home } =
     usePage<PageProps>().props;
   useFlashMessage(flash);
   const loggedInUser = parseLoggedInUser(logged_in_user);
@@ -61,7 +62,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               }
             >
               {logged_in_user && !is_mobile_app_web_view ? (
-                <Nav title="Dashboard" navigation={omnibar_navigation} />
+                <Nav
+                  title="Dashboard"
+                  navigation={omnibar_navigation}
+                  showFirstProductAction={creator_home?.getting_started_stats.first_product === false}
+                />
               ) : null}
               <main scroll-region="" className="flex flex-1 flex-col overflow-y-auto [contain:paint]">
                 {/* Without the nav there is no search bar, so pages keep their own search. */}
