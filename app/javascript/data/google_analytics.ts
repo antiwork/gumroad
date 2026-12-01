@@ -78,7 +78,9 @@ export function trackProductEvent(config: AnalyticsConfig | undefined, data: Pro
   switch (data.action) {
     case "viewed":
       if (!config) return;
-      logSellerEvent(config, "page_view", payload);
+      // No explicit page_view: the seller's tag config already reports one for
+      // this page load (see startTrackingForSeller), so a second would count
+      // every product view twice.
       logSellerEvent(config, "view_item", {
         ...payload,
         items: [{ item_id: data.permalink, item_name: data.product_name }],
@@ -164,18 +166,6 @@ export function trackProductEvent(config: AnalyticsConfig | undefined, data: Pro
   }
 }
 
-// The seller's GA config is registered with send_page_view: false (see
-// startTrackingForSeller), so a profile view — which has no product "viewed"
-// event to piggyback on — needs this explicit page_view.
-export function trackProfilePageView(config: AnalyticsConfig) {
-  if (!shouldTrack() || !config.googleAnalyticsId || typeof gtag === "undefined") return;
-
-  logSellerEvent(config, "page_view", {
-    page: sanitizedPagePath(),
-    title: "viewed profile",
-  });
-}
-
 export function startTrackingForSeller(data: AnalyticsConfig) {
   if (!shouldTrack() || !data.googleAnalyticsId) return;
   if (typeof gtag === "undefined") loadGoogleAnalyticsScript();
@@ -183,6 +173,9 @@ export function startTrackingForSeller(data: AnalyticsConfig) {
   // Custom landing / mobile tracking never call startTrackingForGumroad, so this
   // path has to issue the gtag("js") bootstrap itself or seller events stay queued.
   gtag("js", new Date());
+  // GA still reports one page_view for the seller's property when this tag
+  // loads, even with send_page_view: false (measured in Chrome with the real
+  // property). Load-time views therefore need no explicit page_view event.
   gtag("config", data.googleAnalyticsId, {
     groups: `seller${data.id}`,
     cookie_flags: "SameSite=None; Secure",

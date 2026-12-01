@@ -8,7 +8,6 @@ import {
   startTrackingForSeller,
   trackHelpVideoEvent,
   trackProductEvent,
-  trackProfilePageView,
 } from "./google_analytics";
 
 vi.mock("$vendor/google_analytics_4", () => ({ default: vi.fn() }));
@@ -229,8 +228,8 @@ describe("seller event routing", () => {
     trackProductEvent({ ...sellerConfig, trackFreeSales: true }, purchase);
 
     const toSeller = sent.filter(([, target]) => target === "G-SELLERTEST1");
+    // The page load's own page_view comes from the tag config, so "viewed" adds none.
     expect(toSeller.map(([name]) => name)).toEqual([
-      "page_view",
       "view_item",
       "page_view",
       "add_to_cart",
@@ -249,9 +248,7 @@ describe("seller event routing", () => {
     trackProductEvent(otherSellerConfig, { action: "viewed", permalink: "b", product_name: "B" });
 
     expect(sent).toEqual([
-      ["page_view", "G-SELLERTEST1"],
       ["view_item", "G-SELLERTEST1"],
-      ["page_view", "G-SELLERTEST2"],
       ["view_item", "G-SELLERTEST2"],
     ]);
   });
@@ -262,7 +259,6 @@ describe("seller event routing", () => {
 
     trackProductEvent(noGa, { action: "viewed", permalink: "demo", product_name: "Demo" });
     trackProductEvent(noGa, { action: "iwantthis", permalink: "demo", product_name: "Demo" });
-    trackProfilePageView(noGa);
 
     expect(sent).toEqual([]);
   });
@@ -290,13 +286,5 @@ describe("seller event routing", () => {
       ["purchase", "gumroad"],
       ["made_sale", "gumroad"],
     ]);
-  });
-
-  it("sends the profile page view to the seller's measurement id", () => {
-    const sent = recordSentEvents();
-
-    trackProfilePageView(sellerConfig);
-
-    expect(sent).toEqual([["page_view", "G-SELLERTEST1"]]);
   });
 });
