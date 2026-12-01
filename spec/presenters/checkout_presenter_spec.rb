@@ -116,10 +116,10 @@ describe CheckoutPresenter do
         expect(added_permalinks(product: permalinks)).to eq(permalinks.first(2))
       end
 
-      it "resolves custom permalinks on a seller's domain" do
+      it "resolves custom permalinks on a seller's domain, adding a product named twice once" do
         products.first.update!(custom_permalink: "pack-one")
 
-        expect(added_permalinks(product: ["pack-one", permalinks.second], username: seller.username)).to eq(permalinks.first(2))
+        expect(added_permalinks(product: ["pack-one", permalinks.first, permalinks.second], username: seller.username)).to eq(permalinks.first(2))
       end
 
       it "adds each product at its defaults, ignoring params that describe one line" do
