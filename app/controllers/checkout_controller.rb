@@ -290,12 +290,17 @@ class CheckoutController < ApplicationController
     end
 
     def checkout_params
-      params.permit(
+      permitted = params.permit(
         :username, :product, :wishlist, :gift_wishlist_product,
         :accepted_offer_id, :affiliate_id, :recommended_by, :recommender_model_name,
         :option, :rent, :recurrence, :pay_in_installments, :price, :quantity,
-        :call_start_time, :force_new_subscription
+        :call_start_time, :force_new_subscription,
+        product: []
       )
+      # Rack keeps only the last of a repeated `product=a&product=b`, so read the list off the query.
+      repeated = Rack::Utils.parse_query(request.query_string)["product"]
+      permitted[:product] = repeated if repeated.is_a?(Array)
+      permitted
     end
 
     def update_permitted_params
