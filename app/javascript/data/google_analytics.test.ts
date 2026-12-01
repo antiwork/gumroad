@@ -7,6 +7,8 @@ import {
   sanitizedPageReferrer,
   startTrackingForSeller,
   trackHelpVideoEvent,
+  trackProductEvent,
+  trackProfilePageView,
 } from "./google_analytics";
 
 vi.mock("$vendor/google_analytics_4", () => ({ default: vi.fn() }));
@@ -178,5 +180,123 @@ describe("trackHelpVideoEvent", () => {
     });
 
     expect(gtag).not.toHaveBeenCalled();
+  });
+});
+
+describe("seller event routing", () => {
+  const otherSellerConfig = { ...sellerConfig, id: "seller-2", googleAnalyticsId: "G-SELLERTEST2" };
+  const purchase = {
+    action: "purchased" as const,
+    permalink: "demo",
+    purchase_external_id: "p1",
+    seller_id: "seller-1",
+    product_name: "Demo",
+    value: 500,
+    valueIsSingleUnit: false,
+    currency: "usd",
+    quantity: 1,
+    tax: "0",
+  };
+
+  beforeEach(() => {
+    enableGa();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // Records [event name, send_to] for each gtag("event", ...) call.
+  function recordSentEvents() {
+    const sent: [string, string][] = [];
+    vi.stubGlobal("gtag", (_command: string, name: string, params: { send_to: string }) => {
+      sent.push([name, params.send_to]);
+    });
+    return sent;
+  }
+
+  it("sends every product event to the seller's measurement id, not the seller<id> group", () => {
+    const sent = recordSentEvents();
+
+    trackProductEvent(sellerConfig, { action: "viewed", permalink: "demo", product_name: "Demo" });
+    trackProductEvent(sellerConfig, { action: "iwantthis", permalink: "demo", product_name: "Demo" });
+    trackProductEvent(sellerConfig, {
+      action: "begin_checkout",
+      seller_id: "seller-1",
+      price: 5,
+      products: [{ permalink: "demo", name: "Demo", quantity: 1, price: 5 }],
+    });
+    trackProductEvent({ ...sellerConfig, trackFreeSales: true }, purchase);
+
+    const toSeller = sent.filter(([, target]) => target === "G-SELLERTEST1");
+    expect(toSeller.map(([name]) => name)).toEqual([
+      "page_view",
+      "view_item",
+      "page_view",
+      "add_to_cart",
+      "page_view",
+      "begin_checkout",
+      "page_view",
+      "purchase",
+    ]);
+    expect(sent.some(([, target]) => String(target).startsWith("seller"))).toBe(false);
+  });
+
+  it("keeps each seller's events on that seller's own measurement id", () => {
+    const sent = recordSentEvents();
+
+    trackProductEvent(sellerConfig, { action: "viewed", permalink: "a", product_name: "A" });
+    trackProductEvent(otherSellerConfig, { action: "viewed", permalink: "b", product_name: "B" });
+
+    expect(sent).toEqual([
+      ["page_view", "G-SELLERTEST1"],
+      ["view_item", "G-SELLERTEST1"],
+      ["page_view", "G-SELLERTEST2"],
+      ["view_item", "G-SELLERTEST2"],
+    ]);
+  });
+
+  it("sends nothing to any tag when the seller has no measurement id", () => {
+    const sent = recordSentEvents();
+    const noGa = { ...sellerConfig, googleAnalyticsId: null };
+
+    trackProductEvent(noGa, { action: "viewed", permalink: "demo", product_name: "Demo" });
+    trackProductEvent(noGa, { action: "iwantthis", permalink: "demo", product_name: "Demo" });
+    trackProfilePageView(noGa);
+
+    expect(sent).toEqual([]);
+  });
+
+  it("keeps Gumroad's purchase events on the gumroad group next to the seller's purchase", () => {
+    const sent = recordSentEvents();
+
+    trackProductEvent({ ...sellerConfig, trackFreeSales: true }, purchase);
+
+    expect(sent).toEqual([
+      ["page_view", "G-SELLERTEST1"],
+      ["purchase", "G-SELLERTEST1"],
+      ["purchase", "gumroad"],
+      ["made_sale", "gumroad"],
+    ]);
+  });
+
+  it("skips the seller's free purchase unless free sales are tracked, but still reports to Gumroad", () => {
+    const sent = recordSentEvents();
+
+    trackProductEvent(sellerConfig, { ...purchase, value: 0 });
+
+    expect(sent).toEqual([
+      ["page_view", "G-SELLERTEST1"],
+      ["purchase", "gumroad"],
+      ["made_sale", "gumroad"],
+    ]);
+  });
+
+  it("sends the profile page view to the seller's measurement id", () => {
+    const sent = recordSentEvents();
+
+    trackProfilePageView(sellerConfig);
+
+    expect(sent).toEqual([["page_view", "G-SELLERTEST1"]]);
   });
 });

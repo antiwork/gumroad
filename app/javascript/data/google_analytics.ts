@@ -6,8 +6,16 @@ export type GoogleAnalyticsConfig = {
   googleAnalyticsId: string | null;
 };
 
-function logSellerEvent(id: string, eventName: string, payload: Record<string, unknown>) {
-  gtag("event", eventName, { ...payload, send_to: `seller${id}` });
+// Address the seller's own measurement ID, not the "seller<id>" tag group. gtag
+// delivers the first group-addressed event (page_view) but silently drops the
+// ones after it (view_item, add_to_cart, begin_checkout, purchase) for real GA4
+// properties, while a measurement-ID target transports them. The ID also keeps
+// events scoped to this seller's tag: a missing ID must never become an
+// untargeted event, which gtag would broadcast to every configured tag,
+// including Gumroad's own.
+function logSellerEvent(config: AnalyticsConfig, eventName: string, payload: Record<string, unknown>) {
+  if (!config.googleAnalyticsId) return;
+  gtag("event", eventName, { ...payload, send_to: config.googleAnalyticsId });
 }
 
 function logGumroadEvent(eventName: string, payload: Record<string, unknown>) {
@@ -70,8 +78,8 @@ export function trackProductEvent(config: AnalyticsConfig | undefined, data: Pro
   switch (data.action) {
     case "viewed":
       if (!config) return;
-      logSellerEvent(config.id, "page_view", payload);
-      logSellerEvent(config.id, "view_item", {
+      logSellerEvent(config, "page_view", payload);
+      logSellerEvent(config, "view_item", {
         ...payload,
         items: [{ item_id: data.permalink, item_name: data.product_name }],
       });
@@ -79,16 +87,16 @@ export function trackProductEvent(config: AnalyticsConfig | undefined, data: Pro
     case "iwantthis":
       if (!config) return;
       payload.page += `?${data.action}`;
-      logSellerEvent(config.id, "page_view", payload);
-      logSellerEvent(config.id, "add_to_cart", {
+      logSellerEvent(config, "page_view", payload);
+      logSellerEvent(config, "add_to_cart", {
         ...payload,
         items: [{ item_id: data.permalink, item_name: data.product_name }],
       });
       break;
     case "begin_checkout":
       if (!config) return;
-      logSellerEvent(config.id, "page_view", payload);
-      logSellerEvent(config.id, "begin_checkout", {
+      logSellerEvent(config, "page_view", payload);
+      logSellerEvent(config, "begin_checkout", {
         ...payload,
         currency: "USD",
         value: data.price,
@@ -130,9 +138,9 @@ export function trackProductEvent(config: AnalyticsConfig | undefined, data: Pro
           : {}),
       };
 
-      if (config) logSellerEvent(config.id, "page_view", payload);
+      if (config) logSellerEvent(config, "page_view", payload);
       if (config && (config.trackFreeSales || data.value !== 0)) {
-        logSellerEvent(config.id, "purchase", purchasePayload);
+        logSellerEvent(config, "purchase", purchasePayload);
       }
 
       logGumroadEvent("purchase", purchasePayload);
@@ -162,7 +170,7 @@ export function trackProductEvent(config: AnalyticsConfig | undefined, data: Pro
 export function trackProfilePageView(config: AnalyticsConfig) {
   if (!shouldTrack() || !config.googleAnalyticsId || typeof gtag === "undefined") return;
 
-  logSellerEvent(config.id, "page_view", {
+  logSellerEvent(config, "page_view", {
     page: sanitizedPagePath(),
     title: "viewed profile",
   });
