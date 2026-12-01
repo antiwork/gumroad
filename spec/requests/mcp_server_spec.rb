@@ -4412,6 +4412,8 @@ describe "MCP server" do
     def tool_result = response.parsed_body["result"]
     def structured = tool_result["structuredContent"]
     def payments_url = Rails.application.routes.url_helpers.settings_payments_url(host: UrlService.domain_with_protocol)
+    # CI seeds the taxonomy tree and a local test database may not have it.
+    def design_category = Taxonomy.find_by(slug: "design", parent_id: nil) || create(:taxonomy, slug: "design")
 
     describe "get_account" do
       it "reports that a seller with a payment method and a confirmed email can publish" do
@@ -4465,7 +4467,7 @@ describe "MCP server" do
       end
 
       it "saves the category, tags and summary in the same call" do
-        design = create(:taxonomy, slug: "design")
+        design = design_category
 
         call_tool("create_draft_product", { name: "Field guide", price_cents: 900, category: "design", tags: ["Field-Notes", "maps"], summary: "Forty pages of maps." })
 
@@ -4477,7 +4479,7 @@ describe "MCP server" do
       end
 
       it "saves the category and tags of a membership" do
-        design = create(:taxonomy, slug: "design")
+        design = design_category
 
         call_tool("create_draft_product", { name: "Club", product_type: "membership", category: "design", tags: ["club"], tiers: [{ name: "Member", price_cents: 500, recurrence: "monthly" }] })
 
@@ -4526,7 +4528,7 @@ describe "MCP server" do
       it "has no warnings for a complete listing" do
         create(:asset_preview_youtube, link: @product)
         create(:product_file, link: @product, url: "#{S3_BASE_URL}specs/font.otf")
-        @product.update!(taxonomy: create(:taxonomy, slug: "design"))
+        @product.update!(taxonomy: design_category)
         @product.save_tags!(["fonts"])
 
         call_tool("publish_product", { id: @product.external_id })
