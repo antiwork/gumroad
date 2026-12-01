@@ -2,6 +2,7 @@
 
 class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
+  URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments price quantity call_start_time force_new_subscription accepted_offer_id].freeze
 
   include Rails.application.routes.url_helpers
   include ActionView::Helpers::SanitizeHelper
@@ -83,7 +84,7 @@ class CheckoutPresenter
   def checkout_arrival_props(params:, user: checkout_user(params))
     {
       clear_cart: false,
-      **add_single_product_props(params:, user:),
+      **add_url_products_props(params:, user:),
       **checkout_wishlist_props(params:),
       **checkout_wishlist_gift_props(params:),
     }
@@ -99,18 +100,18 @@ class CheckoutPresenter
   end
 
   # The product link adds nothing because its tier, or every tier, is closed or sold out (see
-  # add_single_product_props), so the page has to say why. Name the product and its real state, and
+  # add_url_products_props), so the page has to say why. Name the product and its real state, and
   # link to the product page: "pick another option" is a dead end on a single-tier membership, and
   # the /checkout link carries no way back on its own.
   def sold_out_arrival_notice(params:)
-    product = single_product(params)
+    products = url_products(params)
+    line_params = url_line_params(params, products)
+    # The notice holds one product, so a list names its first unavailable one.
+    product = products.find { no_selectable_tier?(_1, _1.cart_item(line_params)) }
     return if product.blank?
 
-    cart_item = product.cart_item(params)
-    return unless no_selectable_tier?(product, cart_item)
-
     tiers = product.tiers.alive.to_a
-    requested = tiers.find { _1.external_id == params[:option] }
+    requested = tiers.find { _1.external_id == line_params[:option] }
     message = if requested && tiers.many?
       # The default tier is named "Untitled"; checkout shows it under the product's name.
       tier = requested.name.blank? || requested.name == "Untitled" ? "This tier of #{product.name}" : "#{product.name} (#{requested.name})"
@@ -394,20 +395,30 @@ class CheckoutPresenter
     def params_add_products(params:, user:)
       {
         add_products: [],
-        **add_single_product_props(params:, user:),
+        **add_url_products_props(params:, user:),
         **checkout_wishlist_props(params:),
         **checkout_wishlist_gift_props(params:),
       }
     end
 
-    def add_single_product_props(params:, user:)
-      product = single_product(params, user:)
-      cart_item = product.cart_item(params) if product
-      # No selectable tier (closed or sold out): arriving would add a zero-quantity, $0 line.
-      product = nil if product && no_selectable_tier?(product, cart_item)
+    def add_url_products_props(params:, user:)
+      products = url_products(params, user:)
+      line_params = url_line_params(params, products)
       {
-        add_products: [checkout_product(product, cart_item, params, arrival: true)].compact
+        add_products: products.filter_map do |product|
+          cart_item = product.cart_item(line_params)
+          # No selectable tier (closed or sold out): arriving would add a zero-quantity, $0 line.
+          next if no_selectable_tier?(product, cart_item)
+
+          checkout_product(product, cart_item, line_params, arrival: true)
+        end
       }
+    end
+
+    # `option`, `price`, `quantity` and the other line params describe one line, so they only
+    # apply when the URL names one product. A list adds each product at its defaults.
+    def url_line_params(params, products)
+      products.many? ? params.except(*URL_LINE_PARAMS) : params
     end
 
     # Preserve cart_item's fallback from a closed tier to an open tier.
@@ -460,8 +471,13 @@ class CheckoutPresenter
       params[:username] && User.find_by_username(params[:username])
     end
 
-    def single_product(params, user: checkout_user(params))
-      params[:product] && (user ? Link.fetch_leniently(params[:product], user:) : Link.find_by_unique_permalink(params[:product]))
+    # `product` is one permalink, or a list of them (one link that fills the cart). Unknown
+    # permalinks are skipped, and the list stops at what a cart can hold.
+    def url_products(params, user: checkout_user(params))
+      permalinks = Array.wrap(params[:product]).select { _1.is_a?(String) && _1.present? }.uniq
+      permalinks.first(Cart::MAX_ALLOWED_CART_PRODUCTS).filter_map do |permalink|
+        user ? Link.fetch_leniently(permalink, user:) : Link.find_by_unique_permalink(permalink)
+      end.uniq
     end
 
     def checkout_wishlist_with_products(params)

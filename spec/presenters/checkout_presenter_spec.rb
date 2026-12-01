@@ -79,6 +79,72 @@ describe CheckoutPresenter do
       end
     end
 
+    context "when the link lists several products" do
+      let(:seller) { create(:named_user) }
+      let(:products) { create_list(:product, 3, user: seller) }
+      let(:permalinks) { products.map(&:unique_permalink) }
+
+      def added_permalinks(params)
+        @instance.checkout_props(params:, browser_guid:)[:add_products].map { _1[:product][:permalink] }
+      end
+
+      it "adds every product, in the link's order" do
+        expect(added_permalinks(product: permalinks.reverse)).to eq(permalinks.reverse)
+      end
+
+      it "gives the payment props the same set" do
+        expect(Checkout::StripePaymentPresenter).to receive(:new).and_wrap_original do |original, **args|
+          expect(args[:add_products].map { _1[:product][:permalink] }).to eq(permalinks)
+          original.call(**args)
+        end
+
+        @instance.checkout_payment_props(params: { product: permalinks })
+      end
+
+      it "skips blank and unknown permalinks" do
+        expect(added_permalinks(product: [permalinks.first, "", "no-such-product", permalinks.last])).to eq([permalinks.first, permalinks.last])
+        expect(added_permalinks(product: ["no-such-product"])).to be_empty
+      end
+
+      it "adds a repeated permalink once" do
+        expect(added_permalinks(product: [permalinks.first, permalinks.second, permalinks.first])).to eq(permalinks.first(2))
+      end
+
+      it "stops at the number of products a cart can hold" do
+        stub_const("Cart::MAX_ALLOWED_CART_PRODUCTS", 2)
+
+        expect(added_permalinks(product: permalinks)).to eq(permalinks.first(2))
+      end
+
+      it "resolves custom permalinks on a seller's domain" do
+        products.first.update!(custom_permalink: "pack-one")
+
+        expect(added_permalinks(product: ["pack-one", permalinks.second], username: seller.username)).to eq(permalinks.first(2))
+      end
+
+      it "adds each product at its defaults, ignoring params that describe one line" do
+        pwyw = create(:product, user: seller, price_cents: 500, customizable_price: true)
+        params = { product: [pwyw.unique_permalink, permalinks.first], price: "9900", quantity: "4" }
+
+        lines = @instance.checkout_props(params:, browser_guid:)[:add_products]
+        expect(lines.map { _1[:price] }).to eq([500, products.first.price_cents])
+        expect(lines.map { _1[:quantity] }).to all(be_nil)
+
+        single = @instance.checkout_props(params: params.merge(product: [pwyw.unique_permalink]), browser_guid:)[:add_products].sole
+        expect(single).to include(price: 9900, quantity: 4)
+      end
+
+      it "leaves out a membership with no open tier and names it in the notice" do
+        membership = create(:membership_product, user: seller)
+        membership.tiers.first.update!(max_purchase_count: 0)
+        params = { product: [permalinks.first, membership.unique_permalink, permalinks.second] }
+
+        expect(added_permalinks(params)).to eq(permalinks.first(2))
+        expect(@instance.sold_out_arrival_notice(params:)).to eq(message: "#{membership.name} is sold out.", url: membership.long_url)
+        expect(@instance.sold_out_arrival_notice(params: { product: permalinks })).to be_nil
+      end
+    end
+
     it "does not show paused upsells" do
       product = create(:product_with_digital_versions, user: create(:named_user))
       upsell = create(:upsell, seller: product.user, product:)

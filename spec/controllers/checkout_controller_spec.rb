@@ -287,6 +287,25 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:checkout][:add_products]).to be_present
     end
 
+    it "adds every product a link lists" do
+      products = create_list(:product, 3, user: seller)
+      permalinks = products.map(&:unique_permalink)
+
+      get :show, params: { product: permalinks }
+
+      expect(inertia.props[:checkout][:add_products].map { _1[:product][:permalink] }).to eq(permalinks)
+      expect(inertia.props[:sold_out_arrival]).to be_nil
+    end
+
+    it "skips what a product list cannot add" do
+      product = create(:product, user: seller)
+
+      get :show, params: { product: ["no-such-product", product.unique_permalink, product.unique_permalink, { foo: "bar" }] }
+
+      expect(response).to be_successful
+      expect(inertia.props[:checkout][:add_products].map { _1[:product][:permalink] }).to eq([product.unique_permalink])
+    end
+
     it "does not raise when checkout params contain nested values" do
       get :show, params: { product: { foo: "bar" }, username: { baz: "qux" }, wishlist: { id: "1" } }
 
