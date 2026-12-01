@@ -229,25 +229,25 @@ describe "Collaborators", type: :system, js: true do
           check product1.name
         end
         within find(:table_row, { "Product" => "All products" }) do
-          fill_in "Percentage", with: 75
+          fill_in "Percentage", with: 100
         end
         click_on "Add collaborator"
         within find(:table_row, { "Product" => "All products" }) do
           expect(find("fieldset.danger")).to have_field("Percentage")
         end
-        expect(page).to have_alert(text: "Collaborator cut must be 50% or less")
+        expect(page).to have_alert(text: "Collaborator cut must be 99% or less")
 
         # invalid product percent commission
         uncheck "All products"
         within find(:table_row, { "Product" => product1.name }) do
           check product1.name
-          fill_in "Percentage", with: 75
+          fill_in "Percentage", with: 100
         end
         click_on "Add collaborator"
         within find(:table_row, { "Product" => product1.name }) do
           expect(find("fieldset.danger")).to have_field("Percentage")
         end
-        expect(page).to have_alert(text: "Collaborator cut must be 50% or less")
+        expect(page).to have_alert(text: "Collaborator cut must be 99% or less")
         within find(:table_row, { "Product" => product1.name }) do
           fill_in "Percentage", with: 40
           expect(page).not_to have_selector("fieldset.danger")
@@ -257,7 +257,7 @@ describe "Collaborators", type: :system, js: true do
         within find(:table_row, { "Product" => product1.name }) do
           expect(find("fieldset.danger")).to have_field("Percentage")
         end
-        expect(page).to have_alert(text: "Collaborator cut must be 50% or less")
+        expect(page).to have_alert(text: "Collaborator cut must be 99% or less")
 
         # missing default percent commission
         check "All products"
@@ -268,7 +268,7 @@ describe "Collaborators", type: :system, js: true do
         within find(:table_row, { "Product" => "All products" }) do
           expect(find("fieldset.danger")).to have_field("Percentage")
         end
-        expect(page).to have_alert(text: "Collaborator cut must be 50% or less")
+        expect(page).to have_alert(text: "Collaborator cut must be 99% or less")
 
         # missing product percent commission
         uncheck "All products"
@@ -282,7 +282,7 @@ describe "Collaborators", type: :system, js: true do
           expect(page).to have_field("Percentage", placeholder: "50") # shows the default value as a placeholder
           expect(find("fieldset.danger")).to have_field("Percentage")
         end
-        expect(page).to have_alert(text: "Collaborator cut must be 50% or less")
+        expect(page).to have_alert(text: "Collaborator cut must be 99% or less")
       end
 
       it "does not allow adding a collaborator for ineligible products but does for unpublished products" do
