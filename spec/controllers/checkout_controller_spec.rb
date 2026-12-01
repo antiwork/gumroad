@@ -300,7 +300,7 @@ describe CheckoutController, type: :controller, inertia: true do
     it "skips what a product list cannot add" do
       product = create(:product, user: seller)
 
-      get :show, params: { product: ["no-such-product", product.unique_permalink, product.unique_permalink, { foo: "bar" }] }
+      get :show, params: { product: ["no-such-product", product.unique_permalink, product.unique_permalink, ""] }
 
       expect(response).to be_successful
       expect(inertia.props[:checkout][:add_products].map { _1[:product][:permalink] }).to eq([product.unique_permalink])
