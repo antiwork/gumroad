@@ -173,13 +173,12 @@ export function startTrackingForSeller(data: AnalyticsConfig) {
   // Custom landing / mobile tracking never call startTrackingForGumroad, so this
   // path has to issue the gtag("js") bootstrap itself or seller events stay queued.
   gtag("js", new Date());
-  // GA still reports one page_view for the seller's property when this tag
-  // loads, even with send_page_view: false (measured in Chrome with the real
-  // property). Load-time views therefore need no explicit page_view event.
+  // The tag reports the load-time page_view itself, so no explicit one is sent.
+  // Do not set send_page_view: false. A property that honors it would then get
+  // no page_view, while a property that ignores it reports one anyway.
   gtag("config", data.googleAnalyticsId, {
     groups: `seller${data.id}`,
     cookie_flags: "SameSite=None; Secure",
-    send_page_view: false,
     // Never let GA auto-collect a URL that could carry a secret token
     // (gumroad-private#1260). The referrer needs the same treatment: after a
     // same-origin navigation from the reset page, document.referrer still

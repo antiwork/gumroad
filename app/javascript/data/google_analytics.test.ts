@@ -106,9 +106,32 @@ describe("startTrackingForSeller", () => {
       2,
       "config",
       "G-SELLERTEST1",
-      expect.objectContaining({ groups: "sellerseller-1", send_page_view: false }),
+      expect.objectContaining({ groups: "sellerseller-1" }),
     );
     expect(gtag).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the load-time page_view on and sanitizes its URL, so every property reports exactly one", () => {
+    enableGa();
+    const gtag = vi.fn();
+    mockedLoadGoogleAnalyticsScript.mockImplementation(() => {
+      vi.stubGlobal("gtag", gtag);
+    });
+
+    startTrackingForSeller(sellerConfig);
+
+    expect(gtag).toHaveBeenNthCalledWith(
+      2,
+      "config",
+      "G-SELLERTEST1",
+      expect.not.objectContaining({ send_page_view: false }),
+    );
+    expect(gtag).toHaveBeenNthCalledWith(
+      2,
+      "config",
+      "G-SELLERTEST1",
+      expect.objectContaining({ page_location: window.location.href, page_referrer: document.referrer }),
+    );
   });
 
   it("does not bootstrap gtag when tracking is off", () => {
