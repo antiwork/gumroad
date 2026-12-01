@@ -323,6 +323,31 @@ describe Pages::ProfileData do
       end
     end
 
+    context "product description excerpts" do
+      def excerpt_for(description)
+        create(:product, user: seller, description:)
+        Pages::ProfileData.build(seller.reload)[:products].first[:description]
+      end
+
+      # Block elements carry no whitespace of their own, so stripping their tags fused
+      # "</p><p>" into one word and two paragraphs read as one glued sentence.
+      it "keeps the boundary between two blocks instead of gluing them together" do
+        expect(excerpt_for("<p>Buy the template here.</p><p>Organize your files.</p>"))
+          .to eq("Buy the template here. Organize your files.")
+      end
+
+      it "cuts a long excerpt on a word boundary, not inside a word" do
+        words = excerpt_for("calculations " * 20).delete_suffix("...").split
+
+        expect(words.length).to be > 1
+        expect(words).to all(eq("calculations"))
+      end
+
+      it "caps the excerpt at the description limit" do
+        expect(excerpt_for("word " * 100).length).to be <= Pages::ProfileData::DESCRIPTION_LIMIT
+      end
+    end
+
     context "when the seller changes their username" do
       it "invalidates the cache so product URLs use the new subdomain" do
         create(:product, user: seller, name: "My product")
