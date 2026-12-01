@@ -130,6 +130,9 @@ describe CheckoutPresenter do
         expect(lines.map { _1[:price] }).to eq([500, products.first.price_cents])
         expect(lines.map { _1[:quantity] }).to all(be_nil)
 
+        listed_with_unknown = @instance.checkout_props(params: params.merge(product: [pwyw.unique_permalink, "no-such-product"]), browser_guid:)[:add_products].sole
+        expect(listed_with_unknown).to include(price: 500)
+
         single = @instance.checkout_props(params: params.merge(product: [pwyw.unique_permalink]), browser_guid:)[:add_products].sole
         expect(single).to include(price: 9900, quantity: 4)
       end
