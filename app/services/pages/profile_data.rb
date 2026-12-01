@@ -94,7 +94,10 @@ class Pages::ProfileData
         # fall back to it (this mirrors Link#thumbnail_or_cover_url, which every other
         # product card in the app already uses).
         cover_url: page_renderable_image_url(first_renderable_cover(product)),
-        description: ActionView::Base.full_sanitizer.sanitize(product.description.to_s).squish.truncate(DESCRIPTION_LIMIT),
+        # plaintext_description, not a tag-stripping sanitizer: block boundaries have to
+        # survive, or "<p>A</p><p>B</p>" reaches the page as one glued word. The separator
+        # keeps the cut on a word rather than inside one.
+        description: product.plaintext_description.truncate(DESCRIPTION_LIMIT, separator: " "),
       }
     end
   end
