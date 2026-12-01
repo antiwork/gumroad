@@ -2,7 +2,7 @@
 
 class Collaborator < Affiliate
   MIN_PERCENT_COMMISSION = 1
-  MAX_PERCENT_COMMISSION = 50
+  MAX_PERCENT_COMMISSION = 99
 
   belongs_to :seller, class_name: "User"
 

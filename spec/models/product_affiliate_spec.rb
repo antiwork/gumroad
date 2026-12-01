@@ -103,10 +103,10 @@ describe ProductAffiliate do
       end
 
       it "validates `affiliate_basis_points` is in the correct range if present" do
-        product_affiliate = build(:product_affiliate, affiliate: collaborator, affiliate_basis_points: 51_00)
+        product_affiliate = build(:product_affiliate, affiliate: collaborator, affiliate_basis_points: 100_00)
         expect(product_affiliate).not_to be_valid
 
-        product_affiliate.affiliate_basis_points = 50_00
+        product_affiliate.affiliate_basis_points = 99_00
         expect(product_affiliate).to be_valid
 
         product_affiliate.affiliate_basis_points = 0
