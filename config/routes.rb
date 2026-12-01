@@ -1490,6 +1490,13 @@ Rails.application.routes.draw do
       resource :upload_context, only: [:show]
     end
 
+    # The native "Notify me" form on a waitlist product page posts here. A product-owned domain
+    # is not matched by UserCustomDomainConstraint (that block holds the account-level /follow, and
+    # these domains carry no user), so without this route the form's POST 404s on the product's own
+    # host while the same page works on the gumroad.com one.
+    # format: false keeps the path from picking up a suffix that would slip past the Rack::Attack throttles.
+    post "/follow", to: "followers#create", format: false
+
     # The waitlist bridge on a product's custom HTML page posts here on the product's own host.
     # format: false keeps the path from picking up a suffix that would slip past the Rack::Attack throttles.
     post "/follow_from_embed_form", to: "followers#from_embed_form", format: false
