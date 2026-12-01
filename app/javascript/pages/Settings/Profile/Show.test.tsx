@@ -321,4 +321,43 @@ describe("Profile settings pages tab", () => {
       expect.objectContaining({ shown_posts: ["post-a", "post-b"], displayed_posts: ["post-a", "post-b"] }),
     ]);
   });
+
+  it("sends the product list version the editor loaded back with a products section", async () => {
+    const props = pageProps(settings());
+    page.set({
+      ...props,
+      editable_profile: {
+        ...props.editable_profile,
+        tabs: [{ name: "Home", sections: ["section-1"] }],
+        sections: [
+          {
+            id: "section-1",
+            type: "SellerProfileProductsSection",
+            header: "",
+            hide_header: true,
+            add_new_products: true,
+            default_product_sort: "page_layout",
+            show_filters: false,
+            shown_products: [],
+            shown_products_version: "loaded-list-version",
+            search_results: { products: [], total: 0, filetypes_data: [], tags_data: [], taxonomy_attributes_data: [] },
+          },
+        ],
+        products: [{ id: "prod-a", name: "Product A" }],
+      },
+    });
+    render(
+      <UserAgentProvider value={{ isMobile: false, locale: "en" }}>
+        <SettingsPage />
+      </UserAgentProvider>,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Pages" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update profile" }));
+
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(request.mock.calls[0]?.[0].data.sections).toEqual([
+      expect.objectContaining({ shown_products: ["prod-a"], shown_products_version: "loaded-list-version" }),
+    ]);
+  });
 });

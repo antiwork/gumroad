@@ -36,7 +36,9 @@ class ProfileSectionsPresenter
   # `omit_product` drops that product from every products section (the product-page storefront
   # catalog passes the product the buyer is already viewing) and keeps `total` consistent with
   # the omission.
-  def props(request:, pundit_user:, seller_custom_domain_url:, editing: pundit_user.seller == seller, include_default_products_section: false, omit_product: nil)
+  def props(request:, pundit_user:, seller_custom_domain_url:, editing: pundit_user.seller == seller, include_default_products_section: false, omit_product: nil, known_product_id_limit: nil)
+    # `sections` is the single read the editor payload's shown_products arrays come from, so the
+    # per-section list versions are computed from the exact ids the editor is handed below.
     sections = query.to_a
     # Load every card product for every section in one query up front. Loading them section by
     # section ran ~20 queries per section, so a 65-section storefront catalog cost ~1,200 queries
@@ -55,7 +57,7 @@ class ProfileSectionsPresenter
       show_ratings_filter: seller.links.alive.display_product_reviews.exists?,
       creator_profile: ProfilePresenter.new(seller:, pundit_user:).creator_profile,
       sections: section_cache.map do |props|
-        section_props(sections.find { _1.external_id == props[:id] }, cached_props: props, request:, pundit_user:, seller_custom_domain_url:, editing:, omit_product:)
+        section_props(sections.find { _1.external_id == props[:id] }, cached_props: props, request:, pundit_user:, seller_custom_domain_url:, editing:, omit_product:, known_product_id_limit:)
       end
     }
     # New creators who haven't customized their profile yet get a virtual products section so
@@ -213,7 +215,7 @@ class ProfileSectionsPresenter
       ids.map { @card_products.fetch(_1.to_i) }
     end
 
-    def section_props(section, cached_props:, request:, pundit_user:, seller_custom_domain_url:, editing:, omit_product: nil)
+    def section_props(section, cached_props:, request:, pundit_user:, seller_custom_domain_url:, editing:, omit_product: nil, known_product_id_limit: nil)
       params = normalize_search_param_values!(request.query_parameters.slice(*VISITOR_SEARCH_PARAMS))
       # `editing` selects the owner/editing payload shape. Product visibility (hiding sold-out
       # products) instead follows the real viewer, so the seller still sees every product on their
@@ -231,12 +233,19 @@ class ProfileSectionsPresenter
       case cached_props[:type]
       when "SellerProfileProductsSection"
         if editing
-          cached_props.merge!(
-            {
-              shown_products: section.shown_products.map { ObfuscateIds.encrypt(_1) },
-              add_new_products: section.add_new_products,
-            }
-          )
+          editing_props = {
+            shown_products: section.shown_products.map { ObfuscateIds.encrypt(_1) },
+            add_new_products: section.add_new_products,
+          }
+          # Digest of the ids this payload hands the editor, so the save can refuse to write a list
+          # another editor changed meanwhile. Computed from that same array and filtered by the same
+          # product id limit the save filters by, so both sides always compare like with like.
+          if known_product_id_limit
+            editing_props[:shown_products_version] = SellerProfileProductsSection.products_version(
+              section.shown_products.select { _1 <= known_product_id_limit }
+            )
+          end
+          cached_props.merge!(editing_props)
         end
         cached_props[:search_results] = section_search_results(section, params:) if params.present?
         products = card_products(cached_props[:search_results][:products])
