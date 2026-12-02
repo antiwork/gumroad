@@ -477,6 +477,19 @@ describe ProductPresenter do
     end
   end
 
+  describe "#edit_props discover_reasons" do
+    let(:seller) { create(:named_seller) }
+    let(:product) { create(:product, user: seller) }
+
+    it "names the Discover gates the product fails, so the Share tab can list them" do
+      reasons = described_class.new(product:, pundit_user: SellerContext.new(user: seller, seller:)).edit_props[:discover_reasons]
+
+      expect(reasons).to eq(product.recommendable_reasons)
+      expect(reasons[:taxonomy_filled]).to be(false)
+      expect(reasons[:sale_made]).to be(false)
+    end
+  end
+
   describe "#edit_props" do
     let(:request) { instance_double(ActionDispatch::Request, host: "test.gumroad.com", host_with_port: "test.gumroad.com:1234", protocol: "http", remote_ip: "0.0.0.0", params: {}, cookie_jar: {}) }
     let(:circle_integration) { create(:circle_integration) }
@@ -530,7 +543,7 @@ describe ProductPresenter do
     end
 
     it "returns the properties for the product edit page", :freeze_time do
-      expect(presenter.edit_props).to eq(
+      expect(presenter.edit_props.except(:discover_reasons)).to eq(
         {
           product: {
             name: "Product",
@@ -1030,7 +1043,7 @@ describe ProductPresenter do
       end
 
       it "returns the properties for the product edit page", :freeze_time do
-        expect(presenter.edit_props).to eq(
+        expect(presenter.edit_props.except(:discover_reasons)).to eq(
           {
             product: {
               name: "Membership",
@@ -1354,7 +1367,7 @@ describe ProductPresenter do
       let(:presenter) { described_class.new(product: new_product, request:) }
 
       it "returns the properties for the product edit page", :freeze_time do
-        expect(presenter.edit_props).to eq(
+        expect(presenter.edit_props.except(:discover_reasons)).to eq(
           {
             product: {
               name: "Product",

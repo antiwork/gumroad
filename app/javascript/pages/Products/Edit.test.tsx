@@ -71,6 +71,7 @@ const makePageProps = (id: string): Record<string, unknown> => ({
   is_tiered_membership: false,
   can_close_membership_tiers: false,
   is_listed_on_discover: false,
+  discover_reasons: {},
   is_physical: false,
   profile_sections: [],
   taxonomies: [],

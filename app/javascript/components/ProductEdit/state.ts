@@ -309,6 +309,7 @@ export const ProductEditContext = React.createContext<{
   currencyType: CurrencyCode;
   setCurrencyType: (newCurrencyCode: CurrencyCode) => void;
   isListedOnDiscover: boolean;
+  discoverReasons?: Record<string, boolean>;
   canCloseMembershipTiers: boolean;
   isPhysical: boolean;
   profileSections: ProfileSection[];
