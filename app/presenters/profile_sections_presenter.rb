@@ -96,6 +96,7 @@ class ProfileSectionsPresenter
             {
               show_filters: section.show_filters,
               default_product_sort: section.default_product_sort,
+              pagination: section.pagination || "button",
               search_results: section_search_results(section),
             }
           )
@@ -182,6 +183,7 @@ class ProfileSectionsPresenter
           # page-layout sort (which, with no saved ordering, falls back to newest first).
           show_filters: false,
           default_product_sort: ProductSortKey::PAGE_LAYOUT,
+          pagination: "button",
           search_results: section_search_results(nil),
         }
       end

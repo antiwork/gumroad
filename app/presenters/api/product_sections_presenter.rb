@@ -61,6 +61,7 @@ class Api::ProductSectionsPresenter
           "default_product_sort" => section.default_product_sort,
           "show_filters" => section.show_filters,
           "add_new_products" => section.add_new_products,
+          "pagination" => section.pagination || "button",
         )
       when SellerProfileFeaturedProductSection
         featured_product_external_id = product_external_ids_by_id[section.featured_product_id]

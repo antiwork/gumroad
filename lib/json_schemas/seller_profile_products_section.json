@@ -17,6 +17,9 @@
     },
     "add_new_products": {
       "type": "boolean"
+    },
+    "pagination": {
+      "enum": ["button", "scroll"]
     }
   },
   "required": ["default_product_sort", "shown_products", "show_filters", "add_new_products"],

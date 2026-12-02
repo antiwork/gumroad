@@ -21,15 +21,18 @@ class Api::V2::ProductSectionsWriter
   # The contents a section of each type accepts. `header` is a plain column, allowed on every type.
   CONTENT_KEYS = {
     "SellerProfileFeaturedProductSection" => %w[featured_product],
-    "SellerProfileProductsSection" => %w[shown_products default_product_sort show_filters add_new_products],
+    "SellerProfileProductsSection" => %w[shown_products default_product_sort show_filters add_new_products pagination],
   }.freeze
   EDITABLE_KEYS = CONTENT_KEYS.values.flatten.freeze
   ENTRY_KEYS = (EDITABLE_KEYS + %w[id type header]).freeze
   # The schema is the single source of truth for the sort orders the dashboard offers.
   SORT_TYPES = SellerProfileProductsSection.json_schema.dig("properties", "default_product_sort", "enum").freeze
+  # Both modes already exist in the card grid; the button stays the default so a section that never
+  # opts in looks exactly as it does today.
+  PAGINATION_TYPES = SellerProfileProductsSection.json_schema.dig("properties", "pagination", "enum").freeze
   # Defaults for a created products section, mirroring the dashboard's "add section": a section that
   # lists nothing reads as "No products found", so a new one starts with the seller's whole catalog.
-  NEW_PRODUCTS_SECTION_DEFAULTS = { "default_product_sort" => "page_layout", "show_filters" => false, "add_new_products" => true }.freeze
+  NEW_PRODUCTS_SECTION_DEFAULTS = { "default_product_sort" => "page_layout", "show_filters" => false, "add_new_products" => true, "pagination" => "button" }.freeze
 
   def initialize(product)
     @product = product
@@ -248,6 +251,15 @@ class Api::V2::ProductSectionsWriter
         elsif creating && allowed.include?(key)
           attrs[key.to_sym] = NEW_PRODUCTS_SECTION_DEFAULTS[key]
         end
+      end
+
+      if attributes.key?("pagination")
+        return [nil, "pagination is not a field of this section."] unless allowed.include?("pagination")
+        value = attributes["pagination"]
+        return [nil, "pagination must be one of: #{PAGINATION_TYPES.join(", ")}."] unless PAGINATION_TYPES.include?(value)
+        attrs[:pagination] = value
+      elsif creating && allowed.include?("pagination")
+        attrs[:pagination] = NEW_PRODUCTS_SECTION_DEFAULTS["pagination"]
       end
 
       [attrs, nil]

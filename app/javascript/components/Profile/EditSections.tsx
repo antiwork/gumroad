@@ -407,6 +407,11 @@ const ProductsSettings = ({ section }: { section: ProductsSection }) => {
         onChange={() => updateSection({ add_new_products: !section.add_new_products })}
         label="Add new products by default"
       />
+      <Switch
+        checked={section.pagination === "scroll"}
+        onChange={() => updateSection({ pagination: section.pagination === "scroll" ? "button" : "scroll" })}
+        label="Load more products as the visitor scrolls"
+      />
       {products.length > 0 ? (
         <Sortable list={products} setList={setProducts} tag={ProductList} handle="[aria-grabbed]">
           {products.map((product) => {
@@ -511,9 +516,8 @@ const ProductsSectionView = ({ section, controls = true }: { section: ProductsSe
         currencyCode={state.currency_code}
         defaults={params}
         disableFilters
-        // Match the live section: the preview shows the first page, so it needs the same
-        // control to reach the rest.
-        pagination="button"
+        // Match the live section, so the preview pages the way the storefront will.
+        pagination={section.pagination ?? "button"}
       />
     </SectionLayout>
   );
@@ -701,6 +705,7 @@ export const AddSectionButton = ({ side, index }: { index: number; side?: "top" 
                 default_product_sort: "page_layout" as const,
                 show_filters: false,
                 add_new_products: true,
+                pagination: "button" as const,
                 search_results: {
                   products: [],
                   total: 0,
