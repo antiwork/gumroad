@@ -63,11 +63,20 @@ describe Checkout::PaypalOneTimeOrder do
   end
 
   describe "eligibility" do
-    it "refuses a price that is not the product's own price" do
+    it "builds the order for the price the buyer chose when a variant moves it off the base price" do
+      allow(PaypalChargeProcessor).to receive(:create_order).and_return({ "id" => "PAYPAL-ORDER-1" })
+
+      result = described_class.new(product:, price_cents: 4_000, quantity: 1, buyer_location:).create!
+
+      expect(result.total_cents).to eq(4_000)
+      expect(PaypalChargeProcessor).to have_received(:create_order).once
+    end
+
+    it "refuses a price of zero" do
       expect(PaypalChargeProcessor).not_to receive(:create_order)
 
-      expect { described_class.new(product:, price_cents: 100, quantity: 1, buyer_location:).create! }
-        .to raise_error(described_class::NotEligible, /does not match the product price/)
+      expect { described_class.new(product:, price_cents: 0, quantity: 1, buyer_location:).create! }
+        .to raise_error(described_class::NotEligible, /positive price/)
     end
 
     it "refuses more than one unit" do

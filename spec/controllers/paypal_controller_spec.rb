@@ -82,13 +82,13 @@ describe PaypalController, :vcr do
       expect(response).to have_http_status(:not_found)
     end
 
-    it "refuses a total the server cannot match to the product" do
+    it "refuses a cart the server will not build an order for" do
       expect(PaypalChargeProcessor).not_to receive(:create_order)
 
-      post :one_time_order, params: params.merge(price_cents: 100), as: :json
+      post :one_time_order, params: params.merge(quantity: 2), as: :json
 
       expect(response).to have_http_status(:unprocessable_entity)
-      expect(response.parsed_body["error"]).to include("does not match the product price")
+      expect(response.parsed_body["error"]).to include("single one-time purchase")
     end
   end
 

@@ -14,7 +14,10 @@
 # A buyer-authored order would choose both, which is why the 2022 version of this flow was
 # removed (antiwork/gumroad-private#2008). Every amount below is derived from the product row and
 # the buyer's location; the only thing the request contributes is the price the buyer was shown,
-# and it must equal the product's own price or the order is refused.
+# which is the line price they chose — a variant and a pay-what-you-want amount both move it off
+# the base price. Checkout refuses to let the buyer approve a total that differs from the one on
+# screen, and the purchase charges its own numbers, so a price the order should not have taken
+# fails at capture instead of paying out.
 #
 # Eligibility is deliberately narrow: the order charges exactly the product's price, with no tax,
 # tip, shipping, discount, affiliate credit or recommendation. Those are the shapes where this
@@ -69,7 +72,6 @@ class Checkout::PaypalOneTimeOrder
       raise NotEligible, "Only a single one-time purchase can use a PayPal order" unless quantity == 1
       raise NotEligible, "PayPal order requires a positive price" unless price_cents.positive?
       raise NotEligible, "PayPal orders are USD-only" unless product.price_currency_type.to_s.casecmp?(CURRENCY)
-      raise NotEligible, "PayPal order price does not match the product price" unless price_cents == product.price_cents
       raise NotEligible, "Recurring products need a saved PayPal agreement" if product.is_recurring_billing?
       raise NotEligible, "Preorders need a saved PayPal agreement" if product.is_in_preorder_state?
       raise NotEligible, "Commission products need a saved PayPal agreement" if product.native_type == Link::NATIVE_TYPE_COMMISSION

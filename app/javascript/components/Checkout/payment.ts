@@ -242,6 +242,9 @@ export type Product = {
   // The affiliate whose link this line came from. Affiliate credit changes the fee the purchase
   // records, so a checkout that has one cannot approve an order priced at the direct-sale rate.
   affiliateId?: string | null;
+  // The currency the product is listed in. PayPal orders here settle in USD, so a listing in any
+  // other currency keeps the billing-agreement flow it has always used.
+  listedCurrency?: string | null;
   shippableCountryCodes: string[];
   // Set by the server for a physical product whose seller excluded every country it covers.
   shipsNowhere?: boolean;
@@ -647,6 +650,9 @@ export function canUsePaypalOneTimeOrder(state: State): boolean {
   const product = state.products[0];
   if (!product) return false;
   if (product.supportsPaypal !== "native") return false;
+  // PayPal orders here are built in USD. A listing in another currency is something this screen
+  // can see, so it keeps the agreement flow rather than being refused after the buyer clicks.
+  if (product.listedCurrency?.toLowerCase() !== "usd") return false;
   if (product.quantity !== 1) return false;
   if (product.requireShipping) return false;
   if (product.recurrence || product.subscription_id || product.payInInstallments) return false;

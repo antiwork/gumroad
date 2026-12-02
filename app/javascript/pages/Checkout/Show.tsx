@@ -502,6 +502,7 @@ const CheckoutIndexPage = () => {
         forceNewSubscription: item.force_new_subscription,
         recommended_by: item.recommended_by,
         affiliateId: item.affiliate_id,
+        listedCurrency: item.product.currency_code,
         shippableCountryCodes: item.product.shippable_country_codes,
         shipsNowhere: item.product.ships_nowhere ?? false,
         nativeType: item.product.native_type,

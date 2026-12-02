@@ -187,6 +187,7 @@ const product = (overrides: Partial<Product> = {}): Product => ({
   bundleProductCustomFields: [],
   supportsPaypal: null,
   paypalCardFundingDisabled: false,
+  listedCurrency: "usd",
   testPurchase: false,
   requirePayment: true,
   hasFreeTrial: false,
@@ -4077,6 +4078,8 @@ describe("canUsePaypalOneTimeOrder", () => {
   it("keeps the saved-agreement flow for carts needing a saved instrument or a later charge", () => {
     const ineligible: Partial<Product>[] = [
       { quantity: 2 },
+      // PayPal orders settle in USD; a listing in another currency keeps the agreement flow.
+      { listedCurrency: "eur" },
       { requireShipping: true },
       { recurrence: "monthly" },
       { subscription_id: "sub_123" },

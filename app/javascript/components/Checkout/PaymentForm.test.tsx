@@ -135,6 +135,7 @@ const state = (overrides: Partial<State> = {}): State => ({
       customFields: [{ id: "field-1", type: "text", name: "Nickname", required: true, collect_per_product: false }],
       bundleProductCustomFields: [],
       supportsPaypal: null,
+      listedCurrency: "usd",
       paypalCardFundingDisabled: false,
       testPurchase: false,
       requirePayment: false,
