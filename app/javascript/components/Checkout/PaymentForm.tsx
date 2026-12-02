@@ -1415,7 +1415,15 @@ type PayPalOrderDetails = {
 // The SDK's own options type, so the two button configurations below stay contextually typed.
 type PayPalButtonsOptions = Parameters<NonNullable<PayPalNamespace["Buttons"]>>[0];
 
-const NativePayPal = ({ implementation }: { implementation: PayPalNamespace }) => {
+const NativePayPal = ({
+  implementation,
+  oneTimeOrder,
+  onOneTimeOrderFailed,
+}: {
+  implementation: PayPalNamespace;
+  oneTimeOrder: boolean;
+  onOneTimeOrderFailed: () => void;
+}) => {
   const [state, dispatch] = useState();
   const fail = useFail();
   const shouldInvert = useShouldInvertNativePayPalButton();
@@ -1440,10 +1448,9 @@ const NativePayPal = ({ implementation }: { implementation: PayPalNamespace }) =
     dispatch({ type: "set-payment-method", paymentMethod });
   }, [paymentMethod, state.status.type]);
 
-  // Decided on the render that mounts the buttons: `usePayPalImplementation` reloads the SDK (and
-  // remounts this component) whenever eligibility changes, because the SDK's vault flag has to
-  // match the flow the buttons run.
-  const oneTimeOrder = canUsePaypalOneTimeOrder(state);
+  // Decided by `usePayPalImplementation`, which also decides the SDK's vault flag: the buttons
+  // have to run the flow the loaded SDK was built for, so the decision arrives as a prop rather
+  // than being recomputed here.
 
   useRunOnce(() => {
     if (!ref.current) return;
@@ -1454,17 +1461,28 @@ const NativePayPal = ({ implementation }: { implementation: PayPalNamespace }) =
             const current = stateRef.current;
             const product = current.products[0];
             assert(product != null, "One-time PayPal order requires a product");
-            const order = await createOneTimeOrder({
-              permalink: product.permalink,
-              priceCents: product.price,
-              quantity: product.quantity,
-              country: current.country,
-              state: current.state,
-              postalCode: current.zipCode,
-              vatId: current.vatId,
-              affiliateId: product.affiliateId,
-              recommendedBy: product.recommended_by,
-            });
+            let order: Awaited<ReturnType<typeof createOneTimeOrder>>;
+            try {
+              // The server re-checks eligibility before it builds anything, and it knows things this
+              // browser cannot see — the seller's PayPal settlement currency, the product's listed
+              // currency, what a variant or pay-what-you-want price did to the total. A refusal here
+              // is not an error to sit on: the cart drops back to the saved-agreement flow, which is
+              // what it used before, and the buyer's next click pays that way.
+              order = await createOneTimeOrder({
+                permalink: product.permalink,
+                priceCents: product.price,
+                quantity: product.quantity,
+                country: current.country,
+                state: current.state,
+                postalCode: current.zipCode,
+                vatId: current.vatId,
+                affiliateId: product.affiliateId,
+                recommendedBy: product.recommended_by,
+              });
+            } catch (error) {
+              onOneTimeOrderFailed();
+              throw error;
+            }
             // The buyer must never approve an amount that differs from the total on screen: the
             // server would capture it and reverse the mismatch. Fail here instead, before PayPal
             // opens, and the buyer can pay with a card.
@@ -1608,7 +1626,13 @@ const usePayPalImplementation = () => {
   // A one-time cart approves a plain order, so the SDK must not ask PayPal to tokenize: the
   // vault flag is what turns the button into a saved-payment-agreement flow. Carts that keep the
   // agreement flow (and every cart eligibility cannot vouch for) load it the way they always have.
-  const oneTimeOrder = canUsePaypalOneTimeOrder(state);
+  // A cart the browser believes is eligible can still be refused by the server, which knows the
+  // seller's settlement currency and the product's listed currency. One refusal retires the
+  // order flow for this checkout: the SDK loads again without the vault flag, the buttons remount
+  // on the flow that pays today, and the buyer is not left with a PayPal button that cannot charge.
+  const [orderFlowRefused, setOrderFlowRefused] = React.useState(false);
+  const oneTimeOrder = !orderFlowRefused && canUsePaypalOneTimeOrder(state);
+  const onOneTimeOrderFailed = React.useCallback(() => setOrderFlowRefused(true), []);
   React.useEffect(() => {
     const clientId = state.paypalClientId;
     if (!clientId) return;
@@ -1634,12 +1658,13 @@ const usePayPalImplementation = () => {
     return null;
   }, "native");
 
-  return { implementation, nativePaypal, braintreeToken, paypalGeneration };
+  return { implementation, nativePaypal, braintreeToken, paypalGeneration, oneTimeOrder, onOneTimeOrderFailed };
 };
 
 const PayPalContent = () => {
   const [state, dispatch] = useState();
-  const { implementation, nativePaypal, braintreeToken, paypalGeneration } = usePayPalImplementation();
+  const { implementation, nativePaypal, braintreeToken, paypalGeneration, oneTimeOrder, onOneTimeOrderFailed } =
+    usePayPalImplementation();
 
   React.useEffect(() => {
     if (!implementation) return;
@@ -1674,7 +1699,12 @@ const PayPalContent = () => {
     <div className="flex flex-col items-center gap-4">
       {nativePaypal && implementation === "native" ? <PayRecapLines /> : null}
       {nativePaypal && implementation === "native" ? (
-        <NativePayPal key={paypalGeneration} implementation={nativePaypal} />
+        <NativePayPal
+          key={paypalGeneration}
+          implementation={nativePaypal}
+          oneTimeOrder={oneTimeOrder}
+          onOneTimeOrderFailed={onOneTimeOrderFailed}
+        />
       ) : braintreeToken.type === "available" ? (
         <BraintreePayPal token={braintreeToken.token} />
       ) : null}

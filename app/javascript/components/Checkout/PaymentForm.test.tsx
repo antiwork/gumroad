@@ -967,6 +967,53 @@ describe("PaymentForm validation-failure feedback", () => {
     );
   });
 
+  it("drops back to the saved-agreement flow when the server refuses the one-time order", async () => {
+    const checkoutState = state({
+      country: "US",
+      zipCode: "10001",
+      paymentMethod: "paypal",
+      paypalClientId: "paypal-client-id",
+      status: { type: "starting" },
+      products: state().products.map((product) => ({
+        ...product,
+        price: 1_000,
+        requirePayment: true,
+        supportsPaypal: "native" as const,
+        paypalCardFundingDisabled: false,
+      })),
+      surcharges: {
+        type: "loaded",
+        result: {
+          vat_id_valid: false,
+          has_vat_id_input: false,
+          shipping_rate_cents: 0,
+          tax_cents: 0,
+          tax_included_cents: 0,
+          subtotal: 1_000,
+          buyer_currency_quote: null,
+        },
+      },
+    });
+    // The server refuses for something the browser could not see, such as the seller settling in
+    // another currency or a listed currency that is not USD.
+    paypalMock.createOneTimeOrder.mockRejectedValue(new Error("PayPal is not available for this order"));
+
+    renderPaymentForm(checkoutState);
+
+    await waitFor(() => expect(paypalMock.buttonsConfig).not.toBeNull());
+    await expect(paypalMock.buttonsConfig?.createOrder?.()).rejects.toThrow(
+      "PayPal is not available for this order",
+    );
+
+    // The refused cart must not leave a PayPal button that can never charge: the SDK loads again
+    // without the one-time flow, so the next click pays through the saved agreement.
+    await waitFor(() =>
+      expect(paypalMock.loadScript).toHaveBeenLastCalledWith(
+        expect.objectContaining({ clientId: "paypal-client-id", vault: true }),
+      ),
+    );
+  });
+
   it("clears a leftover native PayPal payment method when the next approval changes tax location", async () => {
     const leftoverPayment = { type: "paypal", reusable: false, leftover: true };
     const checkoutState = state({

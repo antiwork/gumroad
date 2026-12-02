@@ -707,6 +707,7 @@ class PaypalChargeProcessor
       if expected_purchase_unit_info.present?
         begin
           ensure_captured_amount_matches!(capture, expected_purchase_unit_info)
+          ensure_captured_order_matches_purchase!(paypal_transaction, expected_purchase_unit_info)
         rescue ChargeProcessorError => e
           refund_mismatched_capture!(paypal_transaction, capture)
           raise e
@@ -749,6 +750,28 @@ class PaypalChargeProcessor
 
     if captured_total != expected_total
       raise ChargeProcessorError, "PayPal captured amount does not match Gumroad order amount"
+    end
+  end
+
+  # The amount says how much moved, not where it went or what it bought. An order is created with
+  # Gumroad's PayPal credentials for one seller's product, and both a billing agreement and an
+  # approved order arrive at capture as an order id the buyer's browser sends back. Nothing else
+  # stops an order issued for one seller's $10 product from paying for another seller's $10
+  # purchase, so the payee and the item are checked against the purchase being charged.
+  def ensure_captured_order_matches_purchase!(paypal_transaction, expected_purchase_unit_info)
+    purchase_unit = paypal_transaction.purchase_units&.first
+    payee_merchant_id = purchase_unit&.payee&.merchant_id.to_s
+    expected_merchant_id = expected_purchase_unit_info[:merchant_id].to_s
+
+    if expected_merchant_id.present? && payee_merchant_id != expected_merchant_id
+      raise ChargeProcessorError, "PayPal order payee does not match the seller being charged"
+    end
+
+    expected_permalink = expected_purchase_unit_info[:product_permalink].to_s
+    items = purchase_unit&.items
+    if expected_permalink.present? && items.present? &&
+        items.none? { |item| item.sku.to_s == expected_permalink }
+      raise ChargeProcessorError, "PayPal order items do not match the product being purchased"
     end
   end
 
