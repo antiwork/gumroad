@@ -60,7 +60,8 @@ export const ProductTab = () => {
     product,
     updateProduct,
     uniquePermalink,
-    thumbnail: initialThumbnail,
+    thumbnail,
+    setThumbnail,
     refundPolicies,
     currencyType,
     setCurrencyType,
@@ -76,7 +77,6 @@ export const ProductTab = () => {
   } = useProductEditContext();
   const [initialProduct] = React.useState(product);
 
-  const [thumbnail, setThumbnail] = React.useState(initialThumbnail);
   const [showAiNotification, setShowAiNotification] = React.useState(aiGenerated);
 
   const { isUploading, setImagesUploading } = useImageUpload();

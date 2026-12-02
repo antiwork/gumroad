@@ -129,6 +129,7 @@ const renderPreview = ({
         uniquePermalink: "product-permalink",
         updateProduct: vi.fn(),
         thumbnail: null,
+        setThumbnail: vi.fn(),
         refundPolicies: [],
         currencyType: "usd",
         setCurrencyType: vi.fn(),

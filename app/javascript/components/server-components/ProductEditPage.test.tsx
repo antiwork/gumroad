@@ -2620,3 +2620,16 @@ it.each(["upload", "CDN lookup"])(
     }
   },
 );
+
+describe("ProductEditPage thumbnail", () => {
+  it("holds an upload in the page's own state, which a tab that mounts again reads", async () => {
+    render(<ProductEditPage {...buildTieredProps(buildTieredProduct([]))} />);
+    await waitFor(() => expect(contextCapture.current).not.toBeNull());
+    expect(contextCapture.current?.thumbnail).toBeNull();
+
+    const uploaded = { guid: "thumb-1", url: "https://cdn.example.com/thumb.png" };
+    act(() => contextCapture.current?.setThumbnail(uploaded));
+
+    await waitFor(() => expect(contextCapture.current?.thumbnail).toEqual(uploaded));
+  });
+});
