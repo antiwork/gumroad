@@ -431,6 +431,11 @@ const ProductsSectionFields = ({
         onChange={() => update({ ...section, add_new_products: !section.add_new_products })}
         label="Add new products by default"
       />
+      <Switch
+        checked={section.pagination === "scroll"}
+        onChange={() => update({ ...section, pagination: section.pagination === "scroll" ? "button" : "scroll" })}
+        label="Load more products as the visitor scrolls"
+      />
       <Fieldset>
         <FieldsetTitle>
           Products
