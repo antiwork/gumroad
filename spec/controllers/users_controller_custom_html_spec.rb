@@ -24,6 +24,15 @@ describe UsersController, :vcr, type: :controller do
       expect(response.body).not_to include("<h1>Live profile page</h1>")
     end
 
+    it "adds no banner when the document carries no flash" do
+      get :show
+      expect(response).to be_successful
+      # The flashed case is driven through the real confirm redirect in
+      # spec/requests/profile_custom_html_spec.rb; a controller test cannot plant
+      # a flash of its own, so this pins the other half: no chrome when empty.
+      expect(response.body).not_to include(%(id="gumroad-flash-banner"))
+    end
+
     describe "head tags on a custom domain" do
       before do
         CustomDomain.create(domain: "pinned-scheme.example.com", user: seller)

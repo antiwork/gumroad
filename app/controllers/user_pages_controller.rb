@@ -141,7 +141,7 @@ class UserPagesController < ApplicationController
             <title>#{document_title}</title>
             #{page_meta_head}
             <meta name="csrf-token" content="#{CsrfTokenInjector::TOKEN_PLACEHOLDER}">
-            <style>html,body{margin:0;padding:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}#{custom_html_wrapper_theme_background_css(@user)}</style>
+            <style>html,body{margin:0;padding:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}#{custom_html_wrapper_theme_background_css(@user)}#{CUSTOM_HTML_FLASH_BANNER_CSS}</style>
           </head>
           <body>
             <iframe
@@ -150,6 +150,7 @@ class UserPagesController < ApplicationController
               title="#{title}"
               sandbox="#{CUSTOM_HTML_SANDBOX}"
             ></iframe>
+            #{custom_html_wrapper_flash_banner(nonce:)}
             <script nonce="#{ERB::Util.h(nonce)}" data-cfasync="false">
               (function () {
                 var frame = document.getElementById("gumroad-landing-frame");
