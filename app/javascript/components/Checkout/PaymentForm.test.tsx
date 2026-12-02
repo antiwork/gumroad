@@ -952,7 +952,8 @@ describe("PaymentForm validation-failure feedback", () => {
               payer: {
                 email_address: "paypal-buyer@example.com",
                 name: { given_name: "PayPal", surname: "Buyer" },
-                address: { country_code: "US", postal_code: "10001" },
+                // Orders v2 answers with the country only for a wallet payer.
+                address: { country_code: "US" },
               },
             }),
         },

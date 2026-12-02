@@ -1498,10 +1498,14 @@ const NativePayPal = ({
             const payer = order?.payer;
             const address = payer?.address;
             assert(address?.country_code != null, "PayPal did not return a billing address");
+            // Orders v2 answers with the payer's country and usually nothing else — the postal code
+            // and state are absent unless PayPal granted the merchant full payer-address access. So
+            // the location the buyer typed stays put, and only what PayPal actually returned is
+            // allowed to replace it.
             const billingAddress = {
               country: address.country_code,
-              zipCode: address.postal_code,
-              state: address.admin_area_1 ?? null,
+              zipCode: address.postal_code ?? stateRef.current.zipCode,
+              state: address.admin_area_1 ?? stateRef.current.state,
             };
             const taxLocationChanged = paypalBillingAddressChangesTaxLocation(billingAddress, stateRef.current);
             dispatch({

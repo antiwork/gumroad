@@ -1433,7 +1433,7 @@ describe PaypalChargeProcessor, :vcr do
   end
 
   describe "#capture_order" do
-    def paypal_capture_response(total: "13.50", currency: "USD", status: PaypalApiPaymentStatus::COMPLETED, merchant_id: "MN7CSWD6RCNJ8", items: [])
+    def paypal_capture_response(total: "13.50", currency: "USD", status: PaypalApiPaymentStatus::COMPLETED, merchant_id: "MN7CSWD6RCNJ8", items: [], platform_fee: nil)
       capture = OpenStruct.new(
         id: "79740133TG6557546",
         status:,
@@ -1444,7 +1444,10 @@ describe PaypalChargeProcessor, :vcr do
         purchase_units: [OpenStruct.new(
           payments: OpenStruct.new(captures: [capture]),
           payee: OpenStruct.new(merchant_id:),
-          items: items.map { |sku| OpenStruct.new(sku:) }
+          items: items.map { |sku| OpenStruct.new(sku:) },
+          payment_instruction: platform_fee.nil? ? nil : OpenStruct.new(
+            platform_fees: [OpenStruct.new(amount: OpenStruct.new(currency_code: currency, value: platform_fee))]
+          )
         )]
       )
     end
@@ -1493,6 +1496,31 @@ describe PaypalChargeProcessor, :vcr do
           expected_purchase_unit_info: expected_purchase_unit_info.merge(merchant_id: "SELLER1MERCHANT")
         )
       end.to raise_error(ChargeProcessorError, /payee does not match/)
+    end
+
+    it "rejects a capture whose platform fee is not the one the purchase expects" do
+      # The order was created for a direct sale, but the purchase records an affiliate commission:
+      # the fee Gumroad collected cannot cover what the purchase pays out.
+      allow(PaypalChargeProcessor).to receive(:capture).and_return(paypal_capture_response(platform_fee: "1.00"))
+
+      expect do
+        subject.capture_order(
+          order_id: "80T882348N361143U",
+          expected_purchase_unit_info: expected_purchase_unit_info.merge(fee: "2.50")
+        )
+      end.to raise_error(ChargeProcessorError, /platform fee does not match/)
+    end
+
+    it "accepts a capture whose platform fee matches the purchase" do
+      allow(PaypalChargeProcessor).to receive(:capture).and_return(paypal_capture_response(platform_fee: "2.50"))
+      allow(PaypalCharge).to receive(:new).and_return(OpenStruct.new(processor_transaction_id: "79740133TG6557546"))
+
+      charge_intent = subject.capture_order(
+        order_id: "80T882348N361143U",
+        expected_purchase_unit_info: expected_purchase_unit_info.merge(fee: "2.50")
+      )
+
+      expect(charge_intent).to be_a(PaypalChargeIntent)
     end
 
     it "rejects a capture whose item is not the product being purchased" do

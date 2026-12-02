@@ -767,12 +767,30 @@ class PaypalChargeProcessor
       raise ChargeProcessorError, "PayPal order payee does not match the seller being charged"
     end
 
+    # The platform fee is what pays the affiliate commission and the Discover fee, and the order
+    # carries the fee Gumroad asked for when it built the order. A purchase that records an
+    # affiliate or recommendation the order did not include would have Gumroad paying out money it
+    # never collected, so the settled platform fee has to be the one this purchase expects.
+    expected_fee = decimal_or_nil(expected_purchase_unit_info[:fee])
+    captured_fee = decimal_or_nil(purchase_unit&.payment_instruction&.platform_fees&.first&.amount&.value)
+    if expected_fee.present? && captured_fee.present? && captured_fee != expected_fee
+      raise ChargeProcessorError, "PayPal order platform fee does not match the purchase being charged"
+    end
+
     expected_permalink = expected_purchase_unit_info[:product_permalink].to_s
     items = purchase_unit&.items
     if expected_permalink.present? && items.present? &&
         items.none? { |item| item.sku.to_s == expected_permalink }
       raise ChargeProcessorError, "PayPal order items do not match the product being purchased"
     end
+  end
+
+  def decimal_or_nil(value)
+    return nil if value.blank?
+
+    BigDecimal(value.to_s)
+  rescue ArgumentError, TypeError
+    nil
   end
 
   # Reverses a capture that already settled with the wrong amount so the underpayment
