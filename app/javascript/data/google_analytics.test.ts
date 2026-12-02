@@ -59,6 +59,16 @@ describe("sanitizedPageLocation", () => {
     ).toBe("https://app.gumroad.com/login?next=https%3A%2F%2Fx.test%2Fy");
   });
 
+  it("returns a URL without a secret exactly as given, without re-encoding its query", () => {
+    for (const url of [
+      "https://gumroad.com/l/demo?q=a%20b",
+      "https://gumroad.com/l/demo?foo",
+      "https://gumroad.com/l/demo?",
+      "https://gumroad.com/l/demo?a=1#reviews",
+    ])
+      expect(sanitizedPageLocation(url)).toBe(url);
+  });
+
   it("leaves URLs without sensitive params unchanged", () => {
     expect(sanitizedPageLocation("https://gumroad.com/l/demo?wanted=true")).toBe(
       "https://gumroad.com/l/demo?wanted=true",

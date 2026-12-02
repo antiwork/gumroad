@@ -39,21 +39,29 @@ const SENSITIVE_QUERY_PARAMS = ["reset_password_token", "confirmation_token", "i
 export function sanitizedPageLocation(url: string = window.location.href): string {
   try {
     const parsed = new URL(url);
-    for (const param of SENSITIVE_QUERY_PARAMS) parsed.searchParams.delete(param);
+    // Re-serializing the query rewrites harmless URLs too (?q=a%20b becomes ?q=a+b,
+    // ?foo becomes ?foo=). Only a URL that held a secret may change.
+    let changed = false;
+    for (const param of SENSITIVE_QUERY_PARAMS) {
+      if (!parsed.searchParams.has(param)) continue;
+      parsed.searchParams.delete(param);
+      changed = true;
+    }
     // A redirect can carry the secret URL inside another parameter, e.g.
     // /login?next=/users/forgot_password/edit%3Freset_password_token%3D... Clean
     // such a value as a URL too; drop it when it is not one.
     for (const [name, value] of Array.from(parsed.searchParams.entries())) {
       if (!SENSITIVE_QUERY_PARAMS.some((param) => value.includes(param))) continue;
       const nested = new URL(sanitizedPageLocation(new URL(value, parsed).href));
+      changed = true;
       if (SENSITIVE_QUERY_PARAMS.some((param) => nested.href.includes(param))) parsed.searchParams.delete(name);
       else
         parsed.searchParams.set(
           name,
-          /^[a-z][a-z0-9+.-]*:/iu.test(value) ? nested.href : nested.pathname + nested.search + nested.hash,
+          /^([a-z][a-z0-9+.-]*:|\/\/)/iu.test(value) ? nested.href : nested.pathname + nested.search + nested.hash,
         );
     }
-    return parsed.toString();
+    return changed ? parsed.toString() : url;
   } catch {
     // An unparseable URL shouldn't break analytics init; send nothing rather
     // than risk forwarding a token we failed to strip.
