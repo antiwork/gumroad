@@ -501,6 +501,7 @@ const CheckoutIndexPage = () => {
         recurrence: item.recurrence,
         forceNewSubscription: item.force_new_subscription,
         recommended_by: item.recommended_by,
+        affiliateId: item.affiliate_id,
         shippableCountryCodes: item.product.shippable_country_codes,
         shipsNowhere: item.product.ships_nowhere ?? false,
         nativeType: item.product.native_type,

@@ -239,6 +239,9 @@ export type Product = {
   subscriptionPlan?: SubscriptionPlanSelection;
   forceNewSubscription?: boolean;
   recommended_by?: string | null;
+  // The affiliate whose link this line came from. Affiliate credit changes the fee the purchase
+  // records, so a checkout that has one cannot approve an order priced at the direct-sale rate.
+  affiliateId?: string | null;
   shippableCountryCodes: string[];
   // Set by the server for a physical product whose seller excluded every country it covers.
   shipsNowhere?: boolean;
@@ -628,6 +631,41 @@ export function requiresReusablePaymentMethodForCardCollection(state: State, use
   )
     return false;
   return requiresPaymentElementReusablePaymentMethod(state);
+}
+
+// Whether this cart can approve a plain PayPal order instead of PayPal's saved payment agreement.
+//
+// A one-time purchase needs no saved instrument, so it does not need an agreement — and PayPal
+// will not open an agreement against a balance with no card behind it, which is what tells a
+// balance-only buyer to add a card before they can pay. The order the buyer approves is built
+// server-side (Checkout::PaypalOneTimeOrder) from the product and the buyer's location, so this
+// predicate must leave out every cart whose total those inputs alone cannot reproduce: the order
+// has to charge exactly what this screen shows. Anything it cannot vouch for keeps the agreement
+// flow, which is today's behaviour.
+export function canUsePaypalOneTimeOrder(state: State): boolean {
+  if (state.products.length !== 1) return false;
+  const product = state.products[0];
+  if (!product) return false;
+  if (product.supportsPaypal !== "native") return false;
+  if (product.quantity !== 1) return false;
+  if (product.requireShipping) return false;
+  if (product.recurrence || product.subscription_id || product.payInInstallments) return false;
+  if (product.nativeType === "commission" || product.isPreorder || product.hasFreeTrial) return false;
+  if (product.discountCode) return false;
+  // An affiliate credit and a Discover recommendation each change the fee the purchase records,
+  // so neither can ride an order whose fee is the plain direct-sale rate.
+  if (product.affiliateId) return false;
+  if (product.recommended_by) return false;
+  if (state.gift !== null) return false;
+  if (computeTip(state) !== 0) return false;
+  if (state.vatId) return false;
+  if (state.surcharges.type !== "loaded") return false;
+  // The order charges the product's price and nothing else. Sales tax is split between Gumroad
+  // and the seller by the purchase, so a taxed sale keeps the agreement flow.
+  if (state.surcharges.result.tax_cents > 0) return false;
+  const total = getChargeTodayPrice(state);
+  // A free cart has nothing to charge and keeps the flow it has today.
+  return total !== null && total > 0 && total === product.price;
 }
 
 export function canUseStripePaymentElement(state: State): state is StateWithPaymentElementCheckout {

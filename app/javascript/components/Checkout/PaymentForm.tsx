@@ -30,9 +30,10 @@ import {
   getReusablePaymentRequestPaymentMethodResult,
   SelectedPaymentMethod,
 } from "$app/data/payment_method_result";
-import { createBillingAgreement, createBillingAgreementToken } from "$app/data/paypal";
+import { createBillingAgreement, createBillingAgreementToken, createOneTimeOrder } from "$app/data/paypal";
 import { PurchasePaymentMethod } from "$app/data/purchase";
 import { assert, assertDefined } from "$app/utils/assert";
+import { cast } from "$app/utils/cast";
 import { classNames } from "$app/utils/classNames";
 import { checkEmailForTypos as checkEmailForTyposUtil } from "$app/utils/email";
 import { asyncVoid } from "$app/utils/promise";
@@ -46,6 +47,7 @@ import { CustomFields } from "$app/components/Checkout/CustomFields";
 import { resolveHeldWalletPayment, type HeldWalletPayment } from "$app/components/Checkout/heldWalletPayment";
 import {
   addressFields,
+  canUsePaypalOneTimeOrder,
   canUseStripePaymentElement,
   canUseStripePaymentElementClientConfirm,
   getErrors,
@@ -1399,6 +1401,20 @@ const BraintreePayPal = ({ token }: { token: string }) => {
   );
 };
 
+// The parts of PayPal's order resource a one-time payment reads back after approval: the payer's
+// email and billing address are checkout's tax location, exactly as the agreement flow reads them
+// from the agreement.
+type PayPalOrderDetails = {
+  payer?: {
+    email_address?: string;
+    name?: { given_name?: string; surname?: string };
+    address?: { country_code?: string; postal_code?: string; admin_area_1?: string | null };
+  };
+};
+
+// The SDK's own options type, so the two button configurations below stay contextually typed.
+type PayPalButtonsOptions = Parameters<NonNullable<PayPalNamespace["Buttons"]>>[0];
+
 const NativePayPal = ({ implementation }: { implementation: PayPalNamespace }) => {
   const [state, dispatch] = useState();
   const fail = useFail();
@@ -1424,70 +1440,146 @@ const NativePayPal = ({ implementation }: { implementation: PayPalNamespace }) =
     dispatch({ type: "set-payment-method", paymentMethod });
   }, [paymentMethod, state.status.type]);
 
+  // Decided on the render that mounts the buttons: `usePayPalImplementation` reloads the SDK (and
+  // remounts this component) whenever eligibility changes, because the SDK's vault flag has to
+  // match the flow the buttons run.
+  const oneTimeOrder = canUsePaypalOneTimeOrder(state);
+
   useRunOnce(() => {
     if (!ref.current) return;
-    void implementation
-      .Buttons?.({
-        style: { color: "black", label: "pay", tagline: false },
-        createBillingAgreement: () => createBillingAgreementToken({ shipping: hasShipping(state) }),
-        onApprove: async (data) => {
-          assert(data.billingToken != null, "Billing token missing");
-          const result = await createBillingAgreement(data.billingToken);
-          const billingAddress = {
-            country: result.payer.payer_info.billing_address.country_code,
-            zipCode: result.payer.payer_info.billing_address.postal_code,
-            state: result.payer.payer_info.billing_address.state,
-          };
-          const taxLocationChanged = paypalBillingAddressChangesTaxLocation(billingAddress, stateRef.current);
-          dispatch({
-            type: "set-paypal-billing-address",
-            ...billingAddress,
-            fullName: `${result.payer.payer_info.first_name ?? ""} ${result.payer.payer_info.last_name ?? ""}`,
-            ...(stateRef.current.email ? {} : { email: result.payer.payer_info.email }),
-          });
-          if (result.shipping_address) {
-            const address = result.shipping_address;
-            dispatch({
-              type: "set-value",
-              country: address.country_code,
-              state: address.state || address.city,
-              zipCode: address.postal_code,
-              city: address.city,
-              fullName: address.recipient_name,
-              address: address.line1 + (address.line2 ?? ""),
+    const buttonsOptions: PayPalButtonsOptions = oneTimeOrder
+      ? {
+          style: { color: "black", label: "pay", tagline: false },
+          createOrder: async () => {
+            const current = stateRef.current;
+            const product = current.products[0];
+            assert(product != null, "One-time PayPal order requires a product");
+            const order = await createOneTimeOrder({
+              permalink: product.permalink,
+              priceCents: product.price,
+              quantity: product.quantity,
+              country: current.country,
+              state: current.state,
+              postalCode: current.zipCode,
+              vatId: current.vatId,
+              affiliateId: product.affiliateId,
+              recommendedBy: product.recommended_by,
             });
-          }
-          if (taxLocationChanged) {
-            setPaymentMethod(null);
-            return;
-          }
-          const selectedPaymentMethod: SelectedPaymentMethod = {
-            type: "paypal-native",
-            info: {
-              kind: "billingAgreement",
-              billingToken: data.billingToken,
-              agreementId: result.id,
-              email: result.payer.payer_info.email,
-              country: result.payer.payer_info.billing_address.country_code,
-            },
-            keepOnFile: null,
-          };
+            // The buyer must never approve an amount that differs from the total on screen: the
+            // server would capture it and reverse the mismatch. Fail here instead, before PayPal
+            // opens, and the buyer can pay with a card.
+            if (order.totalCents !== getChargeTodayPrice(current)) {
+              throw new Error("PayPal order total does not match the checkout total");
+            }
+            return order.id;
+          },
+          onApprove: async (data, actions) => {
+            // `actions.order` is optional in the SDK types, so the read is guarded: a missing
+            // order must not throw inside PayPal's own callback.
+            const order = cast<PayPalOrderDetails | undefined>(await actions.order?.get());
+            const payer = order?.payer;
+            const address = payer?.address;
+            assert(address?.country_code != null, "PayPal did not return a billing address");
+            const billingAddress = {
+              country: address.country_code,
+              zipCode: address.postal_code,
+              state: address.admin_area_1 ?? null,
+            };
+            const taxLocationChanged = paypalBillingAddressChangesTaxLocation(billingAddress, stateRef.current);
+            dispatch({
+              type: "set-paypal-billing-address",
+              ...billingAddress,
+              fullName: `${payer?.name?.given_name ?? ""} ${payer?.name?.surname ?? ""}`.trim(),
+              ...(stateRef.current.email ? {} : payer?.email_address == null ? {} : { email: payer.email_address }),
+            });
+            // Same rule as the billing-agreement flow: a different tax location invalidates the
+            // total the buyer approved, so drop the payment and let them review it.
+            if (taxLocationChanged) {
+              setPaymentMethod(null);
+              return;
+            }
+            const selectedPaymentMethod: SelectedPaymentMethod = {
+              type: "paypal-native",
+              info: {
+                kind: "oneTime",
+                orderId: data.orderID,
+                email: payer?.email_address ?? "",
+                country: address.country_code,
+              },
+              keepOnFile: null,
+            };
 
-          setPaymentMethod(
-            await (requiresReusablePaymentMethod(state)
-              ? getReusablePaymentMethodResult(selectedPaymentMethod, { products: state.products })
-              : getPaymentMethodResult(selectedPaymentMethod)),
-          );
-        },
-        onError: fail,
-        onCancel: () => dispatch({ type: "cancel" }),
-        onClick: (_, actions) =>
-          new Promise<void>((resolve, reject) => {
-            setPayPromise({ resolve, reject });
-            dispatch({ type: "offer" });
-          }).then(actions.resolve, actions.reject),
-      })
-      .render(ref.current);
+            setPaymentMethod(await getPaymentMethodResult(selectedPaymentMethod));
+          },
+          onError: fail,
+          onCancel: () => dispatch({ type: "cancel" }),
+          onClick: (_, actions) =>
+            new Promise<void>((resolve, reject) => {
+              setPayPromise({ resolve, reject });
+              dispatch({ type: "offer" });
+            }).then(actions.resolve, actions.reject),
+        }
+      : {
+          style: { color: "black", label: "pay", tagline: false },
+          createBillingAgreement: () => createBillingAgreementToken({ shipping: hasShipping(state) }),
+          onApprove: async (data) => {
+            assert(data.billingToken != null, "Billing token missing");
+            const result = await createBillingAgreement(data.billingToken);
+            const billingAddress = {
+              country: result.payer.payer_info.billing_address.country_code,
+              zipCode: result.payer.payer_info.billing_address.postal_code,
+              state: result.payer.payer_info.billing_address.state,
+            };
+            const taxLocationChanged = paypalBillingAddressChangesTaxLocation(billingAddress, stateRef.current);
+            dispatch({
+              type: "set-paypal-billing-address",
+              ...billingAddress,
+              fullName: `${result.payer.payer_info.first_name ?? ""} ${result.payer.payer_info.last_name ?? ""}`,
+              ...(stateRef.current.email ? {} : { email: result.payer.payer_info.email }),
+            });
+            if (result.shipping_address) {
+              const address = result.shipping_address;
+              dispatch({
+                type: "set-value",
+                country: address.country_code,
+                state: address.state || address.city,
+                zipCode: address.postal_code,
+                city: address.city,
+                fullName: address.recipient_name,
+                address: address.line1 + (address.line2 ?? ""),
+              });
+            }
+            if (taxLocationChanged) {
+              setPaymentMethod(null);
+              return;
+            }
+            const selectedPaymentMethod: SelectedPaymentMethod = {
+              type: "paypal-native",
+              info: {
+                kind: "billingAgreement",
+                billingToken: data.billingToken,
+                agreementId: result.id,
+                email: result.payer.payer_info.email,
+                country: result.payer.payer_info.billing_address.country_code,
+              },
+              keepOnFile: null,
+            };
+
+            setPaymentMethod(
+              await (requiresReusablePaymentMethod(state)
+                ? getReusablePaymentMethodResult(selectedPaymentMethod, { products: state.products })
+                : getPaymentMethodResult(selectedPaymentMethod)),
+            );
+          },
+          onError: fail,
+          onCancel: () => dispatch({ type: "cancel" }),
+          onClick: (_, actions) =>
+            new Promise<void>((resolve, reject) => {
+              setPayPromise({ resolve, reject });
+              dispatch({ type: "offer" });
+            }).then(actions.resolve, actions.reject),
+        };
+    void implementation.Buttons?.(buttonsOptions).render(ref.current);
   });
 
   return (
@@ -1513,6 +1605,10 @@ const usePayPalImplementation = () => {
   // opt-out aggregate is the only thing that moves here without a remount.
   const cardFundingDisabled =
     state.products.length > 0 && state.products.every((product: CheckoutProduct) => product.paypalCardFundingDisabled);
+  // A one-time cart approves a plain order, so the SDK must not ask PayPal to tokenize: the
+  // vault flag is what turns the button into a saved-payment-agreement flow. Carts that keep the
+  // agreement flow (and every cart eligibility cannot vouch for) load it the way they always have.
+  const oneTimeOrder = canUsePaypalOneTimeOrder(state);
   React.useEffect(() => {
     const clientId = state.paypalClientId;
     if (!clientId) return;
@@ -1520,7 +1616,7 @@ const usePayPalImplementation = () => {
     asyncVoid(async () => {
       const paypal = await loadPaypal({
         clientId,
-        vault: true,
+        vault: !oneTimeOrder,
         ...(cardFundingDisabled ? { disableFunding: "card" } : {}),
       });
       if (cancelled) return;
@@ -1530,7 +1626,7 @@ const usePayPalImplementation = () => {
     return () => {
       cancelled = true;
     };
-  }, [state.paypalClientId, cardFundingDisabled]);
+  }, [state.paypalClientId, cardFundingDisabled, oneTimeOrder]);
   const braintreeToken = useBraintreeToken(true);
   const implementation = state.products.reduce<Product["supports_paypal"]>((impl, item) => {
     if (impl === "native" && item.supportsPaypal === "native" && nativePaypal) return "native";

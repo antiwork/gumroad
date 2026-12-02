@@ -467,6 +467,28 @@ class PaypalChargeProcessor
     create_order(purchase_unit_info)
   end
 
+  # One-time checkout order for a single-line, single-unit purchase. Unlike
+  # create_order_from_purchase this runs before any purchase row exists, so the amounts arrive
+  # already derived by Checkout::PaypalOneTimeOrder — but the payee, the descriptor and Gumroad's
+  # platform fee are still built here from server data, never from the request.
+  def self.create_one_time_order(product:, price_cents_usd:, tax_cents_usd:, fee_cents_usd:, quantity:)
+    merchant_account = product.user.merchant_account(charge_processor_id)
+    item_name = sanitize_for_paypal(product.name, MAXIMUM_ITEM_NAME_LENGTH).presence ||
+      sanitize_for_paypal(product.general_permalink, MAXIMUM_ITEM_NAME_LENGTH)
+
+    create_order(create_purchase_unit_info(permalink: product.unique_permalink,
+                                           item_name:,
+                                           currency: merchant_account.currency,
+                                           merchant_id: merchant_account.charge_processor_merchant_id,
+                                           descriptor: sanitize_for_paypal(product.statement_description, MAXIMUM_DESCRIPTOR_LENGTH),
+                                           price_cents_usd:,
+                                           shipping_cents_usd: 0,
+                                           tax_cents_usd:,
+                                           fee_cents_usd:,
+                                           total_cents_usd: price_cents_usd + tax_cents_usd,
+                                           quantity:))
+  end
+
   def self.paypal_order_info_from_charge(charge)
     merchant_account = charge.merchant_account
     currency = merchant_account.currency

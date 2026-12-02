@@ -269,6 +269,7 @@ Rails.application.routes.draw do
       collection do
         post :billing_agreement_token
         post :billing_agreement
+        post :one_time_order
       end
     end
 
@@ -1455,6 +1456,7 @@ Rails.application.routes.draw do
         post :disconnect
         post :billing_agreement_token
         post :billing_agreement
+        post :one_time_order
       end
     end
 

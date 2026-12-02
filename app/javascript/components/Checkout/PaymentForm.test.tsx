@@ -30,8 +30,12 @@ const paymentElementInputRender = vi.hoisted<{
   walletsEnabled: undefined,
 }));
 
+// Both PayPal flows run through this config: a saved-payment agreement carries a billing token,
+// a one-time purchase approves an order the server created.
+type PayPalOrderActions = { order?: { get: () => Promise<unknown> } };
 type PayPalButtonsConfig = {
-  onApprove: (data: { billingToken: string }) => Promise<void>;
+  createOrder?: () => Promise<string>;
+  onApprove: (data: { billingToken?: string; orderID?: string }, actions?: PayPalOrderActions) => Promise<void>;
   onClick?: (data: Record<string, never>, actions: { resolve: () => void; reject: () => void }) => unknown;
 };
 
@@ -40,6 +44,7 @@ const cardElementInputRender = vi.hoisted<{ enableLink: boolean | undefined }>((
 const paypalMock = vi.hoisted<{
   buttonsConfig: null | PayPalButtonsConfig;
   createBillingAgreement: ReturnType<typeof vi.fn>;
+  createOneTimeOrder: ReturnType<typeof vi.fn>;
   getPaymentMethodResult: ReturnType<typeof vi.fn>;
   getReusablePaymentMethodResult: ReturnType<typeof vi.fn>;
   loadScript: ReturnType<typeof vi.fn>;
@@ -47,6 +52,7 @@ const paypalMock = vi.hoisted<{
 }>(() => ({
   buttonsConfig: null,
   createBillingAgreement: vi.fn(),
+  createOneTimeOrder: vi.fn(),
   getPaymentMethodResult: vi.fn(),
   getReusablePaymentMethodResult: vi.fn(),
   loadScript: vi.fn(),
@@ -60,6 +66,7 @@ vi.mock("@paypal/paypal-js", () => ({ loadScript: paypalMock.loadScript }));
 vi.mock("$app/data/paypal", () => ({
   createBillingAgreement: paypalMock.createBillingAgreement,
   createBillingAgreementToken: vi.fn(),
+  createOneTimeOrder: paypalMock.createOneTimeOrder,
 }));
 vi.mock("$app/data/payment_method_result", () => ({
   getPaymentMethodResult: paypalMock.getPaymentMethodResult,
@@ -244,6 +251,7 @@ describe("PaymentForm validation-failure feedback", () => {
     paypalMock.buttonsConfig = null;
     cardElementInputRender.enableLink = undefined;
     paypalMock.createBillingAgreement.mockReset();
+    paypalMock.createOneTimeOrder.mockReset();
     paypalMock.getPaymentMethodResult.mockReset();
     paypalMock.getReusablePaymentMethodResult.mockReset();
     paypalMock.loadScript.mockReset();
@@ -821,6 +829,9 @@ describe("PaymentForm validation-failure feedback", () => {
         requirePayment: true,
         supportsPaypal: "native" as const,
         paypalCardFundingDisabled: false,
+        // A discount keeps this cart on the saved-agreement flow, which is the flow this test
+        // covers; the one-time order flow has its own tax-location coverage below.
+        discountCode: "SAVE10",
       })),
     });
     paypalMock.createBillingAgreement.mockImplementation(async (token: string) => ({
@@ -878,6 +889,80 @@ describe("PaymentForm validation-failure feedback", () => {
     expect(paypalMock.getPaymentMethodResult).not.toHaveBeenCalledWith(
       expect.objectContaining({
         info: expect.objectContaining({ agreementId: "agreement-id-1" }),
+      }),
+    );
+  });
+
+  it("approves a server-created order for a one-time PayPal purchase", async () => {
+    const checkoutState = state({
+      country: "US",
+      zipCode: "10001",
+      paymentMethod: "paypal",
+      paypalClientId: "paypal-client-id",
+      status: { type: "starting" },
+      products: state().products.map((product) => ({
+        ...product,
+        price: 1_000,
+        requirePayment: true,
+        supportsPaypal: "native" as const,
+        paypalCardFundingDisabled: false,
+      })),
+      surcharges: {
+        type: "loaded",
+        result: {
+          vat_id_valid: false,
+          has_vat_id_input: false,
+          shipping_rate_cents: 0,
+          tax_cents: 0,
+          tax_included_cents: 0,
+          subtotal: 1_000,
+          buyer_currency_quote: null,
+        },
+      },
+    });
+    paypalMock.createOneTimeOrder.mockResolvedValue({ id: "PAYPAL-ORDER-1", totalCents: 1_000 });
+    paypalMock.getPaymentMethodResult.mockResolvedValue({ type: "paypal", reusable: false });
+
+    renderPaymentForm(checkoutState);
+
+    await waitFor(() => expect(paypalMock.loadScript).toHaveBeenCalled());
+    // No vault flag: the SDK must not offer a saved-payment agreement for a one-time purchase.
+    expect(paypalMock.loadScript).toHaveBeenCalledWith(
+      expect.objectContaining({ clientId: "paypal-client-id", vault: false }),
+    );
+
+    await waitFor(() => expect(paypalMock.buttonsConfig).not.toBeNull());
+    await expect(paypalMock.buttonsConfig?.createOrder?.()).resolves.toBe("PAYPAL-ORDER-1");
+    expect(paypalMock.createOneTimeOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        permalink: "product-a",
+        priceCents: 1_000,
+        quantity: 1,
+        country: "US",
+        postalCode: "10001",
+      }),
+    );
+
+    await paypalMock.buttonsConfig?.onApprove(
+      { orderID: "PAYPAL-ORDER-1" },
+      {
+        order: {
+          get: () =>
+            Promise.resolve({
+              payer: {
+                email_address: "paypal-buyer@example.com",
+                name: { given_name: "PayPal", surname: "Buyer" },
+                address: { country_code: "US", postal_code: "10001" },
+              },
+            }),
+        },
+      },
+    );
+
+    expect(paypalMock.getPaymentMethodResult).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "paypal-native",
+        info: { kind: "oneTime", orderId: "PAYPAL-ORDER-1", email: "paypal-buyer@example.com", country: "US" },
       }),
     );
   });
@@ -1420,6 +1505,7 @@ describe("PaymentForm saved PayPal account", () => {
   beforeEach(() => {
     paypalMock.buttonsConfig = null;
     paypalMock.createBillingAgreement.mockReset();
+    paypalMock.createOneTimeOrder.mockReset();
     paypalMock.getPaymentMethodResult.mockReset();
     paypalMock.loadScript.mockReset();
     paypalMock.render.mockReset();

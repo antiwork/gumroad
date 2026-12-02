@@ -209,6 +209,9 @@ class Rack::Attack
   throttle_by_ip path: "/offer_codes/compute_discount",   requests: 60, period: 30.seconds # Initial: 120rpm, Max: 600 requests/9 hours
   throttle_by_ip path: "/purchases",                      requests: 40, period: 60.seconds # Initial: 40rpm,  Max: 200 requests/9 hours
   throttle_by_ip path: "/stripe/setup_intents",           requests: 40, period: 60.seconds # Initial: 40rpm,  Max: 200 requests/9 hours
+  # One-time PayPal orders: each call creates an order outbound at PayPal for a buyer who has not
+  # been charged anything yet, so the ceiling only has to cover a buyer re-opening the sheet.
+  throttle_by_ip path: "/paypal/one_time_order",          requests: 20, period: 60.seconds # Initial: 20rpm,  Max: 100 requests/9 hours
   throttle_by_ip path: "/settings/credit_card",           requests: 3,  period: 20.seconds # Initial: 9rpm,   Max: 45  requests/9 hours
   # Keyed per (token, file), not per token: one purchase legitimately fans out across every
   # file in a bundle or course, so a per-token counter would 429 a buyer part-way through a

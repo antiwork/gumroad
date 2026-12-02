@@ -5,6 +5,7 @@ import type { CurrencyCode } from "$app/utils/currency";
 
 import {
   canDisplayBuyerCurrencyQuote,
+  canUsePaypalOneTimeOrder,
   canUseStripePaymentElement,
   canUseStripePaymentElementClientConfirm,
   computeTip,
@@ -4062,5 +4063,77 @@ describe("getPaymentSplit", () => {
         hasPreorder: true,
       }),
     ).toEqual({ today: 12_000, completion: 8_000 });
+  });
+});
+
+describe("canUsePaypalOneTimeOrder", () => {
+  const nativeProduct = (overrides: Partial<Product> = {}) => product({ supportsPaypal: "native", ...overrides });
+  const nativeCart = (overrides: Partial<State> = {}) => state({ products: [nativeProduct()], ...overrides });
+
+  it("allows a single native PayPal product paid in full at its listed price", () => {
+    expect(canUsePaypalOneTimeOrder(nativeCart())).toBe(true);
+  });
+
+  it("keeps the saved-agreement flow for carts needing a saved instrument or a later charge", () => {
+    const ineligible: Partial<Product>[] = [
+      { quantity: 2 },
+      { requireShipping: true },
+      { recurrence: "monthly" },
+      { subscription_id: "sub_123" },
+      { payInInstallments: true },
+      { isPreorder: true },
+      { hasFreeTrial: true },
+      { nativeType: "commission" },
+    ];
+    for (const overrides of ineligible) {
+      expect(canUsePaypalOneTimeOrder(state({ products: [nativeProduct(overrides)] }))).toBe(false);
+    }
+  });
+
+  it("keeps the saved-agreement flow when checkout adds something the order cannot see", () => {
+    expect(canUsePaypalOneTimeOrder(nativeCart({ vatId: "DE123456789" }))).toBe(false);
+    expect(
+      canUsePaypalOneTimeOrder(
+        state({ products: [nativeProduct({ hasTippingEnabled: true })], tip: { type: "percentage", percentage: 10 } }),
+      ),
+    ).toBe(false);
+    expect(canUsePaypalOneTimeOrder(nativeCart({ products: [nativeProduct({ discountCode: "SAVE10" })] }))).toBe(false);
+    expect(canUsePaypalOneTimeOrder(nativeCart({ products: [nativeProduct({ affiliateId: "aff_1" })] }))).toBe(false);
+    expect(canUsePaypalOneTimeOrder(nativeCart({ products: [nativeProduct({ recommended_by: "discover" })] }))).toBe(
+      false,
+    );
+    expect(canUsePaypalOneTimeOrder(nativeCart({ surcharges: { type: "pending" } }))).toBe(false);
+  });
+
+  it("keeps the saved-agreement flow for a taxed sale", () => {
+    const base = state();
+    if (base.surcharges.type !== "loaded") throw new Error("expected loaded surcharges");
+    const taxed = state({
+      products: [nativeProduct()],
+      surcharges: { type: "loaded", result: { ...base.surcharges.result, tax_cents: 190 } },
+    });
+
+    expect(canUsePaypalOneTimeOrder(taxed)).toBe(false);
+  });
+
+  it("keeps the saved-agreement flow when the quoted charge includes more than price and tax", () => {
+    const base = state();
+    if (base.surcharges.type !== "loaded") throw new Error("expected loaded surcharges");
+    const surcharged = state({
+      products: [nativeProduct()],
+      surcharges: { type: "loaded", result: { ...base.surcharges.result, charge_canonical_total_cents: 1_050 } },
+    });
+
+    expect(canUsePaypalOneTimeOrder(surcharged)).toBe(false);
+  });
+
+  it("keeps the saved-agreement flow for a free cart", () => {
+    expect(canUsePaypalOneTimeOrder(state({ products: [nativeProduct({ price: 0 })] }))).toBe(false);
+  });
+
+  it("keeps the saved-agreement flow for a cart that is not native PayPal or not a single product", () => {
+    expect(canUsePaypalOneTimeOrder(state({ products: [product({ supportsPaypal: "braintree" })] }))).toBe(false);
+    expect(canUsePaypalOneTimeOrder(state({ products: [nativeProduct(), nativeProduct()] }))).toBe(false);
+    expect(canUsePaypalOneTimeOrder(state({ products: [] }))).toBe(false);
   });
 });
