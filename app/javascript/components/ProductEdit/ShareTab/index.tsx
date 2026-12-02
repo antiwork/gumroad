@@ -8,6 +8,7 @@ import { useDiscoverUrl } from "$app/components/DomainSettings";
 import { Layout, useProductUrl } from "$app/components/ProductEdit/Layout";
 import { ProductPreview } from "$app/components/ProductEdit/ProductPreview";
 import { CartRecoveryCard } from "$app/components/ProductEdit/ShareTab/CartRecoveryCard";
+import { DiscoverEligibilityChecklist } from "$app/components/ProductEdit/ShareTab/DiscoverEligibilityChecklist";
 import { DiscoverEligibilityPromo } from "$app/components/ProductEdit/ShareTab/DiscoverEligibilityPromo";
 import { LandingPageEditor } from "$app/components/ProductEdit/ShareTab/LandingPageEditor";
 import { ProfileSectionsEditor } from "$app/components/ProductEdit/ShareTab/ProfileSectionsEditor";
@@ -34,6 +35,7 @@ export const ShareTab = () => {
     taxonomies,
     taxonomyAttributes,
     isListedOnDiscover,
+    discoverReasons,
     autoMarketingEnabled,
     waitlist,
   } = useProductEditContext();
@@ -109,6 +111,7 @@ export const ShareTab = () => {
                 </div>
               </Alert>
             ) : null}
+            <DiscoverEligibilityChecklist reasons={discoverReasons} />
             <div className="flex flex-col gap-4">
               <p>
                 Gumroad Discover recommends your products to prospective customers for a flat 30% fee on each sale,

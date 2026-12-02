@@ -99,6 +99,7 @@ type Props = {
   is_tiered_membership: boolean;
   can_close_membership_tiers: boolean;
   is_listed_on_discover: boolean;
+  discover_reasons: Record<string, boolean>;
   is_physical: boolean;
   profile_sections: ProfileSection[];
   taxonomies: Taxonomy[];
@@ -146,6 +147,7 @@ const createContextValue = (props: Props) => ({
   isTieredMembership: props.is_tiered_membership,
   canCloseMembershipTiers: props.can_close_membership_tiers,
   isListedOnDiscover: props.is_listed_on_discover,
+  discoverReasons: props.discover_reasons,
   isPhysical: props.is_physical,
   profileSections: props.profile_sections,
   taxonomies: props.taxonomies,

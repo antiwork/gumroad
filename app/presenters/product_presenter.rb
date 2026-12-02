@@ -352,6 +352,9 @@ class ProductPresenter
       is_tiered_membership: product.is_tiered_membership,
       can_close_membership_tiers: product.is_tiered_membership && Feature.active?(BaseVariant::CLOSE_TO_NEW_BUYERS_FEATURE, product.user),
       is_listed_on_discover: product.recommendable?,
+      # The gates behind is_listed_on_discover, so the Share tab can name the one the seller is
+      # failing instead of only saying "not listed" (gumroad-private#5132).
+      discover_reasons: product.recommendable_reasons,
       is_physical: product.is_physical,
       profile_sections: profile_sections.map do |section|
         {
