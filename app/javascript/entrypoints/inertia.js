@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 
 import AppWrapper from "../inertia/app_wrapper.tsx";
 import Layout, { PublicLayout, LoggedInUserLayout } from "../inertia/layout.tsx";
+import { initialPageForAddressBar } from "../utils/inertia_initial_page";
 import { isUnredirectedDownloadPagePollResponse, warnAboutDroppedPollResponse } from "../utils/inertia_partial_reload";
 import { installPopstateClaims, markVisitStarted } from "../utils/popstateClaims";
 import { installFileDropNavigationGuard } from "../utils/preventFileDropNavigation";
@@ -164,6 +165,9 @@ async function resolvePageComponent(name) {
 installPopstateClaims();
 
 createInertiaApp({
+  // The analytics tag may have removed a secret from the address bar already. Hand Inertia a
+  // page.url that matches it, or its first page set pushes the secret URL back (gumroad#9319).
+  page: initialPageForAddressBar(),
   // Show Inertia's top-of-page progress bar on client-side navigations. This used to be `false`,
   // which meant a tap on a link produced no feedback whatsoever until the next page finished
   // rendering. Some of our page chunks are large (the product editor is a few hundred kilobytes),

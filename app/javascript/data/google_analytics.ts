@@ -6,8 +6,16 @@ export type GoogleAnalyticsConfig = {
   googleAnalyticsId: string | null;
 };
 
-function logSellerEvent(id: string, eventName: string, payload: Record<string, unknown>) {
-  gtag("event", eventName, { ...payload, send_to: `seller${id}` });
+// Address the seller's own measurement ID, not the "seller<id>" tag group. gtag
+// delivers the first group-addressed event (page_view) but silently drops the
+// ones after it (view_item, add_to_cart, begin_checkout, purchase) for real GA4
+// properties, while a measurement-ID target transports them. The ID also keeps
+// events scoped to this seller's tag: a missing ID must never become an
+// untargeted event, which gtag would broadcast to every configured tag,
+// including Gumroad's own.
+function logSellerEvent(config: AnalyticsConfig, eventName: string, payload: Record<string, unknown>) {
+  if (!config.googleAnalyticsId) return;
+  gtag("event", eventName, { ...payload, send_to: config.googleAnalyticsId });
 }
 
 function logGumroadEvent(eventName: string, payload: Record<string, unknown>) {
@@ -31,8 +39,29 @@ const SENSITIVE_QUERY_PARAMS = ["reset_password_token", "confirmation_token", "i
 export function sanitizedPageLocation(url: string = window.location.href): string {
   try {
     const parsed = new URL(url);
-    for (const param of SENSITIVE_QUERY_PARAMS) parsed.searchParams.delete(param);
-    return parsed.toString();
+    // Re-serializing the query rewrites harmless URLs too (?q=a%20b becomes ?q=a+b,
+    // ?foo becomes ?foo=). Only a URL that held a secret may change.
+    let changed = false;
+    for (const param of SENSITIVE_QUERY_PARAMS) {
+      if (!parsed.searchParams.has(param)) continue;
+      parsed.searchParams.delete(param);
+      changed = true;
+    }
+    // A redirect can carry the secret URL inside another parameter, e.g.
+    // /login?next=/users/forgot_password/edit%3Freset_password_token%3D... Clean
+    // such a value as a URL too; drop it when it is not one.
+    for (const [name, value] of Array.from(parsed.searchParams.entries())) {
+      if (!SENSITIVE_QUERY_PARAMS.some((param) => value.includes(param))) continue;
+      const nested = new URL(sanitizedPageLocation(new URL(value, parsed).href));
+      changed = true;
+      if (SENSITIVE_QUERY_PARAMS.some((param) => nested.href.includes(param))) parsed.searchParams.delete(name);
+      else
+        parsed.searchParams.set(
+          name,
+          /^([a-z][a-z0-9+.-]*:|\/\/)/iu.test(value) ? nested.href : nested.pathname + nested.search + nested.hash,
+        );
+    }
+    return changed ? parsed.toString() : url;
   } catch {
     // An unparseable URL shouldn't break analytics init; send nothing rather
     // than risk forwarding a token we failed to strip.
@@ -61,6 +90,51 @@ export function sanitizedPagePath(): string {
   return parsed.pathname + parsed.search;
 }
 
+// Some GA4 properties report their first page_view from the browser's own URL
+// and referrer and ignore the page_location / page_referrer config values (the
+// later view_item and scroll events do honor them). So when either carries a
+// secret, change what the browser reports before the tag is configured: replace
+// the address-bar URL (same page, no navigation, no reload) and shadow
+// document.referrer. Nothing changes for URLs and referrers without a secret.
+// Do not restore the old values later: a history change makes the tag send an
+// extra page_view.
+// Fails closed: returns false when the address bar or the referrer could not be
+// cleaned. The caller must then not load or configure the tag on this page,
+// because the tag would read the secret from the browser and ignore any
+// page_location / page_referrer override.
+function hideSecretsFromTag(): boolean {
+  const location = sanitizedPageLocation();
+  if (location === "") return false;
+  if (location !== window.location.href) {
+    try {
+      window.history.replaceState(window.history.state, "", location);
+    } catch {
+      return false;
+    }
+    if (window.location.href !== location) return false;
+  }
+  const referrer = sanitizedPageReferrer();
+  if (referrer !== document.referrer) {
+    try {
+      Object.defineProperty(document, "referrer", { configurable: true, get: () => referrer });
+    } catch {
+      return false;
+    }
+    if (document.referrer !== referrer) return false;
+  }
+  return true;
+}
+
+// Entry scripts run in no fixed order. Inertia's entry must see the cleaned
+// address bar before it reads its first page, whether or not the base entry
+// (which starts the tags) ran first. Same work as the tags do, only when they
+// will run, and safe to repeat: a clean URL and a shadowed referrer stay as they
+// are. The result is not needed here: a failed cleanup fails again in the tag
+// start, which then does not run.
+export function cleanAddressBarForTag() {
+  if (shouldTrack()) hideSecretsFromTag();
+}
+
 export function trackProductEvent(config: AnalyticsConfig | undefined, data: ProductAnalyticsEvent) {
   if (!shouldTrack() || typeof gtag === "undefined") return;
 
@@ -70,8 +144,10 @@ export function trackProductEvent(config: AnalyticsConfig | undefined, data: Pro
   switch (data.action) {
     case "viewed":
       if (!config) return;
-      logSellerEvent(config.id, "page_view", payload);
-      logSellerEvent(config.id, "view_item", {
+      // No explicit page_view: the seller's tag config already reports one for
+      // this page load (see startTrackingForSeller), so a second would count
+      // every product view twice.
+      logSellerEvent(config, "view_item", {
         ...payload,
         items: [{ item_id: data.permalink, item_name: data.product_name }],
       });
@@ -79,16 +155,16 @@ export function trackProductEvent(config: AnalyticsConfig | undefined, data: Pro
     case "iwantthis":
       if (!config) return;
       payload.page += `?${data.action}`;
-      logSellerEvent(config.id, "page_view", payload);
-      logSellerEvent(config.id, "add_to_cart", {
+      logSellerEvent(config, "page_view", payload);
+      logSellerEvent(config, "add_to_cart", {
         ...payload,
         items: [{ item_id: data.permalink, item_name: data.product_name }],
       });
       break;
     case "begin_checkout":
       if (!config) return;
-      logSellerEvent(config.id, "page_view", payload);
-      logSellerEvent(config.id, "begin_checkout", {
+      logSellerEvent(config, "page_view", payload);
+      logSellerEvent(config, "begin_checkout", {
         ...payload,
         currency: "USD",
         value: data.price,
@@ -130,9 +206,9 @@ export function trackProductEvent(config: AnalyticsConfig | undefined, data: Pro
           : {}),
       };
 
-      if (config) logSellerEvent(config.id, "page_view", payload);
+      if (config) logSellerEvent(config, "page_view", payload);
       if (config && (config.trackFreeSales || data.value !== 0)) {
-        logSellerEvent(config.id, "purchase", purchasePayload);
+        logSellerEvent(config, "purchase", purchasePayload);
       }
 
       logGumroadEvent("purchase", purchasePayload);
@@ -156,29 +232,20 @@ export function trackProductEvent(config: AnalyticsConfig | undefined, data: Pro
   }
 }
 
-// The seller's GA config is registered with send_page_view: false (see
-// startTrackingForSeller), so a profile view — which has no product "viewed"
-// event to piggyback on — needs this explicit page_view.
-export function trackProfilePageView(config: AnalyticsConfig) {
-  if (!shouldTrack() || !config.googleAnalyticsId || typeof gtag === "undefined") return;
-
-  logSellerEvent(config.id, "page_view", {
-    page: sanitizedPagePath(),
-    title: "viewed profile",
-  });
-}
-
 export function startTrackingForSeller(data: AnalyticsConfig) {
   if (!shouldTrack() || !data.googleAnalyticsId) return;
+  if (!hideSecretsFromTag()) return;
   if (typeof gtag === "undefined") loadGoogleAnalyticsScript();
 
   // Custom landing / mobile tracking never call startTrackingForGumroad, so this
   // path has to issue the gtag("js") bootstrap itself or seller events stay queued.
   gtag("js", new Date());
+  // The tag reports the load-time page_view itself, so no explicit one is sent.
+  // Do not set send_page_view: false. A property that honors it would then get
+  // no page_view, while a property that ignores it reports one anyway.
   gtag("config", data.googleAnalyticsId, {
     groups: `seller${data.id}`,
     cookie_flags: "SameSite=None; Secure",
-    send_page_view: false,
     // Never let GA auto-collect a URL that could carry a secret token
     // (gumroad-private#1260). The referrer needs the same treatment: after a
     // same-origin navigation from the reset page, document.referrer still
@@ -205,6 +272,7 @@ export function trackHelpVideoEvent(
 
 export function startTrackingForGumroad() {
   if (!shouldTrack()) return;
+  if (!hideSecretsFromTag()) return;
   if (typeof gtag === "undefined") loadGoogleAnalyticsScript();
 
   const isLoggedIn = document.querySelector('meta[property="gr:logged_in_user:id"]')?.getAttribute("content") !== "";
