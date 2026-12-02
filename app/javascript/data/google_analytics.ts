@@ -77,19 +77,31 @@ export function sanitizedPagePath(): string {
 // document.referrer. Nothing changes for URLs and referrers without a secret.
 // Do not restore the old values later: a history change makes the tag send an
 // extra page_view.
-function hideSecretsFromTag() {
+// Fails closed: returns false when the address bar or the referrer could not be
+// cleaned. The caller must then not load or configure the tag on this page,
+// because the tag would read the secret from the browser and ignore any
+// page_location / page_referrer override.
+function hideSecretsFromTag(): boolean {
   const location = sanitizedPageLocation();
-  if (location !== "" && location !== window.location.href) {
+  if (location === "") return false;
+  if (location !== window.location.href) {
     try {
       window.history.replaceState(window.history.state, "", location);
     } catch {
-      // Cross-origin or blocked history access: the config values still apply.
+      return false;
     }
+    if (window.location.href !== location) return false;
   }
   const referrer = sanitizedPageReferrer();
   if (referrer !== document.referrer) {
-    Object.defineProperty(document, "referrer", { configurable: true, get: () => referrer });
+    try {
+      Object.defineProperty(document, "referrer", { configurable: true, get: () => referrer });
+    } catch {
+      return false;
+    }
+    if (document.referrer !== referrer) return false;
   }
+  return true;
 }
 
 export function trackProductEvent(config: AnalyticsConfig | undefined, data: ProductAnalyticsEvent) {
@@ -191,11 +203,11 @@ export function trackProductEvent(config: AnalyticsConfig | undefined, data: Pro
 
 export function startTrackingForSeller(data: AnalyticsConfig) {
   if (!shouldTrack() || !data.googleAnalyticsId) return;
+  if (!hideSecretsFromTag()) return;
   if (typeof gtag === "undefined") loadGoogleAnalyticsScript();
 
   // Custom landing / mobile tracking never call startTrackingForGumroad, so this
   // path has to issue the gtag("js") bootstrap itself or seller events stay queued.
-  hideSecretsFromTag();
   gtag("js", new Date());
   // The tag reports the load-time page_view itself, so no explicit one is sent.
   // Do not set send_page_view: false. A property that honors it would then get
@@ -229,10 +241,10 @@ export function trackHelpVideoEvent(
 
 export function startTrackingForGumroad() {
   if (!shouldTrack()) return;
+  if (!hideSecretsFromTag()) return;
   if (typeof gtag === "undefined") loadGoogleAnalyticsScript();
 
   const isLoggedIn = document.querySelector('meta[property="gr:logged_in_user:id"]')?.getAttribute("content") !== "";
-  hideSecretsFromTag();
   gtag("js", new Date());
   gtag("config", "G-6LJN6D94N6", {
     groups: "gumroad",

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   sanitizedPageLocation,
   sanitizedPageReferrer,
+  startTrackingForGumroad,
   startTrackingForSeller,
   trackHelpVideoEvent,
   trackProductEvent,
@@ -161,6 +162,72 @@ describe("startTrackingForSeller", () => {
     window.history.replaceState(null, "", originalUrl);
     if (originalReferrer) Object.defineProperty(document, "referrer", originalReferrer);
     else Reflect.deleteProperty(document, "referrer");
+  });
+
+  describe("when the secret cannot be removed from the page", () => {
+    const originalUrl = window.location.href;
+    const originalReferrer = Object.getOwnPropertyDescriptor(document, "referrer");
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      window.history.replaceState(null, "", originalUrl);
+      if (originalReferrer) Object.defineProperty(document, "referrer", originalReferrer);
+      else Reflect.deleteProperty(document, "referrer");
+    });
+
+    function expectNoTag(start: () => void) {
+      const gtag = stubGtag();
+      start();
+      expect(mockedLoadGoogleAnalyticsScript).not.toHaveBeenCalled();
+      expect(gtag).not.toHaveBeenCalled();
+    }
+
+    it.each([
+      ["seller", () => startTrackingForSeller(sellerConfig)],
+      ["Gumroad", () => startTrackingForGumroad()],
+    ])("does not load or configure the %s tag when the address bar cannot be cleaned", (_name, start) => {
+      enableGa();
+      window.history.replaceState(null, "", "/l/demo?reset_password_token=SECRET");
+      vi.spyOn(window.history, "replaceState").mockImplementation(() => {
+        throw new Error("blocked");
+      });
+      expectNoTag(start);
+    });
+
+    it("does not configure the tag when the address bar stays unchanged after replaceState", () => {
+      enableGa();
+      window.history.replaceState(null, "", "/l/demo?reset_password_token=SECRET");
+      vi.spyOn(window.history, "replaceState").mockImplementation(() => undefined);
+      expectNoTag(() => startTrackingForSeller(sellerConfig));
+    });
+
+    function withSecretReferrer(onOverride: (target: unknown) => unknown) {
+      Object.defineProperty(document, "referrer", {
+        configurable: true,
+        get: () => `${window.location.origin}/r?confirmation_token=REFSECRET`,
+      });
+      const real = Object.defineProperty;
+      vi.spyOn(Object, "defineProperty").mockImplementation((target, key, attrs) =>
+        key === "referrer" ? onOverride(target) : real(target, key, attrs),
+      );
+    }
+
+    it.each([
+      ["seller", () => startTrackingForSeller(sellerConfig)],
+      ["Gumroad", () => startTrackingForGumroad()],
+    ])("does not load or configure the %s tag when the referrer override throws", (_name, start) => {
+      enableGa();
+      withSecretReferrer(() => {
+        throw new TypeError("Cannot redefine property: referrer");
+      });
+      expectNoTag(start);
+    });
+
+    it("does not configure the tag when the referrer override does not take effect", () => {
+      enableGa();
+      withSecretReferrer((target) => target);
+      expectNoTag(() => startTrackingForSeller(sellerConfig));
+    });
   });
 
   it("leaves a URL and referrer without secrets untouched", () => {
