@@ -141,6 +141,9 @@ class PartnerMigrationImportJob
     def import_product(migration, index, attributes)
       importer = PartnerMigration::ProductImporter.new(seller: migration.user, attributes:, heartbeat: -> { migration.touch })
       migration.touch
+      # A retry sends the same product again, so a product that only the attributes reject must fail
+      # before a download that can transfer many GB.
+      importer.validate_product!
       file_urls = importer.download_files
       product = begin
         ActiveRecord::Base.transaction do
