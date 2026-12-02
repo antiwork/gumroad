@@ -59,6 +59,12 @@ describe("sanitizedPageLocation", () => {
     ).toBe("https://app.gumroad.com/login?next=https%3A%2F%2Fx.test%2Fy");
   });
 
+  it("keeps the host of a protocol-relative nested URL", () => {
+    expect(
+      sanitizedPageLocation("https://app.gumroad.com/login?next=%2F%2Fx.test%2Fy%3Fconfirmation_token%3DABC"),
+    ).toBe("https://app.gumroad.com/login?next=https%3A%2F%2Fx.test%2Fy");
+  });
+
   it("returns a URL without a secret exactly as given, without re-encoding its query", () => {
     for (const url of [
       "https://gumroad.com/l/demo?q=a%20b",
