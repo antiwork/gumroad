@@ -40,6 +40,19 @@ export function sanitizedPageLocation(url: string = window.location.href): strin
   try {
     const parsed = new URL(url);
     for (const param of SENSITIVE_QUERY_PARAMS) parsed.searchParams.delete(param);
+    // A redirect can carry the secret URL inside another parameter, e.g.
+    // /login?next=/users/forgot_password/edit%3Freset_password_token%3D... Clean
+    // such a value as a URL too; drop it when it is not one.
+    for (const [name, value] of Array.from(parsed.searchParams.entries())) {
+      if (!SENSITIVE_QUERY_PARAMS.some((param) => value.includes(param))) continue;
+      const nested = new URL(sanitizedPageLocation(new URL(value, parsed).href));
+      if (SENSITIVE_QUERY_PARAMS.some((param) => nested.href.includes(param))) parsed.searchParams.delete(name);
+      else
+        parsed.searchParams.set(
+          name,
+          /^[a-z][a-z0-9+.-]*:/iu.test(value) ? nested.href : nested.pathname + nested.search + nested.hash,
+        );
+    }
     return parsed.toString();
   } catch {
     // An unparseable URL shouldn't break analytics init; send nothing rather
@@ -102,6 +115,16 @@ function hideSecretsFromTag(): boolean {
     if (document.referrer !== referrer) return false;
   }
   return true;
+}
+
+// Entry scripts run in no fixed order. Inertia's entry must see the cleaned
+// address bar before it reads its first page, whether or not the base entry
+// (which starts the tags) ran first. Same work as the tags do, only when they
+// will run, and safe to repeat: a clean URL and a shadowed referrer stay as they
+// are. The result is not needed here: a failed cleanup fails again in the tag
+// start, which then does not run.
+export function cleanAddressBarForTag() {
+  if (shouldTrack()) hideSecretsFromTag();
 }
 
 export function trackProductEvent(config: AnalyticsConfig | undefined, data: ProductAnalyticsEvent) {

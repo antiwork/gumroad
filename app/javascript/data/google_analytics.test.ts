@@ -48,6 +48,17 @@ describe("sanitizedPageLocation", () => {
     ).toBe("https://gumroad.com/some/page?utm_source=email");
   });
 
+  it("strips a secret that a redirect nested inside another parameter", () => {
+    expect(
+      sanitizedPageLocation(
+        "https://app.gumroad.com/login?next=%2Fusers%2Fforgot_password%2Fedit%3Freset_password_token%3DABC%26a%3D1",
+      ),
+    ).toBe("https://app.gumroad.com/login?next=%2Fusers%2Fforgot_password%2Fedit%3Fa%3D1");
+    expect(
+      sanitizedPageLocation("https://app.gumroad.com/login?next=https%3A%2F%2Fx.test%2Fy%3Fconfirmation_token%3DABC"),
+    ).toBe("https://app.gumroad.com/login?next=https%3A%2F%2Fx.test%2Fy");
+  });
+
   it("leaves URLs without sensitive params unchanged", () => {
     expect(sanitizedPageLocation("https://gumroad.com/l/demo?wanted=true")).toBe(
       "https://gumroad.com/l/demo?wanted=true",
