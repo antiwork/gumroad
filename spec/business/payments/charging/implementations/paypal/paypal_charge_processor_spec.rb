@@ -1359,6 +1359,25 @@ describe PaypalChargeProcessor, :vcr do
         chargeable = PaypalApprovedOrderChargeable.new(purchase.paypal_order_id, "paypal-gr-integspecs@gumroad.com",
                                                        "US")
 
+        # The order this purchase already carries was built for it, so the capture echoes that
+        # order's payee and item. Build the captured order the way PayPal would for this purchase
+        # instead of replaying the recorded one, whose permalink and platform fee predate the
+        # current factories (the permalink is random per product, so a recording can never match).
+        captured_order = OpenStruct.new(
+          purchase_units: [OpenStruct.new(
+            payee: OpenStruct.new(merchant_id: "GSQ5PDPXZCWGW"),
+            items: [OpenStruct.new(sku: purchase.link.unique_permalink)],
+            payment_instruction: nil,
+            payments: OpenStruct.new(captures: [OpenStruct.new(
+              id: "70836846T1450305X",
+              status: PaypalApiPaymentStatus::COMPLETED,
+              amount: OpenStruct.new(currency_code: "USD", value: "10.00")
+            )])
+          )]
+        )
+        allow(PaypalChargeProcessor).to receive(:capture).and_return(captured_order)
+        allow(PaypalCharge).to receive(:new).and_return(OpenStruct.new(processor_transaction_id: "70836846T1450305X"))
+
         expect_any_instance_of(PaypalChargeProcessor).not_to receive(:create_order)
         expect_any_instance_of(PaypalChargeProcessor).to receive(:update_invoice_id).and_call_original
         expect_any_instance_of(PaypalChargeProcessor).to receive(:capture_order)
