@@ -69,6 +69,29 @@ export function sanitizedPagePath(): string {
   return parsed.pathname + parsed.search;
 }
 
+// Some GA4 properties report their first page_view from the browser's own URL
+// and referrer and ignore the page_location / page_referrer config values (the
+// later view_item and scroll events do honor them). So when either carries a
+// secret, change what the browser reports before the tag is configured: replace
+// the address-bar URL (same page, no navigation, no reload) and shadow
+// document.referrer. Nothing changes for URLs and referrers without a secret.
+// Do not restore the old values later: a history change makes the tag send an
+// extra page_view.
+function hideSecretsFromTag() {
+  const location = sanitizedPageLocation();
+  if (location !== "" && location !== window.location.href) {
+    try {
+      window.history.replaceState(window.history.state, "", location);
+    } catch {
+      // Cross-origin or blocked history access: the config values still apply.
+    }
+  }
+  const referrer = sanitizedPageReferrer();
+  if (referrer !== document.referrer) {
+    Object.defineProperty(document, "referrer", { configurable: true, get: () => referrer });
+  }
+}
+
 export function trackProductEvent(config: AnalyticsConfig | undefined, data: ProductAnalyticsEvent) {
   if (!shouldTrack() || typeof gtag === "undefined") return;
 
@@ -172,6 +195,7 @@ export function startTrackingForSeller(data: AnalyticsConfig) {
 
   // Custom landing / mobile tracking never call startTrackingForGumroad, so this
   // path has to issue the gtag("js") bootstrap itself or seller events stay queued.
+  hideSecretsFromTag();
   gtag("js", new Date());
   // The tag reports the load-time page_view itself, so no explicit one is sent.
   // Do not set send_page_view: false. A property that honors it would then get
@@ -208,6 +232,7 @@ export function startTrackingForGumroad() {
   if (typeof gtag === "undefined") loadGoogleAnalyticsScript();
 
   const isLoggedIn = document.querySelector('meta[property="gr:logged_in_user:id"]')?.getAttribute("content") !== "";
+  hideSecretsFromTag();
   gtag("js", new Date());
   gtag("config", "G-6LJN6D94N6", {
     groups: "gumroad",

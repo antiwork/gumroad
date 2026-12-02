@@ -134,6 +134,53 @@ describe("startTrackingForSeller", () => {
     );
   });
 
+  it("removes a secret from the address bar and referrer before the tag reports its first page_view", () => {
+    enableGa();
+    const originalUrl = window.location.href;
+    const originalReferrer = Object.getOwnPropertyDescriptor(document, "referrer");
+    window.history.replaceState(null, "", "/l/demo?reset_password_token=SECRET&wanted=true");
+    Object.defineProperty(document, "referrer", {
+      configurable: true,
+      get: () => `${window.location.origin}/r?confirmation_token=REFSECRET`,
+    });
+    let urlWhenTagConfigured = "";
+    let referrerWhenTagConfigured = "";
+    const gtag = vi.fn((command: string) => {
+      if (command !== "config") return;
+      urlWhenTagConfigured = window.location.href;
+      referrerWhenTagConfigured = document.referrer;
+    });
+    mockedLoadGoogleAnalyticsScript.mockImplementation(() => {
+      vi.stubGlobal("gtag", gtag);
+    });
+
+    startTrackingForSeller(sellerConfig);
+
+    expect(urlWhenTagConfigured).toBe(`${window.location.origin}/l/demo?wanted=true`);
+    expect(referrerWhenTagConfigured).toBe(`${window.location.origin}/r`);
+    window.history.replaceState(null, "", originalUrl);
+    if (originalReferrer) Object.defineProperty(document, "referrer", originalReferrer);
+    else Reflect.deleteProperty(document, "referrer");
+  });
+
+  it("leaves a URL and referrer without secrets untouched", () => {
+    enableGa();
+    window.history.replaceState(null, "", "/l/demo?wanted=true");
+    const before = window.location.href;
+    const referrerBefore = document.referrer;
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    mockedLoadGoogleAnalyticsScript.mockImplementation(() => {
+      vi.stubGlobal("gtag", vi.fn());
+    });
+
+    startTrackingForSeller(sellerConfig);
+
+    expect(replaceState).not.toHaveBeenCalled();
+    expect(window.location.href).toBe(before);
+    expect(document.referrer).toBe(referrerBefore);
+    replaceState.mockRestore();
+  });
+
   it("does not bootstrap gtag when tracking is off", () => {
     document.head.innerHTML = '<meta property="gr:google_analytics:enabled" content="false">';
     const gtag = stubGtag();
