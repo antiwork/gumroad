@@ -31,6 +31,19 @@ describe "Profile custom HTML rendering", type: :request do
     expect(response.body).to include(%(src="/landing/embed"))
   end
 
+  it "shows the follow acknowledgement the layout-less wrapper has nowhere to render" do
+    follower = create(:follower, user: seller)
+
+    get "http://#{seller.subdomain}#{confirm_follow_path(follower.external_id)}"
+    expect(response).to redirect_to(seller.profile_url)
+
+    follow_redirect!
+    expect(response).to be_successful
+    expect(response.body).to include(%(id="gumroad-flash-banner"))
+    expect(response.body).to include("Thanks for the follow!")
+    expect(follower.reload.confirmed_at).to be_present
+  end
+
   it "serves the embed with the strict CSP on the custom domain" do
     get "http://seller.example.com/landing/embed"
 

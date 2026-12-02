@@ -826,6 +826,50 @@ module RendersCustomHtmlPages
       HTML
     end
 
+    # Mirrors InertiaRendering::FLASH_STATUSES' precedence (loudest first) so a
+    # document carrying two flashes shows the one the visitor must act on.
+    CUSTOM_HTML_FLASH_STATUSES = { alert: "danger", warning: "warning", info: "info", notice: "success" }.freeze
+
+    # Neutral chrome rather than the seller's palette: the message is Gumroad's,
+    # and neither wrapper document loads a stylesheet.
+    CUSTOM_HTML_FLASH_BANNER_CSS = <<~CSS.freeze
+      #gumroad-flash-banner{position:fixed;top:1rem;left:50%;z-index:2147483647;display:flex;align-items:center;gap:0.5rem;width:max-content;max-width:calc(100vw - 2rem);padding:0.75rem 1rem;border-radius:0.25rem;background:#fff;color:#0a0a0a;box-shadow:0 2px 8px rgba(0,0,0,0.15);font:400 0.875rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;transform:translateX(-50%)}
+      #gumroad-flash-banner button{border:0;background:none;color:inherit;font:inherit;line-height:1;padding:0 0 0 0.5rem;cursor:pointer;opacity:0.6}
+      #gumroad-flash-banner button:hover{opacity:1}
+      #gumroad-flash-banner[data-status="danger"]{border-left:3px solid #dc2626}
+      #gumroad-flash-banner[data-status="warning"]{border-left:3px solid #d97706}
+      #gumroad-flash-banner[data-status="info"]{border-left:3px solid #2563eb}
+      #gumroad-flash-banner[data-status="success"]{border-left:3px solid #16a34a}
+      @media (prefers-color-scheme:dark){#gumroad-flash-banner{background:#262626;color:#f4f4f4;box-shadow:0 2px 8px rgba(0,0,0,0.4)}}
+    CSS
+
+    # Both wrapper documents are layout-less, so a redirect's flash — the confirm
+    # link's "Thanks for the follow!" — has nothing to render it, and the sandboxed
+    # frame cannot show it either. Surface it as a toast, like the app's own alerts.
+    def custom_html_wrapper_flash_banner(nonce:)
+      key = CUSTOM_HTML_FLASH_STATUSES.keys.find { |candidate| flash[candidate].present? }
+      return "" if key.blank?
+
+      <<~HTML
+        <div id="gumroad-flash-banner" data-status="#{CUSTOM_HTML_FLASH_STATUSES[key]}" role="alert">
+          <span>#{ERB::Util.h(flash[key])}</span>
+          <button type="button" aria-label="Dismiss">&#215;</button>
+        </div>
+        <script nonce="#{ERB::Util.h(nonce)}" data-cfasync="false">
+          (function () {
+            var banner = document.getElementById("gumroad-flash-banner");
+            if (!banner) return;
+            function dismiss() {
+              if (banner.parentNode) banner.parentNode.removeChild(banner);
+            }
+            var button = banner.querySelector("button");
+            if (button) button.addEventListener("click", dismiss);
+            window.setTimeout(dismiss, 5000);
+          })();
+        </script>
+      HTML
+    end
+
     # The iframe paints after the wrapper, so this is the first color the visitor
     # sees. Paint html only so the bridge's documentElement inline style can
     # overwrite it; body/iframe rules would sit above that.
