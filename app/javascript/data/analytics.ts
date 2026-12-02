@@ -83,3 +83,26 @@ export const fetchAnalyticsDataByFile = ({ startTime, endTime }: { startTime: st
   }).then((response) => readJson<{ files: AnalyticsFileDownloads[] }>(response));
   return { response, abort };
 };
+
+export type AnalyticsCheckoutFunnel = {
+  since: string | null;
+  rows: {
+    date: string;
+    product_permalink: string;
+    product_name: string;
+    visitors: number;
+    abandoned: number;
+    provisional: boolean;
+  }[];
+};
+
+export const fetchAnalyticsDataByCheckout = ({ startTime, endTime }: { startTime: string; endTime: string }) => {
+  const abort = new AbortController();
+  const response = request({
+    method: "GET",
+    accept: "json",
+    url: Routes.analytics_data_by_checkout_path({ start_time: startTime, end_time: endTime }),
+    abortSignal: abort.signal,
+  }).then((response) => readJson<AnalyticsCheckoutFunnel>(response));
+  return { response, abort };
+};

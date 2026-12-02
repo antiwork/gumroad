@@ -835,6 +835,39 @@ describe GdprDataErasureService do
       expect(purchase.browser_guid).to be_nil
     end
 
+    describe "checkout page views", :elasticsearch_wait_for_refresh do
+      def add_checkout_view(body)
+        EsClient.index(index: CheckoutPageView.index_name, id: SecureRandom.uuid, body: { product_id: 1, seller_id: 2, timestamp: Time.current.iso8601 }.merge(body))
+      end
+
+      def remaining(*guids)
+        EsClient.indices.refresh(index: CheckoutPageView.index_name)
+        EsClient.search(index: CheckoutPageView.index_name, body: { query: { terms: { browser_guid: guids } } })["hits"]["hits"].size
+      end
+
+      it "removes the user's own views and their guest views, and keeps everyone else's" do
+        create(:free_purchase, purchaser: nil, email: user.email, browser_guid: "gdpr-guest-guid")
+        add_checkout_view(user_id: user.id, browser_guid: "gdpr-user-guid")
+        add_checkout_view(browser_guid: "gdpr-guest-guid")
+        add_checkout_view(user_id: create(:user).id, browser_guid: "gdpr-other-guid")
+
+        result = described_class.new(user, performed_by: admin).perform!
+
+        expect(result[:success]).to be(true)
+        expect(remaining("gdpr-user-guid", "gdpr-guest-guid")).to eq(0)
+        expect(remaining("gdpr-other-guid")).to eq(1)
+      end
+
+      it "reports the erasure incomplete when the index cannot be reached" do
+        allow(CheckoutPageView).to receive(:erase!).and_raise(Faraday::ConnectionFailed, "elasticsearch down")
+
+        result = described_class.new(user, performed_by: admin).perform!
+
+        expect(result[:success]).to be(false)
+        expect(result[:error]).to include("checkout page view")
+      end
+    end
+
     it "destroys the user's social connect verifications without touching other users' rows" do
       user.update!(twitter_user_id: "12345", twitter_handle: "johndoe")
       create(:user_youtube_identity, user:, channel_id: "UC123", handle: "johndoe")

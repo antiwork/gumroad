@@ -1178,6 +1178,8 @@ Rails.application.routes.draw do
     get "/analytics/data/by_state", to: "analytics#data_by_state", as: "analytics_data_by_state"
     get "/analytics/data/by_referral", to: "analytics#data_by_referral", as: "analytics_data_by_referral"
     get "/analytics/data/by_file", to: "analytics#data_by_file", as: "analytics_data_by_file"
+    get "/analytics/data/by_checkout", to: "analytics#data_by_checkout", as: "analytics_data_by_checkout"
+    post "/analytics/data/by_checkout", to: "analytics#data_by_checkout", constraints: { format: "csv" }, as: nil
 
     # audience
     get "/audience" => redirect("/dashboard/audience")
