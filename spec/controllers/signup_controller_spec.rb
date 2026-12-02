@@ -423,7 +423,7 @@ describe SignupController, type: :controller, inertia: true do
       card_data = StripePaymentMethodHelper.success.without(:cvc)
       purchase = create(:purchase, stripe_fingerprint: card_data.to_stripejs_fingerprint)
       params = card_data.to_stripejs_params.merge!(purchase_id: ObfuscateIds.encrypt(purchase.id))
-      user = build(:user, password: "password")
+      user = build(:user, password: "password", email: purchase.email)
       # Ensure purchase and card are not linked to it at this point
       expect(user.purchases).to be_empty
       expect(user.credit_card).to be(nil)
@@ -450,7 +450,7 @@ describe SignupController, type: :controller, inertia: true do
       card_data = StripePaymentMethodHelper.success.without(:cvc)
       purchase = create(:purchase, stripe_fingerprint: "some-other-finger-print")
       params = card_data.to_stripejs_params.merge!(purchase_id: ObfuscateIds.encrypt(purchase.id))
-      user = build(:user, password: "password")
+      user = build(:user, password: "password", email: purchase.email)
       # Ensure purchase and card are not linked to it at this point
       expect(user.purchases).to be_empty
       expect(user.credit_card).to be(nil)
@@ -512,7 +512,7 @@ describe SignupController, type: :controller, inertia: true do
       purchase.preorder = preorder
       purchase.save
       params = StripePaymentMethodHelper.success.to_stripejs_params.merge!(purchase_id: ObfuscateIds.encrypt(purchase.id))
-      user = build(:user, password: "password")
+      user = build(:user, password: "password", email: purchase.email)
       user_params = { email: user.email, password: "password" }
       user_params.update(params)
 
