@@ -134,6 +134,27 @@ describe PartnerMigrationImportJob do
     expect(migration.status).to eq(PartnerMigration::STATUS_FAILED)
   end
 
+  it "records a product with an adult keyword in its name without downloading its files" do
+    # The file URL does not exist, so a download would report its own error instead of this one.
+    migration = create_claimed_migration([product_attributes.merge(external_product_id: "NSFW Pack", name: "NSFW Pack", files: [{ url: "https://files.example.com/nsfw-pack.zip" }])])
+
+    described_class.new.perform(migration.id)
+
+    expect(migration.reload.results).to eq("0" => { "error" => "Validation failed: Adult keywords are not allowed" })
+    expect(seller.links).to be_empty
+    expect(SsrfFilter).not_to have_received(:get)
+  end
+
+  it "records a product priced above the unverified maximum without downloading its files" do
+    migration = create_claimed_migration([product_attributes.merge(price: 600_000)])
+
+    described_class.new.perform(migration.id)
+
+    expect(migration.reload.results).to eq("0" => { "error" => "Validation failed: Sorry, we don't support pricing products above $5,000." })
+    expect(seller.links).to be_empty
+    expect(SsrfFilter).not_to have_received(:get)
+  end
+
   it "imports a catalog above the daily editor quota", :enforce_product_creation_limit do
     migration = create_claimed_migration(Array.new(11) { |index| { external_product_id: "Asset #{index}", name: "Asset #{index}", price: 500 } })
 
