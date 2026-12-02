@@ -14,7 +14,7 @@ describe "Affiliates", type: :system, js: true do
     expect(page).to(have_selector("[itemprop='price']", text: "$20"))
 
     visit "#{direct_affiliate.referral_url}/?offer_code=#{offer_code.code}"
-    expect(page).to have_selector("[role='status']", text: "$20 off will be applied at checkout (Code FREE)")
+    expect(page).to have_selector("[role='status']", text: "$20 off will be applied at checkout")
     expect(page).to have_selector("[itemprop='price']", text: "$20 $0")
     click_on "I want this!"
     fill_in("Email address", with: "test@gumroad.com")

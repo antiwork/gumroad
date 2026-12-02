@@ -320,7 +320,7 @@ describe "Purchasing power parity", type: :system, js: true do
         visit "#{@product.long_url}/#{@offer_code.code}"
 
         expect(page).to have_selector("[itemprop='price']", text: "$9.99 $0.99")
-        expect(page).to have_selector("[role='status']", text: "$9 off will be applied at checkout (Code #{@offer_code.code.upcase})")
+        expect(page).to have_selector("[role='status']", text: "$9 off will be applied at checkout")
         expect(page).to_not have_selector("[role='status']", text: "This product supports purchasing power parity.")
 
         add_to_cart(@product, offer_code: @offer_code)

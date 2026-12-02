@@ -481,7 +481,7 @@ describe("ProductShowScenario", type: :system, js: true) do
     it "renders the minimum quantity discount notice and displays the discounted price when the minimum quantity is met" do
       visit "#{product.long_url}/#{offer_code.code}"
 
-      expect(page).to have_selector("[role='status']", text: "Get $1 off when you buy 2 or more (Code SXSW)")
+      expect(page).to have_selector("[role='status']", text: "Get $1 off when you buy 2 or more")
       expect(page).to have_selector("[itemprop='price']", exact_text: "$1")
 
       fill_in "Quantity", with: 2

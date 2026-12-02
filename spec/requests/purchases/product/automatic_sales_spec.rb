@@ -309,7 +309,7 @@ describe "Automatic sales on product pages", type: :system, js: true do
       choose "First Tier"
       expect(page).to have_selector("[data-testid='sale-banner']", text: "$5 off First Tier")
       choose "Second Tier"
-      expect(page).to have_selector("[role='status']", text: "20% off Second Tier will be applied at checkout (Code RENEW20)")
+      expect(page).to have_selector("[role='status']", text: "20% off Second Tier will be applied at checkout")
       expect(Rack::Utils.parse_query(URI.parse(product_page_cta[:href]).query)["code"]).to eq("RENEW20")
       expect(page).to have_no_selector("[data-testid='sale-banner']")
 

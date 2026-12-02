@@ -99,7 +99,7 @@ describe "Embed scenario", type: :system, js: true, retry: 10 do
       visit(create_embed_page(product, url: "#{product.long_url}/#{offer_code.code}", outbound: false))
 
       within_embed_frame do
-        expect(page).to have_status(text: "$1 off will be applied at checkout (Code SXSW)", wait: 15)
+        expect(page).to have_status(text: "$1 off will be applied at checkout", wait: 15)
         click_on "I want this!"
       end
 

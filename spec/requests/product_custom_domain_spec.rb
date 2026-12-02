@@ -36,7 +36,7 @@ describe "ProductCustomDomainScenario", type: :system, js: true do
 
     it "applies the discount code when the URL contains only the discount code" do
       visit "http://#{custom_domain.domain}:#{port}/#{offer_code.code}"
-      expect(page).to have_text("50% off will be applied at checkout (Code LAUNCH)")
+      expect(page).to have_text("50% off will be applied at checkout")
       click_on "I want this!"
       check_out(product)
       expect(product.sales.successful.count).to eq(1)
@@ -44,7 +44,7 @@ describe "ProductCustomDomainScenario", type: :system, js: true do
 
     it "applies the discount code when the URL contains both the discount code and the product" do
       visit "http://#{custom_domain.domain}:#{port}/l/#{product.unique_permalink}/#{offer_code.code}"
-      expect(page).to have_text("50% off will be applied at checkout (Code LAUNCH)")
+      expect(page).to have_text("50% off will be applied at checkout")
       click_on "I want this!"
       check_out(product)
       expect(product.sales.successful.count).to eq(1)

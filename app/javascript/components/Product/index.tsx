@@ -778,11 +778,11 @@ export const Product = ({
                             <div>Applies when you buy {discountCode.discount.minimum_quantity} or more.</div>
                           ) : null
                         ) : discountCode.discount.minimum_quantity ? (
-                          `Get ${formatDiscountAmount(discountCode.discount, buyerLocalContextFor(product))} off${discountScope} when you buy ${discountCode.discount.minimum_quantity} or more (Code ${discountCode.code.toUpperCase()})`
+                          `Get ${formatDiscountAmount(discountCode.discount, buyerLocalContextFor(product))} off${discountScope} when you buy ${discountCode.discount.minimum_quantity} or more`
                         ) : discountCode.discount.new_customers_only ? (
-                          `${formatDiscountAmount(discountCode.discount, buyerLocalContextFor(product))} off${discountScope} for new customers of this store (Code ${discountCode.code.toUpperCase()})`
+                          `${formatDiscountAmount(discountCode.discount, buyerLocalContextFor(product))} off${discountScope} for new customers of this store`
                         ) : (
-                          `${formatDiscountAmount(discountCode.discount, buyerLocalContextFor(product))} off${discountScope} will be applied at checkout (Code ${discountCode.code.toUpperCase()})`
+                          `${formatDiscountAmount(discountCode.discount, buyerLocalContextFor(product))} off${discountScope} will be applied at checkout`
                         )}
                         {/* Shown before checkout knows who the buyer is, so the price above is conditional. */}
                         {discountCode.discount.new_customers_only ? (

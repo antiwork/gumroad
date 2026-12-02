@@ -90,7 +90,7 @@ describe("Product Page - Shipping Scenarios", type: :system, js: true, shipping:
     @offer_code = create(:offer_code, products: [@product], amount_cents: 50_00, user: @product.user)
 
     visit "/l/#{@product.unique_permalink}/#{@offer_code.code}"
-    expect(page).to have_selector("[role='status']", text: "$50 off will be applied at checkout (Code #{@offer_code.code.upcase})")
+    expect(page).to have_selector("[role='status']", text: "$50 off will be applied at checkout")
     expect(page).to have_selector("[itemprop='price']", text: "$100 $50")
     add_to_cart(@product, quantity: 2, offer_code: @offer_code)
     check_out(@product)

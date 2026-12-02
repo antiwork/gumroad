@@ -122,7 +122,7 @@ describe("Black Friday 2025", js: true, type: :system) do
       find_product_card(product).click
 
       expect(page).to have_current_path(/.*\?.*code=BLACKFRIDAY2025/)
-      expect(page).to have_text("$1 off will be applied at checkout (Code BLACKFRIDAY2025)")
+      expect(page).to have_text("$1 off will be applied at checkout")
     end
   end
 end
