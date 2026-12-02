@@ -222,6 +222,7 @@ const renderLayout = (
             uniquePermalink: "product-permalink",
             updateProduct,
             thumbnail: null,
+            setThumbnail: vi.fn(),
             refundPolicies: [],
             currencyType: "usd",
             setCurrencyType: vi.fn(),

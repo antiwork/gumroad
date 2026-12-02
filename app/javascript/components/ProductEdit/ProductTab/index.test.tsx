@@ -13,6 +13,9 @@ import { ProductEditContext, type OfferCode, type Product } from "$app/component
 
 type ProductEditContextValue = NonNullable<React.ContextType<typeof ProductEditContext>>;
 
+const thumbnailUploads = vi.hoisted(() => ({ createThumbnail: vi.fn(), deleteThumbnail: vi.fn() }));
+const THUMBNAIL = { guid: "thumb-1", url: "https://cdn.example.com/thumb.png" };
+
 vi.mock("react-router-dom", () => ({
   Link: ({ to, children }: { to: string; children?: React.ReactNode }) => <a href={to}>{children}</a>,
   useMatches: () => [{ handle: "product" }],
@@ -42,6 +45,20 @@ vi.mock("$app/components/WithTooltip", () => ({
 vi.mock("$app/data/offer_code", () => ({ searchProductOfferCodes: vi.fn() }));
 vi.mock("$app/data/publish_product", () => ({ setProductPublished: vi.fn() }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
+vi.mock("$app/data/thumbnails", () => thumbnailUploads);
+vi.mock("$app/utils/directUpload", () => ({
+  uploadFileWithRetry: () => Promise.resolve({ signed_id: "signed-1" }),
+  uploadErrorMessage: () => "Could not upload that file.",
+}));
+vi.mock("$app/utils/image", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/utils/image")>()),
+  getImageDimensionsFromFile: () => Promise.resolve({ height: 600, width: 600 }),
+}));
+vi.mock("$app/utils/prepareImageForUpload", () => ({
+  isLikelyImageFile: () => true,
+  prepareImageForUpload: (file: File) => Promise.resolve(file),
+  heicDecodingLikely: () => false,
+}));
 
 beforeAll(() => {
   const url = (path: string) => () => path;
@@ -182,6 +199,7 @@ const renderProductTab = (
             uniquePermalink: "product-permalink",
             updateProduct,
             thumbnail: null,
+            setThumbnail: vi.fn(),
             refundPolicies: [],
             currencyType: "usd",
             setCurrencyType: vi.fn(),
@@ -380,5 +398,39 @@ describe("ProductTab shipping exclusions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove excluded country" }));
 
     expect(updateProduct).toHaveBeenCalledWith({ shipping_excluded_country_codes: [] });
+  });
+});
+
+const selectThumbnailFile = (container: HTMLElement) => {
+  const thumbnailSection = Array.from(container.querySelectorAll("section")).find(
+    (section) => section.querySelector("h2")?.textContent === "Thumbnail",
+  );
+  const input = thumbnailSection?.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error("Expected the Thumbnail section's file input");
+  // The picker's `value` is reset after every change, so happy-dom needs a setter for that write.
+  let pickerValue = "C:\\fakepath\\thumb.png";
+  Object.defineProperty(input, "value", {
+    configurable: true,
+    get: () => pickerValue,
+    set: (value: string) => {
+      pickerValue = value;
+    },
+  });
+  Object.defineProperty(input, "files", {
+    configurable: true,
+    value: [new File(["pixels"], "thumb.png", { type: "image/png" })],
+  });
+  fireEvent.change(input);
+};
+
+describe("ProductTab thumbnail", () => {
+  it("hands an upload to the page, so a tab that mounts again still shows the thumbnail", async () => {
+    const setThumbnail = vi.fn();
+    const { container } = renderProductTab(baseProduct, seller, vi.fn(), { setThumbnail });
+    thumbnailUploads.createThumbnail.mockResolvedValue(THUMBNAIL);
+
+    selectThumbnailFile(container);
+
+    await waitFor(() => expect(setThumbnail).toHaveBeenCalledWith(THUMBNAIL));
   });
 });

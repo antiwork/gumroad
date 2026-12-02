@@ -305,6 +305,7 @@ export const ProductEditContext = React.createContext<{
   uniquePermalink: string;
   updateProduct: (update: Partial<Product> | ((product: Product) => void)) => void;
   thumbnail: Thumbnail | null;
+  setThumbnail: (thumbnail: Thumbnail | null) => void;
   refundPolicies: OtherRefundPolicy[];
   currencyType: CurrencyCode;
   setCurrencyType: (newCurrencyCode: CurrencyCode) => void;
