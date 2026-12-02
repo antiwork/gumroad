@@ -3,11 +3,12 @@
 # Reads the rollup in checkout_funnel_daily. It only holds the seller's own product lines, so
 # nothing here can reveal what else a buyer had in their cart. Days are UTC.
 class CreatorAnalytics::CheckoutFunnel
-  CSV_HEADERS = ["Date (UTC)", "Product", "Checkout visitors", "Abandoned", "Provisional"].freeze
+  CSV_HEADERS = ["Date (UTC)", "Product", "Checkout visitors", "Abandoned", "Provisional", "Bought", "Drop-off rate"].freeze
 
-  def initialize(user:, dates:)
+  def initialize(user:, dates:, product_permalinks: nil)
     @user = user
     @dates = dates
+    @product_permalinks = product_permalinks
   end
 
   def as_json(*)
@@ -20,14 +21,20 @@ class CreatorAnalytics::CheckoutFunnel
   def to_csv
     CSV.generate do |csv|
       csv << CSV_HEADERS
-      rows.each { |row| csv << [row[:date], row[:product_name], row[:visitors], row[:abandoned], row[:provisional]] }
+      rows.each do |row|
+        visitors, abandoned = row.values_at(:visitors, :abandoned)
+        rate = visitors.positive? ? (100.0 * abandoned / visitors).round(1) : 0
+        csv << [row[:date], row[:product_name], visitors, abandoned, row[:provisional], visitors - abandoned, "#{rate}%"]
+      end
     end
   end
 
   private
     def rows
       @_rows ||= begin
-        products = @user.products_for_creator_analytics.index_by(&:id)
+        scope = @user.products_for_creator_analytics
+        scope = scope.where(unique_permalink: @product_permalinks) if @product_permalinks
+        products = scope.index_by(&:id)
         CheckoutFunnelDaily.where(seller_id: @user.id, product_id: products.keys, date: @dates.first..@dates.last)
           .order(:date, :product_id).map do |row|
           product = products.fetch(row.product_id)

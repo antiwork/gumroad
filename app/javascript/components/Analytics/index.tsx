@@ -1,3 +1,4 @@
+import { usePage } from "@inertiajs/react";
 import { addDays, differenceInDays, lightFormat, parseISO, startOfDay } from "date-fns";
 import { pickBy } from "lodash-es";
 import * as React from "react";
@@ -27,6 +28,7 @@ import { ReferrersTable } from "$app/components/Analytics/ReferrersTable";
 import { SalesChartBoundary } from "$app/components/Analytics/SalesChartBoundary";
 import { SalesQuickStats } from "$app/components/Analytics/SalesQuickStats";
 import { useAnalyticsDateRange } from "$app/components/Analytics/useAnalyticsDateRange";
+import { Button } from "$app/components/Button";
 import { DateRangePicker } from "$app/components/DateRangePicker";
 import { showAlert } from "$app/components/server-components/Alert";
 import { Placeholder, PlaceholderImage } from "$app/components/ui/Placeholder";
@@ -178,6 +180,7 @@ const Analytics = ({
   const [aggregateBy, setAggregateBy] = React.useState<"hourly" | "daily" | "monthly">("daily");
   const minDate = React.useMemo(() => startOfDay(parseISO(earliest_date)), [earliest_date]);
   const dateRange = useAnalyticsDateRange(seller_time_zone);
+  const { authenticity_token } = usePage<{ authenticity_token: string }>().props;
   const { locale } = useUserAgentInfo();
   // Hourly buckets are only available for short ranges (the backend rejects wider
   // ones). Compare calendar days, not exact times: the picked dates carry a
@@ -444,26 +447,60 @@ const Analytics = ({
         <div className="space-y-8 p-4 md:p-8">
           <SalesQuickStats total={mainData?.total} />
           {mainData ? (
-            <>
-              <SalesChartBoundary>
-                <React.Suspense fallback={<SalesChartSkeleton />}>
-                  <LazySalesChart
-                    data={mainData.dailyTotal}
-                    startDate={mainData.startDate}
-                    endDate={mainData.endDate}
-                    aggregateBy={aggregateBy}
-                    sellerTimeZone={seller_time_zone}
-                    expectedSalesFraction={expected_sales_fraction_of_day}
-                  />
-                </React.Suspense>
-              </SalesChartBoundary>
-              <ReferrersTable data={mainData.referrerTotal} />
-            </>
+            <SalesChartBoundary>
+              <React.Suspense fallback={<SalesChartSkeleton />}>
+                <LazySalesChart
+                  data={mainData.dailyTotal}
+                  startDate={mainData.startDate}
+                  endDate={mainData.endDate}
+                  aggregateBy={aggregateBy}
+                  sellerTimeZone={seller_time_zone}
+                  expectedSalesFraction={expected_sales_fraction_of_day}
+                />
+              </React.Suspense>
+            </SalesChartBoundary>
           ) : (
-            <>
-              <SalesChartSkeleton />
-              <AnalyticsTableSkeleton label="referrers" columns={5} />
-            </>
+            <SalesChartSkeleton />
+          )}
+          {checkoutFunnel === "loading" ? (
+            <AnalyticsTableSkeleton label="checkout funnel" columns={5} />
+          ) : (
+            <CheckoutFunnelTable
+              funnel={checkoutFunnel}
+              selectedProducts={selectedProducts}
+              startTime={startTime}
+              endTime={endTime}
+              locale={locale}
+              download={
+                <form
+                  method="post"
+                  action={Routes.analytics_data_by_checkout_path({
+                    format: "csv",
+                    start_time: startTime,
+                    end_time: endTime,
+                  })}
+                >
+                  <input type="hidden" name="authenticity_token" value={authenticity_token} />
+                  {selectedProducts.length < products.length
+                    ? selectedProducts.map((permalink) => (
+                        <input key={permalink} type="hidden" name="product_permalinks[]" value={permalink} />
+                      ))
+                    : null}
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className="min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                  >
+                    Download daily CSV
+                  </Button>
+                </form>
+              }
+            />
+          )}
+          {mainData ? (
+            <ReferrersTable data={mainData.referrerTotal} />
+          ) : (
+            <AnalyticsTableSkeleton label="referrers" columns={5} />
           )}
           {data?.byState ? (
             <LocationsTable
@@ -474,19 +511,6 @@ const Analytics = ({
             />
           ) : (
             <AnalyticsTableSkeleton label="locations" columns={4} />
-          )}
-          {checkoutFunnel === "loading" ? (
-            <AnalyticsTableSkeleton label="checkout funnel" columns={4} />
-          ) : (
-            <CheckoutFunnelTable
-              funnel={checkoutFunnel}
-              selectedProducts={selectedProducts}
-              csvUrl={Routes.analytics_data_by_checkout_path({
-                format: "csv",
-                start_time: startTime,
-                end_time: endTime,
-              })}
-            />
           )}
           {show_file_downloads ? (
             fileDownloads.status === "loading" ? (

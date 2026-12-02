@@ -30,6 +30,23 @@ describe AnalyticsController do
     end
   end
 
+  describe "POST data_by_checkout" do
+    it "exports daily rows for the selected products in the selected range" do
+      product = create(:product, user: seller)
+      excluded = create(:product, user: seller)
+      other = create(:product)
+      date = Date.current - 3
+      [product, excluded, other].each do |item|
+        CheckoutFunnelDaily.create!(seller_id: item.user_id, product_id: item.id, date:, visitors: 5, abandoned: 2, computed_at: Time.current)
+      end
+      CheckoutFunnelDaily.create!(seller_id: seller.id, product_id: product.id, date: date - 1, visitors: 7, abandoned: 4, computed_at: Time.current)
+
+      post :data_by_checkout, format: :csv, params: { start_time: date.to_s, end_time: date.to_s, product_permalinks: [product.unique_permalink, other.unique_permalink] }
+
+      expect(CSV.parse(response.body, headers: true).map { [_1["Date (UTC)"], _1["Product"], _1["Checkout visitors"]] }).to eq([[date.iso8601, product.name, "5"]])
+    end
+  end
+
   describe "GET index" do
     it_behaves_like "authorize called for action", :get, :index do
       let(:record) { :analytics }

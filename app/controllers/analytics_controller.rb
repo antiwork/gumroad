@@ -60,7 +60,8 @@ class AnalyticsController < Sellers::BaseController
   def data_by_checkout
     authorize :analytics, :index?
 
-    funnel = CreatorAnalytics::CheckoutFunnel.new(user: current_seller, dates: @start_date..@end_date)
+    product_permalinks = params.expect(product_permalinks: []) if params.key?(:product_permalinks)
+    funnel = CreatorAnalytics::CheckoutFunnel.new(user: current_seller, dates: @start_date..@end_date, product_permalinks:)
     respond_to do |format|
       format.json { render json: funnel }
       format.csv { send_data funnel.to_csv, type: "text/csv", filename: "checkout-funnel-#{@start_date}-#{@end_date}.csv" }

@@ -32,7 +32,7 @@ describe CreatorAnalytics::CheckoutFunnel do
   it "renders a CSV of the same rows" do
     expect(CSV.parse(funnel.to_csv)).to eq([
                                              CreatorAnalytics::CheckoutFunnel::CSV_HEADERS,
-                                             [(today - 5).iso8601, product.name, "10", "4", "false"],
+                                             [(today - 5).iso8601, product.name, "10", "4", "false", "6", "40.0%"],
                                            ])
   end
 end

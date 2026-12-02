@@ -3,6 +3,7 @@
   <ul>
     <li><a href="#Terms-to-know-UxK3S">Terms to know</a></li>
     <li><a href="#Diving-into-the-data-E-Y2C">Diving into the data</a></li>
+    <li><a href="#checkout-funnel">Checkout funnel</a></li>
     <li><a href="#churn">Churn</a></li>
     <li><a href="#Referrers-WBsBP">Referrers</a></li>
     <li><a href="#Locations-PoKPf">Locations</a></li>
@@ -33,7 +34,7 @@
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/62469212c1e53608cf9ef35d/file-Hq8M9GB3iH.png" %></figure>
   <h3>Selecting the date range</h3>
   <p>By default, analytics shows data from the past month; however, it's often necessary to view sales data over a more extended period. From the date picker in the top right, you can access any range of data you'd like to view, going back to your first sale.</p>
-  <p>The data in the sales chart, referrer list, and location will be updated to reflect the period you choose.</p>
+  <p>The date range applies to the sales chart, checkout funnel, referrers, and locations.</p>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/64bf9636a9d61472afe09529/file-5EEqngjHHA.png" %></figure>
   <p>You can also toggle between daily and monthly views to get the best of both analytic worlds: the close-up and the big picture. When your selected date range is 7 days or less, an hourly view is available too, so you can follow how a launch performs hour by hour. If you widen the range past 7 days while in the hourly view, the chart switches back to daily automatically.</p>
   <h3>Sales chart</h3>
@@ -42,6 +43,18 @@
   <p>Hover on any bar to see more information about the sales, views, and absolute sales value in dollars.</p>
   <p>When you're in the daily view and your date range ends today, the chart also shows a projected end-of-day total for today: a faint circle appears above today's point on the sales line, marking where today is trending, and hovering over today shows the projected amount in the tooltip. The projection weights your sales so far today by when in the day your sales have historically arrived, based on your last four weeks of sales in your account's time zone. If you don't yet have enough recent sales history (at least seven days with sales in the last four weeks), it uses a simple run rate based on how much of the day has passed instead. Either way, treat it as an estimate rather than booked revenue. It appears once the first hour of your day has passed and you have sales revenue recorded today, and only when the projection is higher than your current total.</p>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/6246932342ba434a7afe2278/file-V5ESJfaXNp.png" %></figure>
+  <h3 id="checkout-funnel">Checkout funnel</h3>
+  <p>Use the checkout funnel in <%= link_to "Analytics → Sales", sales_dashboard_path %> to see how many visitors opened checkout with your product and how many bought it. A product page view alone doesn't count.</p>
+  <ul>
+    <li><strong>Opened checkout</strong> counts each browser once per product per UTC day. If someone opens checkout twice on Monday, they count once. If they return on Tuesday, they count again.</li>
+    <li><strong>Bought</strong> counts visitors we can match to a purchase of that product. The window starts at their first checkout visit that day. It ends 24 hours after their last recorded visit that day.</li>
+    <li><strong>Didn't buy</strong> counts visitors without a matching purchase in that window. <strong>Drop-off rate</strong> is their share of everyone who opened checkout with that product.</li>
+  </ul>
+  <p>For example, if 20 visitors open checkout and 5 buy the product, 15 didn't buy. The drop-off rate is 75% (15 ÷ 20). The funnel can't show which step those visitors left.</p>
+  <h4>Which date counts?</h4>
+  <p>The funnel uses the date of the checkout visit. Suppose a buyer opens checkout at 23:55 UTC on Monday and buys ten minutes later. That purchase counts toward Monday.</p>
+  <p>Your history starts with your first recorded checkout visit. We update counts daily. Today's and yesterday's counts can still change as purchases come in.</p>
+  <p>Choose <strong>Download daily CSV</strong> to get counts by product and UTC date for the products and dates you selected.</p>
   <h3 id="churn">Churn</h3>
   <p>If you sell <a href="82-membership-products">membership or subscription products</a>, the Churn tab helps you understand how many subscribers cancel over time. Go to <%= link_to "Analytics → Churn", churn_dashboard_path %> to access it.</p>
   <figure><%= image_tag(image_path("help_center/churn-dashboard.png"), alt: "Churn dashboard") %></figure>
@@ -81,7 +94,7 @@
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/624694c3c1e53608cf9ef364/file-ojfF44iVNk.gif" %></figure>
   <h3 id="sales-csv">Exporting a customer sales CSV</h3>
   <p>You can download a CSV file of your customers and their purchases within a selected date range from the <a href="https://gumroad.com/customers">Sales tab</a>. This CSV will cover all sales of your products within the date range, or you can choose to download information about a single product. If the CSV is not immediately available for download, it will be emailed to you. </p>
-  <p>Note: Your Gumroad Analytics and Customers dashboards use your local time zone to display and filter orders. However, your CSV uses UTC time (Coordinated Universal Time). We recommend that you add a one-day buffer to the beginning and end of your date range before exporting to ensure that you capture all orders.</p>
+  <p>The sales chart and Customers dashboard use your local time zone. The customer sales CSV uses Coordinated Universal Time (UTC). Include one extra day at each end of your export to cover all orders in your local date range.</p>
   <h3>All products</h3>
   <p>For information on all sales within a specific date range, click the  <strong>Export</strong> icon, select a <strong>Date Range</strong>, and click <strong>Download</strong>.  </p>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/657b073fe020fe4b2fcaef56/file-MEKHrXJBg4.png" %></figure>
@@ -129,7 +142,7 @@
           <br>
           <a href="http://www.google.com/url?q=http%3A%2F%2Fen.wikipedia.org%2Fwiki%2FList_of_UTC_time_offsets&amp;sa=D&amp;sntz=1&amp;usg=AFQjCNGNsvr1UbX56-4bM5LbuXj7iLOKFQ">List of all time zones relative to UTC</a><br>
           <br>
-          <em>*IMPORTANT: Your Customer and Analytics tab use your local time zone. This can sometimes make it seem like there are discrepancies between your dashboard and the CSV. To make sure you are capturing all your orders in the CSV, add a one-day buffer to the beginning and end of your date range.</em></td>
+          <em>A purchase near midnight can appear on a different date in the sales chart because the chart uses your local time zone.</em></td>
       </tr>
       <tr>
         <td> Purchase Time (UTC timezone) </td>
