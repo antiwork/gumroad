@@ -1002,9 +1002,7 @@ describe("PaymentForm validation-failure feedback", () => {
     renderPaymentForm(checkoutState);
 
     await waitFor(() => expect(paypalMock.buttonsConfig).not.toBeNull());
-    await expect(paypalMock.buttonsConfig?.createOrder?.()).rejects.toThrow(
-      "PayPal is not available for this order",
-    );
+    await expect(paypalMock.buttonsConfig?.createOrder?.()).rejects.toThrow("PayPal is not available for this order");
 
     // The refused cart must not leave a PayPal button that can never charge: the SDK loads again
     // without the one-time flow, so the next click pays through the saved agreement.
