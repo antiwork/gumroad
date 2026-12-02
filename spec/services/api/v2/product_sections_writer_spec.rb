@@ -35,8 +35,33 @@ describe Api::V2::ProductSectionsWriter do
         "default_product_sort" => "page_layout",
         "show_filters" => false,
         "add_new_products" => true,
+        "pagination" => "button",
       )
       expect(product.sections).to eq([section.id])
+    end
+  end
+
+  describe "section pagination" do
+    it "stores the seller's choice and keeps the button for a section that never set one" do
+      section = products_section
+      product.update!(sections: [section.id])
+
+      expect(section.pagination).to be_nil
+
+      result = write!([{ "id" => section.external_id, "pagination" => "scroll" }])
+
+      expect(result).to be_success
+      expect(section.reload.pagination).to eq("scroll")
+    end
+
+    it "refuses a mode the card grid does not have and changes nothing" do
+      section = products_section
+      product.update!(sections: [section.id])
+
+      result = write!([{ "id" => section.external_id, "pagination" => "infinite" }])
+
+      expect(result.error).to eq("pagination must be one of: button, scroll.")
+      expect(section.reload.pagination).to be_nil
     end
   end
 

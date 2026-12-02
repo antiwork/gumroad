@@ -44,12 +44,13 @@ const productCard = (index: number): CardProduct => ({
 
 // `loaded` is the size of the first page the server rendered; `total` is everything the
 // section holds, which is what the Load more control has to make reachable.
-const productsSection = (total: number, loaded = 0) => ({
+const productsSection = (total: number, loaded = 0, pagination?: "button" | "scroll") => ({
   id: "section-1",
   header: "More from this creator",
   type: "SellerProfileProductsSection" as const,
   show_filters: false,
   default_product_sort: "page_layout" as const,
+  ...(pagination ? { pagination } : {}),
   search_results: {
     products: Array.from({ length: loaded }, (_, index) => productCard(index)),
     tags_data: [],
@@ -60,8 +61,8 @@ const productsSection = (total: number, loaded = 0) => ({
   exclude_ids: ["product-1"],
 });
 
-const renderSection = (total: number, productPage: boolean, loaded = 0) => {
-  const section = productsSection(total, loaded);
+const renderSection = (total: number, productPage: boolean, loaded = 0, pagination?: "button" | "scroll") => {
+  const section = productsSection(total, loaded, pagination);
   return render(
     <Section
       section={section}
@@ -106,5 +107,19 @@ describe("Section", () => {
     renderSection(9, false, 9);
 
     expect(screen.queryByText("Load more")).toBeNull();
+  });
+
+  // A section saved before the setting existed has no pagination field and must keep the control.
+  it("keeps the Load more control for a section that predates the setting", () => {
+    renderSection(11, false, 9, "button");
+
+    expect(screen.getByText("Load more")).toBeTruthy();
+  });
+
+  it("drops the Load more control when the seller switched the section to scrolling", () => {
+    renderSection(11, false, 9, "scroll");
+
+    expect(screen.queryByText("Load more")).toBeNull();
+    expect(screen.getByText("More from this creator")).toBeTruthy();
   });
 });

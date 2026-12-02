@@ -12,12 +12,17 @@ export type Section = {
 
 export type ProfileSortKey = "page_layout" | "newest" | "highest_rated" | "most_reviewed" | "price_asc" | "price_desc";
 
+export type SectionPagination = "button" | "scroll";
+
 export type ProductsSection = Section & {
   type: "SellerProfileProductsSection";
   shown_products: string[];
   default_product_sort: ProfileSortKey;
   show_filters: boolean;
   add_new_products: boolean;
+  // How the section pages its grid. Both modes exist on CardGrid; the button is the default so a
+  // section saved before this setting existed keeps today's behaviour.
+  pagination?: SectionPagination;
   // Fingerprint of shown_products as loaded. Echoed back on save so the server can tell a product
   // list another tab changed from one a partner import appended to. Absent on a new section.
   shown_products_version?: string;
