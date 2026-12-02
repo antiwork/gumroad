@@ -832,7 +832,7 @@ module RendersCustomHtmlPages
 
     # Neutral chrome rather than the seller's palette: the message is Gumroad's,
     # and neither wrapper document loads a stylesheet.
-    CUSTOM_HTML_FLASH_BANNER_CSS = <<~CSS.freeze
+    CUSTOM_HTML_FLASH_BANNER_CSS = <<~CSS
       #gumroad-flash-banner{position:fixed;top:1rem;left:50%;z-index:2147483647;display:flex;align-items:center;gap:0.5rem;width:max-content;max-width:calc(100vw - 2rem);padding:0.75rem 1rem;border-radius:0.25rem;background:#fff;color:#0a0a0a;box-shadow:0 2px 8px rgba(0,0,0,0.15);font:400 0.875rem/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;transform:translateX(-50%)}
       #gumroad-flash-banner button{border:0;background:none;color:inherit;font:inherit;line-height:1;padding:0 0 0 0.5rem;cursor:pointer;opacity:0.6}
       #gumroad-flash-banner button:hover{opacity:1}
