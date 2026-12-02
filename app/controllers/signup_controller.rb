@@ -97,11 +97,20 @@ class SignupController < Devise::RegistrationsController
   private
     def attach_current_purchase_to_user(chargeable, card_data_handling_mode)
       purchase = Purchase.find_by_external_id(params[:user][:purchase_id]) if params[:user][:purchase_id].present?
+      purchase = nil unless purchase_claimable_by_new_user?(purchase)
       purchase&.attach_to_user_and_card(@user, chargeable, card_data_handling_mode)
 
       if purchase.nil? && chargeable.present? && @user.credit_card.nil?
         save_credit_card_to_user(chargeable, card_data_handling_mode)
       end
+    end
+
+    # The purchase id alone must not move a purchase: ids are enumerable, so a sign-up that names
+    # someone else's purchase would take it out of their library.
+    def purchase_claimable_by_new_user?(purchase)
+      return false if purchase.nil?
+
+      purchase.purchaser_id.nil? && purchase.email.to_s.casecmp?(@user.email.to_s)
     end
 
     def save_credit_card_to_user(chargeable, card_data_handling_mode)

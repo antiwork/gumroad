@@ -570,6 +570,22 @@ describe SignupController, type: :controller, inertia: true do
         expect(@purchase.reload.purchaser).to eq(seller)
       end
 
+      it "does not take a purchase that already belongs to another account" do
+        owner = create(:user)
+        @purchase.update!(purchaser: owner)
+
+        post :save_to_library, params: { user: { email: @purchase.email, password: "blah123", purchase_id: @purchase.external_id } }
+
+        expect(@purchase.reload.purchaser_id).to eq(owner.id)
+      end
+
+      it "does not take a purchase made with a different email" do
+        post :save_to_library, params: { user: { email: "someone-else@example.com", password: "blah123", purchase_id: @purchase.external_id } }
+
+        expect(response.parsed_body["success"]).to be(true)
+        expect(@purchase.reload.purchaser_id).to be_nil
+      end
+
       it "assigns them the correct purchase" do
         expect { post :save_to_library, params: { user: { email: @purchase.email, password: "blah123", purchase_id: @purchase.external_id } } }
           .to change { @purchase.reload.purchaser.nil? }.from(true).to(false)
