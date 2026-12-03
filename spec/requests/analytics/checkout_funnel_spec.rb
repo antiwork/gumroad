@@ -3,7 +3,10 @@
 require "spec_helper"
 
 describe "Checkout funnel analytics", :js, :sidekiq_inline, :elasticsearch_wait_for_refresh, type: :system do
-  let(:seller) { create(:user, created_at: Date.new(2023, 1, 1)) }
+  # The page's date range is the seller's calendar month, while the rollup rows below are UTC-dated;
+  # the two only line up when the seller is UTC. Unpinned (Pacific by default) the spec lost today's row
+  # for every CI run between 00:00 and 08:00 UTC.
+  let(:seller) { create(:user, timezone: "UTC", created_at: Date.new(2023, 1, 1)) }
   let!(:product) { create(:product, user: seller, name: "Funnel guide") }
   let!(:other_seller_product) { create(:product, name: "Someone else's product") }
 
