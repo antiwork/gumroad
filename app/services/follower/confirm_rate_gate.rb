@@ -23,6 +23,11 @@ class Follower::ConfirmRateGate
   MIN_REQUESTS = 100
   MIN_CONFIRM_RATE = 0.25
   CACHE_TTL = 10.minutes
+  # The aggregate reads one seller's whole follow history filtered to a window, inside a public,
+  # unauthenticated request. Bounded the way AffiliateEarningsCache is: the database aborts it
+  # instead of holding a web worker until Rack::Timeout kills the request. A statement the database
+  # gave up on says nothing about whether anyone is harvesting addresses, so the gate stays OPEN.
+  STATEMENT_TIMEOUT_MS = 2_000
 
   Stats = Struct.new(:requests, :confirmed) do
     def rate
@@ -46,18 +51,28 @@ class Follower::ConfirmRateGate
   # Follows a seller imports from a CSV are confirmed on import and never mailed, so they
   # say nothing about the form. `source` is nullable, and `!=` alone would drop NULL rows.
   def stats
-    Rails.cache.fetch(cache_key, expires_in: CACHE_TTL) do
-      now = Time.current
-      requests, confirmed = Follower.unscoped
-        .where(followed_id: @seller.id, created_at: (now - WINDOW)..(now - SETTLE_TIME))
-        .where("followers.source IS NULL OR followers.source != ?", Follower::From::CSV_IMPORT)
-        .pick(Arel.sql("COUNT(*), COALESCE(SUM(followers.confirmed_at IS NOT NULL), 0)"))
-      Stats.new(requests.to_i, confirmed.to_i)
-    end
+    Rails.cache.fetch(cache_key, expires_in: CACHE_TTL) { windowed_stats }
+  rescue ActiveRecord::QueryAborted
+    # MySQL reports the MAX_EXECUTION_TIME abort as error 3024 (StatementTimeout) and a
+    # connection-level cancellation as QueryCanceled; both descend from QueryAborted and both mean
+    # the same thing here. Nothing is cached, so the next request pays a bounded attempt again
+    # rather than the seller's follow form staying down.
+    Rails.logger.warn("Follower::ConfirmRateGate cut off after #{STATEMENT_TIMEOUT_MS}ms for seller #{@seller.id}")
+    Stats.new(0, 0)
   end
 
   def self.cache_key_for(seller_id) = "follower_confirm_rate_gate:v1:#{seller_id}"
 
   private
     def cache_key = self.class.cache_key_for(@seller.id)
+
+    def windowed_stats
+      now = Time.current
+      requests, confirmed = Follower.unscoped
+        .where(followed_id: @seller.id, created_at: (now - WINDOW)..(now - SETTLE_TIME))
+        .where("followers.source IS NULL OR followers.source != ?", Follower::From::CSV_IMPORT)
+        .pick(Arel.sql("/*+ MAX_EXECUTION_TIME(#{STATEMENT_TIMEOUT_MS}) */ " \
+                       "COUNT(*), COALESCE(SUM(followers.confirmed_at IS NOT NULL), 0)"))
+      Stats.new(requests.to_i, confirmed.to_i)
+    end
 end
