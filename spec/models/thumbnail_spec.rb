@@ -204,4 +204,28 @@ describe Thumbnail do
       expect(thumbnail.url).to match(PUBLIC_STORAGE_S3_BUCKET)
     end
   end
+
+  describe "#url=" do
+    # The URL thumbnail fetch runs on the request thread like the cover fetch, so it carries the same
+    # request-budget bound; a stub without those options no longer matches the real call.
+    it "bounds the outbound fetch to the request budget" do
+      response = Net::HTTPOK.new("1.1", "200", "OK")
+      response["content-type"] = "image/png"
+      allow(response).to receive(:body).and_return(File.binread(Rails.root.join("spec/support/fixtures/smilie.png")))
+      allow(SsrfFilter).to receive(:get).and_return(response)
+      thumbnail = Thumbnail.new(product: @product)
+
+      thumbnail.url = "https://example.com/thumbnail.png"
+
+      expect(SsrfFilter).to have_received(:get).with(
+        "https://example.com/thumbnail.png",
+        max_redirects: Thumbnail::FETCH_MAX_REDIRECTS,
+        http_options: {
+          open_timeout: Thumbnail::FETCH_OPEN_TIMEOUT_SECONDS,
+          read_timeout: Thumbnail::FETCH_READ_TIMEOUT_SECONDS,
+        }
+      )
+      expect(thumbnail.file).to be_attached
+    end
+  end
 end

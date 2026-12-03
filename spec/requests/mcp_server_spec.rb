@@ -2511,9 +2511,21 @@ describe "MCP server" do
       response
     end
 
+    # The cover fetch is bounded to the request budget, so a stub of SsrfFilter.get has to carry the
+    # same options the model passes or it no longer matches the real call.
+    def cover_fetch_options
+      {
+        max_redirects: AssetPreview::FETCH_MAX_REDIRECTS,
+        http_options: {
+          open_timeout: AssetPreview::FETCH_OPEN_TIMEOUT_SECONDS,
+          read_timeout: AssetPreview::FETCH_READ_TIMEOUT_SECONDS,
+        }
+      }
+    end
+
     it "adds a cover from an image URL" do
       image = File.binread(Rails.root.join("spec/support/fixtures/kFDzu.png"))
-      allow(SsrfFilter).to receive(:get).with("https://example.com/cover.png").and_return(http_response(Net::HTTPOK, "200", body: image, content_type: "image/png"))
+      allow(SsrfFilter).to receive(:get).with("https://example.com/cover.png", cover_fetch_options).and_return(http_response(Net::HTTPOK, "200", body: image, content_type: "image/png"))
 
       expect { call_tool("add_cover", { id: @product.external_id, url: "https://example.com/cover.png" }) }.to change { @product.asset_previews.alive.count }.by(1)
 
@@ -2530,6 +2542,16 @@ describe "MCP server" do
 
       expect { call_tool("add_cover", { id: @product.external_id, url: "https://example.com/internal.png" }) }.not_to change { AssetPreview.count }
 
+      expect(response.parsed_body.dig("result", "isError")).to eq(true)
+      expect(response.parsed_body.dig("result", "content", 0, "text")).to include("Could not fetch an image from that URL")
+    end
+
+    it "bounds the outbound cover fetch so a stalled host cannot outlive the request budget" do
+      allow(SsrfFilter).to receive(:get).and_raise(Net::ReadTimeout.new("stalled"))
+
+      expect { call_tool("add_cover", { id: @product.external_id, url: "https://slow.example.com/cover.png" }) }.not_to change { AssetPreview.count }
+
+      expect(SsrfFilter).to have_received(:get).with("https://slow.example.com/cover.png", cover_fetch_options)
       expect(response.parsed_body.dig("result", "isError")).to eq(true)
       expect(response.parsed_body.dig("result", "content", 0, "text")).to include("Could not fetch an image from that URL")
     end
