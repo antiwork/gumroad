@@ -3148,6 +3148,18 @@ class LinkTest < ActiveSupport::TestCase
     assert_includes product.html_safe_description, "iframely.net/api/iframe"
   end
 
+  test "html_safe_description keeps a media provider's player with its title" do
+    product = create_product(description: %(<div style="left: 0; width: 100%; height: 0; position: relative; padding-bottom: 56.25%;"><iframe src="https://www.youtube-nocookie.com/embed/Qku-fDzi3Os" title="Launch" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;" allowfullscreen allow="encrypted-media *;" onload="alert(1)"></iframe></div>))
+
+    assert_equal %(<div style="width:100%;height:0;position:relative;padding-bottom:56.25%;"><iframe src="https://www.youtube-nocookie.com/embed/Qku-fDzi3Os" title="Launch" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;" allowfullscreen allow="encrypted-media *;"></iframe></div>), product.html_safe_description
+  end
+
+  test "html_safe_description removes a frame that only looks like a media provider's player" do
+    product = create_product(description: %(before<iframe src="https://www.youtube-nocookie.com.example.com/embed/Qku-fDzi3Os"></iframe><iframe src="http://www.youtube-nocookie.com/embed/Qku-fDzi3Os"></iframe>after))
+
+    assert_equal "beforeafter", product.html_safe_description
+  end
+
   test "html_safe_description removes an iframe from an untrusted host" do
     product = create_product(description: "before<iframe src=\"https://evil.example.com/embed\"></iframe>after")
     assert_equal "beforeafter", product.html_safe_description
