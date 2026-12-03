@@ -38,4 +38,21 @@ describe("DiscoverEligibilityChecklist", () => {
 
     expect(screen.getByText("Tax address filled.")).not.toBeNull();
   });
+
+  it("calls an unpublished listing unpublished, not deleted", () => {
+    render(<DiscoverEligibilityChecklist reasons={{ alive: false, sale_made: true }} isPublished={false} />);
+
+    expect(screen.getByText(/isn't published yet/u)).not.toBeNull();
+    expect(screen.getByText(/Publish it to be considered for Discover/u)).not.toBeNull();
+    expect(screen.queryByText(/This product is deleted/u)).toBeNull();
+    expect(screen.queryByText(/Restore it from your archived products/u)).toBeNull();
+  });
+
+  it("still calls a published listing deleted when the gate says so", () => {
+    render(<DiscoverEligibilityChecklist reasons={{ alive: false, sale_made: true }} isPublished />);
+
+    expect(screen.getByText(/This product is deleted/u)).not.toBeNull();
+    expect(screen.getByText(/Restore it from your archived products/u)).not.toBeNull();
+    expect(screen.queryByText(/isn't published yet/u)).toBeNull();
+  });
 });

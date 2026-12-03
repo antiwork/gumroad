@@ -111,7 +111,7 @@ export const ShareTab = () => {
                 </div>
               </Alert>
             ) : null}
-            <DiscoverEligibilityChecklist reasons={discoverReasons} />
+            <DiscoverEligibilityChecklist reasons={discoverReasons} isPublished={product.is_published} />
             <div className="flex flex-col gap-4">
               <p>
                 Gumroad Discover recommends your products to prospective customers for a flat 30% fee on each sale,

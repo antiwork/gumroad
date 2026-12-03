@@ -63,9 +63,22 @@ const humanize = (key: string) => {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 };
 
-export const unmetDiscoverCriteria = (reasons: Record<string, boolean>) => {
+// `alive` is `Link#alive?`, which is also false for a listing that has never been published
+// (`purchase_disabled_at` is set from creation). Calling that state "deleted" sent sellers to
+// archived products to hunt for a product that was only still a draft (gp#5187).
+const UNPUBLISHED_ALIVE = {
+  label: "This product isn't published yet.",
+  fix: "Publish it to be considered for Discover.",
+};
+
+export const unmetDiscoverCriteria = (
+  reasons: Record<string, boolean>,
+  { isPublished = true }: { isPublished?: boolean } = {},
+) => {
   const known = new Set(CRITERIA.map((criterion) => criterion.key));
-  const unmet = CRITERIA.filter((criterion) => reasons[criterion.key] === false);
+  const unmet = CRITERIA.filter((criterion) => reasons[criterion.key] === false).map((criterion) =>
+    criterion.key === "alive" && !isPublished ? { ...criterion, ...UNPUBLISHED_ALIVE } : criterion,
+  );
   const unknown = Object.entries(reasons)
     .filter(([key, met]) => met === false && !known.has(key))
     .map(([key]) => ({ key, label: humanize(key), fix: "" }));
@@ -74,8 +87,14 @@ export const unmetDiscoverCriteria = (reasons: Record<string, boolean>) => {
 
 // Sellers could not see which Discover gate they were failing: the product page said "not listed" and
 // stopped there. This names every unmet criterion, newest gates included.
-export const DiscoverEligibilityChecklist = ({ reasons }: { reasons?: Record<string, boolean> | undefined }) => {
-  const unmet = unmetDiscoverCriteria(reasons ?? {});
+export const DiscoverEligibilityChecklist = ({
+  reasons,
+  isPublished = true,
+}: {
+  reasons?: Record<string, boolean> | undefined;
+  isPublished?: boolean;
+}) => {
+  const unmet = unmetDiscoverCriteria(reasons ?? {}, { isPublished });
   if (unmet.length === 0) return null;
 
   return (
