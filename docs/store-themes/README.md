@@ -9,7 +9,9 @@ audit that produced it. Nothing here is wired into the app yet; no Rails or Reac
 | `themes.json` | The five presets as data: every token a preset sets, plus the surface colours the prototype renders against. |
 | `responsive-audit.md` | The responsive pass over the prototype: what broke at 320–1920 wide and 568–1200 tall, what changed, what could not be fixed. |
 | `prototype/index.html` | The prototype. Open it directly (`open docs/store-themes/prototype/index.html`); no build, no network, no dependencies. `#compare` shows all five side by side, `#modern` and the other preset ids deep-link. |
-| `screenshots/` | Desktop and phone captures of the prototype. |
+
+Captures of the prototype (desktop 1440, phone 320 and 390) are attached to the pull request rather
+than committed, per CONTRIBUTING.md.
 
 The prototype is driven entirely by CSS custom properties set from `themes.json` (via
 `prototype/src/themes.js`), using the same variable names the app uses where a variable exists

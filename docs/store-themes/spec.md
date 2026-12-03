@@ -1,6 +1,6 @@
 # Store themes: five presets, one per creator
 
-Prototype: `index.html` (open it directly, or `index.html#compare`). Presets: `themes.json`. Evidence: `RESULT.json`, `SHOTS/`.
+Prototype: `prototype/index.html` (open it directly, or `prototype/index.html#compare`). Presets: `themes.json`. Responsive evidence: `responsive-audit.md`.
 
 **Read this first.** PR #9272 is not on `main`. Its work is the branch `origin/soften-web-design` (checked at `2aa890a0db1`; `main` checked at `aee579c9011`). So a token in this spec is in one of three states, and every table below says which:
 
@@ -342,7 +342,7 @@ One required code change follows from it: `after_initialize` in `seller_profile.
 
 The theme changes two inputs to that existing function and nothing else: the starting alpha becomes `max(theme alpha, the #9272 floor)` (floors 0.45 under dark text, 0.5 under light), and the check runs against both the store background and the page behind it.
 
-**What each preset guarantees** (measured, `tools/contrast.py`, output in `RESULT.json`):
+**What each preset guarantees** (measured with a small contrast script, ratios quoted below):
 
 | Preset | Declared border on white | Field border emitted | On dark `#242423` |
 |---|---|---|---|
@@ -354,7 +354,7 @@ The theme changes two inputs to that existing function and nothing else: the sta
 
 The brief says Neobrutalist's black on white is 21:1. That is pure `#000000`; the brief's own default text colour `#242423` gives 15.54:1. On `main`, `ContrastColor.for` returns pure black or white, so production will see 21:1.
 
-**Neobrutalist on a dark store.** The preset never says "black". It says "the text colour", and `--color` is `text_color_on_background`, which flips to white on a dark background. So borders and the hard shadow both become white: 15.54:1 on `#242423` (`SHOTS/neobrutalist-dark-1440.png`). No fallback is needed, because `ContrastColor.for` only ever picks a text colour that clears 4.5:1 against the background, so a full-strength border in that colour clears 3:1 on any store. Measured worst case, mid-grey `#808080`: 5.32:1.
+**Neobrutalist on a dark store.** The preset never says "black". It says "the text colour", and `--color` is `text_color_on_background`, which flips to white on a dark background. So borders and the hard shadow both become white: 15.54:1 on `#242423` (capture attached to the pull request). No fallback is needed, because `ContrastColor.for` only ever picks a text colour that clears 4.5:1 against the background, so a full-strength border in that colour clears 3:1 on any store. Measured worst case, mid-grey `#808080`: 5.32:1.
 
 **How a creator's own colours are checked before a theme is applied.**
 

@@ -17,12 +17,11 @@ The five presets, their ids, names, taglines and tokens are untouched. `themes.j
 
 ## How it was measured
 
-`tools/rwd-audit.js` loads `index.html` over `file://` in headless Chromium and runs the brief's assertions in the page for every cell. "Before" is `tools/rwd-baseline/`, a copy of the prototype taken before any edit; "after" is the project root.
-
-```
-node tools/rwd-audit.js tools/rwd-baseline before   # -> tools/rwd-before.json, SHOTS-RWD/before/
-node tools/rwd-audit.js . after                     # -> tools/rwd-after.json,  SHOTS-RWD/after/
-```
+A Node + Playwright harness, kept outside this diff, loads the prototype over `file://` in headless
+Chromium and runs the assertions in the page for every cell, writing a JSON per run plus a
+screenshot per cell. "Before" is a byte-for-byte copy of the prototype taken before any edit;
+"after" is the prototype in this PR. The matrix and the rules below are the whole of it, so it can
+be rebuilt from this document.
 
 Things to know about the harness:
 
@@ -80,7 +79,7 @@ Sizes are CSS variables on the store wrapper and step with the store's own width
 
 Product copy is capped at `min(60ch, 31em)` and the bio at `min(62ch, 33em)`. The `em` cap is needed because a `ch` is much wider than an average glyph in the rounded and serif stacks: Soft reached 86 characters per line under a plain `60ch`. Headings use `text-wrap: balance`. Prototype chrome: compare taglines 12 → 13px, bar buttons 13px below 600, code stays 12px.
 
-Preset personality at small sizes was checked by eye in `SHOTS-RWD/after/terminal-360x700.png`, `editorial-360x700.png`, `neobrutalist-320.png` and `compare-1440.png`: heavy uppercase, serif, mono, pill buttons and hairlines all survive.
+Preset personality at small sizes was checked by eye in the captures attached to this pull request (terminal and editorial at 360×700, neobrutalist at 320 and 1440, the compare view at 390 and 1440): heavy uppercase, serif, mono, pill buttons and hairlines all survive.
 
 ## Left alone
 
@@ -88,7 +87,7 @@ Preset personality at small sizes was checked by eye in `SHOTS-RWD/after/termina
 - `index.html`. No fix required a markup change there.
 - Colours, borders, radii, shadows and hover behaviour of the store.
 - The 1480px page cap, which already centres the layout at 1920. I added a 1120px cap on the store content as a guard; it is not reached today.
-- The previous lane's files: `SHOTS/`, `RESULT.json`, `THEMES.md`, `verify/`, `tools/shots.js`.
+- The prototype's earlier working files (`SHOTS/`, `RESULT.json`, `THEMES.md`, `verify/`, `tools/shots.js`): prototype-local artefacts, not part of this diff.
 
 ## Unmet
 
