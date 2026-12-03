@@ -1,0 +1,151 @@
+# frozen_string_literal: true
+
+# Rebuilds seller_lifecycle_daily (gp#5125, +50% GMV plan section 4). Reads purchases, followers,
+# wishlist adds and installments; writes only its own table, in batches, one row per seller.
+#
+# users and purchases are frozen tables: nothing here may change them, and the whole pass is a
+# set of grouped reads over a bounded window plus one upsert per batch of BATCH_SIZE sellers.
+class SellerLifecycleDailyRefreshService
+  BATCH_SIZE = 1_000
+  ACTIVE_WINDOW = 60.days
+  LAPSED_WINDOW = 180.days
+  DEMAND_WINDOW = 24.hours
+  # A trailing-90-day "drop" below this is one cheap sale moving, not a seller going quiet.
+  AT_RISK_FLOOR_CENTS = 10_000
+  NET_GMV = "price_cents - fee_cents"
+
+  def self.call(now: Time.current, seller_ids: nil)
+    new(now: now, seller_ids: seller_ids).call
+  end
+
+  def initialize(now: Time.current, seller_ids: nil)
+    @now = now
+    @seller_ids = seller_ids
+  end
+
+  # Returns the number of rows written.
+  def call
+    written = 0
+
+    each_batch_of_sellers do |ids|
+      rows = rows_for(ids)
+      next if rows.empty?
+
+      # MySQL has no unique_by: the ON DUPLICATE KEY update keys off the unique index on user_id.
+      SellerLifecycleDaily.upsert_all(rows)
+      written += rows.size
+    end
+
+    written
+  end
+
+  private
+    attr_reader :now
+
+    def each_batch_of_sellers(&block)
+      if @seller_ids
+        @seller_ids.each_slice(BATCH_SIZE, &block)
+      else
+        seller_scope.in_batches(of: BATCH_SIZE) { |relation| yield relation.pluck(:id) }
+      end
+    end
+
+    # Sellers are everyone with a product on record, deleted products included: their audience and
+    # buyers are still real, and Relaunch works by re-publishing what they already had.
+    def seller_scope
+      User.where(id: Link.where.not(user_id: nil).select(:user_id))
+    end
+
+    def rows_for(ids)
+      windows = gmv_windows(ids)
+      last_sales = Purchase.successful.where(seller_id: ids).group(:seller_id).maximum(:created_at)
+      audience = Follower.active.where(followed_id: ids).group(:followed_id).count
+      installments = Installment.where(seller_id: ids).group(:seller_id).maximum(:published_at)
+      demand = demand_signals(ids)
+      accounts = User.where(id: ids).pluck(:id, :last_sign_in_at, :confirmed_at, :banned_at)
+                     .index_by(&:first)
+
+      ids.map do |id|
+        last_sale_at = last_sales[id]
+        gmv_30d, gmv_90d, gmv_365d, gmv_prior_90d = windows.fetch(id, [0, 0, 0, 0])
+        account = accounts[id]
+        signals = demand[id]
+
+        {
+          user_id: id,
+          state: state_for(last_sale_at, gmv_90d, gmv_prior_90d),
+          last_sale_at: last_sale_at,
+          net_gmv_30d_cents: gmv_30d.to_i,
+          net_gmv_90d_cents: gmv_90d.to_i,
+          net_gmv_365d_cents: gmv_365d.to_i,
+          net_gmv_prior_90d_cents: gmv_prior_90d.to_i,
+          reachable_audience_count: audience.fetch(id, 0),
+          last_installment_sent_at: installments[id],
+          last_sign_in_at: account&.second,
+          send_eligible: send_eligible?(account),
+          demand_signal_at: signals.present? ? now : nil,
+          demand_signals: signals.presence,
+          computed_at: now,
+          created_at: now,
+          updated_at: now,
+        }
+      end
+    end
+
+    # trailing 30 / 90 / 365-day net GMV, plus the 90 days before the trailing 90 for the drop signal.
+    def gmv_windows(ids)
+      recent = Purchase.successful.where(seller_id: ids).where("created_at >= ?", now - 365.days)
+
+      recent.group(:seller_id).pluck(
+        :seller_id,
+        arel_sum_since(now - 30.days),
+        arel_sum_since(now - 90.days),
+        Arel.sql("SUM(#{NET_GMV})"),
+        arel_sum_between(now - 180.days, now - 90.days)
+      ).to_h { |id, gmv_30d, gmv_90d, gmv_365d, gmv_prior_90d| [id, [gmv_30d, gmv_90d, gmv_365d, gmv_prior_90d]] }
+    end
+
+    def arel_sum_since(time)
+      Arel.sql(Purchase.sanitize_sql_array([
+                                             "SUM(CASE WHEN created_at >= ? THEN #{NET_GMV} ELSE 0 END)", time
+                                           ]))
+    end
+
+    def arel_sum_between(from, to)
+      Arel.sql(Purchase.sanitize_sql_array([
+                                             "SUM(CASE WHEN created_at >= ? AND created_at < ? THEN #{NET_GMV} ELSE 0 END)", from, to
+                                           ]))
+    end
+
+    def demand_signals(ids)
+      signals = Hash.new { |hash, key| hash[key] = [] }
+      since = now - DEMAND_WINDOW
+
+      Follower.where(followed_id: ids).where("created_at >= ?", since)
+              .distinct.pluck(:followed_id).each { |id| signals[id] << "new_follower" }
+
+      WishlistProduct.joins(:product).where(links: { user_id: ids })
+                     .where("wishlist_products.created_at >= ?", since)
+                     .distinct.pluck("links.user_id").each { |id| signals[id] << "wishlist_add" }
+
+      signals
+    end
+
+    def state_for(last_sale_at, gmv_90d, gmv_prior_90d)
+      return "never_sold" if last_sale_at.nil?
+      return "lapsed" if last_sale_at < now - LAPSED_WINDOW
+      return "at_risk" if gmv_prior_90d >= AT_RISK_FLOOR_CENTS && gmv_90d * 2 <= gmv_prior_90d
+      return "active" if last_sale_at >= now - ACTIVE_WINDOW
+
+      "dormant"
+    end
+
+    # A confirmed, unbanned account. Suppression is applied at send time by the mailer; this is the
+    # cheap nightly gate, not the final word.
+    def send_eligible?(account)
+      return false if account.nil?
+
+      _id, _last_sign_in_at, confirmed_at, banned_at = account
+      confirmed_at.present? && banned_at.nil?
+    end
+end
