@@ -3,6 +3,7 @@
 class BankAccount < ApplicationRecord
   include ExternalId
   include Deletable
+  include SensitiveFieldEncryption
 
   # Form examples Stripe refuses in live mode ("Known test bank accounts cannot be used in live mode.").
   # The check skips Stripe test mode, which accepts these codes and whose fixtures use them.
@@ -50,11 +51,7 @@ class BankAccount < ApplicationRecord
   has_many :payments
   belongs_to :credit_card, optional: true
 
-  encrypt_with_public_key :account_number,
-                          symmetric: :never,
-                          public_key: OpenSSL::PKey.read(GlobalConfig.get("STRONGBOX_GENERAL"),
-                                                         GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).public_key,
-                          private_key: GlobalConfig.get("STRONGBOX_GENERAL")
+  encrypts_sensitive_field :account_number
 
   alias_attribute :stripe_external_account_id, :stripe_bank_account_id
 

@@ -7,6 +7,7 @@ class UserComplianceInfo < ApplicationRecord
   include Immutable
   include UserComplianceInfo::BusinessTypes
   include JsonData
+  include SensitiveFieldEncryption
 
   stripped_fields :first_name, :last_name, :street_address, :city, :zip_code, :business_name, :business_street_address, :business_city, :business_zip_code, on: :create
 
@@ -35,16 +36,8 @@ class UserComplianceInfo < ApplicationRecord
   validate :guardian_is_only_attached_once_to_a_live_revision, on: :update
   validate :guardian_belongs_to_the_same_seller
 
-  encrypt_with_public_key :individual_tax_id,
-                          symmetric: :never,
-                          public_key: OpenSSL::PKey.read(GlobalConfig.get("STRONGBOX_GENERAL"),
-                                                         GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).public_key,
-                          private_key: GlobalConfig.get("STRONGBOX_GENERAL")
-  encrypt_with_public_key :business_tax_id,
-                          symmetric: :never,
-                          public_key: OpenSSL::PKey.read(GlobalConfig.get("STRONGBOX_GENERAL"),
-                                                         GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).public_key,
-                          private_key: GlobalConfig.get("STRONGBOX_GENERAL")
+  encrypts_sensitive_field :individual_tax_id
+  encrypts_sensitive_field :business_tax_id
   serialize :verticals, type: Array, coder: YAML
 
   validate :birthday_is_over_minimum_age

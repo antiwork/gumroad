@@ -20,7 +20,7 @@
 class Guardian < ApplicationRecord
   include Deletable
   include ExternalId
-  include Strongbox
+  include SensitiveFieldEncryption
 
   # Stripe's own floor for a person who can take responsibility for an account.
   MINIMUM_AGE = 18
@@ -71,11 +71,7 @@ class Guardian < ApplicationRecord
   # erasure would anonymize the other's guardian, leaving them silently unverifiable.
   belongs_to :user
 
-  encrypt_with_public_key :individual_tax_id,
-                          symmetric: :never,
-                          public_key: OpenSSL::PKey.read(GlobalConfig.get("STRONGBOX_GENERAL"),
-                                                         GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).public_key,
-                          private_key: GlobalConfig.get("STRONGBOX_GENERAL")
+  encrypts_sensitive_field :individual_tax_id
 
   stripped_fields :first_name, :last_name, :street_address, :city, :zip_code
 
