@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_27_000005) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_28_000002) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1658,6 +1658,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_27_000005) do
     t.index ["name", "link_id"], name: "index_offer_codes_on_name_and_link_id", length: { name: 191 }
     t.index ["universal"], name: "index_offer_codes_on_universal"
     t.index ["user_id"], name: "index_offer_codes_on_user_id"
+    t.index ["user_id", "auto_apply", "deleted_at"], name: "index_offer_codes_on_user_id_and_auto_apply_and_deleted_at"
   end
 
   create_table "offer_codes_excluded_products", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
