@@ -61,9 +61,6 @@ export const createBillingAgreementToken = async (data: { shipping: boolean }): 
 
 export type OneTimeOrder = { id: string; totalCents: number };
 
-// Creates the PayPal order a one-time purchase approves, so PayPal does not ask the buyer for a
-// card to back a saved payment agreement. The server owns every amount on that order; this call
-// sends only the price the buyer was shown, which the server refuses if it is not the product's.
 export const createOneTimeOrder = async (data: {
   permalink: string;
   priceCents: number;

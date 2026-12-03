@@ -1359,22 +1359,20 @@ describe PaypalChargeProcessor, :vcr do
         chargeable = PaypalApprovedOrderChargeable.new(purchase.paypal_order_id, "paypal-gr-integspecs@gumroad.com",
                                                        "US")
 
-        # The order this purchase already carries was built for it, so the capture echoes that
-        # order's payee and item. Build the captured order the way PayPal would for this purchase
-        # instead of replaying the recorded one, whose permalink and platform fee predate the
-        # current factories (the permalink is random per product, so a recording can never match).
-        captured_order = OpenStruct.new(
-          purchase_units: [OpenStruct.new(
-            payee: OpenStruct.new(merchant_id: "GSQ5PDPXZCWGW"),
-            items: [OpenStruct.new(sku: purchase.link.unique_permalink)],
-            payment_instruction: nil,
-            payments: OpenStruct.new(captures: [OpenStruct.new(
-              id: "70836846T1450305X",
-              status: PaypalApiPaymentStatus::COMPLETED,
-              amount: OpenStruct.new(currency_code: "USD", value: "10.00")
-            )])
-          )]
-        )
+        stub_const("PAYPAL_PARTNER_ID", "PLATFORM")
+        fee = PaypalChargeProcessor.paypal_order_info(purchase).fetch(:fee)
+        captured_order = JSON.parse({
+          purchase_units: [{
+            invoice_id: purchase.external_id,
+            payee: { merchant_id: "GSQ5PDPXZCWGW" },
+            items: [{ sku: purchase.link.unique_permalink, quantity: "1" }],
+            payments: { captures: [{
+              id: "70836846T1450305X", status: PaypalApiPaymentStatus::COMPLETED,
+              amount: { currency_code: "USD", value: "10.00" },
+              seller_receivable_breakdown: { platform_fees: [{ amount: { currency_code: "USD", value: fee.to_s }, payee: { merchant_id: PAYPAL_PARTNER_ID } }] }
+            }] }
+          }]
+        }.to_json, object_class: OpenStruct)
         allow(PaypalChargeProcessor).to receive(:capture).and_return(captured_order)
         allow(PaypalCharge).to receive(:new).and_return(OpenStruct.new(processor_transaction_id: "70836846T1450305X"))
 
@@ -1453,7 +1451,10 @@ describe PaypalChargeProcessor, :vcr do
 
   describe "#capture_order" do
     def paypal_capture_response(total: "13.50", currency: "USD", status: PaypalApiPaymentStatus::COMPLETED, merchant_id: "MN7CSWD6RCNJ8", items: [], platform_fee: nil)
+      stub_const("PAYPAL_PARTNER_ID", "PLATFORM")
+      fee = OpenStruct.new(amount: OpenStruct.new(currency_code: currency, value: platform_fee), payee: OpenStruct.new(merchant_id: PAYPAL_PARTNER_ID))
       capture = OpenStruct.new(
+        seller_receivable_breakdown: OpenStruct.new(platform_fees: platform_fee.nil? ? [] : [fee]),
         id: "79740133TG6557546",
         status:,
         amount: OpenStruct.new(currency_code: currency, value: total),
@@ -1463,10 +1464,7 @@ describe PaypalChargeProcessor, :vcr do
         purchase_units: [OpenStruct.new(
           payments: OpenStruct.new(captures: [capture]),
           payee: OpenStruct.new(merchant_id:),
-          items: items.map { |sku| OpenStruct.new(sku:) },
-          payment_instruction: platform_fee.nil? ? nil : OpenStruct.new(
-            platform_fees: [OpenStruct.new(amount: OpenStruct.new(currency_code: currency, value: platform_fee))]
-          )
+          items: items.map { |sku| OpenStruct.new(sku:, quantity: "1") }
         )]
       )
     end
@@ -1530,6 +1528,22 @@ describe PaypalChargeProcessor, :vcr do
       end.to raise_error(ChargeProcessorError, /platform fee does not match/)
     end
 
+    it "rejects a completed capture without the expected settlement fee" do
+      allow(PaypalChargeProcessor).to receive(:capture).and_return(paypal_capture_response)
+      expect(subject).to receive(:refund!)
+
+      expect { subject.capture_order(order_id: "ORDER", expected_purchase_unit_info: expected_purchase_unit_info.merge(fee: BigDecimal("2.50"))) }
+        .to raise_error(ChargeProcessorError, /platform fee/)
+    end
+
+    it "checks the quantity of every combined checkout item" do
+      allow(PaypalChargeProcessor).to receive(:capture).and_return(paypal_capture_response(items: ["theproduct"]))
+      expect(subject).to receive(:refund!)
+
+      expect { subject.capture_order(order_id: "ORDER", expected_purchase_unit_info: expected_purchase_unit_info.merge(items: [{ sku: "theproduct", quantity: 2 }])) }
+        .to raise_error(ChargeProcessorError, /items do not match/)
+    end
+
     it "accepts a capture whose platform fee matches the purchase" do
       allow(PaypalChargeProcessor).to receive(:capture).and_return(paypal_capture_response(platform_fee: "2.50"))
       allow(PaypalCharge).to receive(:new).and_return(OpenStruct.new(processor_transaction_id: "79740133TG6557546"))
@@ -1548,7 +1562,7 @@ describe PaypalChargeProcessor, :vcr do
       expect do
         subject.capture_order(
           order_id: "80T882348N361143U",
-          expected_purchase_unit_info: expected_purchase_unit_info.merge(product_permalink: "theproduct")
+          expected_purchase_unit_info: expected_purchase_unit_info.merge(product_permalink: "theproduct", quantity: 1)
         )
       end.to raise_error(ChargeProcessorError, /items do not match/)
     end
@@ -1559,7 +1573,7 @@ describe PaypalChargeProcessor, :vcr do
 
       charge_intent = subject.capture_order(
         order_id: "80T882348N361143U",
-        expected_purchase_unit_info: expected_purchase_unit_info.merge(merchant_id: "SELLER1MERCHANT", product_permalink: "theproduct")
+        expected_purchase_unit_info: expected_purchase_unit_info.merge(merchant_id: "SELLER1MERCHANT", product_permalink: "theproduct", quantity: 1)
       )
 
       expect(charge_intent).to be_a(PaypalChargeIntent)

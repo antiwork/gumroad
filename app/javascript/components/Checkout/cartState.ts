@@ -47,6 +47,7 @@ export type Product = {
   native_type: ProductNativeType;
   custom_fields: CustomFieldDescriptor[];
   require_shipping: boolean;
+  paypal_order_merchant_id?: string | null;
   supports_paypal: "native" | "braintree" | null;
   paypal_card_funding_disabled: boolean;
   has_offer_codes: boolean;

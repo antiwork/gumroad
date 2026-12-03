@@ -1,35 +1,5 @@
 # frozen_string_literal: true
 
-# Builds the PayPal order a one-time checkout approves.
-#
-# Checkout's PayPal button otherwise opens a billing agreement — a saved payment agreement — and
-# PayPal will not open one against a PayPal balance with no card behind it, so a buyer paying from
-# balance is told to add a card before they can pay. A one-time purchase needs no saved
-# instrument, so it can run on PayPal's plain order flow instead: the buyer approves an order for
-# the total and the existing `paypal_order_id` charge path captures it in the request that creates
-# the purchase.
-#
-# The order is built here rather than in the browser because an order decides where the money
-# goes: `payee.merchant_id` is the seller's PayPal account and `platform_fees` is Gumroad's cut.
-# A buyer-authored order would choose both, which is why the 2022 version of this flow was
-# removed (antiwork/gumroad-private#2008). Every amount below is derived from the product row and
-# the buyer's location; the only thing the request contributes is the price the buyer was shown,
-# which is the line price they chose — a variant and a pay-what-you-want amount both move it off
-# the base price. Checkout refuses to let the buyer approve a total that differs from the one on
-# screen, and the purchase charges its own numbers, so a price the order should not have taken
-# fails at capture instead of paying out.
-#
-# Eligibility is deliberately narrow: the order charges exactly the product's price, with no tax,
-# tip, shipping, discount, affiliate credit or recommendation. Those are the shapes where this
-# service can prove the order's total and Gumroad's platform fee equal what the purchase will
-# record, because with no tax and no affiliate the purchase's own numbers are `price_cents` and
-# `fee_cents`. Anything else keeps the billing-agreement flow it uses today.
-#
-# The capture path checks the approved amount against the purchase it is charging
-# (`PaypalChargeProcessor#ensure_captured_amount_matches!`) and reverses a mismatch, so a cart
-# this service misjudges fails the purchase rather than charging the wrong amount. Checkout
-# additionally compares the returned total with the total on screen before the buyer approves
-# anything.
 class Checkout::PaypalOneTimeOrder
   class NotEligible < StandardError; end
 
@@ -75,7 +45,6 @@ class Checkout::PaypalOneTimeOrder
       raise NotEligible, "Recurring products need a saved PayPal agreement" if product.is_recurring_billing?
       raise NotEligible, "Preorders need a saved PayPal agreement" if product.is_in_preorder_state?
       raise NotEligible, "Commission products need a saved PayPal agreement" if product.native_type == Link::NATIVE_TYPE_COMMISSION
-      raise NotEligible, "Installment plans need a saved PayPal agreement" if product.installment_plan.present?
       raise NotEligible, "PayPal orders do not collect a shipping address" if product.is_physical
       raise NotEligible, "Business VAT ids need the billing-agreement flow" if has_vat_id
       # An affiliate credit changes the fee the purchase records, so the order's platform fee

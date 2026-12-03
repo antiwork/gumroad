@@ -245,6 +245,7 @@ export type Product = {
   // The currency the product is listed in. PayPal orders here settle in USD, so a listing in any
   // other currency keeps the billing-agreement flow it has always used.
   listedCurrency?: string | null;
+  paypalOrderMerchantId?: string | null;
   shippableCountryCodes: string[];
   // Set by the server for a physical product whose seller excluded every country it covers.
   shipsNowhere?: boolean;
@@ -649,7 +650,7 @@ export function canUsePaypalOneTimeOrder(state: State): boolean {
   if (state.products.length !== 1) return false;
   const product = state.products[0];
   if (!product) return false;
-  if (product.supportsPaypal !== "native") return false;
+  if (product.supportsPaypal !== "native" || !product.paypalOrderMerchantId) return false;
   // PayPal orders here are built in USD. A listing in another currency is something this screen
   // can see, so it keeps the agreement flow rather than being refused after the buyer clicks.
   if (product.listedCurrency?.toLowerCase() !== "usd") return false;

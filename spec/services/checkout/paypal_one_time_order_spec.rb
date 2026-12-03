@@ -72,6 +72,13 @@ describe Checkout::PaypalOneTimeOrder do
       expect(PaypalChargeProcessor).to have_received(:create_order).once
     end
 
+    it "accepts full payment for a product that also offers installments" do
+      create(:product_installment_plan, link: product)
+      allow(PaypalChargeProcessor).to receive(:create_order).and_return({ "id" => "PAYPAL-ORDER-1" })
+
+      expect(create_order!.total_cents).to eq(2500)
+    end
+
     it "refuses a price of zero" do
       expect(PaypalChargeProcessor).not_to receive(:create_order)
 

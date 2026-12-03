@@ -4068,7 +4068,8 @@ describe("getPaymentSplit", () => {
 });
 
 describe("canUsePaypalOneTimeOrder", () => {
-  const nativeProduct = (overrides: Partial<Product> = {}) => product({ supportsPaypal: "native", ...overrides });
+  const nativeProduct = (overrides: Partial<Product> = {}) =>
+    product({ supportsPaypal: "native", paypalOrderMerchantId: "SELLER", ...overrides });
   const nativeCart = (overrides: Partial<State> = {}) => state({ products: [nativeProduct()], ...overrides });
 
   it("allows a single native PayPal product paid in full at its listed price", () => {
@@ -4080,6 +4081,7 @@ describe("canUsePaypalOneTimeOrder", () => {
       { quantity: 2 },
       // PayPal orders settle in USD; a listing in another currency keeps the agreement flow.
       { listedCurrency: "eur" },
+      { paypalOrderMerchantId: null },
       { requireShipping: true },
       { recurrence: "monthly" },
       { subscription_id: "sub_123" },

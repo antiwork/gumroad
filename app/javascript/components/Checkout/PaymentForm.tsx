@@ -33,7 +33,6 @@ import {
 import { createBillingAgreement, createBillingAgreementToken, createOneTimeOrder } from "$app/data/paypal";
 import { PurchasePaymentMethod } from "$app/data/purchase";
 import { assert, assertDefined } from "$app/utils/assert";
-import { cast } from "$app/utils/cast";
 import { classNames } from "$app/utils/classNames";
 import { checkEmailForTypos as checkEmailForTyposUtil } from "$app/utils/email";
 import { asyncVoid } from "$app/utils/promise";
@@ -63,6 +62,7 @@ import {
   isSubmitDisabled,
   PaymentMethodType,
   Product as CheckoutProduct,
+  type State,
   paypalBillingAddressChangesTaxLocation,
   paymentElementCollectsFullBillingDetails,
   requiresPaymentElementReusablePaymentMethod,
@@ -1401,19 +1401,26 @@ const BraintreePayPal = ({ token }: { token: string }) => {
   );
 };
 
-// The parts of PayPal's order resource a one-time payment reads back after approval: the payer's
-// email and billing address are checkout's tax location, exactly as the agreement flow reads them
-// from the agreement.
-type PayPalOrderDetails = {
-  payer?: {
-    email_address?: string;
-    name?: { given_name?: string; surname?: string };
-    address?: { country_code?: string; postal_code?: string; admin_area_1?: string | null };
+type PayPalButtonsOptions = Parameters<NonNullable<PayPalNamespace["Buttons"]>>[0];
+
+const paypalOrderRequest = (state: State) => {
+  const product = state.products[0];
+  assert(product != null, "One-time PayPal order requires a product");
+  return {
+    permalink: product.permalink,
+    priceCents: product.price,
+    quantity: product.quantity,
+    country: state.country,
+    state: state.state,
+    postalCode: state.zipCode,
+    vatId: state.vatId,
+    affiliateId: product.affiliateId,
+    recommendedBy: product.recommended_by,
   };
 };
 
-// The SDK's own options type, so the two button configurations below stay contextually typed.
-type PayPalButtonsOptions = Parameters<NonNullable<PayPalNamespace["Buttons"]>>[0];
+const paypalOrderKey = (state: State) =>
+  JSON.stringify([state.products[0]?.paypalOrderMerchantId, paypalOrderRequest(state)]);
 
 const NativePayPal = ({
   implementation,
@@ -1422,7 +1429,7 @@ const NativePayPal = ({
 }: {
   implementation: PayPalNamespace;
   oneTimeOrder: boolean;
-  onOneTimeOrderFailed: () => void;
+  onOneTimeOrderFailed: (state: State) => void;
 }) => {
   const [state, dispatch] = useState();
   const fail = useFail();
@@ -1448,10 +1455,6 @@ const NativePayPal = ({
     dispatch({ type: "set-payment-method", paymentMethod });
   }, [paymentMethod, state.status.type]);
 
-  // Decided by `usePayPalImplementation`, which also decides the SDK's vault flag: the buttons
-  // have to run the flow the loaded SDK was built for, so the decision arrives as a prop rather
-  // than being recomputed here.
-
   useRunOnce(() => {
     if (!ref.current) return;
     const buttonsOptions: PayPalButtonsOptions = oneTimeOrder
@@ -1459,53 +1462,32 @@ const NativePayPal = ({
           style: { color: "black", label: "pay", tagline: false },
           createOrder: async () => {
             const current = stateRef.current;
-            const product = current.products[0];
-            assert(product != null, "One-time PayPal order requires a product");
             let order: Awaited<ReturnType<typeof createOneTimeOrder>>;
             try {
-              // The server re-checks eligibility before it builds anything, and it knows things this
-              // browser cannot see — the seller's PayPal settlement currency, the product's listed
-              // currency, what a variant or pay-what-you-want price did to the total. A refusal here
-              // is not an error to sit on: the cart drops back to the saved-agreement flow, which is
-              // what it used before, and the buyer's next click pays that way.
-              order = await createOneTimeOrder({
-                permalink: product.permalink,
-                priceCents: product.price,
-                quantity: product.quantity,
-                country: current.country,
-                state: current.state,
-                postalCode: current.zipCode,
-                vatId: current.vatId,
-                affiliateId: product.affiliateId,
-                recommendedBy: product.recommended_by,
-              });
+              order = await createOneTimeOrder(paypalOrderRequest(current));
             } catch (error) {
-              onOneTimeOrderFailed();
+              onOneTimeOrderFailed(current);
               throw error;
             }
-            // The buyer must never approve an amount that differs from the total on screen: the
-            // server would capture it and reverse the mismatch. Fail here instead, before PayPal
-            // opens, and the buyer can pay with a card.
-            if (order.totalCents !== getChargeTodayPrice(current)) {
+            if (order.totalCents !== getChargeTodayPrice(stateRef.current)) {
+              onOneTimeOrderFailed(current);
               throw new Error("PayPal order total does not match the checkout total");
             }
             return order.id;
           },
           onApprove: async (data, actions) => {
-            // `actions.order` is optional in the SDK types, so the read is guarded: a missing
-            // order must not throw inside PayPal's own callback.
-            const order = cast<PayPalOrderDetails | undefined>(await actions.order?.get());
-            const payer = order?.payer;
-            const address = payer?.address;
-            assert(address?.country_code != null, "PayPal did not return a billing address");
-            // Orders v2 answers with the payer's country and usually nothing else — the postal code
-            // and state are absent unless PayPal granted the merchant full payer-address access. So
-            // the location the buyer typed stays put, and only what PayPal actually returned is
-            // allowed to replace it.
+            const current = stateRef.current;
+            const order = await actions.order?.get();
+            const payer = order?.payment_source?.paypal ?? order?.payer;
+            const address = payer?.address ?? order?.payer?.address;
+            if (!address?.country_code) {
+              onOneTimeOrderFailed(current);
+              throw new Error("PayPal did not return a billing address");
+            }
             const billingAddress = {
               country: address.country_code,
-              zipCode: address.postal_code ?? stateRef.current.zipCode,
-              state: address.admin_area_1 ?? stateRef.current.state,
+              zipCode: address.postal_code,
+              state: address.admin_area_1,
             };
             const taxLocationChanged = paypalBillingAddressChangesTaxLocation(billingAddress, stateRef.current);
             dispatch({
@@ -1618,43 +1600,36 @@ const NativePayPal = ({
 
 const usePayPalImplementation = () => {
   const [state] = useState();
-  const [nativePaypal, setNativePaypal] = React.useState<PayPalNamespace | null>(null);
-  // Bumped on every successful load. The buttons are built once per namespace, so the lane that
-  // renders them keys on this to rebuild against the namespace the current options produced.
-  const [paypalGeneration, setPaypalGeneration] = React.useState(0);
-  // The funding set is fixed when the SDK script loads, so a cart change has to load again to drop
-  // PayPal's card button: loadScript inserts a fresh tag whenever the options differ, and the cart's
-  // opt-out aggregate is the only thing that moves here without a remount.
   const cardFundingDisabled =
     state.products.length > 0 && state.products.every((product: CheckoutProduct) => product.paypalCardFundingDisabled);
-  // A one-time cart approves a plain order, so the SDK must not ask PayPal to tokenize: the
-  // vault flag is what turns the button into a saved-payment-agreement flow. Carts that keep the
-  // agreement flow (and every cart eligibility cannot vouch for) load it the way they always have.
-  // A cart the browser believes is eligible can still be refused by the server, which knows the
-  // seller's settlement currency and the product's listed currency. One refusal retires the
-  // order flow for this checkout: the SDK loads again without the vault flag, the buttons remount
-  // on the flow that pays today, and the buyer is not left with a PayPal button that cannot charge.
-  const [orderFlowRefused, setOrderFlowRefused] = React.useState(false);
-  const oneTimeOrder = !orderFlowRefused && canUsePaypalOneTimeOrder(state);
-  const onOneTimeOrderFailed = React.useCallback(() => setOrderFlowRefused(true), []);
+  const [refusedOrderKey, setRefusedOrderKey] = React.useState<string | null>(null);
+  const merchantId =
+    canUsePaypalOneTimeOrder(state) && paypalOrderKey(state) !== refusedOrderKey
+      ? state.products[0]?.paypalOrderMerchantId
+      : null;
+  const onOneTimeOrderFailed = React.useCallback((state: State) => setRefusedOrderKey(paypalOrderKey(state)), []);
+  const options = React.useMemo(
+    () => ({
+      clientId: state.paypalClientId ?? "",
+      vault: !merchantId,
+      ...(merchantId ? { merchantId } : {}),
+      ...(cardFundingDisabled ? { disableFunding: "card" as const } : {}),
+    }),
+    [state.paypalClientId, merchantId, cardFundingDisabled],
+  );
+  const [loaded, setLoaded] = React.useState<{ options: typeof options; paypal: PayPalNamespace | null } | null>(null);
   React.useEffect(() => {
-    const clientId = state.paypalClientId;
-    if (!clientId) return;
+    if (!options.clientId) return;
     let cancelled = false;
     asyncVoid(async () => {
-      const paypal = await loadPaypal({
-        clientId,
-        vault: !oneTimeOrder,
-        ...(cardFundingDisabled ? { disableFunding: "card" } : {}),
-      });
-      if (cancelled) return;
-      setNativePaypal(paypal);
-      setPaypalGeneration((generation) => generation + 1);
+      const paypal = await loadPaypal(options);
+      if (!cancelled) setLoaded({ options, paypal });
     })();
     return () => {
       cancelled = true;
     };
-  }, [state.paypalClientId, cardFundingDisabled, oneTimeOrder]);
+  }, [options]);
+  const nativePaypal = loaded?.options === options ? loaded.paypal : null;
   const braintreeToken = useBraintreeToken(true);
   const implementation = state.products.reduce<Product["supports_paypal"]>((impl, item) => {
     if (impl === "native" && item.supportsPaypal === "native" && nativePaypal) return "native";
@@ -1662,13 +1637,17 @@ const usePayPalImplementation = () => {
     return null;
   }, "native");
 
-  return { implementation, nativePaypal, braintreeToken, paypalGeneration, oneTimeOrder, onOneTimeOrderFailed };
+  return { implementation, nativePaypal, braintreeToken, oneTimeOrder: !!merchantId, onOneTimeOrderFailed };
 };
 
-const PayPalContent = () => {
+const PayPalContent = ({
+  implementation,
+  nativePaypal,
+  braintreeToken,
+  oneTimeOrder,
+  onOneTimeOrderFailed,
+}: ReturnType<typeof usePayPalImplementation>) => {
   const [state, dispatch] = useState();
-  const { implementation, nativePaypal, braintreeToken, paypalGeneration, oneTimeOrder, onOneTimeOrderFailed } =
-    usePayPalImplementation();
 
   React.useEffect(() => {
     if (!implementation) return;
@@ -1704,7 +1683,6 @@ const PayPalContent = () => {
       {nativePaypal && implementation === "native" ? <PayRecapLines /> : null}
       {nativePaypal && implementation === "native" ? (
         <NativePayPal
-          key={paypalGeneration}
           implementation={nativePaypal}
           oneTimeOrder={oneTimeOrder}
           onOneTimeOrderFailed={onOneTimeOrderFailed}
@@ -1714,11 +1692,6 @@ const PayPalContent = () => {
       ) : null}
     </div>
   );
-};
-
-const useIsPayPalAvailable = () => {
-  const { implementation } = usePayPalImplementation();
-  return !!implementation;
 };
 
 const useStripePaymentRequest = (disabled: boolean) => {
@@ -2010,14 +1983,10 @@ const SavedPayPalPayButtonContent = ({ isTestPurchase }: { isTestPurchase: boole
   return <CreditCardPayButtonContent isTestPurchase={isTestPurchase} />;
 };
 
-const PaymentMethodsSection = ({
-  isPayPalAvailable,
-  isTestPurchase,
-}: {
-  isPayPalAvailable: boolean;
-  isTestPurchase: boolean;
-}) => {
+const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) => {
   const [state] = useState();
+  const paypal = usePayPalImplementation();
+  const isPayPalAvailable = !!paypal.implementation;
   const suppressClientConfirmWallets = shouldSuppressClientConfirmWallets(state);
   // The Payment Request Button is disabled when the Payment Element renders wallets itself
   // (payment_element_wallets — see antiwork/gumroad#5768): showing both would give the buyer two
@@ -2063,7 +2032,7 @@ const PaymentMethodsSection = ({
           flatPaymentMethodsList
           paymentMethodsAppendix={isPayPalAvailable ? <FlatPayPalRow /> : null}
         />
-        {state.paymentMethod === "paypal" ? <PayPalContent /> : null}
+        {state.paymentMethod === "paypal" ? <PayPalContent {...paypal} /> : null}
         {state.paymentMethod === "card" ? (
           <CreditCardPayButtonContent
             disabled={cardPayDisabled}
@@ -2134,7 +2103,7 @@ const PaymentMethodsSection = ({
         payWithSavedPayPal ? (
           <SavedPayPalPayButtonContent isTestPurchase={isTestPurchase} />
         ) : (
-          <PayPalContent />
+          <PayPalContent {...paypal} />
         )
       ) : null}
       {state.paymentMethod === "card" ? (
@@ -2242,8 +2211,6 @@ export const PaymentForm = ({
     }
   }, [state.status.type]);
 
-  const isPayPalAvailable = useIsPayPalAvailable();
-
   return (
     <div className={`flex flex-col gap-6 ${className}`} aria-label="Payment form" ref={paymentFormRef}>
       {showCustomFields ? <CustomFields className="p-4 sm:p-5" /> : null}
@@ -2258,7 +2225,7 @@ export const PaymentForm = ({
               <SharedInputs />
               <h4 className="text-base sm:text-lg">Pay with</h4>
               <StripeElementsProvider>
-                <PaymentMethodsSection isPayPalAvailable={isPayPalAvailable} isTestPurchase={!!isTestPurchase} />
+                <PaymentMethodsSection isTestPurchase={!!isTestPurchase} />
               </StripeElementsProvider>
             </div>
           </CardContent>

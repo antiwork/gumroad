@@ -136,6 +136,7 @@ const state = (overrides: Partial<State> = {}): State => ({
       bundleProductCustomFields: [],
       supportsPaypal: null,
       listedCurrency: "usd",
+      paypalOrderMerchantId: "SELLER",
       paypalCardFundingDisabled: false,
       testPurchase: false,
       requirePayment: false,
@@ -894,7 +895,7 @@ describe("PaymentForm validation-failure feedback", () => {
     );
   });
 
-  it("approves a server-created order for a one-time PayPal purchase", async () => {
+  it.each(["wallet", "payer", "country change"])("approves an order with a %s response", async (shape) => {
     const checkoutState = state({
       country: "US",
       zipCode: "10001",
@@ -924,12 +925,13 @@ describe("PaymentForm validation-failure feedback", () => {
     paypalMock.createOneTimeOrder.mockResolvedValue({ id: "PAYPAL-ORDER-1", totalCents: 1_000 });
     paypalMock.getPaymentMethodResult.mockResolvedValue({ type: "paypal", reusable: false });
 
-    renderPaymentForm(checkoutState);
+    const harness: CheckoutHarness = { dispatch: () => undefined, actions: [] };
+    render(<StatefulPaymentForm initial={checkoutState} harness={harness} />);
 
     await waitFor(() => expect(paypalMock.loadScript).toHaveBeenCalled());
     // No vault flag: the SDK must not offer a saved-payment agreement for a one-time purchase.
     expect(paypalMock.loadScript).toHaveBeenCalledWith(
-      expect.objectContaining({ clientId: "paypal-client-id", vault: false }),
+      expect.objectContaining({ clientId: "paypal-client-id", merchantId: "SELLER", vault: false }),
     );
 
     await waitFor(() => expect(paypalMock.buttonsConfig).not.toBeNull());
@@ -944,22 +946,25 @@ describe("PaymentForm validation-failure feedback", () => {
       }),
     );
 
+    const wallet = {
+      email_address: "paypal-buyer@example.com",
+      name: { given_name: "PayPal", surname: "Buyer" },
+      address: { country_code: shape === "country change" ? "CA" : "US" },
+    };
+    const order = shape === "payer" ? { payer: wallet } : { payment_source: { paypal: wallet } };
     await paypalMock.buttonsConfig?.onApprove(
       { orderID: "PAYPAL-ORDER-1" },
-      {
-        order: {
-          get: () =>
-            Promise.resolve({
-              payer: {
-                email_address: "paypal-buyer@example.com",
-                name: { given_name: "PayPal", surname: "Buyer" },
-                // Orders v2 answers with the country only for a wallet payer.
-                address: { country_code: "US" },
-              },
-            }),
-        },
-      },
+      { order: { get: () => Promise.resolve(order) } },
     );
+    if (shape === "country change") {
+      const action = harness.actions.find((action) => action.type === "set-paypal-billing-address");
+      if (!action) throw new Error("Expected the PayPal billing address");
+      const next = reduceCheckoutState(checkoutState, action);
+      expect(next.country).toBe("CA");
+      expect(next.zipCode).toBe("");
+      expect(paypalMock.getPaymentMethodResult).not.toHaveBeenCalled();
+      return;
+    }
 
     expect(paypalMock.getPaymentMethodResult).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -996,20 +1001,22 @@ describe("PaymentForm validation-failure feedback", () => {
         },
       },
     });
-    // The server refuses for something the browser could not see, such as the seller settling in
-    // another currency or a listed currency that is not USD.
     paypalMock.createOneTimeOrder.mockRejectedValue(new Error("PayPal is not available for this order"));
-
-    renderPaymentForm(checkoutState);
+    const { rerenderWith } = renderPaymentForm(checkoutState);
 
     await waitFor(() => expect(paypalMock.buttonsConfig).not.toBeNull());
     await expect(paypalMock.buttonsConfig?.createOrder?.()).rejects.toThrow("PayPal is not available for this order");
 
-    // The refused cart must not leave a PayPal button that can never charge: the SDK loads again
-    // without the one-time flow, so the next click pays through the saved agreement.
     await waitFor(() =>
       expect(paypalMock.loadScript).toHaveBeenLastCalledWith(
         expect.objectContaining({ clientId: "paypal-client-id", vault: true }),
+      ),
+    );
+
+    rerenderWith({ ...checkoutState, zipCode: "97201" });
+    await waitFor(() =>
+      expect(paypalMock.loadScript).toHaveBeenLastCalledWith(
+        expect.objectContaining({ merchantId: "SELLER", vault: false }),
       ),
     );
   });
