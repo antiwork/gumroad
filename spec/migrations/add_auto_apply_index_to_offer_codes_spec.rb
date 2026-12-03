@@ -30,4 +30,12 @@ describe AddAutoApplyIndexToOfferCodes do
 
     expect { migration.migrate(:down) }.to change { auto_apply_index }.to(nil)
   end
+
+  it "leaves an index that is already there alone instead of colliding on the duplicate name" do
+    connection.add_index(:offer_codes, columns, name: described_class::INDEX)
+
+    expect { migration.migrate(:up) }.not_to raise_error
+
+    expect(auto_apply_index.columns.map(&:to_s)).to eq(columns)
+  end
 end
