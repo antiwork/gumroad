@@ -79,8 +79,7 @@ class OfferCode < ApplicationRecord
   after_save :forget_auto_apply_offer_code
   after_save :reindex_associated_products
   after_save :note_column_applicability_changes
-  after_commit :repair_detached_default_discounts,
-               if: -> { @applicability_changed || (saved_change_to_deleted_at? && deleted_at.present?) }
+  after_commit :repair_detached_default_discounts, if: -> { @applicability_changed }
   after_rollback :forget_applicability_changes
   before_destroy :capture_reindex_product_ids
   after_destroy :reindex_associated_products
