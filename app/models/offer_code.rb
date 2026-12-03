@@ -79,7 +79,8 @@ class OfferCode < ApplicationRecord
   after_save :forget_auto_apply_offer_code
   after_save :reindex_associated_products
   after_save :note_column_applicability_changes
-  after_commit :repair_detached_default_discounts, if: -> { @applicability_changed }
+  after_commit :repair_detached_default_discounts,
+               if: -> { @applicability_changed || (saved_change_to_deleted_at? && deleted_at.present?) }
   after_rollback :forget_applicability_changes
   before_destroy :capture_reindex_product_ids
   after_destroy :reindex_associated_products
@@ -850,6 +851,9 @@ class OfferCode < ApplicationRecord
     def validate_not_used_as_default_discount
       return unless deleted_at_changed? && deleted_at.present?
       return unless persisted? # Skip validation for new records (id is nil)
+      # A lapsed code prices nothing, and the products still pointing at it are detached in
+      # the same delete (repair_detached_default_discounts), so it can be deleted outright.
+      return if inactive?
 
       if Link.visible.where(default_offer_code_id: id).exists?
         errors.add(:base, "This discount code is currently set as the default discount for one or more active or archived products. Please remove it from all products before deleting.")

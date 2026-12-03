@@ -1234,6 +1234,26 @@ describe Checkout::DiscountsController do
       end
     end
 
+    context "when the offer code has lapsed and is set as a default on a product" do
+      let(:offer_code) { create(:offer_code, user: seller, valid_at: 2.days.ago, expires_at: 1.day.ago) }
+      let(:product) { create(:product, user: seller) }
+
+      before do
+        offer_code.products << product
+        product.update_column(:default_offer_code_id, offer_code.id)
+      end
+
+      it "deletes it and detaches it from that product" do
+        delete :destroy, params: { id: offer_code.external_id }, as: :json
+
+        expect(response).to be_successful
+        expect(response.parsed_body["success"]).to eq(true)
+
+        expect(offer_code.reload.deleted_at).to_not be_nil
+        expect(product.reload.default_offer_code_id).to be_nil
+      end
+    end
+
     context "when the offer code doesn't exist" do
       it "returns a 404 error" do
         expect { delete :destroy, params: { id: "" } }.to raise_error(ActiveRecord::RecordNotFound)

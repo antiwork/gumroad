@@ -104,6 +104,19 @@ describe Bundles::ProductController, inertia: true do
       expect(bundle.default_offer_code).to be_nil
     end
 
+    # A legacy row (the delete guard refuses while a visible product still defaults to
+    # the code): re-validating the resent id would fail the save over a code the seller
+    # can no longer see.
+    it "still saves when the resent default offer code was deleted" do
+      offer_code = create(:offer_code, user: seller, products: [bundle], code: "gone")
+      bundle.update!(default_offer_code: offer_code)
+      offer_code.update_column(:deleted_at, Time.current)
+
+      put :update, params: { bundle_id: bundle.external_id, price_cents: 2000, default_offer_code_id: offer_code.external_id }
+
+      expect(response).to be_successful
+    end
+
     # A product-specific fixed-amount code is not detached or currency-checked
     # anywhere on this path, so without the warning the seller's discount stops
     # quoting with nothing said. Mirrors LinksController#update.

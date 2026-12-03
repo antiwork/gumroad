@@ -2310,6 +2310,11 @@ class LinksController < ApplicationController
 
       return @product.default_offer_code = nil if default_offer_code_id.blank?
 
+      # The editor re-sends the current id on every save, so an unchanged id is not re-validated:
+      # a default that lapsed (or was deleted) since the tab loaded would otherwise fail every
+      # save, including the one that drops it.
+      return if @product.default_offer_code&.external_id == default_offer_code_id
+
       offer_code = @product.user.offer_codes.alive.find_by_external_id!(default_offer_code_id)
 
       raise Link::LinkInvalid, "Offer code cannot be expired" if offer_code.inactive?
