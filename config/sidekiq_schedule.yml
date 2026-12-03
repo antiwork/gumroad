@@ -622,6 +622,10 @@ dispatch_product_publish_schedules:
   cron: "* * * * *" # Every minute
   class: DispatchProductPublishSchedulesJob
   description: Re-enqueues lost scheduled product publishes, resolves stuck claims and resends unsent notices
+refresh_seller_lifecycle_daily:
+  cron: "10 4 * * *" # UTC 04:10, after the daily analytics rollups
+  class: SellerLifecycleDailyRefreshJob
+  description: Rebuilds seller_lifecycle_daily for the Creator Desk and win-back workflows (gp#5125)
 
 checkout_funnel_rollup:
   cron: "30 1 * * *"
