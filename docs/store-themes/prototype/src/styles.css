@@ -1,0 +1,289 @@
+/* ==========================================================================
+   1) The store slice. Every border, radius and shadow below reads a theme
+      token set by applyTheme(); nothing here hard-codes those values.
+   ========================================================================== */
+.store {
+  container: store / inline-size;
+  background: var(--body-bg);
+  color: rgb(var(--color));
+  font-family: var(--font-family);
+  font-weight: var(--body-weight);
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+}
+.store *, .store *::before, .store *::after { box-sizing: border-box; }
+.store h1, .store h2, .store h3, .store p, .store fieldset, .store legend { margin: 0; padding: 0; }
+.store fieldset { border-width: 0; min-width: 0; }
+.store button, .store input, .store select { font: inherit; color: inherit; margin: 0; }
+.store .s-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 20px 16px 28px; max-width: 1120px; margin-inline: auto; font-size: var(--fs-body);
+  /* Type scale. Steps follow the store's own width (container queries below), so the same scale
+     serves a 320 phone, a 260px compare column and a 1000px desktop preview. Family, weight,
+     tracking and case stay with the preset; only the sizes step. */
+  --fs-name: 22px; --fs-title: 32px; --fs-sec: 20px; --fs-card-title: 17px; --fs-price: 17px; --fs-price-tag: 18px;
+  --fs-body: 15px; --fs-small: 14px; --fs-ui: 13px; --fs-label: 12px;
+  --track: 1; /* multiplier on the preset's label tracking */
+  --tap: 32px; /* minimum hit box; 40px in a phone-width store */
+}
+
+.store .h { font-family: var(--font-family-heading); font-weight: var(--heading-weight); letter-spacing: var(--heading-tracking); line-height: 1.15; overflow-wrap: break-word; text-wrap: balance; }
+.store .label { display: block; font-family: var(--font-family-label); font-size: var(--fs-label); font-weight: var(--label-weight); letter-spacing: calc(var(--label-tracking) * var(--track)); text-transform: var(--label-transform); line-height: 1.4; }
+.store .muted { color: rgb(var(--color) / 0.66); }
+.store .hint { opacity: 0.66; }
+
+/* header */
+/* The nav shares the first row only when the name + bio still get ~50ch; otherwise it drops to its own row. */
+.store .s-header { display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: center; }
+.store .s-id { flex: 1000 1 min(50ch, calc(100% - 66px)); min-width: 0; }
+.store .s-avatar { flex: none; width: 52px; height: 52px; border: var(--border-width) solid var(--color-border); border-radius: var(--radius-full); background: linear-gradient(135deg, rgb(var(--accent)) 0 50%, rgb(var(--color)) 50% 100%); }
+.store .s-name { font-size: var(--fs-name); }
+.store .s-bio { font-size: var(--fs-small); max-width: min(62ch, 33em); }
+.store .s-nav { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.store .s-link { background: none; border-style: solid; border-color: transparent; border-width: 0 0 var(--border-width-divider); padding: 4px 0; min-height: var(--tap); min-width: var(--tap); cursor: pointer; font-family: var(--font-family-label); font-size: var(--fs-ui); font-weight: var(--label-weight); letter-spacing: calc(var(--label-tracking) * var(--track)); text-transform: var(--label-transform); }
+.store .s-link.is-current { border-bottom-color: rgb(var(--color)); }
+.store .s-nav .btn { margin-left: auto; }
+
+.store .divider { border-style: solid; border-color: var(--color-border); border-width: var(--border-width-divider) 0 0; margin: 0; height: 0; }
+
+/* buttons */
+.store .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
+  padding: 10px 16px; min-height: var(--tap); font-size: var(--fs-small); line-height: 1.3;
+  font-family: var(--font-family-label); font-weight: var(--label-weight); letter-spacing: calc(var(--label-tracking) * var(--track)); text-transform: var(--label-transform);
+  color: rgb(var(--color)); background: rgb(var(--filled));
+  border: var(--border-width) solid var(--color-control);
+  border-radius: var(--radius-button);
+  box-shadow: var(--shadow-control);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+}
+.store .btn:hover { transform: var(--button-hover-transform); box-shadow: var(--button-hover-shadow); background-image: linear-gradient(rgb(var(--color) / 0.06), rgb(var(--color) / 0.06)); }
+.store .btn:active { transform: none; box-shadow: var(--shadow-control); }
+.store .btn-primary { background-color: rgb(var(--accent)); color: rgb(var(--contrast-accent)); border-color: var(--color-border); }
+.store .btn-sm { padding: 7px 12px; font-size: var(--fs-ui); }
+.store .btn-lg { padding: 13px 22px; font-size: var(--fs-body); }
+
+/* focus: one ring for every control, in the text colour */
+.store .btn:focus-visible, .store .tab:focus-visible, .store .s-link:focus-visible,
+.store .field:focus-visible, .store .field.is-focus,
+.store .radio:focus-visible, .store .checkbox:focus-visible {
+  outline: var(--focus-width) solid rgb(var(--color)); outline-offset: 2px;
+}
+.store .field:focus-visible, .store .field.is-focus { border-color: rgb(var(--color)); }
+
+/* tabs + pill */
+.store .s-tabsrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.store .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.store .tab { cursor: pointer; padding: 6px 12px; min-height: var(--tap); min-width: var(--tap); font-family: var(--font-family-label); font-size: var(--fs-ui); font-weight: var(--label-weight); letter-spacing: calc(var(--label-tracking) * var(--track)); text-transform: var(--label-transform); background: rgb(var(--filled)); color: rgb(var(--color)); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-button); }
+.store .tab.is-active { background: rgb(var(--color)); color: rgb(var(--filled)); border-color: rgb(var(--color)); }
+.store .pill { display: inline-flex; align-items: center; padding: 2px 10px; white-space: nowrap; font-family: var(--font-family-label); font-size: var(--fs-label); font-weight: var(--label-weight); letter-spacing: calc(var(--label-tracking) * var(--track)); text-transform: var(--label-transform); background: rgb(var(--accent) / 0.28); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-pill); }
+
+/* surfaces: box level (product cards, alerts) and card level (product page, form, table) */
+.store .pcard, .store .card { background: var(--surface-bg); border-color: var(--color-border); border-style: var(--border-style-surface); box-shadow: var(--shadow); }
+.store .pcard { border-width: var(--border-width-box); border-radius: var(--radius-box); overflow: hidden; display: flex; flex-direction: column; }
+.store .card { border-width: var(--border-width-card); border-radius: var(--radius-card); }
+.store .lift { transition: transform 0.12s ease, box-shadow 0.12s ease; }
+.store .lift:hover { transform: var(--card-hover-transform); box-shadow: var(--card-hover-shadow); }
+
+/* product grid */
+.store .grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); } /* 1-up on phones, 2-up from ~480px of store, 3-up from ~700px */
+.store .cover { aspect-ratio: 16 / 10; border-style: solid; border-color: var(--color-border); border-width: 0 0 var(--border-width-box); }
+.store .cover-a { background: repeating-linear-gradient(45deg, rgb(var(--accent)) 0 14px, #ffc900 14px 28px); }
+.store .cover-b { background: radial-gradient(#242423 2.5px, transparent 3px) 0 0 / 20px 20px, #90a8ed; }
+.store .cover-c { background: conic-gradient(#242423 25%, transparent 0 50%, #242423 0 75%, transparent 0) 0 0 / 36px 36px, #23a094; }
+.store .cover-d { background: repeating-radial-gradient(circle at 28% 72%, rgb(var(--accent)) 0 16px, #242423 16px 18px, #ffc900 18px 34px, #242423 34px 36px); }
+.store .pcard-body { display: grid; gap: 4px; padding: 14px calc(14px * var(--surface-pad)) 10px; flex: 1; }
+.store .pcard-title { font-size: var(--fs-card-title); }
+.store .pcard-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px calc(14px * var(--surface-pad)) 14px; border-style: solid; border-color: var(--color-border); border-width: var(--border-width-divider) 0 0; }
+.store .price { font-family: var(--font-family-heading); font-weight: var(--heading-weight); font-size: var(--fs-price); }
+
+/* product page block */
+/* Cover and copy sit side by side only while the copy column keeps ~50ch in the preset's own font
+   (so the wide mono preset stacks earlier than the sans ones); otherwise the cover goes on top. */
+.store .product { display: flex; flex-wrap: wrap; align-items: center; gap: 20px 28px; padding: 20px calc(20px * var(--surface-pad)); }
+.store .product-cover { flex: 1 1 240px; min-width: 0; aspect-ratio: 4 / 3; max-height: 340px; border-width: var(--border-width-box); border-radius: var(--radius-box); }
+.store .product-body { flex: 1.5 1 50ch; min-width: 0; display: grid; gap: 12px; align-content: center; }
+.store .product-title { font-size: var(--fs-title); }
+.store .product-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.store .price-tag { display: inline-flex; padding: 4px 12px; font-family: var(--font-family-heading); font-weight: var(--heading-weight); font-size: var(--fs-price-tag); background: rgb(var(--accent)); color: rgb(var(--contrast-accent)); border: var(--border-width) solid var(--color-border); border-radius: var(--radius); }
+.store .product-desc { max-width: min(60ch, 31em); } /* em cap: a ch is much wider than an average glyph in the rounded and serif stacks */
+.store .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; }
+
+/* form */
+.store .two { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.store .form { display: grid; gap: 16px; padding: 20px calc(20px * var(--surface-pad)); justify-items: start; }
+.store .sec { font-size: var(--fs-sec); }
+.store .row { display: grid; gap: 6px; width: 100%; }
+.store .field { width: 100%; min-width: 0; padding: 10px 12px; min-height: var(--tap); font-size: var(--fs-body); line-height: 1.3; background: rgb(var(--filled)); color: rgb(var(--color)); border: var(--border-width) solid var(--color-control); border-radius: var(--radius); appearance: none; -webkit-appearance: none; }
+.store select.field { padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+.store .tiles { display: flex; flex-wrap: wrap; gap: 10px; } /* two-up while both labels fit, else stacked */
+.store .tiles legend { margin-bottom: 6px; width: 100%; }
+.store .tile { flex: 1 1 0; min-width: max-content; min-height: var(--tap); display: flex; align-items: center; gap: 10px; padding: 11px 12px; cursor: pointer; background: rgb(var(--filled)); border: var(--border-width) solid var(--color-control); border-radius: var(--radius); }
+.store .tile:has(:checked) { border-color: rgb(var(--color)); background: linear-gradient(rgb(var(--accent) / 0.22), rgb(var(--accent) / 0.22)) rgb(var(--filled)); box-shadow: var(--shadow-control); }
+.store .radio, .store .checkbox { appearance: none; -webkit-appearance: none; flex: none; width: 18px; height: 18px; background: rgb(var(--filled)); border: var(--border-width) solid var(--color-control); cursor: pointer; }
+.store .radio { border-radius: var(--radius-full); }
+.store .checkbox { border-radius: calc(var(--radius-sm) / 2); }
+.store .radio:checked { border-color: rgb(var(--color)); background: radial-gradient(rgb(var(--color)) 0 4px, rgb(var(--filled)) 4.5px); }
+.store .checkbox:checked { border-color: rgb(var(--color)); background: linear-gradient(rgb(var(--color)), rgb(var(--color))) center / 10px 10px no-repeat rgb(var(--filled)); }
+.store .check { display: flex; align-items: center; gap: 10px; min-height: var(--tap); cursor: pointer; }
+
+/* table: a card with a muted header */
+.store .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }
+.store .table-card { overflow-x: auto; overflow-y: hidden; min-width: 0; } /* a table too wide for its card scrolls inside the card */
+.store table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.store th:not(:first-child), .store td:not(:first-child) { white-space: nowrap; }
+.store th { text-align: left; padding: 10px calc(4px + 12px * var(--surface-pad)); font-family: var(--font-family-label); font-size: var(--fs-label); font-weight: var(--label-weight); letter-spacing: calc(var(--label-tracking) * var(--track)); text-transform: var(--label-transform); color: rgb(var(--color) / 0.66); background: rgb(var(--color) / 0.045); }
+.store td { padding: 12px calc(4px + 12px * var(--surface-pad)); border-style: solid; border-color: var(--color-border); border-width: var(--border-width-divider) 0 0; }
+
+/* alert */
+.store .alert { display: flex; gap: 12px; align-items: flex-start; padding: 14px; font-size: var(--fs-small); overflow-wrap: anywhere; background: linear-gradient(rgb(var(--accent) / 0.2), rgb(var(--accent) / 0.2)) rgb(var(--filled)); border-width: var(--border-width-box); border-style: var(--border-style-surface); border-color: var(--color-border); border-radius: var(--radius-box); }
+.store .alert-icon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; font-size: 12px; font-weight: 700; font-family: var(--font-family-label); border: var(--border-width) solid rgb(var(--color)); border-radius: var(--radius-full); }
+.store .alert-title { font-family: var(--font-family-heading); font-weight: var(--heading-weight); letter-spacing: var(--heading-tracking); }
+
+.store .s-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-ui); }
+
+/* phone-width store: 40px hit boxes */
+@container store (max-width: 559.98px) {
+  .store .s-wrap { --tap: 40px; }
+  .store .s-link { padding-inline: 2px; }
+}
+/* very narrow store (320-wide phone, compare columns): one step down, tracking pulled in */
+@container store (max-width: 339.98px) {
+  .store .s-wrap { --fs-name: 20px; --fs-title: 27px; --fs-sec: 19px; --fs-card-title: 16px; --fs-price: 16px; --fs-price-tag: 17px; --track: 0.7; gap: 20px; padding: 16px 14px 24px; }
+  .store .s-nav { gap: 4px 12px; }
+  .store .product, .store .form { padding: 16px calc(16px * var(--surface-pad)); }
+  .store th, .store td { padding-inline: calc(2px + 10px * var(--surface-pad)); }
+  .store .btn-lg { padding-inline: 18px; }
+}
+@container store (min-width: 560px) {
+  .store .s-wrap { padding: 28px 28px 36px; gap: 28px; }
+  .store .product { padding: 24px calc(24px * var(--surface-pad)); }
+}
+@container store (min-width: 760px) {
+  .store .s-wrap { padding: 36px 40px 44px; gap: 32px; --fs-name: 24px; --fs-title: 38px; }
+  .store .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
+}
+@media (prefers-reduced-motion: reduce) { .store .btn, .store .lift { transition: none; } }
+
+/* ==========================================================================
+   2) Prototype chrome (not part of any theme).
+   ========================================================================== */
+:root { --ui-ink: #1c1c1b; --ui-dim: #63635f; --ui-line: #d9d9d4; --ui-bg: #ecece8; --ui-card: #ffffff;
+  --bar-h: 60px;  /* measured height of .ui-bar, kept current by app.js */
+  --ui-gap: 20px; /* page gutter */
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--ui-bg); color: var(--ui-ink); font: 14px/1.45 ui-sans-serif, -apple-system, "Helvetica Neue", Arial, sans-serif; overflow-y: scroll; }
+[hidden] { display: none !important; }
+
+/* --- controls bar. >=1200: one row. 600-1199: title + Store/Page on row one, theme picker on row two.
+       <600: a static block (it scrolls away) with the picker as a 3x2 grid of 40px targets. --- */
+.ui-bar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px var(--ui-gap); background: rgb(236 236 232 / 0.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--ui-line); }
+.ui-title { margin: 0 auto 0 0; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.ui-title span { color: var(--ui-dim); font-weight: 400; }
+.ui-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ui-group > .ui-cap { font-size: 12px; color: var(--ui-dim); white-space: nowrap; }
+.ui-seg { display: flex; flex-wrap: wrap; padding: 3px; gap: 2px; background: #dededa; border-radius: 9px; min-width: 0; }
+.ui-seg button { flex: none; appearance: none; border: 0; background: transparent; color: var(--ui-ink); font: inherit; font-weight: 500; padding: 6px 12px; min-height: 32px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.ui-seg button[aria-checked="true"] { background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.14); }
+.ui-seg button:focus-visible, .ui-btn:focus-visible, .ui-pre:focus-visible { outline: 2px solid #1c1c1b; outline-offset: 1px; }
+.ui-seg.is-disabled { opacity: 0.45; }
+.ui-seg.is-disabled button { cursor: not-allowed; }
+.ui-btn { appearance: none; font: inherit; font-weight: 500; color: var(--ui-ink); background: #fff; border: 1px solid #c9c9c3; border-radius: 8px; padding: 6px 12px; min-height: 32px; cursor: pointer; white-space: nowrap; }
+.ui-btn[aria-pressed="true"] { background: var(--ui-ink); color: #fff; border-color: var(--ui-ink); }
+
+/* --- single view. The store scrolls inside its frame; the frame is never taller than the viewport. --- */
+.ui-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-gap); padding: var(--ui-gap); max-width: 1480px; margin: 0 auto; }
+.ui-frame { display: flex; flex-direction: column; min-width: 0; max-height: max(360px, calc(100vh - var(--bar-h) - 2 * var(--ui-gap))); max-height: max(360px, calc(100dvh - var(--bar-h) - 2 * var(--ui-gap))); background: var(--ui-card); border: 1px solid var(--ui-line); border-radius: 12px; overflow: hidden; }
+.ui-frame > .store { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.ui-frame-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid var(--ui-line); background: #f7f7f5; }
+.ui-frame-bar i { width: 9px; height: 9px; border-radius: 50%; background: #d3d3cd; flex: none; }
+.ui-frame-bar span { margin-left: 8px; min-width: 0; font-size: 12px; line-height: 1.35; color: var(--ui-dim); overflow-wrap: anywhere; } /* wraps rather than truncating */
+
+.ui-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; min-width: 0; }
+.ui-panel section { background: var(--ui-card); border: 1px solid var(--ui-line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+.ui-panel h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.ui-panel h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--ui-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+.ui-panel p { margin: 4px 0 0; color: var(--ui-dim); min-height: 2.9em; max-width: 68ch; }
+.ui-summary { margin: 10px 0 0; display: grid; gap: 0; }
+.ui-summary div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; padding: 6px 0; border-top: 1px solid #ecece8; }
+.ui-summary dt { color: var(--ui-dim); }
+.ui-summary dd { margin: 0; overflow-wrap: anywhere; }
+.ui-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 10px; }
+.ui-head .ui-status { margin-left: auto; font-size: 12px; color: var(--ui-dim); }
+/* Code panes: bounded by the viewport, wrap instead of scrolling sideways, and show that they scroll
+   (always-visible scrollbar + a light edge that appears only where content continues). */
+.ui-pre { margin: 0; max-height: min(268px, 40vh); min-height: 96px; overflow-x: hidden; overflow-y: auto; padding: 12px; color: #ecece8; border: 1px solid #1c1c1b; border-radius: 8px; font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2;
+  background:
+    linear-gradient(#1c1c1b 40%, rgb(28 28 27 / 0)) top / 100% 28px no-repeat local,
+    linear-gradient(rgb(28 28 27 / 0), #1c1c1b 60%) bottom / 100% 28px no-repeat local,
+    linear-gradient(rgb(255 255 255 / 0.22), rgb(255 255 255 / 0)) top / 100% 12px no-repeat scroll,
+    linear-gradient(rgb(255 255 255 / 0), rgb(255 255 255 / 0.22)) bottom / 100% 12px no-repeat scroll,
+    #1c1c1b; }
+.ui-pre.is-css { max-height: min(200px, 32vh); }
+
+/* --- compare view. >768: a viewport-high pane; five columns side by side, headers pinned, and it
+       scrolls sideways (scrollbar always on screen) only when 5 x 260px cannot fit. <=768: a stack. --- */
+.cmp-row { display: flex; gap: 12px; padding: 0 var(--ui-gap) var(--ui-gap); align-items: flex-start; overflow: auto; height: calc(100vh - var(--bar-h)); height: calc(100dvh - var(--bar-h)); }
+.cmp-item { flex: 1 0 260px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+.cmp-head { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding: 14px 0 10px; background: var(--ui-bg); }
+.cmp-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.cmp-head p { grid-column: 1 / -1; margin: 0; min-height: 2.9em; font-size: 13px; line-height: 1.45; color: var(--ui-dim); max-width: 68ch; }
+.cmp-frame { border: 1px solid var(--ui-line); border-radius: 12px; overflow: hidden; background: #fff; }
+
+/* --- scrollbars that stay visible on every declared scroller --- */
+@supports selector(::-webkit-scrollbar) {
+  .ui-frame > .store::-webkit-scrollbar, .ui-pre::-webkit-scrollbar, .cmp-row::-webkit-scrollbar, .store .table-card::-webkit-scrollbar { width: 10px; height: 10px; }
+  .ui-frame > .store::-webkit-scrollbar-track, .cmp-row::-webkit-scrollbar-track, .store .table-card::-webkit-scrollbar-track { background: rgb(0 0 0 / 0.06); }
+  .cmp-row::-webkit-scrollbar-thumb { background: rgb(0 0 0 / 0.38); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+  .ui-frame > .store::-webkit-scrollbar-track, .store .table-card::-webkit-scrollbar-track { background: rgb(var(--color) / 0.07); }
+  .ui-frame > .store::-webkit-scrollbar-thumb, .store .table-card::-webkit-scrollbar-thumb { background: rgb(var(--color) / 0.4); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+  .ui-pre::-webkit-scrollbar-track { background: rgb(255 255 255 / 0.08); }
+  .ui-pre::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.45); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+  .cmp-row::-webkit-scrollbar-corner, .ui-pre::-webkit-scrollbar-corner { background: transparent; }
+}
+@supports not selector(::-webkit-scrollbar) {
+  .ui-frame > .store, .store .table-card { scrollbar-width: thin; scrollbar-color: rgb(var(--color) / 0.4) rgb(var(--color) / 0.07); }
+  .cmp-row { scrollbar-width: thin; scrollbar-color: rgb(0 0 0 / 0.38) rgb(0 0 0 / 0.06); }
+  .ui-pre { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.45) rgb(255 255 255 / 0.08); }
+}
+
+@media (min-width: 1100px) {
+  .ui-main { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+}
+@media (min-width: 1100px) and (min-height: 520px) {
+  .ui-frame { position: sticky; top: calc(var(--bar-h) + var(--ui-gap)); } /* the preview stays put while the panels scroll; not on windows too short for its 360px floor */
+}
+@media (min-width: 900px) and (max-width: 1099.98px) {
+  /* panels under the preview: summary beside the two code panes instead of a three-screen stack */
+  .ui-panel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ui-panel section:first-child { grid-row: span 2; }
+}
+@media (max-width: 1199.98px) {
+  .ui-group { order: 1; }
+  .ui-group.is-themes { order: 2; flex: 1 1 100%; }
+}
+@media (max-width: 768px) {
+  /* compare: vertical stack, each preset at full width, the document scrolls */
+  .cmp-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; height: auto; overflow: visible; padding: 4px var(--ui-gap) var(--ui-gap); }
+  .cmp-head { position: static; padding: 12px 0 10px; }
+  .cmp-head p { min-height: 0; }
+}
+@media (max-width: 599.98px) {
+  :root { --ui-gap: 12px; }
+  .ui-bar { position: static; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 8px var(--ui-gap); }
+  .ui-title { grid-column: 1 / -1; font-size: 13px; line-height: 18px; }
+  .ui-seg button { min-height: 40px; min-width: 40px; padding: 6px 4px; font-size: 13px; }
+  .ui-btn { min-height: 40px; min-width: 40px; }
+  /* theme picker: 3 x 2 grid; "Compare all" sits in the sixth cell of the same track */
+  .ui-group { order: 2; }
+  .ui-group.is-themes { order: 1; grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+  .ui-group.is-themes .ui-seg { grid-area: 1 / 1 / 2 / 4; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ui-group.is-themes .ui-btn { grid-area: 1 / 3 / 2 / 4; align-self: end; margin: 0 3px 3px 1px; padding: 6px 4px; font-size: 13px; border-radius: 7px; }
+  .ui-group:not(.is-themes) .ui-seg { flex: 1 1 auto; flex-wrap: nowrap; }
+  .ui-group:not(.is-themes) .ui-seg button { flex: 1 1 0; }
+  /* the bar is not pinned here, so the preview may use the whole screen once it is scrolled to */
+  .ui-frame { max-height: calc(100vh - 2 * var(--ui-gap)); max-height: calc(100dvh - 2 * var(--ui-gap)); }
+  .ui-head .ui-status:empty { display: none; }
+}
