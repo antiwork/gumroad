@@ -31,6 +31,8 @@ const focusDestination = (subsection: boolean) => {
   const target =
     (subsection && targets.find((element) => element.matches('h2, [role="tabpanel"]'))) || targets[0] || main;
   target.tabIndex = -1;
+  // The heading takes focus for screen readers and for the next Tab. It is not a control, so it shows no ring.
+  target.classList.add("outline-none");
   target.focus();
 };
 
@@ -62,8 +64,9 @@ export const useOmnibarResults = ({
   actions,
   pageSearch,
   agents = [],
-  sidebar = false,
-}: PanelProps & { sidebar?: boolean }) => {
+  legacy = false,
+  open = true,
+}: PanelProps & { legacy?: boolean; open?: boolean }) => {
   const [firstAgent] = agents;
   const fieldLabel = firstAgent
     ? `Search products, sales and pages, or ask ${firstAgent.name}`
@@ -109,7 +112,7 @@ export const useOmnibarResults = ({
   const groups = React.useMemo(
     () =>
       buildOmnibarGroups({
-        rankDestinations: !sidebar,
+        rankDestinations: !legacy,
         query,
         pages,
         actions,
@@ -123,7 +126,7 @@ export const useOmnibarResults = ({
           : null,
         agents,
       }),
-    [sidebar, query, pages, actions, results.products, results.sales, pageSearch, agents],
+    [legacy, query, pages, actions, results.products, results.sales, pageSearch, agents],
   );
   const items = groups.flatMap((group) => group.items);
   const activeItemId = nextActiveId(items, activeId);
@@ -135,12 +138,12 @@ export const useOmnibarResults = ({
       onClose();
     }
     if (item.stay) {
-      if (!sidebar) requestAnimationFrame(() => focusDestination(false));
+      if (!legacy) requestAnimationFrame(() => focusDestination(false));
     } else {
       visit(
         item.href,
         newTab || item.external === true,
-        sidebar ? undefined : () => focusDestination(item.kind === "page" && !!item.detail),
+        legacy ? undefined : () => focusDestination(item.kind === "page" && !!item.detail),
       );
     }
   };
@@ -150,6 +153,11 @@ export const useOmnibarResults = ({
   }, [activeItemId]);
 
   React.useEffect(() => {
+    if (!open) {
+      pendingEnter.current = false;
+      setActiveId(null);
+      return;
+    }
     if (!pendingEnter.current) return;
     const [first] = items;
     if (first) select(first);
@@ -169,7 +177,7 @@ export const useOmnibarResults = ({
           ? "Sales can't be searched right now. Products and pages still can."
           : results.products === null
             ? "Products can't be searched right now. Sales and pages still can."
-            : found === 0 && (sidebar || !items.some((item) => item.kind === "page"))
+            : found === 0 && (legacy || !items.some((item) => item.kind === "page"))
               ? `No products or sales match “${trimmed}”.`
               : null;
 

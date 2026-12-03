@@ -327,7 +327,7 @@ export default function AffiliatesIndex() {
         title="Affiliates"
         actions={
           <>
-            {loggedInUser?.headerNav ? (
+            {loggedInUser?.dashboardOmnibar ? (
               <Search value={searchQuery} onSearch={onSearch} placeholder="Search affiliates" />
             ) : (
               <SearchBoxPopover onSearch={onSearch} initialQuery={searchQuery} />

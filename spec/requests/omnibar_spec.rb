@@ -35,12 +35,12 @@ describe "Dashboard omnibar", type: :system, js: true do
   end
 
   it "moves focus to the Design panel when the storefront preview contains headings" do
-    Feature.activate_user(:dashboard_header_nav, seller)
+    Feature.activate_user(:dashboard_omnibar, seller)
     section = create(:seller_profile_products_section, seller:, header: "Storefront products", shown_products: [product.id])
     seller.seller_profile.update!(json_data: { tabs: [{ name: "", sections: [section.id] }] })
     visit dashboard_path
 
-    open_omnibar
+    find("main input[role=combobox]").click
     search_for "design"
     expect(page).to have_selector("[role=option][aria-selected=true]", text: "Design")
     send_keys(:enter)

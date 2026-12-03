@@ -23,7 +23,7 @@ export const ProductsLayout = ({
   archivedTabVisible: boolean;
   piracyReportsTabVisible?: boolean;
 }) => (
-  <div>
+  <div className="dashboard-omnibar:dashboard-weights">
     <PageHeader title={title || "Products"} actions={ctaButton} {...(empty && { empty })}>
       <Tabs>
         <Tab isSelected={selectedTab === "products"} asChild>

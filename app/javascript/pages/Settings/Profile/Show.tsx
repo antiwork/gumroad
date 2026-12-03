@@ -163,9 +163,9 @@ export default function SettingsPage() {
     requestedTab === "design" || requestedTab === "share" || (requestedTab === "pages" && !customLandingPageActive)
       ? requestedTab
       : "about";
-  const tab = loggedInUser?.headerNav ? linkedTab : localTab;
+  const tab = loggedInUser?.dashboardOmnibar ? linkedTab : localTab;
   const setTab = (next: ProfileSettingsTab) => {
-    if (!loggedInUser?.headerNav) {
+    if (!loggedInUser?.dashboardOmnibar) {
       setLocalTab(next);
       return;
     }
@@ -316,7 +316,7 @@ export default function SettingsPage() {
   const renderTab = (key: ProfileSettingsTab, label: string) => (
     <Tab
       isSelected={tab === key}
-      {...(loggedInUser?.headerNav && { id: `${uid}-tab-${key}`, "aria-controls": `${uid}-panel` })}
+      {...(loggedInUser?.dashboardOmnibar && { id: `${uid}-tab-${key}`, "aria-controls": `${uid}-panel` })}
       className="cursor-pointer"
       onClick={() => setTab(key)}
       onKeyDown={(e) => {
@@ -447,7 +447,7 @@ export default function SettingsPage() {
       )}
       <WithPreviewSidebar>
         <div
-          {...(loggedInUser?.headerNav && {
+          {...(loggedInUser?.dashboardOmnibar && {
             id: `${uid}-panel`,
             role: "tabpanel",
             "aria-labelledby": `${uid}-tab-${tab}`,

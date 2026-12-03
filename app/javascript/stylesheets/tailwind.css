@@ -19,6 +19,16 @@
  * we should remove this override.
  */
 @custom-variant hover (&:hover);
+@custom-variant dashboard-omnibar (&:where([data-dashboard-omnibar] *));
+
+@utility dashboard-weights {
+  --font-weight-bold: var(--font-weight-medium);
+  --font-weight-semibold: var(--font-weight-medium);
+
+  & :where(strong, b, th:not([scope="row"])) {
+    @apply font-medium;
+  }
+}
 
 @theme {
   --color-black: #000000;
@@ -255,4 +265,58 @@
 /* Unset max-width for Rack::MiniProfiler results to (expectedly) expand beyond the narrow parent container */
 .profiler-results * {
   max-width: unset;
+}
+
+@media (width >= 64rem) {
+  .dashboard-sidebar section {
+    @apply px-3;
+  }
+
+  .dashboard-sidebar .dashboard-nav-row {
+    @apply box-border h-11 gap-3 rounded border-0 px-3 py-0 text-foreground hover:bg-active-bg focus-visible:outline-2 focus-visible:-outline-offset-2;
+  }
+
+  .dashboard-sidebar .dashboard-nav-row > svg {
+    @apply box-border size-6 shrink-0 p-[3px];
+  }
+
+  .dashboard-sidebar .dashboard-nav-row > svg + span {
+    @apply ml-0;
+  }
+
+  .dashboard-sidebar .dashboard-nav-row[aria-current="page"] {
+    @apply relative font-medium;
+  }
+
+  .dashboard-sidebar .dashboard-nav-row[aria-current="page"]::before {
+    content: "";
+    @apply absolute start-0 h-4 w-[3px] rounded-full bg-accent;
+  }
+
+  .dashboard-sidebar footer .dashboard-nav-row {
+    @apply h-12 px-6;
+  }
+
+  .dashboard-page-header [role="tablist"] {
+    @apply gap-6;
+  }
+
+  .dashboard-page-header [role="tab"] {
+    @apply relative inline-flex min-h-10 items-center rounded-none border-0 bg-transparent p-0 text-foreground/75 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2;
+  }
+
+  .dashboard-page-header [role="tab"][aria-selected="true"] {
+    @apply text-foreground;
+  }
+
+  /* Hover and selection draw the same bar, so the two states read as one control. */
+  .dashboard-page-header [role="tab"]:hover::after,
+  .dashboard-page-header [role="tab"][aria-selected="true"]::after {
+    content: "";
+    @apply absolute inset-x-0 bottom-0 border-b-2 border-border;
+  }
+
+  .dashboard-page-header [role="tab"][aria-selected="true"]::after {
+    @apply border-current forced-colors:border-[Highlight];
+  }
 }

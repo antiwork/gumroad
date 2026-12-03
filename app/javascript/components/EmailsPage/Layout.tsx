@@ -66,7 +66,7 @@ export const EmailsLayout = ({
 
 export const NewEmailButton = ({ copyFrom }: { copyFrom?: string } = {}) => {
   const user = useLoggedInUser();
-  if (user?.headerNav && !user.policies.installment.create) return null;
+  if (user?.dashboardOmnibar && !user.policies.installment.create) return null;
 
   const href = copyFrom ? Routes.new_email_path({ copy_from: copyFrom }) : Routes.new_email_path();
 

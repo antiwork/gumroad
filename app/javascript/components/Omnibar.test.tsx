@@ -64,7 +64,7 @@ const Harness = () => {
   const omnibar = useOmnibar();
   return (
     <>
-      <OmnibarTrigger variant="compact" onOpen={omnibar.show} />
+      <OmnibarTrigger variant="field" onOpen={omnibar.show} />
       <OmnibarDialog
         query={omnibar.query}
         setQuery={omnibar.setQuery}
@@ -129,12 +129,98 @@ describe("desktop search button", () => {
   });
 });
 
+const InlineHarness = () => {
+  const omnibar = useOmnibar();
+  const [host, setHost] = React.useState<HTMLDivElement | null>(null);
+  return (
+    <>
+      <button type="button">Outside</button>
+      <div ref={setHost} />
+      <OmnibarDialog
+        query={omnibar.query}
+        setQuery={omnibar.setQuery}
+        open={omnibar.open}
+        onOpen={omnibar.show}
+        onClose={omnibar.hide}
+        inlineHost={host}
+        pages={pages}
+        actions={actions}
+      />
+    </>
+  );
+};
+
+describe("inline search field", () => {
+  const openWithShortcut = () => {
+    document.body.classList.add("mac");
+    const view = render(<InlineHarness />);
+    const outside = screen.getByRole("button", { name: "Outside" });
+    outside.focus();
+    fireEvent.keyDown(outside, { key: "k", metaKey: true });
+    return { ...view, outside, input: screen.getByRole("combobox") };
+  };
+
+  it("returns focus to the prior control when Escape closes it", () => {
+    const { outside, input } = openWithShortcut();
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("closes on Escape when focus is on a result, and returns focus", () => {
+    const { outside, input } = openWithShortcut();
+    const [result] = screen.getAllByRole("option");
+    result?.focus();
+    if (result) fireEvent.keyDown(result, { key: "Escape" });
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it("keeps focus in the field when it opened from the field and Escape closes a focused result", () => {
+    render(<InlineHarness />);
+    const input = screen.getByRole("combobox");
+    input.focus();
+    fireEvent.click(input);
+    const [result] = screen.getAllByRole("option");
+    result?.focus();
+    if (result) fireEvent.keyDown(result, { key: "Escape" });
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("stays open when Escape cancels text composition", () => {
+    const { input } = openWithShortcut();
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("leaves focus to the browser when Tab closes it", () => {
+    const { input } = openWithShortcut();
+    // A canceled Tab would trap focus in the field.
+    expect(fireEvent.keyDown(input, { key: "Tab" })).toBe(true);
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("stays closed when a modal hides the page", () => {
+    document.body.classList.add("mac");
+    const { container } = render(<InlineHarness />);
+    container.setAttribute("aria-hidden", "true");
+    const outside = screen.getByRole("button", { name: "Outside", hidden: true });
+    outside.focus();
+    fireEvent.keyDown(outside, { key: "k", metaKey: true });
+    expect(screen.getByRole("combobox", { hidden: true }).getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(outside);
+  });
+});
+
 describe("Omnibar", () => {
   it("focuses the dialog input and lists the available places and actions", () => {
     const input = openBar();
 
     expect(document.activeElement).toBe(input);
-    expect(input).toHaveProperty("placeholder", "Search dashboard");
+    expect(input).toHaveProperty("placeholder", "Search");
     expect(optionNames()).toEqual(["New product", "Products", "Sales", "Payouts", "Community", "Discover"]);
     expect(within(screen.getByRole("group", { name: "Go to" })).getAllByRole("option")).toHaveLength(5);
     expect(activeOption(input)?.textContent).toBe("New product");
@@ -413,6 +499,16 @@ describe("Omnibar", () => {
 
   describe("keyboard shortcut", () => {
     const press = (init: KeyboardEventInit) => fireEvent.keyDown(document.body, { key: "k", code: "KeyK", ...init });
+
+    it("clears the query when the shortcut closes and immediately reopens search", () => {
+      const input = openBar();
+      fireEvent.change(input, { target: { value: "billing" } });
+      act(() => {
+        press({ ctrlKey: true });
+        press({ ctrlKey: true });
+      });
+      expect(screen.getByRole<HTMLInputElement>("combobox").value).toBe("");
+    });
 
     it("toggles on Ctrl+K and keeps the key from the browser", () => {
       render(<Harness />);

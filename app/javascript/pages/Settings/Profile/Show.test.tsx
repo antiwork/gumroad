@@ -56,10 +56,10 @@ vi.mock("@inertiajs/react", () => ({
   Link: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
 }));
 const canUpdate = vi.hoisted(() => ({ current: true }));
-const headerNav = vi.hoisted(() => ({ current: false }));
+const dashboardOmnibar = vi.hoisted(() => ({ current: false }));
 vi.mock("$app/components/LoggedInUser", () => ({
   useLoggedInUser: () => ({
-    headerNav: headerNav.current,
+    dashboardOmnibar: dashboardOmnibar.current,
     policies: { settings_profile: { update: canUpdate.current } },
   }),
 }));
@@ -172,13 +172,13 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  headerNav.current = false;
+  dashboardOmnibar.current = false;
   vi.clearAllMocks();
 });
 
 describe("Profile settings design tab", () => {
-  it.each([false, true])("only writes the selected tab to the URL during the header trial (%s)", (trial) => {
-    headerNav.current = trial;
+  it.each([false, true])("only writes the selected tab to the URL during the omnibar trial (%s)", (trial) => {
+    dashboardOmnibar.current = trial;
     renderDesignTab();
     expect(new URL(page.state.url, "http://localhost").searchParams.get("tab")).toBe(trial ? "design" : null);
   });

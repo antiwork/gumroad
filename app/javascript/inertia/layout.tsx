@@ -1,16 +1,17 @@
-import { usePage } from "@inertiajs/react";
+import { Book, Cog } from "@boxicons/react";
+import { Link, usePage } from "@inertiajs/react";
 import React from "react";
 
 import MetaTags, { type MetaTag } from "$app/layouts/components/MetaTags";
 
 import { Nav, type OmnibarNavigation } from "$app/components/client-components/Nav";
 import { CurrentSellerProvider, parseCurrentSeller } from "$app/components/CurrentSeller";
-import { HeaderNavContext } from "$app/components/HeaderNavContext";
+import { useAppDomain } from "$app/components/DomainSettings";
 import { type LoggedInUser, LoggedInUserProvider, parseLoggedInUser } from "$app/components/LoggedInUser";
 import { PageSearchProvider } from "$app/components/PageSearch";
-import { PageSlotsProvider, usePageSlotRefs } from "$app/components/PageSlots";
 import Alert, { type AlertPayload } from "$app/components/server-components/Alert";
 import { useFlashMessage } from "$app/components/useFlashMessage";
+import { WithTooltip } from "$app/components/WithTooltip";
 
 type PageProps = {
   omnibar_navigation?: OmnibarNavigation;
@@ -43,48 +44,86 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     usePage<PageProps>().props;
   useFlashMessage(flash);
   const loggedInUser = parseLoggedInUser(logged_in_user);
+  const enhanced = !!loggedInUser?.dashboardOmnibar && !is_mobile_app_web_view;
+  const [barSearchHost, setBarSearchHost] = React.useState<HTMLDivElement | null>(null);
+  const [isDesktop, setIsDesktop] = React.useState(() => desktopQuery()?.matches ?? false);
+  React.useLayoutEffect(() => {
+    const desktop = desktopQuery();
+    if (!desktop) return;
+    const sync = () => setIsDesktop(desktop.matches);
+    sync();
+    desktop.addEventListener("change", sync);
+    return () => desktop.removeEventListener("change", sync);
+  }, []);
+  const searchHost = enhanced && isDesktop ? barSearchHost : null;
 
   return (
     <LoggedInUserProvider value={loggedInUser}>
       <CurrentSellerProvider value={parseCurrentSeller(current_seller)}>
-        <PageSlotsProvider>
-          <MetaTags />
-          <Alert initial={null} />
-          {/* The sidebar sits beside the page on a wide screen; the header variant stays above it. */}
-          <PageSearchProvider>
-            <div
-              id="inertia-shell"
-              className={
-                loggedInUser?.headerNav
-                  ? "flex h-dvh flex-col lg:[--dashboard-header-height:4rem]"
-                  : "flex h-dvh flex-col lg:flex-row"
-              }
+        <MetaTags />
+        <Alert initial={null} />
+        <PageSearchProvider enabled={enhanced}>
+          <div
+            id="inertia-shell"
+            data-dashboard-omnibar={enhanced || undefined}
+            className="flex h-dvh flex-col lg:flex-row"
+          >
+            {logged_in_user && !is_mobile_app_web_view ? (
+              <Nav title="Dashboard" navigation={omnibar_navigation} searchHost={searchHost} />
+            ) : null}
+            <main
+              scroll-region=""
+              className="flex min-w-0 flex-1 flex-col overflow-y-auto [contain:paint] dashboard-omnibar:[scrollbar-gutter:stable]"
             >
-              {logged_in_user && !is_mobile_app_web_view ? (
-                <Nav title="Dashboard" navigation={omnibar_navigation} />
-              ) : null}
-              <main scroll-region="" className="flex flex-1 flex-col overflow-y-auto [contain:paint]">
-                {/* Without the nav there is no search bar, so pages keep their own search. */}
-                <HeaderNavContext.Provider
-                  value={!!loggedInUser?.headerNav && !!logged_in_user && !is_mobile_app_web_view}
-                >
-                  {children}
-                </HeaderNavContext.Provider>
-                <PageFooterSlot />
-              </main>
-            </div>
-          </PageSearchProvider>
-        </PageSlotsProvider>
+              {enhanced ? <AppBar searchRef={setBarSearchHost} /> : null}
+              {children}
+            </main>
+          </div>
+        </PageSearchProvider>
       </CurrentSellerProvider>
     </LoggedInUserProvider>
   );
 }
 
-// Where a form page's buttons go under the header nav: after the page, and pinned to the bottom
-// of the scrolling area so they are in reach however long the form is.
-const PageFooterSlot = () => {
-  const refs = usePageSlotRefs();
-  return <div ref={refs?.setFooter} className="sticky bottom-0 z-10 mt-auto empty:hidden" />;
+// Matches the `lg` breakpoint, where the app bar shows.
+const desktopQuery = () => (typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 64rem)") : null);
+
+// Search has one fixed slot here, so it stays in place when the page title or actions change.
+const AppBar = ({ searchRef }: { searchRef: React.RefCallback<HTMLDivElement> }) => {
+  const routeParams = { host: useAppDomain() };
+  return (
+    <div className="hidden shrink-0 items-center justify-between gap-4 bg-background px-8 py-3 lg:flex">
+      <div ref={searchRef} className="flex h-10 min-w-0" />
+      <nav aria-label="Help and settings" className="-mr-2.5 flex gap-1">
+        <AppBarLink
+          text="Help"
+          href={Routes.help_center_root_url(routeParams)}
+          icon={<Book pack="filled" className="size-5" />}
+        />
+        <AppBarLink
+          text="Settings"
+          href={Routes.settings_main_url(routeParams)}
+          icon={<Cog pack="filled" className="size-5" />}
+        />
+      </nav>
+    </div>
+  );
+};
+
+const AppBarLink = ({ text, href, icon }: { text: string; href: string; icon: React.ReactNode }) => {
+  // Saved renders this layout on the seller's subdomain, where Inertia cannot visit the app domain.
+  const Component = new URL(href, window.location.href).origin === window.location.origin ? Link : "a";
+  return (
+    <WithTooltip tip={text} position="bottom">
+      <Component
+        href={href}
+        aria-label={text}
+        className="grid size-10 place-items-center rounded text-foreground/75 hover:bg-body hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+      >
+        {icon}
+      </Component>
+    </WithTooltip>
+  );
 };
 
 export function PublicLayout({ children }: { children: React.ReactNode }) {

@@ -34,8 +34,7 @@ import { classNames } from "$app/utils/classNames";
 import { type OmnibarAgent, type OmnibarShortcut } from "$app/utils/omnibar";
 import { initTeamMemberReadOnlyAccess } from "$app/utils/team_member_read_only";
 
-import NavbarFooter from "$app/components/client-components/Nav/footer";
-import { HeaderNav } from "$app/components/client-components/Nav/header";
+import NavbarFooter, { AccountPopover } from "$app/components/client-components/Nav/footer";
 import { CloseOnNavigate } from "$app/components/CloseOnNavigate";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
 import { useAppDomain, useDiscoverUrl } from "$app/components/DomainSettings";
@@ -51,12 +50,13 @@ export type OmnibarNavigation = {
 };
 
 type Props = {
+  searchHost?: HTMLElement | null;
   navigation?: OmnibarNavigation | undefined;
   title: string;
   compact?: boolean;
 };
 
-export const matchesCurrentPath = ({
+const matchesCurrentPath = ({
   href,
   additionalPatterns = [],
   exactHrefMatch,
@@ -103,7 +103,7 @@ export const ClientNavLink = ({
       title={text}
       {...(onClick && { onClick })}
       className={classNames(
-        "flex items-center truncate border-y border-white/50 border-b-transparent px-6 py-4 no-underline last:border-b-white/50 hover:text-accent dark:border-foreground/50 dark:border-b-transparent dark:last:border-b-foreground/50",
+        "dashboard-nav-row flex items-center truncate border-y border-white/50 border-b-transparent px-6 py-4 no-underline last:border-b-white/50 hover:text-accent dark:border-foreground/50 dark:border-b-transparent dark:last:border-b-foreground/50",
         { "text-accent": !!ariaCurrent },
       )}
     >
@@ -123,7 +123,7 @@ export const ClientNavLink = ({
 // names, so renaming one here needs the same rename in app/models/dashboard_nav.rb.
 const CORE_ITEMS = ["home", "products", "sales", "payouts", "discover"];
 
-export type NavItem = {
+type NavItem = {
   key: string;
   // The existing per-row authorization gate, independent of promotion: a row the user may not open
   // does not appear even inside "Everything else".
@@ -151,7 +151,7 @@ const renderOverflowItem = ({ key, visible: _visible, keywords: _keywords, ...li
   <ClientNavLink key={key} {...link} prefetch={false} />
 );
 
-export const Nav = ({ navigation, ...props }: Props) => {
+export const Nav = ({ navigation, searchHost = null, ...props }: Props) => {
   const routeParams = { host: useAppDomain() };
   const dashboardRoot = Routes.root_url(routeParams);
   const loggedInUser = useLoggedInUser();
@@ -328,9 +328,9 @@ export const Nav = ({ navigation, ...props }: Props) => {
   const visibleItems = navItems.filter((item) => item.visible);
   const overflow = visibleItems.filter((item) => !isPinned(item));
 
-  const headerNav = !!loggedInUser?.headerNav;
-  const destinations = headerNav ? navigation : undefined;
-  const omnibar = useOmnibar(headerNav);
+  const dashboardOmnibar = !!loggedInUser?.dashboardOmnibar;
+  const destinations = dashboardOmnibar ? navigation : undefined;
+  const omnibar = useOmnibar(dashboardOmnibar);
   // Each opens the assistant's own chat with the question typed in; its Gumroad connector does the rest.
   const askQuestion = (question: string) => encodeURIComponent(`In my Gumroad store: ${question}`);
   const agents: OmnibarAgent[] = (loggedInUser?.askAgents ?? []).map((agent) =>
@@ -345,7 +345,7 @@ export const Nav = ({ navigation, ...props }: Props) => {
   const pages: OmnibarShortcut[] = [
     ...visibleItems.map(({ key, text, href, keywords, onClick }) => ({
       id: key,
-      showOnEmpty: !headerNav || ["products", "sales", "payouts"].includes(key),
+      showOnEmpty: !dashboardOmnibar || ["products", "sales", "payouts"].includes(key),
       title: text,
       href,
       keywords,
@@ -353,7 +353,7 @@ export const Nav = ({ navigation, ...props }: Props) => {
     })),
     {
       id: "settings",
-      showOnEmpty: !headerNav,
+      showOnEmpty: !dashboardOmnibar,
       title: "Settings",
       href: Routes.settings_main_url(routeParams),
       keywords: "account preferences",
@@ -372,7 +372,7 @@ export const Nav = ({ navigation, ...props }: Props) => {
       href: new URL(item.href, dashboardRoot).href,
     })),
     {
-      showOnEmpty: !headerNav,
+      showOnEmpty: !dashboardOmnibar,
       id: "help",
       title: "Help",
       href: Routes.help_center_root_url(routeParams),
@@ -402,7 +402,6 @@ export const Nav = ({ navigation, ...props }: Props) => {
   ].flatMap(({ allowed, ...action }) => (allowed ? [{ ...action, keywords: "create add" }] : []));
 
   const pinned = visibleItems.filter(isPinned);
-  // On trial: a horizontal header on wide screens. Phones keep the drawer either way.
   const panel = {
     pages,
     actions,
@@ -412,24 +411,23 @@ export const Nav = ({ navigation, ...props }: Props) => {
     query: omnibar.query,
     setQuery: omnibar.setQuery,
   };
-  // The header drops links from the end when it runs out of room, so the core ones go first.
-  const isCore = (item: NavItem) => CORE_ITEMS.includes(item.key);
-  const headerLinks = [...pinned.filter(isCore), ...pinned.filter((item) => !isCore(item))];
   return (
     <>
       <NavFramework
-        footer={<NavbarFooter />}
-        headerNav={headerNav}
+        account={dashboardOmnibar && searchHost ? <AccountPopover atTop /> : null}
+        // On desktop the app bar holds Help, and the account sits at the top.
+        footer={<NavbarFooter showAccountLinks={!dashboardOmnibar || !searchHost} />}
+        dashboardOmnibar={dashboardOmnibar}
         headerAction={
           <OmnibarTrigger
             variant="icon"
             onOpen={omnibar.show}
             canAsk={agents.length > 0}
-            className={headerNav ? "m-0 grid size-11 place-items-center p-0" : ""}
+            className={dashboardOmnibar ? "m-0 grid size-11 place-items-center p-0" : ""}
           />
         }
         search={
-          headerNav ? null : (
+          dashboardOmnibar ? null : (
             <OmnibarTrigger variant="field" onOpen={omnibar.show} className="mx-6 mb-6 hidden lg:flex" />
           )
         }
@@ -441,15 +439,13 @@ export const Nav = ({ navigation, ...props }: Props) => {
           {overflow.length > 0 ? <EverythingElse>{overflow.map(renderOverflowItem)}</EverythingElse> : null}
         </NavSection>
       </NavFramework>
-      {headerNav ? (
-        <HeaderNav
-          links={headerLinks}
-          more={overflow}
-          homeHref={Routes.root_url()}
-          search={<OmnibarTrigger variant="compact" onOpen={omnibar.show} canAsk={agents.length > 0} />}
-        />
-      ) : null}
-      <OmnibarDialog open={omnibar.open} sidebar={!headerNav} {...panel} />
+      <OmnibarDialog
+        open={omnibar.open}
+        onOpen={omnibar.show}
+        inlineHost={dashboardOmnibar ? searchHost : null}
+        legacy={!dashboardOmnibar}
+        {...panel}
+      />
     </>
   );
 };
@@ -495,7 +491,7 @@ const EverythingElse = ({ children }: { children: React.ReactNode }) => {
           // double rule against the next row; the last overflow item (or this button, when closed)
           // still needs an explicit bottom edge because the following node is a sibling, not a
           // last-child row.
-          "box-border flex w-full cursor-pointer items-center truncate border-y border-white/50 border-b-transparent px-6 py-4 text-left all-unset hover:text-accent dark:border-foreground/50 dark:border-b-transparent",
+          "dashboard-nav-row box-border flex w-full cursor-pointer items-center truncate border-y border-white/50 border-b-transparent px-6 py-4 text-left all-unset hover:text-accent dark:border-foreground/50 dark:border-b-transparent",
           !open && "border-b-white/50 dark:border-b-foreground/50",
         )}
       >

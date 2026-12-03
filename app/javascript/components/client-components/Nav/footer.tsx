@@ -13,18 +13,27 @@ import { NavLink, NavLinkDropdownItem, NavLinkDropdownMembershipItem } from "$ap
 import { DashboardNavProfilePopover } from "$app/components/ProfilePopover";
 import { Menu, MenuItem } from "$app/components/ui/Menu";
 
-/** The account menu: switch account, settings, log out. The header has no Help row, so its menu carries Help. */
-export const AccountPopover = ({ placement }: { placement: "sidebar" | "header" }) => {
+export const AccountPopover = ({ atTop = false }: { atTop?: boolean }) => {
   const routeParams = { host: useAppDomain() };
   const loggedInUser = useLoggedInUser();
   const currentSeller = useCurrentSeller();
   const teamMemberships = loggedInUser?.teamMemberships;
+  const enhanced = !!loggedInUser?.dashboardOmnibar;
+  const iconClass = enhanced ? "size-5 shrink-0 text-foreground/75" : "mx-1 size-5 shrink-0";
   const [showCreateBrandAccountModal, setShowCreateBrandAccountModal] = React.useState(false);
 
   return (
     <>
-      <DashboardNavProfilePopover user={currentSeller} placement={placement}>
-        <Menu className={classNames("flex flex-col border-0! shadow-none!", placement === "sidebar" && "dark:border!")}>
+      <DashboardNavProfilePopover user={currentSeller} enhanced={enhanced} atTop={atTop}>
+        <Menu
+          aria-label={enhanced ? "Account" : undefined}
+          className={classNames(
+            "flex flex-col border-0! shadow-none!",
+            enhanced
+              ? "p-1 dashboard-weights [&>[role^=menuitem]]:min-h-10 [&>[role^=menuitem]]:rounded-sm [&>[role^=menuitem]]:px-3"
+              : "dark:border!",
+          )}
+        >
           {teamMemberships != null && teamMemberships.length > 0 ? (
             <>
               {teamMemberships.map((teamMembership) => (
@@ -37,7 +46,7 @@ export const AccountPopover = ({ placement }: { placement: "sidebar" | "header" 
             <>
               <NavLinkDropdownItem
                 text="New Gumroad"
-                icon={<Plus pack="filled" className="mx-1 size-5 shrink-0" />}
+                icon={<Plus pack="filled" className={iconClass} aria-hidden />}
                 href="#"
                 onClick={(ev) => {
                   ev.preventDefault();
@@ -49,28 +58,20 @@ export const AccountPopover = ({ placement }: { placement: "sidebar" | "header" 
           ) : null}
           <NavLinkDropdownItem
             text="Settings"
-            icon={<Cog pack="filled" className="mx-1 size-5" />}
+            icon={<Cog pack="filled" className={iconClass} aria-hidden />}
             href={Routes.settings_main_url(routeParams)}
             component={Link}
           />
           <NavLinkDropdownItem
             text="Teams"
-            icon={<Group pack="filled" className="mx-1 size-5" />}
+            icon={<Group pack="filled" className={iconClass} aria-hidden />}
             href={Routes.settings_team_url(routeParams)}
             component={Link}
           />
-          {placement === "header" ? (
-            <NavLinkDropdownItem
-              text="Help"
-              icon={<Book pack="filled" className="mx-1 size-5" />}
-              href={Routes.help_center_root_url(routeParams)}
-              component={Link}
-            />
-          ) : null}
           <MenuItem asChild>
-            <Link href={Routes.logout_url(routeParams)} method="delete" className="all-unset">
-              <ArrowOutRightSquareHalf pack="filled" className="mx-1 size-5" />
-              Logout
+            <Link href={Routes.logout_url(routeParams)} method="delete" className="box-border all-unset">
+              <ArrowOutRightSquareHalf pack="filled" className={iconClass} aria-hidden />
+              <span className="min-w-0 truncate">Logout</span>
             </Link>
           </MenuItem>
         </Menu>
@@ -83,7 +84,7 @@ export const AccountPopover = ({ placement }: { placement: "sidebar" | "header" 
   );
 };
 
-function NavbarFooter() {
+function NavbarFooter({ showAccountLinks }: { showAccountLinks: boolean }) {
   const routeParams = { host: useAppDomain() };
   const currentSeller = useCurrentSeller();
 
@@ -96,12 +97,16 @@ function NavbarFooter() {
           href={Routes.dashboard_url(routeParams)}
         />
       ) : null}
-      <ClientNavLink
-        text="Help"
-        icon={<Book pack="filled" className="size-5" />}
-        href={Routes.help_center_root_url(routeParams)}
-      />
-      <AccountPopover placement="sidebar" />
+      {showAccountLinks ? (
+        <>
+          <ClientNavLink
+            text="Help"
+            icon={<Book pack="filled" className="size-5" />}
+            href={Routes.help_center_root_url(routeParams)}
+          />
+          <AccountPopover />
+        </>
+      ) : null}
     </>
   );
 }

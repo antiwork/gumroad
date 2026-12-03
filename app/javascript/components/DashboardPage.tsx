@@ -11,7 +11,6 @@ import { Button, NavigationButton } from "$app/components/Button";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
 import { useAppDomain } from "$app/components/DomainSettings";
 import { type EmailConfirmation, EmailConfirmationBanner } from "$app/components/EmailConfirmationBanner";
-import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { CliIcon } from "$app/components/icons/getting-started/CliIcon";
 import { CustomizeProfileIcon } from "$app/components/icons/getting-started/CustomizeProfileIcon";
 import { EmailBlastIcon } from "$app/components/icons/getting-started/EmailBlastIcon";
@@ -23,6 +22,7 @@ import { GettingStartedIconProps } from "$app/components/icons/getting-started/G
 import { MakeAccountIcon } from "$app/components/icons/getting-started/MakeAccountIcon";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Modal } from "$app/components/Modal";
+import { useHasPageSearchHost } from "$app/components/PageSearch";
 import { PasskeySetupPrompt } from "$app/components/PasskeySetupPrompt";
 import { ProductIconCell } from "$app/components/ProductsPage/ProductIconCell";
 import { DownloadTaxFormsPopover } from "$app/components/server-components/DashboardPage/DownloadTaxFormsPopover";
@@ -163,7 +163,7 @@ type GettingStartedItemProps = {
 
 const Greeter = () => (
   <Placeholder>
-    <PlaceholderImage src={placeholderImage} />
+    <PlaceholderImage src={placeholderImage} className="dashboard-omnibar:aspect-[2184/605]" />
     <h2>We're here to help you get paid for your work.</h2>
     <NavigationButton href={Routes.new_product_path()} color="accent">
       Create your first product
@@ -182,7 +182,7 @@ const GettingStartedItem = ({
   description,
   minimized,
 }: GettingStartedItemProps) => {
-  const headerNav = React.useContext(HeaderNavContext);
+  const dashboardOmnibar = useHasPageSearchHost();
   const commonClasses = "relative";
 
   const iconClasses = completed ? "text-green" : "text-dark-gray";
@@ -211,7 +211,7 @@ const GettingStartedItem = ({
   );
 
   if (completed) {
-    if (headerNav) {
+    if (dashboardOmnibar) {
       return (
         <div
           className="relative flex items-center justify-center rounded border border-border bg-background px-4 py-3 text-center text-foreground"
@@ -338,21 +338,21 @@ export const DashboardPage = ({
 }: DashboardPageProps) => {
   const loggedInUser = useLoggedInUser();
   const currentSeller = useCurrentSeller();
-  const headerNav = React.useContext(HeaderNavContext);
+  const dashboardOmnibar = useHasPageSearchHost();
   const needsFirstProduct = !getting_started_stats.first_product && !!loggedInUser?.policies.product.create;
   const connectedSocialNames = (social_connections ?? []).filter((c) => c.connected).map((c) => c.name);
   const [gettingStartedMinimized, setGettingStartedMinimized] = React.useState<boolean>(false);
   const [gettingStartedDismissed, setGettingStartedDismissed] = React.useState<boolean>(getting_started_dismissed);
   const [showDismissConfirmation, setShowDismissConfirmation] = React.useState<boolean>(false);
 
-  const ChecklistControl = headerNav ? "button" : "a";
-  const checklistControlProps = headerNav ? { type: "button" as const } : { href: "#" };
+  const ChecklistControl = dashboardOmnibar ? "button" : "a";
+  const checklistControlProps = dashboardOmnibar ? { type: "button" as const } : { href: "#" };
   const showGettingStarted =
     loggedInUser?.policies.settings_payments_user.show &&
     !gettingStartedDismissed &&
     Object.values(getting_started_stats).some((value) => !value);
   const checklistItems = GETTING_STARTED_ITEMS.flatMap((item) => {
-    if (!headerNav || item !== firstProductItem || getting_started_stats.first_product) return [item];
+    if (!dashboardOmnibar || item !== firstProductItem || getting_started_stats.first_product) return [item];
     return needsFirstProduct
       ? [{ ...item, name: "Create your first product", description: "Start with a draft." }]
       : [];
@@ -386,7 +386,7 @@ export const DashboardPage = ({
   };
 
   return (
-    <div>
+    <div className="dashboard-omnibar:dashboard-weights">
       <PageHeader
         title="Dashboard"
         actions={
@@ -394,7 +394,7 @@ export const DashboardPage = ({
             {tax_center_enabled
               ? null
               : Object.keys(tax_forms).length > 0 && <DownloadTaxFormsPopover taxForms={tax_forms} />}
-            {!headerNav && loggedInUser?.policies.product.create ? (
+            {!dashboardOmnibar && loggedInUser?.policies.product.create ? (
               <NavigationButton href={Routes.new_product_path()} color="accent">
                 New product
               </NavigationButton>
@@ -478,15 +478,15 @@ export const DashboardPage = ({
                   toggleGettingStarted();
                 }}
                 aria-label={
-                  headerNav
+                  dashboardOmnibar
                     ? undefined
                     : gettingStartedMinimized
                       ? "Expand getting started"
                       : "Minimize getting started"
                 }
-                aria-expanded={headerNav ? !gettingStartedMinimized : undefined}
-                aria-controls={headerNav ? "getting-started-items" : undefined}
-                className={cx("flex items-center gap-1", headerNav && "-my-2 min-h-11 cursor-pointer underline")}
+                aria-expanded={dashboardOmnibar ? !gettingStartedMinimized : undefined}
+                aria-controls={dashboardOmnibar ? "getting-started-items" : undefined}
+                className={cx("flex items-center gap-1", dashboardOmnibar && "-my-2 min-h-11 cursor-pointer underline")}
               >
                 <span>{gettingStartedMinimized ? "Show more" : "Show less"}</span>
                 {gettingStartedMinimized ? (
@@ -502,7 +502,10 @@ export const DashboardPage = ({
                   setShowDismissConfirmation(true);
                 }}
                 aria-label="Dismiss getting started"
-                className={cx("flex items-center", headerNav && "-my-2 -mr-3 size-11 cursor-pointer justify-center")}
+                className={cx(
+                  "flex items-center",
+                  dashboardOmnibar && "-my-2 -mr-3 size-11 cursor-pointer justify-center",
+                )}
               >
                 <X className="size-5" />
               </ChecklistControl>
@@ -565,7 +568,7 @@ export const DashboardPage = ({
         </div>
       ) : null}
 
-      {needsFirstProduct && (!headerNav || !showGettingStarted) ? (
+      {needsFirstProduct && (!dashboardOmnibar || !showGettingStarted) ? (
         <div className="p-4 md:p-8">
           <Greeter />
         </div>

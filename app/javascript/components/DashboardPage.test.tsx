@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CurrentSellerProvider, type CurrentSeller } from "$app/components/CurrentSeller";
 import { DashboardPage, type DashboardPageProps } from "$app/components/DashboardPage";
 import { DomainSettingsProvider } from "$app/components/DomainSettings";
-import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { LoggedInUserProvider, type LoggedInUser } from "$app/components/LoggedInUser";
+import { PageSearchProvider } from "$app/components/PageSearch";
 import { UserAgentProvider } from "$app/components/UserAgent";
 
 vi.mock("@inertiajs/react", () => ({
@@ -79,7 +79,7 @@ const loggedInUser: LoggedInUser = {
   },
   promotedNavItems: [],
   lazyLoadOffscreenDiscoverImages: false,
-  headerNav: false,
+  dashboardOmnibar: false,
 };
 
 const minor: CurrentSeller = {
@@ -136,9 +136,9 @@ const renderDashboard = (
           }}
         >
           <UserAgentProvider value={{ isMobile: false, locale: "en-US" }}>
-            <HeaderNavContext.Provider value={user.headerNav}>
+            <PageSearchProvider enabled={user.dashboardOmnibar}>
               <DashboardPage {...props} {...overrides} />
-            </HeaderNavContext.Provider>
+            </PageSearchProvider>
           </UserAgentProvider>
         </DomainSettingsProvider>
       </CurrentSellerProvider>
@@ -250,7 +250,7 @@ describe("DashboardPage New product button", () => {
     renderDashboard(
       minor,
       { getting_started_dismissed: false, getting_started_stats: { first_product: false } },
-      { ...creator, headerNav: true },
+      { ...creator, dashboardOmnibar: true },
     );
     const card = screen.getByRole("link", { name: /Create your first product/u });
     expect(card.parentElement?.children[2]).toBe(card);
@@ -259,10 +259,10 @@ describe("DashboardPage New product button", () => {
   });
 
   it("keeps one first-product link when the checklist is dismissed and removes it after creation", () => {
-    renderDashboard(minor, { getting_started_stats: { first_product: false } }, { ...creator, headerNav: true });
+    renderDashboard(minor, { getting_started_stats: { first_product: false } }, { ...creator, dashboardOmnibar: true });
     expect(screen.getByRole("link", { name: "Create your first product" })).toBeTruthy();
     cleanup();
-    renderDashboard(minor, { getting_started_stats: { first_product: true } }, { ...creator, headerNav: true });
+    renderDashboard(minor, { getting_started_stats: { first_product: true } }, { ...creator, dashboardOmnibar: true });
     expect(screen.queryByRole("link", { name: /^(New product|Create your first product)$/u })).toBeNull();
   });
 });

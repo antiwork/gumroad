@@ -131,7 +131,7 @@ const buildUser = (promotedNavItems: string[]): LoggedInUser => ({
   willCopyBankPayout: false,
   promotedNavItems,
   lazyLoadOffscreenDiscoverImages: false,
-  headerNav: false,
+  dashboardOmnibar: false,
   policies: {
     affiliate_requests_onboarding_form: { update: true },
     direct_affiliate: { create: true, update: true },
@@ -401,34 +401,22 @@ describe("dashboard nav progressive disclosure", () => {
   });
 });
 
-describe("dashboard header nav", () => {
-  const navs = () => screen.getAllByRole("navigation", { name: "Main" });
-  // The destinations: the links that carry a key, in the order they are laid out.
-  const linkTexts = (nav: HTMLElement) => [...nav.querySelectorAll("a[data-key]")].map((link) => link.textContent);
-
-  it("is not rendered unless the user is on the trial", () => {
-    renderNav();
-
-    expect(navs()).toHaveLength(1);
-    expect(navs()[0]?.className.split(" ")).not.toContain("lg:hidden");
-  });
-
-  it("replaces the sidebar on a wide screen and leaves the drawer to phones", () => {
+describe("dashboard sidebar", () => {
+  it.each([false, true])("uses one sidebar with the omnibar enabled (%s)", (enabled) => {
     renderNav({
       withUser: (user) => {
-        user.headerNav = true;
+        user.dashboardOmnibar = enabled;
       },
     });
-
-    const [drawer, header] = navs();
-    expect(drawer?.className.split(" ")).toContain("lg:hidden");
-    expect(header?.className.split(" ")).toEqual(expect.arrayContaining(["hidden", "lg:flex"]));
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("button", { name: "Everything else" })).toBeTruthy();
+    expect(within(nav).getByRole("button", { name: "Toggle navigation" })).toBeTruthy();
   });
 
   it("opens one dialog from the shortcut", () => {
     renderNav({
       withUser: (user) => {
-        user.headerNav = true;
+        user.dashboardOmnibar = true;
       },
     });
     fireEvent.keyDown(document, { key: "k", ctrlKey: true });
@@ -440,7 +428,7 @@ describe("dashboard header nav", () => {
   it("opens the phone search dialog on the tap", () => {
     renderNav({
       withUser: (user) => {
-        user.headerNav = true;
+        user.dashboardOmnibar = true;
       },
     });
     const bar = screen.getByRole("link", { name: "Gumroad home" }).parentElement;
@@ -449,31 +437,6 @@ describe("dashboard header nav", () => {
     fireEvent.click(within(bar).getByRole("button", { name: "Search" }));
 
     expect(within(screen.getByRole("dialog", { name: "Search" })).getByRole("combobox")).toBeTruthy();
-  });
-
-  // The header drops links from the end when it runs out of room.
-  it("puts the core destinations before the promoted ones", () => {
-    renderNav({
-      promoted: ["profile", "workflows"],
-      withUser: (user) => {
-        user.headerNav = true;
-      },
-    });
-
-    const header = navs()[1];
-    if (!header) throw new Error("Expected the header nav");
-    expect(linkTexts(header).slice(0, 7)).toEqual([
-      "Home",
-      "Products",
-      "Sales",
-      "Payouts",
-      "Discover",
-      "Profile",
-      "Workflows",
-    ]);
-    expect(within(header).queryByRole("link", { name: "Emails" })).toBeNull();
-    fireEvent.click(within(header).getByRole("button", { name: "More" }));
-    expect(within(header).getByRole("link", { name: "Emails" })).toBeTruthy();
   });
 });
 
@@ -541,12 +504,12 @@ describe("dashboard nav search", () => {
     expect(sessionStorage.getItem("communities:referrer")).toBe("/customers?query=ada");
   });
 
-  it.each([true, false])("limits the microphone change to the header trial (%s)", (trial) => {
+  it.each([true, false])("limits the microphone change to the omnibar trial (%s)", (trial) => {
     Reflect.set(window, "webkitSpeechRecognition", vi.fn());
     try {
       renderNav({
         withUser: (user) => {
-          user.headerNav = trial;
+          user.dashboardOmnibar = trial;
         },
       });
       openSearch();
