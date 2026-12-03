@@ -270,6 +270,11 @@ alert_on_sellers_with_fraud_dispute_spike:
   class: AlertOnSellersWithFraudDisputeSpikeJob
   queue: low
   description: Reports sellers whose recent sales are drawing fraud disputes and early fraud warnings in bulk
+alert_on_sellers_with_concentrated_prices:
+  cron: "30 11 * * *" # UTC 11:30, with the other daily risk scans
+  class: AlertOnSellersWithConcentratedPricesJob
+  queue: low
+  description: Reports sellers whose paid sales concentrate on a few fixed prices, the shape of a storefront reselling an off-platform price list
 recover_stranded_buyers:
   cron: "40 11 * * *" # UTC 11:40 — after the 11:10 alert, so the report and the recovery read the same day's scan
   class: RecoverStrandedBuyersJob

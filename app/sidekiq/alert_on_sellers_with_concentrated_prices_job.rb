@@ -7,18 +7,55 @@ class AlertOnSellersWithConcentratedPricesJob
   sidekiq_options retry: 2, queue: :low
 
   MAX_REPORTED = 25
+  # The daily delta is the point of this report: a seller is reported once, and again only when the
+  # concentration got worse, so the same accounts do not headline the room every morning.
+  SHARE_RISE = 0.05
+  PAID_SALES_RISE = 50
+  STATE_TTL = 180.days
 
   def perform
     scan = Radar::SellerPriceConcentrationScanService.call
+    sellers = new_or_worse(scan[:sellers])
 
-    return if scan[:sellers].empty?
+    return if sellers.empty?
 
-    InternalNotificationWorker.perform_async("risk", "Sellers whose sales concentrate on a few fixed prices", message_for(scan))
+    remember(sellers)
+    InternalNotificationWorker.perform_async("risk", "Sellers whose sales concentrate on a few fixed prices", message_for(sellers))
   end
 
   private
-    def message_for(scan)
-      sellers = scan[:sellers]
+    def new_or_worse(sellers)
+      sellers.select { |seller| worth_reporting?(seller, last_report(seller[:seller_id])) }
+    end
+
+    def worth_reporting?(seller, last)
+      return true if last.nil?
+
+      seller[:share].to_f >= last["share"].to_f + SHARE_RISE ||
+        seller[:paid_sales].to_i >= last["paid_sales"].to_i + PAID_SALES_RISE
+    end
+
+    def last_report(seller_id)
+      report = $redis.get(state_key(seller_id))
+      report ? JSON.parse(report) : nil
+    rescue *REDIS_TRANSPORT_ERRORS, JSON::ParserError
+      nil
+    end
+
+    def remember(sellers)
+      sellers.each do |seller|
+        $redis.set(state_key(seller[:seller_id]),
+                   { share: seller[:share], paid_sales: seller[:paid_sales] }.to_json, ex: STATE_TTL.to_i)
+      end
+    rescue *REDIS_TRANSPORT_ERRORS => e
+      Rails.logger.warn("AlertOnSellersWithConcentratedPricesJob: could not record the reported sellers (#{e.class})")
+    end
+
+    def state_key(seller_id)
+      "alert_on_sellers_with_concentrated_prices:#{seller_id}"
+    end
+
+    def message_for(sellers)
       lines = sellers.first(MAX_REPORTED).map { |seller| line_for(seller) }
       omitted = sellers.size - lines.size
       service = Radar::SellerPriceConcentrationScanService
