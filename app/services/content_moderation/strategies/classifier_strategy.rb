@@ -206,7 +206,7 @@ class ContentModeration::Strategies::ClassifierStrategy
         # producing hundreds of noise events a month with no action to take.
         Rails.logger.warn(
           "ContentModeration::ClassifierStrategy could not moderate any image " \
-          "(#{skipped_urls.size + unfetchable_urls.size + unsupported_urls.size}/#{@image_urls.size} rejected by OpenAI); text was moderated, continuing with text-only result"
+          "(#{skipped_urls.size + unfetchable_urls.size + unsupported_urls.size + endpoint_failure_urls.size}/#{@image_urls.size} rejected by OpenAI); text was moderated, continuing with text-only result"
         )
       else
         # No text and no image could be moderated — the content got zero
@@ -215,7 +215,7 @@ class ContentModeration::Strategies::ClassifierStrategy
         ErrorNotifier.notify(
           "ContentModeration::ClassifierStrategy could not moderate any image",
           image_url_count: @image_urls.size,
-          skipped_urls: (skipped_urls + unfetchable_urls + unsupported_urls).map { |url| loggable_url(url) },
+          skipped_urls: (skipped_urls + unfetchable_urls + unsupported_urls + endpoint_failure_urls).map { |url| loggable_url(url) },
         )
         return Result.new(
           status: "flagged",
