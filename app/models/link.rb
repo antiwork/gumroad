@@ -1660,7 +1660,7 @@ class Link < ApplicationRecord
   # positional because callers pass params as bare keywords.
   def cart_item(params, prebuilt_options = nil)
     attrs = {}
-    attrs[:rental] = !!params[:rent] && purchase_type != "buy_only"
+    attrs[:rental] = ActiveModel::Type::Boolean.new.cast(params[:rent]) == true && purchase_type != "buy_only"
     attrs[:options] = prebuilt_options || options
     requested = attrs[:options].find { |o| o[:id] == params[:option] }
     # A closed tier reports quantity 0. Selecting it here makes checkout add a zero-quantity item.

@@ -678,4 +678,20 @@ describe Link do
       expect(product.html_safe_description).to include("Changed body")
     end
   end
+
+  describe "#cart_item rent param" do
+    let(:product) { create(:product, purchase_type: "buy_and_rent", rental_price_cents: 99) }
+
+    it "reads the string rent=false as not a rental" do
+      expect(product.cart_item(rent: "false")[:rental]).to eq(false)
+    end
+
+    it "reads the string rent=true as a rental" do
+      expect(product.cart_item(rent: "true")[:rental]).to eq(true)
+    end
+
+    it "is not a rental when rent is missing" do
+      expect(product.cart_item({})[:rental]).to eq(false)
+    end
+  end
 end
