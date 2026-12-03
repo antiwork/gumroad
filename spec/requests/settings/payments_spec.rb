@@ -2799,6 +2799,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         fill_in("DNI number", with: "00000000-0")
 
         fill_in("Pay to the order of", with: "barnabas ngagy")
+        select("Savings", from: "Account Type")
         fill_in("Account number", with: "99934500012345670024")
         fill_in("Confirm account number", with: "99934500012345670024")
 
@@ -2818,6 +2819,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         expect(compliance_info.phone).to eq("+5114213365")
         expect(compliance_info.birthday).to eq(Date.new(1980, 1, 1))
         expect(@user.reload.active_bank_account.send(:account_number_decrypted)).to eq("99934500012345670024")
+        expect(@user.reload.active_bank_account.account_type).to eq("savings")
       end
     end
 
