@@ -81,7 +81,12 @@ class Pages::ProfileData
     # two offset slices could overlap or skip a row at their boundary. Pages::ProductPrices
     # must slice on the identical order or a paged card loses its price.
     seller.products.alive.not_archived.not_draft
-          .includes(:thumbnail_alive, display_asset_previews: { file_attachment: :blob })
+          # Prices resolve through prices and variants, so the same preload the price map uses
+          # keeps `price_formatted_verbose` from costing a query per product on an uncached rebuild.
+          .includes(:thumbnail_alive, :alive_prices, :skus,
+                    display_asset_previews: { file_attachment: :blob },
+                    tiers: :alive_prices,
+                    variant_categories_alive: :alive_variants, alive_variants: :alive_prices)
           .order(created_at: :desc, id: :desc).offset(offset).limit(limit).map do |product|
       {
         name: product.name,
