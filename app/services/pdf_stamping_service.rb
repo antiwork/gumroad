@@ -78,7 +78,9 @@ module PdfStampingService
     return if purchase_id.blank?
 
     request_buyer_notification!(purchase_id)
-    enqueued = Rails.cache.fetch(cache_key_for_purchase(purchase_id), expires_in: 4.hours) do
+    # A dropped enqueue returns nil. Caching that nil would hide a stampable purchase from
+    # this path for four more hours on top of whatever dropped the enqueue.
+    enqueued = Rails.cache.fetch(cache_key_for_purchase(purchase_id), expires_in: 4.hours, skip_nil: true) do
       StampPdfForPurchaseJob.set(queue: :critical).perform_async(purchase_id, true).presence
     end
     DeliverFilesReadyNotificationJob.perform_in(5.seconds, purchase_id)

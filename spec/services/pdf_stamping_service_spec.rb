@@ -75,6 +75,21 @@ describe PdfStampingService do
       expect(DeliverFilesReadyNotificationJob).to have_enqueued_sidekiq_job(purchase.id)
       expect(described_class.buyer_notification_requested?(purchase.id)).to be(true)
     end
+
+    it "does not cache a dropped enqueue, so the next click asks for a stamp again" do
+      stamp_queue = double("critical queue")
+      calls = 0
+      allow(StampPdfForPurchaseJob).to receive(:set).and_return(stamp_queue)
+      allow(stamp_queue).to receive(:perform_async) do
+        calls += 1
+        nil
+      end
+
+      described_class.enqueue_buyer_download_stamp!(purchase.id)
+      described_class.enqueue_buyer_download_stamp!(purchase.id)
+
+      expect(calls).to eq(2)
+    end
   end
 
   describe ".deliver_files_ready_notification!" do
