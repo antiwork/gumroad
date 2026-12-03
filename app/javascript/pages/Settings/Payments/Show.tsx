@@ -753,6 +753,9 @@ export default function PaymentsPage() {
     if (form.data.bank_account.type === "ColombiaBankAccount" && !form.data.bank_account.account_type) {
       markFieldInvalid("account_type");
     }
+    if (form.data.bank_account.type === "PeruBankAccount" && !form.data.bank_account.account_type) {
+      markFieldInvalid("account_type");
+    }
     if (form.data.bank_account.type === "SaudiArabiaBankAccount" && !form.data.bank_account.bank_code) {
       markFieldInvalid("bank_code");
     }

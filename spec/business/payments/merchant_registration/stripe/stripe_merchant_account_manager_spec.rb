@@ -5877,6 +5877,7 @@ describe StripeMerchantAccountManager, :vcr do
             country: "PE",
             currency: "pen",
             account_number: "99934500012345670024",
+            account_type: "checking"
           },
           settings: {
             payouts: {

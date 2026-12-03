@@ -34,7 +34,7 @@ class UpdatePayoutMethod
     MexicoBankAccount.name => { class: MexicoBankAccount, permitted_params: [] },
     ArgentinaBankAccount.name => { class: ArgentinaBankAccount, permitted_params: [] },
     LiechtensteinBankAccount.name => { class: LiechtensteinBankAccount, permitted_params: [] },
-    PeruBankAccount.name => { class: PeruBankAccount, permitted_params: [] },
+    PeruBankAccount.name => { class: PeruBankAccount, permitted_params: [:account_type] },
     NorwayBankAccount.name => { class: NorwayBankAccount, permitted_params: [] },
     IndianBankAccount.name => { class: IndianBankAccount, permitted_params: [:ifsc] },
     VietnamBankAccount.name => { class: VietnamBankAccount, permitted_params: [:bank_code] },
