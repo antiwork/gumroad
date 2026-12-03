@@ -29,6 +29,10 @@ class AutoTopUpNegativeDestinationBalancesJob
   # expired-but-still-in-flight lock lets a second run acquire it and mint its own transfer_key
   # off a stale snapshot — the same race the lock exists to prevent, just delayed past its TTL.
   LOCK_TTL = 20.minutes
+
+  # Stripe's rejection for a destination that cannot receive any transfer; it never clears on retry.
+  NO_TRANSFER_CAPABILITY = /destination account needs to have at least one of the following capabilities enabled: transfers/
+  private_constant :NO_TRANSFER_CAPABILITY
   LOCK_RELEASE_SCRIPT = <<~LUA.squish
     if redis.call('get', KEYS[1]) == ARGV[1] then
       return redis.call('del', KEYS[1])
@@ -314,6 +318,9 @@ class AutoTopUpNegativeDestinationBalancesJob
         # A rescue-body exception bypasses the sibling rescue and would abort the other accounts.
         persist_with_retries(transfer_key)
         return { entry:, verdict: :escalate, reason: "#{e.class}: #{e.message}; rejection bookkeeping failed (#{bookkeeping_error.class}: #{bookkeeping_error.message}); verify saved state at #{transfer_key} and #{unresolved_key}" }
+      end
+      if e.is_a?(Stripe::InvalidRequestError) && e.message.to_s.match?(NO_TRANSFER_CAPABILITY)
+        return { entry:, verdict: :escalate, reason: "destination Stripe account has no transfer capability — cannot be topped up; the balance needs a write-off or another collection route (#{e.message})" }
       end
       { entry:, verdict: :error, reason: "#{e.class}: #{e.message}" }
     rescue => e

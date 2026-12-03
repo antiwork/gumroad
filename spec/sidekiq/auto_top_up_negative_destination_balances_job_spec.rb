@@ -1102,6 +1102,25 @@ describe AutoTopUpNegativeDestinationBalancesJob do
     Feature.deactivate(:auto_topup_negative_destination_balances)
   end
 
+  it "withholds, not fails, a destination with no Stripe transfer capability" do
+    residue_row(-728_50)
+    make_payable
+    Feature.activate(:auto_topup_negative_destination_balances)
+
+    allow(StripeTransferInternallyToCreator).to receive(:transfer_funds_to_account)
+      .and_raise(Stripe::InvalidRequestError.new("Your destination account needs to have at least one of the following capabilities enabled: transfers, crypto_transfers, legacy_payments", nil))
+
+    described_class.new.perform
+
+    expect(InternalNotificationWorker).to have_received(:perform_async) do |_room, subject, message|
+      expect(subject).to eq("NEEDS HUMAN: Negative destination balance top-ups")
+      expect(message).not_to include("ALL FAILED")
+      expect(message).to include("ESCALATE #{seller.email} — destination Stripe account has no transfer capability")
+    end
+  ensure
+    Feature.deactivate(:auto_topup_negative_destination_balances)
+  end
+
   it "does not raise the all-failed flag on a dry run, which never tops anything up by design" do
     residue_row(-728_50)
     make_payable
