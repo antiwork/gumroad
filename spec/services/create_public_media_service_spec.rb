@@ -18,6 +18,18 @@ describe CreatePublicMediaService do
     )
   end
 
+  # The media download is bounded to the request budget, so stubs of SsrfFilter.get carry the same
+  # options the service passes or they no longer match the real call.
+  def fetch_options
+    {
+      max_redirects: CreatePublicMediaService::FETCH_MAX_REDIRECTS,
+      http_options: {
+        open_timeout: CreatePublicMediaService::FETCH_OPEN_TIMEOUT_SECONDS,
+        read_timeout: CreatePublicMediaService::FETCH_READ_TIMEOUT_SECONDS,
+      }
+    }
+  end
+
   # Stub SsrfFilter.get the same way the thumbnail specs do: a fake Net::HTTP response backed by a
   # fixture file, yielded to the streaming block and returned.
   def stub_remote_file(url, fixture_name, content_type, content_length: nil, response_class: Net::HTTPOK)
@@ -41,7 +53,7 @@ describe CreatePublicMediaService do
       end
     end.new
 
-    allow(SsrfFilter).to receive(:get).with(url).and_yield(response).and_return(response)
+    allow(SsrfFilter).to receive(:get).with(url, fetch_options).and_yield(response).and_return(response)
   end
 
   describe "#process with a remote url" do
@@ -59,7 +71,7 @@ describe CreatePublicMediaService do
       expect(file.display_name).to eq("My logo")
       expect(file.file).to be_attached
       expect(file.file_group).to eq("image")
-      expect(SsrfFilter).to have_received(:get).with(url)
+      expect(SsrfFilter).to have_received(:get).with(url, fetch_options)
     end
 
     it "derives the file extension from the sniffed bytes when the url has none" do
@@ -134,7 +146,7 @@ describe CreatePublicMediaService do
 
     it "reports an invalid url instead of raising when the SSRF guard rejects the host" do
       url = "https://internal.example.com/secret.png"
-      allow(SsrfFilter).to receive(:get).with(url).and_raise(SsrfFilter::PrivateIPAddress.new("private"))
+      allow(SsrfFilter).to receive(:get).with(url, fetch_options).and_raise(SsrfFilter::PrivateIPAddress.new("private"))
 
       result = described_class.new(seller:, url:).process
 
@@ -151,10 +163,21 @@ describe CreatePublicMediaService do
 
     it "reports a friendly error when the remote fetch fails" do
       url = "https://example.com/missing.png"
-      allow(SsrfFilter).to receive(:get).with(url).and_raise(SocketError.new("nope"))
+      allow(SsrfFilter).to receive(:get).with(url, fetch_options).and_raise(SocketError.new("nope"))
 
       result = described_class.new(seller:, url:).process
 
+      expect(result).not_to be_success
+      expect(result.error_message).to match(/couldn't download/i)
+    end
+
+    it "bounds the outbound fetch to the request budget so a stalled host cannot outlive the request" do
+      url = "https://slow.example.com/logo.png"
+      allow(SsrfFilter).to receive(:get).and_raise(Net::ReadTimeout.new("stalled"))
+
+      result = described_class.new(seller:, url:).process
+
+      expect(SsrfFilter).to have_received(:get).with(url, fetch_options)
       expect(result).not_to be_success
       expect(result.error_message).to match(/couldn't download/i)
     end
