@@ -9,6 +9,9 @@ class ForeignWebhooksController < ApplicationController
     SENDGRID_GUMROAD_TRANSACTIONS_WEBHOOK_PUBLIC_KEY
   ].freeze
 
+  # Version 1 signs with SHA1. Every topic that posts here must have SignatureVersion=2.
+  SNS_SIGNATURE_VERSION = "2"
+
   skip_before_action :verify_authenticity_token
 
   # Every sender here redelivers on a non-2xx, so a failed enqueue answers 503 to get the
@@ -122,7 +125,8 @@ class ForeignWebhooksController < ApplicationController
     # an arbitrary client sent. Anything that is not a JSON object is a rejected sender, not a 500.
     def validate_sns_webhook
       body = request.raw_post
-      return if sns_notification?(body) && sns_authentic?(body)
+      notification = parse_sns_notification(body)
+      return if notification && notification["SignatureVersion"] == SNS_SIGNATURE_VERSION && sns_authentic?(body)
 
       render json: { success: false }, status: :bad_request
     end
@@ -134,10 +138,11 @@ class ForeignWebhooksController < ApplicationController
       false
     end
 
-    def sns_notification?(body)
-      JSON.parse(body).is_a?(Hash)
+    def parse_sns_notification(body)
+      parsed = JSON.parse(body)
+      parsed if parsed.is_a?(Hash)
     rescue JSON::ParserError
-      false
+      nil
     end
 
     def validate_stripe_webhook(endpoint_secret)

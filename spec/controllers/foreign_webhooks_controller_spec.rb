@@ -519,6 +519,7 @@ describe ForeignWebhooksController do
     let(:notification) do
       {
         "Type" => "Notification",
+        "SignatureVersion" => "2",
         "Message" => {
           "detail" => {
             "jobId" => "abcd",
@@ -542,6 +543,13 @@ describe ForeignWebhooksController do
         post :mediaconvert, body: notification.to_json, as: :json
 
         expect(HandleSnsMediaconvertEventWorker).to have_enqueued_sidekiq_job(notification)
+      end
+
+      it "rejects a notification signed with SignatureVersion 1" do
+        post :mediaconvert, body: notification.merge("SignatureVersion" => "1").to_json, as: :json
+
+        expect(response).to be_a_bad_request
+        expect(HandleSnsMediaconvertEventWorker.jobs.size).to eq(0)
       end
     end
 
@@ -574,7 +582,7 @@ describe ForeignWebhooksController do
   end
 
   describe "POST sns_aws_config" do
-    let(:notification) { { "configurationItemDiff" => { "changeType" => "UPDATE" } } }
+    let(:notification) { { "SignatureVersion" => "2", "configurationItemDiff" => { "changeType" => "UPDATE" } } }
 
     context "when SNS notification is valid" do
       before do
@@ -585,6 +593,13 @@ describe ForeignWebhooksController do
         post :sns_aws_config, body: notification.to_json, as: :json
 
         expect(HandleSnsAwsConfigEventWorker).to have_enqueued_sidekiq_job(notification)
+      end
+
+      it "rejects a notification with no SignatureVersion" do
+        post :sns_aws_config, body: notification.except("SignatureVersion").to_json, as: :json
+
+        expect(response).to be_a_bad_request
+        expect(HandleSnsAwsConfigEventWorker.jobs.size).to eq(0)
       end
     end
 
