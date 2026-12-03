@@ -40,6 +40,7 @@ class Subscription < ApplicationRecord
 
   AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED = Object.new
   INDIA_CARD_MANDATE_PENDING_RESTART_FEATURE = :india_card_mandate_pending_restart
+  INDIAN_CARD_MANDATE_REFUSAL_LIMIT = 3
   private_constant :AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED
 
   module ResubscriptionReason
@@ -549,6 +550,29 @@ class Subscription < ApplicationRecord
         CustomerLowPriorityMailer.subscription_indian_card_mandate_invalid(id).deliver_later(queue: "low")
       end
     end
+  end
+
+  # Stripe can report a mandate active and still refuse every renewal on it (a mandate registered in another
+  # currency than the renewal's, for one). Each refusal pauses renewals again and emails the buyer, so the
+  # retries end here and the buyer is asked for a new mandate. The limit leaves room for a mandate that was
+  # only pending when the first attempts ran.
+  def end_refused_indian_card_mandate!
+    return false unless renewal_disabled_due_to_indian_card_mandate? && stripe_mandate_id.present?
+    return false if indian_card_mandate_requires_reauthorization? || indian_card_mandate_held?
+
+    card_id = credit_card_to_charge&.id
+    return false if card_id.nil?
+
+    refusals = purchases.failed
+                        .where(credit_card_id: card_id, stripe_error_code: "payment_intent_mandate_invalid")
+                        .where("created_at >= ?", end_time_of_last_paid_period || created_at)
+                        .count
+    return false if refusals < INDIAN_CARD_MANDATE_REFUSAL_LIMIT
+
+    ErrorNotifier.notify("Stripe keeps refusing an Indian card mandate it reports as usable", subscription: external_id, mandate_id: stripe_mandate_id, refusals:)
+    # The buyer was emailed at each refusal, so this sends nothing more.
+    require_indian_card_mandate_reauthorization!(clear_existing_mandate: true)
+    indian_card_mandate_requires_reauthorization?
   end
 
   def restore_indian_card_mandate_after_failed_reauthorization!(expected_credit_card_id: nil)
