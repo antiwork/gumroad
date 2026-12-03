@@ -7,7 +7,6 @@ class UserComplianceInfo < ApplicationRecord
   include Immutable
   include UserComplianceInfo::BusinessTypes
   include JsonData
-  include SensitiveFieldEncryption
 
   stripped_fields :first_name, :last_name, :street_address, :city, :zip_code, :business_name, :business_street_address, :business_city, :business_zip_code, on: :create
 
@@ -36,8 +35,7 @@ class UserComplianceInfo < ApplicationRecord
   validate :guardian_is_only_attached_once_to_a_live_revision, on: :update
   validate :guardian_belongs_to_the_same_seller
 
-  encrypts_sensitive_field :individual_tax_id
-  encrypts_sensitive_field :business_tax_id
+  encrypts :individual_tax_id, :business_tax_id, previous: { encryptor: StrongboxRsaDecryptor.new }
   serialize :verticals, type: Array, coder: YAML
 
   validate :birthday_is_over_minimum_age

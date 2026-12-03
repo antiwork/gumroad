@@ -83,6 +83,10 @@ module Gumroad
     config.active_support.cache_format_version = 7.1
     config.active_storage.variant_processor = :mini_magick
 
+    # Tax IDs and bank account numbers (see StrongboxRsaDecryptor).
+    config.active_record.encryption.primary_key = GlobalConfig.get("ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY")
+    config.active_record.encryption.key_derivation_salt = GlobalConfig.get("ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT")
+
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.

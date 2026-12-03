@@ -58,7 +58,6 @@ class UserComplianceInfoRequest < ApplicationRecord
       next if field == UserComplianceInfoFields::Individual::NATIONALITY && user_compliance_info.is_individual?
 
       field_value = user_compliance_info.send(field)
-      field_value = field_value.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")) if field_value.is_a?(Strongbox::Lock)
       next if field_value.blank?
 
       field_filter = UserComplianceInfoFieldProperty.property_for_field(

@@ -752,7 +752,7 @@ class Api::Internal::Admin::UsersController < Api::Internal::Admin::BaseControll
     def tax_id_last_four(encrypted_tax_id)
       return nil if encrypted_tax_id.blank?
 
-      encrypted_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).to_s[-4..]
+      encrypted_tax_id.to_s[-4..]
     end
 
     def open_compliance_info_requests(user)
