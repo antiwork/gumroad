@@ -418,7 +418,7 @@ describe OfferCode do
   end
 
   describe "deleting a code that is a product's default discount" do
-    it "refuses while the code still applies to the product" do
+    it "refuses while the code still prices the product" do
       code = create(:offer_code, user: @product.user, products: [@product], valid_at: 1.day.ago, expires_at: 1.day.from_now)
       @product.update!(default_offer_code_id: code.id)
 

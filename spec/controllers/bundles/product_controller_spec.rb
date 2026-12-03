@@ -114,7 +114,8 @@ describe Bundles::ProductController, inertia: true do
 
       put :update, params: { bundle_id: bundle.external_id, price_cents: 2000, default_offer_code_id: offer_code.external_id }
 
-      expect(response).to be_successful
+      expect(response).to have_http_status(:see_other)
+      expect(bundle.reload.price_cents).to eq(2000)
     end
 
     # A product-specific fixed-amount code is not detached or currency-checked
