@@ -119,7 +119,13 @@ module WithProductFiles
           existing_files_by_external_id[product_file.external_id] = product_file
         end
         save_subtitle_files(product_file, subtitle_files_params)
-        product_file.thumbnail.attach thumbnail_signed_id if thumbnail_signed_id.present?
+        if thumbnail_signed_id.present?
+          # A tab left open across a thumbnail purge echoes a signed id whose blob is gone. attach()
+          # resolves it with find_signed!, whose RecordNotFound reaches the editor's catch-all 422
+          # with no actionable field; skip the dangling reference instead.
+          blob = ActiveStorage::Blob.find_signed(thumbnail_signed_id)
+          product_file.thumbnail.attach(blob) if blob
+        end
       rescue ActiveRecord::RecordInvalid => e
         link&.errors&.add(:base, "#{file_params[:url]} is not a valid URL.") if e.message.include?("#{file_params[:url]} is not a valid URL.")
         link&.errors&.add(:base, "Please upload a thumbnail in JPG, PNG, or GIF format.") if e.message.include?("Please upload a thumbnail in JPG, PNG, or GIF format.")
