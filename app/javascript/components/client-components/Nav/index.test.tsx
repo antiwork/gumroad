@@ -441,7 +441,7 @@ describe("dashboard sidebar", () => {
 });
 
 describe("dashboard nav search", () => {
-  // The phone header's icon and the sidebar's field both render here; CSS shows one at a time.
+  // The phone bar's field renders here; the desktop field needs a host from the layout.
   const openSearch = () => {
     const [trigger] = screen.getAllByRole("button", { name: "Search" });
     if (!trigger) throw new Error("Expected a search trigger in the nav");

@@ -419,11 +419,12 @@ export const Nav = ({ navigation, searchHost = null, ...props }: Props) => {
         footer={<NavbarFooter showAccountLinks={!dashboardOmnibar || !searchHost} />}
         dashboardOmnibar={dashboardOmnibar}
         headerAction={
+          // On a phone the field shows at all times, so search is not behind an icon.
           <OmnibarTrigger
-            variant="icon"
+            variant={dashboardOmnibar ? "field" : "icon"}
             onOpen={omnibar.show}
             canAsk={agents.length > 0}
-            className={dashboardOmnibar ? "m-0 grid size-11 place-items-center p-0" : ""}
+            className={dashboardOmnibar ? "flex h-10 max-w-80 min-w-0 flex-1" : ""}
           />
         }
         search={

@@ -288,7 +288,9 @@ describe "Dashboard sidebar search", type: :system, js: true do
         visit products_path
 
         within(sidebar) do
-          expect(page).to have_button("Search")
+          field = find_button("Search")
+          expect(field.rect.width).to be > 200
+          expect(field).to have_text("Search")
           expect(page).to have_button("Toggle navigation")
           expect(page).not_to have_button("Create")
         end
