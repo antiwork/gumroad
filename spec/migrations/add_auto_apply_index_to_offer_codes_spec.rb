@@ -38,4 +38,20 @@ describe AddAutoApplyIndexToOfferCodes do
 
     expect(auto_apply_index.columns.map(&:to_s)).to eq(columns)
   end
+
+  context "in production" do
+    before { allow(Rails.env).to receive(:production?).and_return(true) }
+
+    it "leaves the index to the manual build instead of running it on deploy" do
+      expect { migration.migrate(:up) }.not_to change { auto_apply_index }.from(nil)
+    end
+
+    it "leaves an existing index in place on the way down" do
+      connection.add_index(:offer_codes, columns, name: described_class::INDEX)
+
+      migration.migrate(:down)
+
+      expect(auto_apply_index).to be_present
+    end
+  end
 end
