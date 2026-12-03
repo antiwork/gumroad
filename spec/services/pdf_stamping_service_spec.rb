@@ -90,6 +90,27 @@ describe PdfStampingService do
 
       expect(calls).to eq(2)
     end
+
+    # The cached jid only stands for a job that is queued or running under the purchase lock.
+    # A worker killed while holding that lock leaves the jid behind with nothing running, so an
+    # entry that outlives the lock keeps answering clicks after the lock has already expired
+    # and hides the recovery the lock TTL exists for.
+    it "caches the jid for no longer than the stamp lock can live" do
+      stamp_queue = double("critical queue")
+      allow(StampPdfForPurchaseJob).to receive(:set).and_return(stamp_queue)
+      allow(stamp_queue).to receive(:perform_async).and_return("first-jid", "second-jid")
+      cache_key = described_class.cache_key_for_purchase(purchase.id)
+
+      described_class.enqueue_buyer_download_stamp!(purchase.id)
+      expect(Rails.cache.read(cache_key)).to eq("first-jid")
+
+      travel_to(StampPdfForPurchaseJob::LOCK_TTL.from_now + 1.minute) do
+        expect(Rails.cache.read(cache_key)).to be_nil
+
+        described_class.enqueue_buyer_download_stamp!(purchase.id)
+        expect(stamp_queue).to have_received(:perform_async).twice
+      end
+    end
   end
 
   describe ".deliver_files_ready_notification!" do
