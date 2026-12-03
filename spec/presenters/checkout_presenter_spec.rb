@@ -407,6 +407,7 @@ describe CheckoutPresenter do
             ships_nowhere: false,
             custom_fields: [],
             supports_paypal: nil,
+            paypal_order_merchant_id: nil,
             paypal_card_funding_disabled: false,
             link_disabled: false,
             has_offer_codes: false,
@@ -864,9 +865,10 @@ describe CheckoutPresenter do
 
       it "returns native for supports_paypal if product supports native PayPal" do
         seller = create(:user)
-        create(:merchant_account_paypal, user: seller)
+        account = create(:merchant_account_paypal, user: seller)
         product = create(:product, user: seller)
-        expect(@instance.checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product][:supports_paypal]).to eq "native"
+        props = @instance.checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product]
+        expect(props).to include(supports_paypal: "native", paypal_order_merchant_id: account.charge_processor_merchant_id)
       end
 
       it "returns nil for supports_paypal if native PayPal is also disabled" do
@@ -1266,6 +1268,7 @@ describe CheckoutPresenter do
                                  name: @product.name,
                                  native_type: @product.native_type,
                                  supports_paypal: nil,
+                                 paypal_order_merchant_id: nil,
                                  paypal_card_funding_disabled: false,
                                  link_disabled: false,
                                  creator: {

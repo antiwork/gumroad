@@ -58,3 +58,50 @@ export const createBillingAgreementToken = async (data: { shipping: boolean }): 
     throw e;
   }
 };
+
+export type OneTimeOrder = { id: string; totalCents: number };
+
+export const createOneTimeOrder = async (data: {
+  permalink: string;
+  priceCents: number;
+  quantity: number;
+  country: string;
+  state: string | null;
+  postalCode: string | null;
+  vatId?: string | null;
+  affiliateId?: string | null | undefined;
+  recommendedBy?: string | null | undefined;
+}): Promise<OneTimeOrder> => {
+  const response = await request({
+    method: "POST",
+    url: Routes.one_time_order_paypal_path(),
+    accept: "json",
+    data: {
+      permalink: data.permalink,
+      price_cents: data.priceCents,
+      quantity: data.quantity,
+      country: data.country,
+      state: data.state,
+      postal_code: data.postalCode,
+      vat_id: data.vatId ?? null,
+      // The server refuses an order for either of these: their fee is not the plain direct-sale
+      // rate the order charges.
+      affiliate_id: data.affiliateId ?? null,
+      recommended_by: data.recommendedBy ?? null,
+    },
+  });
+
+  if (!response.ok) {
+    let message = "PayPal could not start this payment.";
+    try {
+      const body = cast<{ error?: unknown }>(await response.json());
+      if (typeof body.error === "string" && body.error !== "") message = body.error;
+    } catch {
+      // Keep the generic message: the failure is still the buyer's to see.
+    }
+    throw new Error(message);
+  }
+
+  const json = await readJson<{ id: string; total_cents: number }>(response);
+  return { id: json.id, totalCents: json.total_cents };
+};

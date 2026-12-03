@@ -4049,6 +4049,10 @@ class Purchase < ApplicationRecord
     end
   end
 
+  def requires_reusable_payment_method?
+    is_preorder_authorization? || link.is_recurring_billing? || link.native_type == Link::NATIVE_TYPE_COMMISSION || is_installment_payment
+  end
+
   def save_charge_data(processor_charge, chargeable: nil, allow_missing_flow_of_funds: false)
     self.charge_processor_id = processor_charge.charge_processor_id
     self.stripe_refunded = processor_charge.refunded
@@ -5254,11 +5258,7 @@ class Purchase < ApplicationRecord
     end
 
     def save_chargeable?
-      (purchaser.present? && save_card && chargeable&.can_be_saved?) ||
-        is_preorder_authorization? ||
-        link.is_recurring_billing? ||
-        link.native_type == Link::NATIVE_TYPE_COMMISSION ||
-        is_installment_payment
+      (purchaser.present? && save_card && chargeable&.can_be_saved?) || requires_reusable_payment_method?
     end
 
     def charge_processor_unavailable_error
