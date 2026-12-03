@@ -1,24 +1,37 @@
 # frozen_string_literal: true
 
 # Reports sellers whose paid sales concentrate on a few fixed prices. The scan lives in
-# Radar::SellerPriceConcentrationScanService; this job only reports and changes nothing about the accounts.
+# Radar::SellerPriceConcentrationScanService; this job only reports and changes nothing about the
+# accounts. It names a seller once and then stays quiet until Radar::PriceConcentrationReport shows
+# the concentration got worse, so a daily run is a delta rather than the same list again.
 class AlertOnSellersWithConcentratedPricesJob
   include Sidekiq::Job
   sidekiq_options retry: 2, queue: :low
 
-  MAX_REPORTED = 25
+  # The alert exists to be read. High enough that a first run (nothing suppressed yet) shows the
+  # whole backlog the tightened scan finds; later runs are a handful.
+  MAX_REPORTED = 100
 
   def perform
     scan = Radar::SellerPriceConcentrationScanService.call
+    sellers = scan[:sellers]
 
-    return if scan[:sellers].empty?
+    return if sellers.empty?
 
-    InternalNotificationWorker.perform_async("risk", "Sellers whose sales concentrate on a few fixed prices", message_for(scan))
+    reports = Radar::PriceConcentrationReport.for_sellers(sellers)
+    pending = sellers.reject { |seller| reports[seller[:seller_id]]&.suppressed?(seller) }
+
+    return if pending.empty?
+
+    # Send first, then remember: if queueing the alert raises, the job retries and the sellers are
+    # still pending, so the report goes out. Recording before sending would mark them reported for
+    # 90 days even though nobody ever saw them — the one failure a "dead sensor" fix must not have.
+    InternalNotificationWorker.perform_async("risk", "Sellers whose sales concentrate on a few fixed prices", message_for(pending))
+    Radar::PriceConcentrationReport.record!(pending.first(MAX_REPORTED))
   end
 
   private
-    def message_for(scan)
-      sellers = scan[:sellers]
+    def message_for(sellers)
       lines = sellers.first(MAX_REPORTED).map { |seller| line_for(seller) }
       omitted = sellers.size - lines.size
       service = Radar::SellerPriceConcentrationScanService

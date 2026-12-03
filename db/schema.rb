@@ -2572,6 +2572,16 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.index ["purchase_id"], name: "index_purchasing_power_parity_infos_on_purchase_id"
   end
 
+  create_table "radar_price_concentration_reports", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "seller_id", null: false
+    t.float "share", null: false
+    t.integer "paid_sales", null: false
+    t.datetime "reported_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["seller_id"], name: "index_radar_price_concentration_reports_on_seller_id", unique: true
+  end
+
   create_table "recommended_purchase_infos", id: :integer, charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil

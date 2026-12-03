@@ -5,11 +5,16 @@
 # reports; suspending or holding a payout stays a human decision.
 class Radar::SellerPriceConcentrationScanService
   LOOKBACK_PERIOD = 90.days
-  MIN_PAID_SALES = 50
+
+  # Thresholds tightened on 2026-12-03 before the scan was first scheduled (gp#5198). Un-tightened,
+  # the scan flagged 653 sellers a day — a share of 60% across a 14-listing catalog is an ordinary
+  # small shop, not a reseller. These cuts bring a first run to about a hundred sellers; the per-seller
+  # dedupe in AlertOnSellersWithConcentratedPricesJob keeps each later day to the handful that changed.
+  MIN_PAID_SALES = 200
   MAX_DISTINCT_PRICES = 5
   MIN_PRICE_CENTS = 1_000
-  CONCENTRATION_THRESHOLD = 0.6
-  MAX_CATALOG_SIZE = 14
+  CONCENTRATION_THRESHOLD = 0.8
+  MAX_CATALOG_SIZE = 5
 
   # A platform-wide 90-day GROUP BY over purchases does not finish, so candidates are the sellers who
   # sold recently and only those have their full window read. Longer than the daily cadence so a
