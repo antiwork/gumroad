@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
-require Rails.root.join("db/migrate/20261228000001_add_auto_apply_index_to_offer_codes").to_s
+require Rails.root.join("db/migrate/20261228000002_add_auto_apply_index_to_offer_codes").to_s
 
 describe AddAutoApplyIndexToOfferCodes do
   subject(:migration) { described_class.new }
