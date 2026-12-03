@@ -3,6 +3,11 @@
 module PdfStampingService
   class Error < StandardError; end
 
+  # The cached jid only has to answer clicks for as long as a job could still be queued or
+  # running under the purchase lock. Outliving that lock is what made a killed worker strand the
+  # purchase: its dead jid kept answering every click long after nothing was going to run.
+  ENQUEUE_CACHE_TTL = StampPdfForPurchaseJob::LOCK_TTL
+
   extend self
 
   ERRORS_TO_RESCUE = [
@@ -78,8 +83,13 @@ module PdfStampingService
     return if purchase_id.blank?
 
     request_buyer_notification!(purchase_id)
-    enqueued = Rails.cache.fetch(cache_key_for_purchase(purchase_id), expires_in: 4.hours) do
-      StampPdfForPurchaseJob.set(queue: :critical).perform_async(purchase_id, true).presence
+    # A rejected enqueue returns a nil jid. Caching that nil answers every later click with nil
+    # for four hours on top of whatever rejected it, so only a real jid is written.
+    cache_key = cache_key_for_purchase(purchase_id)
+    enqueued = Rails.cache.read(cache_key)
+    if enqueued.blank?
+      enqueued = StampPdfForPurchaseJob.set(queue: :critical).perform_async(purchase_id, true).presence
+      Rails.cache.write(cache_key, enqueued, expires_in: ENQUEUE_CACHE_TTL) if enqueued.present?
     end
     DeliverFilesReadyNotificationJob.perform_in(5.seconds, purchase_id)
     enqueued

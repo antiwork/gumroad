@@ -16,6 +16,63 @@ describe StampPdfForPurchaseJob do
     expect(PdfStampingService).to have_received(:stamp_for_purchase!).with(purchase)
   end
 
+  # until_executed holds the lock from enqueue to the end of the stamp. A worker killed in that
+  # window (deploy, SIGKILL) never runs the gem's death handler, so without a TTL the lock and its
+  # LOCKED hash stay forever and every later enqueue for the purchase returns a nil jid.
+  it "pairs until_executed with a positive bounded lock ttl" do
+    options = described_class.sidekiq_options
+
+    expect(options["lock"].to_s).to eq("until_executed")
+    expect(options["unique_across_queues"]).to be(true)
+    expect(options["lock_ttl"]).to eq(described_class::LOCK_TTL.to_i)
+    expect(options["lock_ttl"]).to be_positive
+  end
+
+  # The initializer disables SidekiqUniqueJobs in test, so this runs the installed client
+  # middleware and its Lua scripts against the test Redis for real.
+  context "with the unique lock enabled" do
+    around do |example|
+      SidekiqUniqueJobs.use_config(enabled: true) do
+        Sidekiq::Testing.server_middleware { |chain| chain.add SidekiqUniqueJobs::Middleware::Server }
+        example.run
+      ensure
+        Sidekiq::Testing.server_middleware { |chain| chain.remove SidekiqUniqueJobs::Middleware::Server }
+      end
+    end
+
+    def pttl(redis_key)
+      Sidekiq.redis { |conn| conn.pttl(redis_key) }
+    end
+
+    def lock_held?(key)
+      Sidekiq.redis { |conn| conn.exists(key.digest, key.locked) }.positive?
+    end
+
+    it "expires a lock stranded by a worker killed mid-stamp so the purchase can be stamped again" do
+      expect(described_class.perform_async(purchase.id)).to be_present
+      job = described_class.jobs.last
+      key = SidekiqUniqueJobs::Key.new(job["lock_digest"])
+
+      expect(job["lock_ttl"]).to eq(described_class::LOCK_TTL.to_i)
+      [key.digest, key.locked].each do |redis_key|
+        expect(pttl(redis_key)).to be_between((described_class::LOCK_TTL - 1.minute).in_milliseconds, described_class::LOCK_TTL.in_milliseconds)
+      end
+
+      # A killed worker leaves the lock behind and drops the job. Every later enqueue is then
+      # rejected: perform_async returns nil and nothing is queued.
+      Sidekiq::Queues.delete_for(job["jid"], job["queue"], described_class.name)
+      expect(described_class.jobs).to be_empty
+      3.times { expect(described_class.perform_async(purchase.id)).to be_nil }
+
+      # Redis expiry is wall-clock; re-issue the PEXPIRE with a 1ms deadline to stand in for it.
+      Sidekiq.redis { |conn| [key.digest, key.locked, key.info].each { |redis_key| conn.pexpire(redis_key, 1) } }
+      Timeout.timeout(2) { sleep 0.005 while lock_held?(key) }
+
+      expect(described_class.perform_async(purchase.id)).to be_present
+      expect(described_class.jobs.size).to eq(1)
+    end
+  end
+
   it "locks by purchase id across the long and critical queues" do
     long_job = { "class" => described_class.name, "queue" => "long", "args" => [purchase.id] }
     critical_job = { "class" => described_class.name, "queue" => "critical", "args" => [purchase.id, true] }

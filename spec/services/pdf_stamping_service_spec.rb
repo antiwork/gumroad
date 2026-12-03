@@ -75,6 +75,27 @@ describe PdfStampingService do
       expect(DeliverFilesReadyNotificationJob).to have_enqueued_sidekiq_job(purchase.id)
       expect(described_class.buyer_notification_requested?(purchase.id)).to be(true)
     end
+
+    # Caching the nil made one rejected enqueue answer every click for the next four hours.
+    it "does not cache a rejected enqueue, so the next click tries again" do
+      setter = double("setter", perform_async: nil)
+      allow(StampPdfForPurchaseJob).to receive(:set).and_return(setter)
+
+      2.times { described_class.enqueue_buyer_download_stamp!(purchase.id) }
+
+      expect(setter).to have_received(:perform_async).twice
+      expect(Rails.cache.exist?(described_class.cache_key_for_purchase(purchase.id))).to be(false)
+    end
+
+    it "does not enqueue again while a real jid is cached" do
+      Rails.cache.write(described_class.cache_key_for_purchase(purchase.id), "existing-jid")
+      setter = double("setter", perform_async: "new-jid")
+      allow(StampPdfForPurchaseJob).to receive(:set).and_return(setter)
+
+      described_class.enqueue_buyer_download_stamp!(purchase.id)
+
+      expect(setter).not_to have_received(:perform_async)
+    end
   end
 
   describe ".deliver_files_ready_notification!" do
