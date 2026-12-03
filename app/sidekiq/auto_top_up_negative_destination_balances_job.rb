@@ -305,6 +305,16 @@ class AutoTopUpNegativeDestinationBalancesJob
     rescue Stripe::InvalidRequestError, Stripe::RateLimitError => e
       return unverified_funding(entry, transfer_key, e) if transfer_accepted
 
+      # A destination without the `transfers` capability cannot take money at all until the
+      # seller resolves Stripe's requirements — the same terminal fact about the destination as
+      # a RETIRED merchant account, just only visible at the Stripe call. Reporting it as an
+      # error made every run ALL FAILED and hid the real failures behind a set that grew from
+      # 7 accounts to 9 (gp#5221). It is still a hold for a person (the row needs a write-off or
+      # another collection route), so it keeps the bookkeeping below and stays retryable: once
+      # Stripe turns the capability on, the saved request transfers as it would after any other
+      # rejection.
+      unfundable = e.is_a?(Stripe::InvalidRequestError) && e.message.to_s.match?(StripePayoutProcessor::MISSING_CAPABILITY_MESSAGE)
+
       # These rejected requests can be retried unchanged. An executed 400 may replay its
       # cached error; retaining its key and parameters must not turn that into a new transfer.
       begin
@@ -315,6 +325,8 @@ class AutoTopUpNegativeDestinationBalancesJob
         persist_with_retries(transfer_key)
         return { entry:, verdict: :escalate, reason: "#{e.class}: #{e.message}; rejection bookkeeping failed (#{bookkeeping_error.class}: #{bookkeeping_error.message}); verify saved state at #{transfer_key} and #{unresolved_key}" }
       end
+      return { entry:, verdict: :unfundable, reason: "destination account has no Stripe transfer capability — the seller must resolve Stripe's requirements before any top-up can land" } if unfundable
+
       { entry:, verdict: :error, reason: "#{e.class}: #{e.message}" }
     rescue => e
       return unverified_funding(entry, transfer_key, e) if transfer_accepted
@@ -415,9 +427,10 @@ class AutoTopUpNegativeDestinationBalancesJob
     def message_for(outcomes, live:, total:)
       counts = outcomes.group_by { _1[:verdict] }.transform_values(&:size)
       escalations = outcomes.select { _1[:verdict] == :escalate || _1[:verdict] == :awaiting_reconciliation }
+      unfundable = outcomes.select { _1[:verdict] == :unfundable }
       errors = outcomes.select { _1[:verdict] == :error }
       funded = outcomes.select { _1[:verdict] == :topped_up || _1[:verdict] == :dry_run }
-      withheld = counts[:escalate].to_i + counts[:awaiting_reconciliation].to_i
+      withheld = counts[:escalate].to_i + counts[:awaiting_reconciliation].to_i + counts[:unfundable].to_i
 
       [
         ("ALL FAILED: a live run processed #{outcomes.size} payable candidates and topped up none — #{withheld} withheld, #{counts[:error].to_i} errored. Check the error lines below (gumroad-private#2622)." if all_failed?(outcomes, live:)),
@@ -433,6 +446,8 @@ class AutoTopUpNegativeDestinationBalancesJob
         *funded.map { |o| "• #{o[:verdict] == :dry_run ? "WOULD FUND" : "FUNDED"} #{o[:entry][:user].email} — #{o[:amount_cents]} #{o[:currency]} cents hole → #{o[:usd_amount_cents].inspect} USD cents sent" },
         ("" if escalations.any?),
         *escalations.map { |o| "• ESCALATE #{o[:entry][:user].email} — #{o[:reason]}" },
+        ("" if unfundable.any?),
+        *unfundable.map { |o| "• NO TRANSFER CAPABILITY #{o[:entry][:user].email} — #{o[:reason]}" },
         ("" if errors.any?),
         *errors.map { |o| "• ERROR #{o[:entry][:user].email} — #{o[:reason]}" },
       ].compact.join("\n")
@@ -461,14 +476,15 @@ class AutoTopUpNegativeDestinationBalancesJob
       outcomes.any? { _1[:verdict] == :error }
     end
 
-    # Every candidate held for a person gets the prefix, whether an escalation or the leg-two
-    # reconciliation gate holds it: a live run that funded none of them is not routine, but it is
-    # also not a failure. The withheld count in the headline counts both verdicts, so this has to.
+    # Every candidate held for a person gets the prefix, whether an escalation, the leg-two
+    # reconciliation gate or a destination that cannot take a transfer holds it: a live run that
+    # funded none of them is not routine, but it is also not a failure. The withheld count in the
+    # headline counts all three verdicts, so this has to.
     def needs_human?(outcomes, live:)
       return false unless live
       return false if outcomes.any? { _1[:verdict] == :topped_up || _1[:verdict] == :error }
 
-      outcomes.any? { _1[:verdict] == :escalate || _1[:verdict] == :awaiting_reconciliation }
+      outcomes.any? { _1[:verdict] == :escalate || _1[:verdict] == :awaiting_reconciliation || _1[:verdict] == :unfundable }
     end
 
     def no_rate_escalation(entry, local_cents)

@@ -1102,6 +1102,66 @@ describe AutoTopUpNegativeDestinationBalancesJob do
     Feature.deactivate(:auto_topup_negative_destination_balances)
   end
 
+  it "reports a destination with no transfer capability as a human hold, not a failure, and keeps the run out of ALL FAILED" do
+    residue_row(-728_50)
+    make_payable
+    Feature.activate(:auto_topup_negative_destination_balances)
+
+    allow(StripeTransferInternallyToCreator).to receive(:transfer_funds_to_account)
+      .and_raise(Stripe::InvalidRequestError.new(
+                   "Your destination account needs to have at least one of the following capabilities enabled: transfers, crypto_transfers, legacy_payments",
+                   nil
+                 ))
+
+    described_class.new.perform
+
+    expect(InternalNotificationWorker).to have_received(:perform_async) do |_room, subject, message|
+      expect(subject).to eq("NEEDS HUMAN: Negative destination balance top-ups")
+      expect(message).to include("1 withheld for a human, 0 errored")
+      expect(message).to include("NO TRANSFER CAPABILITY #{seller.email}")
+      expect(message).not_to include("• ERROR")
+    end
+  ensure
+    Feature.deactivate(:auto_topup_negative_destination_balances)
+  end
+
+  it "still reports ALL FAILED when a capability hold sits beside a real Stripe error" do
+    make_error_seller = create(:user, email: "error-seller@example.com")
+    error_account = create(:merchant_account, user: make_error_seller, charge_processor_id: StripeChargeProcessor.charge_processor_id,
+                                              charge_processor_merchant_id: "acct_error_#{SecureRandom.hex(6)}", currency: Currency::PHP, country: "PH")
+    create(:balance, user: make_error_seller, merchant_account: error_account, date: in_cycle_date,
+                     amount_cents: 0, holding_currency: Currency::PHP, holding_amount_cents: -900_00)
+    # A negative destination ledger alone is not a payable candidate: the scan also wants the
+    # seller over their payout minimum, so give this second seller their own payable USD balance.
+    create(:balance, user: make_error_seller, merchant_account: MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id),
+                     date: in_cycle_date, amount_cents: 200_00, holding_amount_cents: 200_00)
+    make_error_seller.reload
+    residue_row(-728_50)
+    make_payable
+    Feature.activate(:auto_topup_negative_destination_balances)
+
+    allow(StripeTransferInternallyToCreator).to receive(:transfer_funds_to_account) do |**request|
+      if request[:stripe_account_id] == error_account.charge_processor_merchant_id
+        raise Stripe::InvalidRequestError.new("You have insufficient funds in your Stripe account.", nil)
+      end
+
+      raise Stripe::InvalidRequestError.new(
+        "Your destination account needs to have at least one of the following capabilities enabled: transfers, crypto_transfers, legacy_payments",
+        nil
+      )
+    end
+
+    described_class.new.perform
+
+    expect(InternalNotificationWorker).to have_received(:perform_async) do |_room, subject, message|
+      expect(subject).to eq("ALL FAILED: Negative destination balance top-ups")
+      expect(message).to include("NO TRANSFER CAPABILITY #{seller.email}")
+      expect(message).to include("ERROR #{make_error_seller.email}")
+    end
+  ensure
+    Feature.deactivate(:auto_topup_negative_destination_balances)
+  end
+
   it "does not raise the all-failed flag on a dry run, which never tops anything up by design" do
     residue_row(-728_50)
     make_payable
