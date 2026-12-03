@@ -263,9 +263,16 @@ RSpec.describe ContentModeration::Strategies::ClassifierStrategy, :vcr do
 
   it "keeps the retry reason for a minted URL the endpoint keeps failing on" do
     # A product's attachment URL is signed for the save that moderates it, so the
-    # next save sends a different one and the failure is worth retrying.
-    image_urls = ["https://cdn.example.com/photo.png?Expires=#{1.hour.from_now.to_i}&Signature=abc&Key-Pair-Id=APK"]
-    allow(client).to receive(:moderations).and_raise(Faraday::ServerError, "500 Internal Server Error")
+    # next save sends a different one and the failure is worth retrying. Another
+    # image in the save gets a verdict, so only the stored-URL check separates
+    # this from the permanent case.
+    image_urls = ["https://cdn.example.com/ok.png", "https://cdn.example.com/photo.png?Expires=#{1.hour.from_now.to_i}&Signature=abc&Key-Pair-Id=APK"]
+    allow(client).to receive(:moderations) do |parameters:|
+      urls = parameters[:input].map { |part| part.dig(:image_url, :url) }
+      raise Faraday::ServerError, "500 Internal Server Error" if urls.size > 1 || urls.first.to_s.include?("photo.png")
+
+      { "results" => [{ "category_scores" => {} }] }
+    end
 
     result = described_class.new(text: "", image_urls:, max_images: :all).perform
 
