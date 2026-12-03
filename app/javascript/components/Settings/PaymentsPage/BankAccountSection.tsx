@@ -533,6 +533,7 @@ export type BankAccount =
   | {
       type: "PeruBankAccount";
       account_holder_full_name: string;
+      account_type: string;
       account_number: string;
       account_number_confirmation: string;
     }
@@ -1626,6 +1627,28 @@ const BankAccountSection = ({
                     />
                   </Fieldset>
                 </>
+              ) : user.country_code === "PE" ? (
+                <Fieldset state={errorFieldNames.has("account_type") ? "danger" : undefined}>
+                  <FieldsetTitle>
+                    <Label htmlFor={`${uid}-account-type`}>Account Type</Label>
+                  </FieldsetTitle>
+                  <Select
+                    id={`${uid}-account-type`}
+                    required
+                    disabled={isFormDisabled}
+                    aria-invalid={errorFieldNames.has("account_type")}
+                    onChange={(evt) => updateBankAccount({ account_type: evt.target.value })}
+                    value={(bankAccount?.type === "PeruBankAccount" && bankAccount.account_type) || "Select"}
+                  >
+                    <option disabled>Select</option>
+                    <option key="savings" value="savings">
+                      Savings
+                    </option>
+                    <option key="checking" value="checking">
+                      Checking
+                    </option>
+                  </Select>
+                </Fieldset>
               ) : user.country_code === "CO" ? (
                 <>
                   <Fieldset state={errorFieldNames.has("account_type") ? "danger" : undefined}>
