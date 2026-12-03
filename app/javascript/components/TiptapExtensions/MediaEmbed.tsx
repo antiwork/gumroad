@@ -4,9 +4,10 @@ import { DOMOutputSpec, DOMSerializer, Node as ProseMirrorNode } from "@tiptap/p
 import { NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import * as React from "react";
 
-import { assertString, isRecord, isString } from "$app/utils/guards";
+import { MediaEmbedData, resolveMediaEmbed } from "$app/data/media_embeds";
+import { assertString, isNumber, isRecord } from "$app/utils/guards";
 import { asyncVoid } from "$app/utils/promise";
-import { assertResponseError, request } from "$app/utils/request";
+import { assertResponseError } from "$app/utils/request";
 import { sanitizeHtml } from "$app/utils/sanitize";
 
 import { Button } from "$app/components/Button";
@@ -33,8 +34,8 @@ declare module "@tiptap/core" {
 
 const MEDIA_EMBED_SUPPORTING_PROVIDERS = ["YouTube", "Vimeo", "Wistia, Inc.", "Dailymotion"];
 
-// Iframely sizes a rich embed by putting a fixed pixel height on the div wrapping the frame, and
-// the frame is 100% of it: the number it picks is what clips a long form or squashes a bookshelf.
+// A rich embed is sized by a fixed pixel height on the div wrapping the frame, and the frame is
+// 100% of it: that number is what clips a long form or squashes a bookshelf.
 const EMBED_HEIGHT_PX = /^(\d+(?:\.\d+)?)px$/u;
 // Videos come back as a wrapper shaped by percentage padding (usually height 0) instead. That box
 // sizes itself, so a pixel height next to it would stack on top of the ratio.
@@ -69,11 +70,11 @@ export const resizedRawEmbedHtml = (html: string, height: number): string => {
   return doc.body.innerHTML;
 };
 
-// Only a provider that clips its own embed gets a taller frame than iframely asked for (a Tally
-// quiz is pinned at 600px, a Heyzine bookshelf at 170px). Raising every short wrapper would
-// stretch a compact player — Spotify asks for 152px, SoundCloud 166px — into an 800px block, and
-// the Height menu's smallest preset leaves no way back. Matched on provider name, or on host for
-// the responses that omit provider_name.
+// Only a provider that clips its own embed gets a taller frame than it came with (embeds made
+// before we resolved our own pinned a Tally quiz at 600px and a Heyzine bookshelf at 170px).
+// Raising every short wrapper would stretch a compact player — Spotify asks for 152px,
+// SoundCloud 166px — into an 800px block, and the Height menu's smallest preset leaves no way
+// back. Matched on provider name, or on host for the responses that omit provider_name.
 const RAW_EMBED_GROWING_PROVIDERS = ["Tally Forms", "Heyzine"];
 const RAW_EMBED_GROWING_HOSTS = ["tally.so", "heyzine.com"];
 
@@ -85,15 +86,15 @@ const hostOf = (url: string): string | null => {
   }
 };
 
-const growsOnInsert = (data: IframelyEmbedData): boolean => {
+const growsOnInsert = (data: MediaEmbedData): boolean => {
   if (data.provider_name !== undefined && RAW_EMBED_GROWING_PROVIDERS.includes(data.provider_name)) return true;
   const host = hostOf(data.url);
   return host !== null && RAW_EMBED_GROWING_HOSTS.some((known) => host === known || host.endsWith(`.${known}`));
 };
 
-// Iframely has no live frame for a Heyzine shelf — a library of flipbooks — and answers with its own
-// preview card, so the frame is built here pointing at the shelf page. Heyzine serves the same shelf at
-// /shelf/<id>.html and at its canonical named form /shelf/<name>; every other lookup keeps iframely's html.
+// A Heyzine shelf — a library of flipbooks — is framed at the shelf page itself. Heyzine serves the
+// same shelf at /shelf/<id>.html and at its canonical named form /shelf/<name>; every other lookup
+// keeps the html the server resolved.
 const HEYZINE_SHELF_PATH = /^\/shelf\/[\w-]+(?:\.html)?$/u;
 
 export const heyzineShelfUrl = (raw: string): string | null => {
@@ -112,8 +113,8 @@ const shelfEmbedHtml = (shelfUrl: string): string =>
   `<iframe src="${shelfUrl}" title="Flipbook" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;" allowfullscreen></iframe>` +
   "</div>";
 
-// Any other provider keeps the height iframely (or the seller, from the menu) chose for it.
-const insertedRawEmbedHtml = (data: IframelyEmbedData): string => {
+// Any other provider keeps the height it came with (or the seller chose from the menu).
+const insertedRawEmbedHtml = (data: MediaEmbedData): string => {
   const shelfUrl = heyzineShelfUrl(data.url);
   if (shelfUrl !== null) return shelfEmbedHtml(shelfUrl);
   if (!growsOnInsert(data)) return data.html;
@@ -128,6 +129,21 @@ const VideoEmbed = Extension.create({
     <MenuItem name="Insert video" icon={<Video className="size-5" />} onClick={() => onOpen?.()} />
   ),
 });
+
+const TWEET_FRAME_ORIGIN = "https://platform.twitter.com";
+
+// X's tweet frame posts its rendered height; with no widgets.js on the page, nothing else applies it.
+export const resizeTweetEmbed = (event: MessageEvent) => {
+  if (event.origin !== TWEET_FRAME_ORIGIN || !isRecord(event.data)) return;
+  const message = event.data["twttr.embed"];
+  if (!isRecord(message) || message.method !== "twttr.private.resize" || !Array.isArray(message.params)) return;
+  const size: unknown = message.params[0];
+  if (!isRecord(size) || !isNumber(size.height) || size.height <= 0) return;
+  const frame = [...document.querySelectorAll<HTMLIFrameElement>(".tiptap__raw iframe")].find(
+    (iframe) => iframe.contentWindow === event.source,
+  );
+  if (frame?.parentElement) frame.parentElement.style.height = `${Math.ceil(size.height)}px`;
+};
 
 const renderRawDOM = (editor: Editor, node: ProseMirrorNode) =>
   DOMSerializer.fromSchema(editor.schema).serializeNode(node);
@@ -259,94 +275,16 @@ export const Raw = TiptapNode.create({
       setRaw: createInsertCommand("raw"),
     };
   },
+  // Every editor adds the same function, which the browser registers only once.
+  onCreate() {
+    window.addEventListener("message", resizeTweetEmbed);
+  },
   addExtensions: () => [VideoEmbed],
 });
-type IframelyEmbedData = {
-  html: string;
-  title: string;
-  url: string;
-  // Iframely omits provider metadata for some rich embeds (Heyzine shelves among them); the html
-  // it returns is still the whole embed, so only the fields we actually render are required.
-  provider_name?: string;
-  thumbnail_url?: string;
-};
-
-const isIframelyEmbedData = (data: unknown): data is IframelyEmbedData =>
-  isRecord(data) &&
-  isString(data.html) &&
-  isString(data.title) &&
-  isString(data.url) &&
-  (data.provider_name === undefined || isString(data.provider_name)) &&
-  (data.thumbnail_url === undefined || isString(data.thumbnail_url));
-
-const YOUTUBE_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/u;
-const YOUTUBE_START_TIME = /^(?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/u;
-
-const isYouTubeHost = (host: string) =>
-  ["youtube.com", "youtube-nocookie.com"].some((domain) => host === domain || host.endsWith(`.${domain}`));
-
-const youtubeVideoId = (url: URL): string | null => {
-  const host = url.hostname.toLowerCase();
-  const segments = url.pathname.split("/").filter(Boolean);
-  if (host === "youtu.be") return segments[0] ?? null;
-  if (!isYouTubeHost(host)) return null;
-  if (segments[0] === "watch") return url.searchParams.get("v");
-  if (["shorts", "embed", "live", "v"].includes(segments[0] ?? "")) return segments[1] ?? null;
-  return null;
-};
-
-const youtubeStartSeconds = (value: string | null): number | null => {
-  if (!value) return null;
-  const match = YOUTUBE_START_TIME.exec(value);
-  if (!match) return null;
-  return Number(match[1] ?? 0) * 3600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0);
-};
-
-// Iframely caches each lookup against the exact URL string it was asked for, so a spelling whose
-// lookup once failed keeps returning that failure: ask distinct spellings, in order, until one
-// comes back usable. A healthy video stores its embed against the first spelling.
-const YOUTUBE_EMBED_SPELLINGS: { url: (id: string) => string; startParam: "t" | "start" }[] = [
-  { url: (id) => `https://www.youtube.com/watch?v=${id}`, startParam: "t" },
-  { url: (id) => `https://www.youtube.com/embed/${id}`, startParam: "start" },
-  { url: (id) => `https://youtu.be/${id}`, startParam: "t" },
-  { url: (id) => `https://www.youtube-nocookie.com/embed/${id}`, startParam: "start" },
-  { url: (id) => `https://m.youtube.com/watch?v=${id}`, startParam: "t" },
-];
-
-export const mediaEmbedUrlCandidates = (raw: string): string[] => {
-  let parsed: URL;
-  try {
-    parsed = new URL(raw.trim());
-  } catch {
-    return [raw];
-  }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return [raw];
-  if (
-    (parsed.hostname.toLowerCase() === "youtu.be" || isYouTubeHost(parsed.hostname.toLowerCase())) &&
-    parsed.searchParams.has("list")
-  )
-    return [raw];
-  // A path we don't recognize (a playlist, a channel, a mistyped id) is left exactly as typed.
-  const id = youtubeVideoId(parsed);
-  if (!id || !YOUTUBE_VIDEO_ID.test(id)) return [raw];
-  const start = parsed.searchParams.get("t") ?? parsed.searchParams.get("start");
-  const startSeconds = youtubeStartSeconds(start);
-  const candidates = YOUTUBE_EMBED_SPELLINGS.map(({ url, startParam }) => {
-    const candidate = new URL(url(id));
-    if (start && startSeconds !== null) {
-      candidate.searchParams.set(startParam, startParam === "t" ? start : String(startSeconds));
-    }
-    return candidate.toString();
-  });
-  // The string the seller pasted is the one spelling the generated list cannot produce when it
-  // carries a parameter, and iframely keys its cached failure on the exact string: keep it last.
-  const pasted = parsed.toString();
-  return candidates.includes(pasted) ? candidates : [...candidates, pasted];
-};
 
 export type EmbedMediaFormProps = {
   type: "embed" | "twitter";
-  onEmbedReceived: ((data: IframelyEmbedData) => void) | undefined;
+  onEmbedReceived: ((data: MediaEmbedData) => void) | undefined;
   horizontalLayout?: boolean;
   onClose: () => void;
 };
@@ -386,20 +324,9 @@ export const EmbedMediaForm = React.forwardRef<{ focus: () => void }, EmbedMedia
               if (!inputRef.current) {
                 return;
               }
-              // omit_script forces iframely to return an <iframe> tag
-              const lookup = (url: string) =>
-                request({
-                  method: "GET",
-                  url: `https://iframe.ly/api/oembed?iframe=1&api_key=6317bed3ca048a1a75d850&url=${encodeURIComponent(url)}&omit_script=1`,
-                  accept: "json",
-                });
               try {
-                let data: unknown = null;
-                for (const candidate of mediaEmbedUrlCandidates(inputRef.current.value)) {
-                  data = await (await lookup(candidate)).json();
-                  if (isIframelyEmbedData(data)) break;
-                }
-                if (isIframelyEmbedData(data)) {
+                const data = await resolveMediaEmbed(inputRef.current.value);
+                if (data) {
                   inputRef.current.value = "";
                   onEmbedReceived?.(data);
                 } else {
@@ -435,7 +362,7 @@ export const EmbedMediaForm = React.forwardRef<{ focus: () => void }, EmbedMedia
 );
 EmbedMediaForm.displayName = "EmbedMediaForm";
 
-export const insertMediaEmbed = (editor: Editor, data: IframelyEmbedData) => {
+export const insertMediaEmbed = (editor: Editor, data: MediaEmbedData) => {
   const { provider_name } = data;
   if (
     "insertMediaEmbed" in editor.commands &&
