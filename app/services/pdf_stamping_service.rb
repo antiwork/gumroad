@@ -80,7 +80,10 @@ module PdfStampingService
     request_buyer_notification!(purchase_id)
     # A dropped enqueue returns nil. Caching that nil would hide a stampable purchase from
     # this path for four more hours on top of whatever dropped the enqueue.
-    enqueued = Rails.cache.fetch(cache_key_for_purchase(purchase_id), expires_in: 4.hours, skip_nil: true) do
+    # The cached jid only stands for a job that holds the purchase lock, so the entry must not
+    # outlive that lock: a jid left by a killed worker used to answer every click for four
+    # hours, which is longer than the lock's own TTL and so hid the recovery it was added for.
+    enqueued = Rails.cache.fetch(cache_key_for_purchase(purchase_id), expires_in: StampPdfForPurchaseJob::LOCK_TTL, skip_nil: true) do
       StampPdfForPurchaseJob.set(queue: :critical).perform_async(purchase_id, true).presence
     end
     DeliverFilesReadyNotificationJob.perform_in(5.seconds, purchase_id)
