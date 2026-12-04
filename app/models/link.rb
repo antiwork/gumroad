@@ -884,7 +884,7 @@ class Link < ApplicationRecord
     return @html_safe_description if defined?(@html_safe_description) && @html_safe_description_source == description
 
     @html_safe_description_source = description
-    @html_safe_description = Rinku.auto_link(sanitize(description, scrubber: description_scrubber), :all, 'target="_blank" rel="noopener noreferrer nofollow"').html_safe
+    @html_safe_description = Rinku.auto_link(sanitize(MediaEmbeds::LegacyEmbeds.rewrite(description), scrubber: description_scrubber), :all, 'target="_blank" rel="noopener noreferrer nofollow"').html_safe
   end
 
   def to_param
@@ -2395,7 +2395,7 @@ class Link < ApplicationRecord
         elsif node.name == "iframe"
           iframe_src = node["src"]
           iframe_host = (URI.parse(iframe_src) rescue nil)&.host if iframe_src.present?
-          if %w[cdn.iframe.ly iframely.net].include?(iframe_host) || MediaEmbeds::Providers.frame?(iframe_src)
+          if %w[cdn.iframe.ly iframely.net].include?(iframe_host) || MediaEmbeds::Providers.frame?(iframe_src) || MediaEmbeds::LegacyEmbeds.frame?(iframe_src)
             node.attributes.each do |attr|
               node.remove_attribute(attr.first) unless %w[src title frameborder allowfullscreen scrolling allow style].include?(attr.first)
             end

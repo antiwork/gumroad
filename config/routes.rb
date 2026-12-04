@@ -576,6 +576,7 @@ Rails.application.routes.draw do
   get "/s3_utility/generate_multipart_signature", to: "s3_utility#generate_multipart_signature"
 
   constraints GumroadDomainConstraint do
+    get "/media_embeds/frame", to: "media_embeds#frame", as: :media_embeds_frame
     get "/about", to: "home#about"
     get "/gumclaw", to: "gumclaw#index"
     %w[muse claude chatgpt cursor antigravity].each do |client|
