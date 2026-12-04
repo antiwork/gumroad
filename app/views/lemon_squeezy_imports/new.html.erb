@@ -3,13 +3,13 @@
     <%= button_tag "See what will be imported", class: partner_migration_button_class %>
   <% end %>
   <%= render layout: "partner_migrations/card", locals: { application: nil, title: "Move your Lemon Squeezy products to Gumroad" } do %>
-    <% if @error_message.present? %>
-      <p role="alert"><%= @error_message %></p>
-    <% end %>
     <p>We copy your products, prices, versions and files. They arrive as drafts, and nothing is imported until you confirm the list on the next page.</p>
     <label class="flex flex-col gap-2">
       Lemon Squeezy API key
-      <%= password_field_tag :lemon_squeezy_api_key, nil, required: true, autocomplete: "off", autofocus: true, aria: { describedby: "api-key-hint" }, class: "w-full rounded border border-border bg-background p-3" %>
+      <%= password_field_tag :lemon_squeezy_api_key, nil, required: true, autocomplete: "off", autofocus: true, aria: { describedby: "api-key-hint", invalid: @error_message.present? }, class: "w-full rounded border bg-background p-3 #{@error_message.present? ? "border-danger" : "border-border"}" %>
+      <% if @error_message.present? %>
+        <div role="alert"><%= render "layouts/shared/flash/danger", message: @error_message %></div>
+      <% end %>
       <small id="api-key-hint">Create a live mode key under Settings, API in Lemon Squeezy. We keep it encrypted until the import ends, then erase it. Delete the key in Lemon Squeezy after that.</small>
     </label>
     <p>Subscriptions, customers and discount codes are not imported.</p>

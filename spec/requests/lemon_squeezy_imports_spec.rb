@@ -76,7 +76,9 @@ describe "Lemon Squeezy import", type: :request do
       post lemon_squeezy_import_path, params: { lemon_squeezy_api_key: "wrong", authenticity_token: form_token }
 
       expect(response).to have_http_status(:unprocessable_entity)
-      expect(response.body).to include("Lemon Squeezy did not accept this API key.")
+      alert = Nokogiri::HTML(response.body).at_css('[role="alert"]')
+      expect(alert.text.squish).to eq("Lemon Squeezy did not accept this API key. Check that it is a live mode key and that you copied all of it.")
+      expect(response.body).to include('aria-invalid="true"')
       expect(response.body).not_to include("wrong")
       expect(PartnerMigration.count).to eq(0)
     end
