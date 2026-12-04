@@ -25,6 +25,17 @@ describe "Buyer-currency memberships, signup through renewal", :vcr do
     merchant_account
   end
 
+  # A non-USD membership can no longer be saved while the seller is in the subscription ramp
+  # (gp#5282), so the fixture is saved with the flag off, as legacy rows were.
+  def inr_membership_product
+    flag = Checkout::BuyerCurrencyEligibility::SUBSCRIPTION_FEATURE_NAME
+    was_active = Feature.active?(flag, seller)
+    Feature.deactivate_user(flag, seller)
+    create(:membership_product, user: seller, price_currency_type: Currency::INR, price_cents: 83_000)
+  ensure
+    Feature.activate_user(flag, seller) if was_active
+  end
+
   describe "the signup fixes the amount" do
     # Drives Purchase::MarkSuccessfulService — the real success path — rather than calling the
     # writer directly, because the whole point is WHEN the subscription exists relative to the
@@ -56,7 +67,7 @@ describe "Buyer-currency memberships, signup through renewal", :vcr do
     end
 
     it "stores the product rate for a direct-listed INR signup that has no FX quote" do
-      inr_product = create(:membership_product, user: seller, price_currency_type: Currency::INR, price_cents: 83_000)
+      inr_product = inr_membership_product
       purchase = create(:membership_purchase, link: inr_product, seller:, merchant_account:, price_cents: 1000,
                                               rate_converted_to_usd: BigDecimal("83"))
       charge_presentment = create(
@@ -295,7 +306,7 @@ describe "Buyer-currency memberships, signup through renewal", :vcr do
 
     context "with a saved UPI Autopay instrument" do
       let(:product) do
-        create(:membership_product, user: seller, price_currency_type: Currency::INR, price_cents: 83_000)
+        inr_membership_product
       end
 
       let!(:upi_fixing) do

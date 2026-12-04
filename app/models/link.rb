@@ -256,6 +256,7 @@ class Link < ApplicationRecord
   validate :custom_permalink_of_licensed_product, if: :custom_permalink_or_is_licensed_changed?
   validate :max_purchase_count_is_greater_than_or_equal_to_inventory_sold
   validate :free_trial_only_enabled_if_recurring_billing
+  validate :membership_priced_in_usd_while_buyer_currency_subscriptions_on, if: :membership_currency_changed?
   validates :native_type, inclusion: { in: NATIVE_TYPES }
   validates :discover_fee_per_thousand, inclusion: { in: [100, *(300..1000)], message: "must be between 30% and 100%" }
   validates :free_trial_duration_unit, presence: true, if: :free_trial_enabled?
@@ -2142,6 +2143,22 @@ class Link < ApplicationRecord
       if !is_recurring_billing && (free_trial_enabled? || free_trial_duration_unit.present? || free_trial_duration_amount.present?)
         errors.add(:base, "Free trials are only allowed for subscription products.")
       end
+    end
+
+    # Stop-gap for antiwork/gumroad-private#5282. For a seller in the buyer-currency subscription
+    # ramp the product page shows the listed price, but a recurring cart never reaches the
+    # listed-currency lane and is charged in USD. Until the server-confirm element can mount
+    # the listed price, a membership may not be newly priced in another currency. It runs only
+    # when the membership flag or the currency changes, so saved memberships stay editable.
+    def membership_currency_changed?
+      is_recurring_billing? && (new_record? || price_currency_type_changed? || is_recurring_billing_changed?)
+    end
+
+    def membership_priced_in_usd_while_buyer_currency_subscriptions_on
+      return if price_currency_type.blank? || price_currency_type.to_s == Currency::USD
+      return unless Checkout::BuyerCurrencyEligibility.subscriptions_enabled?(user)
+
+      errors.add(:base, "Memberships can only be priced in USD for now. Choose USD as the currency.")
     end
 
     class LinkInvalid < StandardError

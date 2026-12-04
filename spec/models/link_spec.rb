@@ -698,4 +698,51 @@ describe Link do
       expect(product.cart_item({})[:rental]).to eq(false)
     end
   end
+  describe "membership currency while buyer-currency subscriptions are on (gp#5282)" do
+    let(:seller) { create(:user) }
+
+    def enable_subscriptions
+      Feature.activate_user(:buyer_local_currency, seller)
+      Feature.activate_user(Checkout::BuyerCurrencyEligibility::FEATURE_NAME, seller)
+      Feature.activate_user(Checkout::BuyerCurrencyEligibility::SUBSCRIPTION_FEATURE_NAME, seller)
+    end
+
+    context "when the seller is in the subscription ramp" do
+      before { enable_subscriptions }
+
+      it "rejects a new membership priced in GBP" do
+        product = build(:membership_product, user: seller, price_currency_type: "gbp")
+
+        expect(product).not_to be_valid
+        expect(product.errors.full_messages).to include("Memberships can only be priced in USD for now. Choose USD as the currency.")
+      end
+
+      it "rejects switching a membership to GBP" do
+        product = create(:membership_product, user: seller)
+
+        expect(product.update(price_currency_type: "gbp")).to eq(false)
+      end
+
+      it "accepts a USD membership" do
+        expect(build(:membership_product, user: seller, price_currency_type: "usd")).to be_valid
+      end
+
+      it "accepts a one-time product priced in GBP" do
+        expect(build(:product, user: seller, price_currency_type: "gbp")).to be_valid
+      end
+
+      it "keeps a saved GBP membership editable" do
+        Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::SUBSCRIPTION_FEATURE_NAME, seller)
+        product = create(:membership_product, user: seller, price_currency_type: "gbp")
+        enable_subscriptions
+
+        product.reload
+        expect(product.update(name: "Renamed")).to eq(true), product.errors.full_messages.to_s
+      end
+    end
+
+    it "accepts a GBP membership when the seller is not in the subscription ramp" do
+      expect(build(:membership_product, user: seller, price_currency_type: "gbp")).to be_valid
+    end
+  end
 end
