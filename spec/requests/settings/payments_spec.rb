@@ -7339,6 +7339,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
           end
           click_on "Update settings"
 
+          expect(page).to have_alert(text: "Thanks! You're all set.")
           expect(user.reload.payouts_paused_by_user?).to be true
           expect(user.chargeback_rate_payout_reserve_active?).to be false
         end
