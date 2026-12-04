@@ -1483,6 +1483,13 @@ describe CustomerMailer do
       expect(document.at_css("head title").text).to eq(mail.subject)
     end
 
+    it "offers a dark variant of the shared stylesheet to a dark-mode reader" do
+      document = Nokogiri::HTML(CustomerMailer.receipt(nil, charge.id).html_body.decoded)
+
+      expect(document.at_css("meta[name='color-scheme']")["content"]).to eq("light dark")
+      expect(document.to_html).to include("@media (prefers-color-scheme: dark)", "wordmark-dark")
+    end
+
     it "sets the page colour its black text sits on and asks clients to keep it light" do
       Feature.activate_user(:graphics_light_receipt, seller)
       document = Nokogiri::HTML(CustomerMailer.receipt(nil, charge.id).html_body.decoded)
