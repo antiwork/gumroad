@@ -9,6 +9,9 @@ class Subscription::UpdaterService
   MANDATE_PENDING_SAVED_CARD_MESSAGE = "Your bank is still confirming your saved card for recurring payments. You haven't been charged, and nothing was changed. Your membership stays active, and automatic renewals resume once your bank confirms."
   MANDATE_PENDING_SAVED_CARD_RETRY_MESSAGE = "Your bank is still confirming your saved card for recurring payments. You haven't been charged, and nothing was changed. Please try again once your bank confirms."
   HELD_MANDATE_ENDED_MESSAGE = "We could not verify this card for recurring payments. Please use a different payment method."
+  PRICE_TOO_LARGE_MESSAGE = "Sorry, the price entered is too large."
+  # Buyer-submitted amounts, coerced to Integer in #initialize, that can end up on the new purchase's price_cents.
+  PRICE_PARAMS = %i[price_range perceived_price_cents perceived_upgrade_price_cents submitted_pre_discount_price_cents].freeze
 
   attr_reader :subscription, :gumroad_guid, :params, :logged_in_user, :remote_ip, :manage_cookie_verified
   attr_accessor :original_purchase, :original_price, :new_purchase, :upgrade_purchase,
@@ -336,9 +339,23 @@ class Subscription::UpdaterService
 
   private
     def validate_params
+      price_error = submitted_price_range_error
+      return price_error if price_error.present?
+
       return if !tiered_membership? || (variants.present? && price.present?)
 
       "Please select a valid tier and payment option."
+    end
+
+    # The submitted prices are integers the client controls, and a plan change writes them into the new
+    # purchase's price_cents. A value past the 4-byte column therefore raised ActiveModel::RangeError out of
+    # the INSERT and 500ed the request (Sentry GUMROAD-2BS). Reject it here, the way BasePrice::Shared does
+    # for a product price, so the buyer sees a normal message instead.
+    def submitted_price_range_error
+      submitted = params.slice(*PRICE_PARAMS).values.compact
+      return unless submitted.any? { |cents| cents > BasePrice::Shared::MAX_PRICE_CENTS }
+
+      PRICE_TOO_LARGE_MESSAGE
     end
 
     def validate_perceived_prices_match
