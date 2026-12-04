@@ -920,6 +920,160 @@ describe OrdersController, :vcr do
           create(:merchant_account_paypal, user: product_1.user, charge_processor_merchant_id: "B66YJBBNCRW6L")
         end
 
+        context "with a buyer-approved order" do
+          let(:order_id) { "APPROVED-ORDER" }
+          let(:api) { instance_double(PaypalRestApi) }
+          let(:fee) { { "amount" => { "currency_code" => "USD", "value" => "1.00" }, "payee" => { "merchant_id" => "PLATFORM" } } }
+          let(:unit) do
+            {
+              "amount" => { "currency_code" => "USD", "value" => "5.00" },
+              "payee" => { "merchant_id" => "B66YJBBNCRW6L" },
+              "items" => [{ "sku" => product_1.unique_permalink, "quantity" => "1" }],
+              "payment_instruction" => { "platform_fees" => [fee] }
+            }
+          end
+          let(:order) { { "id" => order_id, "status" => "APPROVED", "purchase_units" => [unit] } }
+          let(:capture_status) { "COMPLETED" }
+          let(:capture) do
+            {
+              "id" => "CHECKOUT-CAPTURE", "status" => capture_status, "amount" => unit.fetch("amount"),
+              "status_details" => { "reason" => "PENDING_REVIEW" },
+              "seller_receivable_breakdown" => { "platform_fees" => [fee] }
+            }
+          end
+          let(:params) do
+            multiple_purchase_params_with_pp_native.except(:billing_agreement_id).merge(
+              paypal_order_id: order_id, visual: "buyer@example.com", card_country: "US",
+              purchase: { country: "US", state: "OR", zip_code: "97201" }
+            )
+          end
+
+          before do
+            stub_const("PAYPAL_PARTNER_ID", "PLATFORM")
+            allow(PaypalRestApi).to receive(:new).and_return(api)
+            allow(api).to receive(:successful_response?).and_return(true)
+            allow(api).to receive(:fetch_order).with(order_id:) do
+              OpenStruct.new(result: JSON.parse(order.to_json, object_class: OpenStruct))
+            end
+            allow(api).to receive(:update_invoice_id).with(order_id:, invoice_id: a_string_starting_with("CH-"), platform_fee: anything) do |args|
+              unit["invoice_id"] = args.fetch(:invoice_id)
+              OpenStruct.new(status_code: 204)
+            end
+            allow(api).to receive(:capture).with(order_id:, billing_agreement_id: nil) do
+              unit["payments"] = { "captures" => [capture] }
+              OpenStruct.new(result: JSON.parse(order.to_json, object_class: OpenStruct))
+            end
+          end
+
+          it "captures the approved order for the checkout charge and its purchase" do
+            post :create, params: params
+
+            expect(response.parsed_body.dig("line_items", "unique-id-0", "success")).to be(true)
+            purchase = Purchase.successful.sole
+            expect(purchase).to have_attributes(paypal_order_id: order_id, stripe_transaction_id: "CHECKOUT-CAPTURE")
+            expect(purchase.charge).to have_attributes(paypal_order_id: order_id, processor_transaction_id: "CHECKOUT-CAPTURE")
+          end
+
+          it "updates the platform fee if the seller's rate changes after approval" do
+            unit["payment_instruction"]["platform_fees"] = [fee.deep_merge("amount" => { "value" => "0.50" })]
+
+            post :create, params: params
+
+            expect(api).to have_received(:update_invoice_id).with(order_id:, invoice_id: a_string_starting_with("CH-"),
+                                                                  platform_fee: { currency: "usd", fee: BigDecimal("1.00") })
+            expect(Purchase.successful.sole.fee_cents).to eq(100)
+          end
+
+          it "recovers a capture after the response times out without a webhook" do
+            allow(api).to receive(:capture).and_raise(Net::ReadTimeout)
+            post :create, params: params
+
+            purchase = Purchase.in_progress.sole
+            charge_id = purchase.charge.id
+            expect(ReconcilePaypalOrderJob).to have_enqueued_sidekiq_job(charge_id)
+            ReconcilePaypalOrderJob.new.perform(charge_id)
+            expect(purchase.reload).to be_in_progress
+            expect(ReconcilePaypalOrderJob).to have_enqueued_sidekiq_job(charge_id, 1)
+
+            expect(purchase.sync_status_with_charge_processor(mark_as_failed: true)).to be(false)
+            expect(purchase.reload).to be_in_progress
+
+            unit["payments"] = { "captures" => [capture] }
+            ReconcilePaypalOrderJob.new.perform(charge_id, 1)
+            expect(purchase.reload).to be_successful
+            expect(purchase.stripe_transaction_id).to eq("CHECKOUT-CAPTURE")
+            expect(api).to have_received(:capture).once
+          end
+
+          it "releases a timed-out checkout after PayPal voids its uncaptured order" do
+            allow(api).to receive(:capture).and_raise(Net::ReadTimeout)
+            post :create, params: params
+            purchase = Purchase.payment_settling.sole
+
+            order["status"] = "VOIDED"
+            ReconcilePaypalOrderJob.new.perform(purchase.charge.id)
+
+            expect(purchase.reload).to be_failed
+            expect(purchase.stripe_status).to eq("voided")
+          end
+
+          it "rejects an order for another item before capture" do
+            unit.fetch("items").first["sku"] = "another-product"
+            post :create, params: params
+
+            expect(response.parsed_body.dig("line_items", "unique-id-0", "success")).to be(false)
+            expect(api).not_to have_received(:update_invoice_id)
+            expect(api).not_to have_received(:capture)
+          end
+
+          context "when PayPal reviews the payment" do
+            let(:capture_status) { "PENDING" }
+
+            %i[job webhook].each do |source|
+              it "releases the purchase when the #{source} confirms PayPal denied the pending capture" do
+                post :create, params: params
+                purchase = Purchase.payment_settling.sole
+                capture["status"] = "DENIED"
+
+                if source == :job
+                  ReconcilePaypalOrderJob.new.perform(purchase.charge.id)
+                  expect(ReconcilePaypalOrderJob).not_to have_enqueued_sidekiq_job(purchase.charge.id, 1)
+                else
+                  PaypalChargeProcessor.handle_order_events(
+                    "event_type" => PaypalEventType::PAYMENT_CAPTURE_DENIED, "resource" => { "id" => capture.fetch("id") }
+                  )
+                end
+
+                expect(purchase.reload).to be_failed
+                expect(Purchase.payment_settling).to be_empty
+                expect(purchase.balance_transactions).to be_empty
+              end
+            end
+
+            it "waits for verified settlement before fulfilling the purchase" do
+              capture.delete("seller_receivable_breakdown")
+              post :create, params: params
+              expect(response.parsed_body.dig("line_items", "unique-id-0", "processing")).to be(true)
+              purchase = Purchase.in_progress.sole
+              expect(purchase.charge).not_to be_client_confirmed
+
+              expect(purchase.sync_status_with_charge_processor(mark_as_failed: true)).to be(false)
+              expect(purchase.reload).to be_in_progress
+              capture["status"] = "COMPLETED"
+              capture["seller_receivable_breakdown"] = { "platform_fees" => [fee], "paypal_fee" => { "currency_code" => "USD", "value" => "0.42" } }
+              completed_event = {
+                "event_type" => PaypalEventType::PAYMENT_CAPTURE_COMPLETED,
+                "resource" => { "id" => capture.fetch("id"), "supplementary_data" => { "related_ids" => { "order_id" => order_id } } }
+              }
+              2.times { PaypalChargeProcessor.handle_order_events(completed_event) }
+              expect(purchase.reload).to be_successful
+              expect(purchase.stripe_status).to eq(PaypalApiPaymentStatus::COMPLETED)
+              expect(purchase).to have_attributes(processor_fee_cents: 42, processor_fee_cents_currency: "USD")
+              expect(purchase.charge).to have_attributes(processor_transaction_id: "CHECKOUT-CAPTURE", processor_fee_cents: 42)
+            end
+          end
+        end
+
         it "preserves paypal_order_id for correct charging" do
           expect do
             post :create, params: multiple_purchase_params_with_pp_native

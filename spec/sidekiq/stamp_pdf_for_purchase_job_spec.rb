@@ -28,6 +28,15 @@ describe StampPdfForPurchaseJob do
     expect(described_class.sidekiq_options["unique_across_queues"]).to be(true)
   end
 
+  it "gives the lock a TTL so a worker killed while holding it cannot block the purchase for good" do
+    lock_ttl = SidekiqUniqueJobs::LockTTL.calculate(
+      "class" => described_class.name, "args" => [purchase.id], "queue" => "long"
+    )
+
+    expect(lock_ttl).to eq(described_class::LOCK_TTL.to_i)
+    expect(lock_ttl).to be > 0
+  end
+
   it "enqueues files ready email when the buyer asked to be notified while a checkout stamp was already queued" do
     purchase.create_url_redirect!
     PdfStampingService.request_buyer_notification!(purchase.id)

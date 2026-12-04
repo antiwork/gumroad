@@ -18,6 +18,7 @@ class Charge < ApplicationRecord
 
   has_flags 1 => :receipt_sent,
             2 => :client_confirmed,
+            3 => :buyer_approved_paypal_order,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false

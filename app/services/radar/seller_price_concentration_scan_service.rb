@@ -5,10 +5,10 @@
 # reports; suspending or holding a payout stays a human decision.
 class Radar::SellerPriceConcentrationScanService
   LOOKBACK_PERIOD = 90.days
-  MIN_PAID_SALES = 50
+  MIN_PAID_SALES = 200
   MAX_DISTINCT_PRICES = 5
   MIN_PRICE_CENTS = 1_000
-  CONCENTRATION_THRESHOLD = 0.6
+  CONCENTRATION_THRESHOLD = 0.9
   MAX_CATALOG_SIZE = 14
 
   # A platform-wide 90-day GROUP BY over purchases does not finish, so candidates are the sellers who

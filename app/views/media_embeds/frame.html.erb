@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title><%= @page.host.delete_prefix("www.") %></title>
+    <%# Always light: a frame can't tell whether the page around it is dark. %>
+    <style>
+      @font-face { font-family: "ABC Favorit"; src: url("/fonts/ABCFavorit-Regular.woff2"); }
+      @font-face { font-family: "ABC Favorit"; src: url("/fonts/ABCFavorit-Bold.woff2"); font-weight: 700; }
+      * { margin: 0; box-sizing: border-box; }
+      html, body { height: 100%; }
+      body { font: 16px/1.4 "ABC Favorit", Avenir, Montserrat, Corbel, "URW Gothic", source-sans-pro, sans-serif; color: #000; }
+      a { display: flex; flex-direction: column; justify-content: center; gap: 4px; height: 100%; padding: 16px; border: 1px solid #000; border-radius: 4px; background: #fff; color: inherit; text-decoration: none; }
+      <%# Underlined the way Gumroad marks a link, so the card reads as one that opens the page. %>
+      .host { font-weight: bold; text-decoration: underline; }
+      .path { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; opacity: 0.7; }
+    </style>
+  </head>
+  <body>
+    <a href="<%= @page %>" target="_blank" rel="noopener noreferrer nofollow">
+      <span class="host"><%= @page.host.delete_prefix("www.") %></span>
+      <% if @path %>
+        <span class="path"><%= @path %></span>
+      <% end %>
+    </a>
+  </body>
+</html>
