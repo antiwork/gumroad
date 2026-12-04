@@ -3,6 +3,9 @@
 module Feature
   extend self
 
+  # Marketing tools: a seller in the holdout never sees them, whatever the flag says.
+  HOLDOUT_GATED = %i[auto_marketing flash_sale].freeze
+
   def activate(feature_name)
     Flipper.enable(feature_name)
   end
@@ -36,7 +39,7 @@ module Feature
   end
 
   def active?(feature_name, actor = nil)
-    return Marketing::Eligibility.enabled_for?(actor) if feature_name.to_sym == :auto_marketing && actor
+    return Marketing::Eligibility.enabled_for?(actor, flag: feature_name.to_sym) if HOLDOUT_GATED.include?(feature_name.to_sym) && actor
 
     Flipper.enabled?(feature_name, actor)
   end
