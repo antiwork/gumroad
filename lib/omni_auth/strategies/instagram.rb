@@ -4,28 +4,32 @@ require "omniauth-oauth2"
 
 module OmniAuth
   module Strategies
+    # Instagram API with Unified Login, which Meta built on Facebook Login for Business and
+    # gives new apps instead of Instagram Login. A login configuration in the App Dashboard,
+    # not a scope list, decides the permissions, and the seller grants all of them or none.
     class Instagram < OAuth2
-      class WrappedAccessToken < ::OAuth2::AccessToken
-        def self.from_hash(client, response)
-          token_data = response.fetch("data", []).first || response
-          super(client, token_data)
-        end
-      end
+      CONFIG_SESSION_KEY = "omniauth.instagram_config_id"
 
       option :name, "instagram"
-      option :scope, "instagram_business_basic"
-      PUBLISH_SCOPE = "instagram_business_content_publish"
-      option :authorize_params, { enable_fb_login: "false", force_reauth: "true" }
+      option :scope, nil
+      # prompt=login offers Instagram as well as Facebook; without it, anyone already signed
+      # in to Facebook is taken straight through as that account.
+      option :authorize_params, { override_default_response_type: "true", prompt: "login" }
       option :client_options,
-             site: "https://api.instagram.com",
-             authorize_url: "https://www.instagram.com/oauth/authorize",
-             token_url: "https://api.instagram.com/oauth/access_token",
-             auth_scheme: :request_body,
-             access_token_class: WrappedAccessToken
+             site: "https://graph.facebook.com",
+             authorize_url: "https://www.facebook.com/dialog/oauth",
+             token_url: "https://graph.facebook.com/oauth/access_token",
+             auth_scheme: :request_body
 
-      uid { access_token.params["user_id"] || access_token.params[:user_id] }
+      # The token belongs to the seller's business integration system user, so /me is that
+      # user, not the Instagram account. InstagramProfileFetcher finds the account.
+      uid { raw_info["id"] }
       info { {} }
-      extra { { "raw_info" => access_token.params } }
+      extra { { "raw_info" => raw_info, "config_id" => session&.dig(CONFIG_SESSION_KEY) } }
+
+      def raw_info
+        @raw_info ||= access_token.get("/#{INSTAGRAM_API_VERSION}/me", params: { fields: "id,client_business_id" }).parsed
+      end
 
       def callback_url
         full_host + callback_path
@@ -37,11 +41,13 @@ module OmniAuth
         super
       end
 
-      # Asked for only behind its flag: Meta shows every seller a consent line for it, and
-      # refuses the whole login for a permission the app has not been approved for.
+      # Only sellers with posting enabled get the configuration that also asks to publish,
+      # since Meta shows every seller a consent line for each permission. The callback reads
+      # the stored ID back to know what was granted.
       def authorize_params
         super.tap do |params|
-          params[:scope] = "#{params[:scope]},#{PUBLISH_SCOPE}" if Feature.active?(:marketing_instagram_posting, instagram_connect_actor)
+          params[:config_id] = config_id
+          session[CONFIG_SESSION_KEY] = params[:config_id]
         end
       end
 
@@ -52,6 +58,10 @@ module OmniAuth
       end
 
       private
+        def config_id
+          Feature.active?(:marketing_instagram_posting, instagram_connect_actor) ? INSTAGRAM_PUBLISH_CONFIG_ID : INSTAGRAM_LOGIN_CONFIG_ID
+        end
+
         def unavailable_connection
           if session&.dig("omniauth.params", "social_connect_return").present? && on_request_path?
             env["omniauth.params"] = session.delete("omniauth.params")

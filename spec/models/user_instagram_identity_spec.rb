@@ -6,16 +6,21 @@ describe UserInstagramIdentity do
   let(:identity) { create(:user_instagram_identity) }
 
   it "stores the publishing token encrypted and reads it back" do
-    identity.update!(access_token: "ig-token", access_token_expires_at: 30.days.from_now)
+    identity.update!(access_token: "ig-token")
 
     expect(identity.reload.access_token).to eq("ig-token")
     expect(identity.encrypted_access_token).to be_present
     expect(identity.encrypted_access_token).not_to include("ig-token")
   end
 
-  it "can publish only with a token that has not expired" do
+  it "can publish with a token that never expires" do
     expect(identity.can_publish?).to eq(false)
 
+    identity.update!(access_token: "ig-token", access_token_expires_at: nil)
+    expect(identity.can_publish?).to eq(true)
+  end
+
+  it "cannot publish with a token whose expiry has passed" do
     identity.update!(access_token: "ig-token", access_token_expires_at: 30.days.from_now)
     expect(identity.can_publish?).to eq(true)
 
@@ -24,21 +29,10 @@ describe UserInstagramIdentity do
   end
 
   it "clears the stored token when it is set to blank" do
-    identity.update!(access_token: "ig-token", access_token_expires_at: 30.days.from_now)
+    identity.update!(access_token: "ig-token")
     identity.update!(access_token: nil)
 
     expect(identity.reload.encrypted_access_token).to be_nil
-  end
-
-  it "is due for a refresh only in the last week of a live token" do
-    identity.update!(access_token: "ig-token", access_token_expires_at: 30.days.from_now)
-    expect(identity.token_due_for_refresh?).to eq(false)
-
-    identity.update!(access_token_expires_at: 3.days.from_now)
-    expect(identity.token_due_for_refresh?).to eq(true)
-
-    identity.update!(access_token_expires_at: 1.day.ago)
-    expect(identity.token_due_for_refresh?).to eq(false)
   end
 
   it "reads an undecryptable token as no token" do

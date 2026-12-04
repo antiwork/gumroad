@@ -80,7 +80,7 @@ describe Marketing::Channels::Instagram do
 
     expect(result.action).to be_approved
     expect(result.action.error_code).to eq("instagram_image_missing")
-    expect(WebMock).not_to have_requested(:any, /graph\.instagram\.com/)
+    expect(WebMock).not_to have_requested(:any, /graph\.facebook\.com/)
   end
 
   it "keeps the action open for a reconnect when the connection never got the publish permission" do
@@ -92,7 +92,7 @@ describe Marketing::Channels::Instagram do
     expect(result.action.error_code).to eq("instagram_publish_permission_missing")
     expect(result.connect_path).to eq("/settings/social_connections?social_connect_origin=marketing" \
                                       "&social_connect_product=#{product.unique_permalink}")
-    expect(WebMock).not_to have_requested(:any, /graph\.instagram\.com/)
+    expect(WebMock).not_to have_requested(:any, /graph\.facebook\.com/)
   end
 
   it "asks for a reconnect when the stored token has expired" do
@@ -150,7 +150,7 @@ describe Marketing::Channels::Instagram do
 
     described_class.new(action).call
 
-    expect(WebMock).not_to have_requested(:any, /graph\.instagram\.com/)
+    expect(WebMock).not_to have_requested(:any, /graph\.facebook\.com/)
   end
 
   it "closes an abandoned attempt as unknown instead of posting again" do
@@ -161,7 +161,7 @@ describe Marketing::Channels::Instagram do
 
     expect(result.action).to be_failed
     expect(result.action.error_code).to eq("instagram_post_result_unknown")
-    expect(WebMock).not_to have_requested(:any, /graph\.instagram\.com/)
+    expect(WebMock).not_to have_requested(:any, /graph\.facebook\.com/)
   end
 
   it "refuses a confirmation made for different copy" do
@@ -172,12 +172,8 @@ describe Marketing::Channels::Instagram do
     expect(action.reload).to be_approved
   end
 
-  it "renews a token that is close to expiring before it posts" do
-    identity.update!(access_token_expires_at: 3.days.from_now)
-    WebMock.stub_request(:get, "#{Marketing::InstagramApi::GRAPH_URL}/refresh_access_token")
-           .with(query: { grant_type: "ig_refresh_token", access_token: "ig-token" })
-           .to_return(status: 200, body: { access_token: "fresh-token", expires_in: 60.days.to_i }.to_json,
-                      headers: { "Content-Type" => "application/json" })
+  it "posts through the Facebook Graph API with a Unified Login token that has no expiry" do
+    identity.update!(access_token_expires_at: nil)
     stub_container(body: { id: "container-1" })
     stub_status("FINISHED")
     stub_publish(body: { id: "media-9" })
@@ -185,9 +181,8 @@ describe Marketing::Channels::Instagram do
 
     described_class.new(action).call
 
-    expect(identity.reload.access_token).to eq("fresh-token")
-    expect(identity.access_token_expires_at).to be > 50.days.from_now
-    expect(WebMock).to have_requested(:post, "#{graph}/17841400000000000/media")
-      .with(headers: { "Authorization" => "Bearer fresh-token" })
+    expect(action.reload).to be_posted
+    expect(WebMock).to have_requested(:post, "https://graph.facebook.com/#{INSTAGRAM_API_VERSION}/17841400000000000/media")
+      .with(headers: { "Authorization" => "Bearer ig-token" })
   end
 end

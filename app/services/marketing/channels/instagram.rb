@@ -74,8 +74,6 @@ class Marketing::Channels::Instagram
     def in_flight? = action.queued_at.present? && action.queued_at > ATTEMPT_TIMEOUT.ago
 
     def post!
-      refresh_token_if_due
-
       container = api.create_image_container(image_url: image.url, caption: action.post_text)
       # Nothing is public until the container is published, so every failure up to that
       # call is a clean one: the seller can simply try again.
@@ -113,17 +111,6 @@ class Marketing::Channels::Instagram
         return false if %w[ERROR EXPIRED].include?(status)
       end
       false
-    end
-
-    # Renewing here, when the seller is posting anyway, needs no scheduled job. A failed
-    # renewal is not a failed post: the current token is still valid.
-    def refresh_token_if_due
-      return unless identity.token_due_for_refresh?
-
-      refreshed = Marketing::InstagramApi.refresh_token(identity.access_token)
-      return unless refreshed.ok? && refreshed.access_token.present?
-
-      identity.update!(access_token: refreshed.access_token, access_token_expires_at: refreshed.expires_in.seconds.from_now)
     end
 
     # The connection cannot publish (never granted, expired, or revoked) and reconnecting

@@ -98,10 +98,9 @@ class SocialConnectVerification < ApplicationRecord
   end
 
   def self.record_from_instagram!(user, profile)
-    # Meta's deauthorize/data-deletion signed_request carries the app-scoped
-    # (token) user id, so that must be the canonical uid or those callbacks
-    # delete nothing.
-    uid = (profile["token_user_id"].presence || profile["user_id"].presence || profile["id"]).to_s
+    # The Instagram professional account ID: Unified Login tokens belong to the
+    # seller's business, not to a person, so the account is the stable identity.
+    uid = (profile["user_id"].presence || profile["id"]).to_s
     return if uid.blank?
 
     record!(
