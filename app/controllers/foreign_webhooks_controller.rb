@@ -11,6 +11,11 @@ class ForeignWebhooksController < ApplicationController
 
   # Version 1 signs with SHA1. Every topic that posts here must have SignatureVersion=2.
   SNS_SIGNATURE_VERSION = "2"
+  # SNS signs messages from any account's topic, so a valid signature alone doesn't mean the message is ours.
+  SNS_TOPIC_ARNS = {
+    "mediaconvert" => "arn:aws:sns:us-east-1:#{AWS_ACCOUNT_ID}:mediaconvert-events",
+    "sns_aws_config" => "arn:aws:sns:us-east-1:#{AWS_ACCOUNT_ID}:logs-config",
+  }.freeze
 
   skip_before_action :verify_authenticity_token
 
@@ -20,7 +25,7 @@ class ForeignWebhooksController < ApplicationController
     ErrorNotifier.notify(e, action: action_name)
     head :service_unavailable
   end
-  before_action :validate_sns_webhook, only: [:mediaconvert, :sns_aws_config]
+  before_action :validate_sns_webhook, only: SNS_TOPIC_ARNS.keys
 
   before_action only: [:stripe] do
     endpoint_secret = GlobalConfig.dig(:stripe, :endpoint_secret)
@@ -126,7 +131,10 @@ class ForeignWebhooksController < ApplicationController
     def validate_sns_webhook
       body = request.raw_post
       notification = parse_sns_notification(body)
-      return if notification && notification["SignatureVersion"] == SNS_SIGNATURE_VERSION && sns_authentic?(body)
+      return if notification &&
+                notification["SignatureVersion"] == SNS_SIGNATURE_VERSION &&
+                notification["TopicArn"] == SNS_TOPIC_ARNS.fetch(action_name) &&
+                sns_authentic?(body)
 
       render json: { success: false }, status: :bad_request
     end
