@@ -71,7 +71,10 @@ class DisputeEvidence::GenerateReceiptImageService
 
     def generate_html(purchase)
       mail = CustomerMailer.receipt(purchase.id)
-      mail_body = Nokogiri::HTML.parse(mail.body.raw_source)
+      # A receipt that carries the invoice PDF is multipart, so `body` is the MIME container and
+      # only the HTML part holds the markup this screenshot is made from.
+      html_part = mail.respond_to?(:html_part) ? mail.html_part : nil
+      mail_body = Nokogiri::HTML.parse((html_part || mail.body).raw_source)
       mail_info = %{
         <div style="padding: 20px 20px">
           <p><strong>Email receipt sent at:</strong> #{purchase.created_at}</p>
