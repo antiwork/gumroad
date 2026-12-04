@@ -72,9 +72,11 @@ class DisputeEvidence::GenerateReceiptImageService
     def generate_html(purchase)
       mail = CustomerMailer.receipt(purchase.id)
       # A receipt that carries the invoice PDF is multipart, so `body` is the MIME container and
-      # only the HTML part holds the markup this screenshot is made from.
-      html_part = mail.respond_to?(:html_part) ? mail.html_part : nil
-      mail_body = Nokogiri::HTML.parse((html_part || mail.body).raw_source)
+      # only the HTML part holds the markup this screenshot is made from. Read `decoded`, not
+      # `raw_source`: the mailer hands back a lazy delivery whose parts are rendered but not yet
+      # encoded, so their raw source is empty until something serializes the message.
+      html_part = mail.multipart? ? mail.html_part : nil
+      mail_body = Nokogiri::HTML.parse((html_part ? html_part.body : mail.body).decoded)
       mail_info = %{
         <div style="padding: 20px 20px">
           <p><strong>Email receipt sent at:</strong> #{purchase.created_at}</p>

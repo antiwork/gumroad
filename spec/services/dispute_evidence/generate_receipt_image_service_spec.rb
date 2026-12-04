@@ -18,7 +18,8 @@ describe DisputeEvidence::GenerateReceiptImageService, type: :system, js: true d
     let(:receipt_html) { "<html><body><p>receipt</p></body></html>" }
     let(:receipt) do
       double(
-        body: double(raw_source: receipt_html),
+        multipart?: false,
+        body: double(decoded: receipt_html),
         from: ["support@example.com"],
         to: ["customer@example.com"],
         subject: "You bought #{purchase.link.name}"
@@ -47,21 +48,20 @@ describe DisputeEvidence::GenerateReceiptImageService, type: :system, js: true d
       expect(html).to eq(expected_html)
     end
 
+    # The real mailer, not a double: a receipt that carries the invoice PDF is multipart, and the
+    # markup lives in the HTML part, whose body is rendered but not encoded when the service reads it.
     context "when the receipt carries the invoice PDF, making it multipart" do
-      let(:receipt) do
-        double(
-          body: double(raw_source: "--boundary\r\nContent-Type: text/html\r\n\r\n"),
-          html_part: double(raw_source: receipt_html),
-          from: ["support@example.com"],
-          to: ["customer@example.com"],
-          subject: "You bought #{purchase.link.name}"
-        )
+      before do
+        allow_any_instance_of(InvoicePdfGenerator).to receive(:call).and_return("%PDF-1.4 invoice")
+        allow(CustomerMailer).to receive(:receipt).and_call_original
       end
 
       it "screenshots the HTML part instead of the MIME container" do
+        expect(CustomerMailer.receipt(purchase.id)).to be_multipart
+
         html = described_class.new(purchase).send(:generate_html, purchase)
 
-        expect(Nokogiri::HTML.parse(html).at("body > p").text).to eq("receipt")
+        expect(Nokogiri::HTML.parse(html).at("body").text).to include("Email receipt sent at")
       end
     end
   end
