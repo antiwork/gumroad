@@ -33,6 +33,15 @@ describe Onetime::ReencryptStrongboxFields do
     expect(read_raw(guardian, :individual_tax_id)).to eq(rewritten)
   end
 
+  it "rewrites an empty column, which still reads as an empty string" do
+    compliance_info = create(:user_compliance_info)
+    write_raw(compliance_info, :individual_tax_id, "")
+
+    expect(described_class.process).to be_empty
+    expect(encrypted?(compliance_info, :individual_tax_id)).to be(true)
+    expect(UserComplianceInfo.find(compliance_info.id).individual_tax_id).to eq("")
+  end
+
   it "reports rows it cannot decrypt and keeps going" do
     unreadable = create(:user_compliance_info)
     readable = create(:user_compliance_info)

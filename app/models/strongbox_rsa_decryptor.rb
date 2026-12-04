@@ -10,6 +10,9 @@ class StrongboxRsaDecryptor
   PKCS1_WITHOUT_IMPLICIT_REJECTION = PKCS1.merge("rsa_pkcs1_implicit_rejection" => "0").freeze
 
   def decrypt(encrypted_text, **)
+    # Strongbox read an empty column as "" instead of raising; rows holding one must keep reading.
+    return "" if encrypted_text.empty?
+
     self.class.rsa_key.decrypt(encrypted_text, self.class.decrypt_options)
   rescue OpenSSL::PKey::PKeyError
     raise ActiveRecord::Encryption::Errors::Decryption

@@ -25,6 +25,13 @@ describe StrongboxRsaDecryptor do
     expect(UserComplianceInfo.find(compliance_info.id).individual_tax_id.bytes).to eq("1234\xFF".b.bytes)
   end
 
+  it "reads an empty column as an empty string, as strongbox did" do
+    compliance_info = create(:user_compliance_info)
+    write_raw(compliance_info, :individual_tax_id, "")
+
+    expect(UserComplianceInfo.find(compliance_info.id).individual_tax_id).to eq("")
+  end
+
   it "raises instead of returning garbage for RSA ciphertext it cannot decrypt" do
     compliance_info = create(:user_compliance_info)
     write_raw(compliance_info, :individual_tax_id, OpenSSL::PKey::RSA.new(2048).public_encrypt("000000000"))
