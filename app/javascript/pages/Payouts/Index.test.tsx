@@ -7,7 +7,7 @@ import PayoutsIndex from "$app/pages/Payouts/Index";
 
 import { UserAgentProvider } from "$app/components/UserAgent";
 
-const mocks = vi.hoisted(() => ({ usePage: vi.fn() }));
+const mocks = vi.hoisted(() => ({ usePage: vi.fn(), canOpenSettings: true }));
 
 vi.mock("@inertiajs/react", () => ({
   router: { post: vi.fn(), reload: vi.fn() },
@@ -15,7 +15,9 @@ vi.mock("@inertiajs/react", () => ({
   Link: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
 }));
 vi.mock("$app/components/LoggedInUser", () => ({
-  useLoggedInUser: () => ({ policies: { settings_payments_user: { show: true }, balance: { export: false } } }),
+  useLoggedInUser: () => ({
+    policies: { settings_payments_user: { show: mocks.canOpenSettings }, balance: { export: false } },
+  }),
 }));
 
 beforeAll(() => {
@@ -31,7 +33,8 @@ const props = (overrides: Record<string, unknown> = {}) => ({
   processing_payout_periods_data: [],
   payouts_status: "paused",
   payouts_paused_by: "system",
-  payout_reserve_percent: null,
+  automatic_payout_hold: null,
+  payouts_paused_by_user: false,
   instant_payout: null,
   show_instant_payouts_notice: false,
   tax_center_enabled: false,
@@ -43,7 +46,8 @@ const props = (overrides: Record<string, unknown> = {}) => ({
 
 const bannerText = (): string => String(screen.getByRole("status").textContent);
 
-const renderPage = (overrides: Record<string, unknown> = {}) => {
+const renderPage = (overrides: Record<string, unknown> = {}, canOpenSettings = true) => {
+  mocks.canOpenSettings = canOpenSettings;
   mocks.usePage.mockReturnValue({ props: props(overrides) });
   return render(
     <UserAgentProvider value={{ isMobile: false, locale: "en-US" }}>
@@ -52,41 +56,62 @@ const renderPage = (overrides: Record<string, unknown> = {}) => {
   );
 };
 
-describe("payouts page banner for an automatic hold", () => {
-  it("names the chargeback-rate hold rather than a security review when the creator also paused", () => {
-    renderPage({ payouts_paused_for_chargeback_rate: true, payouts_paused_by_user: true });
+const reserve = { reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25 };
 
-    const alert = bannerText();
-    expect(alert).toContain("chargeback rate is above 1.5%");
-    expect(alert).toContain("you also paused payouts yourself");
-    // The old copy promised a resume that ResumeChargebackRatePayoutPause will not make.
-    expect(alert).not.toContain("security review");
-    expect(alert).not.toContain("will be resumed once the review completes");
+describe("payout hold instructions", () => {
+  it("shows the settings and save steps when the seller can allow eligible payouts", () => {
+    renderPage({ automatic_payout_hold: reserve, payouts_paused_by_user: true });
+
+    expect(screen.getByRole("link", { name: "Payment settings" }).getAttribute("href")).toBe("/settings_payments");
+    expect(bannerText()).toContain("turn off Pause payouts");
+    expect(bannerText()).toContain("select Update settings");
+    expect(bannerText()).toContain("25% chargeback reserve will still apply");
   });
 
-  it("does not promise a resume to a creator who paused payouts themselves", () => {
-    renderPage({ payouts_paused_for_chargeback_rate: true, payouts_paused_by_user: true });
+  it("directs read-only teammates to an account admin", () => {
+    renderPage(
+      {
+        automatic_payout_hold: reserve,
+        payouts_paused_by_user: true,
+        show_instant_payouts_notice: true,
+        next_payout_period_data: { status: "not_payable" },
+      },
+      false,
+    );
 
-    expect(bannerText()).not.toContain("resume automatically");
+    expect(bannerText()).toContain("Ask an account admin");
+    expect(screen.queryByRole("link", { name: /settings/iu })).toBeNull();
+    expect(screen.queryByRole("link", { name: "View payout threshold" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "update your payout method" })).toBeNull();
   });
 
-  it("says the chargeback-rate hold lifts on its own when the creator has not paused", () => {
-    renderPage({ payouts_paused_for_chargeback_rate: true, payout_reserve_percent: 25 });
+  it.each([false, true])("explains a full hold with the seller's pause set to %s", (pausedByUser) => {
+    renderPage({ automatic_payout_hold: { ...reserve, reserve_percent: null }, payouts_paused_by_user: pausedByUser });
 
-    expect(bannerText()).toContain("We're holding 25% of your balance in reserve");
+    expect(bannerText()).toContain("We paused all payouts because your chargeback rate exceeded 1.5%");
+    expect(bannerText().includes("switch is also on")).toBe(pausedByUser);
+    expect(bannerText()).not.toMatch(/reserve|resume automatically|turn off/iu);
+    expect(screen.queryByRole("link", { name: "Payment settings" })).toBeNull();
   });
 
-  it("names a failed-payouts hold without calling it a security review", () => {
-    renderPage({ payouts_paused_for_failed_payouts: true });
-
-    const alert = bannerText();
-    expect(alert).toContain("declined by your bank");
-    expect(alert).not.toContain("security review");
+  it("explains the active reserve without promising a payout amount or date", () => {
+    renderPage({ automatic_payout_hold: reserve });
+    expect(bannerText()).toContain("We hold 25% of your balance in reserve");
+    expect(bannerText()).toContain("eligible payouts");
   });
 
-  it("keeps the security-review wording for a system hold that is neither of those", () => {
+  it("directs a teammate to support after a payout fails", () => {
+    renderPage({ automatic_payout_hold: { reason: "failed_payout" } }, false);
+
+    expect(bannerText()).toContain("after a payout failed");
+    expect(screen.getByRole("link", { name: "Contact Gumroad support" }).getAttribute("href")).toBe(
+      "mailto:support@gumroad.com",
+    );
+    expect(bannerText()).not.toMatch(/bank|different payout account|resume/iu);
+  });
+
+  it("keeps the security review message for other system holds", () => {
     renderPage();
-
     expect(bannerText()).toContain("security review");
   });
 });

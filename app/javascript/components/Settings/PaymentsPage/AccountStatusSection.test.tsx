@@ -87,8 +87,11 @@ describe("optional review connections", () => {
   });
 
   it("explains a failed-payouts system pause without calling it a security review", () => {
-    render(<AccountStatusSection accountStatus={status} payoutsPausedBy="system" failedPayoutsPause />);
-    expect(screen.getByText(/transfers to your payout method were declined/u)).toBeTruthy();
+    render(<AccountStatusSection accountStatus={status} payoutsPausedBy="system" hold={{ reason: "failed_payout" }} />);
+    expect(screen.getByText(/after a payout failed/u)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Contact Gumroad support" }).getAttribute("href")).toBe(
+      "mailto:support@gumroad.com",
+    );
     expect(screen.queryByText(/security review/u)).toBeNull();
   });
 

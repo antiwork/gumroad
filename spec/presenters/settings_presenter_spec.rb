@@ -872,10 +872,8 @@ describe SettingsPresenter do
           stripe_rejected_payout_date: nil,
         },
         payouts_paused_internally: false,
-        payout_reserve_available: false,
+        automatic_payout_hold: nil,
         payouts_paused_by: nil,
-        payouts_paused_for_failed_payouts: false,
-        payout_reserve_percent: nil,
         payouts_paused_by_user: false,
         payout_threshold_cents: Payouts::MIN_AMOUNT_CENTS,
         minimum_payout_threshold_cents: Payouts::MIN_AMOUNT_CENTS,
@@ -1813,27 +1811,27 @@ describe SettingsPresenter do
 
       it "flags the reserve as available, also when the seller has paused their own payouts" do
         pause_for_chargeback_rate!
-        expect(presenter.payments_props[:payout_reserve_available]).to eq(true)
+        expect(presenter.payments_props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25 })
 
         seller.update!(payouts_paused_by_user: true)
-        expect(presenter.payments_props[:payout_reserve_available]).to eq(true)
+        expect(presenter.payments_props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25 })
         expect(presenter.payments_props[:payouts_paused_by_user]).to eq(true)
       end
 
-      it "does not flag the hold while the reserve is switched off" do
+      it "names the chargeback hold while the reserve is switched off" do
         pause_for_chargeback_rate!
         allow(Feature).to receive(:active?).and_call_original
         allow(Feature).to receive(:active?).with(:disable_chargeback_rate_payout_reserve).and_return(true)
 
-        expect(presenter.payments_props[:payout_reserve_available]).to eq(false)
+        expect(presenter.payments_props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: nil })
       end
 
       it "does not flag other internal pauses" do
         seller.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
-        expect(presenter.payments_props[:payout_reserve_available]).to eq(false)
+        expect(presenter.payments_props[:automatic_payout_hold]).to be_nil
 
         seller.update!(payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_ADMIN)
-        expect(presenter.payments_props[:payout_reserve_available]).to eq(false)
+        expect(presenter.payments_props[:automatic_payout_hold]).to be_nil
       end
     end
 

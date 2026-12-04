@@ -118,8 +118,7 @@ describe BalanceController, type: :controller, inertia: true do
         get :index
 
         expect(inertia.props[:payouts_paused_by]).to eq("system")
-        expect(inertia.props[:payout_reserve_percent]).to eq(User::CHARGEBACK_RATE_PAYOUT_RESERVE_PERCENT)
-        expect(inertia.props[:payouts_paused_for_chargeback_rate]).to be(true)
+        expect(inertia.props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25 })
         expect(inertia.props[:payouts_paused_by_user]).to be(false)
       end
 
@@ -129,9 +128,7 @@ describe BalanceController, type: :controller, inertia: true do
 
         get :index
 
-        # The reserve is nil here by design, which is why the banner cannot read the hold off it.
-        expect(inertia.props[:payout_reserve_percent]).to be_nil
-        expect(inertia.props[:payouts_paused_for_chargeback_rate]).to be(true)
+        expect(inertia.props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25 })
         expect(inertia.props[:payouts_paused_by_user]).to be(true)
       end
 
@@ -146,8 +143,7 @@ describe BalanceController, type: :controller, inertia: true do
         get :index
 
         expect(inertia.props[:payouts_paused_by]).to eq("system")
-        expect(inertia.props[:payouts_paused_for_chargeback_rate]).to be(false)
-        expect(inertia.props[:payouts_paused_for_failed_payouts]).to be(true)
+        expect(inertia.props[:automatic_payout_hold]).to eq({ reason: "failed_payout" })
       end
     end
 

@@ -1,5 +1,7 @@
 import * as React from "react";
 
+import type { AutomaticPayoutHold } from "$app/components/Payouts";
+import { AutomaticPayoutHoldNotice } from "$app/components/Payouts/AutomaticPayoutHoldNotice";
 import { Alert } from "$app/components/ui/Alert";
 
 const SOCIAL_PROVIDER_NAMES = { twitter: "X", youtube: "YouTube", instagram: "Instagram" };
@@ -43,15 +45,15 @@ export type AccountStatus = {
 export default function AccountStatusSection({
   accountStatus,
   payoutsPausedBy,
-  payoutReservePercent,
-  canClearOwnPause = false,
-  failedPayoutsPause = false,
+  hold = null,
+  pausedByUser = false,
+  canEditSettings = true,
 }: {
   accountStatus: AccountStatus;
   payoutsPausedBy: "stripe" | "admin" | "system" | "user" | null;
-  payoutReservePercent?: number | null;
-  canClearOwnPause?: boolean;
-  failedPayoutsPause?: boolean;
+  hold?: AutomaticPayoutHold | null;
+  pausedByUser?: boolean;
+  canEditSettings?: boolean;
 }) {
   if (!accountStatus.show_section) return null;
 
@@ -66,25 +68,12 @@ export default function AccountStatusSection({
         Your payouts have been paused by Gumroad.
         <SupportLink />
       </>
-    ) : payoutsPausedBy === "system" && payoutReservePercent ? (
-      <>
-        We're holding {payoutReservePercent}% of your balance in reserve while your chargeback rate is above 1.5%. The
-        rest pays out on the normal weekly schedule.
-        <SupportLink />
-      </>
-    ) : payoutsPausedBy === "system" && canClearOwnPause ? (
-      <>
-        Your payouts are on hold because your chargeback rate is above 1.5%. You also paused payouts yourself, so
-        nothing is paid out right now. Turn off Pause payouts below and save. We will then pay out most of your balance
-        on your normal schedule and keep the rest in reserve.
-        <SupportLink />
-      </>
-    ) : payoutsPausedBy === "system" && failedPayoutsPause ? (
-      <>
-        We paused your payouts because the last few transfers to your payout method were declined by your bank. Add a
-        different payout account to resume, or contact your bank.
-        <SupportLink />
-      </>
+    ) : payoutsPausedBy === "system" && hold ? (
+      <AutomaticPayoutHoldNotice
+        hold={hold}
+        pausedByUser={pausedByUser}
+        settings={canEditSettings ? "here" : "read_only"}
+      />
     ) : payoutsPausedBy === "system" ? (
       <>
         Your payouts have been paused for a security review.
