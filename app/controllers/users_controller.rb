@@ -33,6 +33,7 @@ class UsersController < ApplicationController
       format.html do
         set_user_page_meta(@user)
         set_profile_home_seo_meta(@user)
+        set_profile_canonical_tag(@user)
         set_favicon_meta_tags(@user)
         props = ProfilePresenter.new(pundit_user:, seller: @user).profile_props(seller_custom_domain_url:, request:)
         set_profile_page_crawl_fallback(props)
