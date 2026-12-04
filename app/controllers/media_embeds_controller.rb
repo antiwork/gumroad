@@ -19,10 +19,17 @@ class MediaEmbedsController < ApplicationController
     embed = MediaEmbeds::Providers.for_page(@page)
     return redirect_to(embed.src, allow_other_host: true) if embed
 
+    @path = path_after_host
     render layout: false
   end
 
   private
+    # The card shows the host on a line of its own, so the line under it carries only the rest.
+    def path_after_host
+      path = [@page.request_uri, @page.fragment].compact_blank.join("#")
+      path unless path == "/"
+    end
+
     # Forgery protection would write an XSRF-TOKEN cookie, and the frame has no form to protect.
     def protect_against_forgery?
       false

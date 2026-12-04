@@ -23,11 +23,28 @@ class MediaEmbedsFrameTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_select "a[href=?][target=_blank]", PAGE_URL do
       assert_select ".host", "example.com"
-      assert_select ".url", PAGE_URL
+      assert_select ".path", "/posts/launch"
     end
     assert_nil response.headers["Set-Cookie"]
     assert_nil response.headers["X-Frame-Options"]
     assert_equal "max-age=86400, public", response.headers["Cache-Control"]
+  end
+
+  test "shows under the host only what follows it in the URL" do
+    {
+      "https://www.example.com/posts/launch?ref=feed#comments" => "/posts/launch?ref=feed#comments",
+      "https://example.com/" => nil,
+      "https://example.com" => nil,
+    }.each do |url, path|
+      get "/media_embeds/frame", params: { url: }
+
+      assert_select ".host", "example.com"
+      if path
+        assert_select ".path", path
+      else
+        assert_select ".path", false, url
+      end
+    end
   end
 
   test "finds no frame for a URL that is not a web page" do
