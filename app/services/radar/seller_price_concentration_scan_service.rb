@@ -122,8 +122,14 @@ class Radar::SellerPriceConcentrationScanService
     def listing_counts(seller_ids)
       return {} if seller_ids.empty?
 
-      Link.visible.where(user_id: seller_ids).group(:user_id).count
-          .select { |_, count| count <= MAX_CATALOG_SIZE }
+      counts = Link.visible.where(user_id: seller_ids).group(:user_id).count
+      # A seller with sales but no visible listing left (every product unpublished or deleted) has
+      # no row in the grouped count. It is still a report: the old code read 0 for it and 0 passes
+      # the catalog check, so keep it here rather than dropping it from the survivor set.
+      seller_ids.each_with_object({}) do |seller_id, memo|
+        count = counts.fetch(seller_id, 0)
+        memo[seller_id] = count if count <= MAX_CATALOG_SIZE
+      end
     end
 
     def seller_scope(window)
