@@ -102,7 +102,7 @@ def create_mobile_embed_page(product:, title:)
         "attrs" => {
           "url" => "https://www.youtube.com/watch?v=YE7VzlLtp-4",
           "title" => "Big Buck Bunny",
-          "html" => '<iframe src="https://cdn.iframe.ly/api/iframe?url=https%3A%2F%2Fyoutu.be%2FYE7VzlLtp-4&key=31708e31359468f73bc5b03e9dcab7da" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;" allowfullscreen scrolling="no" allow="accelerometer *; clipboard-write *; encrypted-media *; gyroscope *; picture-in-picture *; web-share *;"></iframe>'
+          "html" => '<iframe src="https://www.youtube-nocookie.com/embed/YE7VzlLtp-4" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;" allowfullscreen scrolling="no" allow="accelerometer *; clipboard-write *; encrypted-media *; gyroscope *; picture-in-picture *; web-share *;"></iframe>'
         }
       }
     ]
