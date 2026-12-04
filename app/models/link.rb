@@ -2390,24 +2390,16 @@ class Link < ApplicationRecord
       end
 
       Loofah::Scrubber.new do |node|
-        if %w[strong b em u s h1 h2 h3 h4 h5 h6 pre code ul ol li hr blockquote p a figure figcaption img div span iframe script br upsell-card public-file-embed review-card].exclude?(node.name) && !node.text?
+        if %w[strong b em u s h1 h2 h3 h4 h5 h6 pre code ul ol li hr blockquote p a figure figcaption img div span iframe br upsell-card public-file-embed review-card].exclude?(node.name) && !node.text?
           node.remove
         elsif node.name == "iframe"
-          iframe_src = node["src"]
-          iframe_host = (URI.parse(iframe_src) rescue nil)&.host if iframe_src.present?
-          if %w[cdn.iframe.ly iframely.net].include?(iframe_host) || MediaEmbeds::Providers.frame?(iframe_src) || MediaEmbeds::LegacyEmbeds.frame?(iframe_src)
+          if MediaEmbeds::Providers.frame?(node["src"]) || MediaEmbeds::LegacyEmbeds.frame?(node["src"])
             node.attributes.each do |attr|
               node.remove_attribute(attr.first) unless %w[src title frameborder allowfullscreen scrolling allow style].include?(attr.first)
             end
           else
             node.remove
           end
-        elsif node.name == "script" && !(
-          node["src"].present? &&
-            (URI.parse(node["src"]) rescue nil)&.host == "cdn.iframe.ly" &&
-            (URI.parse(node["src"]) rescue nil)&.path == "/embed.js"
-        )
-          node.remove
         elsif node.name == "upsell-card"
           node.attributes.each do |attr|
             node.remove_attribute(attr.first) unless %w[id productid variantid discount].include?(attr.first)
@@ -2426,7 +2418,7 @@ class Link < ApplicationRecord
           Loofah::HTML5::Scrub.scrub_attributes(node)
         end
         # WebViews in native apps don't have a base URL, so the protocol can't be determined automatically for URLs starting with //
-        if %w[iframe script img].include?(node.name) && node["src"]&.start_with?("//")
+        if node.name == "img" && node["src"]&.start_with?("//")
           node.attribute("src").value = "#{PROTOCOL}:#{node["src"]}"
         end
       end

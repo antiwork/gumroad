@@ -3139,8 +3139,8 @@ class LinkTest < ActiveSupport::TestCase
   end
 
   test "html_safe_description adds a protocol to protocol-relative URLs" do
-    product = create_product(description: "<iframe src='//cdn.iframe.ly'></iframe><img src='//example.com/image.jpg'>")
-    assert_equal "<iframe src=\"http://cdn.iframe.ly\"></iframe><img src=\"http://example.com/image.jpg\">", product.html_safe_description
+    product = create_product(description: "<img src='//example.com/image.jpg'>")
+    assert_equal "<img src=\"http://example.com/image.jpg\">", product.html_safe_description
   end
 
   test "html_safe_description plays an embed Iframely framed in the provider's player" do
@@ -3151,6 +3151,11 @@ class LinkTest < ActiveSupport::TestCase
   test "html_safe_description shows an embed Iframely framed in Gumroad's frame when no provider plays it" do
     product = create_product(description: %(<iframe src="//cdn.iframe.ly/api/iframe?url=https%3A%2F%2Fexample.com%2Fposts%2Flaunch&amp;key=1234"></iframe>))
     assert_equal %(<iframe src="#{PROTOCOL}://#{DOMAIN}/media_embeds/frame?url=https%3A%2F%2Fexample.com%2Fposts%2Flaunch"></iframe>), product.html_safe_description
+  end
+
+  test "html_safe_description removes a frame Iframely served that names no page" do
+    product = create_product(description: %(before<iframe src="//cdn.iframe.ly/api/iframe?key=0123abcd"></iframe><iframe src="https://iframely.net/api/iframe"></iframe>after))
+    assert_equal "beforeafter", product.html_safe_description
   end
 
   test "html_safe_description keeps a media provider's player with its title" do
