@@ -36,4 +36,10 @@ class InternalNotificationMailer < ApplicationMailer
       subject: "#{SUBJECT_PREFIX}[#{room_name}] #{sender}"
     )
   end
+
+  private
+    # Provider tracking headers outlive these messages. Only the room identifies the notification stream.
+    def set_custom_headers(mailer_action, _mailer_args)
+      super(mailer_action, [@room_name])
+    end
 end

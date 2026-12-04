@@ -293,10 +293,8 @@ class SettingsPresenter
       formatted_balance_to_forfeit_on_payout_method_change: seller.formatted_balance_to_forfeit(:payout_method_change),
       paypal_switch_loses_bank_rail: seller.paypal_switch_loses_bank_rail?,
       payouts_paused_internally: seller.payouts_paused_internally?,
-      payout_reserve_available: seller.chargeback_rate_payout_reserve_available?,
+      automatic_payout_hold: PayoutsPresenter.new(seller:).automatic_payout_hold,
       payouts_paused_by: seller.payouts_paused_by_source,
-      payouts_paused_for_failed_payouts: seller.repeated_failed_payouts_hold_started_at.present?,
-      payout_reserve_percent: seller.chargeback_rate_payout_reserve_active? ? User::CHARGEBACK_RATE_PAYOUT_RESERVE_PERCENT : nil,
       account_status: account_status_details(payments_policy),
       payouts_paused_by_user: seller.payouts_paused_by_user?,
       payout_threshold_cents: seller.payout_threshold_cents,
@@ -667,7 +665,7 @@ class SettingsPresenter
       }
     end
 
-    # Strongbox decryption returns a BINARY (ASCII-8BIT) string, and older records can
+    # Tax IDs live in binary columns, so they come back BINARY (ASCII-8BIT), and older records can
     # contain Unicode whitespace (for example U+202F narrow no-break space from a
     # locale-formatted paste) that predates write-time normalization. Slicing such a
     # value with [-4..] operates on bytes and can cut a multi-byte character in half,
@@ -676,7 +674,7 @@ class SettingsPresenter
     # Unicode whitespace before taking the last four characters.
     def tax_id_last_four(encrypted_tax_id)
       return nil if encrypted_tax_id.blank?
-      decrypted = encrypted_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).to_s
+      decrypted = encrypted_tax_id.to_s.dup
       decrypted.force_encoding(Encoding::UTF_8).scrub("").gsub(/[[:space:]]/, "")[-4..]
     end
 
@@ -719,7 +717,7 @@ class SettingsPresenter
     # can never satisfy the requirement, so the UI must force re-entry.
     def tax_id_is_last_four_only?(encrypted_tax_id)
       return false if encrypted_tax_id.blank?
-      decrypted = encrypted_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).to_s
+      decrypted = encrypted_tax_id.to_s.dup
       decrypted.force_encoding(Encoding::UTF_8).scrub("").gsub(/\D/, "").length == 4
     end
 

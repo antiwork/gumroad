@@ -269,6 +269,7 @@ Rails.application.routes.draw do
       collection do
         post :billing_agreement_token
         post :billing_agreement
+        post :one_time_order
       end
     end
 
@@ -575,6 +576,7 @@ Rails.application.routes.draw do
   get "/s3_utility/generate_multipart_signature", to: "s3_utility#generate_multipart_signature"
 
   constraints GumroadDomainConstraint do
+    get "/media_embeds/frame", to: "media_embeds#frame", as: :media_embeds_frame
     get "/about", to: "home#about"
     get "/gumclaw", to: "gumclaw#index"
     %w[muse claude chatgpt cursor antigravity].each do |client|
@@ -1350,6 +1352,7 @@ Rails.application.routes.draw do
     scope module: :api, defaults: { format: :json } do
       namespace :internal do
         resource :omnibar_search, only: [:show]
+        resource :media_embed, only: [:show]
         post "/customers/:purchase_id/single_customer_email", to: "customers/single_customer_emails#create", as: :single_customer_email
 
         resources :installments, only: [] do
@@ -1457,6 +1460,7 @@ Rails.application.routes.draw do
         post :disconnect
         post :billing_agreement_token
         post :billing_agreement
+        post :one_time_order
       end
     end
 

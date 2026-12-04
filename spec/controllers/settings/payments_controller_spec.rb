@@ -601,7 +601,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         expect(compliance_info.zip_code).to eq "94104"
         expect(compliance_info.phone).to eq "+1#{GUMROAD_MERCHANT_DESCRIPTOR_PHONE_NUMBER.tr("()-", "")}"
         expect(compliance_info.is_business).to be(false)
-        expect(compliance_info.individual_tax_id.decrypt("1234")).to eq "6789"
+        expect(compliance_info.individual_tax_id).to eq "6789"
 
         expect(response).to redirect_to(settings_payments_path)
         expect(response).to have_http_status :see_other
@@ -644,7 +644,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         expect(compliance_info.first_name).to eq "newfirst"
         expect(compliance_info.last_name).to eq "newlast"
         expect(compliance_info.individual_tax_id).to be_present
-        expect(compliance_info.individual_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))).to be_present
+        expect(compliance_info.individual_tax_id).to be_present
 
         expect(response).to redirect_to(settings_payments_path)
         expect(response).to have_http_status :see_other
@@ -1452,7 +1452,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
             expect(compliance_info.state).to eq "NY"
             expect(compliance_info.zip_code).to eq "94104"
             expect(compliance_info.is_business).to be(false)
-            expect(compliance_info.individual_tax_id.decrypt("1234")).to eq "6789"
+            expect(compliance_info.individual_tax_id).to eq "6789"
           end
         end
 
@@ -1479,7 +1479,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
             expect(compliance_info.state).to eq "NY"
             expect(compliance_info.zip_code).to eq "94104"
             expect(compliance_info.is_business).to be(false)
-            expect(compliance_info.individual_tax_id.decrypt("1234")).to eq "6789"
+            expect(compliance_info.individual_tax_id).to eq "6789"
           end
         end
 
@@ -1518,7 +1518,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
             expect(compliance_info.state).to eq "NY"
             expect(compliance_info.zip_code).to eq "94104"
             expect(compliance_info.is_business).to be(false)
-            expect(compliance_info.individual_tax_id.decrypt("1234")).to eq "6789"
+            expect(compliance_info.individual_tax_id).to eq "6789"
             expect(compliance_info.birthday).to eq(Date.new(1980, 2, 1))
           end
         end
@@ -1544,7 +1544,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
             expect(compliance_info.state).to eq "NY"
             expect(compliance_info.zip_code).to eq "94104"
             expect(compliance_info.is_business).to be(false)
-            expect(compliance_info.individual_tax_id.decrypt("1234")).to eq "6789"
+            expect(compliance_info.individual_tax_id).to eq "6789"
           end
         end
 
@@ -1576,7 +1576,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           expect(compliance_info.city).to eq "barnabasville"
           expect(compliance_info.state).to eq "NY"
           expect(compliance_info.zip_code).to eq "94104"
-          expect(compliance_info.individual_tax_id.decrypt("1234")).to eq "6789"
+          expect(compliance_info.individual_tax_id).to eq "6789"
 
           expect(compliance_info.is_business).to be(true)
           expect(compliance_info.business_street_address).to eq "123 main street"
@@ -1584,7 +1584,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           expect(compliance_info.business_state).to eq "CA"
           expect(compliance_info.business_zip_code).to eq "94107"
           expect(compliance_info.business_type).to eq "llc"
-          expect(compliance_info.business_tax_id.decrypt("1234")).to eq "123123123"
+          expect(compliance_info.business_tax_id).to eq "123123123"
         end
       end
 
@@ -1621,7 +1621,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
             expect(compliance_info.city).to eq "barnabasville"
             expect(compliance_info.state).to eq "NY"
             expect(compliance_info.zip_code).to eq "94104"
-            expect(compliance_info.individual_tax_id.decrypt("1234")).to eq "6789"
+            expect(compliance_info.individual_tax_id).to eq "6789"
           end
 
           it "the users current compliance info should contain is_business=false" do
@@ -1654,7 +1654,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         expect(compliance_info.city).to eq "barnabasville"
         expect(compliance_info.state).to eq "NY"
         expect(compliance_info.zip_code).to eq "94104"
-        expect(compliance_info.individual_tax_id.decrypt("1234")).to eq "6789"
+        expect(compliance_info.individual_tax_id).to eq "6789"
 
         expect(compliance_info.is_business).to be(true)
         expect(compliance_info.business_street_address).to eq "123 main street"
@@ -1662,7 +1662,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         expect(compliance_info.business_state).to eq "CA"
         expect(compliance_info.business_zip_code).to eq "94107"
         expect(compliance_info.business_type).to eq "llc"
-        expect(compliance_info.business_tax_id.decrypt("1234")).to eq "123123123"
+        expect(compliance_info.business_tax_id).to eq "123123123"
 
         expect(response).to redirect_to(settings_payments_path)
         expect(response).to have_http_status :see_other
@@ -1702,14 +1702,14 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         expect(compliance_info.state).to eq "NY"
         expect(compliance_info.zip_code).to eq "94104"
         expect(compliance_info.is_business).to be(false)
-        expect(compliance_info.individual_tax_id.decrypt("1234")).to eq "6789"
+        expect(compliance_info.individual_tax_id).to eq "6789"
 
         expect(compliance_info.business_street_address).to eq "123 main street"
         expect(compliance_info.business_city).to eq "sf"
         expect(compliance_info.business_state).to eq "CA"
         expect(compliance_info.business_zip_code).to eq "94107"
         expect(compliance_info.business_type).to eq "llc"
-        expect(compliance_info.business_tax_id.decrypt("1234")).to eq "123123123"
+        expect(compliance_info.business_tax_id).to eq "123123123"
       end
     end
 
@@ -2020,7 +2020,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           put(:update, params:)
 
           bank_account = AchAccount.last
-          expect(bank_account.account_number.decrypt("1234")).to eq "000123456789"
+          expect(bank_account.account_number).to eq "000123456789"
           expect(bank_account.account_number_last_four).to eq "6789"
           expect(bank_account.routing_number).to eq "110000000"
           expect(bank_account.account_holder_full_name).to eq "gumbot"
@@ -2074,7 +2074,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         it "creates the ach account" do
           put(:update, params:)
           bank_account = AchAccount.last
-          expect(bank_account.account_number.decrypt("1234")).to eq "000123456789"
+          expect(bank_account.account_number).to eq "000123456789"
           expect(bank_account.account_number_last_four).to eq "6789"
           expect(bank_account.routing_number).to eq "110000000"
           expect(bank_account.account_holder_full_name).to eq "gumbot"
@@ -2193,7 +2193,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           it "creates the ach account" do
             put(:update, params:)
             bank_account = CanadianBankAccount.last
-            expect(bank_account.account_number.decrypt("1234")).to eq "000123456789"
+            expect(bank_account.account_number).to eq "000123456789"
             expect(bank_account.account_number_last_four).to eq "6789"
             expect(bank_account.routing_number).to eq "11000-000"
             expect(bank_account.account_holder_full_name).to eq "gumbot"
@@ -2275,7 +2275,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           it "creates the ach account" do
             put(:update, params:)
             bank_account = AustralianBankAccount.last
-            expect(bank_account.account_number.decrypt("1234")).to eq "000123456"
+            expect(bank_account.account_number).to eq "000123456"
             expect(bank_account.account_number_last_four).to eq "3456"
             expect(bank_account.routing_number).to eq "110000"
             expect(bank_account.account_holder_full_name).to eq "gumbot"
@@ -2357,7 +2357,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           it "creates the ach account" do
             put(:update, params:)
             bank_account = UkBankAccount.last
-            expect(bank_account.account_number.decrypt("1234")).to eq "00012345"
+            expect(bank_account.account_number).to eq "00012345"
             expect(bank_account.account_number_last_four).to eq "2345"
             expect(bank_account.routing_number).to eq "23-14-70"
             expect(bank_account.account_holder_full_name).to eq "gumbot"
@@ -2438,7 +2438,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           it "creates the gibraltar bank account" do
             put(:update, params:)
             bank_account = GibraltarBankAccount.last
-            expect(bank_account.account_number.decrypt("1234")).to eq "00012345"
+            expect(bank_account.account_number).to eq "00012345"
             expect(bank_account.account_number_last_four).to eq "2345"
             expect(bank_account.routing_number).to eq "10-88-00"
             expect(bank_account.account_holder_full_name).to eq "gumbot"

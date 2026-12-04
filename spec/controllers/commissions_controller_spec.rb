@@ -35,6 +35,32 @@ describe CommissionsController, :vcr do
       expect(commission.files.first.filename).to eq("test.pdf")
     end
 
+    it "keeps a file whose blob comes back under a different signed ID" do
+      allow_any_instance_of(ActiveStorage::Blob).to receive(:purge).and_return(nil)
+      kept = commission.files.attach(file_fixture("test.png")).first
+      new_blob = ActiveStorage::Blob.create_and_upload!(io: fixture_file_upload("test.pdf"), filename: "test.pdf")
+      # Same blob, different string, as after a change to the verifier options.
+      resigned_id = kept.blob.signed_id(expires_in: 1.hour)
+      expect(resigned_id).not_to eq(kept.signed_id)
+
+      put :update, params: { id: commission.external_id, file_signed_ids: [resigned_id, new_blob.signed_id] }, as: :json
+
+      expect(response).to have_http_status(:no_content)
+      expect(commission.reload.files.map(&:id)).to include(kept.id)
+      expect(commission.files.map(&:blob_id)).to contain_exactly(kept.blob_id, new_blob.id)
+    end
+
+    it "refuses an unverifiable signed ID before purging any file" do
+      allow_any_instance_of(ActiveStorage::Blob).to receive(:purge).and_return(nil)
+      commission.files.attach(file_fixture("test.png"))
+
+      expect do
+        put :update, params: { id: commission.external_id, file_signed_ids: ["tampered"] }, as: :json
+      end.to raise_error(ActiveSupport::MessageVerifier::InvalidSignature)
+
+      expect(commission.reload.files.count).to eq(1)
+    end
+
     it "rejects attaching files to completed commissions" do
       commission.update!(status: Commission::STATUS_COMPLETED)
       file = fixture_file_upload("test.pdf")

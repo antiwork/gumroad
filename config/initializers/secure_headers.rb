@@ -106,10 +106,6 @@ SecureHeaders::Configuration.default do |config|
       "*.paypal.com",
       "*.braintree-api.com",
 
-      # oembeds - rich text editor
-      "iframe.ly",
-      "iframely.net",
-
       # helper widget
       "help.gumroad.com",
 
@@ -165,7 +161,6 @@ SecureHeaders::Configuration.default do |config|
       "www.google.com",
 
       # oembeds - rich text editor
-      "cdn.iframe.ly",
       "platform.twitter.com",
 
       # jw player

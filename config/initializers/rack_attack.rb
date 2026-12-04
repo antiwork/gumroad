@@ -209,6 +209,9 @@ class Rack::Attack
   throttle_by_ip path: "/offer_codes/compute_discount",   requests: 60, period: 30.seconds # Initial: 120rpm, Max: 600 requests/9 hours
   throttle_by_ip path: "/purchases",                      requests: 40, period: 60.seconds # Initial: 40rpm,  Max: 200 requests/9 hours
   throttle_by_ip path: "/stripe/setup_intents",           requests: 40, period: 60.seconds # Initial: 40rpm,  Max: 200 requests/9 hours
+  throttle_with_exponential_backoff(name: "paypal_one_time_order/ip", requests: 20, period: 60.seconds) do |req|
+    req.remote_ip if req.post? && req.path.match?(%r{\A/+paypal/+one_time_order(?:\.[^/]+)?/*\z})
+  end
   throttle_by_ip path: "/settings/credit_card",           requests: 3,  period: 20.seconds # Initial: 9rpm,   Max: 45  requests/9 hours
   # Keyed per (token, file), not per token: one purchase legitimately fans out across every
   # file in a bundle or course, so a per-token counter would 429 a buyer part-way through a
@@ -516,6 +519,13 @@ class Rack::Attack
   throttle_by_ip_for_period path: "/internal/ai_product_details_generations",
                             method: :post,
                             requests: 10,
+                            period: 60.seconds
+
+  # Throttle media embed lookups, which fetch the pages sellers paste
+  # 60 requests per 60 seconds (per IP)
+  throttle_by_ip_for_period path: "/internal/media_embed",
+                            method: :get,
+                            requests: 60,
                             period: 60.seconds
 
   # Throttle ACME challenge requests

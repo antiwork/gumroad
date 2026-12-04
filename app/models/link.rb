@@ -884,7 +884,7 @@ class Link < ApplicationRecord
     return @html_safe_description if defined?(@html_safe_description) && @html_safe_description_source == description
 
     @html_safe_description_source = description
-    @html_safe_description = Rinku.auto_link(sanitize(description, scrubber: description_scrubber), :all, 'target="_blank" rel="noopener noreferrer nofollow"').html_safe
+    @html_safe_description = Rinku.auto_link(sanitize(MediaEmbeds::LegacyEmbeds.rewrite(description), scrubber: description_scrubber), :all, 'target="_blank" rel="noopener noreferrer nofollow"').html_safe
   end
 
   def to_param
@@ -1660,7 +1660,7 @@ class Link < ApplicationRecord
   # positional because callers pass params as bare keywords.
   def cart_item(params, prebuilt_options = nil)
     attrs = {}
-    attrs[:rental] = !!params[:rent] && purchase_type != "buy_only"
+    attrs[:rental] = ActiveModel::Type::Boolean.new.cast(params[:rent]) == true && purchase_type != "buy_only"
     attrs[:options] = prebuilt_options || options
     requested = attrs[:options].find { |o| o[:id] == params[:option] }
     # A closed tier reports quantity 0. Selecting it here makes checkout add a zero-quantity item.
@@ -2384,30 +2384,22 @@ class Link < ApplicationRecord
 
     def description_scrubber
       unless Loofah::HTML5::SafeList::ACCEPTABLE_CSS_PROPERTIES.include?("position")
-        # TODO (vishal): iframe.ly adds "position" style, which is not allowed by default.
+        # TODO (vishal): media embeds position their frame with a "position" style, which is not allowed by default.
         # We should be able to remove this once https://github.com/flavorjones/loofah/pull/258 is merged.
         Loofah::HTML5::SafeList::ACCEPTABLE_CSS_PROPERTIES.add("position")
       end
 
       Loofah::Scrubber.new do |node|
-        if %w[strong b em u s h1 h2 h3 h4 h5 h6 pre code ul ol li hr blockquote p a figure figcaption img div span iframe script br upsell-card public-file-embed review-card].exclude?(node.name) && !node.text?
+        if %w[strong b em u s h1 h2 h3 h4 h5 h6 pre code ul ol li hr blockquote p a figure figcaption img div span iframe br upsell-card public-file-embed review-card].exclude?(node.name) && !node.text?
           node.remove
         elsif node.name == "iframe"
-          iframe_src = node["src"]
-          iframe_host = (URI.parse(iframe_src) rescue nil)&.host if iframe_src.present?
-          if %w[cdn.iframe.ly iframely.net].include?(iframe_host) || heyzine_shelf_embed_src?(iframe_src)
+          if MediaEmbeds::Providers.frame?(node["src"]) || MediaEmbeds::LegacyEmbeds.frame?(node["src"])
             node.attributes.each do |attr|
-              node.remove_attribute(attr.first) unless %w[src frameborder allowfullscreen scrolling allow style].include?(attr.first)
+              node.remove_attribute(attr.first) unless %w[src title frameborder allowfullscreen scrolling allow style].include?(attr.first)
             end
           else
             node.remove
           end
-        elsif node.name == "script" && !(
-          node["src"].present? &&
-            (URI.parse(node["src"]) rescue nil)&.host == "cdn.iframe.ly" &&
-            (URI.parse(node["src"]) rescue nil)&.path == "/embed.js"
-        )
-          node.remove
         elsif node.name == "upsell-card"
           node.attributes.each do |attr|
             node.remove_attribute(attr.first) unless %w[id productid variantid discount].include?(attr.first)
@@ -2426,20 +2418,10 @@ class Link < ApplicationRecord
           Loofah::HTML5::Scrub.scrub_attributes(node)
         end
         # WebViews in native apps don't have a base URL, so the protocol can't be determined automatically for URLs starting with //
-        if %w[iframe script img].include?(node.name) && node["src"]&.start_with?("//")
+        if node.name == "img" && node["src"]&.start_with?("//")
           node.attribute("src").value = "#{PROTOCOL}:#{node["src"]}"
         end
       end
-    end
-
-    # iframely cannot frame a Heyzine shelf, so the editor frames the shelf page itself, at /shelf/<id>.html
-    # or its canonical /shelf/<name>. Matched against the whole src, exactly as the editor writes it, so no
-    # port, userinfo, query, or fragment gets through.
-    HEYZINE_SHELF_EMBED_SRC = %r{\Ahttps://heyzine\.com/shelf/[\w-]+(?:\.html)?\z}
-    private_constant :HEYZINE_SHELF_EMBED_SRC
-
-    def heyzine_shelf_embed_src?(src)
-      src.present? && HEYZINE_SHELF_EMBED_SRC.match?(src)
     end
 
     def content_moderation_check

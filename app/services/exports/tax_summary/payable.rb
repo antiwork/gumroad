@@ -111,11 +111,11 @@ class Exports::TaxSummary::Payable < Exports::TaxSummary::Base
     end
 
     def personal_tax_id
-      compliance_info.individual_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+      compliance_info.individual_tax_id
     end
 
     def business_tax_id
-      compliance_info.business_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")) if compliance_info.is_business
+      compliance_info.business_tax_id if compliance_info.is_business
     end
 
     def monthly_summary_for(data)

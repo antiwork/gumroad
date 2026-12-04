@@ -232,6 +232,10 @@ type PastPeriodPayoutsData = {
   type: PayoutType;
 };
 
+export type AutomaticPayoutHold =
+  | { reason: "chargeback_rate"; limit_percent: number; reserve_percent: number | null }
+  | { reason: "failed_payout" };
+
 export type PayoutsProps = {
   next_payout_period_data:
     | CurrentPayoutsDataWithUserNotPayable
@@ -240,7 +244,8 @@ export type PayoutsProps = {
   processing_payout_periods_data: PayoutPeriodData[];
   payouts_status: "paused" | "payable";
   payouts_paused_by: "stripe" | "admin" | "system" | "user" | null;
-  payout_reserve_percent?: number | null;
+  automatic_payout_hold: AutomaticPayoutHold | null;
+  payouts_paused_by_user: boolean;
   past_payout_period_data: PayoutPeriodData[];
   instant_payout: {
     instant_payout_fee_percent: number;

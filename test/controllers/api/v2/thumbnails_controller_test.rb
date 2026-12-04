@@ -59,9 +59,9 @@ class Api::V2::ThumbnailsControllerTest < ActionController::TestCase
   test "POST create attaches a thumbnail from a URL" do
     url = "https://example.com/assets/thumbnail.png?token=abc&w=600"
     response_double = remote_file_response("smilie.png", "image/png")
-    # `expects` both stubs SsrfFilter.get and verifies it was called with the URL
-    # (the spec's `expect(SsrfFilter).to have_received(:get).with(url)`).
-    SsrfFilter.expects(:get).with(url).yields(response_double).returns(response_double)
+    # `expects` both stubs SsrfFilter.get and verifies it was called with the URL and the
+    # request-budget options Thumbnail#url= passes (the spec's `.with(url, fetch_options)`).
+    SsrfFilter.expects(:get).with(url, **thumbnail_fetch_options).yields(response_double).returns(response_double)
 
     post :create, params: edit_products_params(url:)
 
@@ -189,7 +189,7 @@ class Api::V2::ThumbnailsControllerTest < ActionController::TestCase
     url = "https://example.com/redirecting-thumbnail.png"
     redirect_response = remote_file_response("blah.txt", "text/plain", chunks: ["a" * Thumbnail::MAX_FILE_SIZE, "a"], redirect: true)
     final_response = remote_file_response("smilie.png", "image/png")
-    SsrfFilter.stubs(:get).with(url).multiple_yields([redirect_response], [final_response]).returns(final_response)
+    SsrfFilter.stubs(:get).with(url, **thumbnail_fetch_options).multiple_yields([redirect_response], [final_response]).returns(final_response)
 
     assert_no_difference -> { ActiveStorage::Blob.count } do
       post :create, params: edit_products_params(url:)
@@ -205,7 +205,7 @@ class Api::V2::ThumbnailsControllerTest < ActionController::TestCase
     url = "https://example.com/redirecting-thumbnail.png"
     redirect_response = remote_file_response("blah.txt", "text/plain", chunks: ["a" * Thumbnail::MAX_FILE_SIZE], redirect: true)
     final_response = remote_file_response("smilie.png", "image/png")
-    SsrfFilter.stubs(:get).with(url).multiple_yields([redirect_response], [final_response]).returns(final_response)
+    SsrfFilter.stubs(:get).with(url, **thumbnail_fetch_options).multiple_yields([redirect_response], [final_response]).returns(final_response)
 
     post :create, params: edit_products_params(url:)
 
@@ -302,7 +302,7 @@ class Api::V2::ThumbnailsControllerTest < ActionController::TestCase
 
   test "POST create returns error for unresolved URLs" do
     url = "https://nonexistent.example.com/thumbnail.png"
-    SsrfFilter.stubs(:get).with(url).raises(SsrfFilter::UnresolvedHostname)
+    SsrfFilter.stubs(:get).with(url, **thumbnail_fetch_options).raises(SsrfFilter::UnresolvedHostname)
 
     post :create, params: edit_products_params(url:)
 
@@ -314,7 +314,7 @@ class Api::V2::ThumbnailsControllerTest < ActionController::TestCase
 
   test "POST create returns error for URLs with too many redirects" do
     url = "https://example.com/redirect-loop.png"
-    SsrfFilter.stubs(:get).with(url).raises(SsrfFilter::TooManyRedirects)
+    SsrfFilter.stubs(:get).with(url, **thumbnail_fetch_options).raises(SsrfFilter::TooManyRedirects)
 
     post :create, params: edit_products_params(url:)
 
@@ -326,7 +326,7 @@ class Api::V2::ThumbnailsControllerTest < ActionController::TestCase
 
   test "POST create returns error for blocked internal URLs" do
     url = "http://127.0.0.1/thumbnail.png"
-    SsrfFilter.stubs(:get).with(url).raises(SsrfFilter::PrivateIPAddress)
+    SsrfFilter.stubs(:get).with(url, **thumbnail_fetch_options).raises(SsrfFilter::PrivateIPAddress)
 
     post :create, params: edit_products_params(url:)
 
@@ -338,7 +338,7 @@ class Api::V2::ThumbnailsControllerTest < ActionController::TestCase
 
   test "POST create returns processing errors when the remote file cannot be downloaded" do
     url = "https://example.com/missing.png"
-    SsrfFilter.stubs(:get).with(url).raises(SocketError)
+    SsrfFilter.stubs(:get).with(url, **thumbnail_fetch_options).raises(SocketError)
 
     post :create, params: edit_products_params(url:)
 
@@ -413,6 +413,18 @@ class Api::V2::ThumbnailsControllerTest < ActionController::TestCase
   end
 
   private
+    # Thumbnail#url= bounds the remote fetch to the request budget, so every stub of SsrfFilter.get
+    # has to carry the same options or mocha reports an unexpected invocation.
+    def thumbnail_fetch_options
+      {
+        max_redirects: Thumbnail::FETCH_MAX_REDIRECTS,
+        http_options: {
+          open_timeout: Thumbnail::FETCH_OPEN_TIMEOUT_SECONDS,
+          read_timeout: Thumbnail::FETCH_READ_TIMEOUT_SECONDS,
+        },
+      }
+    end
+
     # Params carrying an edit_products-scoped token for the standard user, the
     # scope the create/destroy actions require.
     def edit_products_params(extra = {})
@@ -431,7 +443,7 @@ class Api::V2::ThumbnailsControllerTest < ActionController::TestCase
 
     def stub_remote_file(url, fixture_name, content_type, content_length: nil, chunks: nil, response_class: Net::HTTPOK)
       response = remote_file_response(fixture_name, content_type, content_length:, chunks:, response_class:)
-      SsrfFilter.stubs(:get).with(url).yields(response).returns(response)
+      SsrfFilter.stubs(:get).with(url, **thumbnail_fetch_options).yields(response).returns(response)
     end
 
     def remote_file_response(fixture_name, content_type, content_length: nil, chunks: nil, response_class: Net::HTTPOK, redirect: false)

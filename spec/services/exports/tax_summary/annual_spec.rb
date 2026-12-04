@@ -105,7 +105,7 @@ describe Exports::TaxSummary::Annual, :vcr do
       URI.open(csv_url) do |f|
         parsed_csv = CSV.parse f.read
         row = parsed_csv[1]
-        expect(row[15]).to eq(@compliance_info.individual_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")))
+        expect(row[15]).to eq(@compliance_info.individual_tax_id)
       end
     end
 
@@ -117,7 +117,7 @@ describe Exports::TaxSummary::Annual, :vcr do
       URI.open(csv_url) do |f|
         parsed_csv = CSV.parse f.read
         row = parsed_csv[1]
-        expect(row[16]).to eq(@compliance_info.business_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")))
+        expect(row[16]).to eq(@compliance_info.business_tax_id)
       end
     end
   end

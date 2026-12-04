@@ -885,7 +885,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        stored = user.reload.alive_user_compliance_info.individual_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        stored = user.reload.alive_user_compliance_info.individual_tax_id
         expect(stored).to eq("12345678-9")
       end
 
@@ -1043,7 +1043,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        stored = user.reload.alive_user_compliance_info.individual_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        stored = user.reload.alive_user_compliance_info.individual_tax_id
         expect(stored).to eq("T7654321B")
       end
 
@@ -1172,7 +1172,7 @@ describe UpdateUserComplianceInfo do
 
         expect(result[:success]).to be true
         info = user.reload.alive_user_compliance_info
-        expect(info.individual_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))).to eq("GB1234567")
+        expect(info.individual_tax_id).to eq("GB1234567")
         expect(info.nationality).to eq("GB")
         expect(info.country).to eq("United Kingdom")
         expect(info.business_country).to eq("Hong Kong")
@@ -1226,7 +1226,7 @@ describe UpdateUserComplianceInfo do
         result = process_with(user, "42101-1234567-1")
 
         expect(result[:success]).to be true
-        expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("4210112345671")
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("4210112345671")
       end
 
       it "accepts a CNIC entered as 13 digits with no dashes" do
@@ -1235,7 +1235,7 @@ describe UpdateUserComplianceInfo do
         expect(StripeMerchantAccountManager).to receive(:handle_new_user_compliance_info)
 
         expect(process_with(user, "4210112345671")[:success]).to be true
-        expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("4210112345671")
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("4210112345671")
       end
 
       it "rejects the 13-character value a dashed CNIC used to be truncated to" do
@@ -1272,7 +1272,7 @@ describe UpdateUserComplianceInfo do
           end
 
           expect(process_with(user, value)[:success]).to be true
-          expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("1234512345671")
+          expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("1234512345671")
         end
       end
 
@@ -1301,7 +1301,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:error_message]).to eq(Compliance::PakistanCnic::ERROR_MESSAGE)
-        expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("1234512345671")
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("1234512345671")
       end
 
       it "stores a valid CNIC submitted as ssn_last_four as its 13 digits" do
@@ -1311,7 +1311,7 @@ describe UpdateUserComplianceInfo do
 
         params = ActionController::Parameters.new(is_business: false, ssn_last_four: "12345-1234567-1")
         expect(described_class.new(compliance_params: params, user:).process[:success]).to be true
-        expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("1234512345671")
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("1234512345671")
       end
 
       it "treats the dashed form of the stored CNIC as unchanged" do
@@ -1360,7 +1360,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("B123456789")
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("B123456789")
       end
     end
 
@@ -1380,7 +1380,7 @@ describe UpdateUserComplianceInfo do
       end
 
       def stored_individual_tax_id(user)
-        user.reload.alive_user_compliance_info.individual_tax_id.decrypt(passphrase)
+        user.reload.alive_user_compliance_info.individual_tax_id
       end
 
       def expect_stripe_to_receive_id_number(id_number)
@@ -1555,7 +1555,7 @@ describe UpdateUserComplianceInfo do
       it "stores the dash-stripped value that was checked" do
         expect(process_with("482-9137-4")[:success]).to be true
 
-        expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("48291374")
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("48291374")
       end
 
       it "validates an ID submitted as ssn_last_four" do
@@ -1602,7 +1602,7 @@ describe UpdateUserComplianceInfo do
           result = described_class.new(compliance_params: params, user:).process
 
           expect(result[:success]).to be true
-          expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("12345678-9")
+          expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("12345678-9")
         end
       end
     end
@@ -1636,7 +1636,7 @@ describe UpdateUserComplianceInfo do
         result = process_with(user, individual_tax_id: "001-1234567-8")
 
         expect(result[:success]).to be true
-        expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("001-1234567-8")
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("001-1234567-8")
       end
 
       %w[00112345678 001-12345678 001-123456-78 01-1234567-8 001-1234567-88 001-1234567-A AB1234567 n/a].push(" 001-1234567-8", "001-1234567-8 ", "001 -1234567-8", "001-1234567-8\u00a0", "001-1234567-8\n").each do |value|
@@ -1679,7 +1679,7 @@ describe UpdateUserComplianceInfo do
         expect(result[:error_message]).to eq(expected_error)
         info = user.reload.alive_user_compliance_info
         expect(info.id).to eq(original.id)
-        expect(info.individual_tax_id.decrypt("1234")).to eq("001-1234567-8")
+        expect(info.individual_tax_id).to eq("001-1234567-8")
       end
 
       it "keeps the stored CIE when a masked value is resubmitted with another edit" do
@@ -1690,7 +1690,7 @@ describe UpdateUserComplianceInfo do
         expect(result[:success]).to be true
         info = user.reload.alive_user_compliance_info
         expect(info.city).to eq("Santiago")
-        expect(info.individual_tax_id.decrypt("1234")).to eq("001-1234567-8")
+        expect(info.individual_tax_id).to eq("001-1234567-8")
       end
 
       it "saves other fields when no CIE is submitted and none is on file" do
@@ -1745,7 +1745,7 @@ describe UpdateUserComplianceInfo do
           result = process_with(user, is_business: true, individual_tax_id: "12345678-9")
 
           expect(result[:success]).to be true
-          expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("12345678-9")
+          expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("12345678-9")
         end
       end
 
@@ -1787,7 +1787,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("482913")
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("482913")
       end
 
       it "rejects a five-digit number, which Stripe refuses" do
@@ -1848,7 +1848,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("4829137")
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("4829137")
       end
 
       it "accepts a ten-digit number entered with thousands separators" do
@@ -1875,7 +1875,7 @@ describe UpdateUserComplianceInfo do
         # The guard measures digits, and StripeMerchantAccountManager sends this value to Stripe
         # verbatim. Storing "1.123.456.789" would hand Stripe a 13-character string the guard had
         # judged as 10 digits, so what is stored has to be what was counted.
-        stored = user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")
+        stored = user.reload.alive_user_compliance_info.individual_tax_id
         expect(stored).to eq("1123456789")
       end
 
@@ -1962,7 +1962,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("B12345")
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("B12345")
       end
     end
 
@@ -1992,14 +1992,14 @@ describe UpdateUserComplianceInfo do
         )
 
         expect(StripeMerchantAccountManager).to receive(:handle_new_user_compliance_info) do |new_compliance_info|
-          stored = new_compliance_info.business_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+          stored = new_compliance_info.business_tax_id
           expect(stored).to eq("3490731JH")
         end
 
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        stored = user.reload.alive_user_compliance_info.business_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        stored = user.reload.alive_user_compliance_info.business_tax_id
         expect(stored).to eq("3490731JH")
       end
 
@@ -2019,7 +2019,7 @@ describe UpdateUserComplianceInfo do
         end.to change { UserComplianceInfo.count }.by(1)
 
         expect(result[:success]).to be true
-        stored = user.reload.alive_user_compliance_info.business_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        stored = user.reload.alive_user_compliance_info.business_tax_id
         expect(stored).to eq("3490731JH")
       end
 
@@ -2036,7 +2036,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        stored = user.reload.alive_user_compliance_info.business_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        stored = user.reload.alive_user_compliance_info.business_tax_id
         expect(stored).to eq("3490731JH")
       end
 
@@ -2056,7 +2056,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        stored = user.reload.alive_user_compliance_info.business_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        stored = user.reload.alive_user_compliance_info.business_tax_id
         expect(stored).to eq("912904331")
       end
 
@@ -2080,7 +2080,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        stored = user.reload.alive_user_compliance_info.individual_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        stored = user.reload.alive_user_compliance_info.individual_tax_id
         expect(stored).to eq("12345689")
       end
 
@@ -2109,7 +2109,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        stored = user.reload.alive_user_compliance_info.business_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        stored = user.reload.alive_user_compliance_info.business_tax_id
         expect(stored).to eq("1234567890")
       end
 
@@ -2126,7 +2126,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result[:success]).to be true
-        stored = user.reload.alive_user_compliance_info.business_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        stored = user.reload.alive_user_compliance_info.business_tax_id
         expect(stored).to eq("3490731JH")
       end
     end
@@ -2406,7 +2406,6 @@ describe UpdateUserComplianceInfo do
         create(:user_compliance_info_business, user:, country: rep_country, individual_tax_id: "123456789", business_tax_id: "123456789")
       end
       let(:params) { ActionController::Parameters.new(clear_individual_tax_id: true) }
-      let(:pw) { GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD") }
 
       it "writes a new revision without the personal tax ID, keeps the business EIN and still syncs to Stripe" do
         expect(StripeMerchantAccountManager).to receive(:handle_new_user_compliance_info) do |new_info|
@@ -2419,7 +2418,7 @@ describe UpdateUserComplianceInfo do
         expect(current.id).not_to eq(compliance_info.id)
         expect(compliance_info.reload).to be_deleted
         expect(current.individual_tax_id.present?).to be false
-        expect(current.business_tax_id.decrypt(pw)).to eq("123456789")
+        expect(current.business_tax_id).to eq("123456789")
       end
 
       it "is a no-op when no personal tax ID is stored" do
@@ -2438,7 +2437,7 @@ describe UpdateUserComplianceInfo do
         result = described_class.new(compliance_params: params, user:).process
 
         expect(result).to eq(success: false, error_message: described_class::CLEAR_PERSONAL_TAX_ID_ERROR)
-        expect(user.reload.alive_user_compliance_info.individual_tax_id.decrypt(pw)).to eq("123456789")
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to eq("123456789")
       end
 
       context "when the legal entity is not in the US" do
@@ -2469,7 +2468,7 @@ describe UpdateUserComplianceInfo do
           current = user.reload.alive_user_compliance_info
           expect(current.individual_tax_id.present?).to be false
           expect(current.phone).to eq("5555555555")
-          expect(current.business_tax_id.decrypt(pw)).to eq("123456789")
+          expect(current.business_tax_id).to eq("123456789")
         end
 
         [
@@ -2484,7 +2483,7 @@ describe UpdateUserComplianceInfo do
 
             current = user.reload.alive_user_compliance_info
             expect(current.id).to eq(compliance_info.id)
-            expect(current.individual_tax_id.decrypt(pw)).to eq("123456789")
+            expect(current.individual_tax_id).to eq("123456789")
           end
         end
 
@@ -2499,7 +2498,7 @@ describe UpdateUserComplianceInfo do
             current = user.reload.alive_user_compliance_info
             expect(current.country).to eq("India")
             expect(current.individual_tax_id.present?).to be false
-            expect(current.business_tax_id.decrypt(pw)).to eq("123456789")
+            expect(current.business_tax_id).to eq("123456789")
           end
         end
       end

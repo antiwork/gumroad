@@ -149,7 +149,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
       expect(compliance_info.zip_code).to eq("12345")
       expect(compliance_info.phone).to eq("+15022541982")
       expect(compliance_info.birthday).to eq(Date.new(1980, 1, 1))
-      expect(compliance_info.individual_tax_id.decrypt("1234")).to eq("1235")
+      expect(compliance_info.individual_tax_id).to eq("1235")
       expect(@user.active_ach_account.routing_number).to eq("110000000")
       expect(@user.active_ach_account.account_number_visual).to eq("******6789")
       expect(@user.stripe_account).to be_present
@@ -252,7 +252,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
       expect(compliance_info.state).to eq("CA")
       expect(compliance_info.zip_code).to eq("10110")
       expect(compliance_info.birthday).to eq(Date.new(1901, 1, 1))
-      expect(compliance_info.individual_tax_id.decrypt("1234")).to eq("0000")
+      expect(compliance_info.individual_tax_id).to eq("0000")
       bank_account = @user.bank_accounts.alive.last
       expect(bank_account.type).to eq("CardBankAccount")
       expect(bank_account.account_number_last_four).to eq("8210")
@@ -517,7 +517,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         expect(compliance_info.state).to eq("CA")
         expect(compliance_info.zip_code).to eq("12345")
         expect(compliance_info.birthday).to eq(Date.new(1980, 1, 1))
-        expect(compliance_info.individual_tax_id.decrypt("1234")).to eq("1234")
+        expect(compliance_info.individual_tax_id).to eq("1234")
         expect(@user.active_ach_account).to eq(old_ach_account)
       end
 
@@ -569,7 +569,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         expect(compliance_info.state).to eq("CA")
         expect(compliance_info.zip_code).to eq("12345")
         expect(compliance_info.birthday).to eq(Date.new(1980, 1, 1))
-        expect(compliance_info.individual_tax_id.decrypt("1234")).to eq("1234")
+        expect(compliance_info.individual_tax_id).to eq("1234")
         expect(@user.active_ach_account).to eq(old_ach_account)
       end
 
@@ -597,7 +597,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         expect(compliance_info.state).to eq("CA")
         expect(compliance_info.zip_code).to eq("12345")
         expect(compliance_info.birthday).to eq(Date.new(1980, 1, 1))
-        expect(compliance_info.individual_tax_id.decrypt("1234")).to eq("1234")
+        expect(compliance_info.individual_tax_id).to eq("1234")
         expect(@user.active_ach_account.routing_number).to eq("110000000")
         expect(@user.active_ach_account.account_number_visual).to eq("******1116")
       end
@@ -847,7 +847,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         expect(compliance_info.business_zip_code).to eq("10110")
         expect(compliance_info.business_phone).to eq("+15052426789")
         expect(compliance_info.business_type).to eq("single_member_llc")
-        expect(compliance_info.business_tax_id.decrypt("1234")).to eq("000000000")
+        expect(compliance_info.business_tax_id).to eq("000000000")
         expect(compliance_info.first_name).to eq("Brazilian")
         expect(compliance_info.last_name).to eq("Creator")
         expect(compliance_info.street_address).to eq("address_full_match")
@@ -933,7 +933,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
 
         compliance_info = @user.reload.alive_user_compliance_info
         expect(compliance_info.business_street_address).to eq("456 Updated Business Lane")
-        expect(compliance_info.business_tax_id.decrypt("1234")).to eq("000000000")
+        expect(compliance_info.business_tax_id).to eq("000000000")
       end
       it "requires a legacy LLC to choose its member count before saving" do
         previous_info = @user.alive_user_compliance_info
@@ -955,7 +955,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         click_on("Update settings")
         expect(page).to have_alert(text: "Thanks! You're all set.")
         expect(@user.reload.alive_user_compliance_info.business_type).to eq("multi_member_llc")
-        expect(@user.alive_user_compliance_info.business_tax_id.decrypt("1234")).to eq("000000000")
+        expect(@user.alive_user_compliance_info.business_tax_id).to eq("000000000")
       end
     end
 
@@ -1024,7 +1024,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         expect(compliance_info.business_zip_code).to eq("M4C 1T2")
         expect(compliance_info.business_phone).to eq("+15052426789")
         expect(compliance_info.business_type).to eq("private_corporation")
-        expect(compliance_info.business_tax_id.decrypt("1234")).to eq("111111111")
+        expect(compliance_info.business_tax_id).to eq("111111111")
         expect(compliance_info.first_name).to eq("CA")
         expect(compliance_info.last_name).to eq("Creator")
         expect(compliance_info.street_address).to eq("address_full_match")
@@ -1753,7 +1753,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         expect(compliance_info.business_zip_code).to eq("M4C 1T2")
         expect(compliance_info.business_phone).to eq("+15052426789")
         expect(compliance_info.business_type).to eq("private_partnership")
-        expect(compliance_info.business_tax_id.decrypt("1234")).to eq("000000000")
+        expect(compliance_info.business_tax_id).to eq("000000000")
         expect(compliance_info.first_name).to eq("Canadian")
         expect(compliance_info.last_name).to eq("Manager")
         expect(compliance_info.street_address).to eq("address_full_match")
@@ -2186,7 +2186,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         click_on("Update settings")
 
         expect(page).to have_alert(text: "Thanks! You're all set.")
-        expect(@user.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("784199012345671")
+        expect(@user.alive_user_compliance_info.individual_tax_id).to eq("784199012345671")
         expect(Stripe::Account).to have_received(:create_person)
           .with(anything, hash_including(id_number: "784199012345671", relationship: hash_including(representative: true)))
       end
@@ -2299,7 +2299,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         click_on("Update settings")
 
         expect(page).to have_alert(text: "Thanks! You're all set.")
-        expect(@user.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("784199012345671")
+        expect(@user.alive_user_compliance_info.individual_tax_id).to eq("784199012345671")
       end
 
       it "allows entering KYC info and PayPal email" do
@@ -2662,7 +2662,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         expect(compliance_info.zip_code).to eq("01000")
         expect(compliance_info.phone).to eq("+529876543210")
         expect(compliance_info.birthday).to eq(Date.new(1980, 1, 1))
-        expect(compliance_info.individual_tax_id.decrypt("1234")).to eq("0000000000000")
+        expect(compliance_info.individual_tax_id).to eq("0000000000000")
         expect(@user.reload.active_bank_account.send(:account_number_decrypted)).to eq("000000001234567897")
       end
     end
@@ -2709,7 +2709,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         expect(page).to have_alert(text: "Thanks! You're all set.")
         expect(page).to have_content("Bank code")
         compliance_info = @user.alive_user_compliance_info
-        expect(compliance_info.individual_tax_id.decrypt("1234")).to eq("482913")
+        expect(compliance_info.individual_tax_id).to eq("482913")
         expect(compliance_info.first_name).to eq("barnabas")
         expect(compliance_info.last_name).to eq("barnabastein")
         expect(compliance_info.street_address).to eq("address_full_match")
@@ -5066,7 +5066,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         click_on("Update settings")
 
         expect(page).to have_alert(text: "Thanks! You're all set.")
-        expect(@user.alive_user_compliance_info.individual_tax_id.decrypt("1234")).to eq("1234512345671")
+        expect(@user.alive_user_compliance_info.individual_tax_id).to eq("1234512345671")
         expect(Stripe::Account).to have_received(:create)
           .with(hash_including(country: "PK", individual: hash_including(id_number: "1234512345671")), anything)
       end
@@ -5779,7 +5779,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         expect(compliance_info.zip_code).to eq("1100")
         expect(compliance_info.phone).to eq("+8801312345678")
         expect(compliance_info.birthday).to eq(Date.new(1980, 1, 1))
-        expect(compliance_info.individual_tax_id.decrypt("1234")).to eq("000000000")
+        expect(compliance_info.individual_tax_id).to eq("000000000")
         expect(@user.reload.active_bank_account.send(:account_number_decrypted)).to eq("0000123456789")
         expect(@user.reload.active_bank_account.routing_number).to eq("110000000")
       end
@@ -5933,7 +5933,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         expect(compliance_info.zip_code).to eq("43200")
         expect(compliance_info.phone).to eq("+258811234567")
         expect(compliance_info.birthday).to eq(Date.new(1980, 1, 1))
-        expect(compliance_info.individual_tax_id.decrypt("1234")).to eq("000000000")
+        expect(compliance_info.individual_tax_id).to eq("000000000")
         expect(@user.reload.active_bank_account.send(:account_number_decrypted)).to eq("001234567890123456789")
         expect(@user.reload.active_bank_account.routing_number).to eq("BANKMZMXXXX")
       end
@@ -7232,13 +7232,13 @@ describe("Payments Settings Scenario", type: :system, js: true) do
 
         visit settings_payments_path
 
-        expect(page).to have_status(text: "We're holding 25% of your balance in reserve while your chargeback rate is above 1.5%. The rest pays out on the normal weekly schedule.")
+        expect(page).to have_status(text: "We hold 25% of your balance in reserve because your chargeback rate exceeded 1.5%. You can still receive eligible payouts.")
         expect(page).not_to have_text("paused for a security review")
 
         within_section "Payout schedule", section_element: :section do
-          toggle = find_field("Pause payouts", disabled: true, checked: true)
-          toggle.hover
-          expect(toggle).to have_tooltip(text: "Payout pausing is managed automatically while the reserve hold is active.")
+          # The creator can still pause on top of the reserve hold, and the switch says what is
+          # true of their own pause rather than standing in for the hold.
+          expect(page).to have_field("Pause payouts", disabled: false, checked: false)
         end
       end
 
@@ -7312,7 +7312,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
           user.update!(payouts_paused_by_user: true)
           visit settings_payments_path
 
-          expect(page).to have_status(text: "Turn off Pause payouts below and save")
+          expect(page).to have_status(text: "turn off Pause payouts below and select Update settings")
           within_section "Payout schedule", section_element: :section do
             uncheck "Pause payouts", checked: true
           end
@@ -7324,18 +7324,24 @@ describe("Payments Settings Scenario", type: :system, js: true) do
 
           refresh
 
-          expect(page).to have_status(text: "We're holding 25% of your balance in reserve")
+          expect(page).to have_status(text: "We hold 25% of your balance in reserve")
           within_section "Payout schedule", section_element: :section do
-            expect(page).to have_field("Pause payouts", disabled: true, checked: true)
+            expect(page).to have_field("Pause payouts", disabled: false, checked: false)
           end
         end
 
-        it "keeps the toggle locked when the seller has not paused their own payouts" do
+        it "lets the seller set their own pause on top of the hold, shown off until they do" do
           visit settings_payments_path
 
           within_section "Payout schedule", section_element: :section do
-            expect(page).to have_field("Pause payouts", disabled: true, checked: true)
+            expect(page).to have_field("Pause payouts", disabled: false, checked: false)
+            check "Pause payouts"
           end
+          click_on "Update settings"
+
+          expect(page).to have_alert(text: "Thanks! You're all set.")
+          expect(user.reload.payouts_paused_by_user?).to be true
+          expect(user.chargeback_rate_payout_reserve_active?).to be false
         end
       end
 
@@ -7353,7 +7359,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         visit settings_payments_path
 
         within_section "Payout schedule", section_element: :section do
-          toggle = find_field("Pause payouts", disabled: true, checked: true)
+          toggle = find_field("Pause payouts", disabled: true, checked: false)
           toggle.hover
           expect(toggle).to have_tooltip(text: "Your payouts have been paused by Gumroad.")
         end
@@ -7370,7 +7376,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         visit settings_payments_path
 
         within_section "Payout schedule", section_element: :section do
-          toggle = find_field("Pause payouts", disabled: true, checked: true)
+          toggle = find_field("Pause payouts", disabled: true, checked: false)
           toggle.hover
           expect(toggle).to have_tooltip(text: "Your payouts have been paused by Gumroad.")
           expect(toggle).not_to have_tooltip(text: "Chargeback rate is too high")
@@ -7382,7 +7388,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         visit settings_payments_path
 
         within_section "Payout schedule", section_element: :section do
-          toggle = find_field("Pause payouts", disabled: true, checked: true)
+          toggle = find_field("Pause payouts", disabled: true, checked: false)
           toggle.hover
           expect(toggle).to have_tooltip(text: "Your payouts have been paused by Stripe.")
         end
@@ -7393,7 +7399,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         visit settings_payments_path
 
         within_section "Payout schedule", section_element: :section do
-          toggle = find_field("Pause payouts", disabled: true, checked: true)
+          toggle = find_field("Pause payouts", disabled: true, checked: false)
           toggle.hover
           expect(toggle).to have_tooltip(text: "Your payouts have been paused for a security review.")
         end

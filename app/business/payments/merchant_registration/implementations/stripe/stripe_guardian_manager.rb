@@ -505,7 +505,7 @@ module StripeGuardianManager
   # a foreign guardian has no SSN, so a short foreign identifier must be withheld rather than
   # mislabelled as one.
   def self.apply_tax_id!(hash, guardian, account_country_code, passphrase)
-    tax_id = guardian.individual_tax_id&.decrypt(passphrase)
+    tax_id = guardian.individual_tax_id
     return if tax_id.blank?
 
     if account_country_code == Compliance::Countries::USA.alpha2

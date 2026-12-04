@@ -1057,6 +1057,14 @@ describe "Rack::Attack throttle", type: :request do
     end
   end
 
+  it "counts both PayPal order formats against the same IP limit" do
+    throttle = Rack::Attack.configuration.throttles.fetch("paypal_one_time_order/ip")
+    %w[/paypal/one_time_order /paypal/one_time_order.json].each do |path|
+      request = Rack::Attack::Request.new(Rack::MockRequest.env_for(path, method: "POST", "HTTP_CF_CONNECTING_IP" => "203.0.113.90"))
+      expect(throttle.block.call(request)).to eq("203.0.113.90")
+    end
+  end
+
   describe "products search throttle" do
     def search_request(method: "GET", path: "/products/search", ip:)
       Rack::Attack::Request.new(

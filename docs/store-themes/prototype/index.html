@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Store theme presets: prototype</title>
+    <link rel="stylesheet" href="src/styles.css" />
+  </head>
+  <body>
+    <header class="ui-bar">
+      <h1 class="ui-title">Store themes <span>· prototype</span></h1>
+      <div class="ui-group is-themes">
+        <div class="ui-seg" role="radiogroup" aria-label="Theme" data-group="view"></div>
+        <button type="button" class="ui-btn" id="compare-toggle" aria-pressed="false">Compare all</button>
+      </div>
+      <div class="ui-group">
+        <span class="ui-cap" id="cap-scheme">Store</span>
+        <div class="ui-seg" role="radiogroup" aria-labelledby="cap-scheme" data-group="scheme"></div>
+      </div>
+      <div class="ui-group">
+        <span class="ui-cap" id="cap-page">Page</span>
+        <div class="ui-seg" role="radiogroup" aria-labelledby="cap-page" data-group="page"></div>
+      </div>
+    </header>
+
+    <main>
+      <div class="ui-main" id="view-single">
+        <div class="ui-frame">
+          <div class="ui-frame-bar" aria-hidden="true"><i></i><i></i><i></i><span id="frame-url"></span></div>
+          <div class="store" id="store"></div>
+        </div>
+        <aside class="ui-panel" aria-label="Active preset">
+          <section>
+            <h2 id="panel-name"></h2>
+            <p id="panel-tagline"></p>
+            <dl class="ui-summary" id="panel-summary"></dl>
+          </section>
+          <section>
+            <div class="ui-head">
+              <h3>Preset JSON</h3>
+              <span class="ui-status" id="copy-status" role="status" aria-live="polite"></span
+              ><button type="button" class="ui-btn" id="copy-json">Copy JSON</button>
+            </div>
+            <pre class="ui-pre" id="json" tabindex="0" aria-label="Active preset JSON, read-only"></pre>
+          </section>
+          <section>
+            <div class="ui-head">
+              <h3>CSS it emits</h3>
+              <span class="ui-status" id="copy-status-css" role="status" aria-live="polite"></span
+              ><button type="button" class="ui-btn" id="copy-css">Copy CSS</button>
+            </div>
+            <pre
+              class="ui-pre is-css"
+              id="css"
+              tabindex="0"
+              aria-label="CSS custom properties set by the active preset, read-only"
+            ></pre>
+          </section>
+        </aside>
+      </div>
+      <div id="view-compare" hidden>
+        <div class="cmp-row" id="compare-row"></div>
+      </div>
+    </main>
+
+    <script src="src/themes.js"></script>
+    <script src="src/app.js"></script>
+  </body>
+</html>

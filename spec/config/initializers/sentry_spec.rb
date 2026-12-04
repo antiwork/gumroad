@@ -12,6 +12,25 @@ describe "Sentry configuration" do
     expect(Sentry.configuration.enabled_environments).to eq(%w[production staging])
   end
 
+  describe "termination signals" do
+    include Sentry::TestHelper
+
+    before { setup_sentry_test }
+    after { teardown_sentry_test }
+
+    it "does not report the SIGTERM that ends a runner or worker" do
+      Sentry.capture_exception(SignalException.new("SIGTERM"))
+
+      expect(sentry_events).to be_empty
+    end
+
+    it "still reports ordinary failures" do
+      Sentry.capture_exception(StandardError.new("boom"))
+
+      expect(sentry_events.sole.exception.values.sole.type).to eq("StandardError")
+    end
+  end
+
   describe "before_send" do
     subject(:before_send) { Sentry.configuration.before_send }
 

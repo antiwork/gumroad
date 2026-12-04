@@ -26,6 +26,31 @@ const registerFullscreenHook = () => {
   });
 };
 
+// Embeds saved while Iframely made them load its frame, which only it serves, and name their page
+// in its `url` param. Each one loads Gumroad's frame for that page instead: the provider's player,
+// or a card that links to the page.
+const LEGACY_FRAME_HOSTS = ["cdn.iframe.ly", "iframe.ly", "iframely.net"];
+let legacyFrameHookRegistered = false;
+const registerLegacyFrameHook = () => {
+  if (legacyFrameHookRegistered) return;
+  legacyFrameHookRegistered = true;
+  DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+    if (node.tagName !== "IFRAME") return;
+    const src = node.getAttribute("src");
+    if (!src) return;
+    let url: URL;
+    try {
+      url = new URL(src, window.location.href);
+    } catch {
+      return;
+    }
+    const page = url.searchParams.get("url");
+    if (LEGACY_FRAME_HOSTS.includes(url.hostname) && page) {
+      node.setAttribute("src", Routes.media_embeds_frame_url({ url: page }));
+    }
+  });
+};
+
 /**
  * Sanitizes an HTML string using DOMPurify.
  * Allows 'iframe' tags and attributes needed for embedded media, and ensures every
@@ -41,6 +66,7 @@ export const sanitizeHtml = (dirtyHtml: string): string => {
   }
 
   registerFullscreenHook();
+  registerLegacyFrameHook();
 
   return DOMPurify.sanitize(dirtyHtml, {
     ADD_TAGS: ["iframe"],

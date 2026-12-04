@@ -13,7 +13,7 @@ describe Installment do
       let(:embed_url) { "https://www.youtube.com/watch?v=drMMDclhgsc" }
       let(:title_attribute) { %(data-title="Q4 2024 Antiwork All Hands") }
       let(:message) do
-        %(<div class="tiptap__raw" #{title_attribute} data-url="#{embed_url}" data-thumbnail="https://i.ytimg.com/vi/drMMDclhgsc/maxresdefault.jpg"><iframe src="//cdn.iframe.ly/api/iframe"></iframe></div>)
+        %(<div class="tiptap__raw" #{title_attribute} data-url="#{embed_url}" data-thumbnail="https://i.ytimg.com/vi/drMMDclhgsc/maxresdefault.jpg"><iframe src="https://www.youtube-nocookie.com/embed/drMMDclhgsc"></iframe></div>)
       end
 
       it "names the link after the embed's title" do

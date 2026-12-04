@@ -3939,6 +3939,21 @@ class LinksControllerUpdateTest < ActionController::TestCase
     end
   end
 
+  test "PUT update succeeds when a submitted product file thumbnail references a purged blob" do
+    product_file = create_readable_document(link: @product)
+    @product.product_files << product_file
+    blob = ActiveStorage::Blob.create_and_upload!(io: Rack::Test::UploadedFile.new(Rails.root.join("spec", "support", "fixtures", "smilie.png"), "image/png"), filename: "smilie.png")
+    blob.analyze
+    stale_signed_id = blob.signed_id
+    blob.purge
+    files_data = [{ id: product_file.external_id, url: product_file.url, thumbnail: { signed_id: stale_signed_id } }]
+
+    post :update, params: @params.merge!(files: files_data), format: :json
+
+    assert_response :success
+    assert_nil product_file.reload.thumbnail.blob
+  end
+
   # --- adding integrations ----------------------------------------------------
   #
   # These replace the shared "manages integrations" examples (four per

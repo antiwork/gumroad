@@ -47,7 +47,7 @@ class AchAccount < BankAccount
     end
 
     def validate_account_number
-      return unless account_number_changed? && !self.class.account_number_valid?(account_number.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")))
+      return unless account_number_changed? && !self.class.account_number_valid?(account_number)
 
       errors.add :base, "The account number is invalid."
     end

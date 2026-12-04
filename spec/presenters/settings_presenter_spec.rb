@@ -872,10 +872,8 @@ describe SettingsPresenter do
           stripe_rejected_payout_date: nil,
         },
         payouts_paused_internally: false,
-        payout_reserve_available: false,
+        automatic_payout_hold: nil,
         payouts_paused_by: nil,
-        payouts_paused_for_failed_payouts: false,
-        payout_reserve_percent: nil,
         payouts_paused_by_user: false,
         payout_threshold_cents: Payouts::MIN_AMOUNT_CENTS,
         minimum_payout_threshold_cents: Payouts::MIN_AMOUNT_CENTS,
@@ -1637,7 +1635,7 @@ describe SettingsPresenter do
 
     context "when a stored tax ID contains Unicode whitespace (legacy rows saved before write-time normalization)" do
       it "serializes payments_props to JSON and exposes the last four digits" do
-        # Strongbox decrypt returns a BINARY string; a trailing multi-byte character
+        # Tax IDs come back BINARY from their binary columns; a trailing multi-byte character
         # like U+202F used to get cut in half by the byte-based [-4..] slice, producing
         # invalid UTF-8 that crashed JSON serialization and 500ed /settings/payments.
         create(:user_compliance_info_business, user: seller, country: "France", business_country: "France", business_tax_id: "912\u202F904\u202F331", individual_tax_id: "12\u202F345\u202F678")
@@ -1813,27 +1811,27 @@ describe SettingsPresenter do
 
       it "flags the reserve as available, also when the seller has paused their own payouts" do
         pause_for_chargeback_rate!
-        expect(presenter.payments_props[:payout_reserve_available]).to eq(true)
+        expect(presenter.payments_props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25 })
 
         seller.update!(payouts_paused_by_user: true)
-        expect(presenter.payments_props[:payout_reserve_available]).to eq(true)
+        expect(presenter.payments_props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25 })
         expect(presenter.payments_props[:payouts_paused_by_user]).to eq(true)
       end
 
-      it "does not flag the hold while the reserve is switched off" do
+      it "names the chargeback hold while the reserve is switched off" do
         pause_for_chargeback_rate!
         allow(Feature).to receive(:active?).and_call_original
         allow(Feature).to receive(:active?).with(:disable_chargeback_rate_payout_reserve).and_return(true)
 
-        expect(presenter.payments_props[:payout_reserve_available]).to eq(false)
+        expect(presenter.payments_props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: nil })
       end
 
       it "does not flag other internal pauses" do
         seller.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
-        expect(presenter.payments_props[:payout_reserve_available]).to eq(false)
+        expect(presenter.payments_props[:automatic_payout_hold]).to be_nil
 
         seller.update!(payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_ADMIN)
-        expect(presenter.payments_props[:payout_reserve_available]).to eq(false)
+        expect(presenter.payments_props[:automatic_payout_hold]).to be_nil
       end
     end
 

@@ -1,0 +1,113 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+describe SellerLifecycleDailyRefreshService do
+  let(:now) { Time.zone.parse("2026-12-08 04:10:00") }
+  let(:seller) { create(:user) }
+  let!(:product) { create(:product, user: seller) }
+
+  before do
+    MerchantAccount.find_or_create_by!(
+      user_id: nil, charge_processor_id: StripeChargeProcessor.charge_processor_id
+    ) { _1.charge_processor_alive_at = Time.current }
+  end
+
+  # One product per sale so each sale can carry its own price; the factory computes the fee.
+  def buy!(days_ago:, price_cents: 1_000)
+    link = create(:product, user: seller, price_cents: price_cents)
+    purchase = create(:purchase, link: link)
+    purchase.update_columns(created_at: now - days_ago.days)
+    purchase
+  end
+
+  def net_of(purchase)
+    purchase.price_cents - purchase.fee_cents
+  end
+
+  def refresh!(seller_ids: [seller.id])
+    described_class.call(now: now, seller_ids: seller_ids)
+  end
+
+  def lifecycle_for(user)
+    SellerLifecycleDaily.find_by(user_id: user.id)
+  end
+
+  it "marks a seller with a recent sale active and records trailing net GMV" do
+    purchase = buy!(days_ago: 10, price_cents: 2_000)
+
+    expect(refresh!).to eq(1)
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("active")
+    expect(row.last_sale_at).to be_within(1.second).of(now - 10.days)
+    expect(row.net_gmv_30d_cents).to eq(net_of(purchase))
+    expect(row.net_gmv_90d_cents).to eq(net_of(purchase))
+    expect(row.net_gmv_365d_cents).to eq(net_of(purchase))
+    expect(row.net_gmv_365d_cents).to be > 0
+  end
+
+  it "counts only successful sales" do
+    failed = create(:failed_purchase, link: product)
+    failed.update_columns(created_at: now - 5.days)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("never_sold")
+    expect(row.net_gmv_30d_cents).to eq(0)
+  end
+
+  it "marks a seller with no sale in 180 days lapsed and keeps the sale in the 365-day window" do
+    purchase = buy!(days_ago: 200, price_cents: 4_000)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("lapsed")
+    expect(row.net_gmv_90d_cents).to eq(0)
+    expect(row.net_gmv_365d_cents).to eq(net_of(purchase))
+  end
+
+  it "marks a seller whose trailing 90 days fell by half at_risk" do
+    earlier = buy!(days_ago: 120, price_cents: 20_000)
+    recent = buy!(days_ago: 10, price_cents: 2_000)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("at_risk")
+    expect(row.net_gmv_prior_90d_cents).to eq(net_of(earlier))
+    expect(row.net_gmv_90d_cents).to eq(net_of(recent))
+  end
+
+  it "records reachable audience and the demand signals of the last 24 hours" do
+    buy!(days_ago: 200)
+    create(:follower, followed_id: seller.id, created_at: now - 1.hour, confirmed_at: now - 1.hour)
+    wishlist = create(:wishlist, user: create(:user))
+    create(:wishlist_product, wishlist: wishlist, product: product, created_at: now - 1.hour)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.reachable_audience_count).to eq(1)
+    expect(row.demand_signals).to match_array(%w[new_follower wishlist_add])
+    expect(row.demand_signal_at).to be_within(1.second).of(now)
+  end
+
+  it "writes one row per seller however often it runs" do
+    buy!(days_ago: 10)
+
+    2.times { refresh! }
+
+    expect(SellerLifecycleDaily.where(user_id: seller.id).count).to eq(1)
+  end
+
+  it "marks an unbanned confirmed account eligible to send" do
+    buy!(days_ago: 10)
+
+    refresh!
+
+    expect(lifecycle_for(seller).send_eligible).to be(true)
+  end
+end
