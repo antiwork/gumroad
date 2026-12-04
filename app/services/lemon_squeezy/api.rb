@@ -27,7 +27,7 @@ class LemonSqueezy::Api
     response = HTTParty.get("#{BASE_URL}#{path}", query:, headers: HEADERS.merge("Authorization" => "Bearer #{api_key}"), timeout: REQUEST_TIMEOUT.to_i, follow_redirects: false)
     case response.code
     when 200 then response.parsed_response.is_a?(Hash) ? response.parsed_response : raise(Error, "Lemon Squeezy sent a response that we could not read.")
-    when 401, 403 then raise InvalidKey, "Lemon Squeezy did not accept this API key. Check that it is a live mode key and that you copied all of it."
+    when 401, 403 then raise InvalidKey, "Lemon Squeezy did not accept this API key. Check that you copied all of it."
     when 404 then raise NotFound, "Lemon Squeezy no longer has this item."
     when 408, 425, 429, 500.. then raise TemporaryError, "Lemon Squeezy answered with HTTP #{response.code}."
     else raise Error, "Lemon Squeezy answered with HTTP #{response.code}."

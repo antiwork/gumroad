@@ -66,6 +66,7 @@ describe "Lemon Squeezy import", type: :request do
       post partner_migration_path, params: Nokogiri::HTML(response.body).css("form[action='#{partner_migration_path}'] input").to_h { [_1["name"], _1["value"]] }
 
       expect(response).to redirect_to(products_path)
+      expect(flash[:notice]).to eq("We're importing your product from Lemon Squeezy. It appears here as a draft, and we email you when the import ends.")
       expect(migration.reload).to have_attributes(status: "claimed", user_id: seller.id)
       expect(PartnerMigrationImportJob.jobs.size).to eq(1)
     end
@@ -77,7 +78,7 @@ describe "Lemon Squeezy import", type: :request do
 
       expect(response).to have_http_status(:unprocessable_entity)
       alert = Nokogiri::HTML(response.body).at_css('[role="alert"]')
-      expect(alert.text.squish).to eq("Lemon Squeezy did not accept this API key. Check that it is a live mode key and that you copied all of it.")
+      expect(alert.text.squish).to eq("Lemon Squeezy did not accept this API key. Check that you copied all of it.")
       expect(response.body).to include('aria-invalid="true"')
       expect(response.body).not_to include("wrong")
       expect(PartnerMigration.count).to eq(0)
