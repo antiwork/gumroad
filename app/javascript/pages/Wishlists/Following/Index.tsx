@@ -84,7 +84,7 @@ export default function WishlistsFollowingPage() {
                           </a>
                         </TableCell>
                         <TableCell>
-                          <a href={creator.profile_url}>{creator.profile_url}</a>
+                          <a href={creator.profile_url}>Visit store</a>
                         </TableCell>
                       </TableRow>
                     ))}
