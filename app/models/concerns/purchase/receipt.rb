@@ -45,10 +45,7 @@ module Purchase::Receipt
   def send_receipt
     after_commit do
       next if destroyed?
-      unless uses_charge_receipt?
-        SendPurchaseReceiptJob.perform_async(id)
-        SendAutoInvoiceEmailJob.perform_async(id, nil) if AutoInvoiceEligibility.eligible?(self)
-      end
+      SendPurchaseReceiptJob.perform_async(id) unless uses_charge_receipt?
       enqueue_send_last_post_job
     end
   end
