@@ -1457,15 +1457,20 @@ export default function PaymentsPage() {
   };
 
   // Read from saved props, not form state, so unchecking the switch doesn't lock it before the save.
-  // Only a hold that pays the reserve once the creator's own pause is off can be cleared by them.
-  const canClearOwnPayoutsPause =
-    props.payouts_paused_internally && props.payout_reserve_available && props.payouts_paused_by_user;
-  const isPayoutsPausedToggleLocked = props.payouts_paused_internally && !canClearOwnPayoutsPause;
+  // The switch is the creator's OWN pause and nothing else, so it is only locked while the hold is
+  // one whose state they cannot change from here: the chargeback-rate hold pays the reserve as soon
+  // as their pause is off, so over that hold they can set and clear their own pause freely.
+  const canManageOwnPayoutsPause = props.payouts_paused_internally && props.payout_reserve_available;
+  const canClearOwnPayoutsPause = canManageOwnPayoutsPause && props.payouts_paused_by_user;
+  const isPayoutsPausedToggleLocked = props.payouts_paused_internally && !canManageOwnPayoutsPause;
 
   const payoutsPausedToggle = (
     <Fieldset>
       <Switch
-        checked={form.data.payouts_paused_by_user || isPayoutsPausedToggleLocked}
+        // A locked switch shows what is true — the creator's own pause — rather than standing in for
+        // a hold it cannot turn off. Rendering it checked while they never paused is what made a
+        // seller think a released hold had been re-armed.
+        checked={form.data.payouts_paused_by_user}
         onChange={(e) => form.setData("payouts_paused_by_user", e.target.checked)}
         aria-label="Pause payouts"
         disabled={props.is_form_disabled || isPayoutsPausedToggleLocked}
@@ -1617,13 +1622,11 @@ export default function PaymentsPage() {
                     ? "Your payouts have been paused by Stripe."
                     : props.payouts_paused_by === "admin"
                       ? "Your payouts have been paused by Gumroad."
-                      : props.payouts_paused_by === "system" && props.payout_reserve_percent
-                        ? "Payout pausing is managed automatically while the reserve hold is active."
-                        : props.payouts_paused_by === "system" && props.payouts_paused_for_failed_payouts
-                          ? "Your payouts are paused because recent transfers to your payout method were declined."
-                          : props.payouts_paused_by === "system"
-                            ? "Your payouts have been paused for a security review."
-                            : null
+                      : props.payouts_paused_by === "system" && props.payouts_paused_for_failed_payouts
+                        ? "Your payouts are paused because recent transfers to your payout method were declined."
+                        : props.payouts_paused_by === "system"
+                          ? "Your payouts have been paused for a security review."
+                          : null
                 }
               >
                 {payoutsPausedToggle}

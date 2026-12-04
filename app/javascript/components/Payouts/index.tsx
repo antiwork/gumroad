@@ -241,6 +241,11 @@ export type PayoutsProps = {
   payouts_status: "paused" | "payable";
   payouts_paused_by: "stripe" | "admin" | "system" | "user" | null;
   payout_reserve_percent?: number | null;
+  // Which automatic hold it is. `payouts_paused_by` only says "system" for all of them, and
+  // payout_reserve_percent is nil once the creator also paused, so the banner cannot infer it.
+  payouts_paused_for_chargeback_rate?: boolean;
+  payouts_paused_for_failed_payouts?: boolean;
+  payouts_paused_by_user?: boolean;
   past_payout_period_data: PayoutPeriodData[];
   instant_payout: {
     instant_payout_fee_percent: number;

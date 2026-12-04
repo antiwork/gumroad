@@ -474,6 +474,9 @@ export default function PayoutsIndex() {
     payouts_status,
     payouts_paused_by,
     payout_reserve_percent,
+    payouts_paused_for_chargeback_rate,
+    payouts_paused_for_failed_payouts,
+    payouts_paused_by_user,
     instant_payout,
     show_instant_payouts_notice,
     tax_center_enabled,
@@ -788,6 +791,24 @@ export default function PayoutsIndex() {
                 <strong>
                   We're holding {payout_reserve_percent}% of your balance in reserve while your chargeback rate is above
                   1.5%. The rest pays out on the normal weekly schedule.
+                </strong>
+              ) : payouts_paused_by === "system" && payouts_paused_for_chargeback_rate && payouts_paused_by_user ? (
+                <strong>
+                  We're holding your payouts because your chargeback rate is above 1.5%, and you also paused payouts
+                  yourself, so nothing is being paid out right now. You can turn your own pause off in{" "}
+                  <a href="/settings/payments">Payment Settings</a>; we'll then pay out most of your balance on the
+                  normal schedule and keep 25% in reserve until your rate is back under 1.5%.
+                </strong>
+              ) : payouts_paused_by === "system" && payouts_paused_for_chargeback_rate ? (
+                <strong>
+                  Your payouts are paused because your chargeback rate is above 1.5%. They resume automatically once
+                  your rate is back under 1.5%.
+                </strong>
+              ) : payouts_paused_by === "system" && payouts_paused_for_failed_payouts ? (
+                <strong>
+                  We paused your payouts because the last few transfers to your payout method were declined by your
+                  bank. Add a different payout account in <a href="/settings/payments">Payment Settings</a> to resume,
+                  or contact your bank.
                 </strong>
               ) : payouts_paused_by === "system" ? (
                 <strong>

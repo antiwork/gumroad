@@ -1770,11 +1770,28 @@ describe("Pause payouts switch under an internal hold", () => {
     );
   });
 
-  it("keeps the switch locked for a chargeback-rate hold the creator has not paused themselves", () => {
+  it("lets the creator set their own pause over a chargeback-rate hold they have not paused for", () => {
     renderHeld({ payout_reserve_available: true, payouts_paused_by_user: false });
 
-    expect(pauseSwitch().disabled).toBe(true);
+    // The reserve hold pays out once their own pause is off, so it is theirs to set and clear.
+    expect(pauseSwitch().disabled).toBe(false);
+    expect(pauseSwitch().checked).toBe(false);
+
+    fireEvent.click(pauseSwitch());
+    save();
+
     expect(pauseSwitch().checked).toBe(true);
+    expect(mocks.put).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ payouts_paused_by_user: true }),
+    );
+  });
+
+  it("does not render a locked switch as on when the creator has not paused payouts", () => {
+    renderHeld({ payout_reserve_available: false, payouts_paused_by_user: false });
+
+    expect(pauseSwitch().disabled).toBe(true);
+    expect(pauseSwitch().checked).toBe(false);
   });
 
   it("keeps the switch locked for a security hold even when the creator also paused", () => {
