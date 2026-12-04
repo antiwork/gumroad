@@ -31,6 +31,7 @@ import { Button } from "$app/components/Button";
 import { ConfirmBalanceForfeitOnPayoutMethodChangeModal } from "$app/components/ConfirmBalanceForfeitOnPayoutMethodChangeModal";
 import { CountrySelectionModal } from "$app/components/CountrySelectionModal";
 import { type FeeInfo } from "$app/components/FeeInfo";
+import type { AutomaticPayoutHold } from "$app/components/Payouts";
 import { PriceInput } from "$app/components/PriceInput";
 import { CreditCardForm } from "$app/components/Settings/AdvancedPage/CreditCardForm";
 import { Layout } from "$app/components/Settings/Layout";
@@ -295,10 +296,8 @@ type PaymentsPageProps = {
   formatted_balance_to_forfeit_on_payout_method_change: string | null;
   paypal_switch_loses_bank_rail: boolean;
   payouts_paused_internally: boolean;
-  payout_reserve_available: boolean;
+  automatic_payout_hold: AutomaticPayoutHold | null;
   payouts_paused_by: "stripe" | "admin" | "system" | "user" | null;
-  payout_reserve_percent?: number | null;
-  payouts_paused_for_failed_payouts?: boolean;
   account_status: AccountStatus;
   payouts_paused_by_user: boolean;
   payout_threshold_cents: number;
@@ -1456,16 +1455,14 @@ export default function PaymentsPage() {
     }
   };
 
-  // Read from saved props, not form state, so unchecking the switch doesn't lock it before the save.
-  // Only a hold that pays the reserve once the creator's own pause is off can be cleared by them.
-  const canClearOwnPayoutsPause =
-    props.payouts_paused_internally && props.payout_reserve_available && props.payouts_paused_by_user;
-  const isPayoutsPausedToggleLocked = props.payouts_paused_internally && !canClearOwnPayoutsPause;
+  const hold = props.automatic_payout_hold;
+  const reserveAvailable = hold?.reason === "chargeback_rate" && hold.reserve_percent != null;
+  const isPayoutsPausedToggleLocked = props.payouts_paused_internally && !reserveAvailable;
 
   const payoutsPausedToggle = (
     <Fieldset>
       <Switch
-        checked={form.data.payouts_paused_by_user || isPayoutsPausedToggleLocked}
+        checked={form.data.payouts_paused_by_user}
         onChange={(e) => form.setData("payouts_paused_by_user", e.target.checked)}
         aria-label="Pause payouts"
         disabled={props.is_form_disabled || isPayoutsPausedToggleLocked}
@@ -1511,9 +1508,9 @@ export default function PaymentsPage() {
         <AccountStatusSection
           accountStatus={props.account_status}
           payoutsPausedBy={props.payouts_paused_by}
-          payoutReservePercent={props.payout_reserve_percent ?? null}
-          failedPayoutsPause={props.payouts_paused_for_failed_payouts ?? false}
-          canClearOwnPause={canClearOwnPayoutsPause}
+          hold={hold}
+          pausedByUser={props.payouts_paused_by_user}
+          canEditSettings={!props.is_form_disabled}
         />
 
         {props.aus_backtax_details.show_au_backtax_prompt ? (
@@ -1617,10 +1614,10 @@ export default function PaymentsPage() {
                     ? "Your payouts have been paused by Stripe."
                     : props.payouts_paused_by === "admin"
                       ? "Your payouts have been paused by Gumroad."
-                      : props.payouts_paused_by === "system" && props.payout_reserve_percent
-                        ? "Payout pausing is managed automatically while the reserve hold is active."
-                        : props.payouts_paused_by === "system" && props.payouts_paused_for_failed_payouts
-                          ? "Your payouts are paused because recent transfers to your payout method were declined."
+                      : hold?.reason === "failed_payout"
+                        ? "We paused payouts after a payout failed."
+                        : hold?.reason === "chargeback_rate"
+                          ? "We paused payouts because of your chargeback rate."
                           : props.payouts_paused_by === "system"
                             ? "Your payouts have been paused for a security review."
                             : null

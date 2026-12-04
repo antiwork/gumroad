@@ -102,6 +102,51 @@ describe BalanceController, type: :controller, inertia: true do
       end
     end
 
+    describe "props that name the payout hold" do
+      def pause_for_chargeback_rate!(user)
+        user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+        user.comments.create!(
+          content: "Payouts automatically paused due to chargeback rate.",
+          comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
+          author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate]
+        )
+      end
+
+      it "names the chargeback-rate hold while the creator has not paused payouts themselves" do
+        pause_for_chargeback_rate!(seller)
+
+        get :index
+
+        expect(inertia.props[:payouts_paused_by]).to eq("system")
+        expect(inertia.props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25 })
+        expect(inertia.props[:payouts_paused_by_user]).to be(false)
+      end
+
+      it "still names the chargeback-rate hold when the creator also paused their own payouts" do
+        pause_for_chargeback_rate!(seller)
+        seller.update!(payouts_paused_by_user: true)
+
+        get :index
+
+        expect(inertia.props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25 })
+        expect(inertia.props[:payouts_paused_by_user]).to be(true)
+      end
+
+      it "names a failed-payouts hold" do
+        seller.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+        seller.comments.create!(
+          content: "Payouts automatically paused after repeated failures.",
+          comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
+          author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:repeated_failed_payouts]
+        )
+
+        get :index
+
+        expect(inertia.props[:payouts_paused_by]).to eq("system")
+        expect(inertia.props[:automatic_payout_hold]).to eq({ reason: "failed_payout" })
+      end
+    end
+
     context "with pagination" do
       let(:payments_per_page) { 2 }
 

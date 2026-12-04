@@ -20,6 +20,7 @@ import {
   type PayoutsProps,
   type PaypalAccount,
 } from "$app/components/Payouts";
+import { AutomaticPayoutHoldNotice } from "$app/components/Payouts/AutomaticPayoutHoldNotice";
 import { ExportPayoutsPopover } from "$app/components/Payouts/ExportPayoutsPopover";
 import { showAlert } from "$app/components/server-components/Alert";
 import { Alert } from "$app/components/ui/Alert";
@@ -338,15 +339,17 @@ const Period = ({ payoutPeriodData }: { payoutPeriodData: PayoutPeriodData }) =>
   );
 };
 
-const PeriodEmpty = () => (
+const PeriodEmpty = ({ canOpenSettings }: { canOpenSettings: boolean }) => (
   <div className="period period-empty full column">
     <Placeholder>
       <PlaceholderImage src={placeholder} />
       <h2>Let's get you paid.</h2>
       Reach your minimum payout threshold to be paid out.
-      <NavigationButton color="accent" href="/settings/payments">
-        View payout threshold
-      </NavigationButton>
+      {canOpenSettings ? (
+        <NavigationButton color="accent" href={Routes.settings_payments_path()}>
+          View payout threshold
+        </NavigationButton>
+      ) : null}
       <a href="/help/article/269-balance-page">Learn about payouts</a>
     </Placeholder>
   </div>
@@ -473,7 +476,8 @@ export default function PayoutsIndex() {
     processing_payout_periods_data,
     payouts_status,
     payouts_paused_by,
-    payout_reserve_percent,
+    automatic_payout_hold,
+    payouts_paused_by_user,
     instant_payout,
     show_instant_payouts_notice,
     tax_center_enabled,
@@ -531,7 +535,8 @@ export default function PayoutsIndex() {
 
   if (!loggedInUser) return null;
 
-  const settingsAction = loggedInUser.policies.settings_payments_user.show ? (
+  const canOpenSettings = loggedInUser.policies.settings_payments_user.show;
+  const settingsAction = canOpenSettings ? (
     <NavigationButtonInertia href={Routes.settings_payments_path()}>
       <Cog pack="filled" className="size-5" />
       Settings
@@ -614,7 +619,7 @@ export default function PayoutsIndex() {
           </Alert>
         ) : null}
         {!instant_payout ? (
-          show_instant_payouts_notice ? (
+          show_instant_payouts_notice && canOpenSettings ? (
             <Alert variant="info" role="status">
               <p>
                 To enable <strong>instant</strong> payouts,{" "}
@@ -779,16 +784,23 @@ export default function PayoutsIndex() {
             <p>
               {payouts_paused_by === "stripe" ? (
                 <strong>
-                  Your payouts are currently paused by Stripe. Please check your{" "}
-                  <a href="/settings/payments">Payment Settings</a> for any verification requirements.
+                  {canOpenSettings ? (
+                    <>
+                      Your payouts are currently paused by Stripe. Please check your{" "}
+                      <a href={Routes.settings_payments_path()}>Payment Settings</a> for any verification requirements.
+                    </>
+                  ) : (
+                    "Stripe paused payouts. Ask an account admin to check the verification requirements."
+                  )}
                 </strong>
               ) : payouts_paused_by === "admin" ? (
                 <strong>Your payouts have been paused by Gumroad.</strong>
-              ) : payouts_paused_by === "system" && payout_reserve_percent ? (
-                <strong>
-                  We're holding {payout_reserve_percent}% of your balance in reserve while your chargeback rate is above
-                  1.5%. The rest pays out on the normal weekly schedule.
-                </strong>
+              ) : payouts_paused_by === "system" && automatic_payout_hold ? (
+                <AutomaticPayoutHoldNotice
+                  hold={automatic_payout_hold}
+                  pausedByUser={payouts_paused_by_user}
+                  settings={canOpenSettings ? "link" : "read_only"}
+                />
               ) : payouts_paused_by === "system" ? (
                 <strong>
                   Your payouts have been automatically paused for a security review and will be resumed once the review
@@ -796,8 +808,14 @@ export default function PayoutsIndex() {
                 </strong>
               ) : (
                 <strong>
-                  You have paused your payouts. Please go to <a href="/settings/payments">Payment Settings</a> to resume
-                  payouts.
+                  {canOpenSettings ? (
+                    <>
+                      You have paused your payouts. Please go to{" "}
+                      <a href={Routes.settings_payments_path()}>Payment Settings</a> to resume payouts.
+                    </>
+                  ) : (
+                    "Payouts are paused. Ask an account admin to change the payout settings."
+                  )}
                 </strong>
               )}
             </p>
@@ -876,7 +894,7 @@ export default function PayoutsIndex() {
                     </p>
                   </Alert>
                 ) : (
-                  <PeriodEmpty />
+                  <PeriodEmpty canOpenSettings={canOpenSettings} />
                 )
               ) : (
                 <Period payoutPeriodData={next_payout_period_data} />
