@@ -24,6 +24,27 @@ module PageMeta::User
       user.seller_profile.seo_description || profile_meta_description(user)
     end
 
+    # Every other page class emits a canonical (PageMeta::Product, Wishlist,
+    # Discover); the storefront root did not, so one profile was indexable under
+    # many URLs (/, /?recommended_by=search, /?sort=..., /?utm_*, /?_gl=...) and
+    # Search Console split its impressions between them. The custom-HTML wrapper
+    # already emits this same URL from User#profile_url, so both render sites
+    # agree. Query parameters carry referral/sort state only, never different
+    # content, so they are dropped.
+    def set_profile_canonical_tag(user)
+      # The overlay variant is the profile rendered inside another page; pointing
+      # its canonical at the profile would publish the modal URL as the profile.
+      return if @as_modal
+
+      # Same URL the custom-HTML wrapper emits (profile_custom_html_wrapper_document),
+      # so the two render sites agree: the seller's custom domain when the request
+      # arrived on it, their subdomain otherwise.
+      canonical_url = seller_custom_domain_url&.chomp("/") || user.subdomain_with_protocol
+      return if canonical_url.blank?
+
+      set_meta_tag(tag_name: "link", rel: "canonical", href: canonical_url, head_key: "canonical")
+    end
+
     def set_profile_home_seo_meta(user)
       seller_profile = user.seller_profile
       if seller_profile.seo_title
