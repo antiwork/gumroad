@@ -261,6 +261,7 @@ class User < ApplicationRecord
   attr_json_data_accessor :payout_threshold_cents, default: -> { minimum_payout_threshold_cents }
   attr_json_data_accessor :payout_frequency, default: User::PayoutSchedule::WEEKLY
   attr_json_data_accessor :custom_fee_per_thousand
+  attr_json_data_accessor :high_volume_fee_notified_at
   attr_json_data_accessor :payouts_paused_by
   attr_json_data_accessor :daily_product_creation_limit
   attr_json_data_accessor :tiktok_pixel_id
@@ -338,15 +339,30 @@ class User < ApplicationRecord
   # accessor on a NULL json_data row dirties it (concerns/json_data.rb).
   def refresh_high_volume_fee_eligibility!
     reload
-    with_lock do
-      eligible = month_to_date_gross_sales_cents >= HIGH_VOLUME_FEE_THRESHOLD_CENTS
-      new_month = eligible ? Time.current.strftime("%Y-%m") : nil
+    eligible = with_lock do
+      eligible_this_month = month_to_date_gross_sales_cents >= HIGH_VOLUME_FEE_THRESHOLD_CENTS
+      new_month = eligible_this_month ? Time.current.strftime("%Y-%m") : nil
       if high_volume_fee_month != new_month
         self.high_volume_fee_month = new_month
         save!(validate: false)
       end
-      eligible
+      eligible_this_month
     end
+    enqueue_high_volume_fee_activated_email if eligible
+    eligible
+  end
+
+  # The notice Sahil asked for on gp#4931: tell the seller when the volume rate is on their account
+  # and this month's sales have reached the threshold. Once per account — the rate is month-to-month
+  # but the news is not, so a monthly crosser is not mailed every month.
+  def high_volume_fee_activated_email_owed?
+    high_volume_fee_notified_at.blank? && high_volume_seller_fee?
+  end
+
+  def enqueue_high_volume_fee_activated_email
+    return unless high_volume_fee_activated_email_owed?
+
+    SendHighVolumeFeeActivatedEmailJob.perform_async(id)
   end
 
   attr_blockable :email

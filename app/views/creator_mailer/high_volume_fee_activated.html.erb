@@ -1,0 +1,7 @@
+<%= header_section("Your high-volume rate is on") %>
+<div>
+  <p>Your paid sales reached <%= @threshold %> this month, so the high-volume rate is on for your account: new direct sales are <%= @high_volume_rate %> instead of <%= @standard_rate %>.</p>
+  <p>The rate is per calendar month. It applies to new direct sales for the rest of this month, then sales go back to <%= @standard_rate %> until your paid sales reach <%= @threshold %> again in a new month.</p>
+  <p>Discover sales stay at 30%, and a custom fee already set on your account still takes precedence. The full breakdown of fees on every sale is in <a href="<%= @fees_article_url %>">the fees help article</a> and in the sales CSV on your analytics dashboard.</p>
+  <p>Reply to this email if anything looks off.</p>
+</div>

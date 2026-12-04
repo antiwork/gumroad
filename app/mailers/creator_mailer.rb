@@ -129,4 +129,23 @@ class CreatorMailer < ApplicationMailer
 
     mail(to: email, subject: @subject)
   end
+
+  # Sent once, when the volume rate is switched on for a seller whose paid sales have reached the
+  # threshold this month. It names the rate and the month it expires with, so the seller is not
+  # surprised by the standard rate on next month's first sale.
+  def high_volume_fee_activated(user_id)
+    seller = User.find_by(id: user_id)
+    return if seller.nil?
+
+    email = seller.form_email
+    return unless EmailFormatValidator.valid?(email)
+
+    @high_volume_rate = "#{User::HIGH_VOLUME_FEE_PER_THOUSAND / 10}% + $0.50"
+    @standard_rate = "#{Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND / 10}% + $0.50"
+    @threshold = "$#{ActiveSupport::NumberHelper.number_to_delimited(User::HIGH_VOLUME_FEE_THRESHOLD_CENTS / 100)}"
+    @fees_article_url = "#{UrlService.domain_with_protocol}/help/article/66-gumroads-fees"
+    @subject = "Your high-volume rate is on"
+
+    mail(to: email, subject: @subject)
+  end
 end
