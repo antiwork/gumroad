@@ -553,6 +553,12 @@ const CheckoutIndexPage = () => {
       dispatch({ type: "set-awaiting-buyer-confirmation", awaiting: true });
       return;
     }
+    // A confirmed duplicate buys exactly one retry: take the approval now, so this attempt is the
+    // one that spends it whatever it returns, and a later repeat of the same product is asked
+    // again. Read after the tip gate because the tip confirmation re-enters pay() and the lines
+    // built below still need this approval then.
+    const confirmedDuplicateUids = confirmedDuplicatePurchaseUidsRef.current;
+    confirmedDuplicatePurchaseUidsRef.current = new Set();
     try {
       await Promise.all([
         trackUserActionEvent("process_payment"),
@@ -683,7 +689,7 @@ const CheckoutIndexPage = () => {
               acceptsPppDiscount: !!item.product.ppp_details && !cartForm.data.cart.rejectPppDiscount,
               forceNewSubscription: item.force_new_subscription,
               restartIntent: item.restart_intent ?? null,
-              confirmedDuplicatePurchase: confirmedDuplicatePurchaseUidsRef.current.has(getCartItemUid(item)),
+              confirmedDuplicatePurchase: confirmedDuplicateUids.has(getCartItemUid(item)),
               acceptedOffer: item.accepted_offer ?? null,
               bundleProducts: item.product.bundle_products.map((bundleProduct) => ({
                 productId: bundleProduct.product_id,
@@ -918,20 +924,6 @@ const CheckoutIndexPage = () => {
   React.useEffect(() => {
     largeTipConfirmedRef.current = false;
   }, [state.tip]);
-  React.useEffect(() => {
-    if (
-      duplicatePurchaseConfirmation === null &&
-      confirmedDuplicatePurchaseUidsRef.current.size > 0 &&
-      state.status.type === "finished"
-    ) {
-      // One retry attempt is all the confirmation buys — a later repeat of the same product
-      // gets asked again. Cleared once pay() settles rather than immediately: pay()'s first
-      // await runs before it builds the line items that read this ref.
-      void pay().finally(() => {
-        confirmedDuplicatePurchaseUidsRef.current = new Set();
-      });
-    }
-  }, [duplicatePurchaseConfirmation]);
 
   // A save can finish without delivering a recomputed configuration (dropped connection, timeout,
   // 500). The hold on Pay is NOT released in that case — see checkoutPaymentRefresh for why a lost
@@ -1296,7 +1288,11 @@ const CheckoutIndexPage = () => {
                   for (const uid of duplicatePurchaseConfirmation.uids)
                     confirmedDuplicatePurchaseUidsRef.current.add(uid);
                 setDuplicatePurchaseConfirmation(null);
+                // Not "set-awaiting-buyer-confirmation": the retry has to go back through the
+                // CAPTCHA step rather than resubmit the status that already spent its token, or
+                // the server refuses it with the CAPTCHA banner (see the action's comment).
                 dispatch({ type: "set-awaiting-buyer-confirmation", awaiting: false });
+                dispatch({ type: "remint-recaptcha-for-duplicate-retry" });
               }}
             >
               Buy again

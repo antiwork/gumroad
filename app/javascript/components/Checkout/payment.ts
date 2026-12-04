@@ -560,6 +560,12 @@ type PublicAction =
   | { type: "update-checkout-payment"; checkoutPayment: CheckoutPaymentConfig }
   | { type: "refresh-expired-buyer-currency-quote"; beforeSubmit?: boolean }
   | { type: "set-awaiting-buyer-confirmation"; awaiting: boolean }
+  // The buyer confirmed the duplicate purchase, so the order has to be submitted again. A reCAPTCHA
+  // token is single-use and the submit that raised the confirmation already spent the one it
+  // carried, so resubmitting that same `finished` status re-sends a spent token and the server
+  // refuses the retry with the CAPTCHA banner — on every attempt, however healthy the browser is.
+  // Go back through the CAPTCHA step so the retry carries a token minted for it.
+  | { type: "remint-recaptcha-for-duplicate-retry" }
   | { type: "cancel" };
 
 type Action =
@@ -1887,6 +1893,15 @@ function applyCheckoutAction(state: State, action: Action) {
       // the server withholds the offer there too.
       if (state.status.type !== "finished" || state.status.challengeFallback) return;
       state.status = { type: "captcha", paymentMethod: state.status.paymentMethod, challengeFallback: true };
+      break;
+    case "remint-recaptcha-for-duplicate-retry":
+      // Only from the refused duplicate's `finished` status — the one holding the token the
+      // refused submit already spent. The retry goes through the CAPTCHA step exactly like a first
+      // attempt, against the buyer's normal key: a challenge-fallback pass has spent its one offer
+      // server-side, and the score refusal it answers cannot recur without the server issuing a new
+      // offer, so the fallback flag is deliberately not carried over.
+      if (state.status.type !== "finished") return;
+      state.status = { type: "captcha", paymentMethod: state.status.paymentMethod };
       break;
     case "set-payment-method": {
       if (state.status.type !== "starting") return;
