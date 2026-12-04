@@ -3045,6 +3045,7 @@ class PurchaseTest < ActiveSupport::TestCase
                    display_product_reviews: true,
                    currency_type: "usd",
                    is_free_purchase: false,
+                   has_invoice: true,
                    seller_name: link.user.name_or_username,
                    non_formatted_price: 100,
                    non_formatted_seller_tax_amount: "0",
