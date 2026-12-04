@@ -23,11 +23,15 @@ describe "db/migrate rules" do
     add_check_constraint remove_check_constraint change_table alter_table drop_table rename_table
   ].join("|")
   # The table argument may be the second one (rename_table :old, :users), so allow a short run of
-  # argument text after the statement name, but never across a newline or a closing paren.
+  # argument text after the statement name, but never across a closing paren. Arguments may start on
+  # the next line (`add_column(` then `:users`), which is why the gap after the paren allows
+  # whitespace including a newline.
   SCHEMA_CHANGE = Regexp.new(
     [
-      "\\b(?:#{STATEMENTS})\\s*\\(?[^)\\n]{0,40}?#{TABLE_ARG}",
-      "\\bALTER\\s+TABLE\\s+`?[^\\s`;]{0,64}?#{LARGE_TABLE}(?![a-z0-9_])"
+      "\\b(?:#{STATEMENTS})\\s*\\(?\\s*[^)\\n]{0,40}?#{TABLE_ARG}",
+      # A schema-qualified or backticked name must still start at a table boundary, so
+      # `ALTER TABLE link_users` is not a hit on users.
+      "\\bALTER\\s+TABLE\\s+`?[^\\s`;]{0,64}?(?<![a-z0-9_])#{LARGE_TABLE}(?![a-z0-9_])"
     ].join("|"),
     Regexp::IGNORECASE
   )
@@ -54,8 +58,12 @@ describe "db/migrate rules" do
       "change_column_null :users, :x, false",
       "drop_table :users",
       "rename_table :old_name, :purchases",
-      'add_column "users", :x, :string'
+      'add_column "users", :x, :string',
+      # Arguments on the line after the call.
+      "add_column(\n  :users, :foo, :boolean\n)"
     ].each { |source| expect(violations(source)).not_to be_empty, "expected a violation for #{source}" }
+    expect(violations('execute "ALTER TABLE `users` ADD x int"')).not_to be_empty
+    expect(violations('execute "ALTER TABLE gumroad.users ADD x int"')).not_to be_empty
   end
 
   it "leaves other tables and unrelated statements alone" do
@@ -71,7 +79,9 @@ describe "db/migrate rules" do
       # ...and a table whose name starts with one is a different table.
       "add_column :users_foo, :x, :string",
       # A foreign key on a new table is outside the rule only when it is declared by create_table.
-      "create_table :seller_things, id: false do |t| t.bigint :user_id end"
+      "create_table :seller_things, id: false do |t| t.bigint :user_id end",
+      # A table whose name merely ends in a large table's name.
+      'execute "ALTER TABLE link_users ADD x int"'
     ].each { |source| expect(violations(source)).to be_empty, "expected no violation for #{source}" }
   end
 
