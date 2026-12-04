@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema xmlns:tns="http://www.sbr.gov.au/ato/shrngecontxblpmtpyerequest" elementFormDefault="qualified" targetNamespace="http://www.sbr.gov.au/ato/shrngecontxblpmtpyerequest" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="SHRNGECONTXBLPMTPYERequest" type="tns:SHRNGECONTXBLPMTPYERequest" />
+  <xs:complexType name="SHRNGECONTXBLPMTPYERequest">
+    <xs:sequence>
+      <xs:element minOccurs="1" maxOccurs="1" name="BusinessDocumentBusinessGeneratedId"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="200" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="BusinessDocumentPreviousBusinessGeneratedId" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="200" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="LodgmentTypeC"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="New" /><xs:enumeration value="Corrected" /><xs:enumeration value="Deletion" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="SellerCollection" type="tns:SellerCollection" />
+      <xs:element minOccurs="1" maxOccurs="1" name="TransactionCollection" type="tns:TransactionCollection" />
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Individual">
+    <xs:sequence>
+      <xs:element minOccurs="1" maxOccurs="1" name="PersonNameDetailsFamilyNameT"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="40" /><xs:pattern value="([0-9a-zA-Z \.,\?\(\)\{\}:;'\|\-_=\\/@#$%\*=&amp;&quot;])*" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="PersonNameDetailsGivenNameT"><xs:simpleType><xs:restriction base="xs:string"><xs:maxLength value="40" /><xs:pattern value="([0-9a-zA-Z \.,\?\(\)\{\}:;'\|\-_=\\/@#$%\*=&amp;&quot;])*" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="PersonNameDetailsOtherGivenNameT" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="40" /><xs:pattern value="([0-9a-zA-Z \.,\?\(\)\{\}:;'\|\-_=\\/@#$%\*=&amp;&quot;])*" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="PersonDemographicDetailsBirthD"><xs:simpleType><xs:restriction base="xs:date" /></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="AustralianBusinessNumberId" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[0-9]{11}" /></xs:restriction></xs:simpleType></xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="NonIndividual">
+    <xs:sequence>
+      <xs:element minOccurs="0" maxOccurs="1" name="AustralianBusinessNumberId" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[0-9]{11}" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="OrganisationNameDetailsOrganisationalNameT"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="200" /><xs:pattern value="([0-9a-zA-Z \.,\?!\(\)\{\}\[\]:;'`\|\-_=\\/@#$%&amp;&quot;])*" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="TradingNameOrganisationNameDetailsOrganisationalNameT" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="0" /><xs:maxLength value="200" /><xs:pattern value="([0-9a-zA-Z \.,\?!\(\)\{\}\[\]:;'`\|\-_=\\/@#$%&amp;&quot;])*" /></xs:restriction></xs:simpleType></xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="TIN">
+    <xs:sequence>
+      <xs:element minOccurs="1" maxOccurs="1" name="TaxIdentificationNumberId"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="200" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="AddressDetailsCountryC"><xs:simpleType><xs:restriction base="tns:CountryCodeType" /></xs:simpleType></xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="SellerAddressCollection">
+    <xs:sequence><xs:element minOccurs="1" maxOccurs="3" name="SellerAddress" type="tns:SellerAddress" /></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="SellerAddress">
+    <xs:sequence>
+      <xs:element minOccurs="1" maxOccurs="1" name="AddressDetailsLine1T"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="50" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="AddressDetailsLine2T" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:maxLength value="50" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="AddressDetailsLocalityNameT"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="60" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="AddressDetailsStateOrTerritoryC" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:maxLength value="40" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="AddressDetailsPostcodeT" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:maxLength value="20" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="AddressDetailsCountryC"><xs:simpleType><xs:restriction base="tns:CountryCodeType" /></xs:simpleType></xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="ContactDetails">
+    <xs:sequence>
+      <xs:element minOccurs="0" maxOccurs="1" name="ElectronicContactTelephoneCountryC" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:maxLength value="5" /><xs:pattern value="([0-9])*" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="ElectronicContactTelephoneAreaC" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[0-9]{2}" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="ElectronicContactTelephoneMinimalN" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="16" /><xs:pattern value="([0-9a-zA-Z\s])*" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="ElectronicContactTelephoneMobileN" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:maxLength value="16" /><xs:pattern value="([0-9a-zA-Z\s])*" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="ElectronicContactElectronicMailAddressT"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="200" /></xs:restriction></xs:simpleType></xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="DomesticFinancialIdentifiersCollection">
+    <xs:sequence><xs:element minOccurs="0" maxOccurs="5" name="DomesticFinancialIdentifiers" type="tns:DomesticFinancialIdentifiers" /></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="DomesticFinancialIdentifiers">
+    <xs:sequence>
+      <xs:element minOccurs="0" maxOccurs="1" name="FinancialInstitutionAccountFinancialInstitutionAccountNameT" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="0" /><xs:maxLength value="32" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="FinancialInstitutionAccountBankStateBranchN" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[0-9]{6}" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="FinancialInstitutionAccountFinancialInstitutionAccountN" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="0" /><xs:maxLength value="9" /><xs:pattern value="([0-9a-zA-Z \-])*" /></xs:restriction></xs:simpleType></xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="InternationalFinancialIdentifiersCollection">
+    <xs:sequence><xs:element minOccurs="0" maxOccurs="5" name="InternationalFinancialIdentifiers" type="tns:InternationalFinancialIdentifiers" /></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="InternationalFinancialIdentifiers">
+    <xs:sequence>
+      <xs:element minOccurs="0" maxOccurs="1" name="FinancialInstitutionAccountFinancialInstitutionAccountNameT" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="0" /><xs:maxLength value="32" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="FinancialInstitutionAccountFinancialInstitutionId" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="0" /><xs:maxLength value="20" /><xs:pattern value="([0-9a-zA-Z \-])*" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="FinancialInstitutionAccountFinancialInstitutionAccountN" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="0" /><xs:maxLength value="200" /></xs:restriction></xs:simpleType></xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="OnlineAccountCollection">
+    <xs:sequence><xs:element minOccurs="0" maxOccurs="5" name="OnlineAccount" type="tns:OnlineAccount" /></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="OnlineAccount">
+    <xs:sequence>
+      <xs:element minOccurs="0" maxOccurs="1" name="FinancialInstitutionAccountFinancialInstitutionAccountNameT" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="0" /><xs:maxLength value="32" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="FinancialInstitutionAccountFinancialInstitutionAccountN" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="0" /><xs:maxLength value="200" /></xs:restriction></xs:simpleType></xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="SellerCollection">
+    <xs:sequence><xs:element minOccurs="1" maxOccurs="50" name="Seller" type="tns:Seller" /></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Seller">
+    <xs:sequence>
+      <xs:element minOccurs="0" maxOccurs="1" name="EntityId" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="200" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="Individual" type="tns:Individual" />
+      <xs:element minOccurs="0" maxOccurs="1" name="NonIndividual" type="tns:NonIndividual" />
+      <xs:element minOccurs="0" maxOccurs="1" name="TIN" type="tns:TIN" />
+      <xs:element minOccurs="1" maxOccurs="1" name="SellerAddressCollection" type="tns:SellerAddressCollection" />
+      <xs:element minOccurs="1" maxOccurs="1" name="ContactDetails" type="tns:ContactDetails" />
+      <xs:element minOccurs="0" maxOccurs="1" name="DomesticFinancialIdentifiersCollection" type="tns:DomesticFinancialIdentifiersCollection" />
+      <xs:element minOccurs="0" maxOccurs="1" name="InternationalFinancialIdentifiersCollection" type="tns:InternationalFinancialIdentifiersCollection" />
+      <xs:element minOccurs="0" maxOccurs="1" name="OnlineAccountCollection" type="tns:OnlineAccountCollection" />
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="TransactionCollection">
+    <xs:sequence><xs:element minOccurs="1" maxOccurs="unbounded" name="Transaction" type="tns:Transaction" /></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Transaction">
+    <xs:sequence>
+      <xs:element minOccurs="1" maxOccurs="1" name="OrganisationDetailsMainIncomeActivityC"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="50" /><xs:enumeration value="Ride sourcing or Taxi services" /><xs:enumeration value="Short Term Accommodation" /><xs:enumeration value="Movable Asset" /><xs:enumeration value="Food Delivery" /><xs:enumeration value="Fixed Location Asset" /><xs:enumeration value="Service" /><xs:enumeration value="Other" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="OtherDetailsT" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="0" /><xs:maxLength value="50" /><xs:pattern value="([0-9a-zA-Z \-])*" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="FinancialInstitutionAccountFinancialInstitutionAccountN"><xs:simpleType><xs:restriction base="xs:string"><xs:minLength value="1" /><xs:maxLength value="200" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="ActivitySubCodeOrganisationDetailsMainIncomeActivityC" nillable="true"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="Experience" /><xs:enumeration value="Skills Provisions" /><xs:enumeration value="Tasking" /><xs:enumeration value="Content creation" /><xs:enumeration value="Peer-to-Peer Subscription" /><xs:enumeration value="Other service" /></xs:restriction></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="PeriodStartD"><xs:simpleType><xs:restriction base="xs:date" /></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="PeriodEndD"><xs:simpleType><xs:restriction base="xs:date" /></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="MiscellaneousFunctionalCurrencyC"><xs:simpleType><xs:restriction base="xs:string" /></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="IncomeGrossA"><xs:simpleType><xs:restriction base="xs:decimal" /></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="GoodsAndServicesTaxPayableA" nillable="true"><xs:simpleType><xs:restriction base="xs:decimal" /></xs:simpleType></xs:element>
+      <xs:element minOccurs="1" maxOccurs="1" name="MiscellaneousActivityConductedCt"><xs:simpleType><xs:restriction base="xs:nonNegativeInteger" /></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="ExpenseFeesCommissionsA" nillable="true"><xs:simpleType><xs:restriction base="xs:decimal" /></xs:simpleType></xs:element>
+      <xs:element minOccurs="0" maxOccurs="1" name="GoodsAndServicesTaxFeesAndCommissionsWithheldA" nillable="true"><xs:simpleType><xs:restriction base="xs:decimal" /></xs:simpleType></xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:simpleType name="CountryCodeType"><xs:restriction base="xs:string"><xs:pattern value="[a-z]{2}" /></xs:restriction></xs:simpleType>
+</xs:schema>
