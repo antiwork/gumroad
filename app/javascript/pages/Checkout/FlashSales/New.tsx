@@ -42,11 +42,16 @@ function FlashSaleNew() {
   // document (and the cursor) on each one. It is seeded once, when a tier's plan arrives.
   const [bodySeed, setBodySeed] = React.useState("");
   const imageSettings = useSectionImageUploadSettings();
+  // A preview answers async; two quick tier clicks can land out of order, and the later click's
+  // plan must win. Each request carries its number and a stale answer is dropped.
+  const previewSeq = React.useRef(0);
 
   const pickTier = asyncVoid(async (id: string) => {
+    const seq = ++previewSeq.current;
     setTier(id);
     const response = await post(Routes.preview_checkout_flash_sale_path(), { tier: id, starts_at: default_starts_at });
     const json = cast<Plan & { error_message?: string }>(await response.json());
+    if (seq !== previewSeq.current) return;
     if (response.ok) {
       setPlan(json);
       setBodySeed(json.email_body);
