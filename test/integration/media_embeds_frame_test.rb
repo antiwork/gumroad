@@ -5,6 +5,8 @@ require "test_helper"
 # Through the router, which serves the frame only on Gumroad's own domain: a controller test
 # would skip that constraint.
 class MediaEmbedsFrameTest < ActionDispatch::IntegrationTest
+  include Devise::Test::IntegrationHelpers
+
   PAGE_URL = "https://example.com/posts/launch"
 
   setup do
@@ -28,6 +30,15 @@ class MediaEmbedsFrameTest < ActionDispatch::IntegrationTest
     assert_nil response.headers["Set-Cookie"]
     assert_nil response.headers["X-Frame-Options"]
     assert_equal "max-age=86400, public", response.headers["Cache-Control"]
+  end
+
+  test "sets no cookie for a signed-in team member either" do
+    sign_in create_user(is_team_member: true)
+
+    get "/media_embeds/frame", params: { url: PAGE_URL }
+
+    assert_response :ok
+    assert_nil response.headers["Set-Cookie"]
   end
 
   test "shows under the host only what follows it in the URL" do

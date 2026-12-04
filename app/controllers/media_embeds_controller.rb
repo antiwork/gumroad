@@ -6,9 +6,10 @@ class MediaEmbedsController < ApplicationController
   CACHE_EXPIRY = 1.day
 
   # The frame sits on a seller's page and is the same for every visitor: it sets no cookie, so a
-  # shared cache can keep it.
+  # shared cache can keep it. Not even the profiler's, which carries its tokens to team members.
   prepend_before_action { request.session_options[:skip] = true }
   skip_before_action :set_gumroad_guid
+  skip_before_action :authorize_rack_mini_profiler
 
   def frame
     @page = MediaEmbeds::LegacyEmbeds.page_uri(params[:url])
