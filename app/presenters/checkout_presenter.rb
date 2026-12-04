@@ -518,6 +518,7 @@ class CheckoutPresenter
     end
 
     def product_common(product, recommended_by:, restrict_shipping_countries: true)
+      paypal_account = product.user.merchant_account(PaypalChargeProcessor.charge_processor_id)
       buyer_currency_display = buyer_currency_display_props(product:, price_cents: product.price_cents, ip:)
       shippable_country_codes = product.shippable_country_codes(restrict_to_supported_countries: restrict_shipping_countries)
 
@@ -533,7 +534,8 @@ class CheckoutPresenter
         currency_code: product.price_currency_type.downcase,
         price_cents: product.price_cents,
         buyer_currency_display:,
-        supports_paypal: supports_paypal(product),
+        supports_paypal: supports_paypal(product, paypal_account),
+        paypal_order_merchant_id: (paypal_account.charge_processor_merchant_id if paypal_account&.currency == Currency::USD),
         # Whole-cart opt-out: the PayPal button set is page-level, so the client ANDs this across
         # every product in the cart before hiding PayPal's card funding button.
         paypal_card_funding_disabled: product.user.paypal_card_funding_disabled?,
@@ -561,14 +563,14 @@ class CheckoutPresenter
     # PayPal tab flips the cart display and charge to canonical USD, and the current browser
     # bundle withholds the quote token. Charge::CreateService also ignores quote tokens after
     # resolving a non-Stripe charge so an older bundle cannot strand a PayPal checkout.
-    def supports_paypal(product)
+    def supports_paypal(product, paypal_account)
       return if Feature.active?(:disable_paypal_sales)
       return if Feature.active?(:disable_nsfw_paypal_connect_sales) && product.rated_as_adult?
 
       if Feature.active?(:disable_paypal_connect_sales)
         return if product.is_recurring_billing? || !product.user.pay_with_paypal_enabled?
         "braintree"
-      elsif product.user.native_paypal_payment_enabled?
+      elsif paypal_account.present?
         "native"
       elsif product.user.pay_with_paypal_enabled?
         "braintree"

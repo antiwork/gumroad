@@ -62,10 +62,14 @@ class PaypalRestApi
     execute_request
   end
 
-  def update_invoice_id(order_id:, invoice_id:)
+  def update_invoice_id(order_id:, invoice_id:, platform_fee: nil)
     @request = new_request(path: "/v2/checkout/orders/#{order_id}", verb: "PATCH")
     @request.headers["Prefer"] = "return=representation"
-    @request.body = [{ op: "add", path: "/purchase_units/@reference_id=='default'/invoice_id", value: invoice_id }]
+    unit_path = "/purchase_units/@reference_id=='default'"
+    @request.body = [{ op: "add", path: "#{unit_path}/invoice_id", value: invoice_id }]
+    if platform_fee
+      @request.body << { op: "add", path: "#{unit_path}/payment_instruction/platform_fees", value: platform_fees(platform_fee) }
+    end
     execute_request
   end
 
@@ -173,20 +177,16 @@ class PaypalRestApi
           }
         ],
         soft_descriptor: purchase_unit_info[:descriptor],
-        payment_instruction: {
-          platform_fees: [
-            {
-              amount: money_object(currency:, value: purchase_unit_info[:fee]),
-              payee: {
-                email_address: PAYPAL_PARTNER_EMAIL
-              }
-            }]
-        }
+        payment_instruction: { platform_fees: platform_fees(purchase_unit_info) }
       }
 
       info[:invoice_id] = purchase_unit_info[:invoice_id] if purchase_unit_info[:invoice_id]
 
       info
+    end
+
+    def platform_fees(info)
+      [{ amount: money_object(currency: info.fetch(:currency), value: info.fetch(:fee)), payee: { email_address: PAYPAL_PARTNER_EMAIL } }]
     end
 
     def refund_body(amount, currency)

@@ -1226,6 +1226,23 @@ RSpec.describe ContentModeration::ModerateRecordService, :vcr do
       expect(message).not_to include("try again")
     end
 
+    it "tells the seller to replace the image when the endpoint kept failing on it" do
+      # The endpoint refused this image while serving the rest of the save
+      # (gumroad-private#5227), so the transient copy would send the seller into
+      # the retry loop the block cannot clear.
+      message = described_class.seller_message(
+        [ContentModeration::Strategies::ClassifierStrategy::ENDPOINT_FAILURE_IMAGE_REASON],
+        "page"
+      )
+
+      expect(message).to eq(
+        "This page includes an image we couldn’t review. Replace it with a fresh export of the same image " \
+        "(a JPEG usually works) and save again."
+      )
+      expect(message).not_to include("temporary issue")
+      expect(message).not_to include("try again")
+    end
+
     it "does not tell a seller whose asset is only oversized to re-encode a format they are already using" do
       # `file_too_large` reaches this branch for a plain PNG on the seller's own
       # CDN (gumroad-private#1728), so copy naming only the format sent them at

@@ -67,7 +67,22 @@ class Purchase::SyncStatusWithChargeProcessorService
         purchase.update!(merchant_account: charge_merchant_account)
       end
 
-      charge = ChargeProcessor.get_or_search_charge(purchase)
+      approved_paypal_order = purchase.charge&.buyer_approved_paypal_order?
+      charge = if approved_paypal_order
+        ChargeProcessor.search_charge(charge_processor_id: purchase.charge_processor_id, purchase:)
+      else
+        ChargeProcessor.get_or_search_charge(purchase)
+      end
+      if approved_paypal_order && charge&.status != "completed"
+        if charge&.status.in?(%w[denied declined failed refunded partially_refunded reversed voided])
+          @charge_outcome = charge.refunded ? :refunded : :unsuccessful
+          purchase.stripe_status = charge.status
+          purchase.mark_failed!
+        else
+          @charge_outcome = :pending
+        end
+        next false
+      end
       success_statuses = ChargeProcessor.charge_processor_success_statuses(purchase.charge_processor_id)
       @charge_outcome = classify(charge, success_statuses)
       charge_succeeded = charge && success_statuses.include?(charge.status) &&
@@ -95,6 +110,10 @@ class Purchase::SyncStatusWithChargeProcessorService
         # Purchase::UnstickStuckInProgressService::MAX_AGE.
         false
       elsif charge_succeeded
+        if approved_paypal_order
+          purchase.stripe_status = PaypalApiPaymentStatus::COMPLETED
+          purchase.save_charge_data(charge)
+        end
         purchase.flow_of_funds = if purchase.is_part_of_combined_charge?
           purchase.build_flow_of_funds_from_combined_charge(charge.flow_of_funds)
         else
@@ -146,7 +165,8 @@ class Purchase::SyncStatusWithChargeProcessorService
     # An unavailable client-confirm finalizer cannot prove the PaymentIntent failed; it may already
     # have captured funds. Leave it recoverable rather than telling the buyer payment failed.
     # A giftee only mirrors its gifter, so a failed completion is retried rather than failed.
-    purchase.mark_failed! if mark_as_failed && !client_confirmed_charge? && !purchase.is_gift_receiver_purchase?
+    unknown_paypal_outcome = purchase.charge&.buyer_approved_paypal_order? && !e.is_a?(ChargeProcessorInvalidRequestError)
+    purchase.mark_failed! if mark_as_failed && !client_confirmed_charge? && !purchase.is_gift_receiver_purchase? && !unknown_paypal_outcome
     false
   end
 

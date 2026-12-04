@@ -33,6 +33,28 @@ describe InternalNotificationMailer do
       expect(mail.body.encoded).to include("VAT report generated successfully.")
     end
 
+    context "with a full risk report" do
+      let(:message) { (1..100).map { |id| "seller#{id}@example.com " + "x" * 120 }.join("\n") }
+
+      def render_report(provider)
+        allow(MailerInfo).to receive(:random_email_provider).and_return(provider)
+        described_class.notify(room_name: "risk", sender: "Risk scan", message_text: message).message
+      end
+
+      it "keeps the SendGrid tracking arguments within the provider limit and excludes seller details" do
+        mail = render_report(MailerInfo::EMAIL_PROVIDER_SENDGRID)
+        args = JSON.parse(mail[MailerInfo::SENDGRID_X_SMTPAPI_HEADER].value).fetch("unique_args")
+        expect(args.to_json.bytesize).to be < 10_000
+        expect(args.fetch("mailer_args")).to eq(["risk"].inspect)
+        expect(mail.body.decoded).to include("seller100@example.com")
+      end
+
+      it "includes only the room in the Resend tracking arguments" do
+        mail = render_report(MailerInfo::EMAIL_PROVIDER_RESEND)
+        expect(MailerInfo.decrypt(mail[MailerInfo.header_name(:mailer_args)].value)).to eq(["risk"].to_json)
+      end
+    end
+
     context "with attachments" do
       subject(:mail) do
         described_class.notify(

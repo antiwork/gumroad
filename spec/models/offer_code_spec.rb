@@ -417,6 +417,26 @@ describe OfferCode do
     end
   end
 
+  describe "deleting a code that is a product's default discount" do
+    it "refuses while the code still prices the product" do
+      code = create(:offer_code, user: @product.user, products: [@product], valid_at: 1.day.ago, expires_at: 1.day.from_now)
+      @product.update!(default_offer_code_id: code.id)
+
+      expect(code.mark_deleted).to eq(false)
+      expect(code.errors.full_messages).to include("This discount code is currently set as the default discount for one or more active or archived products. Please remove it from all products before deleting.")
+    end
+
+    it "deletes a lapsed code and detaches the products that defaulted to it" do
+      code = create(:offer_code, user: @product.user, products: [@product], valid_at: 2.days.ago, expires_at: 1.day.ago)
+      # Link#default_offer_code_must_be_valid refuses assigning a lapsed code; this is the shape
+      # a product is already in when the code's expiry passes.
+      @product.update_column(:default_offer_code_id, code.id)
+
+      expect { code.mark_deleted! }.to change { code.reload.deleted_at }.from(nil)
+      expect(@product.reload.default_offer_code_id).to be_nil
+    end
+  end
+
   describe "a product currency change detaching a universal default discount" do
     let(:universal_offer_code) { create(:universal_offer_code, user: @product.user, currency_type: "usd") }
 

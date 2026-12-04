@@ -83,6 +83,12 @@ module Gumroad
     config.active_support.cache_format_version = 7.1
     config.active_storage.variant_processor = :mini_magick
 
+    # Tax IDs and bank account numbers (see StrongboxRsaDecryptor). These settings override what Rails
+    # reads from credentials, so the names nest under the active_record_encryption: block that
+    # bin/rails db:encryption:init prints; development and test set them in .env.
+    config.active_record.encryption.primary_key = GlobalConfig.get("ACTIVE_RECORD_ENCRYPTION__PRIMARY_KEY")
+    config.active_record.encryption.key_derivation_salt = GlobalConfig.get("ACTIVE_RECORD_ENCRYPTION__KEY_DERIVATION_SALT")
+
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.

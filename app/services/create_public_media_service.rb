@@ -43,6 +43,13 @@ class CreatePublicMediaService
   # cap's order of magnitude). This download happens synchronously inside a web request, so it stays bounded.
   MAX_IMAGE_BYTES = 10.megabytes
 
+  # The download runs inside the web request, so it takes the same request-budget bound as the cover
+  # and thumbnail URL fetches: Net::HTTP's 60s defaults and the gem's 10 redirect hops otherwise
+  # outlive Rack::Timeout and hold the worker.
+  FETCH_OPEN_TIMEOUT_SECONDS = 5
+  FETCH_READ_TIMEOUT_SECONDS = 10
+  FETCH_MAX_REDIRECTS = 3
+
   # Simple ceiling so public hosting can't be farmed as free unlimited storage. Counts only the
   # seller's own media files (resource = the seller), not the per-product public files.
   MAX_ALIVE_MEDIA_FILES_PER_SELLER = 500
@@ -185,7 +192,14 @@ class CreatePublicMediaService
 
       tempfile = Tempfile.new(binmode: true)
       begin
-        response = SsrfFilter.get(normalized_url) do |http_response|
+        response = SsrfFilter.get(
+          normalized_url,
+          max_redirects: FETCH_MAX_REDIRECTS,
+          http_options: {
+            open_timeout: FETCH_OPEN_TIMEOUT_SECONDS,
+            read_timeout: FETCH_READ_TIMEOUT_SECONDS,
+          }
+        ) do |http_response|
           raise RemoteFileTooLarge if http_response["content-length"].to_i > MAX_IMAGE_BYTES
 
           write_file = http_response.is_a?(Net::HTTPSuccess)

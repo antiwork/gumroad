@@ -125,7 +125,7 @@ describe StripeMerchantAccountManager, "JP address fields Stripe still requires"
 
         expect(sent.size).to eq(2)
         expect(sent.last[:individual].except(:email, :phone)).to eq(
-          id_number: corrected_compliance_info.individual_tax_id.decrypt(passphrase),
+          id_number: corrected_compliance_info.individual_tax_id,
           address_kanji: { city: "大阪市北区" },
           address_kana: { city: "オオサカシキタク" }
         )

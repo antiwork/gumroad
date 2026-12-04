@@ -133,7 +133,6 @@ describe Guardian do
         nationality: nil,
         stripe_tos_ip: nil
       )
-      # Strongbox always hands back a Lock, so ask the predicate rather than comparing to nil.
       expect(guardian.has_individual_tax_id?).to be(false)
     end
 
@@ -152,7 +151,6 @@ describe Guardian do
       guardian.anonymize!
 
       guardian.reload
-      # individual_tax_id is a Strongbox Lock rather than the raw column, so read it through the DB.
       erased = Guardian.where(id: guardian.id).pick(*Guardian::ERASED_ON_ANONYMIZE)
       expect(erased).to all(be_nil)
     end
@@ -209,7 +207,7 @@ describe Guardian do
     it "is encrypted at rest" do
       guardian = create(:guardian, individual_tax_id: "123456789")
 
-      expect(guardian.reload.individual_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))).to eq("123456789")
+      expect(guardian.reload.individual_tax_id).to eq("123456789")
       expect(Guardian.connection.select_value("SELECT individual_tax_id FROM guardians WHERE id = #{guardian.id}")).not_to include("123456789")
     end
   end

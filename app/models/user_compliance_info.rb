@@ -35,16 +35,7 @@ class UserComplianceInfo < ApplicationRecord
   validate :guardian_is_only_attached_once_to_a_live_revision, on: :update
   validate :guardian_belongs_to_the_same_seller
 
-  encrypt_with_public_key :individual_tax_id,
-                          symmetric: :never,
-                          public_key: OpenSSL::PKey.read(GlobalConfig.get("STRONGBOX_GENERAL"),
-                                                         GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).public_key,
-                          private_key: GlobalConfig.get("STRONGBOX_GENERAL")
-  encrypt_with_public_key :business_tax_id,
-                          symmetric: :never,
-                          public_key: OpenSSL::PKey.read(GlobalConfig.get("STRONGBOX_GENERAL"),
-                                                         GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).public_key,
-                          private_key: GlobalConfig.get("STRONGBOX_GENERAL")
+  encrypts :individual_tax_id, :business_tax_id, previous: { encryptor: StrongboxRsaDecryptor.new }
   serialize :verticals, type: Array, coder: YAML
 
   validate :birthday_is_over_minimum_age

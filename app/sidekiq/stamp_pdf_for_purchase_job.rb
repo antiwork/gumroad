@@ -5,9 +5,16 @@
 # Those args must share one lock or both stamp the same file.
 class StampPdfForPurchaseJob
   include Sidekiq::Job
+  # A worker killed after it takes the lock (a deploy, a SIGKILL) leaves an until_executed
+  # lock with no TTL and no death handler to clear it, so every later enqueue for that
+  # purchase is dropped and the buyer can never download the file. A stamp holds the lock
+  # for far less than a minute; the TTL only has to outlive a queue wait, so a lost lock
+  # expires instead of stranding the purchase.
+  LOCK_TTL = 30.minutes
   # unique_across_queues: checkout enqueues on :long, a download click on :critical.
   # Without it the queue is part of the lock digest and both stamp the same file.
-  sidekiq_options queue: :long, retry: 5, lock: :until_executed, unique_across_queues: true
+  sidekiq_options queue: :long, retry: 5, lock: :until_executed, unique_across_queues: true,
+                  lock_ttl: LOCK_TTL.to_i
 
   def self.lock_args(args)
     [args.first]

@@ -104,6 +104,7 @@ class ContentModeration::ModerateRecordService
     transient = ContentModeration::Strategies::ClassifierStrategy::UNAVAILABLE_REASON
     unsupported = ContentModeration::Strategies::ClassifierStrategy::UNSUPPORTED_IMAGE_REASON
     unfetchable = ContentModeration::Strategies::ClassifierStrategy::UNFETCHABLE_IMAGE_REASON
+    endpoint_failure = ContentModeration::Strategies::ClassifierStrategy::ENDPOINT_FAILURE_IMAGE_REASON
     if rs.any? && rs.all? { |r| r.to_s.include?(transient) }
       "We couldn’t review this #{noun} just now (a temporary issue on our end). Please try again in a few minutes."
     elsif rs.any? && rs.all? { |r| r.to_s.include?(unsupported) }
@@ -118,6 +119,13 @@ class ContentModeration::ModerateRecordService
       # would make that false, and the seller can see the same thing we can.
       "This #{noun} includes an image we couldn’t download from its link, so we couldn’t review it. " \
       "Replace that image with a new upload and save again."
+    elsif rs.any? && rs.all? { |r| r.to_s.include?(endpoint_failure) }
+      # The endpoint refused this image while serving the rest of the save, so
+      # this is the image, not the clock. Naming the cause would be a guess (a
+      # failure comes back with no code), so ask for the change that alters the
+      # bytes rather than promising a retry that cannot help.
+      "This #{noun} includes an image we couldn’t review. Replace it with a fresh export of the same image " \
+      "(a JPEG usually works) and save again."
     elsif rs.any? { |r| r.to_s.start_with?(TOO_MANY_IMAGES_REASON_PREFIX) }
       "This #{noun} has more images than we can review, so we can’t publish it as is. " \
       "Reduce it to at most #{ContentModeration::ContentExtractor::MAX_PAGE_IMAGE_URLS} images " \

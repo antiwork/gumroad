@@ -20,6 +20,11 @@ class ContentModeration::ContentExtractor
   # publishing surface's abuse is most likely to be carried by.
   MAX_PAGE_LINK_TEXT_LENGTH = 5_000
 
+  # Link targets in a post get their own slice, like a page's: an anchor-wrapped
+  # image carries no prose, so its destination is the whole signal, and prose a
+  # seller pads without limit must not starve it.
+  MAX_POST_LINK_TEXT_LENGTH = 5_000
+
   # Budget for the source of inline SVG images reviewed as text (see
   # `partition_page_images`). Its own slice, like links, so SVG markup can
   # neither starve the prose nor be starved by it. Aggregate across the page's
@@ -56,8 +61,12 @@ class ContentModeration::ContentExtractor
 
   def extract_from_post(installment)
     parsed_message = Nokogiri::HTML(installment.message)
-    text = "Name: #{installment.name} Message: #{parsed_message.text}"
-    text = strip_seller_first_party_urls(text, installment.user)
+    # A bare link has no visible text and an image can be wrapped in an anchor,
+    # so the destination reaches moderation only if the href is collected — the
+    # same reason `extract_from_page` collects link targets.
+    links = strip_seller_first_party_urls(link_targets(parsed_message).join(" "), installment.user)
+    prose = strip_seller_first_party_urls("Name: #{installment.name} Message: #{parsed_message.text}", installment.user)
+    text = [truncate_on_boundary(links, MAX_POST_LINK_TEXT_LENGTH), prose].reject(&:blank?).join(" ")
     image_urls = parsed_message.css("img").filter_map { |img| img["src"] }.reject(&:empty?)
     Result.new(text: text, image_urls: image_urls)
   end

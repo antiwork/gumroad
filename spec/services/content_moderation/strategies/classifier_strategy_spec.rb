@@ -229,6 +229,67 @@ RSpec.describe ContentModeration::Strategies::ClassifierStrategy, :vcr do
     expect(result.reasoning).not_to eq([described_class::UNAVAILABLE_REASON])
   end
 
+  it "reports an image the endpoint keeps failing on as unreviewable, not as a passing outage" do
+    # The gp#5227 shape: one image the endpoint 500s on for all three attempts,
+    # inside a save where the rest of the page's images were reviewed. The block
+    # is correct; "try again in a few minutes" is not — the page re-sends the
+    # same bytes, so replacing the image is the only way through.
+    image_urls = ["https://cdn.example.com/ok.png", "https://cdn.example.com/gray-alpha.png"]
+    allow(client).to receive(:moderations) do |parameters:|
+      urls = parameters[:input].map { |part| part.dig(:image_url, :url) }
+      raise Faraday::ServerError, "500 Internal Server Error" if urls.size > 1 || urls.first.to_s.include?("gray-alpha")
+
+      { "results" => [{ "category_scores" => {} }] }
+    end
+
+    result = described_class.new(text: "", image_urls:, max_images: :all, image_urls_are_stored: true).perform
+
+    expect(result.status).to eq("flagged")
+    expect(result.reasoning).to eq([described_class::ENDPOINT_FAILURE_IMAGE_REASON])
+    expect(result.reasoning).not_to eq([described_class::UNAVAILABLE_REASON])
+  end
+
+  it "keeps the retry reason when no image in the save got a verdict at all" do
+    # A save with no verdict anywhere is the service failing, not the payload,
+    # so the seller must still read the reason a retry can clear.
+    image_urls = ["https://cdn.example.com/gray-alpha.png"]
+    allow(client).to receive(:moderations).and_raise(Faraday::ServerError, "500 Internal Server Error")
+
+    result = described_class.new(text: "", image_urls:, max_images: :all, image_urls_are_stored: true).perform
+
+    expect(result.status).to eq("flagged")
+    expect(result.reasoning).to eq([described_class::UNAVAILABLE_REASON])
+  end
+
+  it "keeps the retry reason for a minted URL the endpoint keeps failing on" do
+    # A product's attachment URL is signed for the save that moderates it, so the
+    # next save sends a different one and the failure is worth retrying. Another
+    # image in the save gets a verdict, so only the stored-URL check separates
+    # this from the permanent case.
+    image_urls = ["https://cdn.example.com/ok.png", "https://cdn.example.com/photo.png?Expires=#{1.hour.from_now.to_i}&Signature=abc&Key-Pair-Id=APK"]
+    allow(client).to receive(:moderations) do |parameters:|
+      urls = parameters[:input].map { |part| part.dig(:image_url, :url) }
+      raise Faraday::ServerError, "500 Internal Server Error" if urls.size > 1 || urls.first.to_s.include?("photo.png")
+
+      { "results" => [{ "category_scores" => {} }] }
+    end
+
+    result = described_class.new(text: "", image_urls:, max_images: :all).perform
+
+    expect(result.status).to eq("flagged")
+    expect(result.reasoning).to eq([described_class::UNAVAILABLE_REASON])
+  end
+
+  it "keeps a text-only failure transient for a caller whose images come from stored content" do
+    # `skip_url` is nil on the text call, which has no image to replace.
+    allow(client).to receive(:moderations).and_raise(Faraday::ServerError, "500 Internal Server Error")
+
+    result = described_class.new(text: "safe text", image_urls: [], max_images: :all, image_urls_are_stored: true).perform
+
+    expect(result.status).to eq("flagged")
+    expect(result.reasoning).to eq([described_class::UNAVAILABLE_REASON])
+  end
+
   it "keeps the retry reason for a URL the caller minted for this save" do
     # A product's attachment URLs are signed in the request that moderates them,
     # so a refused fetch is worth retrying: the next save mints a new grant.

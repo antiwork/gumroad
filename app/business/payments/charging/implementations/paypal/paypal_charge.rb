@@ -36,7 +36,11 @@ class PaypalCharge < BaseProcessorCharge
     end
 
     def load_transaction_details_for_paypal_order_api(capture_id, order_details)
-      return if capture_id.blank?
+      if capture_id.blank?
+        # An approved order can still acquire a capture. Only a voided order is final here.
+        self.status = order_details["status"] == "VOIDED" ? "voided" : "pending"
+        return
+      end
 
       capture_details = fetch_capture_details(capture_id, order_details)
       if capture_details.dig("seller_receivable_breakdown", "paypal_fee").present?

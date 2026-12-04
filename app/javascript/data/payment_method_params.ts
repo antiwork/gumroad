@@ -94,7 +94,25 @@ export type ReusablePayPalNativePaymentMethodParams = {
   elementBillingFullName?: undefined;
 };
 
+// A one-time PayPal payment approves an order instead of a billing agreement: PayPal will not open
+// a reusable agreement against a balance with no card behind it, so a balance-only buyer could not
+// pay at all. The order itself is created server-side (see Checkout::PaypalOneTimeOrder); checkout
+// only carries its id through to the purchase, where the server captures it.
+export type PayPalNativePaymentMethodParams = {
+  status: "success";
+  type: "paypal-native";
+  reusable: false;
+  paypal_order_id: string;
+  visual: string;
+  card_country: string;
+  // PayPal never carries Payment Element wallet/billing details; declared always-undefined for union safety.
+  wallet?: undefined;
+  elementBillingAddress?: undefined;
+  elementBillingFullName?: undefined;
+};
+
 export type AnyPayPalMethodParams =
+  | PayPalNativePaymentMethodParams
   | ReusablePayPalBraintreePaymentMethodParams
   | ReusablePayPalNativePaymentMethodParams;
 

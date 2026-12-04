@@ -18,6 +18,7 @@ class RecurringChargeWorker
             subscription.log_indian_card_mandate_hold_event("renewal_resumed")
           else
             # Keep access active while the charge waits for a mandate that Stripe can use.
+            return if subscription.end_refused_indian_card_mandate!
             return unless subscription.refresh_indian_card_mandate! == "active"
             subscription.reload
             return if subscription.renewal_disabled_due_to_indian_card_mandate?

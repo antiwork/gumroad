@@ -44,6 +44,90 @@ describe RecurringChargeWorker, :vcr do
     Feature.deactivate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
   end
 
+  describe "a paused Indian card mandate that Stripe reports active but refuses to charge",
+           vcr: { cassette_name: "RecurringChargeWorker/doesn_t_call_charge_if_there_was_a_purchase_made_the_period_for_a_monthly_subscription" } do
+    let(:seller) { create(:user) }
+    let(:product) { create(:subscription_product, user: seller) }
+    let(:merchant_account) do
+      create(:merchant_account, user: nil, charge_processor_id: StripeChargeProcessor.charge_processor_id, charge_processor_merchant_id: nil)
+    end
+    let(:card) { create(:indian_stripe_credit_card) }
+    let(:subscription) { create(:subscription, link: product, credit_card: card) }
+    let!(:original_purchase) do
+      create(:membership_purchase, link: product, subscription:, is_original_subscription_purchase: true, merchant_account:, credit_card: card)
+    end
+    let(:mail) { instance_double(ActionMailer::MessageDelivery, deliver_later: true) }
+
+    before do
+      allow(MerchantAccount).to receive(:gumroad).with(StripeChargeProcessor.charge_processor_id).and_return(merchant_account)
+      Feature.activate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, seller)
+      subscription.update!(stripe_mandate_id: "mandate_refused", renewal_disabled_due_to_indian_card_mandate: true)
+      allow(ChargeProcessor).to receive(:get_mandate).and_return(
+        Stripe::Mandate.construct_from(id: "mandate_refused", status: "active", payment_method: "pm_pending")
+      )
+      allow(CustomerLowPriorityMailer).to receive(:subscription_indian_card_mandate_invalid).and_return(mail)
+      allow(ErrorNotifier).to receive(:notify)
+    end
+
+    after do
+      Feature.deactivate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, seller)
+    end
+
+    def refuse_renewal(at:, credit_card: card)
+      create(:membership_purchase, link: product, subscription:, merchant_account:, credit_card:, purchase_state: "failed",
+                                   error_code: PurchaseErrorCode::PROCESSOR_INVALID_REQUEST, stripe_error_code: "payment_intent_mandate_invalid", created_at: at)
+    end
+
+    def perform_after_period
+      travel_to(subscription.period.from_now + 2.days) do
+        described_class.new.perform(subscription.id, true)
+      end
+    end
+
+    it "asks for a new mandate instead of charging once the renewal was refused three times" do
+      overdue_since = subscription.period.from_now
+      3.times { |attempt| refuse_renewal(at: overdue_since + (attempt * 6).hours) }
+      expect_any_instance_of(Subscription).not_to receive(:charge!)
+
+      perform_after_period
+
+      subscription.reload
+      expect(subscription).to be_alive
+      expect(subscription).to be_renewal_disabled_due_to_indian_card_mandate
+      expect(subscription).to be_indian_card_mandate_requires_reauthorization
+      expect(subscription.stripe_mandate_id).to be_nil
+      expect(CustomerLowPriorityMailer).not_to have_received(:subscription_indian_card_mandate_invalid)
+      expect(ErrorNotifier).to have_received(:notify).with(
+        "Stripe keeps refusing an Indian card mandate it reports as usable",
+        subscription: subscription.external_id, mandate_id: "mandate_refused", refusals: 3
+      )
+    end
+
+    it "retries while the renewal was refused fewer than three times" do
+      overdue_since = subscription.period.from_now
+      2.times { |attempt| refuse_renewal(at: overdue_since + (attempt * 6).hours) }
+      expect_any_instance_of(Subscription).to receive(:charge!)
+
+      perform_after_period
+
+      subscription.reload
+      expect(subscription).not_to be_indian_card_mandate_requires_reauthorization
+      expect(subscription.stripe_mandate_id).to eq("mandate_refused")
+    end
+
+    it "does not count refusals from an earlier paid period or another card" do
+      overdue_since = subscription.period.from_now
+      2.times { |attempt| refuse_renewal(at: overdue_since + (attempt * 6).hours) }
+      refuse_renewal(at: 1.day.from_now)
+      refuse_renewal(at: overdue_since + 1.hour, credit_card: create(:indian_stripe_credit_card))
+      expect_any_instance_of(Subscription).to receive(:charge!)
+
+      perform_after_period
+
+      expect(subscription.reload).not_to be_indian_card_mandate_requires_reauthorization
+    end
+  end
+
   describe "resuming a membership held on a pending Indian card mandate",
            vcr: { cassette_name: "RecurringChargeWorker/doesn_t_call_charge_if_there_was_a_purchase_made_the_period_for_a_monthly_subscription" } do
     let(:seller) { create(:user) }
