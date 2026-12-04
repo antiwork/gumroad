@@ -59,6 +59,23 @@ describe User::Followers do
       expect(buyer.followed_creators).to eq([])
     end
 
+    it "ignores an address the account has only claimed and not confirmed" do
+      victim = create(:user, email: "victim@example.com")
+      creator = create(:user)
+      create(:active_follower, user: creator, email: victim.email, follower_user_id: nil)
+      buyer.update!(unconfirmed_email: victim.email)
+
+      expect(buyer.reload.followed_creators).to eq([])
+    end
+
+    it "ignores checkout follows for an account that has not confirmed its own address" do
+      unconfirmed_buyer = create(:unconfirmed_user, email: "unconfirmed@example.com")
+      creator = create(:user)
+      create(:active_follower, user: creator, email: unconfirmed_buyer.email, follower_user_id: nil)
+
+      expect(unconfirmed_buyer.followed_creators).to eq([])
+    end
+
     it "leaves out suspended and deleted creators" do
       suspended_creator = create(:user, user_risk_state: "suspended_for_tos_violation")
       deleted_creator = create(:user, deleted_at: Time.current)
