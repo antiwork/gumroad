@@ -311,6 +311,22 @@ class User < ApplicationRecord
     json_data_will_change!
   end
 
+  # The month we last emailed the seller to say the lower high-volume fee is on for them.
+  # Month-keyed like high_volume_fee_month: the rate itself is monthly, so a new month is a new
+  # notice, and a seller who leaves and comes back in the same month is not emailed twice.
+  def high_volume_fee_notice_month
+    json_data_for_attr("high_volume_fee_notice_month")
+  end
+
+  def high_volume_fee_notice_month=(value)
+    if value.nil?
+      json_data.delete("high_volume_fee_notice_month")
+    else
+      set_json_data_for_attr("high_volume_fee_notice_month", value)
+    end
+    json_data_will_change!
+  end
+
   # Month-keyed so eligibility expires on its own at calendar-month rollover,
   # before the nightly refresh gets to the seller.
   def high_volume_fee_eligible?
@@ -338,14 +354,49 @@ class User < ApplicationRecord
   # accessor on a NULL json_data row dirties it (concerns/json_data.rb).
   def refresh_high_volume_fee_eligibility!
     reload
-    with_lock do
+    became_eligible = false
+    eligible = with_lock do
       eligible = month_to_date_gross_sales_cents >= HIGH_VOLUME_FEE_THRESHOLD_CENTS
       new_month = eligible ? Time.current.strftime("%Y-%m") : nil
       if high_volume_fee_month != new_month
         self.high_volume_fee_month = new_month
         save!(validate: false)
+        became_eligible = new_month.present?
       end
       eligible
+    end
+    # Outside the lock, and after the marker is committed: the notice claims its own month marker on
+    # this row, and claiming it inside the lock the refresh already holds would have two writers
+    # racing on one row for no gain. The flag read keeps a nightly full refresh from queueing a
+    # no-op notice job for every seller who crosses the threshold while the rate is off for them.
+    HighVolumeFeeEnabledEmailJob.perform_async(id) if became_eligible && Feature.active?(:high_volume_seller_fee, self)
+    eligible
+  end
+
+  # Spends this month's notice, returning true only for the caller that spent it. with_lock so the
+  # two events that can fire it — support turning the flag on and the eligibility refresh — cannot
+  # both queue the same email. reload first for the reason above: lock! raises on a dirty record.
+  def claim_high_volume_fee_notice!
+    reload
+    with_lock do
+      month = Time.current.strftime("%Y-%m")
+      spent = high_volume_fee_notice_month == month
+      unless spent
+        self.high_volume_fee_notice_month = month
+        save!(validate: false)
+      end
+      !spent
+    end
+  end
+
+  # Gives the claim back when the email could not be queued, so a later event still tells the
+  # seller. Scoped to this month's marker, which is the key this attr alone writes.
+  def release_high_volume_fee_notice_claim!
+    reload
+    with_lock do
+      next if high_volume_fee_notice_month.blank?
+      self.high_volume_fee_notice_month = nil
+      save!(validate: false)
     end
   end
 

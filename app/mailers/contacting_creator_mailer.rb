@@ -374,6 +374,16 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "You've received Gumroad credit!"
   end
 
+  # Sent when the lower high-volume fee is switched on for the seller's account (gp#4931).
+  # No unsubscribe link: this is a one-off account notice about their own rate, not marketing.
+  def high_volume_fee_enabled(user_id)
+    @seller = User.find_by(id: user_id)
+    return do_not_send if @seller.nil?
+    return do_not_send unless @seller.account_active?
+
+    @subject = "Your Gumroad fee is now 5% on new sales"
+  end
+
   def subscription_cancelled(subscription_id)
     @subscription = Subscription.find(subscription_id)
     @seller = @subscription.seller
