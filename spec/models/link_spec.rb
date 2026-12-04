@@ -624,7 +624,7 @@ describe Link do
       product.html_safe_description
     end
 
-    it "keeps a Heyzine shelf frame, which iframely cannot serve" do
+    it "keeps a Heyzine shelf frame" do
       frame = %(<iframe src="https://heyzine.com/shelf/66f3c4fc1e.html" style="width: 100%; height: 800px;" allowfullscreen></iframe>)
 
       expect(scrubbed_description(frame)).to include(%(src="https://heyzine.com/shelf/66f3c4fc1e.html"))
@@ -636,8 +636,12 @@ describe Link do
       expect(scrubbed_description(frame)).to include(%(src="https://heyzine.com/shelf/turningtopeacelibrary"))
     end
 
-    it "drops a Heyzine page that is not a shelf" do
-      expect(scrubbed_description(%(<iframe src="https://heyzine.com/flip-book/66f3c4fc1e.html"></iframe>))).not_to include("<iframe")
+    it "keeps a Heyzine flip book frame" do
+      expect(scrubbed_description(%(<iframe src="https://heyzine.com/flip-book/66f3c4fc1e.html"></iframe>))).to include(%(src="https://heyzine.com/flip-book/66f3c4fc1e.html"))
+    end
+
+    it "drops a Heyzine page that is not a flip book or a shelf" do
+      expect(scrubbed_description(%(<iframe src="https://heyzine.com/account/66f3c4fc1e.html"></iframe>))).not_to include("<iframe")
     end
 
     it "drops anything but the exact shelf URL" do

@@ -2384,7 +2384,7 @@ class Link < ApplicationRecord
 
     def description_scrubber
       unless Loofah::HTML5::SafeList::ACCEPTABLE_CSS_PROPERTIES.include?("position")
-        # TODO (vishal): iframe.ly adds "position" style, which is not allowed by default.
+        # TODO (vishal): media embeds position their frame with a "position" style, which is not allowed by default.
         # We should be able to remove this once https://github.com/flavorjones/loofah/pull/258 is merged.
         Loofah::HTML5::SafeList::ACCEPTABLE_CSS_PROPERTIES.add("position")
       end
@@ -2395,9 +2395,9 @@ class Link < ApplicationRecord
         elsif node.name == "iframe"
           iframe_src = node["src"]
           iframe_host = (URI.parse(iframe_src) rescue nil)&.host if iframe_src.present?
-          if %w[cdn.iframe.ly iframely.net].include?(iframe_host) || heyzine_shelf_embed_src?(iframe_src)
+          if %w[cdn.iframe.ly iframely.net].include?(iframe_host) || MediaEmbeds::Providers.frame?(iframe_src)
             node.attributes.each do |attr|
-              node.remove_attribute(attr.first) unless %w[src frameborder allowfullscreen scrolling allow style].include?(attr.first)
+              node.remove_attribute(attr.first) unless %w[src title frameborder allowfullscreen scrolling allow style].include?(attr.first)
             end
           else
             node.remove
@@ -2430,16 +2430,6 @@ class Link < ApplicationRecord
           node.attribute("src").value = "#{PROTOCOL}:#{node["src"]}"
         end
       end
-    end
-
-    # iframely cannot frame a Heyzine shelf, so the editor frames the shelf page itself, at /shelf/<id>.html
-    # or its canonical /shelf/<name>. Matched against the whole src, exactly as the editor writes it, so no
-    # port, userinfo, query, or fragment gets through.
-    HEYZINE_SHELF_EMBED_SRC = %r{\Ahttps://heyzine\.com/shelf/[\w-]+(?:\.html)?\z}
-    private_constant :HEYZINE_SHELF_EMBED_SRC
-
-    def heyzine_shelf_embed_src?(src)
-      src.present? && HEYZINE_SHELF_EMBED_SRC.match?(src)
     end
 
     def content_moderation_check

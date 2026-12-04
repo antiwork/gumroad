@@ -521,6 +521,13 @@ class Rack::Attack
                             requests: 10,
                             period: 60.seconds
 
+  # Throttle media embed lookups, which fetch the pages sellers paste
+  # 60 requests per 60 seconds (per IP)
+  throttle_by_ip_for_period path: "/internal/media_embed",
+                            method: :get,
+                            requests: 60,
+                            period: 60.seconds
+
   # Throttle ACME challenge requests
   # 120 requests per 60 seconds (per IP)
   throttle_by_ip_for_period path: /\A\/\.well-known\/acme-challenge\//,
