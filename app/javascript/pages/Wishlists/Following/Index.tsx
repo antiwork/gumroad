@@ -65,11 +65,6 @@ export default function WishlistsFollowingPage() {
               <div className="grid gap-4">
                 <h2>Creators you follow</h2>
                 <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Creator</TableHead>
-                    </TableRow>
-                  </TableHeader>
                   <TableBody>
                     {creators.map((creator) => (
                       <TableRow key={creator.id}>
