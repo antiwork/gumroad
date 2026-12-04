@@ -125,7 +125,7 @@ class PartnerMigrationsController < ApplicationController
                when PartnerMigration::STATUS_COMPLETED
                  "Your #{products} from #{app_name} #{count == 1 ? "is" : "are"} here as drafts."
                when PartnerMigration::STATUS_FAILED
-                 "Some products from #{app_name} did not import. We try them again when #{app_name} sends them again."
+                 "Some products from #{app_name} did not import. #{migration.self_serve? ? "Run the import again to retry them." : "We try them again when #{app_name} sends them again."}"
                else
                  "We're importing your #{products} from #{app_name}. #{count == 1 ? "It appears" : "They appear"} here as drafts."
       end

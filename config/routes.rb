@@ -1137,6 +1137,10 @@ Rails.application.routes.draw do
     get "/partner_migration/setup" => "partner_migrations#setup", as: :partner_migration_account_setup
     post "/partner_migration/setup" => "partner_migrations#complete_setup"
 
+    # A seller's own import from Lemon Squeezy. It ends on the partner migration confirmation page.
+    get "/imports/lemon-squeezy" => "lemon_squeezy_imports#new", as: :lemon_squeezy_import
+    post "/imports/lemon-squeezy" => "lemon_squeezy_imports#create"
+
     get "/dashboard" => "dashboard#index", as: :dashboard
     get "/dashboard/customers_count" => "dashboard#customers_count", as: :dashboard_customers_count
     get "/dashboard/total_revenue" => "dashboard#total_revenue", as: :dashboard_total_revenue

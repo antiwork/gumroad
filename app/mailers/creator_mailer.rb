@@ -10,6 +10,9 @@ class CreatorMailer < ApplicationMailer
     @migration = PartnerMigration.find(partner_migration_id)
     @failed = @migration.catalog_status == PartnerMigration::STATUS_FAILED
     @subject = @failed ? "Some products did not import" : "Your products are ready to review"
+    # A partner gets each product's result from the API. A seller's own import has only this email.
+    @failed_products = @migration.self_serve? ? @migration.failed_products.first(PartnerMigration::REPORT_SIZE) : []
+    @skipped_products = @migration.self_serve? ? @migration.head.skipped_products.to_a.first(PartnerMigration::REPORT_SIZE) : []
 
     mail to: recipient, subject: @subject
   end
