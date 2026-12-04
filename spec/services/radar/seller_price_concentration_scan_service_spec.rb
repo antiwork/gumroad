@@ -45,6 +45,16 @@ describe Radar::SellerPriceConcentrationScanService do
     expect(described_class.call[:sellers]).to be_empty
   end
 
+  it "still reports a seller whose listings are all gone" do
+    seller = seller_selling(fixed_prices * 40)
+    seller.products.update_all(deleted_at: Time.current)
+
+    result = described_class.call[:sellers]
+
+    expect(result.map { |s| s[:seller_id] }).to eq([seller.id])
+    expect(result.first).to include(listings: 0)
+  end
+
   it "ignores sales outside the lookback window" do
     seller = seller_selling(fixed_prices * 40)
     seller.sales.update_all(created_at: 91.days.ago)
