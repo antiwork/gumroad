@@ -544,7 +544,7 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
         expect(page).to have_link("https://www.youtube.com/watch?v=YE7VzlLtp-4")
         expect(page).to_not have_button("Remove")
         expect(page).to_not have_link("Download")
-        expect(find("iframe")[:src]).to include "iframe.ly/api/iframe?url=#{CGI.escape("https://youtu.be/YE7VzlLtp-4")}"
+        expect(find("iframe")[:src]).to end_with "/media_embeds/frame?url=#{CGI.escape("https://youtu.be/YE7VzlLtp-4")}"
       end
     end
 

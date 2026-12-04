@@ -22,6 +22,24 @@ class MediaEmbeds::Resolver
 
   def self.resolve(url) = new(url).resolve
 
+  # The wrapper sizes the frame: a padding ratio for video, a fixed height for the rest. A portrait
+  # video is also capped to the height of the screen.
+  def self.html(src:, size:, title:, frame_style: nil)
+    style = [FRAME_STYLE, frame_style].compact.join(" ")
+    frame = %(<iframe src="#{ERB::Util.html_escape(src)}" title="#{ERB::Util.html_escape(title)}" style="#{style}" allowfullscreen allow="#{FRAME_ALLOW}"></iframe>)
+    ratio = size[:ratio]
+    box = if ratio
+      %(<div style="left: 0; width: 100%; height: 0; position: relative; padding-bottom: #{number(ratio)}%;">#{frame}</div>)
+    else
+      %(<div style="left: 0; width: 100%; height: #{number(size[:height])}px; position: relative;">#{frame}</div>)
+    end
+    max_width = size[:max_width] || ("#{number(10_000.0 / ratio)}vh" if ratio.to_f > 100)
+    max_width ? %(<div style="max-width: #{max_width};">#{box}</div>) : box
+  end
+
+  def self.number(value) = value.to_f.round(4).to_s.delete_suffix(".0")
+  private_class_method :number
+
   def initialize(url)
     @url = url.to_s.strip
   end
@@ -35,6 +53,14 @@ class MediaEmbeds::Resolver
       found = embed ? Found.new(embed:, url: uri) : discover(uri)
       present(found) if found
     end
+  end
+
+  # The provider's embed for the URL, found as #resolve finds it, without the cache or the page's title.
+  def embed
+    uri = parsed_url
+    return unless uri
+
+    MediaEmbeds::Providers.for_page(uri) || discover(uri)&.embed
   end
 
   private
@@ -103,7 +129,7 @@ class MediaEmbeds::Resolver
       title = oembed["title"].to_s.strip.presence || ("#{author} on #{provider.name}" if author) || found.title.to_s.strip.presence || url
       thumbnail_url = oembed["thumbnail_url"] if oembed["thumbnail_url"].is_a?(String) && oembed["thumbnail_url"].start_with?("https://")
 
-      { html: html(src, size, title, provider), title:, url:, provider_name: provider.name, thumbnail_url: }.compact
+      { html: self.class.html(src:, size:, title:, frame_style: provider.frame_style), title:, url:, provider_name: provider.name, thumbnail_url: }.compact
     end
 
     # The provider's own description of the page, for its title and, for some, the frame's shape.
@@ -142,21 +168,4 @@ class MediaEmbeds::Resolver
       height = Float(oembed["height"], exception: false)
       (height / width * 100).round(4) if width&.positive? && height&.positive?
     end
-
-    # The wrapper sizes the frame: a padding ratio for video, a fixed height for the rest. A portrait
-    # video is also capped to the height of the screen.
-    def html(src, size, title, provider)
-      frame_style = [FRAME_STYLE, provider.frame_style].compact.join(" ")
-      frame = %(<iframe src="#{ERB::Util.html_escape(src)}" title="#{ERB::Util.html_escape(title)}" style="#{frame_style}" allowfullscreen allow="#{FRAME_ALLOW}"></iframe>)
-      ratio = size[:ratio]
-      box = if ratio
-        %(<div style="left: 0; width: 100%; height: 0; position: relative; padding-bottom: #{number(ratio)}%;">#{frame}</div>)
-      else
-        %(<div style="left: 0; width: 100%; height: #{number(size[:height])}px; position: relative;">#{frame}</div>)
-      end
-      max_width = size[:max_width] || ("#{number(10_000.0 / ratio)}vh" if ratio.to_f > 100)
-      max_width ? %(<div style="max-width: #{max_width};">#{box}</div>) : box
-    end
-
-    def number(value) = value.to_f.round(4).to_s.delete_suffix(".0")
 end

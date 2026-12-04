@@ -142,7 +142,10 @@ export const resizeTweetEmbed = (event: MessageEvent) => {
   const frame = [...document.querySelectorAll<HTMLIFrameElement>(".tiptap__raw iframe")].find(
     (iframe) => iframe.contentWindow === event.source,
   );
-  if (frame?.parentElement) frame.parentElement.style.height = `${Math.ceil(size.height)}px`;
+  if (!frame?.parentElement) return;
+  // A post saved while Iframely embedded it keeps Iframely's box, which a padding ratio sizes.
+  frame.parentElement.style.paddingBottom = "0";
+  frame.parentElement.style.height = `${Math.ceil(size.height)}px`;
 };
 
 const renderRawDOM = (editor: Editor, node: ProseMirrorNode) =>

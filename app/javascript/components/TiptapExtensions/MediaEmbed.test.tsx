@@ -253,6 +253,17 @@ describe("resizeTweetEmbed", () => {
     expect(other.box.style.height).toBe("600px");
   });
 
+  it("drops the padding ratio of a box Iframely sized", () => {
+    document.body.innerHTML = `<div class="tiptap__raw"><div style="left: 0; width: 100%; height: 0; position: relative; padding-bottom: 120%;"><iframe title="Post"></iframe></div></div>`;
+    const [tweet] = boxesIn(document);
+    if (!tweet) throw new Error("tweet did not mount");
+
+    resizeTweetEmbed(message(tweet.frame.contentWindow, resize(249)));
+
+    expect(tweet.box.style.paddingBottom).toBe("0px");
+    expect(tweet.box.style.height).toBe("249px");
+  });
+
   it("ignores other origins, other messages and frames outside an embed", () => {
     document.body.innerHTML = `<div class="tiptap__raw">${TWEET}</div><div>${TWEET}</div>`;
     const [tweet, outside] = boxesIn(document);
