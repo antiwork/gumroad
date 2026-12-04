@@ -9,6 +9,7 @@ import { isUnredirectedDownloadPagePollResponse, warnAboutDroppedPollResponse } 
 import { installPopstateClaims, markVisitStarted } from "../utils/popstateClaims";
 import { installFileDropNavigationGuard } from "../utils/preventFileDropNavigation";
 import { defaults as requestDefaults } from "../utils/request";
+import { syncVideoPlayerFlag } from "../utils/videoPlayerSettings";
 
 // Keep the `request()` util's CSRF token current for Inertia pages. `base_page.ts` only
 // sets `requestDefaults.headers` on legacy react-on-rails pages, so without this a `request()`
@@ -77,6 +78,7 @@ router.on("before", (event) => {
 
 router.on("success", (event) => {
   syncRequestCsrfToken(event.detail.page.props.authenticity_token);
+  syncVideoPlayerFlag(event.detail.page.props.feature_flags);
 });
 
 // Handle non-Inertia responses (e.g., redirects to non-Inertia pages after login)
@@ -191,6 +193,7 @@ createInertiaApp({
 
     const global = props.initialPage.props;
     syncRequestCsrfToken(global.authenticity_token);
+    syncVideoPlayerFlag(global.feature_flags);
 
     const root = createRoot(el);
     root.render(createElement(AppWrapper, { global }, createElement(App, props)));

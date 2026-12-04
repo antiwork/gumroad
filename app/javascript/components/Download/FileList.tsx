@@ -19,12 +19,12 @@ import { cast } from "$app/utils/cast";
 import { classNames } from "$app/utils/classNames";
 import { humanizedDuration } from "$app/utils/duration";
 import FileUtils from "$app/utils/file";
-import { createJWPlayer } from "$app/utils/jwPlayer";
 import { dispatchMediaPlaybackState } from "$app/utils/media_playback";
 import { isFinishedMediaLocation, isResumableMediaLocation, persistableMediaLocation } from "$app/utils/mediaLocation";
 import { asyncVoid } from "$app/utils/promise";
 import { assertResponseError, request, ResponseError } from "$app/utils/request";
 import { videoFrameIsPortrait, videoFrameStyle, videoPlayerAspectRatio } from "$app/utils/videoFrame";
+import { createPlayer, type VideoPlayer } from "$app/utils/videoPlayer";
 
 import { Button, NavigationButton } from "$app/components/Button";
 import { AudioPlayerContainer } from "$app/components/DownloadPage/AudioPlayerContainer";
@@ -724,7 +724,7 @@ const VideoEmbedPreview = ({
 
   React.useEffect(() => {
     if (!mediaUrls.length || !isVideoPlayerShowing) return;
-    // Setting up the player is asynchronous (the library is fetched on first use), so the embed
+    // Setting up the player is asynchronous (its code is fetched on first use), so the embed
     // can be hidden or unmounted before setup finishes. Anything that runs after that point
     // belongs to a player the buyer can no longer see, and must not tell the page a video is
     // playing — that would leave the page's position poll stopped with nothing playing.
@@ -733,7 +733,8 @@ const VideoEmbedPreview = ({
       if (!isCurrentPlayer) return;
       dispatchMediaPlaybackState(videoPlayerId, isPlaying);
     };
-    void createJWPlayer(videoPlayerId, {
+    let player: VideoPlayer | null = null;
+    void createPlayer(videoPlayerId, {
       ...videoPlayerAspectRatio(file),
       playlist: [
         {
@@ -749,13 +750,17 @@ const VideoEmbedPreview = ({
         },
       ],
     })
-      .then((player) => {
+      .then((createdPlayer) => {
         // A player finished loading after its embed went away: throw it away instead of wiring
         // up callbacks that would report playback for something nobody is watching.
-        if (!isCurrentPlayer) return;
+        if (!isCurrentPlayer) {
+          createdPlayer.remove();
+          return;
+        }
+        player = createdPlayer;
         let initialSeekDone = false;
-        player
-          .on("ready", () => player.play())
+        createdPlayer
+          .on("ready", () => createdPlayer.play())
           .on("play", () => {
             // Tells the page a video is playing so it can pause its own position poll — the
             // player already reports the position below. See utils/media_playback.ts.
@@ -769,8 +774,8 @@ const VideoEmbedPreview = ({
               productFileId: file.id,
               purchaseId,
             });
-            duration.current = player.getDuration();
-            player.seek(
+            duration.current = createdPlayer.getDuration();
+            createdPlayer.seek(
               isResumableMediaLocation(resumeLocation, file.content_length ?? file.duration ?? duration.current)
                 ? resumeLocation
                 : 0,
@@ -801,6 +806,7 @@ const VideoEmbedPreview = ({
     // sure the page never stays in the "video playing" state with no player around.
     return () => {
       isCurrentPlayer = false;
+      player?.remove();
       dispatchMediaPlaybackState(videoPlayerId, false);
     };
   }, [isVideoPlayerShowing]);
