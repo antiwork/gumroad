@@ -172,16 +172,19 @@ const SuccessfulLineItemResultEntry = ({ name, result }: { name: string; result:
               </CardContent>
             ) : null}
             <CardContent>
-              <div className="generate-invoice grow text-muted">
-                Need an invoice for this?{" "}
-                <a
-                  target="_blank"
-                  href={Routes.new_purchase_invoice_path(result.id, { email: result.email })}
-                  rel="noreferrer"
-                >
-                  Generate
-                </a>
-              </div>
+              {/* A button, not the subdued inline link this used to be: the download page
+                  already promotes the same action, and the inline text was easy to miss on
+                  the one screen every buyer sees after paying. Same target, same new tab.
+                  Shown on every line, free ones included: the invoice page renders for a $0
+                  purchase too (a business buyer still needs the paperwork for it). */}
+              <NavigationButton
+                href={Routes.new_purchase_invoice_path(result.id, { email: result.email })}
+                target="_blank"
+                rel="noreferrer"
+                className="grow basis-0"
+              >
+                Generate invoice
+              </NavigationButton>
             </CardContent>
           </section>
         </Card>

@@ -217,4 +217,26 @@ describe("Receipt header", () => {
     expect(screen.getByRole("heading", { name: "Your purchase was successful!" })).toBeTruthy();
     expect(screen.getByText("We charged your card and sent a receipt to repeat.buyer@example.com")).toBeTruthy();
   });
+
+  it("offers the invoice as a button on a paid purchase", () => {
+    renderReceipt([
+      {
+        item: item("Pro Course"),
+        result: succeeded({
+          price: "$10",
+          non_formatted_price: 1000,
+          is_free_purchase: false,
+        }),
+      },
+    ]);
+
+    expect(screen.getByRole("link", { name: "Generate invoice" }).getAttribute("href")).toBe("/invoice");
+  });
+
+  // The invoice page renders for a $0 purchase too, so a free line keeps the same button.
+  it("offers the invoice button on a free purchase", () => {
+    renderReceipt([{ item: item("Starter Pack"), result: succeeded({}) }]);
+
+    expect(screen.getByRole("link", { name: "Generate invoice" }).getAttribute("href")).toBe("/invoice");
+  });
 });
