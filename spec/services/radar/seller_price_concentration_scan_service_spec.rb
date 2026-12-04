@@ -21,6 +21,18 @@ describe Radar::SellerPriceConcentrationScanService do
                                     prices_cents: fixed_prices.sort, listings: 1, email: seller.email)
   end
 
+  # The scan narrows sellers down in stages and reads rows only for the sellers the cheap stages
+  # left, in fixed-size slices. A seller must come out the same whichever slice it lands in.
+  it "reports every seller that passes the narrowing stages, across slice boundaries" do
+    stub_const("#{described_class}::CANDIDATE_BATCH_SIZE", 1)
+    stub_const("#{described_class}::BATCH_SIZE", 1)
+    sellers = Array.new(3) { seller_selling(fixed_prices * 40) }
+
+    result = described_class.call[:sellers]
+
+    expect(result.map { |s| s[:seller_id] }).to match_array(sellers.map(&:id))
+  end
+
   it "skips a seller below the paid-sales floor" do
     seller_selling(fixed_prices * 39 + [1399, 1399, 1399, 1399])
 
