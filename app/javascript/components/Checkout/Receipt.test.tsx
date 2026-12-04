@@ -184,7 +184,6 @@ describe("Receipt header", () => {
       price: "$0",
       non_formatted_price: 0,
       is_free_purchase: true,
-      has_invoice: false,
       variants_displayable: "",
       enabled_integrations: {},
       ...overrides,
@@ -211,13 +210,7 @@ describe("Receipt header", () => {
       { item: item("Starter Pack"), result: succeeded({}) },
       {
         item: item("Pro Course"),
-        result: succeeded({
-          id: "purchase-2",
-          price: "$10",
-          non_formatted_price: 1000,
-          is_free_purchase: false,
-          has_invoice: true,
-        }),
+        result: succeeded({ id: "purchase-2", price: "$10", non_formatted_price: 1000, is_free_purchase: false }),
       },
     ]);
 
@@ -233,7 +226,6 @@ describe("Receipt header", () => {
           price: "$10",
           non_formatted_price: 1000,
           is_free_purchase: false,
-          has_invoice: true,
         }),
       },
     ]);
@@ -241,10 +233,10 @@ describe("Receipt header", () => {
     expect(screen.getByRole("link", { name: "Generate invoice" }).getAttribute("href")).toBe("/invoice");
   });
 
-  // A free purchase has no amount to invoice, so the invoice page would have nothing to render.
-  it("offers no invoice button on a free purchase", () => {
+  // The invoice page renders for a $0 purchase too, so a free line keeps the same button.
+  it("offers the invoice button on a free purchase", () => {
     renderReceipt([{ item: item("Starter Pack"), result: succeeded({}) }]);
 
-    expect(screen.queryByRole("link", { name: "Generate invoice" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Generate invoice" }).getAttribute("href")).toBe("/invoice");
   });
 });
