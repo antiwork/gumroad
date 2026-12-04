@@ -2,11 +2,20 @@ import { usePage } from "@inertiajs/react";
 import * as React from "react";
 
 import { cast } from "$app/utils/cast";
+import { formatDate } from "$app/utils/date";
 import { asyncVoid } from "$app/utils/promise";
 import { request } from "$app/utils/request";
 
 import { Button } from "$app/components/Button";
+import { useSectionImageUploadSettings } from "$app/components/Profile/EditSections";
+import { ImageUploadSettingsContext, RichTextEditor } from "$app/components/RichTextEditor";
 import { showAlert } from "$app/components/server-components/Alert";
+import { Card, CardContent } from "$app/components/ui/Card";
+import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
+import { Input } from "$app/components/ui/Input";
+import { Label } from "$app/components/ui/Label";
+import { PageHeader } from "$app/components/ui/PageHeader";
+import { Radio } from "$app/components/ui/Radio";
 
 type Tier = { id: string; percent_off: number; max_purchase_count: number };
 type Props = { tiers: Tier[]; default_starts_at: string; duration_hours: number };
@@ -29,13 +38,19 @@ function FlashSaleNew() {
   const [tier, setTier] = React.useState<string | null>(null);
   const [plan, setPlan] = React.useState<Plan | null>(null);
   const [busy, setBusy] = React.useState(false);
+  // The editor owns its document; seeding it from `plan` on every keystroke would reset the
+  // document (and the cursor) on each one. It is seeded once, when a tier's plan arrives.
+  const [bodySeed, setBodySeed] = React.useState("");
+  const imageSettings = useSectionImageUploadSettings();
 
   const pickTier = asyncVoid(async (id: string) => {
     setTier(id);
     const response = await post(Routes.preview_checkout_flash_sale_path(), { tier: id, starts_at: default_starts_at });
     const json = cast<Plan & { error_message?: string }>(await response.json());
-    if (response.ok) setPlan(json);
-    else showAlert(json.error_message ?? "Something went wrong.", "error");
+    if (response.ok) {
+      setPlan(json);
+      setBodySeed(json.email_body);
+    } else showAlert(json.error_message ?? "Something went wrong.", "error");
   });
 
   const send = asyncVoid(async () => {
@@ -54,38 +69,90 @@ function FlashSaleNew() {
     if (json.success) {
       showAlert("Flash sale scheduled.", "success");
       window.location.href = Routes.checkout_discounts_path();
-    } else showAlert(json.error_message ?? "Something went wrong.", "error");
+    } else showAlert(json.error_message ?? "Could not schedule the flash sale. Try again.", "error");
   });
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <h1>Flash sale ({duration_hours} hours)</h1>
-      <div role="group" className="flex gap-2">
-        {tiers.map((t) => (
-          <Button key={t.id} color={t.id === tier ? "accent" : undefined} onClick={() => pickTier(t.id)}>
-            {t.percent_off}% off
-          </Button>
-        ))}
-      </div>
-      {plan ? (
-        <section className="flex flex-col gap-2">
-          <p>
-            Code <strong>{plan.code}</strong> applies automatically from {new Date(plan.valid_at).toLocaleString()} to{" "}
-            {new Date(plan.expires_at).toLocaleString()}, limited to {plan.max_purchase_count} purchases.
-          </p>
-          <label>
-            Email subject
-            <input value={plan.email_subject} onChange={(e) => setPlan({ ...plan, email_subject: e.target.value })} />
-          </label>
-          <label>
-            Email body
-            <textarea value={plan.email_body} onChange={(e) => setPlan({ ...plan, email_body: e.target.value })} />
-          </label>
-          <Button color="accent" disabled={busy} onClick={send}>
+    <div>
+      <PageHeader
+        title="Flash sale"
+        actions={
+          <Button color="accent" disabled={!plan || busy} onClick={send}>
             Schedule sale and email
           </Button>
-        </section>
-      ) : null}
+        }
+      />
+      <div className="p-4 md:p-8">
+        <div className="grid gap-8">
+          <div>
+            A flash sale puts every product on sale for {duration_hours} hours with a discount code that applies
+            automatically at checkout, and emails your audience when it starts. Nothing is created until you send it.
+          </div>
+          <Fieldset role="group">
+            <FieldsetTitle>
+              <div>Discount</div>
+            </FieldsetTitle>
+            <FieldsetDescription>The discount applies to every product in your store.</FieldsetDescription>
+            <Card>
+              {tiers.map((t) => (
+                <CardContent key={t.id}>
+                  <Label htmlFor={`${t.id}-tier`} className="w-full">
+                    {t.percent_off}% off
+                    <Radio
+                      wrapperClassName="ml-auto"
+                      id={`${t.id}-tier`}
+                      name="tier"
+                      checked={t.id === tier}
+                      onChange={() => pickTier(t.id)}
+                    />
+                  </Label>
+                </CardContent>
+              ))}
+            </Card>
+          </Fieldset>
+          {plan ? (
+            <>
+              <Fieldset>
+                <FieldsetTitle>
+                  <div>Sale window</div>
+                </FieldsetTitle>
+                <FieldsetDescription>
+                  {formatDate(new Date(plan.valid_at))} to {formatDate(new Date(plan.expires_at))}. The code{" "}
+                  <strong>{plan.code}</strong> applies automatically for that window, up to {plan.max_purchase_count}{" "}
+                  purchases.
+                </FieldsetDescription>
+              </Fieldset>
+              <Fieldset>
+                <FieldsetTitle>
+                  <Label htmlFor="flash-sale-subject">Email subject</Label>
+                </FieldsetTitle>
+                <Input
+                  id="flash-sale-subject"
+                  type="text"
+                  maxLength={255}
+                  value={plan.email_subject}
+                  onChange={(e) => setPlan({ ...plan, email_subject: e.target.value })}
+                />
+              </Fieldset>
+              <Fieldset>
+                <FieldsetTitle>
+                  <div>Email body</div>
+                </FieldsetTitle>
+                <FieldsetDescription>Sent to your audience when the sale starts.</FieldsetDescription>
+                <ImageUploadSettingsContext.Provider value={imageSettings}>
+                  <RichTextEditor
+                    className="textarea block w-full rounded border border-border bg-background px-4 py-3 text-foreground placeholder:text-muted focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-accent"
+                    ariaLabel="Email body"
+                    placeholder="Write a short message about the sale..."
+                    initialValue={bodySeed}
+                    onChange={(email_body) => setPlan((prev) => (prev ? { ...prev, email_body } : prev))}
+                  />
+                </ImageUploadSettingsContext.Provider>
+              </Fieldset>
+            </>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }
