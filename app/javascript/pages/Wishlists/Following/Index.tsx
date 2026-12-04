@@ -68,7 +68,6 @@ export default function WishlistsFollowingPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Creator</TableHead>
-                      <TableHead>Store</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -82,9 +81,6 @@ export default function WishlistsFollowingPage() {
                             <Avatar src={creator.avatar_url} />
                             <span>{creator.name}</span>
                           </a>
-                        </TableCell>
-                        <TableCell>
-                          <a href={creator.profile_url}>Visit store</a>
                         </TableCell>
                       </TableRow>
                     ))}
