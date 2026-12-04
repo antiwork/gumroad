@@ -1,4 +1,3 @@
-import { Book, Cog } from "@boxicons/react";
 import { Link, usePage } from "@inertiajs/react";
 import React from "react";
 
@@ -11,7 +10,6 @@ import { type LoggedInUser, LoggedInUserProvider, parseLoggedInUser } from "$app
 import { PageSearchProvider } from "$app/components/PageSearch";
 import Alert, { type AlertPayload } from "$app/components/server-components/Alert";
 import { useFlashMessage } from "$app/components/useFlashMessage";
-import { WithTooltip } from "$app/components/WithTooltip";
 
 type PageProps = {
   omnibar_navigation?: OmnibarNavigation;
@@ -94,35 +92,25 @@ const AppBar = ({ searchRef }: { searchRef: React.RefCallback<HTMLDivElement> })
   return (
     <div className="hidden shrink-0 items-center justify-between gap-4 bg-background px-8 py-3 lg:flex">
       <div ref={searchRef} className="flex h-10 min-w-0" />
-      <nav aria-label="Help and settings" className="-mr-2.5 flex gap-1">
-        <AppBarLink
-          text="Help"
-          href={Routes.help_center_root_url(routeParams)}
-          icon={<Book pack="filled" className="size-5" />}
-        />
-        <AppBarLink
-          text="Settings"
-          href={Routes.settings_main_url(routeParams)}
-          icon={<Cog pack="filled" className="size-5" />}
-        />
+      <nav aria-label="Help and settings" className="-mr-3 flex gap-1">
+        <AppBarLink text="Help" href={Routes.help_center_root_url(routeParams)} />
+        <AppBarLink text="Settings" href={Routes.settings_main_url(routeParams)} />
       </nav>
     </div>
   );
 };
 
-const AppBarLink = ({ text, href, icon }: { text: string; href: string; icon: React.ReactNode }) => {
+// Plain words, quieter than the sidebar's links: these are used less often.
+const AppBarLink = ({ text, href }: { text: string; href: string }) => {
   // Saved renders this layout on the seller's subdomain, where Inertia cannot visit the app domain.
   const Component = new URL(href, window.location.href).origin === window.location.origin ? Link : "a";
   return (
-    <WithTooltip tip={text} position="bottom">
-      <Component
-        href={href}
-        aria-label={text}
-        className="grid size-10 place-items-center rounded text-foreground/75 hover:bg-body hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
-      >
-        {icon}
-      </Component>
-    </WithTooltip>
+    <Component
+      href={href}
+      className="flex h-10 items-center rounded px-3 text-foreground/75 no-underline hover:bg-body hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+    >
+      {text}
+    </Component>
   );
 };
 
