@@ -57,6 +57,19 @@ class Onetime::RewriteLegacyMediaEmbedsTest < ActiveSupport::TestCase
     assert_equal %(<iframe src="#{YOUTUBE_PLAYER}"></iframe>), section.reload.json_data.dig("text", "content", 0, "attrs", "html")
   end
 
+  test "asks Iframely for the page of each of its short links, and leaves one Iframely doesn't know" do
+    stub_page("https://iframely.net/AbCd1234", %(<meta name="canonical" content="#{YOUTUBE_URL}">))
+    stub_page("https://cdn.iframe.ly/Zz9qQ0xw", %(<meta name="canonical" content="https://iframely.com/">))
+    unknown = %(<iframe src="//cdn.iframe.ly/Zz9qQ0xw"></iframe>)
+    product = create_product(description: %(<iframe src="https://iframely.net/AbCd1234?theme=dark"></iframe>#{unknown}))
+
+    result = nil
+    capture_io { result = Onetime::RewriteLegacyMediaEmbeds.process(dry_run: false) }
+
+    assert_equal({ records: { "Link" => 1 }, embeds: { ["YouTube", "www.youtube.com"] => 1, ["no URL"] => 1 } }, result)
+    assert_equal %(<iframe src="#{YOUTUBE_PLAYER}"></iframe>#{unknown}), product.reload.description
+  end
+
   private
     def legacy_frame(page) = %(<iframe src="https://iframely.net/api/iframe?url=#{CGI.escape(page)}&amp;key=0123abcd"></iframe>)
 

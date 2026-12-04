@@ -19,6 +19,12 @@ class MediaEmbedsFrameTest < ActionDispatch::IntegrationTest
     assert_redirected_to "https://www.youtube-nocookie.com/embed/Qku-fDzi3Os"
   end
 
+  test "sends a page saved with the rest of the pasted tag after it to the provider's player" do
+    get "/media_embeds/frame", params: { url: %(https://www.youtube.com/embed/Qku-fDzi3Os" frameborder="0") }
+
+    assert_redirected_to "https://www.youtube-nocookie.com/embed/Qku-fDzi3Os"
+  end
+
   test "shows any other page as a card that links to it, the same for every visitor" do
     get "/media_embeds/frame", params: { url: PAGE_URL }
 

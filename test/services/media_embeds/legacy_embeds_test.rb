@@ -52,6 +52,29 @@ class MediaEmbeds::LegacyEmbedsTest < ActiveSupport::TestCase
     assert_equal %(<iframe src="#{PAGE_FRAME}"></iframe>), MediaEmbeds::LegacyEmbeds.rewrite(beside_node, url: PAGE_URL)
   end
 
+  test "plays a page saved with the rest of the pasted tag after it" do
+    ["https://www.youtube.com/embed/Qku-fDzi3Os", YOUTUBE_URL].each do |page|
+      html = %(<iframe src="//cdn.iframe.ly/api/iframe?url=#{CGI.escape(%(#{page}" frameborder="0"))}&amp;key=0123abcd"></iframe>)
+
+      assert_equal %(<iframe src="#{YOUTUBE_PLAYER}"></iframe>), MediaEmbeds::LegacyEmbeds.rewrite(html), page
+    end
+  end
+
+  test "asks for the page of a frame that names none" do
+    short_link = "https://iframely.net/AbCd1234?theme=dark"
+    named = %(<iframe src="//cdn.iframe.ly/api/iframe?url=#{CGI.escape(PAGE_URL)}"></iframe>)
+    asked = []
+    page_for = lambda do |src|
+      asked << src
+      URI.parse(YOUTUBE_URL)
+    end
+
+    rewritten = MediaEmbeds::LegacyEmbeds.rewrite(%(<iframe src="#{short_link}"></iframe>#{named}), page_for:)
+
+    assert_equal %(<iframe src="#{YOUTUBE_PLAYER}"></iframe><iframe src="#{PAGE_FRAME}"></iframe>), rewritten
+    assert_equal [short_link], asked
+  end
+
   test "returns HTML without a legacy embed as the same string" do
     [
       "<p>Launch day</p>",
