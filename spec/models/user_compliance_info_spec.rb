@@ -8,12 +8,8 @@ describe UserComplianceInfo do
       let(:user_compliance_info) { create(:user_compliance_info, individual_tax_id: "123456789") }
 
       it "is encrypted" do
-        expect(user_compliance_info.individual_tax_id).to be_a(Strongbox::Lock)
-        expect(user_compliance_info.individual_tax_id.decrypt("1234")).to eq("123456789")
-      end
-
-      it "outputs '*encrypted*' if no password given to decrypt" do
-        expect(user_compliance_info.individual_tax_id.decrypt(nil)).to eq("*encrypted*")
+        expect(user_compliance_info.reload.ciphertext_for(:individual_tax_id)).not_to include("123456789")
+        expect(user_compliance_info.individual_tax_id).to eq("123456789")
       end
     end
   end

@@ -667,7 +667,7 @@ class SettingsPresenter
       }
     end
 
-    # Strongbox decryption returns a BINARY (ASCII-8BIT) string, and older records can
+    # Tax IDs live in binary columns, so they come back BINARY (ASCII-8BIT), and older records can
     # contain Unicode whitespace (for example U+202F narrow no-break space from a
     # locale-formatted paste) that predates write-time normalization. Slicing such a
     # value with [-4..] operates on bytes and can cut a multi-byte character in half,
@@ -676,7 +676,7 @@ class SettingsPresenter
     # Unicode whitespace before taking the last four characters.
     def tax_id_last_four(encrypted_tax_id)
       return nil if encrypted_tax_id.blank?
-      decrypted = encrypted_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).to_s
+      decrypted = encrypted_tax_id.to_s.dup
       decrypted.force_encoding(Encoding::UTF_8).scrub("").gsub(/[[:space:]]/, "")[-4..]
     end
 
@@ -719,7 +719,7 @@ class SettingsPresenter
     # can never satisfy the requirement, so the UI must force re-entry.
     def tax_id_is_last_four_only?(encrypted_tax_id)
       return false if encrypted_tax_id.blank?
-      decrypted = encrypted_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).to_s
+      decrypted = encrypted_tax_id.to_s.dup
       decrypted.force_encoding(Encoding::UTF_8).scrub("").gsub(/\D/, "").length == 4
     end
 

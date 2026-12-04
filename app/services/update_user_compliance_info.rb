@@ -285,7 +285,7 @@ class UpdateUserComplianceInfo
       ENCRYPTED_COMPLIANCE_INFO_FIELDS.each do |field|
         next if field == :individual_tax_id && clear_individual_tax_id?
 
-        value = encrypted_compliance_info_value(old_compliance_info, field)
+        value = old_compliance_info.public_send(field)
         new_compliance_info.public_send("#{field}=", value) if value.present?
       end
       new_compliance_info
@@ -305,7 +305,7 @@ class UpdateUserComplianceInfo
 
     def compliance_info_changed?(old_compliance_info)
       simple_compliance_info_changed?(old_compliance_info) ||
-        (clear_individual_tax_id? && encrypted_compliance_info_value(old_compliance_info, :individual_tax_id).present?) ||
+        (clear_individual_tax_id? && old_compliance_info.individual_tax_id.present?) ||
         country_changed?(old_compliance_info, :country) ||
         country_changed?(old_compliance_info, :business_country) ||
         business_mode_param_changed?(old_compliance_info) ||
@@ -370,13 +370,13 @@ class UpdateUserComplianceInfo
       # the country guards below get to reject it. Treating it as "nothing changed" would return
       # success for a save that stored nothing.
       return true if raw_individual_tax_id.present? && submitted_individual_tax_id.blank?
-      return true if submitted_individual_tax_id.present? && encrypted_compliance_info_value(old_compliance_info, :individual_tax_id) != submitted_individual_tax_id
+      return true if submitted_individual_tax_id.present? && old_compliance_info.individual_tax_id != submitted_individual_tax_id
 
       submitted_business_tax_id = normalize_business_tax_id(
         submitted_tax_id_for(:business_tax_id),
         country_code: old_compliance_info.legal_entity_country_code,
       )
-      return true if submitted_business_tax_id.present? && encrypted_compliance_info_value(old_compliance_info, :business_tax_id) != submitted_business_tax_id
+      return true if submitted_business_tax_id.present? && old_compliance_info.business_tax_id != submitted_business_tax_id
 
       false
     end
@@ -532,13 +532,6 @@ class UpdateUserComplianceInfo
 
     def encrypted_compliance_info_params_present?
       submitted_tax_id_for(:individual_tax_id).present? || submitted_tax_id_for(:ssn_last_four).present? || submitted_tax_id_for(:business_tax_id).present?
-    end
-
-    def encrypted_compliance_info_value(compliance_info, field)
-      value = compliance_info.public_send(field)
-      return value.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")) if ENCRYPTED_COMPLIANCE_INFO_FIELDS.include?(field) && value.is_a?(Strongbox::Lock)
-
-      value
     end
 
     # A Japanese address is only valid for our payment partner when it includes the city/ward as

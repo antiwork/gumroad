@@ -131,10 +131,11 @@ describe CanadianBankAccount do
         expect(account).not_to be_valid
       end
 
-      it "treats re-assigning the identical plaintext as a change" do
+      it "does not treat re-assigning the identical plaintext as a change" do
         account = BankAccount.find(self.account.id)
         account.account_number = "1234567890123456"
-        expect(account).not_to be_valid
+        expect(account.will_save_change_to_account_number?).to be(false)
+        expect(account).to be_valid
       end
     end
   end

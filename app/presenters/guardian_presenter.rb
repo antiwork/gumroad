@@ -11,9 +11,8 @@ class GuardianPresenter
     @guardian = guardian
   end
 
-  # Deliberately omits the tax identifier. Strongbox encrypts it with a public key whose private half
-  # a web request cannot reach, so the only honest thing to report is whether one is on file — see
-  # has_individual_tax_id below, which is what the form uses to decide between "add" and "replace".
+  # Deliberately omits the tax identifier: the form only needs to know whether one is on file — see
+  # has_individual_tax_id below, which is what it uses to decide between "add" and "replace".
   def props
     {
       id: guardian.external_id,

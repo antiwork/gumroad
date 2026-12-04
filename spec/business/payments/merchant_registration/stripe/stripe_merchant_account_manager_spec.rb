@@ -516,7 +516,7 @@ describe StripeMerchantAccountManager, :vcr do
         expect(merchant_account.alive?).to be(false)
       end
 
-      it "normalizes Strongbox-decrypted ASCII-8BIT params to UTF-8 before they reach Stripe" do
+      it "normalizes ASCII-8BIT params from binary columns to UTF-8 before they reach Stripe" do
         binary_strings = []
         collect_binary = lambda do |value|
           case value
@@ -1406,7 +1406,7 @@ describe StripeMerchantAccountManager, :vcr do
       end
     end
 
-    # Regression: gh-private #683. Strongbox decrypts (IBAN, tax id) return ASCII-8BIT (binary)
+    # Regression: gh-private #683. Account numbers and tax ids come back ASCII-8BIT (binary)
     # strings. When the Stripe gem serializes the params alongside a UTF-8 compliance field that
     # carries non-ASCII bytes (an umlaut/accent in a business name or address), Ruby raised
     # Encoding::CompatibilityError and the Stripe::Account.create call never reached Stripe, silently
