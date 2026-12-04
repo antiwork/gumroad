@@ -52,6 +52,9 @@ type ProductRow = {
 export type DashboardPageProps = {
   name: string;
   has_sale: boolean;
+  new_seller_path?: {
+    steps: { key: string; title: string; description: string; link: string; done: boolean; locked: boolean }[];
+  } | null;
   getting_started_stats: {
     customized_profile?: boolean;
     first_follower?: boolean;
@@ -311,6 +314,7 @@ const GETTING_STARTED_MINIMIZED_KEY = "dashboardGettingStartedMinimized";
 export const DashboardPage = ({
   getting_started_stats,
   getting_started_dismissed,
+  new_seller_path,
   social_connections,
   sales,
   activity_items,
@@ -439,6 +443,30 @@ export const DashboardPage = ({
               .
             </Alert>
           ) : null}
+        </div>
+      ) : null}
+
+      {new_seller_path ? (
+        <div className="grid gap-4 p-4 md:p-8" data-testid="new-seller-path">
+          <h2>Your next steps after the first sale</h2>
+          <ol className="grid gap-2">
+            {new_seller_path.steps.map((step) => (
+              <li key={step.key} className="flex items-center justify-between gap-4">
+                <div>
+                  <strong>
+                    {step.done ? "✓ " : ""}
+                    {step.title}
+                  </strong>
+                  <div>{step.description}</div>
+                </div>
+                {step.done || step.locked ? null : (
+                  <NavigationButton href={step.link} color="accent">
+                    Start
+                  </NavigationButton>
+                )}
+              </li>
+            ))}
+          </ol>
         </div>
       ) : null}
 
