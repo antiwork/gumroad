@@ -16,7 +16,8 @@ module MediaEmbeds::LegacyEmbeds
 
   # The HTML with its legacy embeds rewritten, or the same string when it has none. Each embed is
   # yielded with its page and the provider's embed; an embed that names no page is left as it is.
-  def self.rewrite(html, url: nil, embed_for: MediaEmbeds::Providers.method(:for_page))
+  # page_for is asked for the page of a frame that names none: the backfill asks Iframely.
+  def self.rewrite(html, url: nil, embed_for: MediaEmbeds::Providers.method(:for_page), page_for: nil)
     return html unless html.is_a?(String) && MARKERS.any? { html.include?(_1) }
 
     fragment = Nokogiri::HTML.fragment(html)
@@ -25,7 +26,7 @@ module MediaEmbeds::LegacyEmbeds
     fragment.css("iframe[src]").each do |iframe|
       next unless legacy?(iframe["src"])
 
-      page = page_uri(url_param(iframe["src"])) || page_uri(raw_url(iframe)) || page_uri(url)
+      page = page_uri(url_param(iframe["src"])) || page_uri(raw_url(iframe)) || page_uri(url) || page_for&.call(iframe["src"])
       embed = embed_for.call(page) if page
       yield page, embed if block_given?
       next unless page
@@ -71,7 +72,8 @@ module MediaEmbeds::LegacyEmbeds
   def self.page_uri(url)
     return unless url.is_a?(String) && url.length <= MediaEmbeds::Resolver::MAX_URL_LENGTH
 
-    uri = URI.parse(url.strip)
+    # Some were saved with the rest of the pasted tag after the page: `…/embed/ID" frameborder="0"`.
+    uri = URI.parse(url.partition('"').first.strip)
     uri if uri.is_a?(URI::HTTP) && uri.host.present? && uri.userinfo.nil?
   rescue URI::Error
     nil
