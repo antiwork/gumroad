@@ -40,14 +40,16 @@ describe Wishlists::FollowingController, type: :controller, inertia: true do
       get :index
 
       expect(response).to be_successful
-      expect(inertia.props[:creators]).to eq([
-        {
-          id: creator.external_id,
-          name: creator.name_or_username,
-          profile_url: creator.profile_url(recommended_by: "library"),
-          avatar_url: creator.avatar_url,
-        },
-      ])
+      expect(inertia.props[:creators]).to eq(
+        [
+          {
+            id: creator.external_id,
+            name: creator.name_or_username,
+            profile_url: creator.profile_url(recommended_by: "library"),
+            avatar_url: creator.avatar_url,
+          }
+        ]
+      )
     end
   end
 end
