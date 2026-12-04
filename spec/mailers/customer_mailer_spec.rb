@@ -1333,6 +1333,54 @@ describe CustomerMailer do
     end
   end
 
+  describe "receipt with the invoice PDF attached" do
+    let(:seller) { create(:named_seller) }
+    let(:buyer) { create(:user) }
+    let(:purchase) do
+      create(:purchase, link: create(:product, user: seller), seller:, email: "to@example.org", purchaser: buyer,
+                        full_name: "Ada Buyer", street_address: "1 Main St", city: "Springfield", state: "IL", zip_code: "62701", country: "United States")
+    end
+
+    before do
+      purchase.create_url_redirect!
+      generator = instance_double(InvoicePdfGenerator, call: "%PDF-fake")
+      allow(InvoicePdfGenerator).to receive(:new).and_return(generator)
+    end
+
+    it "attaches the PDF when the buyer has no saved billing details" do
+      mail = CustomerMailer.receipt(purchase.id)
+
+      expect(mail.attachments.map(&:filename)).to eq(["invoice-#{purchase.external_id_numeric_for_invoice}.pdf"])
+      expect(InvoicePdfGenerator).to have_received(:new).with(purchase, billing_detail: nil)
+    end
+
+    it "attaches the PDF when billing details are saved" do
+      detail = create(:billing_detail, purchaser: buyer)
+
+      mail = CustomerMailer.receipt(purchase.id)
+
+      expect(mail.attachments.size).to eq(1)
+      expect(InvoicePdfGenerator).to have_received(:new).with(purchase, billing_detail: detail)
+    end
+
+    it "attaches nothing when the buyer turned automatic invoices off" do
+      create(:billing_detail, purchaser: buyer, auto_email_invoice_enabled: false)
+
+      expect(CustomerMailer.receipt(purchase.id).attachments).to be_empty
+    end
+
+    it "still sends the receipt when the PDF fails" do
+      allow(InvoicePdfGenerator).to receive(:new).and_raise("pdf down")
+      allow(ErrorNotifier).to receive(:notify)
+
+      mail = CustomerMailer.receipt(purchase.id)
+
+      expect(mail.attachments).to be_empty
+      expect(mail.to).to eq(["to@example.org"])
+      expect(ErrorNotifier).to have_received(:notify)
+    end
+  end
+
   describe "receipt for multi-items" do
     let(:seller) { create(:named_seller) }
     let(:product) { create(:product, user: seller, name: "Product One") }

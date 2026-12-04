@@ -62,7 +62,6 @@ class SendChargeReceiptJob
     raise stamp_error if stamp_error
 
     charge.with_lock do
-      SendAutoInvoiceEmailJob.perform_async(nil, charge.id) if AutoInvoiceEligibility.eligible?(charge)
       charge.update!(receipt_sent: true)
     end
   end
