@@ -407,6 +407,24 @@ describe("Product Edit Rich Text Editor", type: :system, js: true) do
     expect(@product.reload.description).to include "https://platform.twitter.com/embed/Tweet.html?dnt=true&amp;id=1380521414818557955"
   end
 
+  it "keeps focus in the post URL field after the Insert menu closes" do
+    tweet_url = "https://x.com/gumroad/status/1743053631640006693"
+
+    visit("/products/#{@product.unique_permalink}/edit")
+    select_disclosure "Insert" do
+      click_on "X post"
+    end
+    expect(page).not_to have_disclosure("Insert")
+    within_modal do
+      expect(page).to have_field("Post URL", focused: true)
+    end
+    # Typed at whatever has focus, unlike fill_in, which focuses the field first.
+    page.send_keys(tweet_url)
+    within_modal do
+      expect(page).to have_field("Post URL", with: tweet_url)
+    end
+  end
+
   it "supports button embeds" do
     visit("/products/#{@product.unique_permalink}/edit")
     external_link = "https://gumroad.com/"

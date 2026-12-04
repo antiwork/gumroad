@@ -334,7 +334,7 @@ export const EmbedMediaForm = React.forwardRef<{ focus: () => void }, EmbedMedia
                   showAlert(
                     type === "embed"
                       ? "Sorry, we couldn't embed this media. Please make sure the URL points to an embeddable media type."
-                      : "Sorry, tweet URL is invalid.",
+                      : "Sorry, post URL is invalid.",
                     "error",
                   );
                 }
@@ -353,7 +353,7 @@ export const EmbedMediaForm = React.forwardRef<{ focus: () => void }, EmbedMedia
     return (
       <Fieldset>
         <FieldsetTitle>
-          <Label htmlFor={inputUid}>{type === "embed" ? "Video URL" : "Tweet URL"}</Label>
+          <Label htmlFor={inputUid}>{type === "embed" ? "Video URL" : "Post URL"}</Label>
         </FieldsetTitle>
         {horizontalLayout ? <div className="flex gap-2">{fields}</div> : fields}
       </Fieldset>
