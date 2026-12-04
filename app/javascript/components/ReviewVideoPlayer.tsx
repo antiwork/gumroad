@@ -2,7 +2,7 @@ import cx from "classnames";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { getStreamingUrls } from "$app/data/product_reviews";
-import { createJWPlayer } from "$app/utils/jwPlayer";
+import { createPlayer, type VideoPlayer } from "$app/utils/videoPlayer";
 
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { PlayVideoIcon } from "$app/components/PlayVideoIcon";
@@ -12,7 +12,7 @@ import { LinkButton } from "$app/components/ui/LinkButton";
 function usePlayer(videoId: string, uid: string) {
   const [loading, setLoading] = useState(false);
   const [showPlayer, setShowPlayer] = useState(false);
-  const playerRef = useRef<jwplayer.JWPlayer | null>(null);
+  const playerRef = useRef<VideoPlayer | null>(null);
   const mounted = useRef(true);
 
   const onPlay = useCallback(async () => {
@@ -21,7 +21,7 @@ function usePlayer(videoId: string, uid: string) {
     try {
       const { streaming_urls } = await getStreamingUrls(videoId);
       if (!mounted.current) return;
-      const player = await createJWPlayer(`${uid}-video`, {
+      const player = await createPlayer(`${uid}-video`, {
         playlist: [{ sources: streaming_urls.map((file) => ({ file })) }],
       });
       if (!mounted.current) {

@@ -7,10 +7,12 @@ import { AssetPreview } from "$app/parsers/product";
 
 import { Covers } from "$app/components/Product/Covers";
 
-// The video cover boots JW Player from the cloud library on mount. Stub it so the
-// component renders without network access, and so the setup options can be asserted.
-const createJWPlayer = vi.hoisted(() => vi.fn((_containerId: string, _options: Record<string, unknown>) => {}));
-vi.mock("$app/utils/jwPlayer", () => ({ createJWPlayer }));
+// The video cover sets up a player on mount. Stub it so the component renders without
+// loading one, and so the setup options can be asserted.
+const createPlayer = vi.hoisted(() =>
+  vi.fn((_containerId: string, _options: Record<string, unknown>) => Promise.resolve({ remove: vi.fn() })),
+);
+vi.mock("$app/utils/videoPlayer", () => ({ createPlayer }));
 
 // happy-dom reports every element as 0x0 and has no ResizeObserver, but a cover item
 // only renders its child once it has measured a non-zero width. Give it both.
@@ -30,7 +32,7 @@ Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: tru
 
 afterEach(() => {
   cleanup();
-  createJWPlayer.mockReset();
+  createPlayer.mockReset();
 });
 
 const cover = (overrides: Partial<AssetPreview> = {}): AssetPreview => ({
@@ -174,8 +176,8 @@ describe("Covers", () => {
       "no-dimensions",
     );
 
-    await waitFor(() => expect(createJWPlayer).toHaveBeenCalled());
-    const options = createJWPlayer.mock.calls[0]?.[1];
+    await waitFor(() => expect(createPlayer).toHaveBeenCalled());
+    const options = createPlayer.mock.calls[0]?.[1];
     expect(options).toMatchObject({ width: "100%", aspectratio: "1080:1920" });
     expect(options).not.toHaveProperty("height");
   });
@@ -201,8 +203,8 @@ describe("Covers", () => {
   it("tells the player the cover video's real ratio", async () => {
     renderCovers([portrait()]);
 
-    await waitFor(() => expect(createJWPlayer).toHaveBeenCalled());
-    expect(createJWPlayer.mock.calls[0]?.[1]).toMatchObject({ aspectratio: "1080:1920" });
+    await waitFor(() => expect(createPlayer).toHaveBeenCalled());
+    expect(createPlayer.mock.calls[0]?.[1]).toMatchObject({ aspectratio: "1080:1920" });
   });
 
   // JW Player's docs are explicit that `aspectratio` is ignored when the player has a
@@ -211,10 +213,48 @@ describe("Covers", () => {
   it("does not also pin the player to a fixed pixel size when it sends a ratio", async () => {
     renderCovers([portrait()]);
 
-    await waitFor(() => expect(createJWPlayer).toHaveBeenCalled());
-    const options = createJWPlayer.mock.calls[0]?.[1];
+    await waitFor(() => expect(createPlayer).toHaveBeenCalled());
+    const options = createPlayer.mock.calls[0]?.[1];
     expect(options).toMatchObject({ width: "100%" });
     expect(options).not.toHaveProperty("height");
+  });
+
+  // A cover video the buyer had started kept playing, and kept downloading its stream, after
+  // the product page that showed it was gone.
+  it("removes the player when the cover goes away", async () => {
+    const player = { remove: vi.fn() };
+    createPlayer.mockResolvedValueOnce(player);
+    const { unmount } = renderCovers([portrait()]);
+    await waitFor(() => expect(createPlayer).toHaveBeenCalled());
+    await createPlayer.mock.results[0]?.value;
+
+    unmount();
+
+    expect(player.remove).toHaveBeenCalledOnce();
+  });
+
+  it("removes a player that finishes setting up after the cover is gone", async () => {
+    const player = { remove: vi.fn() };
+    let finishSetup = (_player: typeof player) => {};
+    createPlayer.mockImplementationOnce(() => new Promise((resolve) => (finishSetup = resolve)));
+    const { unmount } = renderCovers([portrait()]);
+    await waitFor(() => expect(createPlayer).toHaveBeenCalled());
+
+    unmount();
+    finishSetup(player);
+
+    await waitFor(() => expect(player.remove).toHaveBeenCalledOnce());
+  });
+
+  it("lets a click on the video reach its native controls", () => {
+    const { container } = renderCovers([portrait()]);
+    const box = container.querySelector<HTMLElement>("[role=tabpanel] > div");
+    const video = document.createElement("video");
+    box?.querySelector("div")?.append(video);
+
+    // fireEvent returns false when a handler called preventDefault.
+    expect(fireEvent.click(video)).toBe(true);
+    expect(box && fireEvent.click(box)).toBe(false);
   });
 
   it("sizes the video box by ratio so it shrinks to fit the capped frame", () => {
@@ -233,7 +273,7 @@ describe("Covers", () => {
     // also pins that an old dimension-less upload reaches neither the ratio nor the cap.
     renderCovers([cover({ native_width: null, native_height: null })]);
 
-    expect(createJWPlayer).not.toHaveBeenCalled();
+    expect(createPlayer).not.toHaveBeenCalled();
   });
 
   it("still renders the carousel arrows for a multi-cover product", () => {

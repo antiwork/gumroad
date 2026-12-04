@@ -12,11 +12,11 @@ import { assertDefined } from "$app/utils/assert";
 import { deployedAgo } from "$app/utils/date";
 import FileUtils from "$app/utils/file";
 import { assertString } from "$app/utils/guards";
-import { createJWPlayer } from "$app/utils/jwPlayer";
 import { getMimeType } from "$app/utils/mimetypes";
 import { canvasToBlob, drawToCanvas, loadImageElement } from "$app/utils/prepareImageForUpload";
 import { summarizeUploadProgress } from "$app/utils/summarizeUploadProgress";
 import { videoFrameIsPortrait, videoFrameStyle, videoPlayerAspectRatio } from "$app/utils/videoFrame";
+import { createPlayer, type VideoPlayer } from "$app/utils/videoPlayer";
 
 import { AudioPlayer } from "$app/components/AudioPlayer";
 import { Button, buttonVariants, NavigationButton } from "$app/components/Button";
@@ -120,7 +120,7 @@ const FileEmbedNodeView = ({
     file && !canDisableDownloads && (file.is_pdf || file.extension === "EPUB"),
   );
 
-  const playerRef = React.useRef<jwplayer.JWPlayer | null>(null);
+  const playerRef = React.useRef<VideoPlayer | null>(null);
   const subtitleUploadSettled = React.useRef(new Map<string, () => void>());
   const uploadedSubtitleFiles =
     file?.subtitle_files.filter(
@@ -128,7 +128,7 @@ const FileEmbedNodeView = ({
     ) ?? [];
   React.useEffect(() => {
     if (!downloadUrl || !showingVideoPlayer) return;
-    void createJWPlayer(`${uid}-video`, {
+    void createPlayer(`${uid}-video`, {
       ...videoPlayerAspectRatio(file),
       playlist: [
         {
