@@ -31,5 +31,23 @@ describe Wishlists::FollowingController, type: :controller, inertia: true do
       expect(inertia.component).to eq("Wishlists/Following/Index")
       expect(inertia.props[:wishlists]).to contain_exactly(a_hash_including(id: following_wishlist.external_id))
     end
+
+    it "passes the creators the buyer follows, each linking to their store" do
+      creator = create(:user)
+      create(:active_follower, user: creator, email: user.email, follower_user_id: user.id)
+      create(:active_follower, user: create(:user), email: "someone-else@example.com")
+
+      get :index
+
+      expect(response).to be_successful
+      expect(inertia.props[:creators]).to eq([
+        {
+          id: creator.external_id,
+          name: creator.name_or_username,
+          profile_url: creator.profile_url(recommended_by: "library"),
+          avatar_url: creator.avatar_url,
+        },
+      ])
+    end
   end
 end

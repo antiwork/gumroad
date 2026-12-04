@@ -28,12 +28,20 @@ export type Wishlist = {
   product_count: number;
 };
 
+export type Creator = {
+  id: string;
+  name: string;
+  profile_url: string;
+  avatar_url: string;
+};
+
 type Props = {
   wishlists: Wishlist[];
+  creators: Creator[];
 };
 
 export default function WishlistsFollowingPage() {
-  const { wishlists: preloadedWishlists } = cast<Props>(usePage().props);
+  const { wishlists: preloadedWishlists, creators } = cast<Props>(usePage().props);
 
   const [wishlists, setWishlists] = React.useState<Wishlist[]>(preloadedWishlists);
 
@@ -51,57 +59,95 @@ export default function WishlistsFollowingPage() {
   return (
     <Layout selectedTab="following_wishlists">
       <section className="p-4 md:p-8">
-        {wishlists.length > 0 ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Wishlist</TableHead>
-                <TableHead>Products</TableHead>
-                <TableHead>Creator</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {wishlists.map((wishlist) => (
-                <TableRow key={wishlist.id}>
-                  <TableCell>
-                    <a href={wishlist.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
-                      <h4>{wishlist.name}</h4>
-                    </a>
-                    <a href={wishlist.url} target="_blank" rel="noreferrer">
-                      <small className="block">{wishlist.url}</small>
-                    </a>
-                  </TableCell>
-                  <TableCell>{wishlist.product_count}</TableCell>
-                  <TableCell>
-                    <a
-                      href={wishlist.creator.profile_url}
-                      style={{ display: "flex", alignItems: "center", gap: "var(--spacer-2)" }}
-                    >
-                      <Avatar src={wishlist.creator.avatar_url} />
-                      <span>{wishlist.creator.name}</span>
-                    </a>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-3 lg:justify-end">
-                      <Popover>
-                        <PopoverTrigger aria-label="Actions">
-                          <DotsHorizontalRounded className="size-5" />
-                        </PopoverTrigger>
-                        <PopoverContent className="border-0 p-0 shadow-none">
-                          <Menu>
-                            <MenuItem variant="danger" onClick={() => void destroy(wishlist)}>
-                              <BookmarkX className="size-5" /> Unfollow
-                            </MenuItem>
-                          </Menu>
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+        {creators.length > 0 || wishlists.length > 0 ? (
+          <div className="grid gap-8">
+            {creators.length > 0 ? (
+              <div className="grid gap-4">
+                <h2>Creators you follow</h2>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Creator</TableHead>
+                      <TableHead>Store</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {creators.map((creator) => (
+                      <TableRow key={creator.id}>
+                        <TableCell>
+                          <a
+                            href={creator.profile_url}
+                            style={{ display: "flex", alignItems: "center", gap: "var(--spacer-2)" }}
+                          >
+                            <Avatar src={creator.avatar_url} />
+                            <span>{creator.name}</span>
+                          </a>
+                        </TableCell>
+                        <TableCell>
+                          <a href={creator.profile_url}>{creator.profile_url}</a>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : null}
+            {wishlists.length > 0 ? (
+              <div className="grid gap-4">
+                <h2>Wishlists you follow</h2>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Wishlist</TableHead>
+                      <TableHead>Products</TableHead>
+                      <TableHead>Creator</TableHead>
+                      <TableHead />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {wishlists.map((wishlist) => (
+                      <TableRow key={wishlist.id}>
+                        <TableCell>
+                          <a href={wishlist.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+                            <h4>{wishlist.name}</h4>
+                          </a>
+                          <a href={wishlist.url} target="_blank" rel="noreferrer">
+                            <small className="block">{wishlist.url}</small>
+                          </a>
+                        </TableCell>
+                        <TableCell>{wishlist.product_count}</TableCell>
+                        <TableCell>
+                          <a
+                            href={wishlist.creator.profile_url}
+                            style={{ display: "flex", alignItems: "center", gap: "var(--spacer-2)" }}
+                          >
+                            <Avatar src={wishlist.creator.avatar_url} />
+                            <span>{wishlist.creator.name}</span>
+                          </a>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-3 lg:justify-end">
+                            <Popover>
+                              <PopoverTrigger aria-label="Actions">
+                                <DotsHorizontalRounded className="size-5" />
+                              </PopoverTrigger>
+                              <PopoverContent className="border-0 p-0 shadow-none">
+                                <Menu>
+                                  <MenuItem variant="danger" onClick={() => void destroy(wishlist)}>
+                                    <BookmarkX className="size-5" /> Unfollow
+                                  </MenuItem>
+                                </Menu>
+                              </PopoverContent>
+                            </Popover>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : null}
+          </div>
         ) : (
           <Placeholder>
             <PlaceholderImage src={placeholder} />
