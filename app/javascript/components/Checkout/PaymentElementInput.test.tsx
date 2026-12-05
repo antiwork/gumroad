@@ -29,6 +29,7 @@ const elementsRender = vi.hoisted<{
     fonts?: unknown;
     setupFutureUsage?: "off_session";
     paymentMethodTypes?: string[];
+    paymentMethodOptions?: { us_bank_account?: { verification_method?: string } };
     appearance?: {
       variables?: Record<string, string>;
       rules?: Record<string, Record<string, string>>;
@@ -66,6 +67,7 @@ vi.mock("@stripe/react-stripe-js", async () => {
         currency: string;
         amount?: number;
         paymentMethodTypes?: string[];
+        paymentMethodOptions?: { us_bank_account?: { verification_method?: string } };
         fonts?: unknown;
         setupFutureUsage?: "off_session";
         appearance?: {
@@ -774,5 +776,31 @@ describe("PaymentElementInput", () => {
     render(<PaymentElementInput {...props} amount={1_000} mountCurrency="usd" />);
 
     expect(paymentElementRender.options?.layout).toEqual({ type: "tabs" });
+  });
+
+  it("asks Elements for the same ACH verification method the deferred intent carries", () => {
+    const achOptions: PaymentElementClientConfirmConfig = {
+      stripe_elements_mode: STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
+      currency: "usd",
+      presentment_amount_cents: null,
+      listed_currency_display: null,
+      payment_method_types: ["card", "link", "us_bank_account"],
+      payment_method_list_token: "signed-ach-list",
+      stripe_link_enabled: true,
+      stripe_connect_account_id: null,
+    };
+    render(<PaymentElementInput {...props} elementsOptions={achOptions} amount={1_700} />);
+
+    // The intent sets verification_method=instant server-side, so the Elements session must ask
+    // for the same value or Stripe refuses the confirm.
+    expect(elementsRender.options?.paymentMethodOptions).toEqual({
+      us_bank_account: { verification_method: "instant" },
+    });
+  });
+
+  it("omits the ACH verification option when the mounted list does not offer ACH", () => {
+    render(<PaymentElementInput {...props} amount={1_700} />);
+
+    expect(elementsRender.options?.paymentMethodOptions).toBeUndefined();
   });
 });
