@@ -1,7 +1,13 @@
-<%= header_section("Your Gumroad fee is now 5% on new sales") %>
+<%= header_section("Your Gumroad fee just went down") %>
 <div>
   <p>Hi there,</p>
-  <p>Your account is now on our high-volume rate: new direct sales are charged 5% + $0.50 instead of 10% + $0.50. Discover sales keep their usual fee, and any custom account fee you have still wins.</p>
-  <p>This rate is set per calendar month, so it stays on while your paid sales that month reach $20,000. On the 1st it starts again at 10% + $0.50 until that month crosses $20,000, and a refund that takes you back under $20,000 returns new sales to 10% + $0.50 for the rest of the month.</p>
-  <p>Nothing else changes, and you don't need to do anything. <%= link_to "Read more about our fees", "https://gumroad.com/help/article/66-gumroads-fees" %>, or reply to this email with any questions.</p>
+  <p>Your account is now on our high-volume rate. New sales on your own links are <%= @high_volume_rate %>, down from <%= @standard_rate %>. You don't need to do anything.</p>
+  <p>Here is how it works:</p>
+  <ul>
+    <li>The rate is for one calendar month at a time. It stays on while your paid sales this month are <%= @threshold %> or more.</li>
+    <li>On the 1st of each month, your fee goes back to <%= @standard_rate %> until your sales reach <%= @threshold %> again.</li>
+    <li>If a refund takes you under <%= @threshold %>, new sales go back to <%= @standard_rate %> for the rest of the month.</li>
+    <li>Discover sales stay at 30%. A custom fee on your account, if you have one, still applies.</li>
+  </ul>
+  <p>You can read more in <%= link_to "our fees article", @fees_article_url %>. If something looks wrong, reply to this email and we'll help.</p>
 </div>
