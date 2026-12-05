@@ -32,6 +32,13 @@ describe CreatorDeskAlarmService do
     expect(described_class.call(now: now).map { [_1.user_id, _1.signals] }).to eq([[user.id, [:gmv_drop]]])
   end
 
+  it "flags a drop of exactly 30%, the boundary the rule names" do
+    user = seller_with_product(created_days_ago: 20)
+    lifecycle(user, net_gmv_30d_cents: 7_000)
+
+    expect(described_class.call(now: now).map { [_1.user_id, _1.signals] }).to eq([[user.id, [:gmv_drop]]])
+  end
+
   it "does not flag a 29% drop" do
     lifecycle(seller_with_product(created_days_ago: 20), net_gmv_30d_cents: 7_100)
 

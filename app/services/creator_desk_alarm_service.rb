@@ -44,7 +44,7 @@ class CreatorDeskAlarmService
     def signals_for(row, newest_product_at)
       signals = []
       monthly_average = row.net_gmv_90d_cents / 3.0
-      signals << :gmv_drop if monthly_average.positive? && row.net_gmv_30d_cents < monthly_average * GMV_DROP_RATIO
+      signals << :gmv_drop if monthly_average.positive? && row.net_gmv_30d_cents <= monthly_average * GMV_DROP_RATIO
       signals << :no_new_product if newest_product_at.nil? || newest_product_at < now - PRODUCT_AGE
       signals << :audience_silent if row.last_installment_sent_at.nil? || row.last_installment_sent_at < now - SILENCE
       signals
