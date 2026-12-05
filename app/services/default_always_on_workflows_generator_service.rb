@@ -40,7 +40,9 @@ class DefaultAlwaysOnWorkflowsGeneratorService
       return if Workflow.always_on_template_set.where(seller_id: seller.id).exists?
 
       publishable = seller.eligible_to_send_emails?
-      ActiveRecord::Base.transaction do
+      # requires_new: a failure here rolls back only the workflow rows, so the marker is not left
+      # behind and the next completed payout retries instead of skipping the seller forever.
+      ActiveRecord::Base.transaction(requires_new: true) do
         TEMPLATES.each do |key, template|
           workflow = seller.workflows.audience_type.build(name: template[:name])
           workflow.always_on_template = key
@@ -55,6 +57,10 @@ class DefaultAlwaysOnWorkflowsGeneratorService
               json_data: workflow.json_data,
               seller_id: seller.id,
               send_emails: true,
+              # Same as a workflow saved from the composer with "past customers" off (the default).
+              # Without this the publish fans out to every customer the seller already has, so a
+              # seller who gets these at their payout emails their whole list about a 7-day delay.
+              is_for_new_customers_of_workflow: !workflow.send_to_past_customers,
             )
             installment.create_installment_rule!(time_period: InstallmentRule::DAY, delayed_delivery_time: email[:days].days.to_i)
           end

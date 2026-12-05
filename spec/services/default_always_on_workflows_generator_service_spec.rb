@@ -18,6 +18,14 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     expect(win_back.installments.first.installment_rule.time_period).to eq(InstallmentRule::DAY)
   end
 
+  it "does not email the seller's existing customers when it publishes" do
+    described_class.new(seller:).generate
+
+    seller.workflows.each do |workflow|
+      expect(workflow.installments).to all(have_attributes(is_for_new_customers_of_workflow: true))
+    end
+  end
+
   it "does not create them twice, and not again after the seller deleted them" do
     described_class.new(seller:).generate
     expect { described_class.new(seller:).generate }.not_to change { Workflow.count }
