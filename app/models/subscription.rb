@@ -25,6 +25,8 @@ class Subscription < ApplicationRecord
   ALLOWED_TIME_BEFORE_FAIL_AND_UNSUBSCRIBE = 5.days
   # time before subscription fails to send reminder about card declined
   CHARGE_DECLINED_REMINDER_EMAIL = 2.days
+  # most retries of a soft-declined renewal, after the first failed attempt
+  MAX_SOFT_DECLINE_RETRIES = 4
   # time before free trial expires to send reminder email
   FREE_TRIAL_EXPIRING_REMINDER_EMAIL = 2.days
   # time to access membership manage page after requesting magic link
@@ -412,7 +414,7 @@ class Subscription < ApplicationRecord
             else
               CustomerLowPriorityMailer.subscription_charge_failed(id).deliver_later(queue: "low")
             end
-            schedule_charge(1.day.from_now) if purchase.has_retryable_payment_error?
+            schedule_soft_decline_retry(purchase) if purchase.has_retryable_payment_error?
           end
         end
 
@@ -1205,6 +1207,19 @@ class Subscription < ApplicationRecord
   def charge!(override_params: {}, from_failed_charge_email: false, off_session: true, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED)
     purchase = build_purchase(override_params:, from_failed_charge_email:, authenticated_offer_code_buyer:)
     process_purchase!(purchase, from_failed_charge_email, off_session:)
+  end
+
+  # A soft decline is retried once a day while the subscription is inside its grace period, at most
+  # MAX_SOFT_DECLINE_RETRIES times for one missed renewal. Hard declines never reach this.
+  def schedule_soft_decline_retry(failed_purchase)
+    since = end_time_of_last_paid_period || created_at
+    earlier_failures = purchases.failed.where("purchases.created_at > ?", since).where.not(id: failed_purchase.id).count
+    return if earlier_failures >= MAX_SOFT_DECLINE_RETRIES
+
+    retry_at = 1.day.from_now
+    return if retry_at >= terminate_by
+
+    schedule_charge(retry_at)
   end
 
   def schedule_charge(scheduled_time)
