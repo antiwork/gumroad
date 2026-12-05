@@ -22,7 +22,6 @@ it("names the newsletter controls and the five social destinations", () => {
     pricing_path: () => "/pricing",
     features_path: () => "/features",
     about_path: () => "/about",
-    gumclaw_path: () => "/gumclaw",
     small_bets_path: () => "/small-bets",
     help_center_root_path: () => "/help",
     terms_path: () => "/terms",

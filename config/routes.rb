@@ -578,7 +578,7 @@ Rails.application.routes.draw do
   constraints GumroadDomainConstraint do
     get "/media_embeds/frame", to: "media_embeds#frame", as: :media_embeds_frame
     get "/about", to: "home#about"
-    get "/gumclaw", to: "gumclaw#index"
+    get "/gumclaw", to: redirect("/about")
     %w[muse claude chatgpt cursor antigravity].each do |client|
       get "/#{client}", to: "mcp_connectors#show", defaults: { client: }, as: client
     end
@@ -596,9 +596,9 @@ Rails.application.routes.draw do
     get "/.well-known/oauth-authorization-server" => "api/v2/mcp#oauth_metadata"
     get "/.well-known/oauth-protected-resource" => "api/v2/mcp#protected_resource_metadata"
     get "/.well-known/oauth-protected-resource/*resource_path" => "api/v2/mcp#protected_resource_metadata"
-    get "/careers", to: redirect("/gumclaw")
-    get "/careers/:slug", to: redirect("/gumclaw")
-    get "/jobs", to: redirect("/gumclaw")
+    get "/careers", to: redirect("/about")
+    get "/careers/:slug", to: redirect("/about")
+    get "/jobs", to: redirect("/about")
     get "/features.md", to: "home#features_md", format: false
     get "/features", to: "home#features"
     get "/pricing", to: "home#pricing"
