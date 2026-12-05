@@ -46,6 +46,12 @@ describe Checkout::DiscountsController do
     end
 
     it "shows the flash sale entry point only to sellers with the flag" do
+      # Pin the assignment: for_seller! freezes `marketing_holdout` from a hash of the
+      # seller's auto-increment id, so ~20% of the ids CI happens to allocate for
+      # `named_seller` land in the holdout, where flash_sale_enabled is false whatever the
+      # flag says — that is the green-locally/red-in-CI split this example used to have.
+      create(:marketing_holdout_assignment, user: seller, marketing_holdout: false)
+
       get :index
       props = JSON.parse(CGI.unescapeHTML(response.body.match(/data-page="([^"]*)"/)[1]))["props"]
       expect(props["flash_sale_enabled"]).to eq(false)
@@ -54,6 +60,15 @@ describe Checkout::DiscountsController do
       get :index
       props = JSON.parse(CGI.unescapeHTML(response.body.match(/data-page="([^"]*)"/)[1]))["props"]
       expect(props["flash_sale_enabled"]).to eq(true)
+    end
+
+    it "does not show the flash sale entry point to a holdout seller even with the flag on" do
+      create(:marketing_holdout_assignment, user: seller, marketing_holdout: true)
+      Feature.activate_user(:flash_sale, seller)
+
+      get :index
+      props = JSON.parse(CGI.unescapeHTML(response.body.match(/data-page="([^"]*)"/)[1]))["props"]
+      expect(props["flash_sale_enabled"]).to eq(false)
     end
   end
 
