@@ -36,7 +36,7 @@ const ProductsContent = ({
     <section className="p-4 md:p-8">
       {memberships.length === 0 && products.length === 0 ? (
         <Placeholder>
-          <PlaceholderImage src={placeholder} />
+          <PlaceholderImage src={placeholder} className="dashboard-omnibar:aspect-[1491/380]" />
           <h2>We've never met an idea we didn't like.</h2>
           <p>Your first product doesn't need to be perfect. Just put it out there, and see if it sticks.</p>
           <div>

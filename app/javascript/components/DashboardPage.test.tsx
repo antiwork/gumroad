@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CurrentSellerProvider, type CurrentSeller } from "$app/components/CurrentSeller";
 import { DashboardPage, type DashboardPageProps } from "$app/components/DashboardPage";
 import { DomainSettingsProvider } from "$app/components/DomainSettings";
-import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { LoggedInUserProvider, type LoggedInUser } from "$app/components/LoggedInUser";
+import { PageSearchProvider } from "$app/components/PageSearch";
 import { UserAgentProvider } from "$app/components/UserAgent";
 
 vi.mock("@inertiajs/react", () => ({
@@ -79,7 +79,7 @@ const loggedInUser: LoggedInUser = {
   },
   promotedNavItems: [],
   lazyLoadOffscreenDiscoverImages: false,
-  headerNav: false,
+  dashboardOmnibar: false,
 };
 
 const minor: CurrentSeller = {
@@ -136,9 +136,9 @@ const renderDashboard = (
           }}
         >
           <UserAgentProvider value={{ isMobile: false, locale: "en-US" }}>
-            <HeaderNavContext.Provider value={user.headerNav}>
+            <PageSearchProvider enabled={user.dashboardOmnibar}>
               <DashboardPage {...props} {...overrides} />
-            </HeaderNavContext.Provider>
+            </PageSearchProvider>
           </UserAgentProvider>
         </DomainSettingsProvider>
       </CurrentSellerProvider>
@@ -238,7 +238,7 @@ describe("DashboardPage getting started", () => {
 describe("DashboardPage New product button", () => {
   const creator: LoggedInUser = {
     ...loggedInUser,
-    policies: { ...loggedInUser.policies, product: { create: true } },
+    policies: { ...loggedInUser.policies, product: { create: true }, settings_payments_user: { show: true } },
   };
   it("shows beside the sidebar", () => {
     renderDashboard(minor, {}, creator);
@@ -246,11 +246,23 @@ describe("DashboardPage New product button", () => {
     expect(screen.getByRole("link", { name: "New product" })).toBeTruthy();
   });
 
-  // The header nav has its own on a wide screen. A phone's bar does not, so the page keeps it there.
-  it("shows on phones only under the header nav", () => {
-    renderDashboard(minor, {}, { ...creator, headerNav: true });
+  it("keeps the first-product action in its original checklist position", () => {
+    renderDashboard(
+      minor,
+      { getting_started_dismissed: false, getting_started_stats: { first_product: false } },
+      { ...creator, dashboardOmnibar: true },
+    );
+    const card = screen.getByRole("link", { name: /Create your first product/u });
+    expect(card.parentElement?.children[2]).toBe(card);
+    expect(card.getAttribute("data-status")).toBe("pending");
+    expect(screen.queryByRole("link", { name: "New product" })).toBeNull();
+  });
 
-    const wrapper = screen.getByRole("link", { name: "New product" }).parentElement;
-    expect(wrapper?.className.split(" ")).toContain("lg:hidden");
+  it("keeps one first-product link when the checklist is dismissed and removes it after creation", () => {
+    renderDashboard(minor, { getting_started_stats: { first_product: false } }, { ...creator, dashboardOmnibar: true });
+    expect(screen.getByRole("link", { name: "Create your first product" })).toBeTruthy();
+    cleanup();
+    renderDashboard(minor, { getting_started_stats: { first_product: true } }, { ...creator, dashboardOmnibar: true });
+    expect(screen.queryByRole("link", { name: /^(New product|Create your first product)$/u })).toBeNull();
   });
 });

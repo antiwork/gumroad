@@ -8,6 +8,9 @@
   <% if PUBLIC_STORAGE_CDN_S3_PROXY_HOST %>
     <link rel="dns-prefetch" href="<%= "//#{URI.parse(PUBLIC_STORAGE_CDN_S3_PROXY_HOST).host}" %>">
   <% end %>
+  <% if inertia_page&.dig(:props, :omnibar_navigation) && !inertia_page.dig(:props, :is_mobile_app_web_view) %>
+    <%= preload_link_tag "/fonts/ABCFavorit-Regular.woff2", as: "font", type: "font/woff2", crossorigin: "anonymous" %>
+  <% end %>
   <%= action_cable_meta_tag %>
   <%= vite_client_tag %>
   <%= vite_react_refresh_tag(nonce: SecureHeaders.content_security_policy_script_nonce(request)) %>

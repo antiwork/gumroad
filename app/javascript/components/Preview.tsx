@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { PageSearchProvider } from "$app/components/PageSearch";
 import { useElementDimensions } from "$app/components/useElementDimensions";
 
 export const Preview = ({
@@ -26,7 +27,7 @@ export const Preview = ({
           ...style,
         }}
       >
-        {children}
+        <PageSearchProvider enabled={false}>{children}</PageSearchProvider>
       </div>
     </div>
   );

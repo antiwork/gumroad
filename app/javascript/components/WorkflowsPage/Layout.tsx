@@ -14,19 +14,22 @@ type LayoutProps = {
   // config) — required whenever a preview is shown, since the preview is of emails.
   emailFrom?: string;
   empty?: boolean;
+  // The list page, which the sidebar names. A workflow's own pages keep its name as their title.
+  inNav?: boolean;
 };
 
-export const Layout = ({ title, actions, navigation, children, preview, emailFrom, empty }: LayoutProps) => {
+export const Layout = ({ title, actions, navigation, children, preview, emailFrom, empty, inNav }: LayoutProps) => {
   const headerRef = usePageHeaderOffset();
 
   return (
     <>
       <PageHeader
         ref={headerRef}
-        className="sticky top-0 z-10 bg-body"
+        sticky
         title={title}
         actions={actions}
         {...(empty && { empty })}
+        {...(inNav && { inNav })}
       >
         {navigation ?? null}
       </PageHeader>

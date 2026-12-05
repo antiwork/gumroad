@@ -4,8 +4,8 @@ import React from "react";
 import { cast } from "$app/utils/cast";
 
 import { NavigationButtonInertia } from "$app/components/NavigationButton";
+import { useHasPageSearchHost } from "$app/components/PageSearch";
 import { Search } from "$app/components/Search";
-import { InHeaderNav } from "$app/components/ui/PageHeader";
 
 type Props = {
   query: string;
@@ -19,15 +19,17 @@ type PageProps = {
 
 export const HeaderButtons = ({ query, setQuery }: Props) => {
   const { can_create_product: canCreateProduct, has_products: hasProducts } = cast<PageProps>(usePage().props);
+  // The top bar's + menu creates products from every page.
+  const createInTopBar = useHasPageSearchHost();
 
   return (
     <>
       {hasProducts ? <Search value={query} onSearch={setQuery} placeholder="Search products" /> : null}
-      <InHeaderNav>
+      {createInTopBar ? null : (
         <NavigationButtonInertia href={Routes.new_product_path()} disabled={!canCreateProduct} color="accent">
           New product
         </NavigationButtonInertia>
-      </InHeaderNav>
+      )}
     </>
   );
 };

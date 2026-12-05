@@ -4,8 +4,10 @@ import React from "react";
 import { EmailTab } from "$app/data/installments";
 
 import { Button } from "$app/components/Button";
+import { useLoggedInUser } from "$app/components/LoggedInUser";
+import { useHasPageSearchHost } from "$app/components/PageSearch";
 import { Search } from "$app/components/Search";
-import { InHeaderNav, PageHeader } from "$app/components/ui/PageHeader";
+import { PageHeader } from "$app/components/ui/PageHeader";
 import { Tab, Tabs } from "$app/components/ui/Tabs";
 
 type LayoutProps = {
@@ -30,23 +32,21 @@ export const EmailsLayout = ({
   empty,
 }: LayoutProps) => {
   const title = selectedTab === "subscribers" ? "Subscribers" : "Emails";
+  // The top bar's + menu creates emails from every page.
+  const createInTopBar = useHasPageSearchHost();
 
   const defaultActions = (
     <>
       {hasPosts && onQueryChange ? (
         <Search value={query ?? ""} onSearch={onQueryChange} placeholder="Search emails" />
       ) : null}
-      {!hideNewButton && (
-        <InHeaderNav>
-          <NewEmailButton />
-        </InHeaderNav>
-      )}
+      {!hideNewButton && !createInTopBar && <NewEmailButton />}
     </>
   );
 
   return (
     <div>
-      <PageHeader title={title} actions={actions ?? defaultActions} empty={hasPosts === false || empty === true}>
+      <PageHeader title={title} inNav actions={actions ?? defaultActions} empty={hasPosts === false || empty === true}>
         <Tabs>
           <Tab asChild isSelected={selectedTab === "published"}>
             <Link href={Routes.published_emails_path()}>Published</Link>
@@ -68,6 +68,9 @@ export const EmailsLayout = ({
 };
 
 export const NewEmailButton = ({ copyFrom }: { copyFrom?: string } = {}) => {
+  const user = useLoggedInUser();
+  if (user?.dashboardOmnibar && !user.policies.installment.create) return null;
+
   const href = copyFrom ? Routes.new_email_path({ copy_from: copyFrom }) : Routes.new_email_path();
 
   return (

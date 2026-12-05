@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class HelpCenter::ArticlesController < HelpCenter::BaseController
+  share_omnibar_navigation only: %i[index show]
+
   before_action :redirect_legacy_articles, only: :show
 
   def index

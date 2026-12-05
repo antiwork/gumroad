@@ -2,7 +2,6 @@ import { Search as SearchIcon, X } from "@boxicons/react";
 import * as React from "react";
 
 import { Button } from "$app/components/Button";
-import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { useHasPageSearchHost, useRegisterPageSearch } from "$app/components/PageSearch";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { Input } from "$app/components/ui/Input";
@@ -47,14 +46,12 @@ export const Search = ({ onSearch, value, placeholder = "Search", label }: Searc
     setSearchQuery(value);
   }, [value]);
 
-  // Under the header nav the dashboard's search bar does this page's searching too, so the page
-  // shows no second search control: only what it is filtered by, and a way to clear it.
-  const headerNav = React.useContext(HeaderNavContext);
-  const inSearchBar = useHasPageSearchHost() && headerNav;
-  useRegisterPageSearch(
-    { label: label ?? (placeholder === "Search" ? "Search this page" : placeholder), value, onSearch },
-    inSearchBar,
-  );
+  const inSearchBar = useHasPageSearchHost();
+  useRegisterPageSearch({
+    label: label ?? (placeholder === "Search" ? "Search this page" : placeholder),
+    value,
+    onSearch,
+  });
   if (inSearchBar) {
     return value ? (
       <Button aria-label={`Clear search for ${value}`} onClick={() => onSearch("")} className="max-w-60">

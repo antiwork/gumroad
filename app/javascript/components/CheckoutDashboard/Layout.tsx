@@ -47,7 +47,7 @@ const Header = ({
   actions?: React.ReactNode;
   empty?: boolean;
 }) => (
-  <PageHeader title="Checkout" actions={actions} {...(empty && { empty })}>
+  <PageHeader title="Checkout" inNav actions={actions} {...(empty && { empty })}>
     <Tabs>
       {pages.map((page) => (
         <Tab key={page} isSelected={page === currentPage} asChild>

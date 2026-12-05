@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class SubscriptionsController < ApplicationController
+  share_omnibar_navigation only: :manage
+
   include PageMeta::Product
 
   PUBLIC_ACTIONS = %i[manage unsubscribe_by_user].freeze
