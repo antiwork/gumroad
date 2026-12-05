@@ -13,6 +13,11 @@ class RelaunchCohortAssignmentService
   # active sellers are the prevention arm's own business, and never_sold sellers have nothing to
   # relaunch.
   COHORT_STATES = %w[at_risk dormant lapsed].freeze
+  # A seller we cannot email is not in the trial: they would sit in an arm without ever meeting the
+  # treatment. The nightly pass knows who is confirmed, unbanned and has an audience; the rest of the
+  # send gate ($100 lifetime and a completed payout) is applied when the prompt is picked, and a
+  # seller who fails that part stays counted, which is what intent-to-treat means.
+  # They are assigned on the first night they pass the cheap gate instead.
 
   # Returns the number of sellers this pass newly assigned.
   def self.call(rows, now: Time.current)
@@ -51,6 +56,8 @@ class RelaunchCohortAssignmentService
 
       last_sale_at = row[:last_sale_at]
       return if last_sale_at.nil?
+      return if row[:send_eligible] != true
+      return unless row.fetch(:reachable_audience_count, 0).to_i.positive?
 
       prior_year_gmv = row.fetch(:net_gmv_365d_cents, 0).to_i
       gmv_band = Marketing::HoldoutAssignment.gmv_band_for(prior_year_gmv)

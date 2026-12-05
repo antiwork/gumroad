@@ -7,12 +7,15 @@ describe RelaunchCohortAssignmentService do
   let(:seller) { create(:user) }
   let(:program) { Marketing::HoldoutAssignment::RELAUNCH_V1 }
 
-  def row_for(state:, days_since_sale: nil, gmv_365d_cents: 0, user: seller)
+  # The columns of a SellerLifecycleDaily row the service reads.
+  def row_for(state:, days_since_sale: nil, gmv_365d_cents: 0, user: seller, send_eligible: true, audience: 1)
     {
       user_id: user.id,
       state:,
       last_sale_at: days_since_sale && (now - days_since_sale.days),
       net_gmv_365d_cents: gmv_365d_cents,
+      send_eligible:,
+      reachable_audience_count: audience,
     }
   end
 
@@ -72,6 +75,30 @@ describe RelaunchCohortAssignmentService do
   it "leaves out a cohort seller with no sale date" do
     expect(described_class.call([row_for(state: "lapsed")], now:)).to eq(0)
     expect(assignment_for).to be_nil
+  end
+
+  it "leaves out a seller it cannot email" do
+    unconfirmed = create(:user)
+    no_audience = create(:user)
+
+    count = described_class.call(
+      [
+        row_for(state: "lapsed", days_since_sale: 400, user: unconfirmed, send_eligible: false),
+        row_for(state: "lapsed", days_since_sale: 400, user: no_audience, audience: 0),
+      ],
+      now:
+    )
+
+    expect(count).to eq(0)
+    expect(assignment_for(unconfirmed)).to be_nil
+    expect(assignment_for(no_audience)).to be_nil
+  end
+
+  it "assigns a seller on the night they first become reachable" do
+    row = row_for(state: "lapsed", days_since_sale: 400, send_eligible: false)
+
+    expect(described_class.call([row], now:)).to eq(0)
+    expect(described_class.call([row.merge(send_eligible: true)], now: now + 1.day)).to eq(1)
   end
 
   it "assigns nobody new on a second pass and never rewrites a frozen coin" do

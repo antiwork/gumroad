@@ -115,6 +115,8 @@ describe SellerLifecycleDailyRefreshService do
   # when they trigger, not when they first open Relaunch (gp#5125).
   it "freezes a Relaunch assignment for a seller it puts in the cohort" do
     purchase = buy!(days_ago: 400, price_cents: 4_000)
+    # A seller with no audience cannot be mailed, so they are not in the trial yet.
+    create(:follower, followed_id: seller.id, created_at: now - 40.days, confirmed_at: now - 40.days)
 
     refresh!
 
@@ -127,6 +129,7 @@ describe SellerLifecycleDailyRefreshService do
 
   it "does not put an active seller in the Relaunch cohort" do
     buy!(days_ago: 10)
+    create(:follower, followed_id: seller.id, created_at: now - 40.days, confirmed_at: now - 40.days)
 
     refresh!
 
