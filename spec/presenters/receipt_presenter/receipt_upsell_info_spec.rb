@@ -86,4 +86,16 @@ describe "receipt email with a receipt upsell", type: :mailer do
     expect(body).to include("Finish the set")
     expect(body).to include("Second thing")
   end
+
+  it "keeps the offered product out of the recommendation block under the offer" do
+    Feature.activate_user(:receipt_upsell, seller)
+    other = create(:product, user: seller, name: "Third thing")
+    allow(RecommendedProducts::CheckoutService).to receive(:fetch_for_receipt).and_return(
+      [offered, other].map { RecommendedProducts::ProductInfo.new(_1, source: RecommendedProducts::ProductInfo::CREATOR_FEATURED) }
+    )
+
+    presenter = ReceiptPresenter.new(purchase, for_email: true)
+    expect(presenter.receipt_upsell_info.present?).to eq(true)
+    expect(presenter.recommended_products_info.products.map { _1[:name] }).to eq(["Third thing"])
+  end
 end

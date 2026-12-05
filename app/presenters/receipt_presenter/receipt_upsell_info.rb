@@ -16,6 +16,12 @@ class ReceiptPresenter::ReceiptUpsellInfo
     source_product&.receipt_upsell_text.presence || "You might also like"
   end
 
+  # The offered product's id, so the receipt's recommendation block under the offer card does not
+  # recommend the same product again.
+  def product_id
+    offered_product&.id
+  end
+
   def product
     return unless present?
 
