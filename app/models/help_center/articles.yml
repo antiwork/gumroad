@@ -97,7 +97,7 @@
 - id: 74
   slug: "74-the-analytics-dashboard"
   title: "The sales analytics dashboard"
-  description: "In this article: Terms to know Diving into the data Churn Referrers Locations Exporting a customer sales CSV How to read your CSV Once you've started accruing sales, "
+  description: "Read your sales chart, understand the checkout funnel, and track churn. See where sales come from and how to read your sales CSV."
   category_id: <%= HelpCenter::Category::START_SELLING.id %>
 - id: 76
   slug: "76-license-keys"

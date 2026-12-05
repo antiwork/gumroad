@@ -325,7 +325,25 @@ module PurchaseErrorCode
       error_code == PAYPAL_PAYEE_COMPLIANCE_VIOLATION
   end
 
+  # Issuer declines that say "not now" rather than "never": a later attempt can succeed. Anything
+  # else (lost/stolen/pickup/fraudulent, expired_card, do_not_try_again, invalid numbers,
+  # authentication_required, ...) is a hard decline and is never retried.
+  SOFT_DECLINE_CODES = %w[
+    insufficient_funds
+    generic_decline
+    do_not_honor
+    processing_error
+    issuer_not_available
+    try_again_later
+    reenter_transaction
+    card_velocity_exceeded
+    withdrawal_count_limit_exceeded
+  ].freeze
+
   def self.is_error_retryable?(error_code)
-    error_code == STRIPE_INSUFFICIENT_FUNDS
+    code = error_code.to_s
+    return true if code == STRIPE_INSUFFICIENT_FUNDS
+
+    SOFT_DECLINE_CODES.include?(code.delete_prefix("card_declined_")) && code.start_with?("card_declined_")
   end
 end

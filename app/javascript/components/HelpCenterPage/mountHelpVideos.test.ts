@@ -3,12 +3,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  createJWPlayer: vi.fn(),
+  createPlayer: vi.fn(),
   trackHelpVideoEvent: vi.fn(),
 }));
 
-vi.mock("$app/utils/jwPlayer", () => ({
-  createJWPlayer: mocks.createJWPlayer,
+vi.mock("$app/utils/videoPlayer", () => ({
+  createPlayer: mocks.createPlayer,
 }));
 
 vi.mock("$app/data/google_analytics", () => ({
@@ -31,7 +31,7 @@ const makePlayer = () => {
 describe("mountHelpVideos", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
-    mocks.createJWPlayer.mockReset();
+    mocks.createPlayer.mockReset();
     mocks.trackHelpVideoEvent.mockReset();
   });
 
@@ -39,10 +39,10 @@ describe("mountHelpVideos", () => {
     vi.restoreAllMocks();
   });
 
-  it("sets up JW Player for each help video placeholder", async () => {
+  it("sets up a player for each help video placeholder", async () => {
     const { mountHelpVideos } = await import("./mountHelpVideos");
     const player = makePlayer();
-    mocks.createJWPlayer.mockResolvedValue(player);
+    mocks.createPlayer.mockResolvedValue(player);
 
     document.body.innerHTML = `
       <div
@@ -56,7 +56,7 @@ describe("mountHelpVideos", () => {
     const cleanup = mountHelpVideos(document.body);
     await Promise.resolve();
 
-    expect(mocks.createJWPlayer).toHaveBeenCalledWith(
+    expect(mocks.createPlayer).toHaveBeenCalledWith(
       "help-video-0",
       expect.objectContaining({
         width: "100%",
@@ -71,6 +71,9 @@ describe("mountHelpVideos", () => {
       }),
     );
 
+    // The native player's frame is absolutely positioned, so the placeholder has to be its box.
+    expect(document.getElementById("help-video-0")?.classList).toContain("relative");
+
     cleanup();
     expect(player.remove).toHaveBeenCalled();
   });
@@ -78,7 +81,7 @@ describe("mountHelpVideos", () => {
   it("tracks start, progress marks, and complete once each", async () => {
     const { mountHelpVideos } = await import("./mountHelpVideos");
     const player = makePlayer();
-    mocks.createJWPlayer.mockResolvedValue(player);
+    mocks.createPlayer.mockResolvedValue(player);
 
     document.body.innerHTML = `
       <div
@@ -117,6 +120,6 @@ describe("mountHelpVideos", () => {
     mountHelpVideos(document.body);
     await Promise.resolve();
 
-    expect(mocks.createJWPlayer).not.toHaveBeenCalled();
+    expect(mocks.createPlayer).not.toHaveBeenCalled();
   });
 });

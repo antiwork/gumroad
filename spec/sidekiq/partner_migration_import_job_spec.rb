@@ -50,6 +50,23 @@ describe PartnerMigrationImportJob do
     end
   end
 
+  it "imports a Lemon Squeezy product from the download link that the API gives at that moment" do
+    file_url = LemonSqueezy::Api.file_url(1001)
+    stub_request(:get, file_url).with(headers: { "Authorization" => "Bearer ls-key" })
+      .to_return(lemon_squeezy_response(data: { id: "1001", attributes: { name: "Icon Pack v2.zip", download_url: "https://files.example.com/pack.zip" } }))
+    products, = PartnerMigration.normalize_products([{ external_product_id: "10", name: "Icon Pack", price: 300, customizable_price: true, files: [{ url: file_url, display_name: "Icon Pack v2" }] }])
+    migration, = PartnerMigration.create_for!(oauth_application: PartnerMigration.lemon_squeezy_application, external_user_id: "77", products:)
+    migration.update!(source_api_key: "ls-key")
+    migration.claim!(seller, expected_code_digest: migration.code_digest)
+
+    described_class.new.perform(migration.id)
+
+    product = seller.links.sole
+    expect(product).to have_attributes(name: "Icon Pack", price_cents: 300, customizable_price: true, draft: true)
+    expect(product.product_files.alive.sole.url).to end_with("/original/Icon Pack v2.zip")
+    expect(migration.reload).to have_attributes(status: PartnerMigration::STATUS_COMPLETED, source_api_key: nil)
+  end
+
   it "imports each product as a draft with its variants, files, cover, and thumbnail" do
     migration = create_claimed_migration([product_attributes])
 
@@ -132,6 +149,27 @@ describe PartnerMigrationImportJob do
       "1" => { "product_id" => seller.links.sole.external_id },
     )
     expect(migration.status).to eq(PartnerMigration::STATUS_FAILED)
+  end
+
+  it "records a product with an adult keyword in its name without downloading its files" do
+    # The file URL does not exist, so a download would report its own error instead of this one.
+    migration = create_claimed_migration([product_attributes.merge(external_product_id: "NSFW Pack", name: "NSFW Pack", files: [{ url: "https://files.example.com/nsfw-pack.zip" }])])
+
+    described_class.new.perform(migration.id)
+
+    expect(migration.reload.results).to eq("0" => { "error" => "Validation failed: Adult keywords are not allowed" })
+    expect(seller.links).to be_empty
+    expect(SsrfFilter).not_to have_received(:get)
+  end
+
+  it "records a product priced above the unverified maximum without downloading its files" do
+    migration = create_claimed_migration([product_attributes.merge(price: 600_000)])
+
+    described_class.new.perform(migration.id)
+
+    expect(migration.reload.results).to eq("0" => { "error" => "Validation failed: Sorry, we don't support pricing products above $5,000." })
+    expect(seller.links).to be_empty
+    expect(SsrfFilter).not_to have_received(:get)
   end
 
   it "imports a catalog above the daily editor quota", :enforce_product_creation_limit do

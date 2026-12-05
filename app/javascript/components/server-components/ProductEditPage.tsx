@@ -99,6 +99,7 @@ type Props = {
   is_tiered_membership: boolean;
   can_close_membership_tiers: boolean;
   is_listed_on_discover: boolean;
+  discover_reasons: Record<string, boolean>;
   is_physical: boolean;
   profile_sections: ProfileSection[];
   taxonomies: Taxonomy[];
@@ -142,10 +143,12 @@ const createContextValue = (props: Props) => ({
   uniquePermalink: props.unique_permalink,
   refundPolicies: props.refund_policies,
   thumbnail: props.thumbnail,
+  setThumbnail: () => {},
   currencyType: props.currency_type,
   isTieredMembership: props.is_tiered_membership,
   canCloseMembershipTiers: props.can_close_membership_tiers,
   isListedOnDiscover: props.is_listed_on_discover,
+  discoverReasons: props.discover_reasons,
   isPhysical: props.is_physical,
   profileSections: props.profile_sections,
   taxonomies: props.taxonomies,
@@ -582,6 +585,9 @@ const ProductEditPage = (props: Props) => {
       return updated;
     });
   const [existingFiles, setExistingFiles] = React.useState(props.existing_files);
+  // Page-owned so a tab that unmounts and mounts again (the editor's tabs are sibling routes)
+  // reads the thumbnail uploaded in this session instead of the page-load payload.
+  const [thumbnail, setThumbnail] = React.useState<Thumbnail | null>(props.thumbnail);
   const [{ router, claimTabMove }] = React.useState(() => createProductEditRouter(routes));
   React.useEffect(() => claimPopstate(claimTabMove), [claimTabMove]);
 
@@ -975,6 +981,8 @@ const ProductEditPage = (props: Props) => {
       currencyType,
       existingFiles,
       setExistingFiles,
+      thumbnail,
+      setThumbnail,
       updateProduct,
       save,
       saving,
@@ -996,6 +1004,8 @@ const ProductEditPage = (props: Props) => {
       updateProduct,
       existingFiles,
       setExistingFiles,
+      thumbnail,
+      setThumbnail,
       filesById,
       variantIdMappings,
       richContentIdMappings,

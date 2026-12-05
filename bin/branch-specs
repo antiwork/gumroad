@@ -179,6 +179,7 @@ FANOUT = {
   # authorize screens live in oauth_authorizations*_spec.rb.
   %r{\Aapp/views/doorkeeper/} => %w[spec/requests/oauth_authorizations_spec.rb spec/requests/oauth_authorize_scope_list_spec.rb],
   %r{\Aspec/support/dynamodb\.rb\z} => %w[spec/services/email_engagement_dynamo_store_spec.rb],
+  %r{\Aspec/fixtures/serr/} => %w[spec/services/serr/report_builder_spec.rb spec/services/serr/lodgment_spec.rb],
   # Harvest 2026-09-12, round 3. Shared components whose consumers span
   # more than one flow ESCALATE. Do not raise MAX_SELECTED_FILES to keep
   # an incomplete union (RichTextEditor importer-complete union is 157).

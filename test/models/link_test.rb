@@ -3139,13 +3139,35 @@ class LinkTest < ActiveSupport::TestCase
   end
 
   test "html_safe_description adds a protocol to protocol-relative URLs" do
-    product = create_product(description: "<iframe src='//cdn.iframe.ly'></iframe><img src='//example.com/image.jpg'>")
-    assert_equal "<iframe src=\"http://cdn.iframe.ly\"></iframe><img src=\"http://example.com/image.jpg\">", product.html_safe_description
+    product = create_product(description: "<img src='//example.com/image.jpg'>")
+    assert_equal "<img src=\"http://example.com/image.jpg\">", product.html_safe_description
   end
 
-  test "html_safe_description keeps an iframely.net iframe" do
+  test "html_safe_description plays an embed Iframely framed in the provider's player" do
     product = create_product(description: "<iframe src=\"https://iframely.net/api/iframe?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DzumvXpa7kGY&key=31708e31\" allowfullscreen></iframe>")
-    assert_includes product.html_safe_description, "iframely.net/api/iframe"
+    assert_equal %(<iframe src="https://www.youtube-nocookie.com/embed/zumvXpa7kGY" allowfullscreen></iframe>), product.html_safe_description
+  end
+
+  test "html_safe_description shows an embed Iframely framed in Gumroad's frame when no provider plays it" do
+    product = create_product(description: %(<iframe src="//cdn.iframe.ly/api/iframe?url=https%3A%2F%2Fexample.com%2Fposts%2Flaunch&amp;key=1234"></iframe>))
+    assert_equal %(<iframe src="#{PROTOCOL}://#{DOMAIN}/media_embeds/frame?url=https%3A%2F%2Fexample.com%2Fposts%2Flaunch"></iframe>), product.html_safe_description
+  end
+
+  test "html_safe_description removes a frame Iframely served that names no page" do
+    product = create_product(description: %(before<iframe src="//cdn.iframe.ly/api/iframe?key=0123abcd"></iframe><iframe src="https://iframely.net/api/iframe"></iframe>after))
+    assert_equal "beforeafter", product.html_safe_description
+  end
+
+  test "html_safe_description keeps a media provider's player with its title" do
+    product = create_product(description: %(<div style="left: 0; width: 100%; height: 0; position: relative; padding-bottom: 56.25%;"><iframe src="https://www.youtube-nocookie.com/embed/Qku-fDzi3Os" title="Launch" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;" allowfullscreen allow="encrypted-media *;" onload="alert(1)"></iframe></div>))
+
+    assert_equal %(<div style="width:100%;height:0;position:relative;padding-bottom:56.25%;"><iframe src="https://www.youtube-nocookie.com/embed/Qku-fDzi3Os" title="Launch" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;" allowfullscreen allow="encrypted-media *;"></iframe></div>), product.html_safe_description
+  end
+
+  test "html_safe_description removes a frame that only looks like a media provider's player" do
+    product = create_product(description: %(before<iframe src="https://www.youtube-nocookie.com.example.com/embed/Qku-fDzi3Os"></iframe><iframe src="http://www.youtube-nocookie.com/embed/Qku-fDzi3Os"></iframe>after))
+
+    assert_equal "beforeafter", product.html_safe_description
   end
 
   test "html_safe_description removes an iframe from an untrusted host" do
@@ -3158,17 +3180,16 @@ class LinkTest < ActiveSupport::TestCase
     assert_equal "some textevil script", product.html_safe_description
   end
 
-  test "html_safe_description removes a non-embed.js iframe.ly script but keeps embed.js" do
-    removed = create_product(description: "some text<script src='https://cdn.iframe.ly/script.js'></script>evil script")
-    assert_equal "some textevil script", removed.html_safe_description
-
-    kept = create_product(description: "some text<script src='https://cdn.iframe.ly/embed.js'></script>evil script")
-    assert_equal "some text<script src=\"https://cdn.iframe.ly/embed.js\"></script>evil script", kept.html_safe_description
+  test "html_safe_description removes Iframely's scripts, which nothing needs once its embeds are rewritten" do
+    %w[script.js embed.js].each do |script|
+      product = create_product(description: "some text<script src='https://cdn.iframe.ly/#{script}'></script>evil script")
+      assert_equal "some textevil script", product.html_safe_description
+    end
   end
 
   test "html_safe_description strips unsafe and unknown tags and attributes" do
     description = "<h1><span>Heading in span</span></h1><b>Bold</b><p><style>color: red</style><strong class=\"something\">Strong</strong></p><p onclick=\"alert('hi')\"><em>Italic</em></p><p><u>Underline</u></p><p><s>Strkethrough</s></p><h1>Heading 1</h1><h2>Heading 2</h2><h3>Heading 3</h3><h4>Heading 4</h4><h5>Heading 5</h5><h6>Heading 6</h6><pre><code>Code</code></pre><ul><li>Bullet list</li></ul><ol><li>Numbered list</li></ol><p>Horizontal line</p><hr><blockquote><p>Quote</p></blockquote><p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/\">Link</a></p><figure><img src=\"https://example.com/test.jpg\"><p class=\"figcaption\">Image</p></figure><div class=\"tiptap__raw\"><div><div style=\"left: 0; width: 100%; height: 0; position: relative; padding-bottom: 56.25%;\"><iframe src=\"//cdn.iframe.ly/api/iframe?url=https%3A%2F%2Fyoutu.be%2Fu80Ey6lSRyE&amp;key=1234\" style=\"top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;\" allowfullscreen=\"\" scrolling=\"no\" allow=\"accelerometer *; clipboard-write *; encrypted-media *; gyroscope *; picture-in-picture *; web-share *;\"></iframe></div></div></div><div class=\"tiptap__raw\"><div class=\"iframely-embed\" style=\"max-width: 550px;\"><div class=\"iframely-responsive\" style=\"padding-bottom: 56.25%;\"><a href=\"https://twitter.com/shl/status/1678978982019223553\" data-iframely-url=\"//cdn.iframe.ly/api/iframe?url=https%3A%2F%2Ftwitter.com%2Fshl%2Fstatus%2F1678978982019223553&amp;key=1234\"></a></div></div><script async=\"\" src=\"//cdn.iframe.ly/embed.js\" charset=\"utf-8\"></script></div><p><br></p><a class=\"tiptap__button button primary\" target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://example.com/\">Button</a><a href=\"javascript:void(0)\">Click me</a><br><script>var a = 2;</script><iframe src=\"https://example.com\">Lorem ipsum</iframe><public-file-embed id=\"1234567890abcdef\"></public-file-embed>"
-    expected = %(<h1><span>Heading in span</span></h1><b>Bold</b><p><strong class="something">Strong</strong></p><p><em>Italic</em></p><p><u>Underline</u></p><p><s>Strkethrough</s></p><h1>Heading 1</h1><h2>Heading 2</h2><h3>Heading 3</h3><h4>Heading 4</h4><h5>Heading 5</h5><h6>Heading 6</h6><pre><code>Code</code></pre><ul><li>Bullet list</li></ul><ol><li>Numbered list</li></ol><p>Horizontal line</p><hr><blockquote><p>Quote</p></blockquote><p><a target="_blank" rel="noopener noreferrer nofollow" href="https://example.com/">Link</a></p><figure><img src="https://example.com/test.jpg"><p class="figcaption">Image</p></figure><div class="tiptap__raw"><div><div style="width:100%;height:0;position:relative;padding-bottom:56.25%;"><iframe src="http://cdn.iframe.ly/api/iframe?url=https%3A%2F%2Fyoutu.be%2Fu80Ey6lSRyE&amp;key=1234" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;" allowfullscreen="" scrolling="no" allow="accelerometer *; clipboard-write *; encrypted-media *; gyroscope *; picture-in-picture *; web-share *;"></iframe></div></div></div><div class="tiptap__raw">\n<div class="iframely-embed" style="max-width:550px;"><div class="iframely-responsive" style="padding-bottom:56.25%;"><a href="https://twitter.com/shl/status/1678978982019223553" data-iframely-url="//cdn.iframe.ly/api/iframe?url=https%3A%2F%2Ftwitter.com%2Fshl%2Fstatus%2F1678978982019223553&amp;key=1234"></a></div></div>\n<script src="http://cdn.iframe.ly/embed.js" charset="utf-8"></script>\n</div><p><br></p><a class="tiptap__button button primary" target="_blank" rel="noopener noreferrer nofollow" href="https://example.com/">Button</a><a>Click me</a><br><public-file-embed id="1234567890abcdef"></public-file-embed>)
+    expected = %(<h1><span>Heading in span</span></h1><b>Bold</b><p><strong class="something">Strong</strong></p><p><em>Italic</em></p><p><u>Underline</u></p><p><s>Strkethrough</s></p><h1>Heading 1</h1><h2>Heading 2</h2><h3>Heading 3</h3><h4>Heading 4</h4><h5>Heading 5</h5><h6>Heading 6</h6><pre><code>Code</code></pre><ul><li>Bullet list</li></ul><ol><li>Numbered list</li></ol><p>Horizontal line</p><hr><blockquote><p>Quote</p></blockquote><p><a target="_blank" rel="noopener noreferrer nofollow" href="https://example.com/">Link</a></p><figure><img src="https://example.com/test.jpg"><p class="figcaption">Image</p></figure><div class="tiptap__raw"><div><div style="width:100%;height:0;position:relative;padding-bottom:56.25%;"><iframe src="https://www.youtube-nocookie.com/embed/u80Ey6lSRyE" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;" allowfullscreen="" scrolling="no" allow="accelerometer *; clipboard-write *; encrypted-media *; gyroscope *; picture-in-picture *; web-share *;"></iframe></div></div></div><div class="tiptap__raw"><div style="max-width:550px;"><div style="width:100%;height:600px;position:relative;"><iframe src="https://platform.twitter.com/embed/Tweet.html?dnt=true&amp;id=1678978982019223553" title="X" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;" allowfullscreen allow="accelerometer *; clipboard-write *; encrypted-media *; fullscreen *; gyroscope *; picture-in-picture *; web-share *;"></iframe></div></div></div><p><br></p><a class="tiptap__button button primary" target="_blank" rel="noopener noreferrer nofollow" href="https://example.com/">Button</a><a>Click me</a><br><public-file-embed id="1234567890abcdef"></public-file-embed>)
     product = create_product(description:)
 
     assert_equal expected, product.html_safe_description

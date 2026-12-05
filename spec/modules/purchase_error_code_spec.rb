@@ -3,6 +3,24 @@
 require "spec_helper"
 
 describe PurchaseErrorCode do
+  describe ".is_error_retryable?" do
+    it "retries soft issuer declines, including insufficient funds" do
+      %w[card_declined_insufficient_funds card_declined_generic_decline card_declined_do_not_honor
+         card_declined_try_again_later card_declined_issuer_not_available].each do |code|
+        expect(described_class.is_error_retryable?(code)).to be(true), code
+      end
+    end
+
+    it "never retries hard declines or unrelated codes" do
+      %w[card_declined_lost_card card_declined_stolen_card card_declined_pickup_card card_declined_fraudulent
+         card_declined_do_not_try_again card_declined_expired_card card_declined_authentication_required
+         expired_card incorrect_number generic_decline].each do |code|
+        expect(described_class.is_error_retryable?(code)).to be(false), code
+      end
+      expect(described_class.is_error_retryable?(nil)).to be(false)
+    end
+  end
+
   describe ".for_processor_error" do
     it "names the cause when the seller's account cannot receive the transfer" do
       expect(described_class.for_processor_error("insufficient_capabilities_for_transfer"))

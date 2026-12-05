@@ -8,7 +8,7 @@ describe Collaborator do
   end
 
   describe "validations" do
-    it { is_expected.to validate_numericality_of(:affiliate_basis_points).is_greater_than_or_equal_to(1_00).is_less_than_or_equal_to(50_00).allow_nil }
+    it { is_expected.to validate_numericality_of(:affiliate_basis_points).is_greater_than_or_equal_to(1_00).is_less_than_or_equal_to(99_00).allow_nil }
 
     context "when another record exists" do
       before { create(:collaborator) }

@@ -2,6 +2,7 @@
 
 class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
+  URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments price quantity call_start_time force_new_subscription accepted_offer_id].freeze
 
   include Rails.application.routes.url_helpers
   include ActionView::Helpers::SanitizeHelper
@@ -83,7 +84,7 @@ class CheckoutPresenter
   def checkout_arrival_props(params:, user: checkout_user(params))
     {
       clear_cart: false,
-      **add_single_product_props(params:, user:),
+      **add_url_products_props(params:, user:),
       **checkout_wishlist_props(params:),
       **checkout_wishlist_gift_props(params:),
     }
@@ -99,18 +100,17 @@ class CheckoutPresenter
   end
 
   # The product link adds nothing because its tier, or every tier, is closed or sold out (see
-  # add_single_product_props), so the page has to say why. Name the product and its real state, and
+  # add_url_products_props), so the page has to say why. Name the product and its real state, and
   # link to the product page: "pick another option" is a dead end on a single-tier membership, and
   # the /checkout link carries no way back on its own.
   def sold_out_arrival_notice(params:)
-    product = single_product(params)
+    line_params = url_line_params(params)
+    # The notice holds one product, so a list names its first unavailable one.
+    product = url_products(params).find { no_selectable_tier?(_1, _1.cart_item(line_params)) }
     return if product.blank?
 
-    cart_item = product.cart_item(params)
-    return unless no_selectable_tier?(product, cart_item)
-
     tiers = product.tiers.alive.to_a
-    requested = tiers.find { _1.external_id == params[:option] }
+    requested = tiers.find { _1.external_id == line_params[:option] }
     message = if requested && tiers.many?
       # The default tier is named "Untitled"; checkout shows it under the product's name.
       tier = requested.name.blank? || requested.name == "Untitled" ? "This tier of #{product.name}" : "#{product.name} (#{requested.name})"
@@ -394,20 +394,29 @@ class CheckoutPresenter
     def params_add_products(params:, user:)
       {
         add_products: [],
-        **add_single_product_props(params:, user:),
+        **add_url_products_props(params:, user:),
         **checkout_wishlist_props(params:),
         **checkout_wishlist_gift_props(params:),
       }
     end
 
-    def add_single_product_props(params:, user:)
-      product = single_product(params, user:)
-      cart_item = product.cart_item(params) if product
-      # No selectable tier (closed or sold out): arriving would add a zero-quantity, $0 line.
-      product = nil if product && no_selectable_tier?(product, cart_item)
+    def add_url_products_props(params:, user:)
+      line_params = url_line_params(params)
       {
-        add_products: [checkout_product(product, cart_item, params, arrival: true)].compact
+        add_products: url_products(params, user:).filter_map do |product|
+          cart_item = product.cart_item(line_params)
+          # No selectable tier (closed or sold out): arriving would add a zero-quantity, $0 line.
+          next if no_selectable_tier?(product, cart_item)
+
+          checkout_product(product, cart_item, line_params, arrival: true)
+        end
       }
+    end
+
+    # `option`, `price`, `quantity` and the other line params describe one line, so they only
+    # apply when the URL names one product. A list adds each product at its defaults.
+    def url_line_params(params)
+      url_permalinks(params).many? ? params.except(*URL_LINE_PARAMS) : params
     end
 
     # Preserve cart_item's fallback from a closed tier to an open tier.
@@ -460,8 +469,16 @@ class CheckoutPresenter
       params[:username] && User.find_by_username(params[:username])
     end
 
-    def single_product(params, user: checkout_user(params))
-      params[:product] && (user ? Link.fetch_leniently(params[:product], user:) : Link.find_by_unique_permalink(params[:product]))
+    # `product` is one permalink, or a list of them (one link that fills the cart). Unknown
+    # permalinks are skipped, and the list stops at what a cart can hold.
+    def url_products(params, user: checkout_user(params))
+      url_permalinks(params).filter_map do |permalink|
+        user ? Link.fetch_leniently(permalink, user:) : Link.find_by_unique_permalink(permalink)
+      end.uniq
+    end
+
+    def url_permalinks(params)
+      Array.wrap(params[:product]).select { _1.is_a?(String) && _1.present? }.uniq.first(Cart::MAX_ALLOWED_CART_PRODUCTS)
     end
 
     def checkout_wishlist_with_products(params)
@@ -501,6 +518,7 @@ class CheckoutPresenter
     end
 
     def product_common(product, recommended_by:, restrict_shipping_countries: true)
+      paypal_account = product.user.merchant_account(PaypalChargeProcessor.charge_processor_id)
       buyer_currency_display = buyer_currency_display_props(product:, price_cents: product.price_cents, ip:)
       shippable_country_codes = product.shippable_country_codes(restrict_to_supported_countries: restrict_shipping_countries)
 
@@ -516,7 +534,8 @@ class CheckoutPresenter
         currency_code: product.price_currency_type.downcase,
         price_cents: product.price_cents,
         buyer_currency_display:,
-        supports_paypal: supports_paypal(product),
+        supports_paypal: supports_paypal(product, paypal_account),
+        paypal_order_merchant_id: (paypal_account.charge_processor_merchant_id if paypal_account&.currency == Currency::USD),
         # Whole-cart opt-out: the PayPal button set is page-level, so the client ANDs this across
         # every product in the cart before hiding PayPal's card funding button.
         paypal_card_funding_disabled: product.user.paypal_card_funding_disabled?,
@@ -544,14 +563,14 @@ class CheckoutPresenter
     # PayPal tab flips the cart display and charge to canonical USD, and the current browser
     # bundle withholds the quote token. Charge::CreateService also ignores quote tokens after
     # resolving a non-Stripe charge so an older bundle cannot strand a PayPal checkout.
-    def supports_paypal(product)
+    def supports_paypal(product, paypal_account)
       return if Feature.active?(:disable_paypal_sales)
       return if Feature.active?(:disable_nsfw_paypal_connect_sales) && product.rated_as_adult?
 
       if Feature.active?(:disable_paypal_connect_sales)
         return if product.is_recurring_billing? || !product.user.pay_with_paypal_enabled?
         "braintree"
-      elsif product.user.native_paypal_payment_enabled?
+      elsif paypal_account.present?
         "native"
       elsif product.user.pay_with_paypal_enabled?
         "braintree"

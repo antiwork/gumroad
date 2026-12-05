@@ -98,6 +98,7 @@ class Payment < ApplicationRecord
 
     after_transition %i[processing unclaimed] => :completed, do: :mark_balances_as_paid
     after_transition any => :completed, do: :generate_default_abandoned_cart_workflow
+    after_transition any => :completed, do: :generate_default_always_on_workflows
 
     after_transition unclaimed: %i[cancelled reversed returned failed], do: :mark_balances_as_unpaid
     after_transition processing: %i[reversed returned], do: :mark_balances_as_unpaid
@@ -648,6 +649,13 @@ class Payment < ApplicationRecord
       else
         mark!(new_state)
       end
+    end
+
+    def generate_default_always_on_workflows
+      DefaultAlwaysOnWorkflowsGeneratorService.new(seller: user).generate if user.present?
+    rescue => e
+      Rails.logger.error("Failed to generate always-on workflows for user #{user.id}: #{e.message}")
+      ErrorNotifier.notify(e)
     end
 
     def generate_default_abandoned_cart_workflow

@@ -26,7 +26,6 @@ vi.mock("$app/data/google_analytics", () => ({
     googleTrack(...args);
   },
   startTrackingForSeller: vi.fn(),
-  trackProfilePageView: vi.fn(),
 }));
 
 import { startTrackingForSeller, trackProductEvent } from "$app/utils/user_analytics";

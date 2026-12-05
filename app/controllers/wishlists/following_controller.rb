@@ -19,6 +19,8 @@ class Wishlists::FollowingController < ApplicationController
 
     render inertia: "Wishlists/Following/Index", props: {
       wishlists: wishlists_props,
+      # Follows belong to the buyer's own account, not to the seller account currently selected.
+      creators: FollowedCreatorsPresenter.library_props(creators: logged_in_user.followed_creators),
     }
   end
 end

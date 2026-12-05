@@ -78,6 +78,7 @@ class GdprBuyerErasureService
       credit_cards: -> { anonymize_credit_cards! },
       discover_searches: -> { anonymize_discover_searches! },
       utm_link_visits: -> { anonymize_utm_link_visits! },
+      checkout_page_views: -> { erase_checkout_page_views! },
     }.each do |step_name, step|
       run_step(step_name, &step)
     end
@@ -321,6 +322,12 @@ class GdprBuyerErasureService
         ip_address: nil,
         browser_guid: nil,
       )
+    end
+
+    def erase_checkout_page_views!
+      return if @browser_guids.empty?
+
+      counts[:checkout_page_views] = CheckoutPageView.erase!(browser_guids: @browser_guids)
     end
 
     def anonymize_utm_link_visits!

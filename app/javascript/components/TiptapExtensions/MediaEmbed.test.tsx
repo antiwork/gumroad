@@ -7,43 +7,54 @@ import StarterKit from "@tiptap/starter-kit";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ResponseError } from "$app/utils/request";
+
 import {
   DEFAULT_RAW_EMBED_HEIGHT,
   EmbedMediaForm,
   ExternalMediaFileEmbed,
   heyzineShelfUrl,
   insertMediaEmbed,
-  mediaEmbedUrlCandidates,
   Raw,
   rawEmbedHeight,
   resizedRawEmbedHtml,
+  resizeTweetEmbed,
 } from "$app/components/TiptapExtensions/MediaEmbed";
 
-const state = vi.hoisted(() => ({ requests: new Array<string>(), bodies: new Array<unknown>() }));
+const state = vi.hoisted(() => ({
+  requests: new Array<string>(),
+  bodies: new Array<unknown>(),
+  showAlert: vi.fn(),
+}));
 
-vi.mock("$app/utils/request", () => ({
+vi.mock("$app/utils/request", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/utils/request")>()),
   request: async ({ url }: { url: string }) => {
     state.requests.push(url);
-    return { json: async () => state.bodies[state.requests.length - 1] };
+    const body = state.bodies[state.requests.length - 1];
+    if (body instanceof Error) throw body;
+    return { ok: true, json: async () => body };
   },
-  assertResponseError: () => undefined,
 }));
+vi.mock("$app/components/server-components/Alert", () => ({ showAlert: state.showAlert }));
+
+Object.assign(globalThis, {
+  Routes: {
+    internal_media_embed_path: ({ url }: { url: string }) => `/internal/media_embed?url=${encodeURIComponent(url)}`,
+  },
+});
 
 const ID = "xwE0xYM0S6k";
 const CANONICAL = `https://www.youtube.com/watch?v=${ID}`;
-const EMBED_URL = `https://www.youtube.com/embed/${ID}`;
-const SHORT_URL = `https://youtu.be/${ID}`;
-const NOCOOKIE = `https://www.youtube-nocookie.com/embed/${ID}`;
-const MOBILE = `https://m.youtube.com/watch?v=${ID}`;
 const EMBED = {
   html: '<iframe src="about:blank"></iframe>',
   title: "Welcome",
   url: CANONICAL,
   provider_name: "YouTube",
 };
-const NOT_FOUND = { status: 404, error: "The content is no longer available at the origin" };
 
-const askedUrls = () => state.requests.map((url) => new URL(url).searchParams.get("url"));
+const askedUrls = () =>
+  state.requests.map((url) => new URL(url, "https://gumroad.example.com").searchParams.get("url"));
 
 const insertUrl = async (value: string) => {
   const onEmbedReceived = vi.fn();
@@ -63,154 +74,48 @@ afterEach(() => {
   cleanup();
   state.requests.length = 0;
   state.bodies.length = 0;
-});
-
-describe("mediaEmbedUrlCandidates", () => {
-  it("rewrites every YouTube spelling of a video to the canonical watch URL", () => {
-    const forms = [
-      `https://youtu.be/${ID}`,
-      `https://www.youtube.com/watch?v=${ID}`,
-      `https://youtube.com/watch?v=${ID}&feature=share`,
-      `https://m.youtube.com/watch?v=${ID}`,
-      `https://music.youtube.com/watch?v=${ID}`,
-      `https://www.youtube.com/shorts/${ID}`,
-      `https://www.youtube.com/embed/${ID}`,
-      `https://www.youtube.com/live/${ID}`,
-      `https://www.youtube-nocookie.com/embed/${ID}`,
-      `https://youtu.be/${ID}?si=39y64u9WmoVVivHh`,
-    ];
-
-    for (const form of forms) {
-      expect(mediaEmbedUrlCandidates(form)[0], form).toBe(CANONICAL);
-    }
-  });
-
-  it("keeps a start offset, since dropping it would change what the embed plays", () => {
-    expect(mediaEmbedUrlCandidates(`https://youtu.be/${ID}?t=42`)).toEqual([
-      `${CANONICAL}&t=42`,
-      `${EMBED_URL}?start=42`,
-      `${SHORT_URL}?t=42`,
-      `${NOCOOKIE}?start=42`,
-      `${MOBILE}&t=42`,
-    ]);
-    expect(mediaEmbedUrlCandidates(`https://www.youtube.com/watch?v=${ID}&start=1m10s`)).toEqual([
-      `${CANONICAL}&t=1m10s`,
-      `${EMBED_URL}?start=70`,
-      `${SHORT_URL}?t=1m10s`,
-      `${NOCOOKIE}?start=70`,
-      `${MOBILE}&t=1m10s`,
-      `https://www.youtube.com/watch?v=${ID}&start=1m10s`,
-    ]);
-  });
-
-  it("offers distinct spellings, so one poisoned cache key cannot kill the embed", () => {
-    expect(mediaEmbedUrlCandidates(SHORT_URL)).toEqual([CANONICAL, EMBED_URL, SHORT_URL, NOCOOKIE, MOBILE]);
-  });
-
-  it("asks the spelling the seller pasted last, since its parameters make it a fresh cache key", () => {
-    expect(mediaEmbedUrlCandidates(`https://youtu.be/${ID}?si=39y64u9WmoVVivHh`)).toEqual([
-      CANONICAL,
-      EMBED_URL,
-      SHORT_URL,
-      NOCOOKIE,
-      MOBILE,
-      `https://youtu.be/${ID}?si=39y64u9WmoVVivHh`,
-    ]);
-    expect(mediaEmbedUrlCandidates(`https://www.youtube.com/watch?v=${ID}&feature=share`)).toEqual([
-      CANONICAL,
-      EMBED_URL,
-      SHORT_URL,
-      NOCOOKIE,
-      MOBILE,
-      `https://www.youtube.com/watch?v=${ID}&feature=share`,
-    ]);
-  });
-
-  it("passes playlist-context and non-YouTube URLs through unchanged", () => {
-    for (const url of [
-      "https://vimeo.com/76979871",
-      "https://x.com/gumroad/status/1663556902624845824",
-      "https://www.youtube.com/playlist?list=PL1234567890",
-      `https://www.youtube.com/watch?v=${ID}&list=PL1234567890`,
-      `https://youtu.be/${ID}?list=PL1234567890`,
-      "https://www.youtube.com/@somechannel",
-      "https://youtu.be/not-an-id",
-      "youtu.be/xwE0xYM0S6k",
-      "not a url at all",
-    ]) {
-      expect(mediaEmbedUrlCandidates(url), url).toEqual([url]);
-    }
-  });
+  state.showAlert.mockReset();
 });
 
 describe("EmbedMediaForm", () => {
-  it("asks for the canonical URL and stops there when iframely answers", async () => {
-    state.bodies = [EMBED];
+  it("inserts the embed the server resolves for the pasted link", async () => {
+    state.bodies = [{ embed: EMBED }];
 
     const onEmbedReceived = await insertUrl(`https://youtu.be/${ID}?si=39y64u9WmoVVivHh`);
 
-    expect(askedUrls()).toEqual([CANONICAL]);
+    expect(askedUrls()).toEqual([`https://youtu.be/${ID}?si=39y64u9WmoVVivHh`]);
     expect(onEmbedReceived).toHaveBeenCalledWith(EMBED);
+    expect(document.querySelector<HTMLInputElement>("input.top-level-input")?.value).toBe("");
   });
 
-  it("retries with the fallback spelling before giving up on a stale lookup", async () => {
-    state.bodies = [NOT_FOUND, EMBED];
+  it("accepts an embed whose response omits provider_name", async () => {
+    state.bodies = [{ embed: HEYZINE_SHELF }];
 
-    const onEmbedReceived = await insertUrl(`https://youtu.be/${ID}`);
+    const onEmbedReceived = await insertUrl(HEYZINE_SHELF.url);
 
-    expect(askedUrls()).toEqual([CANONICAL, `https://www.youtube.com/embed/${ID}`]);
-    expect(onEmbedReceived).toHaveBeenCalledWith(EMBED);
+    expect(onEmbedReceived).toHaveBeenCalledWith(HEYZINE_SHELF);
   });
 
-  it("keeps walking distinct spellings when more than one lookup is poisoned", async () => {
-    state.bodies = [NOT_FOUND, NOT_FOUND, EMBED];
+  it("says the link cannot be embedded when the server finds no embed for it", async () => {
+    state.bodies = [{ embed: null }];
 
-    const onEmbedReceived = await insertUrl(SHORT_URL);
+    const onEmbedReceived = await insertUrl("https://example.com/post");
 
-    expect(askedUrls()).toEqual([CANONICAL, EMBED_URL, SHORT_URL]);
-    expect(onEmbedReceived).toHaveBeenCalledWith(EMBED);
-  });
-
-  it("gives up only after every spelling has been asked", async () => {
-    state.bodies = [NOT_FOUND];
-
-    const onEmbedReceived = await insertUrl(SHORT_URL);
-
-    expect(askedUrls()).toEqual([CANONICAL, EMBED_URL, SHORT_URL, NOCOOKIE, MOBILE]);
     expect(onEmbedReceived).not.toHaveBeenCalled();
+    expect(state.showAlert).toHaveBeenCalledWith(
+      "Sorry, we couldn't embed this media. Please make sure the URL points to an embeddable media type.",
+      "error",
+    );
   });
 
-  it("escapes on a later spelling when the pasted link is one of the poisoned ones", async () => {
-    state.bodies = [NOT_FOUND, NOT_FOUND, NOT_FOUND, NOT_FOUND, EMBED];
+  it("keeps the link in the field when the lookup fails", async () => {
+    state.bodies = [new ResponseError("Something went wrong.")];
 
-    const onEmbedReceived = await insertUrl(SHORT_URL);
+    const onEmbedReceived = await insertUrl("https://vimeo.com/76979871");
 
-    expect(askedUrls()).toEqual([CANONICAL, EMBED_URL, SHORT_URL, NOCOOKIE, MOBILE]);
-    expect(onEmbedReceived).toHaveBeenCalledWith(EMBED);
-  });
-
-  it("escapes on the pasted link when every generated spelling is poisoned", async () => {
-    state.bodies = [NOT_FOUND, NOT_FOUND, NOT_FOUND, NOT_FOUND, NOT_FOUND, EMBED];
-
-    const onEmbedReceived = await insertUrl(`https://youtu.be/${ID}?si=39y64u9WmoVVivHh`);
-
-    expect(askedUrls()).toEqual([
-      CANONICAL,
-      EMBED_URL,
-      SHORT_URL,
-      NOCOOKIE,
-      MOBILE,
-      `https://youtu.be/${ID}?si=39y64u9WmoVVivHh`,
-    ]);
-    expect(onEmbedReceived).toHaveBeenCalledWith(EMBED);
-  });
-
-  it("does not retry a non-YouTube URL iframely cannot embed", async () => {
-    state.bodies = [NOT_FOUND];
-
-    await insertUrl("https://vimeo.com/76979871");
-
-    expect(askedUrls()).toEqual(["https://vimeo.com/76979871"]);
+    expect(onEmbedReceived).not.toHaveBeenCalled();
+    expect(state.showAlert).toHaveBeenCalledWith("Something went wrong.", "error");
+    expect(document.querySelector<HTMLInputElement>("input.top-level-input")?.value).toBe("https://vimeo.com/76979871");
   });
 });
 
@@ -312,6 +217,104 @@ describe("Raw node view", () => {
   });
 });
 
+describe("resizeTweetEmbed", () => {
+  const TWEET_ORIGIN = "https://platform.twitter.com";
+  // What the resolver stores for a post, minus the frame's src so that happy-dom loads nothing.
+  const TWEET =
+    '<div style="max-width: 550px;"><div style="left: 0; width: 100%; height: 600px; position: relative;"><iframe title="Post" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;"></iframe></div></div>';
+  const resize = (height: unknown) => ({
+    "twttr.embed": {
+      jsonrpc: "2.0",
+      method: "twttr.private.resize",
+      id: "embed-0",
+      params: [{ width: 550, height, data: { tweet_id: "20" } }],
+    },
+  });
+  const message = (source: Window | null, data: unknown, origin = TWEET_ORIGIN) =>
+    new MessageEvent("message", { origin, source, data });
+  const boxesIn = (root: ParentNode) =>
+    [...root.querySelectorAll("iframe")].map((frame) => {
+      if (!frame.parentElement) throw new Error("tweet frame has no box");
+      return { frame, box: frame.parentElement };
+    });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("sizes the box of the frame that posted to the height it rendered at", () => {
+    document.body.innerHTML = `<div class="tiptap__raw">${TWEET}</div><div class="tiptap__raw">${TWEET}</div>`;
+    const [posted, other] = boxesIn(document);
+    if (!posted || !other) throw new Error("tweets did not mount");
+
+    resizeTweetEmbed(message(posted.frame.contentWindow, resize(248.4)));
+
+    expect(posted.box.style.height).toBe("249px");
+    expect(other.box.style.height).toBe("600px");
+  });
+
+  it("drops the padding ratio of a box Iframely sized", () => {
+    document.body.innerHTML = `<div class="tiptap__raw"><div style="left: 0; width: 100%; height: 0; position: relative; padding-bottom: 120%;"><iframe title="Post"></iframe></div></div>`;
+    const [tweet] = boxesIn(document);
+    if (!tweet) throw new Error("tweet did not mount");
+
+    resizeTweetEmbed(message(tweet.frame.contentWindow, resize(249)));
+
+    expect(tweet.box.style.paddingBottom).toBe("0px");
+    expect(tweet.box.style.height).toBe("249px");
+  });
+
+  it("ignores other origins, other messages and frames outside an embed", () => {
+    document.body.innerHTML = `<div class="tiptap__raw">${TWEET}</div><div>${TWEET}</div>`;
+    const [tweet, outside] = boxesIn(document);
+    if (!tweet || !outside) throw new Error("tweets did not mount");
+    const source = tweet.frame.contentWindow;
+
+    resizeTweetEmbed(message(source, resize(249), "https://platform.twitter.example.com"));
+    resizeTweetEmbed(
+      message(source, { "twttr.embed": { method: "twttr.private.rendered", params: [{ height: 249 }] } }),
+    );
+    resizeTweetEmbed(message(source, JSON.stringify(resize(249))));
+    resizeTweetEmbed(message(source, resize(0)));
+    resizeTweetEmbed(message(source, resize("249")));
+    resizeTweetEmbed(message(outside.frame.contentWindow, resize(249)));
+
+    expect(tweet.box.style.height).toBe("600px");
+    expect(outside.box.style.height).toBe("600px");
+  });
+
+  it("listens from the moment an editor holding embeds is created, editable or read-only", async () => {
+    for (const editable of [false, true]) {
+      const editor = new Editor({
+        extensions: [StarterKit, Raw],
+        editable,
+        content: {
+          type: "doc",
+          content: [{ type: "raw", attrs: { html: TWEET, title: "Post", url: "https://x.com/a/status/20" } }],
+        },
+      });
+      const created = new Promise((resolve) => editor.on("create", resolve));
+      try {
+        await act(async () => {
+          render(<EditorContent editor={editor} />);
+        });
+        await act(async () => {
+          await created;
+        });
+        const [tweet] = boxesIn(editor.view.dom);
+        if (!tweet) throw new Error("tweet did not mount");
+
+        window.dispatchEvent(message(tweet.frame.contentWindow, resize(311)));
+
+        expect(tweet.box.style.height).toBe("311px");
+      } finally {
+        cleanup();
+        editor.destroy();
+      }
+    }
+  });
+});
+
 const RESPONSIVE_VIDEO =
   '<div style="left: 0; width: 100%; height: 0px; position: relative; padding-bottom: 56.25%;"><iframe src="about:blank" style="top: 0; left: 0; width: 100%; height: 100%; position: absolute; border: 0;" allowfullscreen=""></iframe></div>';
 
@@ -322,7 +325,7 @@ const HEYZINE_SHELF = {
   thumbnail_url: "https://cdnm.heyzine.com/files/library-thumb.jpg",
 };
 
-// What iframely actually answers for a shelf: a card wrapping a frame to its own proxy, with no live
+// What iframely answered for a shelf: a card wrapping a frame to its own proxy, with no live
 // page behind it (see gumroad-private#4343).
 const HEYZINE_SHELF_LOOKUP = {
   ...HEYZINE_SHELF,
@@ -368,27 +371,8 @@ describe("heyzineShelfUrl", () => {
   });
 });
 
-describe("rich embeds with no provider metadata", () => {
-  it("accepts a lookup whose response omits provider_name", async () => {
-    state.bodies = [HEYZINE_SHELF];
-
-    const onEmbedReceived = await insertUrl(HEYZINE_SHELF.url);
-
-    expect(askedUrls()).toEqual([HEYZINE_SHELF.url]);
-    expect(onEmbedReceived).toHaveBeenCalledWith(HEYZINE_SHELF);
-  });
-
-  it("still rejects a response that carries no embed html", async () => {
-    state.bodies = [{ type: "link", title: "Page not found", url: HEYZINE_SHELF.url }];
-
-    const onEmbedReceived = await insertUrl(HEYZINE_SHELF.url);
-
-    expect(onEmbedReceived).not.toHaveBeenCalled();
-  });
-});
-
 describe("raw embed height", () => {
-  it("reads the fixed height iframely puts around the frame", () => {
+  it("reads the fixed height around the frame", () => {
     expect(rawEmbedHeight(HEYZINE_SHELF.html)).toBe(170);
     expect(rawEmbedHeight('<div style="padding-bottom: 56.25%;"><iframe src="about:blank"></iframe></div>')).toBeNull();
   });
@@ -459,7 +443,7 @@ describe("insertMediaEmbed", () => {
     }
   });
 
-  it("frames the shelf itself, since iframely only offers a preview card for it", () => {
+  it("frames the shelf itself rather than a preview card of it", () => {
     const editor = editorWith({ type: "doc", content: [{ type: "paragraph" }] });
     try {
       insertMediaEmbed(editor, HEYZINE_SHELF_LOOKUP);
@@ -468,7 +452,7 @@ describe("insertMediaEmbed", () => {
       const html = String(node?.attrs?.html);
       expect(html).toContain('src="https://heyzine.com/shelf/66f3c4fc1e.html"');
       expect(html).not.toContain("iframely.net");
-      // The frame we build needs a name of its own: iframely gives us none for a shelf.
+      // The frame we build needs a name of its own: the lookup gives none for a shelf.
       expect(html).toContain('title="Flipbook"');
       expect(rawEmbedHeight(html)).toBe(DEFAULT_RAW_EMBED_HEIGHT);
       // The link an email falls back to still opens the seller's library.
@@ -494,7 +478,7 @@ describe("insertMediaEmbed", () => {
     }
   });
 
-  it("keeps iframely's html for a Heyzine page that is not a shelf", () => {
+  it("keeps the looked-up html for a Heyzine page that is not a shelf", () => {
     const editor = editorWith({ type: "doc", content: [{ type: "paragraph" }] });
     try {
       insertMediaEmbed(editor, { ...HEYZINE_SHELF_LOOKUP, url: "https://heyzine.com/flip-book/66f3c4fc1e.html" });

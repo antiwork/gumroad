@@ -2971,7 +2971,7 @@ module StripeMerchantAccountManager
   end
   private_class_method :discard_stale_hollow_managed_accounts!
 
-  # Strongbox decrypts (account number, tax ids) return ASCII-8BIT (binary) strings. When the
+  # Account numbers and tax ids live in binary columns, so they come back ASCII-8BIT. When the
   # Stripe gem serializes the params it concatenates them with the other UTF-8 fields; if a
   # compliance field carries non-ASCII bytes (e.g. an umlaut/accent in a business name or address:
   # "Häuserhelden", "Düsseldorf"), Ruby raises Encoding::CompatibilityError ("incompatible character
@@ -3075,7 +3075,7 @@ module StripeMerchantAccountManager
           if bank_account.respond_to?(:stripe_account_number)
             bank_account.stripe_account_number(passphrase)
           else
-            bank_account.account_number.decrypt(passphrase).gsub(/[ -]/, "")
+            bank_account.account_number.gsub(/[ -]/, "")
           end
         bank_account_hash = {
           country: bank_account.stripe_external_account_country,
@@ -3087,7 +3087,7 @@ module StripeMerchantAccountManager
           routing_number = routing_number.gsub(/[ -]/, "") if country_code == Compliance::Countries::GIB.alpha2
           bank_account_hash[:routing_number] = routing_number
         end
-        bank_account_hash[:account_type] = bank_account.account_type if [Compliance::Countries::CHL.alpha2, Compliance::Countries::COL.alpha2].include?(country_code) && bank_account.account_type.present?
+        bank_account_hash[:account_type] = bank_account.account_type if [Compliance::Countries::CHL.alpha2, Compliance::Countries::COL.alpha2, Compliance::Countries::PER.alpha2].include?(country_code) && bank_account.account_type.present?
         bank_account_hash[:account_holder_name] = bank_account.account_holder_full_name if account_holder_name_synced_to_stripe?(bank_account.user, bank_account)
         bank_account_hash
       end
@@ -3120,7 +3120,7 @@ module StripeMerchantAccountManager
   private_class_method
   def self.person_hash(user_compliance_info, passphrase)
     if user_compliance_info
-      personal_tax_id = user_compliance_info.individual_tax_id.decrypt(passphrase)
+      personal_tax_id = user_compliance_info.individual_tax_id
       country_code = user_compliance_info.country_code
 
       hash = {
@@ -3217,7 +3217,7 @@ module StripeMerchantAccountManager
   def self.company_hash(user_compliance_info, passphrase, map_canada_legacy_structures: true)
     return unless user_compliance_info.present?
 
-    business_tax_id = user_compliance_info.business_tax_id.decrypt(passphrase)
+    business_tax_id = user_compliance_info.business_tax_id
     hash = {
       company: {
         name: user_compliance_info.business_name.presence,

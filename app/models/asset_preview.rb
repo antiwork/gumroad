@@ -19,6 +19,13 @@ class AssetPreview < ApplicationRecord
   # down in the background (see resize_oversized_image!).
   MAX_IMAGE_DIMENSION = 4096
 
+  # The URL cover fetch runs on the request thread, inside the 120s Rack::Timeout, so it has to fail
+  # well inside that budget. Net::HTTP's 60s connect and 60s read defaults, times the gem's 10
+  # redirect hops, let a stalled host hold the Puma worker until the timeout kills it.
+  FETCH_OPEN_TIMEOUT_SECONDS = 5
+  FETCH_READ_TIMEOUT_SECONDS = 10
+  FETCH_MAX_REDIRECTS = 3
+
   after_commit :invalidate_product_cache
   # Kick off poster-frame extraction right away so the poster is usually
   # ready by the time anyone views the product page.
@@ -401,7 +408,14 @@ class AssetPreview < ApplicationRecord
     else
       self.oembed = nil
 
-      response = SsrfFilter.get(new_url)
+      response = SsrfFilter.get(
+        new_url,
+        max_redirects: FETCH_MAX_REDIRECTS,
+        http_options: {
+          open_timeout: FETCH_OPEN_TIMEOUT_SECONDS,
+          read_timeout: FETCH_READ_TIMEOUT_SECONDS,
+        }
+      )
       # Otherwise an error page is stored as the cover, and validation then blames the file type.
       # By status code: the test suites swap in HTTParty, whose response is not a Net::HTTPSuccess.
       raise OpenURI::HTTPError.new("#{response.code} #{response.message}", response) unless response.code.to_i.between?(200, 299)

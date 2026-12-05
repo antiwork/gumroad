@@ -1,11 +1,12 @@
 # frozen_string_literal: true
 
 # Creates one draft product from a normalized partner product (see PartnerMigration.normalize_products),
-# in three steps that PartnerMigrationImportJob runs in order:
+# in four steps that PartnerMigrationImportJob runs in order:
 #
-# 1. download_files: before the product exists, so a network error leaves no partial product.
-# 2. create_product!: in one transaction, which the job also uses to record the product.
-# 3. attach_media: covers and the thumbnail are optional, so a failure is a warning, not an error.
+# 1. validate_product!: the attributes that create_product! would reject, checked before the download.
+# 2. download_files: before the product exists, so a network error leaves no partial product.
+# 3. create_product!: in one transaction, which the job also uses to record the product.
+# 4. attach_media: covers and the thumbnail are optional, so a failure is a warning, not an error.
 class PartnerMigration::ProductImporter
   MEDIA_ERRORS = [
     PartnerMigration::RemoteFileTransfer::Error, PartnerMigration::RemoteFileTransfer::TemporaryError,
@@ -15,10 +16,23 @@ class PartnerMigration::ProductImporter
   ].freeze
 
   # `heartbeat` runs around each remote transfer, so the caller can record that the import is alive.
-  def initialize(seller:, attributes:, heartbeat: -> { })
+  # `file_source` turns a stored file URL into { url:, filename: } just before the download, for a
+  # source whose download links expire (see PartnerMigration#file_source).
+  def initialize(seller:, attributes:, heartbeat: -> { }, file_source: nil)
     @seller = seller
     @attributes = attributes
     @heartbeat = heartbeat
+    @file_source = file_source
+  end
+
+  # Raises the same error that create_product! would, for the validations that read only the
+  # attributes. A product can have files of many GB, so this runs before download_files. The account
+  # can change during a long download, so create_product! still saves.
+  def validate_product!
+    product = build_product
+    # create_product! saves inside the same bypass, so the daily limit must not fail this check.
+    valid = Link.bypass_product_creation_limit { product.valid? }
+    raise ActiveRecord::RecordInvalid.new(product) unless valid
   end
 
   # Returns the S3 URLs of unique_files, in order. On an error, deletes the files it uploaded.
@@ -26,7 +40,8 @@ class PartnerMigration::ProductImporter
     @uploaded_urls = []
     unique_files.each do |file|
       heartbeat.call
-      @uploaded_urls << PartnerMigration::RemoteFileTransfer.new(seller:, url: file["url"]).perform
+      source = file_source ? file_source.call(file["url"]) : { url: file["url"] }
+      @uploaded_urls << PartnerMigration::RemoteFileTransfer.new(seller:, **source).perform
       heartbeat.call
     end
     @uploaded_urls
@@ -47,20 +62,7 @@ class PartnerMigration::ProductImporter
   end
 
   def create_product!(file_urls)
-    product = seller.links.build(
-      name: attributes["name"],
-      description: attributes["description"],
-      price_cents: attributes["price"],
-      price_currency_type: attributes["price_currency_type"],
-      native_type: Link::NATIVE_TYPE_DIGITAL,
-      draft: true,
-      purchase_disabled_at: Time.current,
-      display_product_reviews: true,
-      is_adult: attributes["is_adult"],
-      # Without variant files, every variant (for example, each license) gets the same files.
-      has_same_rich_content_for_all_variants: !variant_files?,
-      taxonomy: Taxonomy.find_by(id: attributes["taxonomy_id"]) || Taxonomy.find_by(slug: "other"),
-    )
+    product = build_product
 
     ActiveRecord::Base.transaction do
       # The partner endpoint bounds the catalog; the daily editor quota must not truncate an import.
@@ -80,7 +82,27 @@ class PartnerMigration::ProductImporter
   end
 
   private
-    attr_reader :seller, :attributes, :heartbeat
+    attr_reader :seller, :attributes, :heartbeat, :file_source
+
+    # Both validate_product! and create_product! build the product here, so the check reads the
+    # attributes that save! validates.
+    def build_product
+      seller.links.build(
+        name: attributes["name"],
+        description: attributes["description"],
+        price_cents: attributes["price"],
+        price_currency_type: attributes["price_currency_type"],
+        native_type: Link::NATIVE_TYPE_DIGITAL,
+        draft: true,
+        purchase_disabled_at: Time.current,
+        display_product_reviews: true,
+        is_adult: attributes["is_adult"],
+        customizable_price: attributes["customizable_price"] || false,
+        # Without variant files, every variant (for example, each license) gets the same files.
+        has_same_rich_content_for_all_variants: !variant_files?,
+        taxonomy: Taxonomy.find_by(id: attributes["taxonomy_id"]) || Taxonomy.find_by(slug: "other"),
+      )
+    end
 
     def variant_attributes_list = attributes["variant_categories"].flat_map { _1["variants"] }
 

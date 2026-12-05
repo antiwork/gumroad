@@ -350,6 +350,20 @@ describe Api::V2::LinksController do
         expect(section.hide_header).to eq(true)
       end
 
+      it "stores the section's pagination mode and refuses one the card grid does not have" do
+        put_sections(sections: [{ type: "products", pagination: "scroll" }])
+
+        expect(response.parsed_body["success"]).to eq(true)
+        section = @product.reload.seller_profile_sections.sole
+        expect(section.pagination).to eq("scroll")
+
+        put_sections(sections: [{ id: section.external_id, pagination: "infinite" }])
+
+        expect(response.parsed_body["success"]).to eq(false)
+        expect(response.parsed_body["message"]).to eq("pagination must be one of: button, scroll.")
+        expect(section.reload.pagination).to eq("scroll")
+      end
+
       it "changes an existing products section's products and sort order" do
         section = create(:seller_profile_products_section, seller: @user, product: @product, shown_products: [])
         @product.update!(sections: [section.id])

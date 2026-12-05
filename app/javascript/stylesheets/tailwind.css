@@ -161,6 +161,33 @@
   min-width: max-content;
 }
 
+/* The native video player (utils/videoPlayer.ts) fills the box around it, as `.jwplayer` does. */
+.video-player {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-color: black;
+
+  > video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  > [role="alert"] {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background-color: black;
+    color: white;
+    text-align: center;
+  }
+}
+
 @keyframes parallax-scroll {
   to {
     transform: translateY(-50%);

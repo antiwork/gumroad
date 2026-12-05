@@ -50,7 +50,14 @@ module Mcp
     }.freeze
     WORKFLOW_DELAY_UNITS = [InstallmentRule::HOUR, InstallmentRule::DAY, InstallmentRule::WEEK, InstallmentRule::MONTH].freeze
     MAX_WORKFLOW_EMAILS = 20
-    INSTRUCTIONS = "Use these tools for a connected creator's own store: products, sales, payouts, and drafts of emails and workflows. search_products also searches the rest of Gumroad's catalogue. Confirm with the person before publishing or unpublishing. Emails and workflows are only drafted here; the person sends or publishes them in Gumroad. Buyers still check out on the product URL. This server does not take payment."
+    INSTRUCTIONS = "Use these tools to help a connected creator sell on Gumroad: products, discounts, sales, payouts, and drafts of emails and workflows. search_products also searches the rest of Gumroad's catalogue. " \
+                   "A product earns nothing until people see it, so do not stop at a draft or at publishing. " \
+                   "Before publishing, read selling_status from get_account and give the creator the link for anything it lists as missing. " \
+                   "A product is ready when it has the file or link buyers receive, a cover, a category and tags. " \
+                   "After publishing, give the creator the product URL and offer next steps: a post they can share where their audience is (create_draft_email drafts one for their followers and customers), " \
+                   "a launch discount (create_discount_code returns a link with the code applied), and get_analytics in a few days to see views and sales. " \
+                   "Confirm with the person before publishing, unpublishing or creating a discount. Emails and workflows are only drafted here; the person sends or publishes them in Gumroad. " \
+                   "Buyers check out on the product URL; this server does not take payment."
     DEFAULT_BUNDLE_MEMBER_QUANTITY = 1
     SERVER_INFO = { name: "gumroad", title: "Gumroad", version: "1.0.0" }.freeze
     PRODUCT_TYPES = %w[digital membership].freeze
@@ -425,7 +432,7 @@ module Mcp
 
       def tools
         [
-          tool("get_account", "The connected creator's public profile: name, username, storefront URL, currency.", {}, read_only: true),
+          tool("get_account", "The connected creator's public profile: name, username, storefront URL, currency, and selling_status: whether their email is confirmed, whether they can publish (a payment method is connected), the payment settings link, whether Discover can recommend their products, and what is missing before they can sell, each with the link that fixes it.", {}, read_only: true),
           tool("list_products", "List the creator's products (newest first). Returns id, name, price, published state, whether it is a bundle, and URL.", {
                  "limit" => { type: "integer", description: "Max products to return (1-50, default 25)." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
@@ -434,13 +441,20 @@ module Mcp
                  "id" => { type: "string", description: "Product id or permalink." }
                }, required: %w[id], read_only: true),
           tool("list_categories", "Every product category, as a slug path joined by / with the name the product editor shows. update_product takes one of these paths as its category; the category decides where the product appears in Discover.", {}, read_only: true),
-          tool("create_draft_product", "Create a draft digital product, or a draft membership with tiers billed on a recurring period. It is not for sale until publish_product runs. Confirm the name and prices with the creator first.", {
+          tool("create_draft_product", "Create a draft digital product, or a draft membership with tiers billed on a recurring period. A digital product needs price_cents (0 means free); a membership needs tiers instead. It is not for sale until publish_product runs. Confirm the name and prices with the creator first.", {
                  "name" => { type: "string", description: "Product name." },
-                 "price_cents" => { type: "integer", description: "Price in minor units (cents for USD). Use 0 for a free product. Required for a digital product; not accepted for a membership, whose prices are set on its tiers." },
+                 "price_cents" => { type: "integer", description: "Required for a digital product: the price in minor units (cents for USD), 0 for a free product. Not accepted for a membership, whose prices are set on its tiers." },
                  "currency" => { type: "string", description: "Currency to price the product in, spelled as the product editor's list does it, e.g. usd, eur or jpy. Defaults to the creator's own currency. price_cents, and every tier's price_cents, are in this currency." },
                  "pay_what_you_want" => { type: "boolean", description: "Whether buyers may pay more than price_cents, which stays the minimum. Not accepted for a membership; set it on each tier." },
                  "suggested_price_cents" => { type: "integer", description: "The amount the price box suggests to buyers when pay what you want is on, in minor units. Must be at least price_cents. Needs pay_what_you_want true in the same call." },
                  "description" => { type: "string", description: "HTML or plain-text description." },
+                 "summary" => { type: "string", description: "The short plain-text line under the buy button on the product page." },
+                 "category" => { type: "string", description: "Category slug path from the list_categories result, e.g. 3d/3d-assets/blender. Decides where the product appears in Discover; defaults to \"other\", which means not categorised." },
+                 "tags" => {
+                   type: "array",
+                   description: "The tags Discover matches the product to shoppers by, e.g. \"field-notes\". Up to ten, two to twenty characters each.",
+                   items: { type: "string" }
+                 },
                  "product_type" => { type: "string", enum: PRODUCT_TYPES, description: "digital (default) or membership." },
                  "tiers" => {
                    type: "array",
@@ -509,7 +523,7 @@ module Mcp
                  "url" => { type: "string", description: "The link the buyer opens. https is assumed when the value has no scheme." },
                  "label" => { type: "string", description: "Text on the button. Defaults to the URL." }
                }, required: %w[id url]),
-          tool("publish_product", "Make a draft product purchasable. Confirm with the creator first.", {
+          tool("publish_product", "Make a draft product purchasable. Confirm with the creator first. Returns the live URL, the next steps to get it in front of buyers, and warnings for anything missing from the listing.", {
                  "id" => { type: "string", description: "Product id or permalink." }
                }, required: %w[id], destructive: true),
           tool("unpublish_product", "Take a product off sale without deleting it.", {
@@ -575,7 +589,7 @@ module Mcp
                  "id" => { type: "string", description: "Bundle id or permalink." },
                  "product_ids" => { type: "array", items: { type: "string" }, minItems: 1, description: "Ids or permalinks of the creator's products the bundle should sell, in the order they should appear. This list replaces the bundle's current products. A product the bundle already sells keeps its version and quantity." }
                }, required: %w[id product_ids], destructive: true),
-          tool("create_discount_code", "Create a discount code for all of the creator's products, or for one product. Pass exactly one of percent_off or amount_cents. Confirm the code, the amount, and which products it covers with the creator first, and call this once per confirmation: an existing code is refused, not duplicated.", {
+          tool("create_discount_code", "Create a discount code for all of the creator's products, or for one product. Pass exactly one of percent_off or amount_cents. Confirm the code, the amount, and which products it covers with the creator first, and call this once per confirmation: an existing code is refused, not duplicated. A code for one product comes back with share_url, the product URL with the code already applied, for the creator to share.", {
                  "code" => { type: "string", description: "The code buyers enter. Letters, numbers, dashes, and underscores." },
                  "product_id" => { type: "string", description: "Product id or permalink. Omit for a code that covers all of the creator's products." },
                  **DISCOUNT_CODE_FIELDS
@@ -713,8 +727,35 @@ module Mcp
           name: user.name,
           username: user.username,
           url: user.profile_url,
-          currency: user.currency_type
+          currency: user.currency_type,
+          selling_status: selling_status_payload
         }
+      end
+
+      # What stands between the creator and a sale that the assistant cannot fix itself, read from
+      # the same checks Link#publish! and Discover use, each with the page that fixes it.
+      def selling_status_payload
+        email_confirmed = user.confirmed?
+        can_publish = user.can_publish_products?
+        missing = []
+        missing << "Confirm the email address: open the confirmation email Gumroad sent, or resend it from #{settings_url}." unless email_confirmed
+        missing << "Connect a payment method before publishing: #{payments_settings_url}." unless can_publish
+        {
+          email_confirmed:,
+          can_publish:,
+          payments_url: payments_settings_url,
+          # Account-level only: a product also needs a category and a first sale before Discover lists it.
+          discover_eligible: user.recommendable?,
+          missing:
+        }
+      end
+
+      def payments_settings_url
+        Rails.application.routes.url_helpers.settings_payments_url(host: UrlService.domain_with_protocol)
+      end
+
+      def settings_url
+        Rails.application.routes.url_helpers.settings_main_url(host: UrlService.domain_with_protocol)
       end
 
       def tool_list_products(args)
@@ -753,10 +794,13 @@ module Mcp
           end
         end
 
+        taxonomy = resolve_category!(args["category"]) if args.key?("category")
+        tags = normalized_tags(args["tags"]) if args.key?("tags")
+
         require_scopes!(:edit_products, :account)
         name = args["name"].strip
         raise Error.new("name is required", code: -32602) if name.blank?
-        return create_draft_membership(args, name, tiers, currency) if membership
+        return create_draft_membership(args, name, tiers, currency, taxonomy:, tags:) if membership
 
         price_cents = args["price_cents"]
         raise Error.new("price_cents must be zero or more", code: -32602) if price_cents.negative?
@@ -773,12 +817,34 @@ module Mcp
           purchase_disabled_at: Time.current,
           display_product_reviews: true
         )
-        product.taxonomy = Taxonomy.find_by(slug: "other")
-        product.save!
-        { product: product_payload(product), message: "Draft saved. It is not for sale until publish_product." }
+        apply_listing_details(product, args, taxonomy)
+        ActiveRecord::Base.transaction do
+          product.save!
+          product.save_tags!(tags) if tags.present?
+        end
+        { product: product_payload(product), message: draft_next_steps("Draft saved", product) }
       end
 
-      def create_draft_membership(args, name, tiers, currency)
+      # The summary and category the editor writes, so a draft can be listed fully in one call.
+      def apply_listing_details(product, args, taxonomy)
+        product.taxonomy = taxonomy || Taxonomy.find_by(slug: "other")
+        product.json_data = product.json_data.to_h.merge("custom_summary" => args["summary"].to_s.presence) if args.key?("summary")
+      end
+
+      def draft_next_steps(saved, product)
+        steps = ["add the file buyers receive with add_file (or add_content_link when it is delivered as a link)", "add a cover with add_cover"]
+        steps << "set a category and tags with update_product" if uncategorised?(product) || product.tags.empty?
+        steps << "then publish_product"
+        message = "#{saved}. It is not for sale until publish_product. Next: #{steps.join(', ')}."
+        message += " Publishing needs a payment method first: the creator can connect one at #{payments_settings_url}." unless user.can_publish_products?
+        message
+      end
+
+      def uncategorised?(product)
+        product.taxonomy.nil? || product.taxonomy.slug == "other"
+      end
+
+      def create_draft_membership(args, name, tiers, currency, taxonomy: nil, tags: nil)
         recurrence = tiers.first["recurrence"]
         product = user.links.build(
           name:,
@@ -796,11 +862,12 @@ module Mcp
           display_product_reviews: true
         )
         product.set_template_properties_if_needed
-        product.taxonomy = Taxonomy.find_by(slug: "other")
+        apply_listing_details(product, args, taxonomy)
         begin
           ActiveRecord::Base.transaction do
             # Saving a tiered membership adds an "Untitled" default tier; the first tier replaces it.
             product.save!
+            product.save_tags!(tags) if tags.present?
             options = tiers.each_with_index.map do |tier, index|
               {
                 id: index.zero? ? product.default_tier.external_id : nil,
@@ -816,7 +883,7 @@ module Mcp
           # The tier services report through product.errors and raise with no message.
           raise ToolError, product.errors.full_messages.to_sentence.presence || e.message
         end
-        { product: product_payload(product.reload), message: "Draft membership saved. It is not for sale until publish_product." }
+        { product: product_payload(product.reload), message: draft_next_steps("Draft membership saved", product) }
       end
 
       def validated_tiers!(tiers)
@@ -980,7 +1047,7 @@ module Mcp
           product.save!
           # Tag rows after the product row, in the same transaction, so one call still saves
           # all-or-nothing with every field above.
-          product.save_tags!(normalized_tags(changes["tags"], product)) if changes.key?("tags")
+          product.save_tags!(normalized_tags(changes["tags"], current_count: product.tags.length)) if changes.key?("tags")
         end
         result = { product: product_payload(product.reload).merge(category: category_payload(product), description: product.description, summary: product.custom_summary, additional_details: additional_details_payload(product), tags: product.tags.pluck(:name), custom_receipt_text: product.custom_receipt_text, custom_view_content_button_text: product.custom_view_content_button_text) }
         # A lower price can push an existing discount below the minimum, and a new currency strands
@@ -1060,14 +1127,14 @@ module Mcp
       # The editor's tag picker takes up to ten tags of two to twenty characters, and a product that
       # already has more than ten can only lose them. The rest of the Tag rules (no commas, no
       # leading hash) are its own.
-      def normalized_tags(tags, product)
+      def normalized_tags(tags, current_count: 0)
         names = tags.map do |tag|
           raise Error.new("each tag must be text", code: -32602) unless tag.is_a?(String)
 
           tag.downcase.strip.gsub(/[[:space:]]+/, " ")
         end.uniq
         raise Error.new("each tag must be #{MIN_TAG_LENGTH}-#{MAX_TAG_LENGTH} characters", code: -32602) if names.any? { !_1.length.between?(MIN_TAG_LENGTH, MAX_TAG_LENGTH) }
-        raise Error.new("a product can have up to #{MAX_TAGS} tags", code: -32602) if names.length > MAX_TAGS && names.length >= product.tags.length
+        raise Error.new("a product can have up to #{MAX_TAGS} tags", code: -32602) if names.length > MAX_TAGS && names.length >= current_count
 
         names
       end
@@ -1167,8 +1234,34 @@ module Mcp
       def tool_publish_product(args)
         require_scopes!(:edit_products, :account)
         product = find_product!(args["id"])
-        product.publish!
-        { product: product_payload(product.reload) }
+        begin
+          product.publish!
+        rescue Link::LinkInvalid => e
+          # The payment-method gate names the fix but not where it is, and no tool here can make it.
+          raise if user.can_publish_products?
+
+          raise ToolError, "#{e.message} The creator can connect a payment method at #{payments_settings_url}, then publish again."
+        end
+        product.reload
+        result = {
+          product: product_payload(product),
+          message: "Published. It is live at #{product.long_url}. It will only sell if people see it: give the creator this link to share where their audience is, and offer a launch discount with create_discount_code."
+        }
+        warnings = listing_warnings(product)
+        result[:warnings] = warnings if warnings.any?
+        result
+      end
+
+      # What the live listing still lacks; each one is fixable with a tool here.
+      def listing_warnings(product)
+        warnings = []
+        warnings << "No cover: add one with add_cover. The product page and Discover lead with it." if product.display_asset_previews.empty?
+        if !product.is_bundle? && product.alive_product_files.empty? && !product.has_content?
+          warnings << "Nothing for buyers to receive yet: add a file with add_file, or a link with add_content_link."
+        end
+        warnings << "No category: set one from list_categories with update_product, so Discover can file it." if uncategorised?(product)
+        warnings << "No tags: add some with update_product, so shoppers searching Discover can find it." if product.tags.empty?
+        warnings
       end
 
       def tool_unpublish_product(args)
@@ -2077,7 +2170,8 @@ module Mcp
       end
 
       def discount_code_payload(offer_code)
-        product_ids = offer_code.universal? ? [] : offer_code.products.map(&:external_id)
+        products = offer_code.universal? ? [] : offer_code.products.to_a
+        product_ids = products.map(&:external_id)
         {
           id: offer_code.external_id,
           code: offer_code.code,
@@ -2092,7 +2186,9 @@ module Mcp
           valid_at: offer_code.valid_at&.iso8601,
           expires_at: offer_code.expires_at&.iso8601,
           max_purchase_count: offer_code.max_purchase_count,
-          expired: offer_code.expires_at.present? && offer_code.expires_at <= Time.current
+          expired: offer_code.expires_at.present? && offer_code.expires_at <= Time.current,
+          # The product page with the code already applied, so a buyer does not have to type it.
+          share_url: products.one? ? products.first.long_url(code: offer_code.code) : nil
         }
       end
 

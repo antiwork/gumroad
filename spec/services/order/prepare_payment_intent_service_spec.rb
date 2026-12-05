@@ -1229,6 +1229,9 @@ describe Order::PreparePaymentIntentService, :vcr do
         described_class.new(order:, params:, confirmation_token: "ctoken_ach_not_opted_in").perform
 
         expect(create_args[:payment_method_types]).to eq(%w[card link cashapp])
+        # Options for a method the intent does not list would be meaningless at best; Stripe also
+        # rejects manual entry under `instant`, so this option must never ride an unlisted ACH.
+        expect(create_args[:payment_method_options]).to be_nil
       end
 
       it "appends a us_bank_account token when the seller HAS opted into ACH — the drift safety net still covers the opt-in method" do
@@ -1250,6 +1253,9 @@ describe Order::PreparePaymentIntentService, :vcr do
         described_class.new(order:, params:, confirmation_token: "ctoken_ach_opted_in").perform
 
         expect(create_args[:payment_method_types]).to include("us_bank_account")
+        # gumroad-private#2502: automatic verification lets the buyer fall back to manual entry plus
+        # microdeposits, which settles days later on a lane with no pending state. Instant only.
+        expect(create_args[:payment_method_options]).to eq(us_bank_account: { verification_method: "instant" })
       ensure
         seller.update!(ach_payments_enabled: false)
       end

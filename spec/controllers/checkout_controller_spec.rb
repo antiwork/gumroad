@@ -9,6 +9,50 @@ describe CheckoutController, type: :controller, inertia: true do
   let!(:seller) { create(:named_seller) }
 
   describe "GET show" do
+    describe "checkout page view tracking" do
+      let(:browser_guid) { SecureRandom.uuid }
+      let(:product) { create(:product) }
+
+      before do
+        $redis.scan_each(match: "checkout_page_view:*") { $redis.del(_1) }
+        cookies[:_gumroad_guid] = browser_guid
+        create(:cart, :guest, browser_guid:).tap { create(:cart_product, cart: _1, product:) }
+      end
+
+      def recorded
+        ElasticsearchIndexerWorker.jobs.count { _1["args"].last["class_name"] == "CheckoutPageView" }
+      end
+
+      it "records a full page load" do
+        get :show
+
+        expect(recorded).to eq(1)
+      end
+
+      it "does not record a partial reload" do
+        request.headers["X-Inertia-Partial-Data"] = "checkout_payment"
+        get :show
+
+        expect(recorded).to eq(0)
+      end
+
+      it "does not record bots" do
+        request.headers["User-Agent"] = "Googlebot/2.1"
+        get :show
+
+        expect(recorded).to eq(0)
+      end
+
+      it "still renders when recording fails" do
+        allow($redis).to receive(:set).and_raise(Redis::CannotConnectError)
+        expect(ErrorNotifier).to receive(:notify)
+
+        get :show
+
+        expect(response).to be_successful
+      end
+    end
+
     it "return inertia component with correct props and force enables analytics" do
       browser_guid = SecureRandom.uuid
       cookies[:_gumroad_guid] = browser_guid
@@ -285,6 +329,25 @@ describe CheckoutController, type: :controller, inertia: true do
 
       expect(inertia.props[:sold_out_arrival]).to be_nil
       expect(inertia.props[:checkout][:add_products]).to be_present
+    end
+
+    it "adds every product a link lists" do
+      products = create_list(:product, 3, user: seller)
+      permalinks = products.map(&:unique_permalink)
+
+      get :show, params: { product: permalinks }
+
+      expect(inertia.props[:checkout][:add_products].map { _1[:product][:permalink] }).to eq(permalinks)
+      expect(inertia.props[:sold_out_arrival]).to be_nil
+    end
+
+    it "skips what a product list cannot add" do
+      product = create(:product, user: seller)
+
+      get :show, params: { product: ["no-such-product", product.unique_permalink, product.unique_permalink, ""] }
+
+      expect(response).to be_successful
+      expect(inertia.props[:checkout][:add_products].map { _1[:product][:permalink] }).to eq([product.unique_permalink])
     end
 
     it "does not raise when checkout params contain nested values" do

@@ -9,6 +9,14 @@ class ForeignWebhooksController < ApplicationController
     SENDGRID_GUMROAD_TRANSACTIONS_WEBHOOK_PUBLIC_KEY
   ].freeze
 
+  # Version 1 signs with SHA1. Every topic that posts here must have SignatureVersion=2.
+  SNS_SIGNATURE_VERSION = "2"
+  # SNS signs messages from any account's topic, so a valid signature alone doesn't mean the message is ours.
+  SNS_TOPIC_ARNS = {
+    "mediaconvert" => "arn:aws:sns:us-east-1:#{AWS_ACCOUNT_ID}:mediaconvert-events",
+    "sns_aws_config" => "arn:aws:sns:us-east-1:#{AWS_ACCOUNT_ID}:logs-config",
+  }.freeze
+
   skip_before_action :verify_authenticity_token
 
   # Every sender here redelivers on a non-2xx, so a failed enqueue answers 503 to get the
@@ -17,7 +25,7 @@ class ForeignWebhooksController < ApplicationController
     ErrorNotifier.notify(e, action: action_name)
     head :service_unavailable
   end
-  before_action :validate_sns_webhook, only: [:mediaconvert, :sns_aws_config]
+  before_action :validate_sns_webhook, only: SNS_TOPIC_ARNS.keys
 
   before_action only: [:stripe] do
     endpoint_secret = GlobalConfig.dig(:stripe, :endpoint_secret)
@@ -122,7 +130,11 @@ class ForeignWebhooksController < ApplicationController
     # an arbitrary client sent. Anything that is not a JSON object is a rejected sender, not a 500.
     def validate_sns_webhook
       body = request.raw_post
-      return if sns_notification?(body) && sns_authentic?(body)
+      notification = parse_sns_notification(body)
+      return if notification &&
+                notification["SignatureVersion"] == SNS_SIGNATURE_VERSION &&
+                notification["TopicArn"] == SNS_TOPIC_ARNS.fetch(action_name) &&
+                sns_authentic?(body)
 
       render json: { success: false }, status: :bad_request
     end
@@ -134,10 +146,11 @@ class ForeignWebhooksController < ApplicationController
       false
     end
 
-    def sns_notification?(body)
-      JSON.parse(body).is_a?(Hash)
+    def parse_sns_notification(body)
+      parsed = JSON.parse(body)
+      parsed if parsed.is_a?(Hash)
     rescue JSON::ParserError
-      false
+      nil
     end
 
     def validate_stripe_webhook(endpoint_secret)

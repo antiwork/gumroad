@@ -33,6 +33,7 @@ class UsersController < ApplicationController
       format.html do
         set_user_page_meta(@user)
         set_profile_home_seo_meta(@user)
+        set_profile_canonical_tag(@user)
         set_favicon_meta_tags(@user)
         props = ProfilePresenter.new(pundit_user:, seller: @user).profile_props(seller_custom_domain_url:, request:)
         set_profile_page_crawl_fallback(props)
@@ -389,7 +390,7 @@ class UsersController < ApplicationController
             #{fb_verification_tag}
             #{profile_custom_html_analytics_head(user)}
             <meta name="csrf-token" content="#{CsrfTokenInjector::TOKEN_PLACEHOLDER}">
-            <style>html,body{margin:0;padding:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}#{custom_html_wrapper_theme_background_css(user)}</style>
+            <style>html,body{margin:0;padding:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}#{custom_html_wrapper_theme_background_css(user)}#{CUSTOM_HTML_FLASH_BANNER_CSS}</style>
           </head>
           <body>
             <iframe
@@ -398,6 +399,7 @@ class UsersController < ApplicationController
               title="#{title}"
               sandbox="#{CUSTOM_HTML_SANDBOX}"
             ></iframe>
+            #{custom_html_wrapper_flash_banner(nonce:)}
             <script nonce="#{ERB::Util.h(nonce)}" data-cfasync="false">
               (function () {
                 var frame = document.getElementById("gumroad-landing-frame");

@@ -34,6 +34,7 @@ describe ProfileSectionsPresenter do
       {
         **common_props(products_section),
         default_product_sort: "page_layout",
+        pagination: "button",
         search_results: {
           total: 2,
           filetypes_data: [],
@@ -452,6 +453,7 @@ describe ProfileSectionsPresenter do
             type: "SellerProfileProductsSection",
             show_filters: false,
             default_product_sort: ProductSortKey::PAGE_LAYOUT,
+            pagination: "button",
             search_results: {
               total: 2,
               filetypes_data: [],

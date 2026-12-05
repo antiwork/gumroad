@@ -429,15 +429,30 @@ class Order::PreparePaymentIntentService
       }
     end
 
-    def deferred_payment_method_options(presentment)
+    def deferred_payment_method_options(presentment, method_types)
       [
         pix_payment_method_options,
         upi_payment_method_options(presentment),
         recurring_indian_card_payment_method_options(presentment),
         card_three_d_secure_payment_method_options,
+        ach_payment_method_options(method_types),
       ].compact.reduce({}) do |options, method_options|
         options.deep_merge(method_options)
       end.presence
+    end
+
+    # ACH is a delayed-notification method: automatic (the Stripe default) lets the buyer fall
+    # back to manual account entry plus microdeposits, which finishes asynchronously DAYS later,
+    # while this intent's client-confirm lane has no pending state and no buyer-visible next step
+    # (see gumroad-private#2502). Require instant verification through Financial Connections so a
+    # buyer either links a verified bank account now or stays on card. Stripe rejects manual entry
+    # outright under this option ("Payment method data is not allowed when
+    # payment_method_options[us_bank_account][verification_method]=instant is used"), so there is
+    # no half-verified state left to leak. Only sent when the intent actually lists the method.
+    def ach_payment_method_options(method_types)
+      return nil unless method_types.include?(Checkout::PaymentMethodResolver::ACH_PAYMENT_METHOD_TYPE)
+
+      { us_bank_account: { verification_method: "instant" } }
     end
 
     # The buyer confirms this intent in the browser, so the Payment Element can run
@@ -980,6 +995,7 @@ class Order::PreparePaymentIntentService
     end
 
     def create_unconfirmed_intent(charge, presentment = nil)
+      method_types = intent_payment_method_types(presentment)
       StripeDeferredPaymentIntent.create(
         merchant_account:,
         # A method-forced presentment intent is created directly in the presentment
@@ -1000,11 +1016,11 @@ class Order::PreparePaymentIntentService
         # quote exists, charge external id + currency when the listed amount is charged directly)
         # so the key also changes whenever the presentment context does.
         idempotency_key: "#{presentment&.idempotency_key || "deferred_intent_#{charge.external_id}"}_#{confirmation_token}",
-        payment_method_types: intent_payment_method_types(presentment),
+        payment_method_types: method_types,
         currency: presentment&.presentment_currency || Checkout::StripePaymentPresenter::CLIENT_CONFIRM_CURRENCY,
         stripe_fx_quote_id: presentment&.stripe_fx_quote_id,
         metadata: deferred_intent_metadata(charge, presentment),
-        payment_method_options: deferred_payment_method_options(presentment),
+        payment_method_options: deferred_payment_method_options(presentment, method_types),
         setup_future_usage: ("off_session" if recurring_upi_registration?),
         customer_params: recurring_upi_customer_params,
         customer_idempotency_key: recurring_upi_customer_idempotency_key

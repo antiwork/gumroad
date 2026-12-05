@@ -389,6 +389,24 @@ describe SaveFilesService do
           expect(file_2.reload.deleted?).to eq(false)
         end
 
+        it "does not reuse a row the same request deletes for a new upload of the same object" do
+          temporary_id = SecureRandom.uuid
+          files_params = [{ external_id: temporary_id, url: file_1.url, display_name: "pencil again" }]
+          contract = contract_for(
+            files: files_params,
+            editor_revision: current_revision,
+            deletion_operations: { deleted_ids: { files: [file_1.external_id] } }
+          )
+
+          mappings = service.perform(@product, { files: files_params }, contract:)
+
+          expect(file_1.reload.deleted?).to eq(true)
+          replacement = @product.product_files.alive.find_by(display_name: "pencil again")
+          expect(replacement).to be_present
+          expect(replacement.id).not_to eq(file_1.id)
+          expect(mappings).to eq(temporary_id => replacement.external_id)
+        end
+
         it "deletes everything on an explicit clear-all" do
           contract = contract_for(
             files: [],

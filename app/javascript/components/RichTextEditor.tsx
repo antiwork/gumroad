@@ -193,6 +193,12 @@ declare module "@tiptap/core" {
   /* eslint-enable */
 }
 
+// An Insert item that opens a dialog or focuses the editor has already moved focus. Returning it to
+// the Insert button would pull it out of the dialog's field, so the closing menu leaves it there.
+const keepMovedFocus = (event: Event) => {
+  if (document.activeElement !== document.body) event.preventDefault();
+};
+
 // Schemes we refuse to store in a link or button href. These can execute script or reach local
 // resources in the visitor's browser, and content pages are rendered on Gumroad-owned domains, so
 // a seller must never be able to emit them. Every other scheme is allowed, which is what makes
@@ -704,7 +710,7 @@ export const RichTextEditorToolbar = ({
                   <PopoverTrigger className="rounded px-2 py-1 all-unset hover:bg-active-bg">
                     Insert <ChevronDown className="size-5" />
                   </PopoverTrigger>
-                  <PopoverContent sideOffset={4} className="border-0 p-0 shadow-none">
+                  <PopoverContent sideOffset={4} className="border-0 p-0 shadow-none" onCloseAutoFocus={keepMovedFocus}>
                     <MenuContainer>
                       {insertMenuItems.map((item, i) => (
                         <React.Fragment key={i}>

@@ -523,7 +523,7 @@ describe "Balance Pages Scenario", js: true, type: :system do
 
             visit balance_path
 
-            expect(page).to have_status(text: "We're holding 25% of your balance in reserve while your chargeback rate is above 1.5%. The rest pays out on the normal weekly schedule.")
+            expect(page).to have_status(text: "We hold 25% of your balance in reserve because your chargeback rate exceeded 1.5%. You can still receive eligible payouts.")
             expect(page).to have_content("Held back by chargeback reserve")
             expect(get_label_value.call("Held back by chargeback reserve")).to eq("- $100.00 USD")
             expect(page).to have_content("Sales")

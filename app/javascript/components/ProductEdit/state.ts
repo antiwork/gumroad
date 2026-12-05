@@ -153,6 +153,15 @@ export type Product = {
   custom_view_content_button_text_max_length: number;
   custom_receipt_text: string | null;
   custom_receipt_text_max_length: number;
+  receipt_upsell_product_id?: string | null;
+  receipt_upsell_text?: string | null;
+  receipt_upsell: {
+    enabled: boolean;
+    product_id: string | null;
+    text: string | null;
+    text_max_length: number;
+    options: { id: string; name: string }[];
+  };
   custom_failed_payment_text: string | null;
   custom_failed_payment_text_max_length: number;
   custom_attributes: Attribute[];
@@ -305,10 +314,12 @@ export const ProductEditContext = React.createContext<{
   uniquePermalink: string;
   updateProduct: (update: Partial<Product> | ((product: Product) => void)) => void;
   thumbnail: Thumbnail | null;
+  setThumbnail: (thumbnail: Thumbnail | null) => void;
   refundPolicies: OtherRefundPolicy[];
   currencyType: CurrencyCode;
   setCurrencyType: (newCurrencyCode: CurrencyCode) => void;
   isListedOnDiscover: boolean;
+  discoverReasons?: Record<string, boolean>;
   canCloseMembershipTiers: boolean;
   isPhysical: boolean;
   profileSections: ProfileSection[];

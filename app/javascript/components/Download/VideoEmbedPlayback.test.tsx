@@ -13,9 +13,9 @@ import {
   PurchaseInfoProvider,
 } from "$app/components/DownloadPage/WithContent";
 
-const mocks = vi.hoisted(() => ({ createJWPlayer: vi.fn() }));
+const mocks = vi.hoisted(() => ({ createPlayer: vi.fn() }));
 
-vi.mock("$app/utils/jwPlayer", () => ({ createJWPlayer: mocks.createJWPlayer }));
+vi.mock("$app/utils/videoPlayer", () => ({ createPlayer: mocks.createPlayer }));
 // The embed reports view/position analytics as soon as it plays; those calls need a server and a
 // Routes global that this test doesn't have, and none of them are what's under test here.
 vi.mock("$app/data/consumption_analytics", () => ({ createConsumptionEvent: vi.fn() }));
@@ -59,6 +59,7 @@ const fakePlayer = () => {
     play: vi.fn(),
     getDuration: vi.fn(() => 5400),
     seek: vi.fn(),
+    remove: vi.fn(),
   };
   return { player, handlers };
 };
@@ -95,7 +96,7 @@ describe("embedded video playback reporting", () => {
 
   const openEmbeddedVideo = async () => {
     const { player, handlers } = fakePlayer();
-    mocks.createJWPlayer.mockResolvedValue(player);
+    mocks.createPlayer.mockResolvedValue(player);
     const rendered = renderEmbeddedVideoRow();
     fireEvent.click(screen.getByRole("button", { name: "Watch" }));
     await act(async () => Promise.resolve());
@@ -106,7 +107,7 @@ describe("embedded video playback reporting", () => {
 
   it("reports playback for the player it set up", async () => {
     const { player, handlers } = fakePlayer();
-    mocks.createJWPlayer.mockResolvedValue(player);
+    mocks.createPlayer.mockResolvedValue(player);
 
     renderEmbeddedVideoRow();
     fireEvent.click(screen.getByRole("button", { name: "Watch" }));
@@ -122,7 +123,7 @@ describe("embedded video playback reporting", () => {
   it("does not report playback for a player that finishes setting up after the embed is gone", async () => {
     const { player } = fakePlayer();
     let finishSetup = (_: typeof player) => {};
-    mocks.createJWPlayer.mockReturnValue(
+    mocks.createPlayer.mockReturnValue(
       new Promise<typeof player>((resolve) => {
         finishSetup = resolve;
       }),
@@ -140,6 +141,21 @@ describe("embedded video playback reporting", () => {
 
     expect(player.on).not.toHaveBeenCalled();
     expect(playbackEvents).toEqual([]);
+    // Nor may it stay around to load and play a video nobody can see.
+    expect(player.remove).toHaveBeenCalledOnce();
+  });
+
+  // Hiding the embed used to leave its player playing, unseen, with its stream still downloading.
+  it("removes the player when the embed goes away", async () => {
+    const { player } = fakePlayer();
+    mocks.createPlayer.mockResolvedValue(player);
+    const rendered = renderEmbeddedVideoRow();
+    fireEvent.click(screen.getByRole("button", { name: "Watch" }));
+    await act(async () => Promise.resolve());
+
+    rendered.unmount();
+
+    expect(player.remove).toHaveBeenCalledOnce();
   });
 
   it("cancels a queued position write when the embed is torn down instead of overwriting a newer position", async () => {

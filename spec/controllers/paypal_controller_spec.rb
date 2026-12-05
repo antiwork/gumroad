@@ -46,6 +46,52 @@ describe PaypalController, :vcr do
     end
   end
 
+  describe "#one_time_order" do
+    let(:seller) { create(:named_seller) }
+    let!(:merchant_account) { create(:merchant_account_paypal, user: seller, currency: "usd") }
+    let(:product) { create(:product, user: seller, price_cents: 2500) }
+    let(:params) do
+      { permalink: product.unique_permalink, price_cents: 2500, quantity: 1, country: "US", state: "CA", postal_code: "94107" }
+    end
+
+    before do
+      allow_any_instance_of(User).to receive(:native_paypal_payment_enabled?).and_return(true)
+      allow(SalesTaxCalculator).to receive(:new).and_return(
+        double(calculate: SalesTaxCalculation.new(price_cents: 2500, tax_cents: 0, zip_tax_rate: nil))
+      )
+    end
+
+    it "creates the order server-side and returns its id and total" do
+      expect(PaypalChargeProcessor).to receive(:create_order) do |purchase_unit_info|
+        expect(purchase_unit_info[:merchant_id]).to eq(merchant_account.charge_processor_merchant_id)
+        expect(purchase_unit_info[:total]).to eq(25)
+        "PAYPAL-ORDER-1"
+      end
+
+      post :one_time_order, params:, as: :json
+
+      expect(response).to be_successful
+      expect(response.parsed_body).to eq("id" => "PAYPAL-ORDER-1", "total_cents" => 2500)
+    end
+
+    it "does not create an order for a permalink that is not a live product" do
+      expect(PaypalChargeProcessor).not_to receive(:create_order)
+
+      post :one_time_order, params: params.merge(permalink: "missing"), as: :json
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "refuses a cart the server will not build an order for" do
+      expect(PaypalChargeProcessor).not_to receive(:create_order)
+
+      post :one_time_order, params: params.merge(quantity: 2), as: :json
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["error"]).to include("single one-time purchase")
+    end
+  end
+
   describe "#connect" do
     let(:partner_referral_success_response) do
       {

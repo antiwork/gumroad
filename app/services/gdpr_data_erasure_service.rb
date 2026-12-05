@@ -77,6 +77,7 @@ class GdprDataErasureService
       report_pending_sent_post_email_recheck!
     end
     remove_profile_assets!
+    erase_checkout_page_views!(guest_cart_browser_guids)
     # Re-resolved after the commit and unioned with the snapshot, because an account created while
     # the transaction ran is absent from the snapshot and a sync can put a guardian Person on it.
     # Safe to trust this second read as final: past the anonymize no sync can create a Person at all
@@ -902,6 +903,18 @@ class GdprDataErasureService
       end
     rescue => e
       Rails.logger.warn("GDPR: Failed to purge profile assets for user #{@user.id}: #{e.message}")
+    end
+
+    # A signed-in visit carries the user_id; a guest visit only the browser_guid.
+    def erase_checkout_page_views!(browser_guids)
+      CheckoutPageView.erase!(user_id: @user.id, browser_guids:)
+    rescue => e
+      Rails.logger.error("GDPR: could not erase checkout page views for user #{@user.id}: #{e.message}")
+      ErrorNotifier.notify(e)
+      error = "Erasure incomplete: checkout page view records could not be deleted from search. Run the erasure " \
+              "again to retry them before confirming the request as fulfilled."
+      @search_index_error = [@search_index_error, error].compact.join(" ")
+      record_incomplete_erasure_step_note!(error)
     end
 
     def credit_card_ids_for_erasure

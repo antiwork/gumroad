@@ -1,13 +1,11 @@
 import { trackHelpVideoEvent } from "$app/data/google_analytics";
-import { createJWPlayer } from "$app/utils/jwPlayer";
+import { createPlayer, type VideoPlayer } from "$app/utils/videoPlayer";
 
 const PROGRESS_MARKS = [25, 50, 75] as const;
 
-type Player = Awaited<ReturnType<typeof createJWPlayer>>;
-
 type Mount = {
   cancelled: boolean;
-  player: Player | null;
+  player: VideoPlayer | null;
 };
 
 export function mountHelpVideos(root: HTMLElement): () => void {
@@ -25,13 +23,13 @@ export function mountHelpVideos(root: HTMLElement): () => void {
 
     const playerId = el.id || `help-video-${index}`;
     el.id = playerId;
-    el.classList.add("aspect-video", "w-full", "overflow-hidden", "rounded-sm", "bg-black");
+    el.classList.add("relative", "aspect-video", "w-full", "overflow-hidden", "rounded-sm", "bg-black");
 
     const firedProgress = new Set<number>();
     let started = false;
     let completed = false;
 
-    void createJWPlayer(playerId, {
+    void createPlayer(playerId, {
       width: "100%",
       aspectratio: "16:9",
       playlist: [
@@ -54,7 +52,7 @@ export function mountHelpVideos(root: HTMLElement): () => void {
         trackHelpVideoEvent("video_start", { videoId, title, url: src });
       });
 
-      player.on("time", (event: { position: number; duration: number }) => {
+      player.on("time", (event) => {
         if (!event.duration) return;
         const percent = Math.floor((event.position / event.duration) * 100);
         for (const mark of PROGRESS_MARKS) {

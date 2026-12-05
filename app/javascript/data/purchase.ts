@@ -400,7 +400,13 @@ export const createPurchasesRequestData = (
       }
 
       if (paymentParams.type === "paypal-native") {
-        data.billing_agreement_id = paymentParams.billing_agreement_id;
+        if (paymentParams.reusable) {
+          data.billing_agreement_id = paymentParams.billing_agreement_id;
+        } else {
+          // One-time PayPal: the buyer approved an order instead of a saved agreement, and the
+          // server captures that order when it creates the purchase.
+          data.paypal_order_id = paymentParams.paypal_order_id;
+        }
         data.visual = paymentParams.visual;
         data.card_country = paymentParams.card_country;
       }

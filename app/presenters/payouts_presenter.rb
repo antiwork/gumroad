@@ -14,6 +14,18 @@ class PayoutsPresenter
     @params = params
   end
 
+  def automatic_payout_hold
+    if seller.payouts_paused_for_chargeback_rate?
+      {
+        reason: "chargeback_rate",
+        limit_percent: User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS,
+        reserve_percent: seller.chargeback_rate_payout_reserve_available? ? User::CHARGEBACK_RATE_PAYOUT_RESERVE_PERCENT : nil,
+      }
+    elsif seller.repeated_failed_payouts_hold_started_at
+      { reason: "failed_payout" }
+    end
+  end
+
   def past_payout_period_data
     past_payouts.map { payout_period_data(seller, _1) }
   end

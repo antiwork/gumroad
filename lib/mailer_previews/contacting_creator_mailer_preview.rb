@@ -97,6 +97,10 @@ class ContactingCreatorMailerPreview < ActionMailer::Preview
     ContactingCreatorMailer.gumroad_day_credit_notification(User.last&.id, 1000)
   end
 
+  def high_volume_fee_enabled
+    ContactingCreatorMailer.high_volume_fee_enabled(User.last&.id)
+  end
+
   def notify
     ContactingCreatorMailer.notify(Purchase.last&.id)
   end

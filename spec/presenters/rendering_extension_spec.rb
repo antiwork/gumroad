@@ -37,6 +37,7 @@ describe "RenderingExtension" do
             locale: "en-US",
             feature_flags: {
               disable_stripe_signup: false,
+              native_video_player: false,
             }
           }
         )
@@ -163,6 +164,7 @@ describe "RenderingExtension" do
               locale: "en-US",
               feature_flags: {
                 disable_stripe_signup: false,
+                native_video_player: false,
               }
             }
           )
@@ -311,6 +313,41 @@ describe "RenderingExtension" do
           create(:user_compliance_info, user:, country: "India")
 
           expect(custom_context[:logged_in_user][:can_port_bank_payout_setup]).to eq(false)
+        end
+      end
+    end
+
+    describe "native_video_player" do
+      def native_video_player
+        RenderingExtension.custom_context(stubbed_view_context)[:feature_flags][:native_video_player]
+      end
+
+      context "when a user is logged in" do
+        let(:seller) { create(:named_seller) }
+        let(:user) { create(:user) }
+        let(:pundit_user) { SellerContext.new(user:, seller:) }
+
+        before { create(:team_membership, user:, seller:, role: TeamMembership::ROLE_ADMIN) }
+
+        it "follows the flag for the logged-in user, not the seller being managed" do
+          Feature.activate_user(:native_video_player, seller)
+          expect(native_video_player).to eq(false)
+
+          Feature.activate_user(:native_video_player, user)
+          expect(native_video_player).to eq(true)
+        end
+      end
+
+      context "when no one is logged in" do
+        let(:user) { nil }
+        let(:seller) { nil }
+
+        it "is on once the flag is on for everyone" do
+          Feature.activate_user(:native_video_player, create(:user))
+          expect(native_video_player).to eq(false)
+
+          Feature.activate(:native_video_player)
+          expect(native_video_player).to eq(true)
         end
       end
     end

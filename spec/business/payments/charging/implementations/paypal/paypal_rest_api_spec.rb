@@ -27,6 +27,22 @@ describe PaypalRestApi, :vcr do
     allow_any_instance_of(PaypalPartnerRestCredentials).to receive(:auth_token).and_return(paypal_auth_token)
   end
 
+  describe "#update_invoice_id" do
+    it "sets the final platform fee and invoice in the same update" do
+      request = OpenStruct.new(headers: {})
+      allow(api_object).to receive(:new_request).with(path: "/v2/checkout/orders/ORDER", verb: "PATCH").and_return(request)
+      allow(api_object).to receive(:execute_request)
+
+      api_object.update_invoice_id(order_id: "ORDER", invoice_id: "CH-1", platform_fee: { currency: "usd", fee: BigDecimal("1.00") })
+
+      expect(request.body).to eq([
+                                   { op: "add", path: "/purchase_units/@reference_id=='default'/invoice_id", value: "CH-1" },
+                                   { op: "add", path: "/purchase_units/@reference_id=='default'/payment_instruction/platform_fees",
+                                     value: [{ amount: { currency_code: "USD", value: BigDecimal("1.00") }, payee: { email_address: PAYPAL_PARTNER_EMAIL } }] }
+                                 ])
+    end
+  end
+
   describe "#create_order" do
     let(:create_order_response) do
       api_object.create_order(purchase_unit_info: PaypalChargeProcessor.paypal_order_info(purchase))

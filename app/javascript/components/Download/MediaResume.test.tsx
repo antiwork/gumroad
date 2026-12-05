@@ -13,9 +13,9 @@ import {
   PurchaseInfoProvider,
 } from "$app/components/DownloadPage/WithContent";
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), createJWPlayer: vi.fn(), usePage: vi.fn() }));
+const mocks = vi.hoisted(() => ({ request: vi.fn(), createPlayer: vi.fn(), usePage: vi.fn() }));
 vi.mock("$app/utils/request", () => ({ request: mocks.request }));
-vi.mock("$app/utils/jwPlayer", () => ({ createJWPlayer: mocks.createJWPlayer }));
+vi.mock("$app/utils/videoPlayer", () => ({ createPlayer: mocks.createPlayer }));
 vi.mock("@inertiajs/react", () => ({ usePage: mocks.usePage }));
 vi.mock("$app/data/consumption_analytics", () => ({ createConsumptionEvent: vi.fn() }));
 vi.mock("$app/data/user_action_event", () => ({ trackUserActionEvent: vi.fn() }));
@@ -84,7 +84,7 @@ const fakePlayer = (duration: number) => {
     getPlaylistIndex: () => 0,
     getDuration: vi.fn(() => duration),
   };
-  mocks.createJWPlayer.mockResolvedValue(player);
+  mocks.createPlayer.mockResolvedValue(player);
   return { player, emit: (event: string, payload?: unknown) => act(() => handlers.get(event)?.(payload)) };
 };
 const renderStream = (saved: number, length: number | null = null) => {
@@ -288,7 +288,7 @@ describe("saved media caller lifecycles", () => {
     renderStream(saved);
     await act(async () => {});
     emit("play");
-    emit("visualQuality");
+    emit("mediaReady");
     if (expected) expect(player.seek).toHaveBeenCalledWith(expected);
     else expect(player.seek).not.toHaveBeenCalled();
     emit("time", { position: duration > 0 ? duration - 0.1 : 120, duration });
@@ -318,7 +318,7 @@ describe("saved media caller lifecycles", () => {
       renderStream(120, length);
       await act(async () => {});
       emit("play");
-      emit("visualQuality");
+      emit("mediaReady");
       expect(player.seek).toHaveBeenCalledWith(120);
       emit("time", { position: 300, duration: 0 });
       expect(savedLocation()).toBe(300);

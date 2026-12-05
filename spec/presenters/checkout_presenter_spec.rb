@@ -79,6 +79,75 @@ describe CheckoutPresenter do
       end
     end
 
+    context "when the link lists several products" do
+      let(:seller) { create(:named_user) }
+      let(:products) { create_list(:product, 3, user: seller) }
+      let(:permalinks) { products.map(&:unique_permalink) }
+
+      def added_permalinks(params)
+        @instance.checkout_props(params:, browser_guid:)[:add_products].map { _1[:product][:permalink] }
+      end
+
+      it "adds every product, in the link's order" do
+        expect(added_permalinks(product: permalinks.reverse)).to eq(permalinks.reverse)
+      end
+
+      it "gives the payment props the same set" do
+        expect(Checkout::StripePaymentPresenter).to receive(:new).and_wrap_original do |original, **args|
+          expect(args[:add_products].map { _1[:product][:permalink] }).to eq(permalinks)
+          original.call(**args)
+        end
+
+        @instance.checkout_payment_props(params: { product: permalinks })
+      end
+
+      it "skips blank and unknown permalinks" do
+        expect(added_permalinks(product: [permalinks.first, "", "no-such-product", permalinks.last])).to eq([permalinks.first, permalinks.last])
+        expect(added_permalinks(product: ["no-such-product"])).to be_empty
+      end
+
+      it "adds a repeated permalink once" do
+        expect(added_permalinks(product: [permalinks.first, permalinks.second, permalinks.first])).to eq(permalinks.first(2))
+      end
+
+      it "stops at the number of products a cart can hold" do
+        stub_const("Cart::MAX_ALLOWED_CART_PRODUCTS", 2)
+
+        expect(added_permalinks(product: permalinks)).to eq(permalinks.first(2))
+      end
+
+      it "resolves custom permalinks on a seller's domain, adding a product named twice once" do
+        products.first.update!(custom_permalink: "pack-one")
+
+        expect(added_permalinks(product: ["pack-one", permalinks.first, permalinks.second], username: seller.username)).to eq(permalinks.first(2))
+      end
+
+      it "adds each product at its defaults, ignoring params that describe one line" do
+        pwyw = create(:product, user: seller, price_cents: 500, customizable_price: true)
+        params = { product: [pwyw.unique_permalink, permalinks.first], price: "9900", quantity: "4" }
+
+        lines = @instance.checkout_props(params:, browser_guid:)[:add_products]
+        expect(lines.map { _1[:price] }).to eq([500, products.first.price_cents])
+        expect(lines.map { _1[:quantity] }).to all(be_nil)
+
+        listed_with_unknown = @instance.checkout_props(params: params.merge(product: [pwyw.unique_permalink, "no-such-product"]), browser_guid:)[:add_products].sole
+        expect(listed_with_unknown).to include(price: 500)
+
+        single = @instance.checkout_props(params: params.merge(product: [pwyw.unique_permalink]), browser_guid:)[:add_products].sole
+        expect(single).to include(price: 9900, quantity: 4)
+      end
+
+      it "leaves out a membership with no open tier and names it in the notice" do
+        membership = create(:membership_product, user: seller)
+        membership.tiers.first.update!(max_purchase_count: 0)
+        params = { product: [permalinks.first, membership.unique_permalink, permalinks.second] }
+
+        expect(added_permalinks(params)).to eq(permalinks.first(2))
+        expect(@instance.sold_out_arrival_notice(params:)).to eq(message: "#{membership.name} is sold out.", url: membership.long_url)
+        expect(@instance.sold_out_arrival_notice(params: { product: permalinks })).to be_nil
+      end
+    end
+
     it "does not show paused upsells" do
       product = create(:product_with_digital_versions, user: create(:named_user))
       upsell = create(:upsell, seller: product.user, product:)
@@ -338,6 +407,7 @@ describe CheckoutPresenter do
             ships_nowhere: false,
             custom_fields: [],
             supports_paypal: nil,
+            paypal_order_merchant_id: nil,
             paypal_card_funding_disabled: false,
             link_disabled: false,
             has_offer_codes: false,
@@ -795,9 +865,10 @@ describe CheckoutPresenter do
 
       it "returns native for supports_paypal if product supports native PayPal" do
         seller = create(:user)
-        create(:merchant_account_paypal, user: seller)
+        account = create(:merchant_account_paypal, user: seller)
         product = create(:product, user: seller)
-        expect(@instance.checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product][:supports_paypal]).to eq "native"
+        props = @instance.checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product]
+        expect(props).to include(supports_paypal: "native", paypal_order_merchant_id: account.charge_processor_merchant_id)
       end
 
       it "returns nil for supports_paypal if native PayPal is also disabled" do
@@ -1197,6 +1268,7 @@ describe CheckoutPresenter do
                                  name: @product.name,
                                  native_type: @product.native_type,
                                  supports_paypal: nil,
+                                 paypal_order_merchant_id: nil,
                                  paypal_card_funding_disabled: false,
                                  link_disabled: false,
                                  creator: {

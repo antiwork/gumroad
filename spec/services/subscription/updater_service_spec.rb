@@ -188,6 +188,26 @@ describe Subscription::UpdaterService, :vcr do
         end
       end
 
+      describe "an out-of-range submitted price" do
+        it "rejects it instead of raising ActiveModel::RangeError on the new purchase" do
+          over_limit = BasePrice::Shared::MAX_PRICE_CENTS + 1
+
+          result = Subscription::UpdaterService.new(
+            subscription: @subscription,
+            gumroad_guid: @gumroad_guid,
+            params: same_plan_params.merge(
+              price_range: over_limit,
+              perceived_price_cents: over_limit,
+              perceived_upgrade_price_cents: over_limit
+            ),
+            logged_in_user: @user,
+            remote_ip: @remote_ip,
+          ).perform
+
+          expect(result).to eq(success: false, error_message: "Sorry, the price entered is too large.")
+        end
+      end
+
       describe "restarting a membership" do
         before :each do
           travel_to(@originally_subscribed_at + 4.months)

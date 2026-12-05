@@ -28,6 +28,8 @@ module RenderingExtension
       locale: view_context.controller.http_accept_language.user_preferred_languages[0] || "en-US",
       feature_flags: {
         disable_stripe_signup: Feature.active?(:disable_stripe_signup),
+        # Which player the video embeds use: the browser's own (utils/videoPlayer.ts) or JW Player.
+        native_video_player: Feature.active?(:native_video_player, pundit_user.user),
       }
     }
   end

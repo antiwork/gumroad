@@ -804,7 +804,12 @@ class LinksController < ApplicationController
     rescue => e
       # Catch-all so an unanticipated failure never leaves the editor's save
       # request with no JSON body (gumroad-private#1784) — mirrors `publish`
-      # above.
+      # above. Sentry drops the classes listed in config/initializers/sentry.rb,
+      # so this line is the only record of the class behind the generic 422.
+      Rails.logger.error(
+        "[product_editor_save_unhandled] exception_class=#{e.class} message=#{e.message.to_s.truncate(300).inspect} " \
+        "product_id=#{@product.id} seller_id=#{@product.user_id} request_id=#{request.request_id}"
+      )
       ErrorNotifier.notify(e)
       return render json: { error_message: "Something went wrong while saving your changes. Please refresh the page and try again — if the problem continues, contact support." }, status: :unprocessable_entity
     end
@@ -2306,6 +2311,11 @@ class LinksController < ApplicationController
       default_offer_code_id = product_permitted_params[:default_offer_code_id]
 
       return @product.default_offer_code = nil if default_offer_code_id.blank?
+
+      # The editor re-sends the current id on every save, so an unchanged id is not re-validated:
+      # a default that lapsed (or was deleted) since the tab loaded would otherwise fail every
+      # save, including the one that drops it.
+      return if @product.default_offer_code&.external_id == default_offer_code_id
 
       offer_code = @product.user.offer_codes.alive.find_by_external_id!(default_offer_code_id)
 

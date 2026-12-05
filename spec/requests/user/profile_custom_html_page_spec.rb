@@ -81,4 +81,25 @@ describe "Profile custom HTML page (public render)", type: :system, js: true do
       expect(page).to have_no_text("Alpha Kit")
     end
   end
+
+  it "acknowledges a confirmed follow, which the layout-less wrapper cannot render itself" do
+    follower = create(:follower, user: seller)
+    expect(follower.confirmed_at).to be_nil
+
+    visit "#{seller.subdomain_with_protocol}#{confirm_follow_path(follower.external_id)}"
+
+    expect_alert_message("Thanks for the follow!")
+    expect(follower.reload.confirmed_at).to be_present
+  end
+
+  it "dismisses the acknowledgement, and adds no banner to a plain visit" do
+    follower = create(:follower, user: seller)
+
+    visit "#{seller.subdomain_with_protocol}#{confirm_follow_path(follower.external_id)}"
+    within("#gumroad-flash-banner") { click_button "Dismiss" }
+    expect(page).to have_no_selector("#gumroad-flash-banner")
+
+    visit seller.subdomain_with_protocol
+    expect(page).to have_no_selector("#gumroad-flash-banner")
+  end
 end

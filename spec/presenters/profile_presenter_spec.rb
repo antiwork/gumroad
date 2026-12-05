@@ -297,7 +297,7 @@ describe ProfilePresenter do
             hide_follow_form: seller.hide_follow_form?,
           },
           editable_profile: {
-            **ProfileSectionsPresenter.new(seller:, query: seller.seller_profile_sections.on_profile).props(request:, pundit_user:, seller_custom_domain_url: nil),
+            **ProfileSectionsPresenter.new(seller:, query: seller.seller_profile_sections.on_profile).props(request:, pundit_user:, seller_custom_domain_url: nil, known_product_id_limit: seller.links.maximum(:id)),
             bio: "Bio",
             tabs: encrypted_tabs,
           },
@@ -319,6 +319,19 @@ describe ProfilePresenter do
         }
       )
       expect(props[:profile_settings]).not_to have_key(:username)
+    end
+
+    it "hands the editor a version of each add-new-products section's list" do
+      props = presenter.profile_settings_props(request:)
+      editor_section = props[:editable_profile][:sections].find { _1[:type] == "SellerProfileProductsSection" }
+
+      # Digest of the ids in the same payload, so the save can tell an import append from another
+      # editor's edit to this list.
+      expect(editor_section[:shown_products_version]).to eq(
+        SellerProfileProductsSection.products_version([membership_product.id, simple_product.id])
+      )
+      # The visitor/preview shape carries no editor-only keys.
+      expect(props[:sections].first).not_to have_key(:shown_products_version)
     end
 
     describe "email_confirmation" do

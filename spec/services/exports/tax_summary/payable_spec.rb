@@ -60,7 +60,7 @@ describe Exports::TaxSummary::Payable, :vcr do
       csv = Exports::TaxSummary::Payable.new(user: @user, year:).perform
       parsed_csv = CSV.parse(csv)
       row = parsed_csv[1]
-      expect(row[15]).to eq(@compliance_info.individual_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")))
+      expect(row[15]).to eq(@compliance_info.individual_tax_id)
     end
 
     context "when user is a business" do
@@ -73,8 +73,8 @@ describe Exports::TaxSummary::Payable, :vcr do
         csv = Exports::TaxSummary::Payable.new(user: @user, year:).perform
         parsed_csv = CSV.parse(csv)
         row = parsed_csv[1]
-        expect(row[15]).to eq(@compliance_info.individual_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")))
-        expect(row[16]).to eq(@compliance_info.business_tax_id.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")))
+        expect(row[15]).to eq(@compliance_info.individual_tax_id)
+        expect(row[16]).to eq(@compliance_info.business_tax_id)
       end
     end
 

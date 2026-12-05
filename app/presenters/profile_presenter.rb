@@ -47,6 +47,10 @@ class ProfilePresenter
     profile_version = seller.seller_profile.layout_version
     # Newest product id this editor can know about. A save leaves products created after it in
     # add-new-products sections, because a partner import may auto-add them while the editor is open.
+    # Sampled before the section payload below on purpose: a product created in between then sits
+    # above the limit, which at worst resurrects an untick the seller makes in that same session
+    # (self-healing on the next save). Sampling it after the payload would make such a product look
+    # editor-known, which is the direction that silently drops it.
     known_product_id_limit = seller.links.maximum(:id) || 0
     # Settings::ProfileController#update rejects every save until the seller is confirmed, so gate
     # this on `confirmed?` rather than `has_unconfirmed_email?` — the latter is also true for a
@@ -72,7 +76,7 @@ class ProfilePresenter
           product_page_storefront_enabled: seller.product_page_storefront_enabled?,
           hide_follow_form: seller.hide_follow_form?,
         },
-        editable_profile: shared_profile_props(seller_custom_domain_url: nil, request:),
+        editable_profile: shared_profile_props(seller_custom_domain_url: nil, request:, known_product_id_limit:),
         # Version stamp for optimistic concurrency: the editor sends it back on save so the server
         # can reject a stale pages/sections write. Unsaved empty profiles use the same fingerprint
         # as a newly persisted profile whose layout is still empty.
@@ -99,8 +103,8 @@ class ProfilePresenter
   end
 
   private
-    def shared_profile_props(seller_custom_domain_url:, request:, pundit_user: @pundit_user, editing: pundit_user.seller == seller, include_default_products_section: false)
-      sections_props = profile_sections_presenter.props(request:, pundit_user:, seller_custom_domain_url:, editing:, include_default_products_section:)
+    def shared_profile_props(seller_custom_domain_url:, request:, pundit_user: @pundit_user, editing: pundit_user.seller == seller, include_default_products_section: false, known_product_id_limit: nil)
+      sections_props = profile_sections_presenter.props(request:, pundit_user:, seller_custom_domain_url:, editing:, include_default_products_section:, known_product_id_limit:)
       tabs = (seller.seller_profile.json_data["tabs"] || [])
                .map { |tab| { name: tab["name"], sections: tab["sections"].map { ObfuscateIds.encrypt(_1) } } }
       # The frontend only renders sections that a tab points at, so when the presenter injected

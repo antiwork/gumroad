@@ -269,6 +269,7 @@ Rails.application.routes.draw do
       collection do
         post :billing_agreement_token
         post :billing_agreement
+        post :one_time_order
       end
     end
 
@@ -575,6 +576,7 @@ Rails.application.routes.draw do
   get "/s3_utility/generate_multipart_signature", to: "s3_utility#generate_multipart_signature"
 
   constraints GumroadDomainConstraint do
+    get "/media_embeds/frame", to: "media_embeds#frame", as: :media_embeds_frame
     get "/about", to: "home#about"
     get "/gumclaw", to: "gumclaw#index"
     %w[muse claude chatgpt cursor antigravity].each do |client|
@@ -847,6 +849,9 @@ Rails.application.routes.draw do
     resources :profile_sections, only: [:create, :update, :destroy]
 
     namespace :checkout do
+      resource :flash_sale, only: %i[new create] do
+        post :preview
+      end
       resources :discounts, only: %i[index create update destroy] do
         get :paged, on: :collection
         get :statistics, on: :member
@@ -1135,6 +1140,10 @@ Rails.application.routes.draw do
     get "/partner_migration/setup" => "partner_migrations#setup", as: :partner_migration_account_setup
     post "/partner_migration/setup" => "partner_migrations#complete_setup"
 
+    # A seller's own import from Lemon Squeezy. It ends on the partner migration confirmation page.
+    get "/imports/lemon-squeezy" => "lemon_squeezy_imports#new", as: :lemon_squeezy_import
+    post "/imports/lemon-squeezy" => "lemon_squeezy_imports#create"
+
     get "/dashboard" => "dashboard#index", as: :dashboard
     get "/dashboard/activity" => "dashboard#activity", as: :dashboard_activity
     get "/dashboard/customers_count" => "dashboard#customers_count", as: :dashboard_customers_count
@@ -1179,6 +1188,8 @@ Rails.application.routes.draw do
     get "/analytics/data/by_state", to: "analytics#data_by_state", as: "analytics_data_by_state"
     get "/analytics/data/by_referral", to: "analytics#data_by_referral", as: "analytics_data_by_referral"
     get "/analytics/data/by_file", to: "analytics#data_by_file", as: "analytics_data_by_file"
+    get "/analytics/data/by_checkout", to: "analytics#data_by_checkout", as: "analytics_data_by_checkout"
+    post "/analytics/data/by_checkout", to: "analytics#data_by_checkout", constraints: { format: "csv" }, as: nil
 
     # audience
     get "/audience" => redirect("/dashboard/audience")
@@ -1349,6 +1360,7 @@ Rails.application.routes.draw do
     scope module: :api, defaults: { format: :json } do
       namespace :internal do
         resource :omnibar_search, only: [:show]
+        resource :media_embed, only: [:show]
         post "/customers/:purchase_id/single_customer_email", to: "customers/single_customer_emails#create", as: :single_customer_email
 
         resources :installments, only: [] do
@@ -1379,6 +1391,7 @@ Rails.application.routes.draw do
         end
 
         resources :ai_product_details_generations, only: [:create]
+        resource :relaunch, only: [:create]
       end
     end
 
@@ -1456,6 +1469,7 @@ Rails.application.routes.draw do
         post :disconnect
         post :billing_agreement_token
         post :billing_agreement
+        post :one_time_order
       end
     end
 
@@ -1490,6 +1504,13 @@ Rails.application.routes.draw do
     namespace :product_review_videos do
       resource :upload_context, only: [:show]
     end
+
+    # The native "Notify me" form on a waitlist product page posts here. A product-owned domain
+    # is not matched by UserCustomDomainConstraint (that block holds the account-level /follow, and
+    # these domains carry no user), so without this route the form's POST 404s on the product's own
+    # host while the same page works on the gumroad.com one.
+    # format: false keeps the path from picking up a suffix that would slip past the Rack::Attack throttles.
+    post "/follow", to: "followers#create", format: false
 
     # The waitlist bridge on a product's custom HTML page posts here on the product's own host.
     # format: false keeps the path from picking up a suffix that would slip past the Rack::Attack throttles.

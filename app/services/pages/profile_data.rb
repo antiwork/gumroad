@@ -81,7 +81,12 @@ class Pages::ProfileData
     # two offset slices could overlap or skip a row at their boundary. Pages::ProductPrices
     # must slice on the identical order or a paged card loses its price.
     seller.products.alive.not_archived.not_draft
-          .includes(:thumbnail_alive, display_asset_previews: { file_attachment: :blob })
+          # Prices resolve through prices and variants, so the same preload the price map uses
+          # keeps `price_formatted_verbose` from costing a query per product on an uncached rebuild.
+          .includes(:thumbnail_alive, :alive_prices, :skus,
+                    display_asset_previews: { file_attachment: :blob },
+                    tiers: :alive_prices,
+                    variant_categories_alive: :alive_variants, alive_variants: :alive_prices)
           .order(created_at: :desc, id: :desc).offset(offset).limit(limit).map do |product|
       {
         name: product.name,
@@ -94,7 +99,10 @@ class Pages::ProfileData
         # fall back to it (this mirrors Link#thumbnail_or_cover_url, which every other
         # product card in the app already uses).
         cover_url: page_renderable_image_url(first_renderable_cover(product)),
-        description: ActionView::Base.full_sanitizer.sanitize(product.description.to_s).squish.truncate(DESCRIPTION_LIMIT),
+        # plaintext_description, not a tag-stripping sanitizer: block boundaries have to
+        # survive, or "<p>A</p><p>B</p>" reaches the page as one glued word. The separator
+        # keeps the cut on a word rather than inside one.
+        description: product.plaintext_description.truncate(DESCRIPTION_LIMIT, separator: " "),
       }
     end
   end

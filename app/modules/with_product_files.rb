@@ -47,7 +47,7 @@ module WithProductFiles
   # editor's save contract (Product::SaveContract, gumroad-private#1379) passes
   # false: under the contract, omission never deletes; deletion happens only
   # through explicit operations applied by the caller (SaveFilesService).
-  def save_files!(files_params, rich_content_params = [], delete_missing: true)
+  def save_files!(files_params, rich_content_params = [], delete_missing: true, unreusable_external_ids: [])
     files_to_keep = []
     new_product_files = []
     # dup: rows created below are appended to this list, and `alive_product_files`
@@ -60,6 +60,7 @@ module WithProductFiles
     # row means the client wants BOTH — the picker re-embedding a file already
     # on the product, or a sibling version attaching it.
     directly_addressed_files = files_params.filter_map { existing_files_by_external_id[_1[:external_id] || _1[:id]] }
+    unreusable_files = existing_files.select { unreusable_external_ids.include?(_1.external_id) }
     should_check_pdf_stampability = false
     backfill_enqueued = false
     file_id_mappings = {}
@@ -79,7 +80,7 @@ module WithProductFiles
         client_external_id = file_params.delete(:external_id)
         client_id = file_params.delete(:id)
         external_id = client_external_id || client_id
-        product_file = existing_files_by_external_id[external_id] || reusable_product_file_for(file_params, existing_files - directly_addressed_files) || product_files.build(url: file_params[:url])
+        product_file = existing_files_by_external_id[external_id] || reusable_product_file_for(file_params, existing_files - directly_addressed_files - unreusable_files) || product_files.build(url: file_params[:url])
         files_to_keep << product_file
 
         # Defaults to true so that usage sites of this function continue
@@ -118,7 +119,13 @@ module WithProductFiles
           existing_files_by_external_id[product_file.external_id] = product_file
         end
         save_subtitle_files(product_file, subtitle_files_params)
-        product_file.thumbnail.attach thumbnail_signed_id if thumbnail_signed_id.present?
+        if thumbnail_signed_id.present?
+          # A tab left open across a thumbnail purge echoes a signed id whose blob is gone. attach()
+          # resolves it with find_signed!, whose RecordNotFound reaches the editor's catch-all 422
+          # with no actionable field; skip the dangling reference instead.
+          blob = ActiveStorage::Blob.find_signed(thumbnail_signed_id)
+          product_file.thumbnail.attach(blob) if blob
+        end
       rescue ActiveRecord::RecordInvalid => e
         link&.errors&.add(:base, "#{file_params[:url]} is not a valid URL.") if e.message.include?("#{file_params[:url]} is not a valid URL.")
         link&.errors&.add(:base, "Please upload a thumbnail in JPG, PNG, or GIF format.") if e.message.include?("Please upload a thumbnail in JPG, PNG, or GIF format.")

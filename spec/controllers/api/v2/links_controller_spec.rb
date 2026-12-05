@@ -1390,6 +1390,7 @@ describe Api::V2::LinksController do
             "default_product_sort" => "highest_rated",
             "show_filters" => true,
             "add_new_products" => false,
+            "pagination" => "button",
           }
         )
       end

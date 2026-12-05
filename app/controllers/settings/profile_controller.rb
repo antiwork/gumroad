@@ -28,29 +28,14 @@ class Settings::ProfileController < Settings::BaseController
     # Reject a stale layout before mutating anything (including the avatar), so a rejected save leaves
     # the profile untouched. The locked re-check inside the transaction is authoritative; this is an
     # early-out that avoids a partial write - e.g. attaching/purging the avatar - when we already know
-    # the layout is stale.
-    return respond_error(STALE_PROFILE_MESSAGE) if stale_layout_submission?
+    # the save would be refused.
+    return respond_error(STALE_PROFILE_MESSAGE) if stale_layout_submission? || stale_products_list_submission?
 
-    if permitted_params[:profile_picture_blob_id].present?
-      return respond_error("The logo is already removed. Please refresh the page and try again.") if ActiveStorage::Blob.find_signed(permitted_params[:profile_picture_blob_id]).nil?
-      begin
-        current_seller.avatar.attach permitted_params[:profile_picture_blob_id]
-      rescue ActiveRecord::RecordNotUnique
-        current_seller.avatar.reload
-      end
-    elsif permitted_params.has_key?(:profile_picture_blob_id) && current_seller.avatar.attached?
-      current_seller.avatar.purge
+    if permitted_params[:profile_picture_blob_id].present? && ActiveStorage::Blob.find_signed(permitted_params[:profile_picture_blob_id]).nil?
+      return respond_error("The logo is already removed. Please refresh the page and try again.")
     end
 
-    # Validate the pending avatar here, before the lock below. #with_locked_seller_profile locks the
-    # seller, and lock! reloads it - which marks the attachment above as persisted. User#avatar_is_valid
-    # only inspects a new_record? attachment, so after that reload the dimension and format checks
-    # silently pass and an undersized avatar saves. Checked only when an attachment is actually
-    # pending, to keep unrelated seller validation state out of this path.
-    if current_seller.attachment_changes.any? && !current_seller.valid?
-      return respond_error(current_seller.errors.full_messages.to_sentence)
-    end
-
+    removed_avatar_blob = nil
     begin
       current_seller.with_locked_seller_profile do |seller_profile|
         # Optimistic concurrency: the helper loaded this profile with a locking/current read. Reject
@@ -68,7 +53,7 @@ class Settings::ProfileController < Settings::BaseController
         if permitted_params[:sections]
           save_service = SellerProfileSections::SaveService.new(seller: current_seller)
           permitted_params[:sections].each do |section_attributes|
-            section = save_service.upsert!(section_attributes, keep_products_after: permitted_params[:known_product_id_limit])
+            section = save_service.upsert!(section_attributes, keep_products_after: permitted_params[:known_product_id_limit], guard_products_list: true)
             section_ids_by_param_id[section_attributes[:id]] = section.id
           end
         end
@@ -95,13 +80,23 @@ class Settings::ProfileController < Settings::BaseController
           end
           seller_profile.json_data["tabs"] = tabs
         end
+        # The avatar changes last, under the lock and inside the transaction: a save refused above, or
+        # by a failed validation here, then leaves the avatar as it was. The early-outs before the lock
+        # are only a shortcut - another editor can still save between them and this lock. Validated
+        # right after the change, because the attachment is new only until the next reload.
+        removed_avatar_blob = apply_avatar_change
+        if current_seller.attachment_changes.any? && !current_seller.valid?
+          raise ActiveRecord::RecordInvalid.new(current_seller)
+        end
         seller_profile.assign_attributes(permitted_params[:seller_profile]) if permitted_params[:seller_profile].present?
         seller_profile.save!
         current_seller.update!(permitted_params[:user]) if permitted_params[:user]
         current_seller.clear_products_cache if permitted_params[:profile_picture_blob_id].present?
       end
+      # Purging deletes the file at once, so it waits until the transaction has committed.
+      removed_avatar_blob&.purge
       respond_success
-    rescue StaleProfileError
+    rescue StaleProfileError, SellerProfileSections::SaveService::StaleProductsListError
       respond_error(STALE_PROFILE_MESSAGE)
     rescue ActiveRecord::RecordInvalid => e
       respond_error(e.record.errors.full_messages.to_sentence)
@@ -111,6 +106,23 @@ class Settings::ProfileController < Settings::BaseController
   end
 
   private
+    # Attaches or detaches the avatar the form asks for. Returns the blob to purge after the commit
+    # when the avatar is removed, nil otherwise.
+    def apply_avatar_change
+      if permitted_params[:profile_picture_blob_id].present?
+        begin
+          current_seller.avatar.attach permitted_params[:profile_picture_blob_id]
+        rescue ActiveRecord::RecordNotUnique
+          current_seller.avatar.reload
+        end
+        nil
+      elsif permitted_params.has_key?(:profile_picture_blob_id) && current_seller.avatar.attached?
+        blob = current_seller.avatar.blob
+        current_seller.avatar.detach
+        blob
+      end
+    end
+
     def stale_layout_submission?
       return false unless permitted_params[:tabs] || permitted_params[:sections]
 
@@ -120,6 +132,31 @@ class Settings::ProfileController < Settings::BaseController
 
     def submitted_version_stale?(seller_profile)
       permitted_params[:profile_version].blank? || seller_profile.layout_version != permitted_params[:profile_version]
+    end
+
+    # An add-new-products section's list is outside the layout fingerprint (an import rewrites it on
+    # every product it creates), so a conflict on one is invisible to the version check above. The
+    # save re-checks this under the lock; this early-out keeps a rejected save from leaving the
+    # avatar behind, same as the layout check.
+    def stale_products_list_submission?
+      entries = Array(permitted_params[:sections]).select { _1[:shown_products] || _1[:shown_products_version].present? }
+      return false if entries.empty?
+
+      sections = current_seller.seller_profile_sections.on_profile
+                                .where(id: entries.filter_map { ObfuscateIds.decrypt(_1[:id]) })
+                                .index_by(&:id)
+      entries.any? do |attributes|
+        section = sections[ObfuscateIds.decrypt(attributes[:id])]
+        next false if section.nil?
+
+        SellerProfileSections::SaveService.products_list_conflict?(
+          section:,
+          attributes:,
+          submitted_ids: Array(attributes[:shown_products]).map { ObfuscateIds.decrypt(_1) },
+          limit: permitted_params[:known_product_id_limit],
+          list_version: attributes[:shown_products_version],
+        )
+      end
     end
 
     def authorize

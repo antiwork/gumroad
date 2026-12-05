@@ -43,8 +43,16 @@ class ReceiptPresenter
     end
   end
 
+  def receipt_upsell_info
+    @_receipt_upsell_info ||= ReceiptPresenter::ReceiptUpsellInfo.new(chargeable)
+  end
+
   def recommended_products_info
-    @_recommended_products_info ||= ReceiptPresenter::RecommendedProductsInfo.new(chargeable, recommendations: @recommendations)
+    @_recommended_products_info ||= ReceiptPresenter::RecommendedProductsInfo.new(
+      chargeable,
+      recommendations: @recommendations,
+      exclude_product_ids: [receipt_upsell_info.product_id].compact,
+    )
   end
 
   def mail_subject

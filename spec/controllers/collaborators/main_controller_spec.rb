@@ -133,7 +133,7 @@ describe Collaborators::MainController, type: :controller, inertia: true do
     end
 
     it "redirects to new collaborator page with errors when creation fails" do
-      params[:collaborator][:percent_commission] = 90
+      params[:collaborator][:percent_commission] = 100
 
       post :create, params: params
 
@@ -141,7 +141,7 @@ describe Collaborators::MainController, type: :controller, inertia: true do
       expect(response).to redirect_to(new_collaborator_path)
       get :new
       expect(inertia.component).to eq("Collaborators/New")
-      expect(flash[:alert]).to eq("Product affiliates affiliate basis points must be less than or equal to 5000")
+      expect(flash[:alert]).to eq("Product affiliates affiliate basis points must be less than or equal to 9900")
     end
   end
 
@@ -234,7 +234,7 @@ describe Collaborators::MainController, type: :controller, inertia: true do
 
     it "redirects to edit collaborator page with errors when percent_commission is invalid" do
       params[:collaborator][:apply_to_all_products] = true
-      params[:collaborator][:percent_commission] = 90
+      params[:collaborator][:percent_commission] = 100
       params[:collaborator][:products] = [{ id: product2.external_id }]
 
       patch :update, params: params
@@ -243,7 +243,7 @@ describe Collaborators::MainController, type: :controller, inertia: true do
       expect(response).to redirect_to(edit_collaborator_path(collaborator.external_id))
       get :edit, params: { id: collaborator.external_id }
       expect(inertia.component).to eq("Collaborators/Edit")
-      expect(flash[:alert]).to eq("Product affiliates affiliate basis points must be less than or equal to 5000")
+      expect(flash[:alert]).to eq("Product affiliates affiliate basis points must be less than or equal to 9900")
     end
 
 

@@ -62,6 +62,12 @@ class Order::ChargeService
       params_for_chargeable = params.merge(product_permalink: non_free_seller_purchases.first.link.unique_permalink)
       card_data_handling_mode, card_data_handling_error, chargeable_from_params = create_chargeable_from_params(params_for_chargeable, one_off: one_off_card_checkout?(non_free_seller_purchases))
 
+      if params[:paypal_order_id].present? && chargeable_from_params && !chargeable_from_params.can_be_saved? &&
+         (off_session || non_free_seller_purchases.any?(&:requires_reusable_payment_method?))
+        non_free_seller_purchases.each { |purchase| purchase.errors.add(:base, "This purchase requires a PayPal billing agreement.") }
+        next
+      end
+
       setup_future_charges = non_free_seller_purchases.any? do |purchase|
         (purchase.purchaser.present? && purchase.save_card && chargeable_from_params&.can_be_saved?) ||
           purchase.is_preorder_authorization? || purchase.link.is_recurring_billing?
@@ -180,9 +186,7 @@ class Order::ChargeService
     return false if order.purchaser.blank? && User.alive.where(email: purchases.first.email).none?
 
     purchases.none? do |purchase|
-      purchase.save_card || purchase.is_preorder_authorization? || purchase.is_free_trial_purchase? ||
-        purchase.is_installment_payment || purchase.link.is_recurring_billing? ||
-        purchase.link.native_type == Link::NATIVE_TYPE_COMMISSION
+      purchase.save_card || purchase.is_free_trial_purchase? || purchase.requires_reusable_payment_method?
     end
   end
 
@@ -695,7 +699,7 @@ class Order::ChargeService
         purchases_to_charge.each do |purchase|
           save_processor_payment_intent!(purchase, charge_intent.id)
         end
-      elsif charge_intent&.processing?
+      elsif charge_intent.is_a?(StripeChargeIntent) && charge_intent.processing?
         # India off-session debit stays `processing` up to 26h with debit scheduled — failing
         # invites a second charge. Leave in_progress; client_confirmed routes webhooks async.
         charge.update!(client_confirmed: true)
@@ -703,6 +707,11 @@ class Order::ChargeService
           save_processor_payment_intent!(purchase, charge_intent.id)
           purchase.update!(stripe_status: StripeIntentStatus::PROCESSING)
         end
+      elsif charge_intent.is_a?(PaypalChargeIntent) && charge_intent.processing?
+        purchases_to_charge.each do |purchase|
+          purchase.update!(stripe_transaction_id: charge_intent.charge&.id, stripe_status: PaypalApiPaymentStatus::PENDING)
+        end
+        ReconcilePaypalOrderJob.perform_in(10.seconds, charge.id)
       else
         purchases.each do |purchase|
           next unless purchase.in_progress? && purchase.errors.empty?

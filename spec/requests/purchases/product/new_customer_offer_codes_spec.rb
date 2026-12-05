@@ -24,7 +24,7 @@ describe("New-customer-only offer codes from product page", type: :system, js: t
   end
 
   def expect_new_customer_offer
-    expect(page).to have_selector("[role='status']", text: "20% off for new customers of this store (Code WELCOME20)")
+    expect(page).to have_selector("[role='status']", text: "20% off for new customers of this store")
     expect(page).to have_selector("[role='status']", text: "We check previous purchases at checkout.")
     expect(page).not_to have_text("will be applied at checkout")
   end
@@ -66,7 +66,7 @@ describe("New-customer-only offer codes from product page", type: :system, js: t
     offer_code.update!(minimum_quantity: 2, minimum_amount_cents: 5000)
     visit "#{product.long_url}/welcome20"
 
-    expect(page).to have_selector("[role='status']", text: "Get 20% off when you buy 2 or more (Code WELCOME20)")
+    expect(page).to have_selector("[role='status']", text: "Get 20% off when you buy 2 or more")
     expect(page).to have_selector("[role='status']", text: "This discount will apply when you spend $50 or more.")
     expect(page).to have_selector("[role='status']", text: "For new customers of this store. We check previous purchases at checkout.")
   end

@@ -441,4 +441,30 @@ describe("ProfileSectionsForm", () => {
 
     expect(tracked.latest().sections[0]).toMatchObject({ add_new_posts: true });
   });
+
+  it("lets a products section load more on scroll instead of the Load more button", () => {
+    const withProducts = props();
+    withProducts.tabs = [{ name: "Home", sections: [] }];
+    withProducts.sections = [];
+    withProducts.products = [
+      { id: "prod-a", name: "Product A" },
+      { id: "prod-b", name: "Product B" },
+    ];
+    const tracked = trackState();
+    render(<ProfileSectionsForm {...withProducts} onChange={tracked.onChange} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add section" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Products" }));
+
+    // Absent means the button, so a section that never opted in keeps today's behaviour.
+    const paginationToggle = () =>
+      screen.getByRole<HTMLInputElement>("switch", { name: "Load more products as the visitor scrolls" });
+    expect(paginationToggle().checked).toBe(false);
+
+    fireEvent.click(paginationToggle());
+    expect(tracked.latest().sections[0]).toMatchObject({ pagination: "scroll" });
+
+    fireEvent.click(paginationToggle());
+    expect(tracked.latest().sections[0]).toMatchObject({ pagination: "button" });
+  });
 });

@@ -519,6 +519,8 @@ describe ForeignWebhooksController do
     let(:notification) do
       {
         "Type" => "Notification",
+        "SignatureVersion" => "2",
+        "TopicArn" => "arn:aws:sns:us-east-1:#{AWS_ACCOUNT_ID}:mediaconvert-events",
         "Message" => {
           "detail" => {
             "jobId" => "abcd",
@@ -542,6 +544,20 @@ describe ForeignWebhooksController do
         post :mediaconvert, body: notification.to_json, as: :json
 
         expect(HandleSnsMediaconvertEventWorker).to have_enqueued_sidekiq_job(notification)
+      end
+
+      it "rejects a notification signed with SignatureVersion 1" do
+        post :mediaconvert, body: notification.merge("SignatureVersion" => "1").to_json, as: :json
+
+        expect(response).to be_a_bad_request
+        expect(HandleSnsMediaconvertEventWorker.jobs.size).to eq(0)
+      end
+
+      it "rejects a notification from a same-named topic in another AWS account" do
+        post :mediaconvert, body: notification.merge("TopicArn" => "arn:aws:sns:us-east-1:999999999999:mediaconvert-events").to_json, as: :json
+
+        expect(response).to be_a_bad_request
+        expect(HandleSnsMediaconvertEventWorker.jobs.size).to eq(0)
       end
     end
 
@@ -574,7 +590,13 @@ describe ForeignWebhooksController do
   end
 
   describe "POST sns_aws_config" do
-    let(:notification) { { "configurationItemDiff" => { "changeType" => "UPDATE" } } }
+    let(:notification) do
+      {
+        "SignatureVersion" => "2",
+        "TopicArn" => "arn:aws:sns:us-east-1:#{AWS_ACCOUNT_ID}:logs-config",
+        "configurationItemDiff" => { "changeType" => "UPDATE" }
+      }
+    end
 
     context "when SNS notification is valid" do
       before do
@@ -585,6 +607,20 @@ describe ForeignWebhooksController do
         post :sns_aws_config, body: notification.to_json, as: :json
 
         expect(HandleSnsAwsConfigEventWorker).to have_enqueued_sidekiq_job(notification)
+      end
+
+      it "rejects a notification with no SignatureVersion" do
+        post :sns_aws_config, body: notification.except("SignatureVersion").to_json, as: :json
+
+        expect(response).to be_a_bad_request
+        expect(HandleSnsAwsConfigEventWorker.jobs.size).to eq(0)
+      end
+
+      it "rejects a notification from the MediaConvert topic" do
+        post :sns_aws_config, body: notification.merge("TopicArn" => "arn:aws:sns:us-east-1:#{AWS_ACCOUNT_ID}:mediaconvert-events").to_json, as: :json
+
+        expect(response).to be_a_bad_request
+        expect(HandleSnsAwsConfigEventWorker.jobs.size).to eq(0)
       end
     end
 
@@ -603,7 +639,7 @@ describe ForeignWebhooksController do
 
     context "when the body has a signature but no SigningCertURL" do
       it "renders bad request and does not enqueue a job" do
-        body = { "Type" => "Notification", "MessageId" => "x", "Message" => "{}", "SignatureVersion" => "1", "Signature" => "abc" }
+        body = notification.merge("Type" => "Notification", "MessageId" => "x", "Message" => "{}", "Signature" => "abc")
 
         post :sns_aws_config, body: body.to_json, as: :json
 

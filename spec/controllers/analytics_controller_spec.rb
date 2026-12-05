@@ -10,6 +10,43 @@ describe AnalyticsController do
 
   include_context "with user signed in as admin for seller"
 
+  describe "GET data_by_checkout" do
+    it_behaves_like "authorize called for action", :get, :data_by_checkout do
+      let(:record) { :analytics }
+      let(:policy_method) { :index? }
+    end
+
+    it "returns the seller's funnel rows as JSON and as CSV" do
+      product = create(:product, user: seller)
+      CheckoutFunnelDaily.create!(seller_id: seller.id, product_id: product.id, date: Date.current - 3, visitors: 5, abandoned: 2, computed_at: Time.current)
+      params = { start_time: 1.week.ago.to_date.to_s, end_time: Date.current.to_s }
+
+      get :data_by_checkout, params: params, format: :json
+      expect(response.parsed_body["rows"].map { _1.slice("visitors", "abandoned") }).to eq([{ "visitors" => 5, "abandoned" => 2 }])
+
+      get :data_by_checkout, params: params, format: :csv
+      expect(response.media_type).to eq("text/csv")
+      expect(response.body).to include("Checkout visitors")
+    end
+  end
+
+  describe "POST data_by_checkout" do
+    it "exports daily rows for the selected products in the selected range" do
+      product = create(:product, user: seller)
+      excluded = create(:product, user: seller)
+      other = create(:product)
+      date = Date.current - 3
+      [product, excluded, other].each do |item|
+        CheckoutFunnelDaily.create!(seller_id: item.user_id, product_id: item.id, date:, visitors: 5, abandoned: 2, computed_at: Time.current)
+      end
+      CheckoutFunnelDaily.create!(seller_id: seller.id, product_id: product.id, date: date - 1, visitors: 7, abandoned: 4, computed_at: Time.current)
+
+      post :data_by_checkout, format: :csv, params: { start_time: date.to_s, end_time: date.to_s, product_permalinks: [product.unique_permalink, other.unique_permalink] }
+
+      expect(CSV.parse(response.body, headers: true).map { [_1["Date (UTC)"], _1["Product"], _1["Checkout visitors"]] }).to eq([[date.iso8601, product.name, "5"]])
+    end
+  end
+
   describe "GET index" do
     it_behaves_like "authorize called for action", :get, :index do
       let(:record) { :analytics }

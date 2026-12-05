@@ -12,6 +12,11 @@ class Purchase::AssociateBundleProductLevelGiftService
 
     product_level_gift = existing_product_level_gift || Gift.new
     product_level_gift.update!(product_level_gift_params)
+    # The bundle-level gift is still in_progress while its children are built (its own row advances
+    # only after the purchase transition that builds them), so the attribute copy above can pin a
+    # child whose two legs are already done at in_progress, and nothing else ever advances it.
+    # Its own legs are what decide.
+    product_level_gift.settle_from_legs!
   end
 
   private

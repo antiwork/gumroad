@@ -44,4 +44,30 @@ describe Follower::ConfirmRateGate do
     expect(described_class.new(seller).stats.to_a).to eq([10, 10])
     expect(described_class.closed_for?(seller)).to be(false)
   end
+
+  it "stays open when the database gives up on the aggregate" do
+    add_requests(95, confirmed: false)
+    add_requests(5, confirmed: true)
+    allow(Follower).to receive(:unscoped).and_raise(ActiveRecord::StatementTimeout.new("execution expired"))
+
+    expect(described_class.new(seller).stats.to_a).to eq([0, 0])
+    expect(described_class.closed_for?(seller)).to be(false)
+  end
+
+  it "raises any other database error instead of opening the gate" do
+    allow(Follower).to receive(:unscoped).and_raise(ActiveRecord::StatementInvalid.new("Table 'followers' doesn't exist"))
+
+    expect { described_class.new(seller).stats }.to raise_error(ActiveRecord::StatementInvalid)
+  end
+
+  it "bounds the aggregate with MAX_EXECUTION_TIME" do
+    statements = []
+    callback = lambda do |*, payload|
+      statements << payload[:sql] if payload[:sql].include?("FROM `followers`")
+    end
+
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { described_class.new(seller).stats }
+
+    expect(statements.join("\n")).to include("MAX_EXECUTION_TIME(#{described_class::STATEMENT_TIMEOUT_MS})")
+  end
 end

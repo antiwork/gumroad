@@ -130,6 +130,7 @@ it("saves changed state after the active save reconciles server ids", async () =
     custom_receipt_text_max_length: 1_000,
     custom_failed_payment_text: null,
     custom_failed_payment_text_max_length: 500,
+    receipt_upsell: { enabled: false, product_id: null, text: null, text_max_length: 200, options: [] },
     custom_attributes: [],
     taxonomy_attribute_values: {},
     inferred_taxonomy_attribute_values: {},
@@ -208,6 +209,7 @@ it("saves changed state after the active save reconciles server ids", async () =
     is_tiered_membership: false,
     can_close_membership_tiers: false,
     is_listed_on_discover: false,
+    discover_reasons: {},
     is_physical: false,
     profile_sections: [],
     taxonomies: [],
@@ -308,6 +310,7 @@ it("reconciles same-id pages in different variant scopes using each variant's ow
     custom_receipt_text_max_length: 1_000,
     custom_failed_payment_text: null,
     custom_failed_payment_text_max_length: 500,
+    receipt_upsell: { enabled: false, product_id: null, text: null, text_max_length: 200, options: [] },
     custom_attributes: [],
     taxonomy_attribute_values: {},
     inferred_taxonomy_attribute_values: {},
@@ -416,6 +419,7 @@ it("reconciles same-id pages in different variant scopes using each variant's ow
     is_tiered_membership: true,
     can_close_membership_tiers: false,
     is_listed_on_discover: false,
+    discover_reasons: {},
     is_physical: false,
     profile_sections: [],
     taxonomies: [],
@@ -513,6 +517,7 @@ it("keeps a newly-created variant's move provenance after its own id is remapped
     custom_receipt_text_max_length: 1_000,
     custom_failed_payment_text: null,
     custom_failed_payment_text_max_length: 500,
+    receipt_upsell: { enabled: false, product_id: null, text: null, text_max_length: 200, options: [] },
     custom_attributes: [],
     taxonomy_attribute_values: {},
     inferred_taxonomy_attribute_values: {},
@@ -601,6 +606,7 @@ it("keeps a newly-created variant's move provenance after its own id is remapped
     is_tiered_membership: true,
     can_close_membership_tiers: false,
     is_listed_on_discover: false,
+    discover_reasons: {},
     is_physical: false,
     profile_sections: [],
     taxonomies: [],
@@ -696,6 +702,7 @@ const buildTieredProduct = (variants: Version[]): Product => ({
   custom_receipt_text_max_length: 1_000,
   custom_failed_payment_text: null,
   custom_failed_payment_text_max_length: 500,
+  receipt_upsell: { enabled: false, product_id: null, text: null, text_max_length: 200, options: [] },
   custom_attributes: [],
   taxonomy_attribute_values: {},
   inferred_taxonomy_attribute_values: {},
@@ -764,6 +771,7 @@ const buildTieredProps = (product: Product): ProductEditPageProps => ({
   is_tiered_membership: true,
   can_close_membership_tiers: false,
   is_listed_on_discover: false,
+  discover_reasons: {},
   is_physical: false,
   profile_sections: [],
   taxonomies: [],
@@ -2616,3 +2624,16 @@ it.each(["upload", "CDN lookup"])(
     }
   },
 );
+
+describe("ProductEditPage thumbnail", () => {
+  it("holds an upload in the page's own state, which a tab that mounts again reads", async () => {
+    render(<ProductEditPage {...buildTieredProps(buildTieredProduct([]))} />);
+    await waitFor(() => expect(contextCapture.current).not.toBeNull());
+    expect(contextCapture.current?.thumbnail).toBeNull();
+
+    const uploaded = { guid: "thumb-1", url: "https://cdn.example.com/thumb.png" };
+    act(() => contextCapture.current?.setThumbnail(uploaded));
+
+    await waitFor(() => expect(contextCapture.current?.thumbnail).toEqual(uploaded));
+  });
+});

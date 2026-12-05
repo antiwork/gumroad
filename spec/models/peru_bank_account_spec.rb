@@ -33,6 +33,26 @@ describe PeruBankAccount do
     end
   end
 
+  describe "account types" do
+    it "defaults to checking on create" do
+      expect(create(:peru_bank_account).account_type).to eq(PeruBankAccount::AccountType::CHECKING)
+    end
+
+    it "allows savings" do
+      expect(build(:peru_bank_account, account_type: PeruBankAccount::AccountType::SAVINGS)).to be_valid
+    end
+
+    it "rejects an unknown type" do
+      expect(build(:peru_bank_account, account_type: "invalid")).not_to be_valid
+    end
+
+    it "keeps legacy rows without a type valid" do
+      bank_account = create(:peru_bank_account)
+      bank_account.update_columns(account_type: nil)
+      expect(bank_account.reload).to be_valid
+    end
+  end
+
   describe "#validate_account_number" do
     it "allows records that match the required account number regex" do
       allow(Rails.env).to receive(:production?).and_return(true)

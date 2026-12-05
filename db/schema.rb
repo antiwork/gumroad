@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_26_000010) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_29_000001) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -609,6 +609,19 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_26_000010) do
     t.index ["stripe_payment_intent_id"], name: "index_charges_on_stripe_payment_intent_id"
   end
 
+  create_table "checkout_funnel_dailies", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "seller_id", null: false
+    t.bigint "product_id", null: false
+    t.date "date", null: false
+    t.integer "visitors", default: 0, null: false
+    t.integer "abandoned", default: 0, null: false
+    t.datetime "computed_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["product_id", "date"], name: "index_checkout_funnel_dailies_on_product_id_and_date", unique: true
+    t.index ["seller_id", "date"], name: "index_checkout_funnel_dailies_on_seller_id_and_date"
+  end
+
   create_table "collaborator_invitations", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "collaborator_id", null: false
     t.datetime "created_at", null: false
@@ -1121,6 +1134,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_26_000010) do
     t.datetime "deleted_at", precision: nil
     t.index ["email", "followed_id"], name: "index_followers_on_email_and_followed_id", unique: true
     t.index ["followed_id", "confirmed_at"], name: "index_followers_on_followed_id_and_confirmed_at"
+    t.index ["followed_id", "created_at", "source", "confirmed_at"], name: "index_followers_on_followed_id_and_created_at"
     t.index ["followed_id", "email"], name: "index_follows_on_followed_id_and_email"
     t.index ["follower_user_id", "deleted_at"], name: "index_followers_on_follower_user_id_and_deleted_at"
   end
@@ -1644,6 +1658,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_26_000010) do
     t.index ["name", "link_id"], name: "index_offer_codes_on_name_and_link_id", length: { name: 191 }
     t.index ["universal"], name: "index_offer_codes_on_universal"
     t.index ["user_id"], name: "index_offer_codes_on_user_id"
+    t.index ["user_id", "auto_apply", "deleted_at"], name: "index_offer_codes_on_user_id_and_auto_apply_and_deleted_at"
   end
 
   create_table "offer_codes_excluded_products", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
@@ -1764,6 +1779,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_26_000010) do
     t.datetime "updated_at", null: false
     t.datetime "import_started_at"
     t.integer "part", default: 1, null: false
+    t.text "source_api_key"
+    t.json "skipped_products"
     t.index ["account_setup_token_digest"], name: "index_partner_migrations_on_account_setup_token_digest", unique: true
     t.index ["code_digest"], name: "index_partner_migrations_on_code_digest", unique: true
     t.index ["notified_at", "completed_at"], name: "index_partner_migrations_on_notified_at_and_completed_at"
@@ -2706,6 +2723,27 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.datetime "updated_at", null: false
     t.index ["product_id"], name: "index_self_service_affiliate_products_on_product_id", unique: true
     t.index ["seller_id"], name: "index_self_service_affiliate_products_on_seller_id"
+  end
+
+  create_table "seller_lifecycle_daily", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.datetime "computed_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "demand_signal_at"
+    t.json "demand_signals"
+    t.datetime "last_installment_sent_at"
+    t.datetime "last_sale_at"
+    t.datetime "last_sign_in_at"
+    t.bigint "net_gmv_30d_cents", default: 0, null: false
+    t.bigint "net_gmv_365d_cents", default: 0, null: false
+    t.bigint "net_gmv_90d_cents", default: 0, null: false
+    t.bigint "net_gmv_prior_90d_cents", default: 0, null: false
+    t.integer "reachable_audience_count", default: 0, null: false
+    t.boolean "send_eligible", default: false, null: false
+    t.string "state", null: false
+    t.datetime "updated_at", null: false
+    t.bigint "user_id", null: false
+    t.index ["state", "net_gmv_365d_cents"], name: "index_seller_lifecycle_daily_on_state_and_gmv"
+    t.index ["user_id"], name: "index_seller_lifecycle_daily_on_user_id", unique: true
   end
 
   create_table "seller_plan_offers", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|

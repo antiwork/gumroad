@@ -62,6 +62,7 @@ const context = vi.hoisted(() => {
     custom_receipt_text_max_length: 1_000,
     custom_failed_payment_text: null,
     custom_failed_payment_text_max_length: 500,
+    receipt_upsell: { enabled: false, product_id: null, text: null, text_max_length: 200, options: [] },
     custom_attributes: [],
     taxonomy_attribute_values: {},
     inferred_taxonomy_attribute_values: {},

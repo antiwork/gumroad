@@ -112,11 +112,12 @@ class PartnerMigration::RemoteFileTransfer
   # The Content-Disposition filename wins over the URL path. ProductFile reads the file type from the
   # extension, so a name without one gets the extension of the type detected from `head`, an IO at
   # the start of the file.
-  def self.filename_for(uri, content_disposition, head)
+  # A `filename` that the caller already knows wins over both.
+  def self.filename_for(uri, content_disposition, head, filename: nil)
     disposition_name = content_disposition.to_s[/filename\*=UTF-8''([^;]+)/i, 1] || content_disposition.to_s[/filename="?([^";]+)"?/i, 1]
     # Path segments and RFC 5987 values keep "+" literal, unlike form encoding. A legacy name such as
     # "caf%E9.zip" decodes to bytes that are not UTF-8, which gsub rejects.
-    name = CGI.unescapeURIComponent(disposition_name || File.basename(uri.path.to_s)).scrub("_").gsub(/[^\w.\- ]/, "_").strip
+    name = (filename.presence || CGI.unescapeURIComponent(disposition_name || File.basename(uri.path.to_s))).scrub("_").gsub(/[^\w.\- ]/, "_").strip
     name = "file" if name.blank? || name.match?(/\A\.+\z/)
     if File.extname(name).blank?
       name += Rack::Mime::MIME_TYPES.invert[Marcel::MimeType.for(head)].to_s
@@ -126,9 +127,10 @@ class PartnerMigration::RemoteFileTransfer
   end
   private_class_method :stream, :raise_for_failure
 
-  def initialize(seller:, url:)
+  def initialize(seller:, url:, filename: nil)
     @seller = seller
     @url = url
+    @filename = filename
   end
 
   # Returns the S3 URL to pass to SaveFilesService.
@@ -145,7 +147,7 @@ class PartnerMigration::RemoteFileTransfer
       while head.bytesize < SNIFF_BYTES && (chunk = next_chunk(chunks))
         head << chunk
       end
-      filename = self.class.filename_for(uri, http_response["content-disposition"], StringIO.new(head))
+      filename = self.class.filename_for(uri, http_response["content-disposition"], StringIO.new(head), filename: @filename)
       key = "attachments/#{seller.external_id}/#{SecureRandom.hex}/original/#{filename}"
       upload(key, head, chunks, Marcel::MimeType.for(StringIO.new(head), name: filename))
     end

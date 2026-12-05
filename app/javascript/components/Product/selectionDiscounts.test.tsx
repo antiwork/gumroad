@@ -503,9 +503,7 @@ describe("product page discount copy for the picked option", () => {
   it("names the picked tier in the loyalty code's terms when another tier gets a different code", () => {
     render(page("Second Tier"));
 
-    expect(screen.getByRole("status").textContent).toBe(
-      "20% off Second Tier will be applied at checkout (Code RENEW20)",
-    );
+    expect(screen.getByRole("status").textContent).toBe("20% off Second Tier will be applied at checkout");
     expect(checkoutCode()).toBe("RENEW20");
     expect(rowCode("First Tier")).toMatchObject({ type: "fixed", cents: 500 });
     expect(rowCode("Second Tier")).toMatchObject({ type: "percent", percents: 20 });
@@ -520,9 +518,7 @@ describe("product page discount copy for the picked option", () => {
 
     rerender(page("Second Tier", { saleLabel: null }));
     expect(screen.queryByTestId("sale-banner")).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe(
-      "20% off Second Tier will be applied at checkout (Code RENEW20)",
-    );
+    expect(screen.getByRole("status").textContent).toBe("20% off Second Tier will be applied at checkout");
     expect(checkoutCode()).toBe("RENEW20");
   });
 
@@ -530,7 +526,7 @@ describe("product page discount copy for the picked option", () => {
     const half = code("HALF", 50);
     render(page("Second Tier", { selectionDiscountCode: () => half, discountCode: half }));
 
-    expect(screen.getByRole("status").textContent).toBe("50% off will be applied at checkout (Code HALF)");
+    expect(screen.getByRole("status").textContent).toBe("50% off will be applied at checkout");
     expect(checkoutCode()).toBe("HALF");
   });
 
@@ -552,6 +548,6 @@ describe("product page discount copy for the picked option", () => {
       />,
     );
 
-    expect(screen.getByRole("status").textContent).toBe("20% off will be applied at checkout (Code RENEW20)");
+    expect(screen.getByRole("status").textContent).toBe("20% off will be applied at checkout");
   });
 });

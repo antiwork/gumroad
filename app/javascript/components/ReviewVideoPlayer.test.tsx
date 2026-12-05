@@ -8,10 +8,10 @@ import { getStreamingUrls } from "$app/data/product_reviews";
 import { ReviewVideoPlayer } from "$app/components/ReviewVideoPlayer";
 import { showAlert } from "$app/components/server-components/Alert";
 
-const mocks = vi.hoisted(() => ({ createJWPlayer: vi.fn() }));
+const mocks = vi.hoisted(() => ({ createPlayer: vi.fn() }));
 
 vi.mock("$app/data/product_reviews", () => ({ getStreamingUrls: vi.fn() }));
-vi.mock("$app/utils/jwPlayer", () => ({ createJWPlayer: mocks.createJWPlayer }));
+vi.mock("$app/utils/videoPlayer", () => ({ createPlayer: mocks.createPlayer }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 vi.mock("$app/components/PlayVideoIcon", () => ({ PlayVideoIcon: () => null }));
 afterEach(() => {
@@ -36,7 +36,7 @@ it("restores Watch after a streaming request fails and permits retry", async () 
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Watch" }).disabled).toBe(false);
 
   vi.mocked(getStreamingUrls).mockResolvedValueOnce({ streaming_urls: ["https://example.com/video.m3u8"] });
-  mocks.createJWPlayer.mockResolvedValue(player);
+  mocks.createPlayer.mockResolvedValue(player);
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Watch" }));
   });
@@ -48,7 +48,7 @@ it("restores Watch after a streaming request fails and permits retry", async () 
 
 it("also recovers if the player cannot initialize", async () => {
   vi.mocked(getStreamingUrls).mockResolvedValue({ streaming_urls: ["https://example.com/video.m3u8"] });
-  mocks.createJWPlayer.mockRejectedValue(new Error("Script unavailable"));
+  mocks.createPlayer.mockRejectedValue(new Error("Script unavailable"));
   render(<ReviewVideoPlayer videoId="video-1" />);
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Watch" }));
@@ -71,7 +71,7 @@ it("does not create a player when the streaming response arrives after unmount",
   await act(async () => {
     finish({ streaming_urls: ["https://example.com/video.m3u8"] });
   });
-  expect(mocks.createJWPlayer).not.toHaveBeenCalled();
+  expect(mocks.createPlayer).not.toHaveBeenCalled();
   expect(showAlert).not.toHaveBeenCalled();
 });
 
@@ -96,7 +96,7 @@ it("removes a player created for a request that settles after unmount", async ()
   const player = makePlayer();
   let finishPlayer!: (value: unknown) => void;
   vi.mocked(getStreamingUrls).mockResolvedValue({ streaming_urls: ["https://example.com/video.m3u8"] });
-  mocks.createJWPlayer.mockImplementationOnce(() => new Promise((resolve) => (finishPlayer = resolve)));
+  mocks.createPlayer.mockImplementationOnce(() => new Promise((resolve) => (finishPlayer = resolve)));
   const { unmount } = render(<ReviewVideoPlayer videoId="video-1" />);
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Watch" }));

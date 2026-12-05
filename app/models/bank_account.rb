@@ -50,11 +50,7 @@ class BankAccount < ApplicationRecord
   has_many :payments
   belongs_to :credit_card, optional: true
 
-  encrypt_with_public_key :account_number,
-                          symmetric: :never,
-                          public_key: OpenSSL::PKey.read(GlobalConfig.get("STRONGBOX_GENERAL"),
-                                                         GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).public_key,
-                          private_key: GlobalConfig.get("STRONGBOX_GENERAL")
+  encrypts :account_number, previous: { encryptor: StrongboxRsaDecryptor.new }
 
   alias_attribute :stripe_external_account_id, :stripe_bank_account_id
 
@@ -230,7 +226,7 @@ class BankAccount < ApplicationRecord
     end
 
     def account_number_decrypted
-      account_number.decrypt(GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+      account_number
     end
 
     def update_user_products_search_index

@@ -19,7 +19,7 @@ class Checkout::DiscountsController < Sellers::BaseController
     presenter = Checkout::DiscountsPresenter.new(pundit_user:, offer_codes:, pagination:)
 
     render inertia: "Checkout/Discounts/Index",
-           props: presenter.discounts_props
+           props: presenter.discounts_props.merge(flash_sale_enabled: Marketing::FlashSale.enabled_for?(current_seller))
   end
 
   def paged

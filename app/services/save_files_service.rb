@@ -84,16 +84,6 @@ class SaveFilesService
       # can never be swept up by a clear-all sent alongside them.
       preexisting_files = owner.alive_product_files.to_a
 
-      file_id_mappings = {}
-      if contract.submitted?(:files)
-        # The collection was actually submitted: apply creates/updates as
-        # before, but `delete_missing: false` — under the contract, a file
-        # missing from the payload is "no statement", not "delete me".
-        file_id_mappings = owner.save_files!(updated_file_params(params[:files]), rich_content_params, delete_missing: false)
-      end
-      # else: absent or [] means "this request isn't about files" (Rule 1) —
-      # there is nothing to create or update, and nothing gets deleted.
-
       files_to_delete =
         if contract.cleared?(:files)
           preexisting_files
@@ -101,6 +91,22 @@ class SaveFilesService
           ids = contract.deleted_ids(:files)
           ids.any? ? preexisting_files.select { ids.include?(_1.external_id) } : []
         end
+
+      file_id_mappings = {}
+      if contract.submitted?(:files)
+        # The collection was actually submitted: apply creates/updates as
+        # before, but `delete_missing: false` — under the contract, a file
+        # missing from the payload is "no statement", not "delete me".
+        # A row about to be deleted is not a dedupe target: reusing it would
+        # point the new upload at a row this same request then removes.
+        file_id_mappings = owner.save_files!(
+          updated_file_params(params[:files]), rich_content_params,
+          delete_missing: false, unreusable_external_ids: files_to_delete.map(&:external_id)
+        )
+      end
+      # else: absent or [] means "this request isn't about files" (Rule 1) —
+      # there is nothing to create or update, and nothing gets deleted.
+
       return file_id_mappings if files_to_delete.empty?
 
       # An id that is both kept in the payload and listed in deleted_ids is

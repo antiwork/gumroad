@@ -16,6 +16,9 @@ Sentry.init do |config|
     "Mime::Type::InvalidMimeType",
     "ActionController::ParameterMissing",
     "ActionController::Redirecting::OpenRedirectError",
+    # A terminating process (deploy, console hop hitting its time cap) re-raises this
+    # from whatever it was doing; the signal ended the work, not the code.
+    "SignalException",
   ]
 
   # Installed Gumhead apps still post prompts and the seller's bearer token to

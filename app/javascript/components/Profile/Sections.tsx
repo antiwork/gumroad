@@ -34,7 +34,7 @@ type BaseSection = {
 };
 
 type ProductsSection = BaseSection &
-  Pick<SavedProductsSection, "type" | "show_filters" | "default_product_sort"> & {
+  Pick<SavedProductsSection, "type" | "show_filters" | "default_product_sort" | "pagination"> & {
     search_results: SearchResults;
     exclude_ids?: string[];
   };
@@ -129,9 +129,10 @@ const ProductsSectionView = ({
       }
       currencyCode={currencyCode}
       defaults={defaultParams}
-      // Only the first page is rendered up front; scroll-only pagination leaves the rest
-      // looking missing to the seller who selected them.
-      pagination="button"
+      // Scroll-only pagination renders the first page and leaves the rest unreachable until the
+      // visitor scrolls, which is why the button is the default. Sellers can opt a section into
+      // scrolling when the catalogue itself is the pitch.
+      pagination={section.pagination ?? "button"}
       prependFilters={
         <CardContent>
           <Input

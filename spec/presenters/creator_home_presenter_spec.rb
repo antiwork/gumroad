@@ -100,6 +100,54 @@ describe CreatorHomePresenter do
       expect(presenter.creator_home_props[:has_sale]).to eq(true)
     end
 
+    describe "new_seller_path" do
+      def make_sale
+        create(:purchase, link: create(:product, user: seller, price_cents: 0), price_cents: 0, purchase_state: "successful")
+      end
+
+      it "is nil before the first sale" do
+        expect(presenter.creator_home_props[:new_seller_path]).to be_nil
+      end
+
+      it "lists the four steps after the first sale, with the broadcast locked below $100" do
+        make_sale
+        steps = presenter.creator_home_props[:new_seller_path][:steps]
+        expect(steps.map { _1["key"] }).to eq(%w[thank_buyers follow_form new_purchase_workflow first_broadcast])
+        expect(steps.map { _1["done"] }).to eq([false, false, false, false])
+        expect(steps.last["locked"]).to eq(true)
+      end
+
+      it "marks the follow form step done once the seller has a follower" do
+        make_sale
+        create(:follower, user: seller)
+        steps = presenter.creator_home_props[:new_seller_path][:steps]
+        expect(steps.find { _1["key"] == "follow_form" }["done"]).to eq(true)
+      end
+
+      it "unlocks the broadcast once the seller can send emails" do
+        make_sale
+        allow(seller).to receive(:eligible_to_send_emails?).and_return(true)
+        expect(presenter.creator_home_props[:new_seller_path][:steps].last["locked"]).to eq(false)
+      end
+
+      it "keeps the broadcast locked at $100 in sales until a payout has cleared" do
+        make_sale
+        allow(seller).to receive(:sales_cents_total).and_return(100_00)
+        allow(seller).to receive(:eligible_to_send_emails?).and_return(false)
+        steps = presenter.creator_home_props[:new_seller_path][:steps]
+        expect(steps.last["locked"]).to eq(true)
+        expect(steps.last["description"]).to eq("Your $100 in sales is done — this unlocks once your first payout clears.")
+      end
+
+      it "says where the seller stands against the $100 while the broadcast is locked" do
+        make_sale
+        allow(seller).to receive(:sales_cents_total).and_return(42_00)
+        allow(seller).to receive(:eligible_to_send_emails?).and_return(false)
+        description = presenter.creator_home_props[:new_seller_path][:steps].last["description"]
+        expect(description).to eq("Unlocks once you have $100 in sales and your first payout has cleared. You're at $42 in sales so far.")
+      end
+    end
+
     it "returns only first_product in getting started stats when checklist is dismissed" do
       seller.update!(has_dismissed_getting_started_checklist: true)
 

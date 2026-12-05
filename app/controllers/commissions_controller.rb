@@ -6,12 +6,17 @@ class CommissionsController < ApplicationController
     authorize commission
     ensure_files_can_be_changed!(commission)
 
-    file_signed_ids = permitted_params[:file_signed_ids]
+    # Match blobs, not signed-ID strings: a blob signed ID changes with the verifier options, so ids
+    # the page rendered before such a change would otherwise purge every file. Resolving them all
+    # first also means a bad id fails the request before anything is purged.
+    submitted_blobs = permitted_params.fetch(:file_signed_ids).map { ActiveStorage::Blob.find_signed!(_1) }.uniq
+    submitted_blob_ids = submitted_blobs.map(&:id)
+    attached_blob_ids = commission.files.map(&:blob_id)
 
     commission.files.each do |file|
-      file.purge unless file_signed_ids.delete(file.signed_id)
+      file.purge unless submitted_blob_ids.include?(file.blob_id)
     end
-    commission.files.attach(file_signed_ids)
+    commission.files.attach(submitted_blobs.reject { attached_blob_ids.include?(_1.id) })
 
     head :no_content
   rescue ActiveRecord::RecordInvalid => e
