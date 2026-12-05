@@ -362,8 +362,8 @@ describe("File embeds in product content editor", type: :system, js: true) do
     within(find_embed(name: "sample")) do
       click_on "Watch"
       expect(page).to_not have_button("Watch")
-      expect(page).to have_button("Pause")
-      expect(page).to have_button("Rewind 10 Seconds")
+      expect(page).to have_selector(".video-player video[controls]")
+      wait_for_video("!video.paused")
     end
 
     save_change
@@ -378,8 +378,8 @@ describe("File embeds in product content editor", type: :system, js: true) do
       ).and_return(video_blob.url)
       click_on "Watch"
       expect(page).to_not have_button("Watch")
-      expect(page).to have_button("Pause")
-      expect(page).to have_button("Rewind 10 Seconds")
+      expect(page).to have_selector(".video-player video[controls]")
+      wait_for_video("!video.paused")
     end
   end
 

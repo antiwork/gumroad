@@ -10,24 +10,6 @@ describe "Video stream scenario", type: :system, js: true do
     Link.import(refresh: true)
   end
 
-  # The player is the browser's own <video>. Starting it muted needs no gesture, so the browser's
-  # autoplay policy cannot hold it back.
-  def start_video
-    page.execute_script("const video = document.querySelector('.video-player video'); video.muted = true; video.play().catch(() => {});")
-  end
-
-  def pause_video
-    page.execute_script("document.querySelector('.video-player video').pause();")
-  end
-
-  def wait_for_video(condition)
-    wait_for_valid("(() => { const video = document.querySelector('.video-player video'); return !!video && (#{condition}); })()")
-  end
-
-  def video_property(expression)
-    page.evaluate_script("(() => { const video = document.querySelector('.video-player video'); return #{expression}; })()")
-  end
-
   describe "Watch button" do
     it "shows Watch button for a file which has not been watched" do
       allow(@url_redirect).to receive(:redirect_or_s3_location).and_return("fakelink")

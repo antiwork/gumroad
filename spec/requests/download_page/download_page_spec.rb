@@ -662,13 +662,15 @@ describe("Download Page", type: :system, js: true) do
       click_on "Watch"
     end
     page.driver.browser.switch_to.window(page.driver.browser.window_handles.last)
-    click_on "More Videos"
-    expect(page).to_not have_button("1. chapter1")
-    expect(page).to have_button("Next Upchapter2")
-    expect(page).to have_button("3. chapter3")
-    expect(page).to have_button("4. chapter4")
-    click_on "Previous"
-    expect(page).to have_button("1. chapter1")
+    # The player names the <video> after the item it plays, and moves on to the next item at the end of each.
+    wait_for_video("video.getAttribute('aria-label') === 'chapter1'")
+    %w[chapter2 chapter3 chapter4].each do |title|
+      finish_video
+      wait_for_video("video.getAttribute('aria-label') === '#{title}'")
+    end
+    finish_video
+    wait_for_video("video.ended")
+    expect(video_property("video.getAttribute('aria-label')")).to eq("chapter4")
   end
 
   describe "email confirmation" do
