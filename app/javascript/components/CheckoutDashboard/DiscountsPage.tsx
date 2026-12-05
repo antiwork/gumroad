@@ -19,7 +19,7 @@ import { asyncVoid } from "$app/utils/promise";
 import { AbortError, assertResponseError } from "$app/utils/request";
 import { writeQueryParams } from "$app/utils/url";
 
-import { Button } from "$app/components/Button";
+import { Button, NavigationButton } from "$app/components/Button";
 import { DiscountInput, InputtedDiscount } from "$app/components/CheckoutDashboard/DiscountInput";
 import { Layout, Page } from "$app/components/CheckoutDashboard/Layout";
 import { CopyToClipboard } from "$app/components/CopyToClipboard";
@@ -250,6 +250,7 @@ export type DiscountsPageProps = {
   show_black_friday_banner: boolean;
   black_friday_code: string;
   black_friday_code_name: string;
+  flash_sale_enabled?: boolean | undefined;
 };
 
 const DiscountsPage = ({
@@ -260,6 +261,7 @@ const DiscountsPage = ({
   show_black_friday_banner,
   black_friday_code,
   black_friday_code_name,
+  flash_sale_enabled,
 }: DiscountsPageProps) => {
   const loggedInUser = useLoggedInUser();
   const [{ offerCodes, pagination }, setState] = React.useState<{
@@ -634,6 +636,19 @@ const DiscountsPage = ({
             </div>
           </Placeholder>
         )}
+        {flash_sale_enabled ? (
+          <Alert className="mt-8" variant="info" role="status">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="grid gap-1">
+                <strong>Run a flash sale</strong>
+                <span>Put every product on sale for 48 hours and email your audience when it starts.</span>
+              </div>
+              <NavigationButton color="accent" href={Routes.new_checkout_flash_sale_path()}>
+                Set up a flash sale
+              </NavigationButton>
+            </div>
+          </Alert>
+        ) : null}
         {selectedOfferCode ? (
           <Sheet open onOpenChange={() => setSelectedOfferCodeId(null)}>
             <SheetHeader>{selectedOfferCode.name || selectedOfferCode.code.toUpperCase()}</SheetHeader>

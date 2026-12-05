@@ -14,6 +14,7 @@ function Discounts() {
     show_black_friday_banner,
     black_friday_code,
     black_friday_code_name,
+    flash_sale_enabled,
   } = cast<DiscountsPageProps>(usePage().props);
 
   return (
@@ -25,6 +26,7 @@ function Discounts() {
       show_black_friday_banner={show_black_friday_banner}
       black_friday_code={black_friday_code}
       black_friday_code_name={black_friday_code_name}
+      flash_sale_enabled={flash_sale_enabled}
     />
   );
 }

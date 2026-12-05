@@ -849,6 +849,9 @@ Rails.application.routes.draw do
     resources :profile_sections, only: [:create, :update, :destroy]
 
     namespace :checkout do
+      resource :flash_sale, only: %i[new create] do
+        post :preview
+      end
       resources :discounts, only: %i[index create update destroy] do
         get :paged, on: :collection
         get :statistics, on: :member
