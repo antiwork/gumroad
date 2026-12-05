@@ -110,4 +110,29 @@ describe SellerLifecycleDailyRefreshService do
 
     expect(lifecycle_for(seller).send_eligible).to be(true)
   end
+
+  # The Relaunch coin is frozen in the pass that decides who is in the cohort, so a seller is assigned
+  # when they trigger, not when they first open Relaunch (gp#5125).
+  it "freezes a Relaunch assignment for a seller it puts in the cohort" do
+    purchase = buy!(days_ago: 400, price_cents: 4_000)
+    # A seller with no audience cannot be mailed, so they are not in the trial yet.
+    create(:follower, followed_id: seller.id, created_at: now - 40.days, confirmed_at: now - 40.days)
+
+    refresh!
+
+    assignment = Marketing::HoldoutAssignment.find_by(user_id: seller.id, program: Marketing::HoldoutAssignment::RELAUNCH_V1)
+    expect(assignment).to have_attributes(
+      dormancy_band: "lapsed_12m_plus",
+      gmv_band: Marketing::HoldoutAssignment.gmv_band_for(net_of(purchase))
+    )
+  end
+
+  it "does not put an active seller in the Relaunch cohort" do
+    buy!(days_ago: 10)
+    create(:follower, followed_id: seller.id, created_at: now - 40.days, confirmed_at: now - 40.days)
+
+    refresh!
+
+    expect(Marketing::HoldoutAssignment.where(program: Marketing::HoldoutAssignment::RELAUNCH_V1).count).to eq(0)
+  end
 end

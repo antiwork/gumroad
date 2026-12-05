@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_29_000001) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_30_000001) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1469,7 +1469,10 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_29_000001) do
     t.string "prior_sales_bucket", null: false
     t.boolean "marketing_holdout", null: false
     t.datetime "marketing_holdout_assigned_at", null: false
-    t.index ["user_id"], name: "index_marketing_holdout_assignments_on_user_id", unique: true
+    t.string "program", default: "auto_marketing", null: false
+    t.string "gmv_band"
+    t.string "dormancy_band"
+    t.index ["user_id", "program"], name: "index_marketing_holdout_assignments_on_user_id_and_program", unique: true
   end
 
   create_table "mcp_event_subscriptions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|

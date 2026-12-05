@@ -3,8 +3,8 @@
 module Feature
   extend self
 
-  # Marketing tools: a seller in the holdout never sees them, whatever the flag says.
-  HOLDOUT_GATED = %i[auto_marketing flash_sale].freeze
+  # Marketing tools: a seller in that program's holdout never sees them, whatever the flag says.
+  HOLDOUT_GATED = %i[auto_marketing flash_sale relaunch].freeze
 
   def activate(feature_name)
     Flipper.enable(feature_name)
