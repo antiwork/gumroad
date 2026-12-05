@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { PageSearchProvider, usePageSearch } from "$app/components/PageSearch";
 import { Search, normalizeSearchQuery } from "$app/components/Search";
 
@@ -104,7 +103,7 @@ describe("Search", () => {
   });
 });
 
-describe("Search under the header nav", () => {
+describe("Search with the dashboard omnibar", () => {
   const Bar = () => {
     const search = usePageSearch();
     return (
@@ -117,9 +116,7 @@ describe("Search under the header nav", () => {
     render(
       <PageSearchProvider>
         <Bar />
-        <HeaderNavContext.Provider value>
-          <Search value={value} onSearch={onSearch} placeholder="Search products" />
-        </HeaderNavContext.Provider>
+        <Search value={value} onSearch={onSearch} placeholder="Search products" />
       </PageSearchProvider>,
     );
     return onSearch;
@@ -142,11 +139,7 @@ describe("Search under the header nav", () => {
   });
 
   it("keeps its own control where there is no search bar to take it", () => {
-    render(
-      <HeaderNavContext.Provider value>
-        <Search value="" onSearch={vi.fn()} />
-      </HeaderNavContext.Provider>,
-    );
+    render(<Search value="" onSearch={vi.fn()} />);
 
     expect(screen.getByRole("button", { name: "Toggle Search" })).toBeTruthy();
   });

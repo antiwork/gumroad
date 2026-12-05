@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import * as React from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Nav } from "$app/components/client-components/Nav";
+import { Nav, type OmnibarNavigation } from "$app/components/client-components/Nav";
 import { CurrentSellerProvider, type CurrentSeller } from "$app/components/CurrentSeller";
 import { DomainSettingsProvider } from "$app/components/DomainSettings";
 import { LoggedInUserProvider, type LoggedInUser } from "$app/components/LoggedInUser";
@@ -11,6 +11,7 @@ import { LoggedInUserProvider, type LoggedInUser } from "$app/components/LoggedI
 // `prefetch` is a behavior of Inertia's Link, not a DOM attribute, so the only way to assert on it
 // is to capture the props each row is rendered with.
 const linkPropsByText = new Map<string, { prefetch?: unknown }>();
+const routerPush = vi.hoisted(() => vi.fn());
 
 vi.mock("@inertiajs/react", () => ({
   Link: ({
@@ -20,6 +21,7 @@ vi.mock("@inertiajs/react", () => ({
     href,
     className,
     onClick,
+    role,
     "aria-current": ariaCurrent,
     "data-key": dataKey,
   }: {
@@ -29,7 +31,8 @@ vi.mock("@inertiajs/react", () => ({
     href?: string;
     className?: string;
     onClick?: (event: React.MouseEvent) => void;
-    "aria-current"?: "page" | undefined;
+    role?: string;
+    "aria-current"?: "page" | "true" | undefined;
     "data-key"?: string;
   }) => {
     if (title !== undefined) linkPropsByText.set(title, { prefetch });
@@ -39,6 +42,7 @@ vi.mock("@inertiajs/react", () => ({
         title={title}
         className={className}
         onClick={onClick}
+        role={role}
         aria-current={ariaCurrent}
         data-key={dataKey}
       >
@@ -46,17 +50,21 @@ vi.mock("@inertiajs/react", () => ({
       </a>
     );
   },
-  router: { on: () => () => undefined, visit: () => undefined },
+  router: { on: () => () => undefined, visit: () => undefined, push: routerPush },
 }));
 
-beforeEach(() => linkPropsByText.clear());
+beforeEach(() => {
+  linkPropsByText.clear();
+  routerPush.mockClear();
+});
 
 // The nav builds every href through js-routes, which the app injects as a global.
 beforeAll(() => {
   const url = (path: string) => () => path;
   Object.assign(globalThis, {
     Routes: {
-      root_url: url("/"),
+      // Absolute, as js-routes builds it: the nav resolves the server's paths against it.
+      root_url: () => `${window.location.origin}/`,
       dashboard_url: url("/dashboard"),
       discover_url: url("/discover"),
       profile_url: url("/profile"),
@@ -85,6 +93,8 @@ beforeAll(() => {
       new_email_url: url("/emails/new"),
       new_workflow_url: url("/workflows/new"),
       settings_team_url: url("/settings/team"),
+      settings_payments_path: url("/settings/payments"),
+      settings_billing_path: url("/settings/billing"),
       help_center_root_url: url("/help"),
       logout_url: url("/logout"),
     },
@@ -131,7 +141,7 @@ const buildUser = (promotedNavItems: string[]): LoggedInUser => ({
   willCopyBankPayout: false,
   promotedNavItems,
   lazyLoadOffscreenDiscoverImages: false,
-  headerNav: false,
+  dashboardOmnibar: false,
   policies: {
     affiliate_requests_onboarding_form: { update: true },
     direct_affiliate: { create: true, update: true },
@@ -173,7 +183,13 @@ const renderNav = ({
   promoted = [],
   path = "/dashboard",
   withUser,
-}: { promoted?: string[]; path?: string; withUser?: (user: LoggedInUser) => void } = {}) => {
+  navigation,
+}: {
+  promoted?: string[];
+  path?: string;
+  withUser?: (user: LoggedInUser) => void;
+  navigation?: OmnibarNavigation;
+} = {}) => {
   window.history.replaceState({}, "", path);
   const user = buildUser(promoted);
   withUser?.(user);
@@ -191,7 +207,7 @@ const renderNav = ({
     >
       <LoggedInUserProvider value={user}>
         <CurrentSellerProvider value={seller}>
-          <Nav title="Dashboard" />
+          <Nav title="Dashboard" navigation={navigation} />
         </CurrentSellerProvider>
       </LoggedInUserProvider>
     </DomainSettingsProvider>,
@@ -401,64 +417,214 @@ describe("dashboard nav progressive disclosure", () => {
   });
 });
 
-describe("dashboard header nav", () => {
-  const navs = () => screen.getAllByRole("navigation", { name: "Main" });
-  // The destinations: the links that carry a key, in the order they are laid out.
-  const linkTexts = (nav: HTMLElement) => [...nav.querySelectorAll("a[data-key]")].map((link) => link.textContent);
-
-  it("is not rendered unless the user is on the trial", () => {
-    renderNav();
-
-    expect(navs()).toHaveLength(1);
-    expect(navs()[0]?.className.split(" ")).not.toContain("lg:hidden");
-  });
-
-  it("replaces the sidebar on a wide screen and leaves the drawer to phones", () => {
+describe("dashboard sidebar", () => {
+  it.each([false, true])("uses one sidebar with the omnibar enabled (%s)", (enabled) => {
     renderNav({
       withUser: (user) => {
-        user.headerNav = true;
+        user.dashboardOmnibar = enabled;
+      },
+    });
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("button", { name: "Everything else" })).toBeTruthy();
+    expect(within(nav).getByRole("button", { name: "Toggle navigation" })).toBeTruthy();
+  });
+
+  it("opens one dialog from the shortcut", () => {
+    renderNav({
+      withUser: (user) => {
+        user.dashboardOmnibar = true;
+      },
+    });
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+    const field = screen.getByRole("combobox");
+    expect(screen.getByRole("dialog").contains(field)).toBe(true);
+    expect(screen.getAllByRole("listbox")).toHaveLength(1);
+  });
+
+  it("opens the phone search dialog on the tap", () => {
+    renderNav({
+      withUser: (user) => {
+        user.dashboardOmnibar = true;
+      },
+    });
+    const bar = screen.getByRole("link", { name: "Gumroad home" }).parentElement;
+    if (!bar) throw new Error("Expected the phone navigation bar");
+
+    fireEvent.click(within(bar).getByRole("button", { name: "Search" }));
+
+    expect(within(screen.getByRole("dialog", { name: "Search" })).getByRole("combobox")).toBeTruthy();
+  });
+});
+
+describe("dashboard sidebar sub-navigation", () => {
+  const navigation: OmnibarNavigation = {
+    settings: ["main", "payments", "billing"],
+    destinations: [
+      { nav_item: "products", section: "Products", title: "All products", href: "/products" },
+      { nav_item: "products", section: "Products", title: "Affiliated", href: "/products/affiliated" },
+      { nav_item: "products", section: "Products", title: "Piracy reports", href: "/dashboard/piracy_reports" },
+      { nav_item: "emails", section: "Emails", title: "Published", href: "/emails/published" },
+      { nav_item: "profile", section: "Profile", title: "About", href: "/profile?tab=about" },
+      { nav_item: "profile", section: "Profile", title: "Design", href: "/profile?tab=design" },
+      { nav_item: "settings", section: "Settings", title: "AI connectors", href: "/mcp", external: true },
+    ],
+  };
+  const renderTrial = (path: string, promoted = ALL_PROMOTABLE) =>
+    renderNav({
+      path,
+      promoted,
+      navigation,
+      withUser: (user) => {
+        user.dashboardOmnibar = true;
+      },
+    });
+  const rowsUnder = (section: string) =>
+    within(screen.getByRole("list", { name: section }))
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+  const current = (name: string) => within(navScrollRegion()).getByRole("link", { name }).getAttribute("aria-current");
+
+  it("lists a section's pages under its link only while the seller is in the section", () => {
+    renderTrial("/products/affiliated");
+    expect(rowsUnder("Products")).toEqual(["All products", "Affiliated", "Piracy reports"]);
+    expect(screen.queryByRole("list", { name: "Emails" })).toBeNull();
+  });
+
+  it("marks the row as the page and the link above it as the section", () => {
+    renderTrial("/products/affiliated");
+    expect(current("Affiliated")).toBe("page");
+    expect(current("All products")).toBeNull();
+    expect(current("Products")).toBe("true");
+  });
+
+  it("keeps the link as the page where no row names it", () => {
+    renderTrial("/products/abc/edit");
+    expect(current("Products")).toBe("page");
+    expect(within(screen.getByRole("list", { name: "Products" })).queryByRole("link", { current: "page" })).toBeNull();
+  });
+
+  // Piracy reports is a Products tab at a path the Products link does not match.
+  it("opens and pins a section for one of its pages at a path of its own", () => {
+    renderTrial("/dashboard/piracy_reports", []);
+    expect(current("Products")).toBe("true");
+    expect(current("Piracy reports")).toBe("page");
+  });
+
+  it("pins an unpromoted section while one of its pages is being viewed", () => {
+    renderTrial("/emails/published", []);
+    expect(navLinkNames()).toContain("Emails");
+    expect(current("Published")).toBe("page");
+  });
+
+  it("lists the settings pages under Settings and opens the connector page in a new tab", () => {
+    renderTrial("/settings/billing");
+    expect(rowsUnder("Settings")).toEqual(["Payments", "Billing", "AI connectors\u00a0↗"]);
+    expect(current("Billing")).toBe("page");
+    expect(current("Settings")).toBe("true");
+    expect(
+      within(navScrollRegion())
+        .getByRole("link", { name: /AI connectors/u })
+        .getAttribute("target"),
+    ).toBe("_blank");
+  });
+
+  it("switches between tabs of the page being viewed in place, so unsaved edits stay", () => {
+    renderTrial("/profile");
+    expect(current("About")).toBe("page");
+
+    fireEvent.click(within(navScrollRegion()).getByRole("link", { name: "Design" }));
+
+    expect(routerPush).toHaveBeenCalledWith({
+      url: `${window.location.origin}/profile?tab=design`,
+      preserveState: true,
+      preserveScroll: true,
+    });
+  });
+
+  it("leaves another page's rows to an ordinary visit", () => {
+    renderTrial("/products");
+    fireEvent.click(within(navScrollRegion()).getByRole("link", { name: "Affiliated" }));
+    expect(routerPush).not.toHaveBeenCalled();
+  });
+
+  it("is not part of the sidebar outside the trial", () => {
+    renderNav({ path: "/products/affiliated", promoted: ALL_PROMOTABLE, navigation });
+    expect(screen.queryByRole("list", { name: "Products" })).toBeNull();
+    expect(within(navScrollRegion()).queryByRole("link", { name: "Settings" })).toBeNull();
+    expect(current("Products")).toBe("page");
+  });
+});
+
+describe("dashboard create menu", () => {
+  const createItems = () =>
+    within(screen.getByRole("menu", { name: "Create" }))
+      .getAllByRole("menuitem")
+      .map((item) => [item.textContent, item.getAttribute("href")]);
+
+  it("offers what the user may create from the phone bar", () => {
+    renderNav({
+      withUser: (user) => {
+        user.dashboardOmnibar = true;
+        user.policies.workflow.create = false;
       },
     });
 
-    const [drawer, header] = navs();
-    expect(drawer?.className.split(" ")).toContain("lg:hidden");
-    expect(header?.className.split(" ")).toEqual(expect.arrayContaining(["hidden", "lg:flex"]));
-  });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
 
-  // The header drops links from the end when it runs out of room.
-  it("puts the core destinations before the promoted ones", () => {
-    renderNav({
-      promoted: ["profile", "workflows"],
-      withUser: (user) => {
-        user.headerNav = true;
-      },
-    });
-
-    const header = navs()[1];
-    if (!header) throw new Error("Expected the header nav");
-    expect(linkTexts(header).slice(0, 7)).toEqual([
-      "Home",
-      "Products",
-      "Sales",
-      "Payouts",
-      "Discover",
-      "Profile",
-      "Workflows",
+    expect(createItems()).toEqual([
+      ["New product", "/products/new"],
+      ["New email", "/emails/new"],
     ]);
-    expect(within(header).queryByRole("link", { name: "Emails" })).toBeNull();
-    fireEvent.click(within(header).getByRole("button", { name: "More" }));
-    expect(within(header).getByRole("link", { name: "Emails" })).toBeTruthy();
+  });
+
+  it("is left out for a user who may create nothing", () => {
+    renderNav({
+      withUser: (user) => {
+        user.dashboardOmnibar = true;
+        user.policies.product.create = false;
+        user.policies.installment.create = false;
+        user.policies.workflow.create = false;
+      },
+    });
+    expect(screen.queryByRole("button", { name: "Create" })).toBeNull();
+  });
+
+  it("is not part of the sidebar outside the trial", () => {
+    renderNav();
+    expect(screen.queryByRole("button", { name: "Create" })).toBeNull();
+  });
+});
+
+describe("dashboard phone menu footer", () => {
+  const footerControls = () => {
+    const footer = screen.getByRole("navigation", { name: "Main" }).querySelector("footer");
+    if (!footer) throw new Error("Expected the nav to have a footer");
+    return [...footer.querySelectorAll("a, button")].map((control) => control.textContent.trim());
+  };
+
+  it("holds what the top bar holds on a wide screen", () => {
+    renderNav({
+      withUser: (user) => {
+        user.dashboardOmnibar = true;
+      },
+    });
+    expect(footerControls()).toEqual(["Help", "Notifications", "Feedback", "Gum"]);
+  });
+
+  it("keeps to help and the account outside the trial", () => {
+    renderNav();
+    expect(footerControls()).toEqual(["Help", "Gum"]);
   });
 });
 
 describe("dashboard nav search", () => {
-  // The phone header's icon and the sidebar's field both render here; CSS shows one at a time.
+  // The phone bar's field renders here; the desktop field needs a host from the layout.
   const openSearch = () => {
     const [trigger] = screen.getAllByRole("button", { name: "Search" });
     if (!trigger) throw new Error("Expected a search trigger in the nav");
     fireEvent.click(trigger);
   };
-  const optionNames = () => screen.getAllByRole("option").map((option) => option.textContent);
+  const optionNames = () => screen.queryAllByRole("option").map((option) => option.textContent);
 
   it("offers every destination, including the ones still under Everything else", () => {
     renderNav();
@@ -466,7 +632,13 @@ describe("dashboard nav search", () => {
 
     openSearch();
 
-    expect(optionNames()).toEqual(expect.arrayContaining(["Home", "Workflows", "Sales", "Settings", "Help"]));
+    expect(optionNames()).toEqual(
+      expect.arrayContaining(["New product", "Products", "Payouts", "Workflows", "Settings", "Help"]),
+    );
+    for (const name of ["Home", "Workflows", "Settings", "Help"]) {
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: name } });
+      expect(optionNames()).toContain(name);
+    }
   });
 
   it("offers the create actions the user's policies allow", () => {
@@ -493,6 +665,7 @@ describe("dashboard nav search", () => {
 
     openSearch();
 
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "community" } });
     expect(optionNames()).not.toContain("Community");
   });
 
@@ -502,20 +675,25 @@ describe("dashboard nav search", () => {
     renderNav({ path: "/customers?query=ada" });
 
     openSearch();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "community" } });
     fireEvent.click(screen.getByRole("option", { name: "Community" }));
 
     expect(sessionStorage.getItem("communities:referrer")).toBe("/customers?query=ada");
   });
 
-  // With a microphone beside it, the narrow sidebar field cut "Search" to "S…". The open bar keeps one.
-  it("keeps the sidebar field to the label and the shortcut where the browser can dictate", () => {
+  it.each([true, false])("limits the microphone change to the omnibar trial (%s)", (trial) => {
     Reflect.set(window, "webkitSpeechRecognition", vi.fn());
     try {
-      renderNav();
-
-      expect(screen.queryByRole("button", { name: "Dictate" })).toBeNull();
+      renderNav({
+        withUser: (user) => {
+          user.dashboardOmnibar = trial;
+        },
+      });
       openSearch();
-      expect(screen.getByRole("button", { name: "Dictate" })).toBeTruthy();
+      expect(screen.getByRole("combobox")).toBeTruthy();
+      expect(!!screen.queryByRole("button", { name: "Dictate" })).toBe(!trial);
+      fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+      expect(!!screen.queryByRole("dialog")).toBe(!trial);
     } finally {
       Reflect.deleteProperty(window, "webkitSpeechRecognition");
     }

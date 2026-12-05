@@ -11,7 +11,8 @@
 # call with a direct "create conversation" API call so submissions land in
 # Helper with structured metadata instead of parsed email.
 class HelpCenter::ContactsController < HelpCenter::BaseController
-  CATEGORIES = ["account", "payouts", "purchases & refunds", "technical issue", "other"].freeze
+  # "feedback" has no option in the Help Center form: the dashboard's Feedback button sends it.
+  CATEGORIES = ["account", "payouts", "purchases & refunds", "technical issue", "other", "feedback"].freeze
   MIN_MESSAGE_LENGTH = 10
   MAX_MESSAGE_LENGTH = 10_000
   # Images ride along on the outgoing email instead of being stored, so these

@@ -40,7 +40,7 @@ export const buttonVariants = cva(
         destructive: "",
       },
       size: {
-        default: "px-4 py-3 text-base leading-snug",
+        default: "px-4 py-[var(--button-padding-y,--spacing(3))] text-base leading-snug",
         sm: "p-2 text-sm leading-[1.3]",
         icon: "size-12 box-border",
       },

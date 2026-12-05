@@ -35,6 +35,14 @@ module InertiaRendering
     end
   end
 
+  class_methods do
+    def share_omnibar_navigation(**options)
+      inertia_share(if: -> { user_signed_in? && Feature.active?(:dashboard_omnibar, logged_in_user) }, **options) do
+        { omnibar_navigation: -> { OmnibarNavigationPresenter.new(pundit_user:).props } }
+      end
+    end
+  end
+
   private
     def inertia_custom_context
       @inertia_custom_context ||= RenderingExtension.custom_context(view_context)

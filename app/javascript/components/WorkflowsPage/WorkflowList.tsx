@@ -8,9 +8,9 @@ import { formatStatNumber } from "$app/utils/formatStatNumber";
 import { Button } from "$app/components/Button";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Modal } from "$app/components/Modal";
+import { useHasPageSearchHost } from "$app/components/PageSearch";
 import { Search } from "$app/components/Search";
 import { showAlert } from "$app/components/server-components/Alert";
-import { InHeaderNav } from "$app/components/ui/PageHeader";
 import { Placeholder, PlaceholderImage } from "$app/components/ui/Placeholder";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "$app/components/ui/Table";
 import { Layout } from "$app/components/WorkflowsPage";
@@ -45,18 +45,20 @@ const WorkflowList = ({ workflows }: WorkflowListProps) => {
   const matchingWorkflows = trimmedQuery
     ? workflows.filter((workflow) => workflow.name.toLowerCase().includes(trimmedQuery.toLowerCase()))
     : workflows;
+  // The top bar's + menu creates workflows from every page.
+  const createInTopBar = useHasPageSearchHost();
   const headerActions =
     workflows.length > 0 ? (
       <>
         <Search value={query} onSearch={setQuery} placeholder="Search workflows" />
-        <InHeaderNav>{newWorkflowButton}</InHeaderNav>
+        {createInTopBar ? null : newWorkflowButton}
       </>
     ) : (
       newWorkflowButton
     );
 
   return (
-    <Layout title="Workflows" actions={headerActions} empty={workflows.length === 0}>
+    <Layout title="Workflows" inNav actions={headerActions} empty={workflows.length === 0}>
       {workflows.length > 0 ? (
         <div className="space-y-8 p-4 md:p-8">
           {matchingWorkflows.length > 0 ? (

@@ -23,8 +23,13 @@ export const ProductsLayout = ({
   archivedTabVisible: boolean;
   piracyReportsTabVisible?: boolean;
 }) => (
-  <div>
-    <PageHeader title={title || "Products"} actions={ctaButton} {...(empty && { empty })}>
+  <div className="dashboard-omnibar:dashboard-weights">
+    <PageHeader
+      title={title || "Products"}
+      inNav={!title || title === "Products" ? true : "tabs"}
+      actions={ctaButton}
+      {...(empty && { empty })}
+    >
       <Tabs>
         <Tab isSelected={selectedTab === "products"} asChild>
           <Link href={Routes.products_path()} className="no-underline">

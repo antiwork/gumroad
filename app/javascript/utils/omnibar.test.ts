@@ -197,6 +197,22 @@ describe("a page with its own search", () => {
       pageSearch: { label: "Search products", onSearch, active },
     });
 
+  it("puts a named subsection before the current page filter and parent keyword matches", () => {
+    const billing = { id: "billing", title: "Billing", href: "/settings/billing", section: "Settings" };
+    const makeGroups = (query: string) =>
+      buildOmnibarGroups({
+        query,
+        pages: [{ id: "settings", title: "Settings", href: "/settings", keywords: "billing" }, billing],
+        actions: [],
+        results: {},
+        searchLinks,
+        pageSearch: { label: "Search products", onSearch, active: false },
+      });
+    expect(makeGroups("BILLING")[0]?.items[0]).toMatchObject({ href: billing.href, detail: "Settings" });
+    expect(makeGroups("settings billing")[0]?.items[0]?.href).toBe(billing.href);
+    expect(makeGroups("")[0]?.items.map(({ title }) => title)).toEqual(["Settings"]);
+  });
+
   it("puts the page's search first, as a row that stays on the page", () => {
     const [first] = buildOn("wid");
 

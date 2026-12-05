@@ -8,6 +8,7 @@ class DashboardPolicy < ApplicationPolicy
     user.role_support_for?(seller)
   end
 
+  def activity? = index?
   def customers_count? = index?
   def total_revenue? = index?
   def active_members_count? = index?
