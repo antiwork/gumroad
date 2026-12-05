@@ -19,7 +19,7 @@ import { asyncVoid } from "$app/utils/promise";
 import { AbortError, assertResponseError } from "$app/utils/request";
 import { writeQueryParams } from "$app/utils/url";
 
-import { Button } from "$app/components/Button";
+import { Button, NavigationButton } from "$app/components/Button";
 import { DiscountInput, InputtedDiscount } from "$app/components/CheckoutDashboard/DiscountInput";
 import { Layout, Page } from "$app/components/CheckoutDashboard/Layout";
 import { CopyToClipboard } from "$app/components/CopyToClipboard";
@@ -250,6 +250,7 @@ export type DiscountsPageProps = {
   show_black_friday_banner: boolean;
   black_friday_code: string;
   black_friday_code_name: string;
+  flash_sale_enabled?: boolean;
 };
 
 const DiscountsPage = ({
@@ -260,6 +261,7 @@ const DiscountsPage = ({
   show_black_friday_banner,
   black_friday_code,
   black_friday_code_name,
+  flash_sale_enabled,
 }: DiscountsPageProps) => {
   const loggedInUser = useLoggedInUser();
   const [{ offerCodes, pagination }, setState] = React.useState<{
@@ -424,6 +426,9 @@ const DiscountsPage = ({
               }}
               value={searchQuery ?? ""}
             />
+          ) : null}
+          {flash_sale_enabled ? (
+            <NavigationButton href={Routes.new_checkout_flash_sale_path()}>Flash sale</NavigationButton>
           ) : null}
           <Button
             color="accent"

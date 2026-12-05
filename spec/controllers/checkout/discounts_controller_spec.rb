@@ -44,6 +44,17 @@ describe Checkout::DiscountsController do
       expect(props["products"]).to all(have_key("name"))
       expect(props["products"]).to all(have_key("archived"))
     end
+
+    it "shows the flash sale entry point only to sellers with the flag" do
+      get :index
+      props = JSON.parse(CGI.unescapeHTML(response.body.match(/data-page="([^"]*)"/)[1]))["props"]
+      expect(props["flash_sale_enabled"]).to eq(false)
+
+      Feature.activate_user(:flash_sale, seller)
+      get :index
+      props = JSON.parse(CGI.unescapeHTML(response.body.match(/data-page="([^"]*)"/)[1]))["props"]
+      expect(props["flash_sale_enabled"]).to eq(true)
+    end
   end
 
   describe "GET paged" do

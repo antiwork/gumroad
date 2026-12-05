@@ -61,20 +61,27 @@ function FlashSaleNew() {
   const send = asyncVoid(async () => {
     if (!plan || !tier) return;
     setBusy(true);
-    const response = await post(Routes.checkout_flash_sale_path(), {
-      tier,
-      starts_at: plan.valid_at,
-      code: plan.code,
-      max_purchase_count: plan.max_purchase_count,
-      email_subject: plan.email_subject,
-      email_body: plan.email_body,
-    });
-    const json = cast<{ success: boolean; error_message?: string }>(await response.json());
+    try {
+      const response = await post(Routes.checkout_flash_sale_path(), {
+        tier,
+        starts_at: plan.valid_at,
+        code: plan.code,
+        max_purchase_count: plan.max_purchase_count,
+        email_subject: plan.email_subject,
+        email_body: plan.email_body,
+      });
+      const json = cast<{ success: boolean; error_message?: string }>(await response.json());
+      if (json.success) {
+        showAlert("Flash sale scheduled.", "success");
+        window.location.href = Routes.checkout_discounts_path();
+        return;
+      }
+      // The server rolls the discount code back when the email cannot be scheduled, so a failure leaves nothing behind.
+      showAlert(`Nothing was created. ${json.error_message ?? "Try again."}`, "error");
+    } catch {
+      showAlert("Nothing was created. Check your connection and try again.", "error");
+    }
     setBusy(false);
-    if (json.success) {
-      showAlert("Flash sale scheduled.", "success");
-      window.location.href = Routes.checkout_discounts_path();
-    } else showAlert(json.error_message ?? "Could not schedule the flash sale. Try again.", "error");
   });
 
   return (
@@ -82,22 +89,30 @@ function FlashSaleNew() {
       <PageHeader
         title="Flash sale"
         actions={
-          <Button color="accent" disabled={!plan || busy} onClick={send}>
-            Schedule sale and email
-          </Button>
+          <>
+            {plan ? <span className="text-muted">Starts {formatDate(new Date(plan.valid_at))}</span> : null}
+            <Button color="accent" disabled={!plan || busy} onClick={send}>
+              Schedule sale and email
+            </Button>
+          </>
         }
       />
       <div className="p-4 md:p-8">
         <div className="grid gap-8">
-          <div>
-            A flash sale puts every product on sale for {duration_hours} hours with a discount code that applies
-            automatically at checkout, and emails your audience when it starts. Nothing is created until you send it.
+          <div className="grid gap-2">
+            <div>
+              <strong>Every product in your store goes on sale. You cannot leave one out.</strong> To discount only some
+              products, create a discount code instead.
+            </div>
+            <div>
+              The sale runs for {duration_hours} hours with a discount code that applies automatically at checkout, and
+              your audience gets an email when it starts. Nothing is created until you send it.
+            </div>
           </div>
           <Fieldset role="group">
             <FieldsetTitle>
               <div>Discount</div>
             </FieldsetTitle>
-            <FieldsetDescription>The discount applies to every product in your store.</FieldsetDescription>
             <Card>
               {tiers.map((t) => (
                 <CardContent key={t.id}>
