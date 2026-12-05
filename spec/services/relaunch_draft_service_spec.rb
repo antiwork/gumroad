@@ -58,6 +58,51 @@ describe RelaunchDraftService do
       expect(result.suggested_send_at).to eq(ActiveSupport::TimeZone[seller.timezone].local(2027, 1, 5, 10))
     end
 
+    describe "a send time the seller names" do
+      let(:send_at) { 2.days.from_now.change(usec: 0) }
+      let(:options) { { scheduled_send_at: send_at.iso8601 } }
+
+      it "stores the schedule and enqueues the publish, still without sending" do
+        expect(result).to be_success
+
+        installment = result.installment
+        expect(installment.display_type).to eq("scheduled")
+        expect(installment.installment_rule.to_be_published_at).to eq(send_at)
+        expect(result.scheduled_send_at).to eq(send_at)
+        expect(PublishScheduledPostJob.jobs.size).to eq(1)
+        expect(PostEmailBlast.count).to eq(0)
+        expect(SendPostBlastEmailsJob.jobs.size).to eq(0)
+        expect(ActionMailer::Base.deliveries).to be_empty
+      end
+
+      it "runs the sale from the chosen send rather than the suggestion" do
+        sale_end = send_at + 72.hours
+
+        expect(result.offer_code.expires_at).to eq(sale_end)
+        expect(result.installment.name).to eq("25% off everything until #{sale_end.in_time_zone(seller.timezone).strftime("%B %-d")}")
+      end
+
+      it "keeps the seller's own zone when the time carries an offset" do
+        result = described_class.new(seller:, now:, scheduled_send_at: "2027-01-06T09:30:00-08:00").process
+
+        expect(result.scheduled_send_at).to eq(Time.utc(2027, 1, 6, 17, 30))
+      end
+
+      # Past, past the window, unparseable, and offset-less: the last would otherwise be read in the
+      # app's zone instead of the seller's and mail the audience hours from the moment they picked.
+      ["2027-01-03T10:00:00Z", "2027-02-10T10:00:00Z", "next tuesday", "2027-01-05T10:00:00"].each do |bad|
+        it "refuses #{bad} and creates nothing" do
+          result = described_class.new(seller:, now:, scheduled_send_at: bad.to_s).process
+
+          expect(result).not_to be_success
+          expect(result.error_code).to eq(:invalid_schedule)
+          expect(seller.installments.count).to eq(0)
+          expect(seller.offer_codes.count).to eq(0)
+          expect(PublishScheduledPostJob.jobs.size).to eq(0)
+        end
+      end
+    end
+
     context "when the seller picks no discount" do
       let(:options) { { discount_percent: "0" } }
 
