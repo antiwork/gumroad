@@ -82,6 +82,7 @@ class CreatorHomePresenter
     {
       name: seller.alive_user_compliance_info&.first_name || "",
       has_sale:,
+      new_seller_path: new_seller_path(has_sale:),
       getting_started_stats:,
       getting_started_dismissed:,
       balances: {
@@ -102,6 +103,39 @@ class CreatorHomePresenter
   end
 
   private
+    # First sale -> thank-you email -> follow form -> "new purchase" workflow -> first broadcast.
+    # The broadcast step opens when the seller can actually send at all — the same predicate the
+    # send path uses (`User#eligible_to_send_emails?`: $100 in sales plus a payout, or verified), so
+    # the card never promises a send that the emails page will refuse. Returns nil before the first
+    # sale and once every step is done.
+    def new_seller_path(has_sale:)
+      return nil unless has_sale
+
+      sent = seller.installments.not_workflow_installment.send_emails.where.not(published_at: nil).limit(2).count
+      unlocked = seller.eligible_to_send_emails?
+      broadcast_description = if unlocked
+        "Email your whole list about your next product. Sending goes to everyone who bought or follows you, so write it once and check the preview."
+      else
+        # A blocked step that names a threshold also says where this seller stands against it,
+        # and names only the condition still missing.
+        total_cents = seller.sales_cents_total
+        if total_cents < Installment::MINIMUM_SALES_CENTS_VALUE
+          "Unlocks once you have $100 in sales and your first payout has cleared. You're at #{formatted_dollar_amount(total_cents)} in sales so far."
+        else
+          "Your $100 in sales is done — this unlocks once your first payout clears."
+        end
+      end
+      steps = [
+        { "key" => "thank_buyers", "title" => "Thank your first buyers", "description" => "Send a short thank-you email to the people who bought.", "link" => Rails.application.routes.url_helpers.new_email_path, "done" => sent >= 1, "locked" => false },
+        { "key" => "follow_form", "title" => "Add a follow form", "description" => "Put the follow form on your site so visitors can join your list.", "link" => Rails.application.routes.url_helpers.widgets_path, "done" => seller.followers.exists?, "locked" => false },
+        { "key" => "new_purchase_workflow", "title" => "Set up a new-purchase workflow", "description" => "Email every new buyer automatically after they purchase.", "link" => Rails.application.routes.url_helpers.new_workflow_path, "done" => seller.workflows.alive.exists?, "locked" => false },
+        { "key" => "first_broadcast", "title" => "Send your first broadcast", "description" => broadcast_description, "link" => Rails.application.routes.url_helpers.new_email_path, "done" => sent >= 2, "locked" => !unlocked },
+      ]
+      return nil if steps.all? { |step| step["done"] }
+
+      { steps: }
+    end
+
     THUMBNAIL_INCLUDES = { thumbnail_alive: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } } }.freeze
 
     # The card ranks products by units sold in the last 31 days and shows each one's revenue for
