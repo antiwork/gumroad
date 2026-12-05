@@ -61,6 +61,12 @@ export const getDownloadUrl = (productId: string, file: FileEntry) =>
       ? file.status.url
       : Routes.download_product_files_path(productId, { product_file_ids: [file.id] });
 
+// A saved PDF opens in the reader a buyer gets, so a seller can tell two files apart without downloading them.
+export const getViewUrl = (productId: string, file: FileEntry) =>
+  file.is_pdf && (file.status.type === "saved" || file.status.type === "existing")
+    ? Routes.read_product_file_path(productId, file.id)
+    : null;
+
 export const getDraggedFileEmbed = (editor: Editor) => {
   const draggedNode = editor.view.dragging?.slice.content.firstChild;
   return draggedNode?.type.name === FileEmbed.name ? draggedNode : null;
@@ -107,6 +113,7 @@ const FileEmbedNodeView = ({
 
   const file = filesById.get(assertString(node.attrs.id));
   const downloadUrl = file && getDownloadUrl(id, file);
+  const viewUrl = file && getViewUrl(id, file);
   // The server answers this for a saved file; a file still uploading answers for itself, so the
   // switch never appears where the backend would ignore it (ProductFile#can_disable_downloads?).
   const canDisableDownloads = file
@@ -695,6 +702,11 @@ const FileEmbedNodeView = ({
 
           <RowActions>
             {file.web_build?.version_history ? <VersionHistoryButton /> : null}
+            {viewUrl && !isFailedUpload ? (
+              <NavigationButton href={viewUrl} target="_blank" rel="noopener noreferrer">
+                View
+              </NavigationButton>
+            ) : null}
             {downloadUrl && !file.stream_only && !isFailedUpload ? (
               <NavigationButton
                 href={downloadUrl}

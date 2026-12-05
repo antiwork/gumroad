@@ -45,6 +45,13 @@ type Props = {
   file_type: "pdf" | "epub";
 };
 
+// A reader opened in a tab of its own (the seller's View in the product editor) has nothing to go back
+// to, so Back closes that tab; a browser lets a page close itself only when its history holds one entry.
+export const leaveReader = () => {
+  if (window.history.length > 1) window.history.back();
+  else window.close();
+};
+
 export const MAX_EPUB_ARCHIVE_BYTES = 32 * 1024 * 1024;
 
 export const downloadEpubArchive = async (
@@ -425,7 +432,7 @@ const PdfReader = ({
       <div role="application" className="scoped-tailwind-preflight flex h-dvh flex-col">
         <div role="menubar" className="flex text-sm md:text-base">
           <div className="border-r">
-            <button aria-label="Back" onClick={() => history.back()} className="cursor-pointer p-4 all-unset">
+            <button aria-label="Back" onClick={leaveReader} className="cursor-pointer p-4 all-unset">
               <X className="size-5" />
             </button>
           </div>
@@ -833,7 +840,7 @@ const EpubReader = ({
       <div role="application" className="scoped-tailwind-preflight flex h-dvh flex-col">
         <div role="menubar" className="flex text-sm md:text-base">
           <div className="border-r">
-            <button aria-label="Back" onClick={() => history.back()} className="cursor-pointer p-4 all-unset">
+            <button aria-label="Back" onClick={leaveReader} className="cursor-pointer p-4 all-unset">
               <X className="size-5" />
             </button>
           </div>
@@ -969,7 +976,7 @@ const ReaderErrorOverlay = ({ fileType }: { fileType: Props["file_type"] }) => (
     <h3>We couldn&apos;t open this {fileType === "epub" ? "EPUB" : "PDF"}</h3>
     <p>You can try loading it again or go back to your files.</p>
     <div className="flex gap-3">
-      <Button onClick={() => history.back()}>Back</Button>
+      <Button onClick={leaveReader}>Back</Button>
       <Button color="primary" onClick={() => location.reload()}>
         Try again
       </Button>
