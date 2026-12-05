@@ -85,13 +85,27 @@ describe "Dashboard sidebar search", type: :system, js: true do
       end
     end
 
-    it "paints a black sidebar beside a page on the filled surface" do
+    it "paints a black sidebar beside a page on the filled surface, in light and dark" do
       visit products_path
 
-      background = ->(element) { page.evaluate_script("getComputedStyle(arguments[0]).backgroundColor", element) }
-      expect(background.call(sidebar)).to eq("rgb(0, 0, 0)")
-      expect(background.call(find("main").find(:xpath, ".."))).to eq("rgb(255, 255, 255)")
-      expect(background.call(find("main"))).to eq("rgba(0, 0, 0, 0)")
+      # Pinned, because a headless browser otherwise follows the machine's appearance.
+      prefer = ->(scheme) { page.driver.browser.execute_cdp("Emulation.setEmulatedMedia", features: scheme ? [{ name: "prefers-color-scheme", value: scheme }] : []) }
+      style = ->(element, property) { page.evaluate_script("getComputedStyle(arguments[0])[arguments[1]]", element, property) }
+      surface = find("main").find(:xpath, "..")
+
+      prefer.call("light")
+      expect(style.call(sidebar, "backgroundColor")).to eq("rgb(0, 0, 0)")
+      expect(style.call(surface, "backgroundColor")).to eq("rgb(255, 255, 255)")
+      expect(style.call(find("main"), "backgroundColor")).to eq("rgba(0, 0, 0, 0)")
+      expect(style.call(sidebar, "borderRightWidth")).to eq("0px")
+
+      # Dark fills the page black as well, so there the sidebar gets an edge.
+      prefer.call("dark")
+      expect(style.call(sidebar, "backgroundColor")).to eq("rgb(0, 0, 0)")
+      expect(style.call(surface, "backgroundColor")).to eq("rgb(0, 0, 0)")
+      expect(style.call(sidebar, "borderRightWidth")).to eq("1px")
+    ensure
+      prefer.call(nil)
     end
 
     it "lists a section's pages in the sidebar, in place of a title and tabs on the page" do
