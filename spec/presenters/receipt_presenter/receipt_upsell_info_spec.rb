@@ -58,6 +58,14 @@ describe ReceiptPresenter::ReceiptUpsellInfo do
       product.receipt_upsell_product_id = offered.external_id
       expect(product).to be_valid
     end
+
+    it "lets the seller keep saving the product after the offered product is unpublished" do
+      product.update!(receipt_upsell_product_id: offered.external_id)
+      offered.update!(purchase_disabled_at: Time.current)
+
+      expect(product.update(name: "Renamed")).to eq(true)
+      expect(product.update(draft: true)).to eq(true)
+    end
   end
 end
 

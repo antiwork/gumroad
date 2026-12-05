@@ -10,15 +10,28 @@ module Product::Validations
   NON_PLAIN_TEXT_PATTERN = %r{[<>]|https?:|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b}i
 
   private
-    # The offered product must be another live product of the same seller. Checked on save only; the
-    # receipt re-checks at render time because the offered product can be unpublished later.
+    # The offered product must be another live product of the same seller. Checked only when the
+    # choice itself is written: the offered product can be unpublished or deleted later, and the
+    # product that carries the offer must still save, unpublish and archive then. The receipt
+    # re-checks the offer at render time, so a stale choice shows nothing instead of blocking a save.
     def receipt_upsell_product_is_valid
       return if receipt_upsell_product_id.blank?
+      return if receipt_upsell_product_id_unchanged?
 
       offered = Link.find_by_external_id(receipt_upsell_product_id)
       if offered.nil? || offered.user_id != user_id || offered.id == id || !offered.alive? || !offered.published?
         errors.add(:base, "Receipt offer: choose another published product of yours.")
       end
+    end
+
+    # json_data holds every one of these settings, so a save that does not touch the upsell writes the
+    # same id back; only a value that actually differs from what the row holds is a new choice.
+    def receipt_upsell_product_id_unchanged?
+      return false if new_record?
+
+      was = json_data_was
+      was = was.is_a?(Hash) ? was.deep_stringify_keys : {}
+      was["receipt_upsell_product_id"].presence == receipt_upsell_product_id.presence
     end
 
     def custom_failed_payment_text_is_plain_text
