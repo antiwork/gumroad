@@ -2686,6 +2686,77 @@ describe Checkout::StripePaymentPresenter do
       deactivate_buyer_currency_flags(seller) if seller
     end
 
+    describe "same-currency membership on the server-confirm element" do
+      def listed_membership_seller
+        seller = create(:user, disable_buyer_local_currency: false)
+        product = create(:membership_product, user: seller, price_currency_type: Currency::EUR, price_cents: 1500)
+        Feature.activate_user(described_class::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME, seller)
+        Feature.activate_user(described_class::STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_FEATURE_NAME, seller)
+        activate_buyer_currency_flags(seller)
+        Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, seller)
+        Feature.activate_user(Checkout::BuyerCurrencyEligibility::SUBSCRIPTION_FEATURE_NAME, seller)
+        allow(Stripe).to receive(:api_key).and_return("sk_live_currency")
+        stub_geoip_country("203.0.113.50", "Bulgaria")
+        platform_merchant_account
+        [seller, product]
+      end
+
+      def cleanup_listed_membership(seller)
+        return unless seller
+
+        Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::SUBSCRIPTION_FEATURE_NAME, seller)
+        Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, seller)
+        deactivate_buyer_currency_flags(seller)
+      end
+
+      it "mounts the server-confirm element in the listed currency with a signed rate token and no wallets" do
+        seller, product = listed_membership_seller
+        props = stripe_payment_props(add_products: [checkout_product_for(product, price: 1500, recurrence: "monthly")], ip: "203.0.113.50")
+        options = props[:elements_options]
+
+        expect(props[:integration]).to eq(described_class::STRIPE_PAYMENT_ELEMENT_INTEGRATION)
+        expect(props[:disable_wallets]).to be(true)
+        expect(options[:currency]).to eq(Currency::EUR)
+        expect(options[:direct_listed_membership]).to be(true)
+        expect(options[:presentment_amount_cents]).to eq(1500)
+        expect(options[:listed_currency_display]).to eq(currency: Currency::EUR, subunit_to_unit: 100)
+        expect(options[:direct_listed_currency_rate]).to be > 0
+        expect(options[:payment_method_list_token]).to be_present
+      ensure
+        cleanup_listed_membership(seller)
+      end
+
+      it "keeps the USD element when the subscription ramp is off for the seller" do
+        seller, product = listed_membership_seller
+        Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::SUBSCRIPTION_FEATURE_NAME, seller)
+        props = stripe_payment_props(add_products: [checkout_product_for(product, price: 1500, recurrence: "monthly")], ip: "203.0.113.50")
+
+        expect(props[:elements_options][:currency]).to eq("usd")
+        expect(props[:elements_options]).not_to have_key(:direct_listed_membership)
+      ensure
+        cleanup_listed_membership(seller)
+      end
+
+      it "keeps the USD element for a membership with a free trial" do
+        seller, product = listed_membership_seller
+        props = stripe_payment_props(add_products: [checkout_product_for(product, price: 1500, recurrence: "monthly", free_trial: true)], ip: "203.0.113.50")
+
+        expect(props[:elements_options]&.dig(:direct_listed_membership)).to be_nil
+      ensure
+        cleanup_listed_membership(seller)
+      end
+
+      it "keeps the USD element when the buyer's IP currency is not the listed currency" do
+        seller, product = listed_membership_seller
+        stub_geoip_country("203.0.113.51", "Canada")
+        props = stripe_payment_props(add_products: [checkout_product_for(product, price: 1500, recurrence: "monthly")], ip: "203.0.113.51")
+
+        expect(props[:elements_options]&.dig(:direct_listed_membership)).to be_nil
+      ensure
+        cleanup_listed_membership(seller)
+      end
+    end
+
     it "mounts the buyer-currency element for an EUR-priced product when the client-confirm flag is off" do
       seller = create(:user, disable_buyer_local_currency: false)
       product = create(:product, user: seller, price_currency_type: "eur", price_cents: 1500)
