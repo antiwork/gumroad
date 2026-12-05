@@ -11,7 +11,7 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     expect { described_class.new(seller:).generate }.to change { seller.workflows.count }.by(2)
 
     cross_sell, win_back = seller.workflows.order(:id).to_a
-    expect([cross_sell, win_back]).to all(be_audience_type)
+    expect([cross_sell, win_back]).to all(be_seller_type)
     expect([cross_sell, win_back]).to all(satisfy { |w| w.published_at.present? })
     expect(cross_sell.installments.map { |i| i.installment_rule.displayable_time_duration }).to eq([7])
     expect(win_back.installments.map { |i| i.installment_rule.displayable_time_duration }.sort).to eq([90, 180])
@@ -24,6 +24,13 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     seller.workflows.each do |workflow|
       expect(workflow.installments).to all(have_attributes(is_for_new_customers_of_workflow: true))
     end
+  end
+
+  it "does not reach followers, who never bought anything" do
+    described_class.new(seller:).generate
+
+    # Follower#schedule_workflow_jobs picks up follower_or_audience_type workflows.
+    expect(seller.workflows.follower_or_audience_type).to be_empty
   end
 
   it "does not create them twice, and not again after the seller deleted them" do

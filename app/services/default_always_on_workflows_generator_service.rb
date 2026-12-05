@@ -44,7 +44,9 @@ class DefaultAlwaysOnWorkflowsGeneratorService
       # behind and the next completed payout retries instead of skipping the seller forever.
       ActiveRecord::Base.transaction(requires_new: true) do
         TEMPLATES.each do |key, template|
-          workflow = seller.workflows.audience_type.build(name: template[:name])
+          # Customers only: the templates talk about "your purchase", and audience_type also
+          # reaches followers, who never bought anything (Follower#schedule_workflow_jobs).
+          workflow = seller.workflows.seller_type.build(name: template[:name])
           workflow.always_on_template = key
           # A win-back only goes to a buyer who has not bought again since the purchase.
           workflow.skip_if_bought_again = (key == WIN_BACK)
