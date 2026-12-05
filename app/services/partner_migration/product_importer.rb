@@ -16,10 +16,13 @@ class PartnerMigration::ProductImporter
   ].freeze
 
   # `heartbeat` runs around each remote transfer, so the caller can record that the import is alive.
-  def initialize(seller:, attributes:, heartbeat: -> { })
+  # `file_source` turns a stored file URL into { url:, filename: } just before the download, for a
+  # source whose download links expire (see PartnerMigration#file_source).
+  def initialize(seller:, attributes:, heartbeat: -> { }, file_source: nil)
     @seller = seller
     @attributes = attributes
     @heartbeat = heartbeat
+    @file_source = file_source
   end
 
   # Raises the same error that create_product! would, for the validations that read only the
@@ -37,7 +40,8 @@ class PartnerMigration::ProductImporter
     @uploaded_urls = []
     unique_files.each do |file|
       heartbeat.call
-      @uploaded_urls << PartnerMigration::RemoteFileTransfer.new(seller:, url: file["url"]).perform
+      source = file_source ? file_source.call(file["url"]) : { url: file["url"] }
+      @uploaded_urls << PartnerMigration::RemoteFileTransfer.new(seller:, **source).perform
       heartbeat.call
     end
     @uploaded_urls
@@ -78,7 +82,7 @@ class PartnerMigration::ProductImporter
   end
 
   private
-    attr_reader :seller, :attributes, :heartbeat
+    attr_reader :seller, :attributes, :heartbeat, :file_source
 
     # Both validate_product! and create_product! build the product here, so the check reads the
     # attributes that save! validates.
@@ -93,6 +97,7 @@ class PartnerMigration::ProductImporter
         purchase_disabled_at: Time.current,
         display_product_reviews: true,
         is_adult: attributes["is_adult"],
+        customizable_price: attributes["customizable_price"] || false,
         # Without variant files, every variant (for example, each license) gets the same files.
         has_same_rich_content_for_all_variants: !variant_files?,
         taxonomy: Taxonomy.find_by(id: attributes["taxonomy_id"]) || Taxonomy.find_by(slug: "other"),

@@ -15,6 +15,22 @@ describe PartnerMigrationNotificationJob do
     migration
   end
 
+  it "lists the products that did not import and the skipped ones, for an import that the seller started" do
+    products, = PartnerMigration.normalize_products([{ external_product_id: "10", name: "Icon Pack", price: 500 }, { external_product_id: "11", name: "Brush Set", price: 500 }])
+    own, = PartnerMigration.create_for!(oauth_application: PartnerMigration.lemon_squeezy_application, external_user_id: "77", products:)
+    own.update!(skipped_products: [{ "name" => "Membership", "reason" => "Subscriptions are not imported." }])
+    own.claim!(seller, expected_code_digest: own.code_digest)
+    own.update!(status: PartnerMigration::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "product_id" => "icon-pack" }, "1" => { "error" => "The file could not be downloaded." } })
+
+    described_class.new.perform(own.id)
+
+    body = ActionMailer::Base.deliveries.sole.body.encoded
+    expect(body).to include("Run the import again to retry them.")
+    expect(body).to include("Brush Set: The file could not be downloaded.")
+    expect(body).to include("Membership: Subscriptions are not imported.")
+    expect(body).not_to include("Icon Pack:")
+  end
+
   it "sends one email for a catalog in parts, once every part finished" do
     export = ->(part, name) do
       products, = PartnerMigration.normalize_products([{ external_product_id: name, name:, price: 500 }])

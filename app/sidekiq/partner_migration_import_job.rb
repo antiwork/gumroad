@@ -139,7 +139,7 @@ class PartnerMigrationImportJob
     end
 
     def import_product(migration, index, attributes)
-      importer = PartnerMigration::ProductImporter.new(seller: migration.user, attributes:, heartbeat: -> { migration.touch })
+      importer = PartnerMigration::ProductImporter.new(seller: migration.user, attributes:, heartbeat: -> { migration.touch }, file_source: migration.file_source)
       migration.touch
       # A retry sends the same product again, so a product that only the attributes reject must fail
       # before a download that can transfer many GB.

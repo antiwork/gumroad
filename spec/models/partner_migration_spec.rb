@@ -836,4 +836,95 @@ describe PartnerMigration do
       expect(PartnerMigrationImportJob.jobs).to be_empty
     end
   end
+
+  describe "an import that the seller started with a Lemon Squeezy API key" do
+    let(:seller) { create(:user) }
+    let(:file_url) { LemonSqueezy::Api.file_url(1001) }
+
+    def start_import(names = ["Icon Pack"])
+      products, error = described_class.normalize_products(names.map { { external_product_id: _1, name: _1, price: 500, files: [{ url: file_url }] } })
+      raise error if error
+
+      migration, = described_class.create_for!(oauth_application: described_class.lemon_squeezy_application, external_user_id: "77", products:)
+      migration.update!(source_api_key: "ls-key")
+      migration
+    end
+
+    it "can be confirmed, though its application is not a partner" do
+      migration = start_import
+
+      expect(described_class.lemon_squeezy_application).to eq(migration.oauth_application)
+      expect(migration.oauth_application).to have_attributes(is_partner: false, owner: nil)
+      expect(migration.oauth_application.scopes.to_a).to eq([])
+      expect(migration).to be_self_serve
+      expect(migration).to be_claimable
+      expect { migration.claim!(seller, expected_code_digest: migration.code_digest) }.to change { PartnerMigrationImportJob.jobs.size }.by(1)
+    end
+
+    it "keeps the key while the import runs, and erases it when the import ends" do
+      migration = start_import
+      migration.claim!(seller, expected_code_digest: migration.code_digest)
+      expect(migration.reload.source_api_key).to eq("ls-key")
+
+      migration.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "error" => "Missing file" } })
+
+      expect(migration.reload.source_api_key).to be_nil
+      expect(migration.failed_products).to eq([{ "name" => "Icon Pack", "reason" => "Missing file" }])
+    end
+
+    it "erases the key of an import that its seller never confirmed, once the link expires" do
+      expired = start_import
+      expired.update!(expires_at: 1.minute.ago)
+
+      expect { described_class.erase_expired_source_api_keys }.to change { expired.reload.source_api_key }.from("ls-key").to(nil)
+    end
+
+    it "keeps the key of a pending import whose link is still valid" do
+      migration = start_import
+
+      expect { described_class.erase_expired_source_api_keys }.not_to change { migration.reload.source_api_key }
+    end
+
+    describe "#file_source" do
+      it "asks Lemon Squeezy for the download link and the filename of a stored file" do
+        stub_request(:get, file_url).with(headers: { "Authorization" => "Bearer ls-key" })
+          .to_return(lemon_squeezy_response(data: { id: "1001", attributes: { name: "icons.zip", download_url: "https://files.example.com/signed" } }))
+
+        expect(start_import.file_source.call(file_url)).to eq(url: "https://files.example.com/signed", filename: "icons.zip")
+      end
+
+      it "fails the product when the key is gone or the file is" do
+        migration = start_import
+        stub_request(:get, file_url).to_return(lemon_squeezy_response({}, status: 404))
+        expect { migration.file_source.call(file_url) }.to raise_error(PartnerMigration::RemoteFileTransfer::Error, "Lemon Squeezy no longer has this item.")
+
+        migration.update!(source_api_key: nil)
+        expect { migration.file_source.call(file_url) }.to raise_error(PartnerMigration::RemoteFileTransfer::Error, /no longer stored/)
+      end
+
+      it "lets the job retry when Lemon Squeezy limits the rate" do
+        stub_request(:get, file_url).to_return(lemon_squeezy_response({}, status: 429))
+
+        expect { start_import.file_source.call(file_url) }.to raise_error(PartnerMigration::RemoteFileTransfer::TemporaryError)
+      end
+
+      it "is nil for a partner's import, whose file URLs are the downloads" do
+        partner = create(:oauth_application, owner: create(:user), is_partner: true, confidential: true, scopes: "partner_api")
+        products, = described_class.normalize_products([{ external_product_id: "a", name: "A", price: 500 }])
+        migration, = described_class.create_for!(oauth_application: partner, external_user_id: "ext-9", products:)
+
+        expect(migration.file_source).to be_nil
+      end
+    end
+
+    it "stores customizable_price only when it is set, so a partner's stored catalog keeps its identity" do
+      fixed, = described_class.normalize_products([{ external_product_id: "a", name: "A", price: 500 }])
+      explicit, = described_class.normalize_products([{ external_product_id: "a", name: "A", price: 500, customizable_price: false }])
+      pwyw, = described_class.normalize_products([{ external_product_id: "a", name: "A", price: 500, customizable_price: true }])
+
+      expect(fixed.first).not_to have_key("customizable_price")
+      expect(explicit).to eq(fixed)
+      expect(pwyw.first["customizable_price"]).to be(true)
+    end
+  end
 end

@@ -138,6 +138,14 @@ describe PartnerMigration::RemoteFileTransfer do
     expect(url).to end_with("/original/Texture Pack.zip")
   end
 
+  it "uses the filename that the caller gives, over the header and the URL" do
+    stub_download("zip bytes", content_disposition: 'attachment; filename="signed-123.bin"')
+
+    url = described_class.new(seller:, url: "https://files.example.com/download?id=1", filename: "Icon Pack.zip").perform
+
+    expect(url).to end_with("/original/Icon Pack.zip")
+  end
+
   it "does not read a plus sign in the URL path as a space" do
     stub_download("pdf bytes")
 

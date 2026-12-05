@@ -11,6 +11,7 @@ class ResumeStalledPartnerMigrationsJob
       PartnerMigration.stalled.select(:id).find_each do |migration|
         migration.resume_stalled_import!
       end
+      PartnerMigration.erase_expired_source_api_keys
     end
   end
 end

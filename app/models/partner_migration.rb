@@ -51,12 +51,22 @@ class PartnerMigration < ApplicationRecord
   class PartError < StandardError; end
   class AccountSetupError < StandardError; end
 
+  # The application that stands for the sellers who import their own Lemon Squeezy account (see
+  # LemonSqueezy::Import). It is not a partner, so no token of it can call the partner API.
+  REPORT_SIZE = 50
+  LEMON_SQUEEZY_APPLICATION_UID = "lemon-squeezy-self-serve-import"
+
   INVALID_LINK_MESSAGE = "This link is invalid or expired."
   OUT_OF_DATE_MESSAGE = "This page is out of date. Open the link from the application again."
   INACTIVE_ACCOUNT_MESSAGE = "This account cannot import products."
 
   belongs_to :oauth_application
   belongs_to :user, optional: true
+
+  # A Lemon Squeezy key can do everything in the seller's account, so it is stored encrypted, on part 1,
+  # and only until the import ends.
+  encrypts :source_api_key
+  after_commit :erase_source_api_key, on: :update, if: -> { [STATUS_COMPLETED, STATUS_FAILED].include?(status) }
 
   attr_readonly :public_id
   before_validation :assign_public_id, on: :create
@@ -131,6 +141,20 @@ class PartnerMigration < ApplicationRecord
       retry if attempts < MAX_CODE_GENERATION_ATTEMPTS
       raise
     end
+  end
+
+  def self.lemon_squeezy_application
+    # Without validation, because it has no owner. It has no scopes and nobody knows its secret, so
+    # it cannot call the API: it only names the source of these imports.
+    OauthApplication.find_by(uid: LEMON_SQUEEZY_APPLICATION_UID) ||
+      OauthApplication.new(uid: LEMON_SQUEEZY_APPLICATION_UID, secret: SecureRandom.hex(32), name: "Lemon Squeezy", redirect_uri: "urn:ietf:wg:oauth:2.0:oob", confidential: true).tap { _1.save!(validate: false) }
+  rescue ActiveRecord::RecordNotUnique
+    OauthApplication.find_by!(uid: LEMON_SQUEEZY_APPLICATION_UID)
+  end
+
+  # A pending import that its seller never confirmed keeps the key until the link expires.
+  def self.erase_expired_source_api_keys
+    where(status: STATUS_PENDING, expires_at: ..Time.current).where.not(source_api_key: nil).update_all(source_api_key: nil)
   end
 
   def self.find_by_code(code)
@@ -236,6 +260,7 @@ class PartnerMigration < ApplicationRecord
       return [nil, "external_product_id must be a string with 1 to #{MAX_EXTERNAL_USER_ID_LENGTH} characters, not only spaces."]
     end
     return [nil, "is_adult must be true or false."] unless [nil, true, false].include?(raw[:is_adult])
+    return [nil, "customizable_price must be true or false."] unless [nil, true, false].include?(raw[:customizable_price])
     return [nil, "name must be a string with 1 to #{MAX_NAME_LENGTH} characters."] unless string?(raw[:name]) && raw[:name].strip.length.between?(1, MAX_NAME_LENGTH)
     return [nil, "description must be a string."] unless raw[:description].nil? || string?(raw[:description])
     return [nil, "price must be a whole number of cents, 0 or more."] unless raw[:price].is_a?(Integer) && raw[:price] >= 0
@@ -283,6 +308,8 @@ class PartnerMigration < ApplicationRecord
       "thumbnail_url" => raw[:thumbnail_url],
       "is_adult" => raw[:is_adult] || false,
       "variant_categories" => variant_categories,
+      # Only when set, so a catalog stored before this key existed still compares equal to the same export.
+      **(raw[:customizable_price] ? { "customizable_price" => true } : {}),
     }, nil]
   end
 
@@ -379,7 +406,30 @@ class PartnerMigration < ApplicationRecord
   end
 
   def claimable?
-    pending? && !expired? && oauth_application.alive? && oauth_application.is_partner?
+    pending? && !expired? && oauth_application.alive? && (oauth_application.is_partner? || self_serve?)
+  end
+
+  # The seller started this import with their own key. No partner sends the catalog again.
+  def self_serve? = oauth_application.uid == LEMON_SQUEEZY_APPLICATION_UID
+
+  # For ProductImporter. A Lemon Squeezy download link expires after an hour, so the catalog stores each
+  # file's API address, and this asks for the link and the filename just before the download.
+  def file_source
+    return unless self_serve?
+
+    api_key = head.source_api_key
+    lambda do |url|
+      raise RemoteFileTransfer::Error, "The Lemon Squeezy API key is no longer stored. Start the import again." if api_key.blank?
+
+      file = LemonSqueezy::Api.new(api_key).file(url)
+      raise RemoteFileTransfer::Error, "Lemon Squeezy gave no download link for this file." if file[:url].blank?
+
+      file
+    rescue LemonSqueezy::Api::TemporaryError => e
+      raise RemoteFileTransfer::TemporaryError, e.message
+    rescue LemonSqueezy::Api::Error => e
+      raise RemoteFileTransfer::Error, e.message
+    end
   end
 
   # An existing account must log in and confirm, so a partner cannot add products to an account
@@ -577,6 +627,13 @@ class PartnerMigration < ApplicationRecord
     results.to_h.transform_keys { products[_1.to_i]["external_product_id"] }
   end
 
+  # The products of every part that did not import, each with its reason.
+  def failed_products
+    parts.flat_map do |part|
+      part.results.to_h.filter_map { |index, result| { "name" => part.products[index.to_i]["name"], "reason" => result["error"] } if result["error"].present? }
+    end
+  end
+
   private
     def issue_account_setup_token!(**attributes)
       token = SecureRandom.urlsafe_base64(32)
@@ -590,6 +647,12 @@ class PartnerMigration < ApplicationRecord
 
     def assign_public_id
       self.public_id ||= Nanoid.generate
+    end
+
+    def erase_source_api_key
+      return if parts.where(status: [STATUS_PENDING, STATUS_CLAIMED]).exists?
+
+      self.class.where(oauth_application_id:, external_user_id:, part: 1).where.not(source_api_key: nil).update_all(source_api_key: nil)
     end
 
     def link_partner_seller!(claimer)
