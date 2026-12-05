@@ -2093,6 +2093,15 @@ describe CustomerMailer do
     let(:product) { create(:product, user: seller) }
     let(:purchases) { create_list(:purchase, 2, link: product, seller:) }
 
+    # The offer and recommendation cards under each receipt also render a shared/mailers/product
+    # row, and a block with exactly one recommended product looks the same as a receipt item. These
+    # read the receipt's own items only, so a live recommendation result cannot change the answer.
+    def receipt_item_names(body)
+      Nokogiri::HTML(body)
+        .css(".card:not(.recommendation):not(.product-card) table.product h4.product-name")
+        .map(&:text).map(&:strip)
+    end
+
     it "sends a grouped receipt email" do
       mail = CustomerMailer.grouped_receipt(purchases.map(&:id))
       expect(mail.to).to eq([purchases.last.email])
@@ -2138,7 +2147,7 @@ describe CustomerMailer do
                               link: free_product, seller: new_seller, email: "buyer@example.com")
 
         mail = CustomerMailer.grouped_receipt([kept.id] + blocked.map(&:id))
-        items = Nokogiri::HTML(mail.html_body.decoded).css("table.product h4.product-name").map { _1.text.strip }
+        items = receipt_item_names(mail.html_body.decoded)
 
         expect(mail.to).to eq(["buyer@example.com"])
         expect(items).to include("Recipe Pack")
@@ -2185,8 +2194,7 @@ describe CustomerMailer do
       older = create(:purchase, link: create(:product, user: seller, name: "Older item"), seller:)
       create(:charge, purchases:, seller:)
 
-      items = Nokogiri::HTML(CustomerMailer.grouped_receipt([older.id] + purchases.map(&:id)).html_body.decoded)
-        .css("table.product h4.product-name").map(&:text).map(&:strip)
+      items = receipt_item_names(CustomerMailer.grouped_receipt([older.id] + purchases.map(&:id)).html_body.decoded)
 
       expect(items).to include("Older item")
     end
@@ -2200,7 +2208,7 @@ describe CustomerMailer do
       mail = CustomerMailer.grouped_receipt([older.id] + failed.map(&:id))
 
       expect(mail.message).not_to be_a(ActionMailer::Base::NullMail)
-      expect(Nokogiri::HTML(mail.html_body.decoded).css("table.product h4.product-name").map(&:text).map(&:strip)).to include("Older item")
+      expect(receipt_item_names(mail.html_body.decoded)).to include("Older item")
     end
 
     it "sets Reply-To to the product's support email" do
@@ -2263,7 +2271,7 @@ describe CustomerMailer do
       mail = CustomerMailer.grouped_receipt(purchases.map(&:id) + [test_purchase.id, failed_purchase.id])
       body = mail.html_body.decoded
 
-      receipt_items = Nokogiri::HTML(body).css("table.product h4.product-name").map(&:text).map(&:strip)
+      receipt_items = receipt_item_names(body)
       expect(receipt_items).to contain_exactly("Receipt sample bundle", product.name, product.name)
     end
 
