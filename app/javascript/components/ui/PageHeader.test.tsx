@@ -34,6 +34,17 @@ describe("PageHeader", () => {
     expect(screen.getByRole("tab", { name: "All products" }).className).not.toContain("lg:font-bold");
   });
 
+  it("keeps the two-line clamp on a long title, and still gives the whole name on hover", () => {
+    const name = "A very long product name ".repeat(12).trim();
+    renderHeader(false, name);
+
+    const heading = screen.getByRole("heading", { name });
+    expect(heading.className).toContain("line-clamp-2");
+    // A forced `display: block` replaces the `-webkit-box` that the clamp needs.
+    expect(heading.className).not.toMatch(/(^|[\s:])block!/u);
+    expect(heading.getAttribute("title")).toBe(name);
+  });
+
   it("keeps a section title for screen readers only under the header nav, which already names it", () => {
     renderHeader(true);
 
