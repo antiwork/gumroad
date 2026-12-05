@@ -19,7 +19,7 @@ import { asyncVoid } from "$app/utils/promise";
 import { AbortError, assertResponseError } from "$app/utils/request";
 import { writeQueryParams } from "$app/utils/url";
 
-import { Button } from "$app/components/Button";
+import { Button, NavigationButton } from "$app/components/Button";
 import { DiscountInput, InputtedDiscount } from "$app/components/CheckoutDashboard/DiscountInput";
 import { Layout, Page } from "$app/components/CheckoutDashboard/Layout";
 import { CopyToClipboard } from "$app/components/CopyToClipboard";
@@ -442,12 +442,6 @@ const DiscountsPage = ({
       }
     >
       <section className="p-4 md:p-8">
-        {flash_sale_enabled ? (
-          <p className="mb-8 text-sm md:text-base">
-            <span className="font-bold">Flash sale.</span> Put every product on sale for 48 hours and email your
-            audience when it starts. <a href={Routes.new_checkout_flash_sale_path()}>Set up a flash sale</a>
-          </p>
-        ) : null}
         {show_black_friday_banner && !offerCodes.some((offerCode) => offerCode.code === black_friday_code) ? (
           <Alert className="mb-8" role="status" variant="accent">
             <div className="flex items-center gap-4">
@@ -642,6 +636,19 @@ const DiscountsPage = ({
             </div>
           </Placeholder>
         )}
+        {flash_sale_enabled ? (
+          <Alert className="mt-8" variant="info" role="status">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="grid gap-1">
+                <strong>Run a flash sale</strong>
+                <span>Put every product on sale for 48 hours and email your audience when it starts.</span>
+              </div>
+              <NavigationButton color="accent" href={Routes.new_checkout_flash_sale_path()}>
+                Set up a flash sale
+              </NavigationButton>
+            </div>
+          </Alert>
+        ) : null}
         {selectedOfferCode ? (
           <Sheet open onOpenChange={() => setSelectedOfferCodeId(null)}>
             <SheetHeader>{selectedOfferCode.name || selectedOfferCode.code.toUpperCase()}</SheetHeader>
