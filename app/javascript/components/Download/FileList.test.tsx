@@ -307,30 +307,19 @@ describe("FileList", () => {
       expect(frame?.style.width).toBe("");
     });
 
-    it("tells the player the video's real ratio, and shapes the playing frame to match", async () => {
+    it("shapes the playing frame to the video's real ratio", async () => {
       const file = videoFile({ width: 1080, height: 1920 });
       const { container } = renderEmbeddedRow(file, { [file.id]: ["https://example.test/index.m3u8"] });
 
       fireEvent.click(screen.getByRole("button", { name: "Watch" }));
 
       await waitFor(() => expect(createPlayer).toHaveBeenCalled());
-      expect(createPlayer.mock.calls[0]?.[1]).toMatchObject({ aspectratio: "1080:1920" });
       expect(container.querySelector<HTMLElement>(".preview")?.style.aspectRatio).toBe("1080 / 1920");
-    });
-
-    it("does not send the player a ratio for a video with no recorded dimensions", async () => {
-      const file = videoFile();
-      renderEmbeddedRow(file, { [file.id]: ["https://example.test/index.m3u8"] });
-
-      fireEvent.click(screen.getByRole("button", { name: "Watch" }));
-
-      await waitFor(() => expect(createPlayer).toHaveBeenCalled());
-      expect(createPlayer.mock.calls[0]?.[1]).not.toHaveProperty("aspectratio");
     });
   });
 
-  // The library is fetched when the buyer presses play, so a vendor outage used to leave the frame
-  // blank with no explanation and no way to try again without reloading the page.
+  // A player that cannot be set up used to leave the frame blank with no explanation and no way to
+  // try again without reloading the page.
   describe("the embedded video frame when the player cannot be set up", () => {
     const failPlayerSetup = () => createPlayer.mockImplementationOnce(() => Promise.reject(new Error("library")));
 
@@ -344,7 +333,7 @@ describe("FileList", () => {
       await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
       expect(screen.getByRole("alert").textContent).toBe("The video player could not load. Please try again.");
       // The buyer gets the still back, not an empty frame where the player would have been.
-      expect(container.querySelector(`#jwplayer-${file.id}`)).toBeNull();
+      expect(container.querySelector(`#video-player-${file.id}`)).toBeNull();
       expect(container.querySelector("figure.preview img")).not.toBeNull();
     });
 
@@ -358,7 +347,7 @@ describe("FileList", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-      await waitFor(() => expect(container.querySelector(`#jwplayer-${file.id}`)).not.toBeNull());
+      await waitFor(() => expect(container.querySelector(`#video-player-${file.id}`)).not.toBeNull());
       expect(screen.queryByRole("alert")).toBeNull();
       expect(createPlayer).toHaveBeenCalledTimes(2);
     });

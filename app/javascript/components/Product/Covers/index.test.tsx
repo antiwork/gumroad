@@ -165,23 +165,6 @@ describe("Covers", () => {
     expect(frame(container)?.style.width).toBe("");
   });
 
-  // The player is created once (deps `[id]`), so it captures its sizing mode at mount while
-  // the box around it re-renders. If that mode depended on the FRAME being shaped, a video
-  // sibling of a dimension-less active cover would be built with fixed mount-time pixels and
-  // keep them after the buyer navigates to it and the box became ratio-sized and capped --
-  // spilling out of the box and inflating the carousel's scrollable width.
-  it("sizes a video player from its own ratio even while the active cover leaves the frame unshaped", async () => {
-    renderCovers(
-      [cover({ id: "no-dimensions", native_width: null, native_height: null }), portrait({ id: "sibling" })],
-      "no-dimensions",
-    );
-
-    await waitFor(() => expect(createPlayer).toHaveBeenCalled());
-    const options = createPlayer.mock.calls[0]?.[1];
-    expect(options).toMatchObject({ width: "100%", aspectratio: "1080:1920" });
-    expect(options).not.toHaveProperty("height");
-  });
-
   // Zero is a real legacy value -- an old oEmbed row storing "auto" parses to 0 -- so the
   // guards check falsiness rather than `!== null`. Every other dimension-less example here
   // uses null, which would still pass if a guard were tightened to a null check.
@@ -198,25 +181,6 @@ describe("Covers", () => {
     );
 
     expect(frame(container)?.style.aspectRatio).toBe("");
-  });
-
-  it("tells the player the cover video's real ratio", async () => {
-    renderCovers([portrait()]);
-
-    await waitFor(() => expect(createPlayer).toHaveBeenCalled());
-    expect(createPlayer.mock.calls[0]?.[1]).toMatchObject({ aspectratio: "1080:1920" });
-  });
-
-  // JW Player's docs are explicit that `aspectratio` is ignored when the player has a
-  // static pixel size, and that `height` should be omitted alongside it. Passing both
-  // left the fix depending on undocumented precedence.
-  it("does not also pin the player to a fixed pixel size when it sends a ratio", async () => {
-    renderCovers([portrait()]);
-
-    await waitFor(() => expect(createPlayer).toHaveBeenCalled());
-    const options = createPlayer.mock.calls[0]?.[1];
-    expect(options).toMatchObject({ width: "100%" });
-    expect(options).not.toHaveProperty("height");
   });
 
   // A cover video the buyer had started kept playing, and kept downloading its stream, after

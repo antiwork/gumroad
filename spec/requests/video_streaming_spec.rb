@@ -10,6 +10,24 @@ describe "Video stream scenario", type: :system, js: true do
     Link.import(refresh: true)
   end
 
+  # The player is the browser's own <video>. Starting it muted needs no gesture, so the browser's
+  # autoplay policy cannot hold it back.
+  def start_video
+    page.execute_script("const video = document.querySelector('.video-player video'); video.muted = true; video.play().catch(() => {});")
+  end
+
+  def pause_video
+    page.execute_script("document.querySelector('.video-player video').pause();")
+  end
+
+  def wait_for_video(condition)
+    wait_for_valid("(() => { const video = document.querySelector('.video-player video'); return !!video && (#{condition}); })()")
+  end
+
+  def video_property(expression)
+    page.evaluate_script("(() => { const video = document.querySelector('.video-player video'); return #{expression}; })()")
+  end
+
   describe "Watch button" do
     it "shows Watch button for a file which has not been watched" do
       allow(@url_redirect).to receive(:redirect_or_s3_location).and_return("fakelink")
@@ -70,13 +88,12 @@ describe "Video stream scenario", type: :system, js: true do
       visit("/d/#{@url_redirect.token}/")
       new_window = window_opened_by { click_on("Watch") }
       within_window new_window do
-        expect(page).to have_selector(".jwplayer")
-        expect(page).to have_selector("[aria-label^='Video Player']")
-        # The Play control only becomes visible once the player has fetched the video
-        # file, which can take longer than the global wait on a busy CI shard, so this
-        # step opts in to a longer wait.
-        click_on "Play", wait: 25
-        expect(page).to have_selector(".jw-text-duration", text: "00:12", visible: :all)
+        expect(page).to have_selector(".video-player video")
+        # The duration is known once the player has fetched the start of the video file, which can
+        # take longer than the global wait on a busy CI shard, so this step opts in to a longer wait.
+        using_wait_time(25) { wait_for_video("video.duration > 12 && video.duration < 13") }
+        start_video
+        wait_for_video("video.currentTime > 0")
       end
     end
 
@@ -85,14 +102,12 @@ describe "Video stream scenario", type: :system, js: true do
                               product_file_id: @product.product_files.first.id,
                               product_id: @product.id, location: 6)
       visit("/s/#{@url_redirect.token}/#{@product.product_files.first.external_id}/")
-      expect(page).to have_selector(".jw-text-duration", text: "00:12", visible: :all)
-      click_on "Play" # need to start playback if directly going to the url as chrome blocks autoplay
+      # The player goes to where the buyer was as soon as the video can be seeked.
+      using_wait_time(25) { wait_for_video("video.currentTime >= 6") }
+      start_video # need to start playback if directly going to the url as chrome blocks autoplay
+      wait_for_video("video.currentTime >= 7") # to test if it continues playing
       # video should start directly from 00:06
-      (0..5).each do |i|
-        expect(page).to_not have_selector(".jw-text-elapsed", text: "00:0#{i}", visible: :all)
-      end
-      expect(page).to have_selector(".jw-text-elapsed", text: "00:06", visible: :all)
-      expect(page).to have_selector(".jw-text-elapsed", text: "00:07", visible: :all) # to test if it continues playing
+      expect(video_property("video.played.start(0)")).to be >= 5.9
     end
 
     it "resumes from start if video has been watched completely" do
@@ -100,10 +115,10 @@ describe "Video stream scenario", type: :system, js: true do
                               product_file_id: @product.product_files.first.id,
                               product_id: @product.id, location: 12)
       visit("/s/#{@url_redirect.token}/#{@product.product_files.first.external_id}/")
-      expect(page).to have_selector(".jw-text-duration", text: "00:12", visible: :all)
-      click_on "Play" # need to start playback if directly going to the url as chrome blocks autoplay
-      expect(page).to have_selector(".jw-text-elapsed", text: "00:00", visible: :all)
-      expect(page).to have_selector(".jw-text-elapsed", text: "00:01", visible: :all) # to test if it continues playing
+      using_wait_time(25) { wait_for_video("video.duration > 12 && video.duration < 13") }
+      start_video # need to start playback if directly going to the url as chrome blocks autoplay
+      wait_for_video("video.currentTime >= 1") # to test if it continues playing
+      expect(video_property("video.played.start(0)")).to be < 1
     end
 
     context "triggers the correct consumption events" do
@@ -120,12 +135,10 @@ describe "Video stream scenario", type: :system, js: true do
         expect do
           new_window = window_opened_by { click_on("Watch") }
           within_window new_window do
-            expect(page).to have_selector(".jwplayer")
-            expect(page).to have_selector("[aria-label^='Video Player']")
-            find(".jw-icon-playback", visible: :all).hover # the controls disappear otherwise, and click is flaky for visible:false
-
-            expect(page).to have_selector(".jw-text-elapsed", text: "00:01", visible: :all) # let playback start
-            find(".jw-icon-playback", visible: :all).click # Pause
+            expect(page).to have_selector(".video-player video")
+            start_video
+            using_wait_time(25) { wait_for_video("video.currentTime >= 1") } # let playback start
+            pause_video
           end
           # Wait until js has made async calls for tracking listen consumptions.
           wait_for_ajax
@@ -147,12 +160,10 @@ describe "Video stream scenario", type: :system, js: true do
         visit("/d/#{no_purchase_url_redirect.token}/")
         new_window = window_opened_by { click_on "Watch" }
         within_window new_window do
-          expect(page).to have_selector(".jwplayer")
-          expect(page).to have_selector("[aria-label^='Video Player']")
-          find(".jw-icon-playback", visible: :all).hover
-
-          expect(page).to have_selector(".jw-text-elapsed", text: "00:01", visible: :all)
-          find(".jw-icon-playback", visible: :all).click
+          expect(page).to have_selector(".video-player video")
+          start_video
+          using_wait_time(25) { wait_for_video("video.currentTime >= 1") }
+          pause_video
         end
         wait_for_ajax
 
@@ -163,12 +174,10 @@ describe "Video stream scenario", type: :system, js: true do
         visit("/d/#{@url_redirect.token}/")
         new_window = window_opened_by { click_on "Watch" }
         within_window new_window do
-          expect(page).to have_selector(".jwplayer")
-          expect(page).to have_selector("[aria-label^='Video Player']")
-          find(".jw-icon-playback", visible: :all).hover # the controls disappear otherwise, and click is flaky for visible:false
-
-          expect(page).to have_selector(".jw-text-elapsed", text: "00:04", visible: :all) # wait for 4 seconds of playback
-          find(".jw-icon-playback", visible: :all).click # Pause
+          expect(page).to have_selector(".video-player video")
+          start_video
+          using_wait_time(25) { wait_for_video("video.currentTime >= 4") } # wait for 4 seconds of playback
+          pause_video
         end
         # Wait until js has made async calls for tracking listen consumptions.
         wait_for_ajax
@@ -192,12 +201,11 @@ describe "Video stream scenario", type: :system, js: true do
         visit("/d/#{@url_redirect.token}/")
         new_window = window_opened_by { click_on("Watch") }
         within_window new_window do
-          expect(page).to have_selector(".jwplayer")
-          expect(page).to have_selector("[aria-label^='Video Player']")
-
-          within ".jw-display-icon-container" do
-            expect(page).to have_selector("[aria-label='Replay']")
-          end
+          expect(page).to have_selector(".video-player video")
+          # The player goes to where the buyer was, 00:10, and plays the rest.
+          using_wait_time(25) { wait_for_video("video.currentTime >= 10") }
+          start_video if video_property("video.paused && !video.ended")
+          using_wait_time(25) { wait_for_video("video.ended") }
           wait_for_ajax
         end
 
