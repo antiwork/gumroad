@@ -21,6 +21,8 @@ class Workflow < ApplicationRecord
 
   attr_json_data_accessor :workflow_trigger
   attr_json_data_accessor :workflow_trigger_post_id
+  attr_json_data_accessor :always_on_template
+  attr_json_data_accessor :skip_if_bought_again
 
   validates_presence_of :seller
   validate :opened_no_click_trigger_has_a_post, if: :opened_no_click_trigger?
@@ -35,6 +37,8 @@ class Workflow < ApplicationRecord
   SAVE_AND_PUBLISH_ACTION = "save_and_publish"
   SAVE_AND_UNPUBLISH_ACTION = "save_and_unpublish"
 
+  # Includes deleted rows, so a seller who removed the always-on workflows does not get them again.
+  scope :always_on_template_set, -> { where("workflows.json_data->>'$.always_on_template' IS NOT NULL") }
   scope :published, -> { where.not(published_at: nil) }
 
   def recipient_type_audience?
@@ -44,7 +48,15 @@ class Workflow < ApplicationRecord
   def applies_to_purchase?(purchase, **filter_options)
     return false if product_type? && link_id != purchase.link_id
     return false if variant_type? && !purchase.variant_attributes.include?(base_variant)
+    return false if ActiveModel::Type::Boolean.new.cast(skip_if_bought_again) && bought_again_since?(purchase)
     purchase_passes_filters(purchase, **filter_options)
+  end
+
+  def bought_again_since?(purchase)
+    seller.sales.all_success_states_except_preorder_auth_and_gift
+          .where(email: purchase.email)
+          .where("purchases.created_at > ?", purchase.created_at)
+          .where.not(id: purchase.id).exists?
   end
 
   def new_customer_trigger?
