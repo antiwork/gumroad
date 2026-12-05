@@ -250,7 +250,7 @@ export type DiscountsPageProps = {
   show_black_friday_banner: boolean;
   black_friday_code: string;
   black_friday_code_name: string;
-  flash_sale_enabled?: boolean;
+  flash_sale_enabled?: boolean | undefined;
 };
 
 const DiscountsPage = ({
