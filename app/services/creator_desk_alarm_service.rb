@@ -10,7 +10,6 @@
 # Membership churn is not in the lifecycle table yet, so it is not an alarm signal here.
 class CreatorDeskAlarmService
   TOP_N = 1_000
-  GMV_DROP_RATIO = 0.7
   PRODUCT_AGE = 180.days
   SILENCE = 60.days
 
@@ -43,10 +42,15 @@ class CreatorDeskAlarmService
 
     def signals_for(row, newest_product_at)
       signals = []
-      monthly_average = row.net_gmv_90d_cents / 3.0
-      signals << :gmv_drop if monthly_average.positive? && row.net_gmv_30d_cents <= monthly_average * GMV_DROP_RATIO
+      signals << :gmv_drop if gmv_dropped?(row)
       signals << :no_new_product if newest_product_at.nil? || newest_product_at < now - PRODUCT_AGE
       signals << :audience_silent if row.last_installment_sent_at.nil? || row.last_installment_sent_at < now - SILENCE
       signals
+    end
+
+    # Integer cross-multiplication, so "exactly 30% down" is exact instead of a float rounding call:
+    # net_30 <= net_90 / 3 * 0.7 is net_30 * 30 <= net_90 * 7.
+    def gmv_dropped?(row)
+      row.net_gmv_90d_cents.positive? && row.net_gmv_30d_cents * 30 <= row.net_gmv_90d_cents * 7
     end
 end
