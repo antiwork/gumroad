@@ -1,7 +1,8 @@
 <meta content="text/html; charset=UTF-8" http-equiv="Content-Type">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="x-apple-disable-message-reformatting">
-<%# locals: color_scheme: "light only". An email that carries its own dark rules passes "light dark". %>
+<%# locals: color_scheme: "light only". An email that carries its own dark rules passes "light dark".
+    shared_dark: true adds the dark variant of the shared email stylesheet (layouts/email). %>
 <% color_scheme = local_assigns[:color_scheme] || "light only" %>
 <meta name="color-scheme" content="<%= color_scheme %>">
 <meta name="supported-color-schemes" content="<%= color_scheme %>">
@@ -42,3 +43,43 @@
     .email .product-price s { display: block !important; margin: 0 !important; }
   }
 </style>
+<% if local_assigns[:shared_dark] %>
+  <%# The dark variant of the shared stylesheet, for a client that reads prefers-color-scheme (Apple
+      Mail, Outlook.com, iOS Mail). Gmail inverts an email itself and ignores this. Premailer cannot
+      inline a media query, hence the ignore; each rule needs !important to beat the inlined light
+      one. Buttons: primary swaps to white on black text, accent stays pink. Literal values, as in
+      email/_tokens.scss. The wordmark is a fixed-colour PNG, so a white copy is shown instead. %>
+  <style data-premailer="ignore">
+    .email .wordmark-dark { display: none; }
+    @media (prefers-color-scheme: dark) {
+      body.email-body, .email:not(.post) { background-color: #121211 !important; color: #e8e8e4 !important; }
+      .email:not(.post) .main { background-color: #1c1c1a !important; border-color: #3a3a37 !important; }
+      .email:not(.post) a { color: #e8e8e4 !important; }
+      .email:not(.post) h1, .email:not(.post) h2, .email:not(.post) h3, .email:not(.post) h4,
+      .email:not(.post) h1 a, .email:not(.post) h2 a, .email:not(.post) h3 a, .email:not(.post) h4 a,
+      .email:not(.post) .header a, .email:not(.post) .header .brand-name,
+      .email:not(.post) table.details th.wide, .email:not(.post) table.details tr.total th,
+      .email:not(.post) table.details tr.total td, .email:not(.post) .stat-value,
+      .email:not(.post) .hero .figure, .email:not(.post) .code,
+      .email:not(.post) table.product .product-price, .email:not(.post) table.order-meta td strong { color: #ffffff !important; }
+      .email:not(.post) th, .email:not(.post) .muted, .email:not(.post) .footer, .email:not(.post) .footer a,
+      .email:not(.post) .footer .wordmark, .email:not(.post) .hero p, .email:not(.post) .hero p a,
+      .email:not(.post) .hero .eyebrow, .email:not(.post) .stat-label, .email:not(.post) .product-byline,
+      .email:not(.post) .product-byline a, .email:not(.post) .product-price s, .email:not(.post) .muted a,
+      .email:not(.post) th a, .email:not(.post) blockquote, .email:not(.post) table.order-meta td,
+      .email:not(.post) .product-card .rating { color: #a3a39d !important; }
+      .email:not(.post) th, .email:not(.post) td, .email:not(.post) table.list thead th,
+      .email:not(.post) .link-list li, .email:not(.post) hr { border-color: #3a3a37 !important; }
+      .email:not(.post) blockquote { border-left-color: #3a3a37 !important; }
+      .email:not(.post) code, .email:not(.post) pre, .email:not(.post) .stat, .email:not(.post) .card,
+      .email:not(.post) .code { background-color: #262624 !important; border-color: #3a3a37 !important; color: #e8e8e4 !important; }
+      .email:not(.post) .callout, .email:not(.post) .pill { background-color: #262624 !important; color: #e8e8e4 !important; }
+      .email:not(.post) .callout.warning { background-color: #3d3516 !important; }
+      .email:not(.post) .button { background-color: #1c1c1a !important; border-color: #55554f !important; color: #ffffff !important; }
+      .email:not(.post) .button.primary { background-color: #ffffff !important; border-color: #ffffff !important; color: #000000 !important; }
+      .email:not(.post) .button.accent { background-color: #ff90e8 !important; border-color: #ff90e8 !important; color: #000000 !important; }
+      .email .wordmark-light { display: none !important; }
+      .email .wordmark-dark { display: inline-block !important; }
+    }
+  </style>
+<% end %>

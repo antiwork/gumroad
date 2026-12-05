@@ -3,7 +3,7 @@
 <html lang="en" xmlns:o="urn:schemas-microsoft-com:office:office">
   <head>
     <title><%= @subject.presence || try(:message)&.subject %></title>
-    <%= render("layouts/mailers/head") %>
+    <%= render("layouts/mailers/head", color_scheme: @installment.present? ? nil : "light dark", shared_dark: @installment.blank?) %>
     <%# Outlook on Windows ignores padding on a div and falls back to Times New Roman when the first
         font in a stack is unknown to it, so the card's padding moves to a table cell (below) and
         the font is named outright. A post keeps the seller's font. %>
@@ -48,7 +48,8 @@
             <% if @installment.present? %>
               <img src="<%= image_url("email/wordmark_logo.png") %>" alt="Gumroad" width="92" height="12">
             <% else %>
-              <img src="<%= image_url("email/wordmark_logo_on_page.png") %>" alt="Gumroad" width="92" height="15">
+              <img class="wordmark-light" src="<%= image_url("email/wordmark_logo_on_page.png") %>" alt="Gumroad" width="92" height="15">
+              <img class="wordmark-dark" src="<%= image_url("email/wordmark_logo_light.png") %>" alt="" width="92" height="12" style="display: none;">
             <% end %>
           </a>
         <% end %>
