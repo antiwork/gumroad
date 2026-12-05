@@ -5,10 +5,22 @@ module Product::Validations
 
   MAX_VIEW_CONTENT_BUTTON_TEXT_LENGTH = 26
   MAX_CUSTOM_RECEIPT_TEXT_LENGTH = 500
+  MAX_RECEIPT_UPSELL_TEXT_LENGTH = 200
   MAX_CUSTOM_FAILED_PAYMENT_TEXT_LENGTH = 500
   NON_PLAIN_TEXT_PATTERN = %r{[<>]|https?:|www\.|\b[a-z0-9-]+\.[a-z]{2,}\b}i
 
   private
+    # The offered product must be another live product of the same seller. Checked on save only; the
+    # receipt re-checks at render time because the offered product can be unpublished later.
+    def receipt_upsell_product_is_valid
+      return if receipt_upsell_product_id.blank?
+
+      offered = Link.find_by_external_id(receipt_upsell_product_id)
+      if offered.nil? || offered.user_id != user_id || offered.id == id || !offered.alive? || !offered.published?
+        errors.add(:base, "Receipt offer: choose another published product of yours.")
+      end
+    end
+
     def custom_failed_payment_text_is_plain_text
       return unless custom_failed_payment_text.to_s.match?(NON_PLAIN_TEXT_PATTERN)
 

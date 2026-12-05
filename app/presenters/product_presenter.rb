@@ -197,6 +197,7 @@ class ProductPresenter
         custom_view_content_button_text_max_length: Product::Validations::MAX_VIEW_CONTENT_BUTTON_TEXT_LENGTH,
         custom_receipt_text: product.custom_receipt_text,
         custom_receipt_text_max_length: Product::Validations::MAX_CUSTOM_RECEIPT_TEXT_LENGTH,
+        receipt_upsell: receipt_upsell_props,
         custom_failed_payment_text: product.custom_failed_payment_text,
         custom_failed_payment_text_max_length: Product::Validations::MAX_CUSTOM_FAILED_PAYMENT_TEXT_LENGTH,
         custom_attributes: product.custom_attributes,
@@ -439,6 +440,18 @@ class ProductPresenter
   end
 
   private
+    def receipt_upsell_props
+      options = Link.where(user_id: product.user_id).alive.where.not(id: product.id).where(draft: false)
+                    .order(:name).limit(200).map { |p| { id: p.external_id, name: p.name } }
+      {
+        enabled: Feature.active?(:receipt_upsell, product.user),
+        product_id: product.receipt_upsell_product_id.presence,
+        text: product.receipt_upsell_text,
+        text_max_length: Product::Validations::MAX_RECEIPT_UPSELL_TEXT_LENGTH,
+        options:,
+      }
+    end
+
     def custom_attribute_name_suggestions
       recent_products = Link.where(user_id: product.user_id)
                             .where.not(id: product.id)
