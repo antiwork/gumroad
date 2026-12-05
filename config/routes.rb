@@ -1387,6 +1387,7 @@ Rails.application.routes.draw do
         end
 
         resources :ai_product_details_generations, only: [:create]
+        resource :relaunch, only: [:create]
       end
     end
 
