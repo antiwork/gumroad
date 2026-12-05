@@ -33,4 +33,6 @@ class FlipperCSP
   end
 end
 
+require_relative "../../lib/flipper/actor_resolution"
 require_relative "../../lib/flipper/closed_tier_discover_refresh"
+require_relative "../../lib/flipper/high_volume_fee_enroll_notifier"

@@ -1,0 +1,13 @@
+<%= header_section("Your Gumroad fee just went down") %>
+<div>
+  <p>Hi there,</p>
+  <p>Your account is now on our high-volume rate. New sales on your own links are <%= @high_volume_rate %>, down from <%= @standard_rate %>. You don't need to do anything.</p>
+  <p>Here is how it works:</p>
+  <ul>
+    <li>The rate is for one calendar month at a time. It stays on while your paid sales this month are <%= @threshold %> or more.</li>
+    <li>On the 1st of each month, your fee goes back to <%= @standard_rate %> until your sales reach <%= @threshold %> again.</li>
+    <li>If a refund takes you under <%= @threshold %>, new sales go back to <%= @standard_rate %> for the rest of the month.</li>
+    <li>Discover sales stay at 30%. A custom fee on your account, if you have one, still applies.</li>
+  </ul>
+  <p>You can read more in <%= link_to "our fees article", @fees_article_url %>. If something looks wrong, reply to this email and we'll help.</p>
+</div>
