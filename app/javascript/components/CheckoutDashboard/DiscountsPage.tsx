@@ -19,7 +19,7 @@ import { asyncVoid } from "$app/utils/promise";
 import { AbortError, assertResponseError } from "$app/utils/request";
 import { writeQueryParams } from "$app/utils/url";
 
-import { Button, NavigationButton } from "$app/components/Button";
+import { Button } from "$app/components/Button";
 import { DiscountInput, InputtedDiscount } from "$app/components/CheckoutDashboard/DiscountInput";
 import { Layout, Page } from "$app/components/CheckoutDashboard/Layout";
 import { CopyToClipboard } from "$app/components/CopyToClipboard";
@@ -427,9 +427,6 @@ const DiscountsPage = ({
               value={searchQuery ?? ""}
             />
           ) : null}
-          {flash_sale_enabled ? (
-            <NavigationButton href={Routes.new_checkout_flash_sale_path()}>Flash sale</NavigationButton>
-          ) : null}
           <Button
             color="accent"
             onClick={() => {
@@ -445,6 +442,12 @@ const DiscountsPage = ({
       }
     >
       <section className="p-4 md:p-8">
+        {flash_sale_enabled ? (
+          <p className="mb-8 text-sm md:text-base">
+            <span className="font-bold">Flash sale.</span> Put every product on sale for 48 hours and email your
+            audience when it starts. <a href={Routes.new_checkout_flash_sale_path()}>Set up a flash sale</a>
+          </p>
+        ) : null}
         {show_black_friday_banner && !offerCodes.some((offerCode) => offerCode.code === black_friday_code) ? (
           <Alert className="mb-8" role="status" variant="accent">
             <div className="flex items-center gap-4">
