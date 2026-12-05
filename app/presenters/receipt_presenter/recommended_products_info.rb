@@ -56,12 +56,14 @@ class ReceiptPresenter::RecommendedProductsInfo
     def recommended_product_infos
       # The receipt's own offer card sits directly above this block, so recommending the very
       # product it offers would show the buyer the same card twice.
-      fetched = RecommendedProducts::CheckoutService.fetch_for_receipt(
-        purchaser:,
-        receipt_product_ids:,
-        recommender_model_name: MODEL,
-        limit: RECOMMENDED_PRODUCTS_LIMIT + exclude_product_ids.size,
-      )
-      @recommended_product_infos = fetched.reject { exclude_product_ids.include?(_1.product.id) }.take(RECOMMENDED_PRODUCTS_LIMIT)
+      @_recommended_product_infos ||= begin
+        fetched = RecommendedProducts::CheckoutService.fetch_for_receipt(
+          purchaser:,
+          receipt_product_ids:,
+          recommender_model_name: MODEL,
+          limit: RECOMMENDED_PRODUCTS_LIMIT + exclude_product_ids.size,
+        )
+        fetched.reject { exclude_product_ids.include?(_1.product.id) }.take(RECOMMENDED_PRODUCTS_LIMIT)
+      end
     end
 end
