@@ -267,36 +267,44 @@
   max-width: unset;
 }
 
+/* The dashboard search trial's sidebar. The phone menu is the same list, so these hold at every width. */
+.dashboard-sidebar section {
+  @apply px-3;
+}
+
+.dashboard-sidebar .dashboard-nav-row {
+  @apply box-border h-11 gap-3 rounded border-0 px-3 py-0 focus-visible:outline-2 focus-visible:-outline-offset-2;
+}
+
+/* A tint in place of the accent text other rows get on hover: the accent marks where the seller is. */
+.dashboard-sidebar .dashboard-nav-row:hover {
+  @apply bg-white/15;
+  color: inherit;
+}
+
+.dashboard-sidebar .dashboard-nav-row > svg {
+  @apply box-border size-6 shrink-0 p-[3px];
+}
+
+.dashboard-sidebar .dashboard-nav-row > svg + span {
+  @apply ml-0;
+}
+
+.dashboard-sidebar .dashboard-nav-row[aria-current] {
+  @apply relative font-medium text-accent;
+}
+
+/* One bar says where the seller is: on the link, or on the row under it that names the page. */
+.dashboard-sidebar .dashboard-nav-row[aria-current="page"]::before {
+  content: "";
+  @apply absolute start-0 h-4 w-[3px] rounded-full bg-accent forced-colors:bg-[Highlight];
+}
+
+.dashboard-sidebar footer {
+  @apply px-3 pb-3;
+}
+
 @media (width >= 64rem) {
-  .dashboard-sidebar section {
-    @apply px-3;
-  }
-
-  .dashboard-sidebar .dashboard-nav-row {
-    @apply box-border h-11 gap-3 rounded border-0 px-3 py-0 text-foreground hover:bg-active-bg focus-visible:outline-2 focus-visible:-outline-offset-2;
-  }
-
-  .dashboard-sidebar .dashboard-nav-row > svg {
-    @apply box-border size-6 shrink-0 p-[3px];
-  }
-
-  .dashboard-sidebar .dashboard-nav-row > svg + span {
-    @apply ml-0;
-  }
-
-  .dashboard-sidebar .dashboard-nav-row[aria-current="page"] {
-    @apply relative font-medium;
-  }
-
-  .dashboard-sidebar .dashboard-nav-row[aria-current="page"]::before {
-    content: "";
-    @apply absolute start-0 h-4 w-[3px] rounded-full bg-accent;
-  }
-
-  .dashboard-sidebar footer .dashboard-nav-row {
-    @apply h-12 px-6;
-  }
-
   .dashboard-page-header [role="tablist"] {
     @apply gap-6;
   }

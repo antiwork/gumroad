@@ -9,22 +9,24 @@ class OmnibarNavigationPresenter
   end
 
   def props
+    # Keyed as the sidebar keys its links (DashboardNav::ITEMS, plus settings), which lists each
+    # section's destinations under the link.
     sections = {
-      "Profile" => profile,
-      "Products" => products,
-      "Collaborators" => collaborations,
-      "Checkout" => checkout,
-      "Emails" => emails,
-      "Analytics" => analytics,
-      "Affiliates" => (policy(DirectAffiliate).index? ? [["Affiliate signup form", onboarding_affiliates_path]] : []),
-      "Payouts" => (policy(:balance).index? && @seller.tax_center_enabled? ? [["Taxes", tax_center_path, "tax forms 1099"]] : []),
-      "Library" => library,
-      "Settings" => [["AI connectors", mcp_path, "mcp assistants", true]]
+      profile: ["Profile", profile],
+      products: ["Products", products],
+      collaborators: ["Collaborators", collaborations],
+      checkout: ["Checkout", checkout],
+      emails: ["Emails", emails],
+      analytics: ["Analytics", analytics],
+      affiliates: ["Affiliates", (policy(DirectAffiliate).index? ? [["Affiliate signup form", onboarding_affiliates_path]] : [])],
+      payouts: ["Payouts", (policy(:balance).index? && @seller.tax_center_enabled? ? [["Taxes", tax_center_path, "tax forms 1099"]] : [])],
+      library: ["Library", library],
+      settings: ["Settings", [["AI connectors", mcp_path, "mcp assistants", true]]]
     }
     {
       settings: SettingsPresenter.new(pundit_user: @context).pages,
-      destinations: sections.flat_map do |section, links|
-        links.map { |title, href, keywords, external| { section:, title:, href:, keywords:, external: }.compact }
+      destinations: sections.flat_map do |nav_item, (section, links)|
+        links.map { |title, href, keywords, external| { nav_item:, section:, title:, href:, keywords:, external: }.compact }
       end
     }
   end

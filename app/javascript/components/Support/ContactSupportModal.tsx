@@ -14,6 +14,8 @@ import { Textarea } from "$app/components/ui/Textarea";
 export const SUPPORT_EMAIL = "support@gumroad.com";
 
 const CATEGORIES = ["account", "payouts", "purchases & refunds", "technical issue", "other"] as const;
+// Sent by the dashboard's Feedback button, which asks no category question.
+const FEEDBACK_CATEGORY = "feedback";
 
 const MIN_MESSAGE_LENGTH = 10;
 
@@ -27,7 +29,8 @@ const ACCEPTED_ATTACHMENT_TYPES = ["image/png", "image/jpeg", "image/gif", "imag
 // ends with the tab, so a shared browser never shows it to the next visitor, and
 // the key keeps signed-in accounts and anonymous visitors apart within a tab.
 const DRAFT_KEY_PREFIX = "gumroad:help-center:contact-draft:";
-const draftStorageKey = (userId: string | null) => `${DRAFT_KEY_PREFIX}${userId ?? "anonymous"}`;
+const draftStorageKey = (userId: string | null, feedback: boolean) =>
+  `${DRAFT_KEY_PREFIX}${feedback ? "feedback:" : ""}${userId ?? "anonymous"}`;
 
 const readDraft = (key: string) => {
   if (typeof window === "undefined") return "";
@@ -72,6 +75,8 @@ type ContactSupportModalProps = {
   open: boolean;
   onClose: () => void;
   referrerPath?: string;
+  // Product feedback rather than a request for help: same pipeline, no category to pick.
+  feedback?: boolean;
 };
 
 export const ContactSupportModal = (props: ContactSupportModalProps) => {
@@ -82,12 +87,12 @@ export const ContactSupportModal = (props: ContactSupportModalProps) => {
   return <ContactSupportForm key={loggedInUser?.id ?? "anonymous"} {...props} />;
 };
 
-const ContactSupportForm = ({ open, onClose, referrerPath }: ContactSupportModalProps) => {
+const ContactSupportForm = ({ open, onClose, referrerPath, feedback = false }: ContactSupportModalProps) => {
   const loggedInUser = useLoggedInUser();
   const uid = React.useId();
-  const draftKey = draftStorageKey(loggedInUser?.id ?? null);
+  const draftKey = draftStorageKey(loggedInUser?.id ?? null, feedback);
   const [email, setEmail] = React.useState(loggedInUser?.email ?? "");
-  const [category, setCategory] = React.useState("");
+  const [category, setCategory] = React.useState(feedback ? FEEDBACK_CATEGORY : "");
   const [message, setMessage] = React.useState(() => readDraft(draftKey));
   const [files, setFiles] = React.useState<File[]>([]);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -136,7 +141,11 @@ const ContactSupportForm = ({ open, onClose, referrerPath }: ContactSupportModal
     setError(null);
 
     if (message.trim().length < MIN_MESSAGE_LENGTH) {
-      setError(`Please tell us a bit more so we can help (at least ${MIN_MESSAGE_LENGTH} characters).`);
+      setError(
+        feedback
+          ? `Please tell us a bit more (at least ${MIN_MESSAGE_LENGTH} characters).`
+          : `Please tell us a bit more so we can help (at least ${MIN_MESSAGE_LENGTH} characters).`,
+      );
       return;
     }
 
@@ -182,13 +191,20 @@ const ContactSupportForm = ({ open, onClose, referrerPath }: ContactSupportModal
   };
 
   return (
-    <Modal open={open} onClose={handleClose} title="Contact support">
+    <Modal open={open} onClose={handleClose} title={feedback ? "Send feedback" : "Contact support"}>
       {submitted ? (
         <div className="flex flex-col gap-4">
-          <p>
-            <strong>Message sent!</strong> Our support team will get back to you at <strong>{email}</strong>, usually
-            within 24 hours.
-          </p>
+          {feedback ? (
+            <p>
+              <strong>Feedback sent.</strong> Thank you. We read every message, and reply to <strong>{email}</strong> if
+              we have a question.
+            </p>
+          ) : (
+            <p>
+              <strong>Message sent!</strong> Our support team will get back to you at <strong>{email}</strong>, usually
+              within 24 hours.
+            </p>
+          )}
           <Button onClick={handleClose}>Close</Button>
         </div>
       ) : (
@@ -205,27 +221,29 @@ const ContactSupportForm = ({ open, onClose, referrerPath }: ContactSupportModal
               placeholder="you@example.com"
             />
           </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${uid}-category`}>What do you need help with?</Label>
-            <Select
-              id={`${uid}-category`}
-              required
-              disabled={submitting}
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-            >
-              <option value="" disabled>
-                Select a category
-              </option>
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c.charAt(0).toUpperCase() + c.slice(1)}
+          {feedback ? null : (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`${uid}-category`}>What do you need help with?</Label>
+              <Select
+                id={`${uid}-category`}
+                required
+                disabled={submitting}
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              >
+                <option value="" disabled>
+                  Select a category
                 </option>
-              ))}
-            </Select>
-          </div>
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c.charAt(0).toUpperCase() + c.slice(1)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
           <div className="flex flex-col gap-2">
-            <Label htmlFor={`${uid}-message`}>Message</Label>
+            <Label htmlFor={`${uid}-message`}>{feedback ? "What should we improve?" : "Message"}</Label>
             <Textarea
               id={`${uid}-message`}
               required
@@ -234,7 +252,11 @@ const ContactSupportForm = ({ open, onClose, referrerPath }: ContactSupportModal
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               onPaste={handlePaste}
-              placeholder="Tell us what's going on — include any order or product details that might help."
+              placeholder={
+                feedback
+                  ? "Tell us what's missing, confusing or slow."
+                  : "Tell us what's going on — include any order or product details that might help."
+              }
             />
           </div>
           <div className="flex flex-col gap-2">
@@ -309,10 +331,11 @@ const ContactSupportForm = ({ open, onClose, referrerPath }: ContactSupportModal
             </p>
           ) : null}
           <Button color="accent" type="submit" disabled={submitting}>
-            {submitting ? "Sending..." : "Send message"}
+            {submitting ? "Sending..." : feedback ? "Send feedback" : "Send message"}
           </Button>
           <p className="text-sm text-muted">
-            Prefer email? Reach us at <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+            {feedback ? "Need help with your account? " : "Prefer email? "}Reach us at{" "}
+            <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
           </p>
         </form>
       )}

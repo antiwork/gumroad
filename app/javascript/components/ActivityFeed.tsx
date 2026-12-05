@@ -45,6 +45,18 @@ const FollowRemoved = ({ details: { email, name } }: { details: FollowItemDetail
   </>
 );
 
+/** The icon and sentence for one activity item, without its time. */
+export const ActivityItemSummary = ({ item }: { item: ActivityItem }) => {
+  switch (item.type) {
+    case "new_sale":
+      return <Sale details={item.details} />;
+    case "follower_added":
+      return <Follow details={item.details} />;
+    case "follower_removed":
+      return <FollowRemoved details={item.details} />;
+  }
+};
+
 export const ActivityFeed = ({ items }: { items: ActivityItem[] }) => {
   const loggedInUser = useLoggedInUser();
   const userAgentInfo = useUserAgentInfo();
@@ -68,15 +80,16 @@ export const ActivityFeed = ({ items }: { items: ActivityItem[] }) => {
 
   return (
     <Card>
-      {items.map(({ type, timestamp, details }, i) => (
+      {items.map((item, i) => (
         <CardContent key={i}>
           <span className="flex grow gap-3">
-            {type === "new_sale" && <Sale details={details} />}
-            {type === "follower_added" && <Follow details={details} />}
-            {type === "follower_removed" && <FollowRemoved details={details} />}
+            <ActivityItemSummary item={item} />
           </span>
           <span className="text-muted" suppressHydrationWarning>
-            {new Date(timestamp).toLocaleString(userAgentInfo.locale, { dateStyle: "medium", timeStyle: "short" })}
+            {new Date(item.timestamp).toLocaleString(userAgentInfo.locale, {
+              dateStyle: "medium",
+              timeStyle: "short",
+            })}
           </span>
         </CardContent>
       ))}

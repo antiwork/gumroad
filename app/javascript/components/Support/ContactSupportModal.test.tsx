@@ -430,4 +430,40 @@ describe("ContactSupportModal", () => {
       expect(window.sessionStorage.getItem(draftKey(null))).toBe("Checkout does nothing when I click it.");
     });
   });
+
+  describe("feedback", () => {
+    const feedbackField = () => screen.getByLabelText<HTMLTextAreaElement>("What should we improve?");
+
+    it("asks one question and files the answer under feedback", async () => {
+      session.userId = "42";
+      render(<ContactSupportModal feedback open onClose={() => {}} />);
+
+      expect(screen.getByRole("dialog", { name: "Send feedback" })).not.toBeNull();
+      expect(screen.queryByLabelText("What do you need help with?")).toBeNull();
+      fireEvent.change(feedbackField(), { target: { value: "Let me reorder my products." } });
+      fireEvent.click(screen.getByRole("button", { name: "Send feedback" }));
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+      expect(await sentFields(fetchMock.mock.calls[0]?.[1]?.body)).toEqual({
+        email: "account-42@example.com",
+        category: "feedback",
+        message: "Let me reorder my products.",
+        files: [],
+      });
+      await waitFor(() => expect(screen.getByText(/Feedback sent\./u)).not.toBeNull());
+    });
+
+    it("keeps its draft apart from a message to support", () => {
+      const { unmount } = render(<ContactSupportModal feedback open onClose={() => {}} />);
+      fireEvent.change(feedbackField(), { target: { value: "Bulk edit for prices, please." } });
+      unmount();
+
+      renderModal();
+      expect(messageField().value).toBe("");
+      cleanup();
+
+      render(<ContactSupportModal feedback open onClose={() => {}} />);
+      expect(feedbackField().value).toBe("Bulk edit for prices, please.");
+    });
+  });
 });

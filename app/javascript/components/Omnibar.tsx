@@ -288,7 +288,8 @@ const OmnibarPanel = ({ inline, ...props }: PanelProps & { inline?: InlineSearch
         <div
           className={
             inline
-              ? "absolute top-full left-0 z-40 mt-1.5 flex h-90 max-h-[65dvh] w-120 max-w-[calc(100vw-17rem)] flex-col overflow-hidden rounded border border-border bg-background shadow-[0_5px_18px_rgb(0_0_0/0.12)]"
+              ? // As wide as the field, which takes the bar's free width: long names and emails fit on a row.
+                "absolute inset-x-0 top-full z-40 mt-1.5 flex h-90 max-h-[65dvh] flex-col overflow-hidden rounded border border-border bg-background shadow-[0_5px_18px_rgb(0_0_0/0.12)]"
               : "contents"
           }
         >
@@ -329,7 +330,14 @@ const OmnibarPanel = ({ inline, ...props }: PanelProps & { inline?: InlineSearch
                               item.kind === "page" && "flex-row items-baseline gap-2",
                             )}
                           >
-                            <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere" title={item.title}>
+                            {/* In the wide inline panel a page's section follows its name, not the far edge. */}
+                            <span
+                              className={classNames(
+                                "line-clamp-2 min-w-0 wrap-anywhere",
+                                !(inline && item.kind === "page") && "flex-1",
+                              )}
+                              title={item.title}
+                            >
                               {item.title}
                             </span>
                             {item.detail ? (
@@ -387,7 +395,7 @@ const OmnibarPanel = ({ inline, ...props }: PanelProps & { inline?: InlineSearch
     // Escape also closes search when focus is on a result, as after a ⌘-click.
     <div
       ref={container}
-      className="relative w-80 max-w-full"
+      className="relative min-w-0 flex-1"
       onKeyDown={(event) => {
         if (expanded && event.key === "Escape" && !event.defaultPrevented && !isComposing(event.nativeEvent)) {
           props.onClose();

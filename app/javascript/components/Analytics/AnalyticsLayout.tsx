@@ -28,20 +28,22 @@ export const AnalyticsLayout = ({
   showTabs?: boolean;
 }) => {
   const user = assertDefined(useLoggedInUser());
-  const filtersBelowTabs = useHasPageSearchHost();
-  const headerActions =
-    filters && !filtersBelowTabs ? (
-      <>
-        {filters}
-        {actions}
-      </>
-    ) : (
-      actions
-    );
+  // With the dashboard search bar a tabbed page's header keeps only the title and tabs, and its
+  // controls share one row under it: filters at the start, where they can wrap, and actions at the end.
+  const controlsBelowHeader = useHasPageSearchHost() && showTabs;
+  const headerActions = controlsBelowHeader ? undefined : filters ? (
+    <>
+      {filters}
+      {actions}
+    </>
+  ) : (
+    actions
+  );
+  const rowActions = controlsBelowHeader && !empty ? actions : null;
 
   return (
     <div>
-      <PageHeader title={title} actions={headerActions} {...(empty && { empty })}>
+      <PageHeader title={title} inNav={showTabs} actions={headerActions} {...(empty && { empty })}>
         {showTabs ? (
           <Tabs>
             <Tab asChild isSelected={selectedTab === "following"}>
@@ -63,9 +65,14 @@ export const AnalyticsLayout = ({
           </Tabs>
         ) : null}
       </PageHeader>
-      {filters && filtersBelowTabs ? (
-        <div role="group" aria-label="Filters" className="flex flex-wrap gap-2 px-4 pt-4 md:px-8 md:pt-8">
-          {filters}
+      {controlsBelowHeader && (filters || rowActions) ? (
+        <div className="flex flex-wrap items-start gap-2 px-4 pt-4 md:px-8 md:pt-8">
+          {filters ? (
+            <div role="group" aria-label="Filters" className="flex flex-wrap gap-2">
+              {filters}
+            </div>
+          ) : null}
+          {rowActions ? <div className="ml-auto flex flex-wrap gap-2">{rowActions}</div> : null}
         </div>
       ) : null}
       {children}

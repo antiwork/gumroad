@@ -28,6 +28,62 @@ describe("PageHeader", () => {
     expect(header?.contains(screen.getByRole("button", { name: "Export" }))).toBe(true);
   });
 
+  // Class names stand in for layout here: happy-dom applies no media queries.
+  describe("a section the sidebar names", () => {
+    const renderSection = (enabled: boolean, inNav: boolean | "tabs" = true) =>
+      render(
+        <PageSearchProvider enabled={enabled}>
+          <PageHeader title="Products" inNav={inNav} actions={<button type="button">Export</button>}>
+            <Tabs>
+              <Tab isSelected href="/products">
+                All products
+              </Tab>
+            </Tabs>
+          </PageHeader>
+        </PageSearchProvider>,
+      );
+    const titleHiddenOnWideScreens = () =>
+      screen.getByRole("heading", { level: 1, name: "Products" }).classList.contains("lg:sr-only");
+    const tabsHiddenOnWideScreens = () => screen.getByRole("tablist").closest(".lg\\:hidden") !== null;
+
+    it("leaves its title and tabs to the sidebar on wide screens in the omnibar trial", () => {
+      renderSection(true);
+      expect(titleHiddenOnWideScreens()).toBe(true);
+      expect(tabsHiddenOnWideScreens()).toBe(true);
+      expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
+    });
+
+    it("keeps a title the sidebar does not name while its tabs move there", () => {
+      renderSection(true, "tabs");
+      expect(titleHiddenOnWideScreens()).toBe(false);
+      expect(tabsHiddenOnWideScreens()).toBe(true);
+    });
+
+    it("shows both outside the trial", () => {
+      renderSection(false);
+      expect(titleHiddenOnWideScreens()).toBe(false);
+      expect(tabsHiddenOnWideScreens()).toBe(false);
+    });
+  });
+
+  it("sticks to the top of the page on request, on the page's own surface in the omnibar trial", () => {
+    const headerClasses = (enabled: boolean) => {
+      render(
+        <PageSearchProvider enabled={enabled}>
+          <PageHeader title="Settings" sticky />
+        </PageSearchProvider>,
+      );
+      const classes = screen.getByRole("heading", { name: "Settings" }).closest("header")?.className.split(" ") ?? [];
+      cleanup();
+      return classes;
+    };
+
+    expect(headerClasses(false)).toEqual(expect.arrayContaining(["sticky", "top-0", "bg-body"]));
+    const trial = headerClasses(true);
+    expect(trial).toEqual(expect.arrayContaining(["sticky", "top-0", "bg-background"]));
+    expect(trial).not.toContain("bg-body");
+  });
+
   it("leaves the actions of an empty page to its placeholder in the omnibar trial", () => {
     const renderEmpty = (dashboardOmnibar: boolean) =>
       render(

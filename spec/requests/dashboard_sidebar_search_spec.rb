@@ -25,67 +25,169 @@ describe "Dashboard sidebar search", type: :system, js: true do
   context "for a seller on the trial" do
     before { Feature.activate_user(:dashboard_omnibar, seller) }
 
-    def open_search
-      find("main input[role=combobox]").click
-      find("main input[role=combobox][aria-expanded=true]:focus")
+    def search_selector
+      "[role=search] input[role=combobox]"
     end
 
-    it "keeps search in one place above the page title on every page" do
+    def open_search
+      find(search_selector).click
+      find("#{search_selector}[aria-expanded=true]:focus")
+    end
+
+    def top_bar
+      find("[role=search]").find(:xpath, "..")
+    end
+
+    def box(selector)
+      page.evaluate_script(<<~JS, selector)
+        (({ x, y, width, height }) => [x, y, width, height])(document.querySelector(arguments[0]).getBoundingClientRect())
+      JS
+    end
+
+    it "keeps search in one place on every page, as wide as the bar allows" do
       visit products_path
       expect(page).to have_css("head link[rel=preload][as=font][href$='ABCFavorit-Regular.woff2']", visible: :all)
-      expect(page).to have_selector("[role=tab][aria-selected=true]", text: "All products")
       page.evaluate_async_script("const done = arguments[0]; document.fonts.ready.then(() => done(true))")
-      positions = lambda do |selector|
-        page.evaluate_script(<<~JS, selector)
-          Array.from(document.querySelectorAll(arguments[0]), el => {
-            const { x, y, width, height } = el.getBoundingClientRect();
-            return [x, y, width, height];
-          })
-        JS
-      end
-      heading_and_tabs = "main header h1, main header [role=tab]"
-      initial = positions.call(heading_and_tabs)
-      search_selector = "main input[role=combobox]"
-      closed_position = positions.call(search_selector)
+      closed = box(search_selector)
       field = find(search_selector)
       expect(field[:placeholder]).to eq("Search")
-      expect(page.evaluate_script(<<~JS, field)).to be(true)
-        (field => {
-          const header = document.querySelector("main header");
-          const title = header.querySelector("h1").getBoundingClientRect();
-          const tabs = header.querySelector("[role=tablist]").getBoundingClientRect();
-          const input = field.getBoundingClientRect();
-          return !header.contains(field) && input.bottom < title.top && input.left - title.left < 40 &&
-            tabs.top - title.bottom >= 16;
-        })(arguments[0])
-      JS
+      # The field takes the width the bar's other controls leave.
+      search_width = box("[role=search]")[2]
+      expect(search_width).to be > page.evaluate_script("document.querySelector('[role=search]').parentElement.clientWidth") * 0.6
+
       open_search
-      expect(field[:placeholder]).to eq("Search")
-      expect(positions.call(heading_and_tabs)).to eq(initial)
+      results = find("[role=search] [role=listbox]")
+      expect(page.evaluate_script("arguments[0].parentElement.parentElement.getBoundingClientRect().width", results)).to be_within(1).of(search_width)
       # The clear button is wider than the shortcut hint, so only the input's origin is fixed.
-      expect(positions.call(search_selector).first.first(2)).to eq(closed_position.first.first(2))
+      expect(box(search_selector).first(2)).to eq(closed.first(2))
       field.send_keys(:escape)
 
-      ["Affiliated", "Collabs", "All products"].each do |tab|
-        find("[role=tab]", exact_text: tab).click
-        expect(page).to have_selector("[role=tab][aria-selected=true]", exact_text: tab)
-        expect(positions.call(heading_and_tabs)).to eq(initial)
-        expect(positions.call(search_selector)).to eq(closed_position)
+      [dashboard_path, customers_path, settings_main_path, edit_link_path(product)].each do |path|
+        visit path
+        expect(box(search_selector)).to eq(closed)
       end
-
-      visit settings_profile_path
-      expect(page).to have_css("main header h1")
-      expect(positions.call(search_selector)).to eq(closed_position)
     end
 
-    it "offers Help and Settings beside search and leaves Help out of the sidebar" do
+    it "holds create, feedback, notifications, help and the account beside search" do
       visit products_path
 
-      within("nav[aria-label='Help and settings']") do
-        expect(page).to have_link("Help")
+      within(top_bar) do
+        expect(page).to have_button("Create")
+        expect(page).to have_button("Feedback")
+        expect(page).to have_button("Notifications")
+        expect(page).to have_link("Help", href: help_center_root_url(host: DOMAIN))
+        expect(page).to have_button("#{seller.name} account")
+        expect(page).not_to have_link("Settings")
+      end
+      within(sidebar) do
+        expect(page).not_to have_link("Help")
         expect(page).to have_link("Settings")
       end
-      within(sidebar) { expect(page).not_to have_link("Help") }
+    end
+
+    it "paints a black sidebar beside a page on the filled surface" do
+      visit products_path
+
+      background = ->(element) { page.evaluate_script("getComputedStyle(arguments[0]).backgroundColor", element) }
+      expect(background.call(sidebar)).to eq("rgb(0, 0, 0)")
+      expect(background.call(find("main").find(:xpath, ".."))).to eq("rgb(255, 255, 255)")
+      expect(background.call(find("main"))).to eq("rgba(0, 0, 0, 0)")
+    end
+
+    it "lists a section's pages in the sidebar, in place of a title and tabs on the page" do
+      visit products_path
+
+      within(sidebar) do
+        expect(page).to have_selector("a[aria-current='true']", exact_text: "Products")
+        expect(page).to have_selector("a[aria-current='page']", exact_text: "All products")
+        click_on "Affiliated"
+      end
+
+      expect(page).to have_current_path(products_affiliated_index_path)
+      within(sidebar) do
+        expect(page).to have_selector("a[aria-current='page']", exact_text: "Affiliated")
+        expect(page).not_to have_selector("a[aria-current='page']", exact_text: "All products")
+      end
+      expect(page).not_to have_selector("main [role=tab]")
+      # The title stays in the page for assistive technology, a pixel tall.
+      expect(page).to have_selector("main header h1", text: "Products", visible: :all)
+      expect(box("main header h1")[3]).to be <= 1
+    end
+
+    it "keeps Settings in the sidebar, with its pages under it" do
+      visit dashboard_path
+
+      within(sidebar) do
+        expect(page).not_to have_link("Password and authentication")
+        click_on "Settings"
+      end
+      expect(page).to have_current_path(settings_main_path)
+      within(sidebar) do
+        expect(page).to have_selector("a[aria-current='page']", exact_text: "Settings")
+        click_on "Password and authentication"
+      end
+
+      expect(page).to have_current_path(settings_password_path)
+      within(sidebar) do
+        expect(page).to have_selector("a[aria-current='true']", exact_text: "Settings")
+        expect(page).to have_selector("a[aria-current='page']", exact_text: "Password and authentication")
+      end
+      expect(page).not_to have_selector("main [role=tab]")
+    end
+
+    it "switches profile tabs from the sidebar without leaving the page" do
+      visit profile_path
+      page.execute_script("window.stayedOnPage = true")
+
+      within(sidebar) do
+        expect(page).to have_selector("a[aria-current='page']", exact_text: "About")
+        click_on "Design"
+      end
+
+      expect(page).to have_current_path(profile_path(tab: "design"))
+      within(sidebar) { expect(page).to have_selector("a[aria-current='page']", exact_text: "Design") }
+      expect(page).to have_selector("[role=radiogroup][aria-label=Font]")
+      expect(page.evaluate_script("window.stayedOnPage")).to be(true)
+    end
+
+    it "creates a product, an email or a workflow from any page" do
+      visit customers_path
+
+      within(top_bar) { click_on "Create" }
+      within("[role=menu][aria-label=Create]") do
+        expect(all("[role=menuitem]").map(&:text)).to eq(["New product", "New email", "New workflow"])
+        click_on "New workflow"
+      end
+
+      expect(page).to have_current_path(new_workflow_path)
+    end
+
+    it "lists recent sales under the bell" do
+      create(:free_purchase, link: product, email: "ada@example.com")
+      visit products_path
+
+      within(top_bar) { click_on "Notifications" }
+
+      within("[role=dialog]", text: "Notifications") do
+        expect(page).to have_selector("li", text: "New sale of Beautiful widget", count: 1)
+      end
+    end
+
+    it "sends feedback to support from any page" do
+      visit products_path
+
+      within(top_bar) { click_on "Feedback" }
+      within("[role=dialog]", text: "Send feedback") do
+        expect(page).not_to have_field("What do you need help with?")
+        expect(page).to have_field("Your email", with: seller.email)
+        fill_in "What should we improve?", with: "Let me reorder my products."
+        expect do
+          click_on "Send feedback"
+          expect(page).to have_text("Feedback sent.")
+        end.to have_enqueued_mail(SupportContactMailer, :contact_form).with(
+          hash_including(category: "feedback", email: seller.email, user_id: seller.id, referrer_path: "/products")
+        )
+      end
     end
 
     it "keeps the search results area the same height as matches change" do
@@ -121,7 +223,7 @@ describe "Dashboard sidebar search", type: :system, js: true do
       end
 
       expect(page).to have_current_path(products_path)
-      within(sidebar) { expect(page).to have_selector("a[aria-current='page']", text: "Products") }
+      within(sidebar) { expect(page).to have_selector("a[aria-current='true']", exact_text: "Products") }
     end
 
     it "opens a destination that is in Everything else" do
@@ -156,11 +258,12 @@ describe "Dashboard sidebar search", type: :system, js: true do
         expect(page).to have_current_path(new_product_path)
       end
 
-      it "keeps creation in Products after the first product is deleted" do
+      it "keeps creation in the + menu after the first product is deleted" do
         create(:product, user: seller, deleted_at: Time.current)
         visit dashboard_path
         expect(sidebar).to have_link("Home")
         expect(page).not_to have_link("Create your first product", exact: true)
+        within(top_bar) { expect(page).to have_button("Create") }
       end
     end
 
@@ -185,16 +288,28 @@ describe "Dashboard sidebar search", type: :system, js: true do
       expect(page).to have_css("main :focus")
     end
 
-    it "brings search back into view when the focused field has scrolled offscreen" do
+    it "moves focus to the page's title after Enter, though the sidebar is what shows it" do
+      visit dashboard_path
+      field = open_search
+      field.set("products")
+      expect(page).to have_selector("[role=option][aria-selected=true]", exact_text: "Products")
+      field.send_keys(:enter)
+
+      expect(page).to have_current_path(products_path)
+      expect(page).to have_css("main header h1:focus", text: "Products", visible: :all)
+    end
+
+    it "keeps search in view while the page scrolls" do
       original_size = page.current_window.size
       page.current_window.resize_to(1200, 480)
       visit dashboard_path
-      field = open_search
-      field.send_keys(:escape)
+      field = find(search_selector)
+      top = field.rect.y
       page.execute_script("const main = document.querySelector('main'); main.scrollTop = main.scrollHeight")
-      expect(page.evaluate_script("arguments[0].getBoundingClientRect().bottom", field)).to be <= 0
+      expect(page.evaluate_script("document.querySelector('main').scrollTop")).to be > 0
+      expect(field.rect.y).to eq(top)
       send_keys([ctrl_key, "k"])
-      expect(page).to have_selector("main input[role=combobox][aria-expanded=true]:focus")
+      expect(page).to have_selector("#{search_selector}[aria-expanded=true]:focus")
       expect(page.evaluate_script(<<~JS, field)).to be(true)
         (field => {
           const box = field.getBoundingClientRect();
@@ -205,7 +320,16 @@ describe "Dashboard sidebar search", type: :system, js: true do
       page.current_window.resize_to(*original_size)
     end
 
-    it "links to dashboard subsections from Saved on a seller subdomain" do
+    it "keeps a sticky page header right under the bar" do
+      visit settings_main_path
+      bar_bottom = top_bar.rect.y + top_bar.rect.height
+      page.execute_script("document.querySelector('main').scrollTop = 400")
+
+      within("main > header") { expect(page).to have_button("Update settings") }
+      expect(find("main > header").rect.y).to be_within(1).of(bar_bottom)
+    end
+
+    it "links to the dashboard from Saved on a seller subdomain" do
       visit wishlists_url(host: seller.subdomain_with_protocol)
       field = open_search
       field.set("drafts")
@@ -213,16 +337,18 @@ describe "Dashboard sidebar search", type: :system, js: true do
       field.set("billing")
       expect(find("[role=option][aria-selected=true]", text: "Billing")[:href]).to eq(settings_billing_url(host: DOMAIN))
       field.send_keys(:escape)
-      within("nav[aria-label='Help and settings']") { click_on "Settings" }
-      expect(page).to have_selector("h1", text: "Settings")
+      within(sidebar) { click_on "Settings" }
+      expect(page).to have_current_path(settings_main_url(host: DOMAIN), url: true)
+      within(sidebar) { expect(page).to have_selector("a[aria-current='page']", exact_text: "Settings") }
     end
 
     it "aligns the account choices and actions in the same columns" do
       create(:team_membership, user: seller, seller: create(:user, name: "Other store"))
       Feature.activate_user(:brand_accounts, seller)
       visit dashboard_path
-      within(sidebar) { toggle_disclosure "#{seller.name} account" }
+      within(top_bar) { toggle_disclosure "#{seller.name} account" }
 
+      expect(find("[role=dialog][aria-label=Account]")).to have_text(seller.email)
       menu = find("[role=menu][aria-label=Account]")
       expect(menu).to have_selector("[role=menuitemradio]", text: "Other store")
       expect(menu).to have_selector("[role=menuitem]", text: "Logout")
@@ -236,20 +362,23 @@ describe "Dashboard sidebar search", type: :system, js: true do
       expect(columns.uniq.size).to eq(1)
     end
 
-    it "logs out from the account menu in the sidebar" do
+    it "logs out from the account menu in the top bar" do
       visit dashboard_path
 
-      within(sidebar) { toggle_disclosure "#{seller.name} account" }
+      within(top_bar) { toggle_disclosure "#{seller.name} account" }
       within("[role=menu][aria-label=Account]") { click_on "Logout" }
 
       expect(page).to have_content("Log in")
     end
 
-    it "places New product in Products beside its tabs" do
+    it "leaves creating a product to the + menu, on Products too" do
       visit products_path
 
       expect(sidebar).not_to have_link("New product")
-      within("main") { expect(page).to have_link("New product", count: 1) }
+      within("main") { expect(page).not_to have_link("New product") }
+      within(top_bar) { click_on "Create" }
+      within("[role=menu][aria-label=Create]") { click_on "New product" }
+      expect(page).to have_current_path(new_product_path)
     end
 
     it "searches the page being viewed from the search bar, in place of the page's own search" do
@@ -263,7 +392,7 @@ describe "Dashboard sidebar search", type: :system, js: true do
       expect(page).to have_current_path(products_path, ignore_query: true)
       expect(page).to have_link("Beautiful widget")
       expect(page).not_to have_link("Plain gadget")
-      expect(page).to have_css("main:focus, main :focus")
+      expect(page).to have_css("main:focus, main :focus", visible: :all)
 
       click_on "Clear search for widg"
       expect(page).to have_link("Plain gadget")
@@ -276,36 +405,49 @@ describe "Dashboard sidebar search", type: :system, js: true do
       within("main section") { expect(page).to have_link("Add collaborator") }
     end
 
-    it "keeps form actions in the page header" do
+    it "keeps a product's own title, tabs and actions in its page header" do
       visit edit_link_path(product)
 
-      within("main header", match: :first) { expect(page).to have_button("Save changes") }
+      within("main header", match: :first) do
+        expect(page).to have_selector("h1", text: "Beautiful widget")
+        expect(page).to have_selector("[role=tab]", text: "Content")
+        expect(page).to have_button("Save changes")
+      end
       expect(page).to have_button("Save changes", count: 1)
+      within(sidebar) { expect(page).to have_selector("a[aria-current='page']", exact_text: "Products") }
     end
 
     context "on a phone", :mobile_view do
-      it "has search and the drawer in its bar, and leaves creating to the page" do
+      it "has search, the + menu and the drawer in its bar" do
         visit products_path
 
         within(sidebar) do
           field = find_button("Search")
-          expect(field.rect.width).to be > 200
+          expect(field.rect.width).to be > 150
           expect(field).to have_text("Search")
           expect(page).to have_button("Toggle navigation")
-          expect(page).not_to have_button("Create")
+          click_on "Create"
         end
-        expect(page).to have_link("New product", count: 1)
+        within("[role=menu][aria-label=Create]") { click_on "New product" }
+        expect(page).to have_current_path(new_product_path)
       end
 
-      it "keeps the page tabs with the page and destinations in the drawer" do
+      it "keeps the page's title and tabs with the page, and lists them in the drawer too" do
         visit products_path
 
-        within("main") { expect(page).to have_selector("[role=tab]", text: "Affiliated") }
+        within("main") do
+          expect(page).to have_selector("h1", text: "Products")
+          expect(page).to have_selector("[role=tab]", text: "Affiliated")
+        end
         click_on "Toggle navigation"
         within(sidebar) do
-          expect(page).not_to have_selector("[role=tab]", text: "Affiliated")
           expect(page).to have_link("Sales")
+          expect(page).to have_selector("a[aria-current='page']", exact_text: "All products")
+          expect(page).to have_button("Notifications")
+          expect(page).to have_button("Feedback")
+          click_on "Affiliated"
         end
+        expect(page).to have_current_path(products_affiliated_index_path)
       end
     end
   end

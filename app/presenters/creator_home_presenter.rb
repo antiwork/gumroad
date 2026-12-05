@@ -106,6 +106,11 @@ class CreatorHomePresenter
     }
   end
 
+  def activity_items
+    items = followers_activity_items + sales_activity_items
+    items.sort_by { |item| item["timestamp"] }.last(ACTIVITY_ITEMS_LIMIT).reverse
+  end
+
   private
     THUMBNAIL_INCLUDES = { thumbnail_alive: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } } }.freeze
 
@@ -168,11 +173,6 @@ class CreatorHomePresenter
         connections << { name: "TikTok", connected: seller.tiktok_identity.present? }
       end
       { social_connections: connections }
-    end
-
-    def activity_items
-      items = followers_activity_items + sales_activity_items
-      items.sort_by { |item| item["timestamp"] }.last(ACTIVITY_ITEMS_LIMIT).reverse
     end
 
     def sales_activity_items

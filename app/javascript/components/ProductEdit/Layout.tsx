@@ -328,7 +328,7 @@ export const Layout = ({
       <form className="hidden" data-id={uniquePermalink} id="edit-link-basic-form" />
       <PageHeader
         ref={headerRef}
-        className="sticky top-0 z-10 bg-body"
+        sticky
         title={product.name || "Untitled"}
         actions={
           product.is_published ? (

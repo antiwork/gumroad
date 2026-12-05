@@ -388,6 +388,7 @@ export const DashboardPage = ({
   return (
     <div className="dashboard-omnibar:dashboard-weights">
       <PageHeader
+        inNav
         title="Dashboard"
         actions={
           <>

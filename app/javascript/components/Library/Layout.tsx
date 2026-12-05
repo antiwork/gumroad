@@ -47,7 +47,7 @@ export const Layout = ({
 
   return (
     <div className="library">
-      <PageHeader title="Library">
+      <PageHeader title="Library" inNav>
         <div className="relative">
           <Tabs ref={listRef}>
             <Tab isSelected={selectedTab === "purchases"} asChild>

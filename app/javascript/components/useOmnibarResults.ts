@@ -25,9 +25,12 @@ const focusDestination = (subsection: boolean) => {
   const main = document.querySelector("main");
   if (!main || document.querySelector('[role="dialog"][data-state="open"]')) return;
   // Settings pages share a header. A panel or content heading names the selected subsection.
-  const targets = Array.from(main.querySelectorAll<HTMLElement>('h1, h2, [role="tabpanel"]')).filter(
-    (element) => !element.closest("[inert]") && element.getBoundingClientRect().height > 1,
-  );
+  const targets = Array.from(main.querySelectorAll<HTMLElement>('h1, h2, [role="tabpanel"]')).filter((element) => {
+    if (element.closest("[inert]")) return false;
+    const { height } = element.getBoundingClientRect();
+    // Where the sidebar names the page its title is a pixel tall, and still the heading to land on.
+    return element.matches("h1") ? height > 0 : height > 1;
+  });
   const target =
     (subsection && targets.find((element) => element.matches('h2, [role="tabpanel"]'))) || targets[0] || main;
   target.tabIndex = -1;

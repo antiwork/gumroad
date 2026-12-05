@@ -40,7 +40,7 @@ describe "Dashboard omnibar", type: :system, js: true do
     seller.seller_profile.update!(json_data: { tabs: [{ name: "", sections: [section.id] }] })
     visit dashboard_path
 
-    find("main input[role=combobox]").click
+    find("[role=search] input[role=combobox]").click
     search_for "design"
     expect(page).to have_selector("[role=option][aria-selected=true]", text: "Design")
     send_keys(:enter)
@@ -48,7 +48,9 @@ describe "Dashboard omnibar", type: :system, js: true do
     expect(page).to have_current_path(profile_path(tab: "design"))
     expect(page).to have_selector("[inert] h2", text: "Storefront products")
     panel = find("[role=tabpanel]:focus")
-    expect(panel["aria-labelledby"]).to eq(find("[role=tab][aria-selected=true]", text: "Design")[:id])
+    # On a wide screen the sidebar lists the tabs; the tab the panel is named by stays in the page, hidden.
+    expect(panel["aria-labelledby"]).to eq(find("[role=tab][aria-selected=true]", text: "Design", visible: :all)[:id])
+    within("nav[aria-label='Main']") { expect(page).to have_selector("a[aria-current='page']", exact_text: "Design") }
     panel.send_keys(:tab)
     expect(page).to have_selector("[role=radiogroup][aria-label=Font] [role=radio]:focus")
   end

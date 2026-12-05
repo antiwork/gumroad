@@ -120,13 +120,12 @@ type Props = {
   children: React.ReactNode;
   title: string;
   footer: React.ReactNode;
-  account?: React.ReactNode;
   headerAction?: React.ReactNode;
   search?: React.ReactNode;
   dashboardOmnibar?: boolean;
 };
 
-export const Nav = ({ title, children, footer, account, headerAction, search, dashboardOmnibar = false }: Props) => {
+export const Nav = ({ title, children, footer, headerAction, search, dashboardOmnibar = false }: Props) => {
   const [open, setOpen] = React.useState(false);
   const [showScrollFade, setShowScrollFade] = React.useState(false);
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
@@ -167,8 +166,8 @@ export const Nav = ({ title, children, footer, account, headerAction, search, da
         aria-label="Main"
         className={classNames(
           "flex max-h-full flex-col overflow-x-hidden bg-black text-white lg:static lg:w-52 lg:shrink-0 dark:text-foreground",
-          dashboardOmnibar &&
-            "dashboard-sidebar dashboard-weights lg:border-r lg:border-border lg:bg-background lg:text-foreground",
+          // Dark mode paints the page black too, so only there does the sidebar need an edge.
+          dashboardOmnibar && "dashboard-sidebar dashboard-weights dark:lg:border-r dark:lg:border-foreground/25",
           { "fixed z-10 size-full": open },
         )}
       >
@@ -176,7 +175,7 @@ export const Nav = ({ title, children, footer, account, headerAction, search, da
           className={classNames(
             "override items-center lg:hidden",
             dashboardOmnibar
-              ? "flex h-16 justify-between gap-4 pr-2 pl-4"
+              ? "flex h-16 justify-between gap-3 pr-2 pl-4"
               : "grid grid-cols-[auto_1fr_auto] gap-3 p-4 text-lg leading-6",
           )}
         >
@@ -219,8 +218,16 @@ export const Nav = ({ title, children, footer, account, headerAction, search, da
           </div>
         </div>
         {dashboardOmnibar ? (
-          // The switcher centers on the app bar, and the first link centers on the page title.
-          <div className="hidden h-[4.375rem] shrink-0 items-start px-3 pt-2.5 lg:flex">{account}</div>
+          // As tall as the top bar beside it, so the logo and the search field share a centre line.
+          <header className="hidden h-16 shrink-0 items-center px-6 lg:flex">
+            <a
+              href={Routes.root_url()}
+              aria-label="Gumroad dashboard"
+              className="flex rounded no-underline focus-visible:outline-2 focus-visible:outline-offset-4"
+            >
+              <Logo className="h-6" />
+            </a>
+          </header>
         ) : (
           <header className="hidden p-6 lg:grid">
             <a href={Routes.root_url()} aria-label="Gumroad dashboard" className="no-underline">
@@ -236,10 +243,7 @@ export const Nav = ({ title, children, footer, account, headerAction, search, da
           {showScrollFade ? (
             <div
               aria-hidden
-              className={classNames(
-                "pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black",
-                dashboardOmnibar && "lg:from-background",
-              )}
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black"
             />
           ) : null}
         </div>

@@ -434,7 +434,8 @@ export default function SettingsPage() {
       ) : (
         <PageHeader
           ref={headerRef}
-          className="sticky top-0 z-10 bg-body"
+          sticky
+          inNav
           title="Profile settings"
           actions={
             <Button color="accent" onClick={() => void save()} disabled={!canSave}>

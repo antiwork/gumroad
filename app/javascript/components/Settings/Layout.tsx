@@ -63,7 +63,8 @@ export const Layout = ({ onSave, pages, currentPage, children, canUpdate }: Prop
     <>
       <PageHeader
         ref={headerRef}
-        className="sticky top-0 z-10 bg-body"
+        sticky
+        inNav
         title="Settings"
         actions={
           onSave ? (

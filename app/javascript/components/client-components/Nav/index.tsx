@@ -13,6 +13,7 @@ import {
   BookmarkHeart,
   Cart,
   ChevronRight,
+  Cog,
   DollarCircle,
   Envelope,
   FileDetail,
@@ -25,17 +26,19 @@ import {
   Workflow,
 } from "@boxicons/react";
 import { type LinkPrefetchOption } from "@inertiajs/core";
-import { Link } from "@inertiajs/react";
+import { Link, router } from "@inertiajs/react";
 import * as React from "react";
 
 import { settingPaths, settingTitles, type SettingPage } from "$app/parsers/settings";
 import { escapeRegExp } from "$app/utils";
 import { classNames } from "$app/utils/classNames";
+import { currentSubnavItem, isViewOfCurrentPage, type SubnavItem } from "$app/utils/dashboardNav";
 import { type OmnibarAgent, type OmnibarShortcut } from "$app/utils/omnibar";
 import { initTeamMemberReadOnlyAccess } from "$app/utils/team_member_read_only";
 
-import NavbarFooter, { AccountPopover } from "$app/components/client-components/Nav/footer";
+import NavbarFooter from "$app/components/client-components/Nav/footer";
 import { CloseOnNavigate } from "$app/components/CloseOnNavigate";
+import { CreateMenu, useCreateActions } from "$app/components/CreateMenu";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
 import { useAppDomain, useDiscoverUrl } from "$app/components/DomainSettings";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
@@ -46,7 +49,15 @@ import { useRunOnce } from "$app/components/useRunOnce";
 
 export type OmnibarNavigation = {
   settings: SettingPage[];
-  destinations: { title: string; href: string; section: string; keywords?: string; external?: true }[];
+  // `nav_item` is the key of the sidebar link the destination is listed under.
+  destinations: {
+    nav_item: string;
+    title: string;
+    href: string;
+    section: string;
+    keywords?: string;
+    external?: true;
+  }[];
 };
 
 type Props = {
@@ -74,6 +85,12 @@ const matchesCurrentPath = ({
   });
 };
 
+const currentSubnavRow = (subnav: SubnavItem[] | undefined) =>
+  subnav ? currentSubnavItem(subnav, new URL(window.location.href)) : null;
+
+// The seller's subdomain renders this nav too, and Inertia cannot visit the app domain from there.
+const isSameOrigin = (href: string) => new URL(href, window.location.href).origin === window.location.origin;
+
 export const ClientNavLink = ({
   text,
   icon,
@@ -83,6 +100,7 @@ export const ClientNavLink = ({
   additionalPatterns = [],
   onClick,
   prefetch = "hover",
+  subnav,
 }: {
   text: string;
   icon?: React.ReactNode;
@@ -92,21 +110,29 @@ export const ClientNavLink = ({
   additionalPatterns?: string[];
   onClick?: (event: React.MouseEvent) => void;
   prefetch?: boolean | LinkPrefetchOption | LinkPrefetchOption[];
+  // The section's own pages, listed under the link while the seller is in the section.
+  subnav?: SubnavItem[] | undefined;
 }) => {
-  const ariaCurrent = matchesCurrentPath({ href, additionalPatterns, exactHrefMatch }) ? "page" : undefined;
+  const currentRow = currentSubnavRow(subnav);
+  // A row below names the page being viewed, so the link is the current section rather than the page.
+  const ariaCurrent = currentRow
+    ? "true"
+    : matchesCurrentPath({ href, additionalPatterns, exactHrefMatch })
+      ? "page"
+      : undefined;
 
-  return (
-    <Link
-      aria-current={ariaCurrent}
-      href={href}
-      prefetch={prefetch}
-      title={text}
-      {...(onClick && { onClick })}
-      className={classNames(
-        "dashboard-nav-row flex items-center truncate border-y border-white/50 border-b-transparent px-6 py-4 no-underline last:border-b-white/50 hover:text-accent dark:border-foreground/50 dark:border-b-transparent dark:last:border-b-foreground/50",
-        { "text-accent": !!ariaCurrent },
-      )}
-    >
+  const linkProps = {
+    "aria-current": ariaCurrent,
+    href,
+    title: text,
+    ...(onClick && { onClick }),
+    className: classNames(
+      "dashboard-nav-row flex items-center truncate border-y border-white/50 border-b-transparent px-6 py-4 no-underline last:border-b-white/50 hover:text-accent dark:border-foreground/50 dark:border-b-transparent dark:last:border-b-foreground/50",
+      { "text-accent": !!ariaCurrent },
+    ),
+  } as const;
+  const content = (
+    <>
       {icon}
       <span className="ml-4">{text}</span>
       {badge ? (
@@ -115,9 +141,65 @@ export const ClientNavLink = ({
           {badge}
         </>
       ) : null}
-    </Link>
+    </>
+  );
+
+  return (
+    <>
+      {isSameOrigin(href) ? (
+        <Link {...linkProps} prefetch={prefetch}>
+          {content}
+        </Link>
+      ) : (
+        <a {...linkProps}>{content}</a>
+      )}
+      {subnav?.length && ariaCurrent ? <Subnav label={text} items={subnav} current={currentRow} /> : null}
+    </>
   );
 };
+
+const Subnav = ({ label, items, current }: { label: string; items: SubnavItem[]; current: SubnavItem | null }) => (
+  <ul aria-label={label} className="mb-2 grid list-none gap-px p-0">
+    {items.map((item) => {
+      const isCurrent = item === current;
+      const className = classNames(
+        "relative flex min-h-11 items-center rounded py-1.5 pr-3 pl-12 leading-5 no-underline hover:bg-white/15 focus-visible:outline-2 focus-visible:-outline-offset-2 lg:min-h-9",
+        // The bar marks the page: the fill alone is too faint against the sidebar to carry the state.
+        isCurrent
+          ? "bg-white/15 font-medium before:absolute before:start-0 before:h-4 before:w-[3px] before:rounded-full before:bg-accent forced-colors:before:bg-[Highlight]"
+          : "text-white/75 hover:text-white dark:text-foreground/75 dark:hover:text-foreground",
+      );
+      return (
+        <li key={item.href}>
+          {item.external ? (
+            <a href={item.href} target="_blank" rel="noreferrer" className={className}>
+              {item.title}
+              <span aria-hidden="true">&nbsp;↗</span>
+            </a>
+          ) : isSameOrigin(item.href) ? (
+            <Link
+              href={item.href}
+              aria-current={isCurrent ? "page" : undefined}
+              className={className}
+              onClick={(event) => {
+                // Another tab of the page being viewed: switch in place, so unsaved edits stay.
+                if (!isViewOfCurrentPage(item.href, new URL(window.location.href))) return;
+                event.preventDefault();
+                router.push({ url: item.href, preserveState: true, preserveScroll: true });
+              }}
+            >
+              {item.title}
+            </Link>
+          ) : (
+            <a href={item.href} className={className}>
+              {item.title}
+            </a>
+          )}
+        </li>
+      );
+    })}
+  </ul>
+);
 
 // Keys match DashboardNav::CORE_ITEMS / PROMOTABLE_ITEMS — the server records promotions under these
 // names, so renaming one here needs the same rename in app/models/dashboard_nav.rb.
@@ -137,6 +219,7 @@ type NavItem = {
   icon: React.ReactNode;
   // Runs before the visit, whether it starts from the row or from the search bar.
   onClick?: () => void;
+  subnav?: SubnavItem[] | undefined;
 };
 
 const renderItem = ({ key, visible: _visible, keywords: _keywords, ...link }: NavItem) => (
@@ -319,17 +402,38 @@ export const Nav = ({ navigation, searchHost = null, ...props }: Props) => {
     },
   ];
 
+  const dashboardOmnibar = !!loggedInUser?.dashboardOmnibar;
+  const destinations = dashboardOmnibar ? navigation : undefined;
+  const subnavFor = (key: string): SubnavItem[] =>
+    (destinations?.destinations ?? [])
+      .filter((destination) => destination.nav_item === key)
+      .map(({ title, href, external }) => ({
+        title,
+        href: new URL(href, dashboardRoot).href,
+        ...(external && { external }),
+      }));
+  // A section's own pages count as the section, wherever they live: piracy reports are not under /products.
+  const isCurrent = (item: NavItem) => matchesCurrentPath(item) || currentSubnavRow(item.subnav) !== null;
+
   const promoted = new Set(loggedInUser?.promotedNavItems ?? []);
   // The page being viewed is pinned regardless of its promotion state, which covers the render that
   // races the promotion write and keeps the current row out of the overflow.
-  const isPinned = (item: NavItem) =>
-    CORE_ITEMS.includes(item.key) || promoted.has(item.key) || matchesCurrentPath(item);
+  const isPinned = (item: NavItem) => CORE_ITEMS.includes(item.key) || promoted.has(item.key) || isCurrent(item);
 
-  const visibleItems = navItems.filter((item) => item.visible);
+  const visibleItems = navItems
+    .filter((item) => item.visible)
+    .map((item) => ({ ...item, subnav: subnavFor(item.key) }));
   const overflow = visibleItems.filter((item) => !isPinned(item));
 
-  const dashboardOmnibar = !!loggedInUser?.dashboardOmnibar;
-  const destinations = dashboardOmnibar ? navigation : undefined;
+  const settingsLinks = (destinations?.settings ?? []).filter((page) => page !== "main");
+  const settingsSubnav: SubnavItem[] = [
+    ...settingsLinks.map((page) => ({
+      title: settingTitles[page],
+      href: new URL(settingPaths[page](), dashboardRoot).href,
+    })),
+    ...subnavFor("settings"),
+  ];
+
   const omnibar = useOmnibar(dashboardOmnibar);
   // Each opens the assistant's own chat with the question typed in; its Gumroad connector does the rest.
   const askQuestion = (question: string) => encodeURIComponent(`In my Gumroad store: ${question}`);
@@ -366,7 +470,7 @@ export const Nav = ({ navigation, searchHost = null, ...props }: Props) => {
         href: new URL(settingPaths[page](), dashboardRoot).href,
         section: "Settings",
       })),
-    ...(destinations?.destinations ?? []).map((item) => ({
+    ...(destinations?.destinations ?? []).map(({ nav_item: _navItem, ...item }) => ({
       ...item,
       id: item.href,
       href: new URL(item.href, dashboardRoot).href,
@@ -379,27 +483,7 @@ export const Nav = ({ navigation, searchHost = null, ...props }: Props) => {
       keywords: "support docs",
     },
   ];
-  const policies = loggedInUser?.policies;
-  const actions: OmnibarShortcut[] = [
-    {
-      id: "new-product",
-      title: "New product",
-      href: Routes.new_product_url(routeParams),
-      allowed: policies?.product.create,
-    },
-    {
-      id: "new-email",
-      title: "New email",
-      href: Routes.new_email_url(routeParams),
-      allowed: policies?.installment.create,
-    },
-    {
-      id: "new-workflow",
-      title: "New workflow",
-      href: Routes.new_workflow_url(routeParams),
-      allowed: policies?.workflow.create,
-    },
-  ].flatMap(({ allowed, ...action }) => (allowed ? [{ ...action, keywords: "create add" }] : []));
+  const actions = useCreateActions();
 
   const pinned = visibleItems.filter(isPinned);
   const panel = {
@@ -414,18 +498,24 @@ export const Nav = ({ navigation, searchHost = null, ...props }: Props) => {
   return (
     <>
       <NavFramework
-        account={dashboardOmnibar && searchHost ? <AccountPopover atTop /> : null}
-        // On desktop the app bar holds Help, and the account sits at the top.
+        // On desktop the top bar holds help, feedback and the account.
         footer={<NavbarFooter showAccountLinks={!dashboardOmnibar || !searchHost} />}
         dashboardOmnibar={dashboardOmnibar}
         headerAction={
-          // On a phone the field shows at all times, so search is not behind an icon.
-          <OmnibarTrigger
-            variant={dashboardOmnibar ? "field" : "icon"}
-            onOpen={omnibar.show}
-            canAsk={agents.length > 0}
-            className={dashboardOmnibar ? "flex h-10 max-w-80 min-w-0 flex-1" : ""}
-          />
+          dashboardOmnibar ? (
+            <>
+              {/* On a phone the field shows at all times, so search is not behind an icon. */}
+              <OmnibarTrigger
+                variant="field"
+                onOpen={omnibar.show}
+                canAsk={agents.length > 0}
+                className="flex h-10 min-w-0 flex-1"
+              />
+              <CreateMenu onDark className="ml-1" />
+            </>
+          ) : (
+            <OmnibarTrigger variant="icon" onOpen={omnibar.show} canAsk={agents.length > 0} />
+          )
         }
         search={
           dashboardOmnibar ? null : (
@@ -439,6 +529,16 @@ export const Nav = ({ navigation, searchHost = null, ...props }: Props) => {
           {pinned.map(renderItem)}
           {overflow.length > 0 ? <EverythingElse>{overflow.map(renderOverflowItem)}</EverythingElse> : null}
         </NavSection>
+        {dashboardOmnibar ? (
+          <NavSection>
+            <ClientNavLink
+              text="Settings"
+              icon={<Cog pack="filled" className="size-5" />}
+              href={Routes.settings_main_url(routeParams)}
+              subnav={settingsSubnav}
+            />
+          </NavSection>
+        ) : null}
       </NavFramework>
       <OmnibarDialog
         open={omnibar.open}

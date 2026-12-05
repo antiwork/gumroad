@@ -324,6 +324,7 @@ export default function AffiliatesIndex() {
   return (
     <div>
       <PageHeader
+        inNav
         title="Affiliates"
         actions={
           <>

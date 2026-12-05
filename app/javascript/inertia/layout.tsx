@@ -1,12 +1,18 @@
+import { HelpCircle } from "@boxicons/react";
 import { Link, usePage } from "@inertiajs/react";
 import React from "react";
 
 import MetaTags, { type MetaTag } from "$app/layouts/components/MetaTags";
+import { classNames } from "$app/utils/classNames";
 
 import { Nav, type OmnibarNavigation } from "$app/components/client-components/Nav";
+import { AccountPopover } from "$app/components/client-components/Nav/footer";
+import { CreateMenu } from "$app/components/CreateMenu";
 import { CurrentSellerProvider, parseCurrentSeller } from "$app/components/CurrentSeller";
 import { useAppDomain } from "$app/components/DomainSettings";
+import { FeedbackButton } from "$app/components/FeedbackButton";
 import { type LoggedInUser, LoggedInUserProvider, parseLoggedInUser } from "$app/components/LoggedInUser";
+import { NotificationsPopover } from "$app/components/NotificationsPopover";
 import { PageSearchProvider } from "$app/components/PageSearch";
 import Alert, { type AlertPayload } from "$app/components/server-components/Alert";
 import { useFlashMessage } from "$app/components/useFlashMessage";
@@ -69,13 +75,22 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             {logged_in_user && !is_mobile_app_web_view ? (
               <Nav title="Dashboard" navigation={omnibar_navigation} searchHost={searchHost} />
             ) : null}
-            <main
-              scroll-region=""
-              className="flex min-w-0 flex-1 flex-col overflow-y-auto [contain:paint] dashboard-omnibar:[scrollbar-gutter:stable]"
-            >
-              {enhanced ? <AppBar searchRef={setBarSearchHost} /> : null}
-              {children}
-            </main>
+            {enhanced ? (
+              // One surface beside the sidebar: the bar stays put and the page scrolls under it.
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+                <AppBar searchRef={setBarSearchHost} />
+                <main
+                  scroll-region=""
+                  className="flex min-w-0 flex-1 flex-col overflow-y-auto [contain:paint] [scrollbar-gutter:stable]"
+                >
+                  {children}
+                </main>
+              </div>
+            ) : (
+              <main scroll-region="" className="flex min-w-0 flex-1 flex-col overflow-y-auto [contain:paint]">
+                {children}
+              </main>
+            )}
           </div>
         </PageSearchProvider>
       </CurrentSellerProvider>
@@ -86,31 +101,33 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 // Matches the `lg` breakpoint, where the app bar shows.
 const desktopQuery = () => (typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 64rem)") : null);
 
-// Search has one fixed slot here, so it stays in place when the page title or actions change.
-const AppBar = ({ searchRef }: { searchRef: React.RefCallback<HTMLDivElement> }) => {
-  const routeParams = { host: useAppDomain() };
-  return (
-    <div className="hidden shrink-0 items-center justify-between gap-4 bg-background px-8 py-3 lg:flex">
-      <div ref={searchRef} className="flex h-10 min-w-0" />
-      <nav aria-label="Help and settings" className="-mr-3 flex gap-1">
-        <AppBarLink text="Help" href={Routes.help_center_root_url(routeParams)} />
-        <AppBarLink text="Settings" href={Routes.settings_main_url(routeParams)} />
-      </nav>
-    </div>
-  );
-};
+const barControl =
+  "text-foreground/75 no-underline hover:bg-active-bg hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current";
 
-// Plain words, quieter than the sidebar's links: these are used less often.
-const AppBarLink = ({ text, href }: { text: string; href: string }) => {
+// Search takes the width the controls leave, so the field and its results have room for long names.
+const AppBar = ({ searchRef }: { searchRef: React.RefCallback<HTMLDivElement> }) => {
+  const helpHref = Routes.help_center_root_url({ host: useAppDomain() });
   // Saved renders this layout on the seller's subdomain, where Inertia cannot visit the app domain.
-  const Component = new URL(href, window.location.href).origin === window.location.origin ? Link : "a";
+  const HelpLink = new URL(helpHref, window.location.href).origin === window.location.origin ? Link : "a";
   return (
-    <Component
-      href={href}
-      className="flex h-10 items-center rounded px-3 text-foreground/75 no-underline hover:bg-body hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
-    >
-      {text}
-    </Component>
+    // Above the page, so the search results and the menus open over it.
+    <header className="relative z-20 hidden h-16 shrink-0 items-center gap-1 border-b border-foreground/25 px-8 lg:flex">
+      <div ref={searchRef} role="search" className="mr-3 flex h-10 min-w-0 flex-1" />
+      <CreateMenu />
+      <FeedbackButton
+        className={classNames("ml-2 flex h-10 cursor-pointer items-center rounded px-3 all-unset", barControl)}
+      />
+      <NotificationsPopover />
+      <HelpLink
+        href={helpHref}
+        aria-label="Help"
+        title="Help"
+        className={classNames("grid size-10 shrink-0 place-items-center rounded", barControl)}
+      >
+        <HelpCircle className="size-5" aria-hidden />
+      </HelpLink>
+      <AccountPopover inBar />
+    </header>
   );
 };
 
