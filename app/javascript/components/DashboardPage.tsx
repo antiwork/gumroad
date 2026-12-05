@@ -452,15 +452,20 @@ export const DashboardPage = ({
           <ol className="grid gap-2">
             {new_seller_path.steps.map((step) => (
               <li key={step.key} className="flex items-center justify-between gap-4">
-                <div>
+                <div className="min-w-0">
                   <strong>
                     {step.done ? "✓ " : ""}
                     {step.title}
                   </strong>
                   <div>{step.description}</div>
                 </div>
-                {step.done || step.locked ? null : (
-                  <NavigationButton href={step.link} color="accent">
+                {step.done ? null : (
+                  <NavigationButton
+                    href={step.link}
+                    color="accent"
+                    disabled={step.locked}
+                    className="shrink-0 whitespace-nowrap"
+                  >
                     Start
                   </NavigationButton>
                 )}

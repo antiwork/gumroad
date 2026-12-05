@@ -124,10 +124,17 @@ describe CreatorHomePresenter do
         expect(steps.find { _1["key"] == "follow_form" }["done"]).to eq(true)
       end
 
-      it "unlocks the broadcast at $100 lifetime" do
+      it "unlocks the broadcast once the seller can send emails" do
+        make_sale
+        allow(seller).to receive(:eligible_to_send_emails?).and_return(true)
+        expect(presenter.creator_home_props[:new_seller_path][:steps].last["locked"]).to eq(false)
+      end
+
+      it "keeps the broadcast locked at $100 in sales until a payout has cleared" do
         make_sale
         allow(seller).to receive(:sales_cents_total).and_return(100_00)
-        expect(presenter.creator_home_props[:new_seller_path][:steps].last["locked"]).to eq(false)
+        allow(seller).to receive(:eligible_to_send_emails?).and_return(false)
+        expect(presenter.creator_home_props[:new_seller_path][:steps].last["locked"]).to eq(true)
       end
     end
 

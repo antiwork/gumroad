@@ -102,22 +102,22 @@ class CreatorHomePresenter
     }
   end
 
-  FIRST_BROADCAST_UNLOCK_CENTS = 100_00
-
   private
-    # First sale -> thank-you email -> follow form -> "new purchase" workflow -> first broadcast
-    # (unlocked at $100 lifetime). Returns nil before the first sale and once every step is done.
+    # First sale -> thank-you email -> follow form -> "new purchase" workflow -> first broadcast.
+    # The broadcast step opens when the seller can actually send at all — the same predicate the
+    # send path uses (`User#eligible_to_send_emails?`: $100 in sales plus a payout, or verified), so
+    # the card never promises a send that the emails page will refuse. Returns nil before the first
+    # sale and once every step is done.
     def new_seller_path(has_sale:)
       return nil unless has_sale
 
       sent = seller.installments.not_workflow_installment.send_emails.where.not(published_at: nil).limit(2).count
-      lifetime_cents = seller.sales_cents_total
-      unlocked = lifetime_cents >= FIRST_BROADCAST_UNLOCK_CENTS
+      unlocked = seller.eligible_to_send_emails?
       steps = [
         { "key" => "thank_buyers", "title" => "Thank your first buyers", "description" => "Send a short thank-you email to the people who bought.", "link" => Rails.application.routes.url_helpers.new_email_path, "done" => sent >= 1, "locked" => false },
         { "key" => "follow_form", "title" => "Add a follow form", "description" => "Put the follow form on your site so visitors can join your list.", "link" => Rails.application.routes.url_helpers.widgets_path, "done" => seller.followers.exists?, "locked" => false },
         { "key" => "new_purchase_workflow", "title" => "Set up a new-purchase workflow", "description" => "Email every new buyer automatically after they purchase.", "link" => Rails.application.routes.url_helpers.new_workflow_path, "done" => seller.workflows.alive.exists?, "locked" => false },
-        { "key" => "first_broadcast", "title" => "Send your first broadcast", "description" => unlocked ? "You have passed $100 in sales. Email your whole list about your next product." : "Unlocks at $100 in sales. Sending goes to everyone who bought or follows you, so write it once and check the preview.", "link" => Rails.application.routes.url_helpers.new_email_path, "done" => sent >= 2, "locked" => !unlocked },
+        { "key" => "first_broadcast", "title" => "Send your first broadcast", "description" => unlocked ? "Email your whole list about your next product. Sending goes to everyone who bought or follows you, so write it once and check the preview." : "Unlocks once you have $100 in sales and your first payout has cleared. Sending goes to everyone who bought or follows you, so write it once and check the preview.", "link" => Rails.application.routes.url_helpers.new_email_path, "done" => sent >= 2, "locked" => !unlocked },
       ]
       return nil if steps.all? { |step| step["done"] }
 
