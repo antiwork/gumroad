@@ -19,7 +19,7 @@ const CRITERIA: { key: string; label: string; fix: string }[] = [
   {
     key: "reviews_displayed",
     label: "Product reviews are turned off.",
-    fix: "Turn reviews back on in the Product tab.",
+    fix: 'Turn them back on with the "Display your product\'s 1-5 star rating to prospective customers" switch below.',
   },
   {
     key: "not_sold_out",

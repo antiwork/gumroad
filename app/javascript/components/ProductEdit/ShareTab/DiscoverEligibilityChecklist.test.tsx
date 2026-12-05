@@ -33,6 +33,14 @@ describe("DiscoverEligibilityChecklist", () => {
     expect(screen.queryByText(/This product is deleted/u)).toBeNull();
   });
 
+  it("points the reviews fix at the Share tab switch that actually holds it", () => {
+    render(<DiscoverEligibilityChecklist reasons={{ reviews_displayed: false, sale_made: true }} />);
+
+    expect(screen.getByText(/Product reviews are turned off/u)).not.toBeNull();
+    expect(screen.getByText(/1-5 star rating to prospective customers/u)).not.toBeNull();
+    expect(screen.queryByText(/in the Product tab/u)).toBeNull();
+  });
+
   it("still reports a gate the client has no copy for", () => {
     render(<DiscoverEligibilityChecklist reasons={{ user_tax_address_filled: false, sale_made: true }} />);
 
