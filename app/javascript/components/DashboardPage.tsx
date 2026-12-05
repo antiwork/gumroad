@@ -459,13 +459,15 @@ export const DashboardPage = ({
                   </strong>
                   <div>{step.description}</div>
                 </div>
-                {step.done ? null : (
-                  <NavigationButton
-                    href={step.link}
-                    color="accent"
-                    disabled={step.locked}
-                    className="shrink-0 whitespace-nowrap"
-                  >
+                {step.done ? null : step.locked ? (
+                  // A locked step keeps its button in place, disabled, with the reason in the row.
+                  // Rendered as a real <button>: `disabled`/`inert` on a NavigationButton's anchor
+                  // is not enforced by the browser, so the link would still navigate.
+                  <Button color="accent" disabled className="shrink-0 whitespace-nowrap">
+                    Start
+                  </Button>
+                ) : (
+                  <NavigationButton href={step.link} color="accent" className="shrink-0 whitespace-nowrap">
                     Start
                   </NavigationButton>
                 )}

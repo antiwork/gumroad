@@ -134,7 +134,17 @@ describe CreatorHomePresenter do
         make_sale
         allow(seller).to receive(:sales_cents_total).and_return(100_00)
         allow(seller).to receive(:eligible_to_send_emails?).and_return(false)
-        expect(presenter.creator_home_props[:new_seller_path][:steps].last["locked"]).to eq(true)
+        steps = presenter.creator_home_props[:new_seller_path][:steps]
+        expect(steps.last["locked"]).to eq(true)
+        expect(steps.last["description"]).to eq("Your $100 in sales is done — this unlocks once your first payout clears.")
+      end
+
+      it "says where the seller stands against the $100 while the broadcast is locked" do
+        make_sale
+        allow(seller).to receive(:sales_cents_total).and_return(42_00)
+        allow(seller).to receive(:eligible_to_send_emails?).and_return(false)
+        description = presenter.creator_home_props[:new_seller_path][:steps].last["description"]
+        expect(description).to eq("Unlocks once you have $100 in sales and your first payout has cleared. You're at $42 in sales so far.")
       end
     end
 
