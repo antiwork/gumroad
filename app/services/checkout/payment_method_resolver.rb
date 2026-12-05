@@ -32,7 +32,8 @@ class Checkout::PaymentMethodResolver
   LAUNCHED_PAYMENT_METHOD_TYPES = %w[card link cashapp].freeze
   # Re-enabled per seller from checkout settings (User#ach_payments_enabled?), still subject to every
   # downstream gate, so opting in cannot widen the set past what the buyer could complete.
-  SELLER_OPT_IN_PAYMENT_METHOD_TYPES = %w[us_bank_account].freeze
+  ACH_PAYMENT_METHOD_TYPE = "us_bank_account"
+  SELLER_OPT_IN_PAYMENT_METHOD_TYPES = [ACH_PAYMENT_METHOD_TYPE].freeze
   LINK_PAYMENT_METHOD_TYPE = "link"
   UPI_PAYMENT_METHOD_TYPE = "upi"
   UPI_RECURRING_LAUNCH_FEATURE = :checkout_local_method_upi_recurring
