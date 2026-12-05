@@ -520,7 +520,8 @@ describe ProductPresenter do
     let!(:asset_previews) { create_list(:asset_preview, 2, link: product) }
     let!(:thumbnail) { create(:thumbnail, product:) }
     let!(:refund_policy) { create(:product_refund_policy, product:, seller: product.user) }
-    let!(:other_refund_policy) { create(:product_refund_policy, product: create(:product, user: product.user, name: "Other product"), max_refund_period_in_days: 0, fine_print: "This is another refund policy") }
+    let!(:other_product) { create(:product, user: product.user, name: "Other product") }
+    let!(:other_refund_policy) { create(:product_refund_policy, product: other_product, max_refund_period_in_days: 0, fine_print: "This is another refund policy") }
     let!(:variant_category) { create(:variant_category, link: product, title: "Version") }
     let!(:version1) { create(:variant, variant_category:, name: "Version 1", description: "I am version 1") }
     let!(:version2) { create(:variant, variant_category:, name: "Version 2", price_difference_cents: 100, max_purchase_count: 100) }
@@ -569,6 +570,13 @@ describe ProductPresenter do
             custom_view_content_button_text_max_length: 26,
             custom_receipt_text: "Thank you for purchasing! Feel free to contact us any time for support.",
             custom_receipt_text_max_length: 500,
+            receipt_upsell: {
+              enabled: false,
+              product_id: nil,
+              text: nil,
+              text_max_length: 200,
+              options: [{ id: other_product.external_id, name: "Other product" }],
+            },
             custom_failed_payment_text: nil,
             custom_failed_payment_text_max_length: 500,
             custom_attributes: { "Detail 1" => "Value 1" },
@@ -1064,6 +1072,13 @@ describe ProductPresenter do
               custom_view_content_button_text_max_length: 26,
               custom_receipt_text: nil,
               custom_receipt_text_max_length: 500,
+              receipt_upsell: {
+                enabled: false,
+                product_id: nil,
+                text: nil,
+                text_max_length: 200,
+                options: [],
+              },
               custom_failed_payment_text: nil,
               custom_failed_payment_text_max_length: 500,
               custom_attributes: [],
@@ -1388,6 +1403,13 @@ describe ProductPresenter do
               custom_view_content_button_text_max_length: 26,
               custom_receipt_text: nil,
               custom_receipt_text_max_length: 500,
+              receipt_upsell: {
+                enabled: false,
+                product_id: nil,
+                text: nil,
+                text_max_length: 200,
+                options: [],
+              },
               custom_failed_payment_text: nil,
               custom_failed_payment_text_max_length: 500,
               custom_attributes: [],
