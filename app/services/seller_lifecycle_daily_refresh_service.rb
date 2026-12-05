@@ -33,6 +33,9 @@ class SellerLifecycleDailyRefreshService
 
       # MySQL has no unique_by: the ON DUPLICATE KEY update keys off the unique index on user_id.
       SellerLifecycleDaily.upsert_all(rows)
+      # The Relaunch holdout is frozen in the pass that decides who is in the cohort, so assignment
+      # happens at trigger rather than when a seller first acts (gp#5125).
+      RelaunchCohortAssignmentService.call(rows, now:)
       written += rows.size
     end
 
