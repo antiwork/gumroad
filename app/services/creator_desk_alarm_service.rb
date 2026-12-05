@@ -28,7 +28,7 @@ class CreatorDeskAlarmService
   def call
     top = SellerLifecycleDaily.where(send_eligible: true).where.not(state: %w[never_sold lapsed])
                               .order(net_gmv_365d_cents: :desc, user_id: :asc).limit(TOP_N).to_a
-    newest_product = Link.where(user_id: top.map(&:user_id)).group(:user_id).maximum(:created_at)
+    newest_product = Link.visible.where(user_id: top.map(&:user_id)).group(:user_id).maximum(:created_at)
 
     top.each_with_index.filter_map do |row, index|
       signals = signals_for(row, newest_product[row.user_id])

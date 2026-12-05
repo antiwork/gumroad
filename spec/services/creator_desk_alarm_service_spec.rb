@@ -55,6 +55,14 @@ describe CreatorDeskAlarmService do
     expect(result).to eq(old.id => [:no_new_product], silent.id => [:audience_silent])
   end
 
+  it "counts a deleted product as no product, so a seller whose only product was deleted is flagged" do
+    user = seller_with_product(created_days_ago: 20)
+    user.links.first.update!(deleted_at: now)
+    lifecycle(user)
+
+    expect(described_class.call(now: now).map { [_1.user_id, _1.signals] }).to eq([[user.id, [:no_new_product]]])
+  end
+
   it "ranks by 365-day GMV and skips lapsed, never-sold and unreachable sellers" do
     big = seller_with_product(created_days_ago: 200)
     small = seller_with_product(created_days_ago: 200)
