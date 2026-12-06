@@ -315,10 +315,10 @@ module PostBlastSending
     # and DEL frees them on the main thread (lazyfree-lazy-server-del is off on default.valkey7),
     # which is the 14 ms stall 2026-12-06T09:38:44Z (gp#5413). UNLINK frees on a background thread.
     $redis.unlink(*[snapshot_key, "#{snapshot_key}:tmp", checkpoint_key, "#{checkpoint_key}:tmp",
-                 RedisKey.blast_pending_recipients(@blast.id), RedisKey.blast_done_slices(@blast.id),
-                 RedisKey.blast_active_slice_partition(@blast.id), partition_chunks_key,
-                 RedisKey.blast_quota_deferred_until(@blast.id), (RedisKey.blast_quota_admitted(@blast.id) unless keep_quota_decision),
-                 RedisKey.blast_skipped_emails(@blast.id)].compact)
+                    RedisKey.blast_pending_recipients(@blast.id), RedisKey.blast_done_slices(@blast.id),
+                    RedisKey.blast_active_slice_partition(@blast.id), partition_chunks_key,
+                    RedisKey.blast_quota_deferred_until(@blast.id), (RedisKey.blast_quota_admitted(@blast.id) unless keep_quota_decision),
+                    RedisKey.blast_skipped_emails(@blast.id)].compact)
   end
 
   # Re-checked right before each provider call: the chunk-level filter ran once at the start
