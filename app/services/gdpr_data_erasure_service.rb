@@ -5,6 +5,10 @@ class GdprDataErasureService
   ANONYMIZED_NAME = "[deleted]"
   ANONYMIZED_VALUE = "[redacted]"
   SENT_POST_EMAIL_DELETE_BATCH_SIZE = 1_000
+  # Marks the payout note a run writes when it could not finish a step, so a later run that reports
+  # success can retract it. Notes without the flag are left alone: some are a seller-facing payout
+  # message and some predate the flag, and neither says anything this erasure has settled.
+  INCOMPLETE_ERASURE_NOTE_FLAG = "gdpr_incomplete_erasure"
   # Clearing a value other than the one noted would hide a newer run's unfinished recheck.
   SENT_POST_EMAIL_MANUAL_STEP = "A rerun cannot find them. Once no other erasure of this account is running, note " \
                                 "the account's gdpr_sent_post_emails_recheck_pending value, delete the original " \
@@ -119,6 +123,10 @@ class GdprDataErasureService
       return { success: false, error: [@search_index_error, @sent_post_email_error].compact.join(" "), summary: erasure_summary }
     end
 
+    # Last, and only on a run that reports success: those notes said steps were unfinished, and this
+    # is the run that says they are not. Nothing retracted them before, so a finished erasure kept
+    # reading as unfinished on the account for ever.
+    retire_incomplete_erasure_notes!
     { success: true, summary: erasure_summary }
   rescue => e
     Rails.logger.error("GDPR erasure failed for user #{@user.id}: #{e.message}")
@@ -199,7 +207,8 @@ class GdprDataErasureService
       @user.add_payout_note(
         content: "GDPR erasure incomplete: #{subject}. " \
                  "#{incomplete_erasure_error(retained_guardian_person_ids)}",
-        seller_visible: false
+        seller_visible: false,
+        json_data: { INCOMPLETE_ERASURE_NOTE_FLAG => true }
       )
     rescue => e
       Rails.logger.error("GDPR: failed to record incomplete-erasure note for user #{@user.id}: #{e.message}")
@@ -794,9 +803,34 @@ class GdprDataErasureService
 
     # Durable like the guardian note: the returned error is gone once the console session is.
     def record_incomplete_erasure_step_note!(error)
-      @user.add_payout_note(content: "GDPR: #{error}", seller_visible: false)
+      @user.add_payout_note(
+        content: "GDPR: #{error}",
+        seller_visible: false,
+        json_data: { INCOMPLETE_ERASURE_NOTE_FLAG => true },
+      )
     rescue => e
       Rails.logger.error("GDPR: failed to record incomplete-erasure note for user #{@user.id}: #{e.message}")
+      ErrorNotifier.notify(e)
+    end
+
+    # A run that reaches success has finished every step those notes named, including the guardian
+    # deletes a retry job confirmed in the meantime, so the notes stop being true and are retracted.
+    # Soft-deleted rather than destroyed: a payout note is the audit trail of what we told ourselves
+    # about a completed erasure, and `git log` is not the only reader that wants it back.
+    #
+    # Only the notes this service flagged. `payout_note` is shared with the payout pipeline, whose
+    # notes describe a payout rather than an erasure and are not settled by one.
+    def retire_incomplete_erasure_notes!
+      @user.comments
+           .with_type_payout_note
+           .alive
+           .where("json_data LIKE ?", "%#{INCOMPLETE_ERASURE_NOTE_FLAG}%")
+           .select { |note| note.json_data[INCOMPLETE_ERASURE_NOTE_FLAG] == true }
+           .each(&:mark_deleted!)
+    rescue => e
+      # Never fails the run: the erasure itself is finished, and a note that outlives its truth is a
+      # stale record rather than retained PII.
+      Rails.logger.error("GDPR: failed to retract incomplete-erasure notes for user #{@user.id}: #{e.message}")
       ErrorNotifier.notify(e)
     end
 
