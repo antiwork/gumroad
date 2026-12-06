@@ -389,6 +389,24 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "Your Gumroad fee is now #{@high_volume_rate}"
   end
 
+  # One-off note to a past high-volume seller who no longer sells here: the 5% + $0.50 rate is now
+  # automatic (gp#5381). Sent once per seller by Onetime::EmailPastHighVolumeSellers, which owns the
+  # audience and the once-only marker. `cc` is passed in by whoever runs the send, so no personal
+  # address lives in this repo.
+  def high_volume_fee_reactivation(user_id, cc = nil)
+    @seller = User.find_by(id: user_id)
+    return do_not_send if @seller.nil?
+    return do_not_send unless @seller.account_active?
+    return do_not_send unless EmailFormatValidator.valid?(@seller.form_email)
+
+    @high_volume_rate = "#{User::HIGH_VOLUME_FEE_PER_THOUSAND / 10}% + $0.50"
+    @standard_rate = "#{Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND / 10}% + $0.50"
+    @threshold = "$#{ActiveSupport::NumberHelper.number_to_delimited(User::HIGH_VOLUME_FEE_THRESHOLD_CENTS / 100)}"
+    @fees_article_url = "https://gumroad.com/help/article/66-gumroads-fees"
+    @cc = Array(cc).select { |address| EmailFormatValidator.valid?(address) }
+    @subject = "Gumroad is now #{@high_volume_rate} once you pass #{@threshold} in a month"
+  end
+
   def subscription_cancelled(subscription_id)
     @subscription = Subscription.find(subscription_id)
     @seller = @subscription.seller
@@ -1039,6 +1057,7 @@ class ContactingCreatorMailer < ApplicationMailer
       mailer_args = { to: email, subject: @subject }
       mailer_args[:reply_to] = @reply_to if @reply_to.present?
       mailer_args[:from] = @from if @from.present?
+      mailer_args[:cc] = @cc if @cc.present?
       mail(mailer_args)
     end
 

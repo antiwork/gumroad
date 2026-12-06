@@ -1223,6 +1223,35 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "high_volume_fee_reactivation" do
+    let(:seller) { create(:user) }
+
+    it "tells a past seller the lower rate is automatic and copies the given addresses" do
+      mail = ContactingCreatorMailer.high_volume_fee_reactivation(seller.id, ["founder@example.com", "not-an-email"])
+
+      expect(mail.to).to eq [seller.email]
+      expect(mail.cc).to eq ["founder@example.com"]
+      expect(mail.subject).to eq "Gumroad is now 5% + $0.50 once you pass $20,000 in a month"
+      body = (mail.html_part || mail).body.decoded
+      expect(body).to include "5% + $0.50 instead of 10% + $0.50"
+      expect(body).to include "It is automatic"
+      expect(body).to include "https://gumroad.com/help/article/66-gumroads-fees"
+    end
+
+    it "sends without a cc when none is given" do
+      mail = ContactingCreatorMailer.high_volume_fee_reactivation(seller.id)
+
+      expect(mail.to).to eq [seller.email]
+      expect(mail.cc).to be_nil
+    end
+
+    it "does not send when the seller's account is not active" do
+      seller.update!(user_risk_state: "suspended_for_fraud")
+
+      expect(ContactingCreatorMailer.high_volume_fee_reactivation(seller.id).to).to be_nil
+    end
+  end
+
   describe "gumroad_day_credit_notification" do
     before do
       @user = create(:user)
