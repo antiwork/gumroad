@@ -15,7 +15,7 @@ import { assertString } from "$app/utils/guards";
 import { getMimeType } from "$app/utils/mimetypes";
 import { canvasToBlob, drawToCanvas, loadImageElement } from "$app/utils/prepareImageForUpload";
 import { summarizeUploadProgress } from "$app/utils/summarizeUploadProgress";
-import { videoFrameIsPortrait, videoFrameStyle, videoPlayerAspectRatio } from "$app/utils/videoFrame";
+import { videoFrameIsPortrait, videoFrameStyle } from "$app/utils/videoFrame";
 import { createPlayer, type VideoPlayer } from "$app/utils/videoPlayer";
 
 import { AudioPlayer } from "$app/components/AudioPlayer";
@@ -136,7 +136,6 @@ const FileEmbedNodeView = ({
   React.useEffect(() => {
     if (!downloadUrl || !showingVideoPlayer) return;
     void createPlayer(`${uid}-video`, {
-      ...videoPlayerAspectRatio(file),
       playlist: [
         {
           sources: [{ file: downloadUrl, type: file.extension?.toLowerCase() }],

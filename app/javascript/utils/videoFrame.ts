@@ -58,13 +58,3 @@ export const videoFrameStyle = ({ width, height }: VideoDimensions): React.CSSPr
  */
 export const videoFrameIsPortrait = ({ width, height }: VideoDimensions): boolean =>
   width != null && height != null && width > 0 && height > 0 && height > width;
-
-/**
- * The ratio to hand JW Player so it fills our (equally reshaped) container
- * instead of letterboxing itself into the 16:9 it falls back to when given no
- * ratio. Spread into the player's setup options; empty when dimensions are
- * unknown, leaving the player's own default in place. The native player
- * (utils/videoPlayer.ts) ignores it: it always fills the container.
- */
-export const videoPlayerAspectRatio = ({ width, height }: VideoDimensions): { aspectratio?: string } =>
-  width != null && height != null && width > 0 && height > 0 ? { aspectratio: `${width}:${height}` } : {};

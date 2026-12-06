@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createPlayer, type VideoPlayer, type VideoPlayerItem, type VideoPlayerTrack } from "$app/utils/videoPlayer";
-import { syncVideoPlayerFlag } from "$app/utils/videoPlayerSettings";
 
 const mocks = vi.hoisted(() => {
   type ErrorData = { fatal: boolean; type: string };
@@ -44,7 +43,7 @@ const mocks = vi.hoisted(() => {
     }
   }
 
-  return { FakeHls, createJWPlayer: vi.fn() };
+  return { FakeHls };
 });
 
 vi.mock("hls.js", () => ({
@@ -53,7 +52,6 @@ vi.mock("hls.js", () => ({
     return mocks.FakeHls;
   },
 }));
-vi.mock("$app/utils/jwPlayer", () => ({ createJWPlayer: mocks.createJWPlayer }));
 
 const MP4 = "https://example.com/files/lesson-1.mp4";
 const SECOND_MP4 = "https://example.com/files/lesson-2.mp4";
@@ -167,64 +165,25 @@ const addedTracks = (video: HTMLVideoElement) =>
   }));
 
 describe("createPlayer", () => {
-  beforeEach(() => {
-    syncVideoPlayerFlag({ native_video_player: true });
-  });
-
   afterEach(() => {
     created.splice(0).forEach((player) => player.remove());
     document.body.innerHTML = "";
-    syncVideoPlayerFlag({ native_video_player: false });
     sessionStorage.clear();
     localStorage.clear();
     mocks.FakeHls.instances.length = 0;
     mocks.FakeHls.supported = true;
     mocks.FakeHls.failToStart = false;
     mocks.FakeHls.unavailable = false;
-    mocks.createJWPlayer.mockReset();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it("hands the video to JW Player, behind the same interface, while the native player is off", async () => {
-    syncVideoPlayerFlag({ native_video_player: false });
-    const jwHandlers = new Map<string, (event: { offset?: number }) => void>();
-    const jwPlayer = {
-      on: vi.fn((event: string, handler: (event: { offset?: number }) => void) => {
-        jwHandlers.set(event, handler);
-      }),
-      seek: vi.fn(),
-      remove: vi.fn(),
-    };
-    mocks.createJWPlayer.mockResolvedValue(jwPlayer);
-    document.body.innerHTML = `<div id="player"></div>`;
-    const playlist = [{ sources: [{ file: MP4 }] }];
-
-    const player = await createPlayer("player", { playlist });
-    const onMediaReady = vi.fn();
-    const onSeek = vi.fn();
-    player.on("mediaReady", onMediaReady).on("seek", onSeek);
-    // JW Player shows a quality's first frame when the video can be resumed.
-    jwHandlers.get("visualQuality")?.({});
-    jwHandlers.get("seek")?.({ offset: 30 });
-    player.seek(12);
-    player.remove();
-
-    expect(mocks.createJWPlayer).toHaveBeenCalledWith("player", { playlist });
-    expect(document.querySelector("video")).toBeNull();
-    expect(onMediaReady).toHaveBeenCalledOnce();
-    expect(onSeek).toHaveBeenCalledWith({ offset: 30 });
-    expect(jwPlayer.seek).toHaveBeenCalledWith(12);
-    expect(jwPlayer.remove).toHaveBeenCalledOnce();
-  });
-
-  it("plays in the browser's own video element, in a frame of its own, while the native player is on", async () => {
+  it("plays in the browser's own video element, in a frame of its own", async () => {
     const { container, video } = await setUp([
       { sources: [{ file: MP4 }], image: "https://example.com/poster.jpg", title: "Lesson 1" },
     ]);
     await tick();
 
-    expect(mocks.createJWPlayer).not.toHaveBeenCalled();
     expect(container.getAttributeNames()).toEqual(["id"]);
     expect(video.parentElement?.className).toBe("video-player");
     expect(video.controls).toBe(true);
@@ -459,7 +418,7 @@ describe("createPlayer", () => {
       expect(events).toEqual(["play", "play", "pause", "play", "complete"]);
     });
 
-    it("tells its state as JW Player did", async () => {
+    it("tells its state", async () => {
       const { player, video, media } = await setUp([{ sources: [{ file: MP4 }] }]);
       await tick();
       expect(player.getState()).toBe("idle");
@@ -645,21 +604,6 @@ describe("createPlayer", () => {
       expect(await englishCaptions?.text()).toBe(
         "WEBVTT\n\n00:00:01.000 --> 00:00:02.000 align:center position:50%\nHello\n",
       );
-    });
-
-    it("shows the language the buyer turned on in JW Player", async () => {
-      keepTrackModes();
-      serveCaptions(captions);
-      captureCaptionBlobs();
-      localStorage.setItem("jwplayer.captionLabel", "English");
-      const { video } = await setUp([{ sources: [{ file: MP4 }], tracks }]);
-      await tick();
-
-      await vi.waitFor(() => expect(addedTracks(video)).toHaveLength(2));
-      expect(addedTracks(video).map(({ label, mode }) => [label, mode])).toEqual([
-        ["English", "showing"],
-        ["Español", "disabled"],
-      ]);
     });
 
     it("keeps the languages that load when another one fails", async () => {

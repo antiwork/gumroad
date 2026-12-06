@@ -401,7 +401,7 @@ class UrlRedirect < ApplicationRecord
     video_url = signed_video_url(product_file)
 
     # We replace the GUID of the video URL with a fake guid and put the resulting URL in the DOM, along with the real GUID.
-    # On the client-side we do the opposite replacement and generate the real URL in js and pass that to JWPlayer.
+    # On the client-side we do the opposite replacement and generate the real URL in js and pass that to the video player.
     # This way we won't have the signed URL for the video file in the DOM. This simply makes it somewhat harder to download the video file.
     guid = video_url[GUID_GETTER_FROM_S3_URL_REGEX, 1]
     # A key outside the attachments/<guid>/original layout leaves nothing to obfuscate, and

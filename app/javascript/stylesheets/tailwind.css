@@ -140,18 +140,7 @@
   animation-fill-mode: forwards;
 }
 
-.jwplayer {
-  position: absolute !important;
-  width: 100% !important;
-  height: 100% !important;
-}
-
-/* So that the `jwplayer` time tooltip isn't squished */
-.jwplayer .jw-time-tip {
-  min-width: max-content;
-}
-
-/* The native video player (utils/videoPlayer.ts) fills the box around it, as `.jwplayer` does. */
+/* The video player (utils/videoPlayer.ts) fills the box around it. */
 .video-player {
   position: absolute;
   inset: 0;
