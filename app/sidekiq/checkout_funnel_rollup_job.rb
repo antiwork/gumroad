@@ -94,13 +94,19 @@ class CheckoutFunnelRollupJob
       guids = batch.map { _1[:browser_guid] }.uniq
       product_ids = batch.map { _1[:product_id] }.uniq
       user_ids = batch.filter_map { _1[:user_id] }.uniq
+      # No purchase outside this span can match a visit in this batch: every match window below
+      # starts at a first_at and ends a day after a last_at. Bounding the queries to it is what
+      # keeps them off the statement clock: an email with a long purchase history for a batch
+      # product made `purchases_by(:email, ...)` scan rows no visit could ever match, and the whole
+      # job died on MySQL's 5-minute max_execution_time for four nights in a row.
+      window = batch.map { _1[:first_at] }.min..(batch.map { _1[:last_at] }.max + Cart::ABANDONED_IF_UPDATED_BEFORE_AGO)
 
       emails_by_guid = Cart.where(browser_guid: guids).where.not(email: nil).pluck(:browser_guid, :email).group_by(&:first).transform_values { |rows| rows.map { _2.downcase }.uniq }
       emails = emails_by_guid.values.flatten.uniq
-      by_guid = purchases_by(:browser_guid, guids, product_ids)
-      by_user = purchases_by(:purchaser_id, user_ids, product_ids)
+      by_guid = purchases_by(:browser_guid, guids, product_ids, window)
+      by_user = purchases_by(:purchaser_id, user_ids, product_ids, window)
       # MySQL matches emails case-insensitively; the hash lookups below must too.
-      by_email = purchases_by(:email, emails, product_ids)
+      by_email = purchases_by(:email, emails, product_ids, window)
 
       batch.reject do |visit|
         window = visit[:first_at]..(visit[:last_at] + Cart::ABANDONED_IF_UPDATED_BEFORE_AGO)
@@ -112,10 +118,10 @@ class CheckoutFunnelRollupJob
     end
 
     # { [value, product_id] => [created_at, ...] }
-    def purchases_by(column, values, product_ids)
+    def purchases_by(column, values, product_ids, window)
       return {} if values.empty?
 
-      Purchase.all_success_states.where(column => values, link_id: product_ids)
+      Purchase.all_success_states.where(column => values, link_id: product_ids, created_at: window)
         .pluck(column, :link_id, :created_at)
         .group_by { |value, product_id, _| [column == :email ? value.downcase : value, product_id] }
         .transform_values { |rows| rows.map(&:last) }
