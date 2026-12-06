@@ -2923,6 +2923,30 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
 
     before do
       seller.mark_compliant!(author_name: "ContentModeration")
+      session[:paypal_connect_tracking_id] = "6"
+    end
+
+    context "when the return does not match a connect started in this browser" do
+      it "connects nothing when the session holds no tracking id" do
+        session.delete(:paypal_connect_tracking_id)
+        expect do
+          get :paypal_connect, params: paypal_params(paypal_merchant_reference: "ATTACKERMERCH")
+        end.not_to change { MerchantAccount.count }
+        expect(flash[:notice]).to eq("There was an error connecting your PayPal account with Gumroad.")
+      end
+
+      it "connects nothing when merchantId only shares the seller's external_id prefix" do
+        session[:paypal_connect_tracking_id] = "6-1700000000abc"
+        expect do
+          get :paypal_connect, params: paypal_params(paypal_merchant_reference: "ATTACKERMERCH").merge(merchantId: "6-x")
+        end.not_to change { MerchantAccount.count }
+        expect(flash[:notice]).to eq("There was an error connecting your PayPal account with Gumroad.")
+      end
+
+      it "uses the tracking id once" do
+        get :paypal_connect, params: paypal_params(paypal_merchant_reference: "A8RLJ7R5E389A")
+        expect(session[:paypal_connect_tracking_id]).to be_nil
+      end
     end
 
     context "when the user has merchant migration enabled" do

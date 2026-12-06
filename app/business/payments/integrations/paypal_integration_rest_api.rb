@@ -14,10 +14,10 @@ class PaypalIntegrationRestApi
 
   # Create a partner (Gumroad) referral for the given merchant which pre-fills the data when that merchant signs up for
   # a PayPal account.
-  def create_partner_referral(return_url)
+  def create_partner_referral(return_url, tracking_id: nil)
     self.class.post("/v2/customer/partner-referrals",
                     headers: partner_referral_headers,
-                    body: partner_referral_data(return_url).to_json)
+                    body: partner_referral_data(return_url, tracking_id:).to_json)
   end
 
   # Get status of merchant account from PayPal using merchant account id.
@@ -38,9 +38,9 @@ class PaypalIntegrationRestApi
       }
     end
 
-    def partner_referral_data(return_url)
+    def partner_referral_data(return_url, tracking_id: nil)
       {
-        tracking_id: merchant.external_id + "-" + timestamp,
+        tracking_id: tracking_id.presence || merchant.external_id + "-" + timestamp,
         email: merchant.email,
         partner_config_override: {
           return_url:,

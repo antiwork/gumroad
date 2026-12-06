@@ -117,6 +117,17 @@ describe PaypalController, :vcr do
         .to receive(:create_partner_referral).and_return(partner_referral_success_response)
     end
 
+    it "stores the tracking id it sent to PayPal in the session" do
+      expect_any_instance_of(PaypalMerchantAccountManager).to receive(:create_partner_referral) do |_, _user, _url, tracking_id:|
+        expect(tracking_id).to match(/\A#{@user.external_id}-\h{32}\z/)
+        partner_referral_success_response
+      end
+
+      get :connect
+
+      expect(session[:paypal_connect_tracking_id]).to match(/\A#{@user.external_id}-\h{32}\z/)
+    end
+
     it_behaves_like "authorize called for action", :get, :connect do
       let(:record) { @user }
       let(:policy_klass) { Settings::Payments::UserPolicy }

@@ -279,7 +279,13 @@ class Settings::PaymentsController < Settings::BaseController
   end
 
   def paypal_connect
-    if params[:merchantIdInPayPal].blank? || params[:merchantId].blank? || current_seller.external_id != params[:merchantId].split("-")[0]
+    # Single use: the id was minted for this browser when the seller pressed Connect, so a link someone
+    # else made cannot reach this action with a matching value. gumroad-private#5412.
+    expected_tracking_id = session.delete(:paypal_connect_tracking_id)
+
+    if params[:merchantIdInPayPal].blank? || params[:merchantId].blank? || expected_tracking_id.blank? ||
+        !ActiveSupport::SecurityUtils.secure_compare(expected_tracking_id.to_s, params[:merchantId].to_s) ||
+        current_seller.external_id != params[:merchantId].split("-")[0]
       redirect_to checkout_form_path, notice: "There was an error connecting your PayPal account with Gumroad."
       return
     end
