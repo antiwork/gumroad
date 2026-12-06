@@ -45,6 +45,7 @@ class Link < ApplicationRecord
             33 => :hide_sold_out_variants,
             34 => :hide_bundle_product_reviews,
             35 => :waitlist_enabled,
+            36 => :exclude_from_search,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false

@@ -211,6 +211,7 @@ class ProductPresenter
         hide_sold_out_variants: product.hide_sold_out_variants?,
         waitlist_enabled: product.waitlist_enabled?,
         is_epublication: product.is_epublication?,
+        exclude_from_search: product.exclude_from_search?,
         product_refund_policy_enabled: product.product_refund_policy_enabled?,
         refund_policy: {
           allowed_refund_periods_in_days: RefundPolicy::ALLOWED_REFUND_PERIODS_IN_DAYS.keys.map do

@@ -596,6 +596,7 @@ describe ProductPresenter do
             should_show_sales_count: true,
             hide_sold_out_variants: false,
             waitlist_enabled: false,
+            exclude_from_search: false,
             is_epublication: false,
             product_refund_policy_enabled: false,
             section_ids: [profile_section.external_id],
@@ -1089,6 +1090,7 @@ describe ProductPresenter do
               should_show_sales_count: false,
               hide_sold_out_variants: false,
               waitlist_enabled: false,
+              exclude_from_search: false,
               is_epublication: false,
               product_refund_policy_enabled: false,
               refund_policy: {
@@ -1420,6 +1422,7 @@ describe ProductPresenter do
               should_show_sales_count: false,
               hide_sold_out_variants: false,
               waitlist_enabled: false,
+              exclude_from_search: false,
               is_epublication: false,
               product_refund_policy_enabled: false,
               section_ids: [],

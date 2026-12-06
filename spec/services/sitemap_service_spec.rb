@@ -131,6 +131,20 @@ describe SitemapService do
       expect(locs.grep(%r{/l/#{deleted.unique_permalink}\z})).to be_empty
     end
 
+    it "leaves out a product the seller keeps out of search" do
+      month = Time.current.beginning_of_month
+      seller = create(:user, username: "privateseller")
+      listed = create(:product, user: seller, created_at: month + 1.day)
+      hidden = create(:product, user: seller, created_at: month + 2.days, exclude_from_search: true)
+
+      path = "#{Rails.public_path}/sitemap/products/monthly/#{month.year}/#{month.month}/sitemap.xml.gz"
+      service.generate(month.to_date)
+
+      locs = Zlib::GzipReader.open(path, &:read).scan(%r{<loc>([^<]+)</loc>}).flatten
+      expect(locs.grep(%r{/l/#{listed.unique_permalink}\z})).to be_present
+      expect(locs.grep(%r{/l/#{hidden.unique_permalink}\z})).to be_empty
+    end
+
     # Left to the optimizer, the batch query intersects the deleted_at/banned_at indexes and
     # filesorts — 42s a batch in production, past the statement cap (the job died nightly).
     it "walks the month's products in primary-key order within the month's id range" do

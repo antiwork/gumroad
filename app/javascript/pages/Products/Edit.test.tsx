@@ -128,6 +128,7 @@ const makePageProps = (id: string): Record<string, unknown> => ({
     can_enable_quantity: true,
     should_show_sales_count: false,
     hide_sold_out_variants: false,
+    exclude_from_search: false,
     is_epublication: false,
     product_refund_policy_enabled: false,
     refund_policy: {

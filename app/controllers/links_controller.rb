@@ -221,7 +221,7 @@ class LinksController < ApplicationController
       )
     end
 
-    set_noindex_header if !@product.alive?
+    set_noindex_header if !@product.alive? || @product.exclude_from_search?
 
     respond_to do |format|
       format.html do

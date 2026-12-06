@@ -174,6 +174,7 @@ export type Product = {
   should_show_sales_count: boolean;
   hide_sold_out_variants: boolean;
   waitlist_enabled: boolean;
+  exclude_from_search: boolean;
   is_epublication: boolean;
   product_refund_policy_enabled: boolean;
   refund_policy: RefundPolicy;
