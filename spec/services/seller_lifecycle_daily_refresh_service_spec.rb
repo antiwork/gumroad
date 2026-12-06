@@ -176,6 +176,59 @@ describe SellerLifecycleDailyRefreshService do
     )
   end
 
+  # A refund leaves purchase_state at successful and sets only stripe_refunded, so this pass must
+  # read the money back out: a fully refunded sale is not activity and not GMV.
+  it "does not count a fully refunded sale as a sale or as GMV" do
+    purchase = buy!(days_ago: 10, price_cents: 2_000)
+    purchase.update_columns(stripe_refunded: true)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("never_sold")
+    expect(row.last_sale_at).to be_nil
+    expect(row.net_gmv_30d_cents).to eq(0)
+    expect(row.net_gmv_90d_cents).to eq(0)
+    expect(row.net_gmv_365d_cents).to eq(0)
+  end
+
+  it "does not count a lost chargeback as a sale or as GMV" do
+    purchase = buy!(days_ago: 10, price_cents: 2_000)
+    purchase.update_columns(chargeback_date: now - 5.days)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("never_sold")
+    expect(row.last_sale_at).to be_nil
+    expect(row.net_gmv_365d_cents).to eq(0)
+  end
+
+  it "still counts a won chargeback as a sale and as GMV" do
+    purchase = buy!(days_ago: 10, price_cents: 2_000)
+    purchase.update_columns(chargeback_date: now - 5.days)
+    purchase.update!(chargeback_reversed: true)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("active")
+    expect(row.last_sale_at).to be_within(1.second).of(now - 10.days)
+    expect(row.net_gmv_365d_cents).to eq(net_of(purchase))
+  end
+
+  # A free sale is real activity, so it keeps a seller's recency even though it adds no GMV.
+  it "keeps a free sale for recency" do
+    buy!(days_ago: 10, price_cents: 0)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("active")
+    expect(row.last_sale_at).to be_within(1.second).of(now - 10.days)
+    expect(row.net_gmv_365d_cents).to eq(0)
+  end
+
   it "does not put an active seller in the Relaunch cohort" do
     buy!(days_ago: 10)
     create(:follower, followed_id: seller.id, created_at: now - 40.days, confirmed_at: now - 40.days)

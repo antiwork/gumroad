@@ -98,9 +98,18 @@ class SellerLifecycleDailyRefreshService
       end
     end
 
+    # A sale that still counts as money earned. A full refund or a lost chargeback takes the money
+    # back but leaves purchase_state at successful, setting only stripe_refunded or chargeback_date,
+    # so successful alone keeps a refunded seller looking active and ranks them on the Creator Desk.
+    # Purchase.counts_towards_volume is that set, and it keeps free sales, which are real activity
+    # for recency and add nothing to net GMV.
+    def earned
+      Purchase.counts_towards_volume
+    end
+
     # trailing 30 / 90 / 365-day net GMV, plus the 90 days before the trailing 90 for the drop signal.
     def gmv_windows(ids)
-      recent = Purchase.successful.where(seller_id: ids).where("created_at >= ?", now - 365.days)
+      recent = earned.where(seller_id: ids).where("created_at >= ?", now - 365.days)
 
       recent.group(:seller_id).pluck(
         :seller_id,
@@ -121,7 +130,7 @@ class SellerLifecycleDailyRefreshService
       older_ids = ids - last_sales.keys
       return last_sales if older_ids.empty?
 
-      last_sales.merge(Purchase.successful.where(seller_id: older_ids).group(:seller_id).maximum(:created_at))
+      last_sales.merge(earned.where(seller_id: older_ids).group(:seller_id).maximum(:created_at))
     end
 
     def arel_sum_since(time)
