@@ -67,6 +67,7 @@ const baseProduct: Product = {
   should_show_sales_count: false,
   hide_sold_out_variants: false,
   waitlist_enabled: false,
+  exclude_from_search: false,
   is_epublication: false,
   product_refund_policy_enabled: false,
   refund_policy: {

@@ -141,6 +141,7 @@ it("saves changed state after the active save reconciles server ids", async () =
     should_show_sales_count: false,
     hide_sold_out_variants: false,
     waitlist_enabled: false,
+    exclude_from_search: false,
     is_epublication: false,
     product_refund_policy_enabled: false,
     refund_policy: {
@@ -321,6 +322,7 @@ it("reconciles same-id pages in different variant scopes using each variant's ow
     should_show_sales_count: false,
     hide_sold_out_variants: false,
     waitlist_enabled: false,
+    exclude_from_search: false,
     is_epublication: false,
     product_refund_policy_enabled: false,
     refund_policy: {
@@ -528,6 +530,7 @@ it("keeps a newly-created variant's move provenance after its own id is remapped
     should_show_sales_count: false,
     hide_sold_out_variants: false,
     waitlist_enabled: false,
+    exclude_from_search: false,
     is_epublication: false,
     product_refund_policy_enabled: false,
     refund_policy: {
@@ -713,6 +716,7 @@ const buildTieredProduct = (variants: Version[]): Product => ({
   should_show_sales_count: false,
   hide_sold_out_variants: false,
   waitlist_enabled: false,
+  exclude_from_search: false,
   is_epublication: false,
   product_refund_policy_enabled: false,
   refund_policy: {

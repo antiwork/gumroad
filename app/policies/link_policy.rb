@@ -83,6 +83,7 @@ class LinkPolicy < ApplicationPolicy
       :should_show_sales_count,
       :hide_sold_out_variants,
       :waitlist_enabled,
+      :exclude_from_search,
       :custom_button_text_option,
       :custom_summary,
       :custom_view_content_button_text,
