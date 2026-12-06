@@ -621,7 +621,8 @@ describe("Product Edit Scenario", type: :system, js: true) do
 
     click_on "Publish and continue"
     expect(page).to have_alert(text: "Published!")
-    expect(page).to have_button "Unpublish"
+    click_on "More product actions"
+    expect(page).to have_button("Unpublish")
     expect(product.reload.alive?).to be(true)
   end
 

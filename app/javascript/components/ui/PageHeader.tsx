@@ -59,9 +59,6 @@ export const PageHeader = React.forwardRef<
     <header
       className={classNames(
         "flex flex-col gap-4 border-b border-border p-4 md:p-8",
-        // A pinned header has the colour of the page that scrolls under it. In dark mode the usual
-        // faint border did not show where the fixed part ends, so there the edge is a clear line.
-        "dark:[&.sticky]:border-b-[rgb(var(--color)/0.8)]",
         titleInHeader &&
           "lg:min-h-16 lg:flex-row-reverse lg:flex-wrap lg:items-center lg:justify-between lg:gap-y-2 lg:py-2",
         // On a wide screen the title is hidden, so a header holding no control is an empty box.
@@ -72,16 +69,13 @@ export const PageHeader = React.forwardRef<
     >
       <div className={classNames("flex items-center justify-between gap-2 sm:min-h-8", titleInHeader && "lg:ml-auto")}>
         <h1
+          title={typeof title === "string" ? title : undefined}
           className={classNames(
             "line-clamp-2 text-2xl",
             // Under the header nav a phone's bar carries no title, so the page shows its own.
-            // `max-sm:hidden!`, not `hidden! sm:block!`: a forced `display: block` switches the
-            // clamp off (it needs `-webkit-box`), and a long product name then ran to five lines.
             !showTitleOnMobile && !headerNav && "max-sm:hidden!",
             titleInHeader && "lg:sr-only!",
           )}
-          // The clamp can cut a long name short; hovering still gives all of it.
-          title={typeof title === "string" ? title : undefined}
         >
           {title}
         </h1>

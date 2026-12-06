@@ -1707,8 +1707,7 @@ export const ContentTab = () => {
             <Layout
               headerActions={
                 product.variants.length > 0 ? (
-                  <>
-                    <hr className="relative left-1/2 my-2 w-screen max-w-none -translate-x-1/2 border-border lg:hidden" />
+                  <div className="max-w-sm">
                     <ComboBox<Variant>
                       input={(props) => (
                         <InputGroup {...props} className="cursor-pointer py-3" aria-label="Select a version">
@@ -1779,7 +1778,7 @@ export const ContentTab = () => {
                         </>
                       )}
                     />
-                  </>
+                  </div>
                 ) : null
               }
             >

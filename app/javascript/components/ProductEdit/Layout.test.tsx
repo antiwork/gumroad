@@ -309,6 +309,15 @@ describe("ProductEdit Layout save gating", () => {
         : { type: "unsaved", uploadStatus: { type: "failed" }, url: "blob:huge" },
   });
 
+  it("keeps the mobile section picker on the current section during an upload", () => {
+    renderLayout(minor, { webAppUploading: true });
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Editor section" }), { target: { value: "content" } });
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(showAlert).toHaveBeenCalledWith("Your web app is still uploading, please wait...", "warning");
+  });
+
   it("keeps the seller on the tab while a web app zip uploads", () => {
     renderLayout(minor, { webAppUploading: true });
 
@@ -363,10 +372,12 @@ describe("ProductEdit Layout publish and unpublish", () => {
     product.is_published = true;
     renderLayout(minor);
 
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
     await waitFor(() => expect(reportErrorSpy).toHaveBeenCalledTimes(1));
     expect(showAlert).toHaveBeenCalledWith("Something went wrong. Please try again.", "error");
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Unpublish" }).disabled).toBe(false);
   });
 
@@ -455,6 +466,7 @@ describe("ProductEdit Layout Share tab on a draft", () => {
     product.is_published = true;
     renderLayout(minor);
 
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit/content"));
@@ -468,6 +480,7 @@ describe("ProductEdit Layout Share tab on a draft", () => {
     product.native_type = "coffee";
     renderLayout(minor);
 
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit"));

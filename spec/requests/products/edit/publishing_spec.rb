@@ -21,6 +21,7 @@ describe("Product Edit - Publishing Scenario", type: :system, js: true) do
     end
 
     it("allows user to publish and unpublish product") do
+      click_on "More product actions"
       click_on "Unpublish"
       wait_for_ajax
       select_tab "Content"
@@ -28,6 +29,7 @@ describe("Product Edit - Publishing Scenario", type: :system, js: true) do
       expect(@product.reload.alive?).to be(false)
       click_on "Publish and continue"
       wait_for_ajax
+      click_on "More product actions"
       expect(page).to have_button("Unpublish")
       expect(@product.reload.alive?).to be(true)
     end
@@ -104,6 +106,7 @@ describe("Product Edit - Publishing Scenario", type: :system, js: true) do
       expect(page).not_to have_button("Publish and continue")
       click_on "Publish"
       wait_for_ajax
+      click_on "More product actions"
       expect(page).to have_button("Unpublish")
       expect(page).to have_current_path(share_path)
       expect(page).to have_button("Copy URL")
@@ -187,6 +190,7 @@ describe("Product Edit - Publishing Scenario", type: :system, js: true) do
         select_tab "Content"
         click_on "Publish and continue"
         wait_for_ajax
+        click_on "More product actions"
         expect(page).to have_button("Unpublish")
         expect(@product.reload.alive?).to be(true)
         expect(@product.published?).to be(true)
@@ -204,6 +208,7 @@ describe("Product Edit - Publishing Scenario", type: :system, js: true) do
         wait_for_ajax
         click_on "Publish and continue"
         wait_for_ajax
+        click_on "More product actions"
         expect(page).to have_button("Unpublish")
         expect(@product.reload.alive?).to be(true)
         expect(@product.published?).to be(true)
