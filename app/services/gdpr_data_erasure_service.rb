@@ -29,6 +29,9 @@ class GdprDataErasureService
     # email and deleted_at, and a retry would then skip deactivation and every email-keyed step.
     @user.reload
     reset_run_state!
+    # Notes written from here on belong to another run that started alongside this one, and this run's
+    # success says nothing about the steps that run could not finish.
+    @incomplete_erasure_note_ids_at_start = incomplete_erasure_note_ids
 
     # Only the confirmed address: unconfirmed_email was typed in but never proven to be theirs, so
     # matching other people's rows on it could erase a stranger's data.
@@ -149,6 +152,7 @@ class GdprDataErasureService
       @search_index_error = nil
       @sent_post_email_error = nil
       @sent_post_email_recheck_generation = nil
+      @incomplete_erasure_note_ids_at_start = []
     end
 
     # Hands every recorded guardian Person to the retry job and leaves the durable note. Selects on
@@ -820,18 +824,41 @@ class GdprDataErasureService
     #
     # Only the notes this service flagged. `payout_note` is shared with the payout pipeline, whose
     # notes describe a payout rather than an erasure and are not settled by one.
+    #
+    # And only those that were already there when this run started: another erasure of the same
+    # account may be running alongside, its unfinished step is this run's news to nobody, and
+    # retracting its note would hide a failure that is still true.
     def retire_incomplete_erasure_notes!
+      return if @incomplete_erasure_note_ids_at_start.empty?
+
       @user.comments
            .with_type_payout_note
            .alive
-           .where("json_data LIKE ?", "%#{INCOMPLETE_ERASURE_NOTE_FLAG}%")
-           .select { |note| note.json_data[INCOMPLETE_ERASURE_NOTE_FLAG] == true }
+           .where(id: @incomplete_erasure_note_ids_at_start)
            .each(&:mark_deleted!)
     rescue => e
       # Never fails the run: the erasure itself is finished, and a note that outlives its truth is a
       # stale record rather than retained PII.
       Rails.logger.error("GDPR: failed to retract incomplete-erasure notes for user #{@user.id}: #{e.message}")
       ErrorNotifier.notify(e)
+    end
+
+    # The flagged notes standing on the account right now. The flag lives in `json_data`, which MySQL
+    # cannot filter on usefully; the LIKE only narrows the scan and Ruby does the check. Read on the
+    # writing role like the other fresh reads here: the note a failed run wrote moments ago is the one
+    # that most needs retiring, and a lagging replica would leave it standing.
+    def incomplete_erasure_note_ids
+      ApplicationRecord.connected_to(role: :writing) do
+        @user.comments
+             .with_type_payout_note
+             .alive
+             .where("json_data LIKE ?", "%#{INCOMPLETE_ERASURE_NOTE_FLAG}%")
+             .filter_map { |note| note.id if note.json_data[INCOMPLETE_ERASURE_NOTE_FLAG] == true }
+      end
+    rescue => e
+      Rails.logger.error("GDPR: could not read incomplete-erasure notes for user #{@user.id}: #{e.message}")
+      ErrorNotifier.notify(e)
+      []
     end
 
     def delete_device_records!

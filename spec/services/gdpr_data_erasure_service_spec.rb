@@ -913,6 +913,22 @@ describe GdprDataErasureService do
 
         expect(live_payout_notes(user)).to eq(["Payout was skipped because the balance was under the minimum."])
       end
+
+      it "keeps a note another erasure of the same account wrote while this one ran" do
+        concurrent_note = "GDPR: Erasure incomplete: checkout page view records could not be deleted."
+        write_note = lambda do
+          user.reload.add_payout_note(
+            content: concurrent_note,
+            seller_visible: false,
+            json_data: { GdprDataErasureService::INCOMPLETE_ERASURE_NOTE_FLAG => true },
+          )
+        end
+        allow(CheckoutPageView).to receive(:erase!).and_wrap_original { |m, **kw| write_note.call; m.call(**kw) }
+
+        expect(described_class.new(user, performed_by: admin).perform![:success]).to be(true)
+
+        expect(live_payout_notes(user)).to eq([concurrent_note])
+      end
     end
 
     it "clears the ip address and browser guid from the user's discover searches and utm visits" do
