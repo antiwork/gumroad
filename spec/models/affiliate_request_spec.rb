@@ -205,6 +205,14 @@ describe AffiliateRequest do
       end.to change { affiliate_request.reload.approved? }.from(false).to(true)
     end
 
+    it "persists the time the state changed" do
+      travel_to Time.current.change(usec: 0) do
+        affiliate_request.approve!
+
+        expect(affiliate_request.reload.state_transitioned_at).to eq(Time.current)
+      end
+    end
+
     it "schedules workflow posts for the newly approved affiliate" do
       creator = create(:user)
       affiliate_user = create(:user)
@@ -297,6 +305,14 @@ describe AffiliateRequest do
     end
 
     context "when request is not attended yet" do
+      it "persists the time the state changed" do
+        travel_to Time.current.change(usec: 0) do
+          affiliate_request.ignore!
+
+          expect(affiliate_request.reload.state_transitioned_at).to eq(Time.current)
+        end
+      end
+
       it "marks the request as ignored" do
         expect do
           affiliate_request.ignore!

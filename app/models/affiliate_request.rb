@@ -21,9 +21,9 @@ class AffiliateRequest < ApplicationRecord
   scope :unattended_or_approved_but_awaiting_requester_to_sign_up, -> { joins("LEFT OUTER JOIN users ON users.email = affiliate_requests.email").where(users: { id: nil }).approved.or(unattended) }
 
   state_machine :state, initial: :created do
-    after_transition created: :approved, do: ->(request) { request.state_transitioned_at = DateTime.current }
+    before_transition created: :approved, do: ->(request) { request.state_transitioned_at = DateTime.current }
     after_transition created: :approved, do: :make_requester_an_affiliate!
-    after_transition any => :ignored,  do: ->(request) { request.state_transitioned_at = DateTime.current }
+    before_transition any => :ignored,  do: ->(request) { request.state_transitioned_at = DateTime.current }
     after_transition any => :ignored,  do: :notify_requester_of_ignored_request
 
     event :approve do
