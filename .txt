@@ -1,0 +1,7 @@
+ticket 1a22e8732dd0bf13 (gp#2502) 2026-11-30
+seller: bookishscribbler (emmanuelgozie34@gmail.com) user 27177503
+product: eosyw / Link 15949851 "Divorcing the Narcissist" ($29.99)
+Page id 66507, custom_html sha256 ba97284a85fcba24efee4900e1d6c6261ac6d74e0d791d21d4a9805a1bcc45aa, len 131514 chars
+source: seller-supplied landing.html (358759 chars) with the inline 850x1219 JPEG cover (262190 B) re-encoded to 700x1003 WEBP q55 (91886 B)
+sanitizer removed 3 benign tags (2 meta + title) from the raw seller file before publish
+live: https://bookishscribbler.gumroad.com/l/eosyw  (embed /l/eosyw/landing/embed)
