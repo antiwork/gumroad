@@ -48,6 +48,35 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     expect(seller.workflows.count).to eq(2)
   end
 
+  it "publishes the drafts at a later payout once the seller can send email" do
+    allow_any_instance_of(User).to receive(:eligible_to_send_emails?).and_return(false)
+    described_class.new(seller:).generate
+    expect(seller.workflows.published).to be_empty
+
+    allow_any_instance_of(User).to receive(:eligible_to_send_emails?).and_return(true)
+    expect { described_class.new(seller:).generate }.not_to change { Workflow.count }
+    expect(seller.workflows.published.count).to eq(2)
+  end
+
+  it "does not republish a template the seller unpublished" do
+    described_class.new(seller:).generate
+    seller.workflows.each(&:unpublish!)
+    expect(seller.workflows.published).to be_empty
+
+    expect { described_class.new(seller:).generate }.not_to change { Workflow.count }
+    expect(seller.workflows.published).to be_empty
+  end
+
+  it "does not bring back a template the seller deleted" do
+    allow_any_instance_of(User).to receive(:eligible_to_send_emails?).and_return(false)
+    described_class.new(seller:).generate
+    seller.workflows.find_by(name: "Win-back").mark_deleted!
+
+    allow_any_instance_of(User).to receive(:eligible_to_send_emails?).and_return(true)
+    described_class.new(seller:).generate
+    expect(seller.workflows.published.map(&:name)).to eq(["Post-purchase cross-sell"])
+  end
+
   it "does nothing for a suspended seller" do
     allow(seller).to receive(:suspended?).and_return(true)
     expect { described_class.new(seller:).generate }.not_to change { Workflow.count }

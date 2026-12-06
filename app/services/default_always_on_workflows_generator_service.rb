@@ -37,7 +37,11 @@ class DefaultAlwaysOnWorkflowsGeneratorService
 
     def generate_once
       return if seller.suspended?
-      return if Workflow.always_on_template_set.where(seller_id: seller.id).exists?
+
+      if Workflow.always_on_template_set.where(seller_id: seller.id).exists?
+        publish_withheld_templates
+        return
+      end
 
       publishable = seller.eligible_to_send_emails?
       # requires_new: a failure here rolls back only the workflow rows, so the marker is not left
@@ -68,6 +72,23 @@ class DefaultAlwaysOnWorkflowsGeneratorService
           end
           workflow.publish! if publishable
         end
+      end
+    end
+
+    # The templates are created as drafts when the seller cannot send email yet, and the marker is
+    # written either way, so a later completed payout has to finish the job: without this the
+    # drafts stay unpublished for ever, even once the seller is eligible.
+    #
+    # A row only counts as withheld when it was never published (first_published_at is nil). That
+    # keeps the promise at the top of this file: a seller who unpublished or deleted them does not
+    # get them back, and both of those leave first_published_at set.
+    def publish_withheld_templates
+      return unless seller.eligible_to_send_emails?
+
+      seller.workflows.alive.always_on_template_set
+            .where(published_at: nil, first_published_at: nil)
+            .find_each do |workflow|
+        workflow.publish! if TEMPLATES.key?(workflow.always_on_template)
       end
     end
 end
