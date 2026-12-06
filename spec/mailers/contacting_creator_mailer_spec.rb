@@ -1233,7 +1233,7 @@ describe ContactingCreatorMailer do
       expect(mail.cc).to eq ["founder@example.com"]
       expect(mail.subject).to eq "Gumroad is now 5% + $0.50 once you pass $20,000 in a month"
       body = (mail.html_part || mail).body.decoded
-      expect(body).to include "5% + $0.50 instead of 10% + $0.50"
+      expect(ActionController::Base.helpers.strip_tags(body)).to include "5% + $0.50 instead of 10% + $0.50"
       expect(body).to include "It is automatic"
       expect(body).to include "https://gumroad.com/help/article/66-gumroads-fees"
     end
