@@ -108,8 +108,8 @@ export const ShareTab = () => {
               />
             </Fieldset>
             <p>
-              Buyers who have the link can still open and buy the product. Google may take a few weeks to drop a page
-              it has already indexed.
+              Buyers who have the link can still open and buy the product. Google may take a few weeks to drop a page it
+              has already indexed.
             </p>
           </section>
           <section className="grid gap-8 border-t border-border p-4 md:p-8">
