@@ -63,4 +63,13 @@ describe("ToastAlert", () => {
 
     expect(screen.queryByText("Not shown")).toBeNull();
   });
+
+  it("uses the page's alert position unless the alert specifies one", () => {
+    render(<ToastAlert initial={null} defaultPosition="bottom" />);
+    post({ type: "alert", payload: { message: "Upload in progress", status: "warning" } });
+    expect(screen.getByTestId("toast-alert").className).toContain("bottom-[calc");
+
+    post({ type: "alert", payload: { message: "Saved", status: "success", position: "top" } });
+    expect(screen.getByTestId("toast-alert").className).toContain("top-4");
+  });
 });
