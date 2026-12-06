@@ -67,7 +67,10 @@ module Marketing::FlashSale
         amount_percentage: plan.percent_off,
         valid_at: plan.valid_at,
         expires_at: plan.expires_at,
-        max_purchase_count: plan.max_purchase_count
+        max_purchase_count: plan.max_purchase_count,
+        # A blank duration means "forever" on a membership and follows every renewal, while the sale
+        # promises 48 hours. One cycle makes the sale price the first payment's price.
+        duration_in_months: 1
       )
       raise Error, offer_code.errors.full_messages.first unless offer_code.save
 

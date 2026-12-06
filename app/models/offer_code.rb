@@ -664,6 +664,9 @@ class OfferCode < ApplicationRecord
       return unless product.is_tiered_membership? && duration_in_billing_cycles.present?
 
       return if product.available_price_cents.none? do |price_cents|
+        # A tier that is already free stays free without the code, so the code does not make it free.
+        next false if price_cents <= 0
+
         eligible_price_cents = price_cents * once_per_cart_eligible_quantity
         eligible_price_cents - amount_off(eligible_price_cents) <= 0
       end

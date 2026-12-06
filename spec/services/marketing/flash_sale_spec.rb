@@ -100,5 +100,23 @@ RSpec.describe Marketing::FlashSale do
       expect { described_class.launch!(seller, tier: "light", starts_at:) }.to raise_error(described_class::Error, /already applied automatically/)
       expect(Installment.count).to eq(0)
     end
+
+    it "limits the discount to the first billing cycle so a membership does not renew at the sale price" do
+      membership = create(:membership_product_with_preset_tiered_pricing, user: seller)
+      code = described_class.launch!(seller, tier: "standard", starts_at:)[:offer_code]
+
+      expect(code.duration_in_billing_cycles).to eq(1)
+
+      purchase = build(:membership_purchase, link: membership, offer_code: code)
+      purchase.set_price_and_rate
+      expect(purchase.purchase_offer_code_discount.duration_in_billing_cycles).to eq(1)
+    end
+
+    it "launches a sale on a store whose membership has an already-free tier" do
+      membership = create(:membership_product_with_preset_tiered_pricing, user: seller)
+      membership.tiers.last.save_recurring_prices!({ "monthly": { enabled: true, price: "0" } })
+
+      expect { described_class.launch!(seller, tier: "light", starts_at:) }.to change(OfferCode, :count).by(1)
+    end
   end
 end
