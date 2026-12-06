@@ -249,6 +249,9 @@ class User < ApplicationRecord
   # for. Ids only: the original address is already gone from the rows. See GdprDataErasureService.
   attr_json_data_accessor :gdpr_audience_reindex_member_ids, default: -> { [] }
   attr_json_data_accessor :gdpr_audience_unindex_member_ids, default: -> { [] }
+  # Browser GUIDs whose checkout page view documents a GDPR erasure has not yet deleted from search. The
+  # rows they came from are nulled by the erasure, so a rerun reads this list instead.
+  attr_json_data_accessor :gdpr_checkout_page_view_browser_guids, default: -> { [] }
   # The generation token of the latest GDPR erasure run whose post-commit sent_post_emails pass has not
   # succeeded. No rerun can redo that pass, so only someone who has deleted the rows by hand clears it.
   attr_json_data_accessor :gdpr_sent_post_emails_recheck_pending

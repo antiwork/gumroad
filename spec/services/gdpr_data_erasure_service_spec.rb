@@ -866,6 +866,34 @@ describe GdprDataErasureService do
         expect(result[:success]).to be(false)
         expect(result[:error]).to include("checkout page view")
       end
+
+      it "deletes the guest views on a rerun after the first run could not reach the index" do
+        create(:free_purchase, purchaser: nil, email: user.email, browser_guid: "gdpr-guest-guid")
+        add_checkout_view(user_id: user.id, browser_guid: "gdpr-user-guid")
+        add_checkout_view(browser_guid: "gdpr-guest-guid")
+
+        allow(CheckoutPageView).to receive(:erase!).and_raise(Faraday::ConnectionFailed, "elasticsearch down")
+        expect(described_class.new(user, performed_by: admin).perform![:success]).to be(false)
+        expect(remaining("gdpr-guest-guid")).to eq(1)
+
+        allow(CheckoutPageView).to receive(:erase!).and_call_original
+        result = described_class.new(user.reload, performed_by: admin).perform!
+
+        expect(result[:success]).to be(true)
+        expect(remaining("gdpr-user-guid", "gdpr-guest-guid")).to eq(0)
+        expect(user.reload.gdpr_checkout_page_view_browser_guids).to eq([])
+      end
+    end
+
+    it "clears the ip address and browser guid from the user's discover searches and utm visits" do
+      search = DiscoverSearch.create!(user:, query: "art", ip_address: "1.2.3.4", browser_guid: "gdpr-search-guid")
+      other = DiscoverSearch.create!(user: create(:user), query: "art", ip_address: "5.6.7.8", browser_guid: "gdpr-other-guid")
+
+      result = described_class.new(user, performed_by: admin).perform!
+
+      expect(result[:success]).to be(true)
+      expect(search.reload).to have_attributes(ip_address: nil, browser_guid: nil)
+      expect(other.reload).to have_attributes(ip_address: "5.6.7.8", browser_guid: "gdpr-other-guid")
     end
 
     it "destroys the user's social connect verifications without touching other users' rows" do
