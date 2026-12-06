@@ -134,4 +134,31 @@ describe CheckoutFunnelRollupJob, :elasticsearch_wait_for_refresh do
     EsClient.indices.refresh(index: CheckoutPageView.index_name)
     expect(EsClient.count(index: CheckoutPageView.index_name, body: { query: { term: { browser_guid: "ancient" } } })["count"]).to eq(0)
   end
+
+  it "keeps every seller's rows for a day when the index is missing" do
+    stale = CheckoutFunnelDaily.create!(
+      seller_id: other_seller.id, product_id: other_product.id, date: now.to_date,
+      visitors: 5, abandoned: 4, computed_at: now - 1.day
+    )
+    visit(product, "g1")
+
+    allow(EsClient).to receive(:search).and_raise(Elasticsearch::Transport::Transport::Errors::NotFound.new("[404] no such index"))
+    expect(ErrorNotifier).to receive(:notify).at_least(:once)
+
+    described_class.new.perform
+
+    expect(row(product)).to be_nil
+    expect(stale.reload).to have_attributes(visitors: 5, abandoned: 4)
+  end
+
+  it "does not prune a day whose read came back empty" do
+    stale = CheckoutFunnelDaily.create!(
+      seller_id: seller.id, product_id: product.id, date: now.to_date,
+      visitors: 7, abandoned: 3, computed_at: now - 1.day
+    )
+
+    described_class.new.perform
+
+    expect(stale.reload).to have_attributes(visitors: 7, abandoned: 3, computed_at: now - 1.day)
+  end
 end

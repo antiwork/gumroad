@@ -26,6 +26,10 @@ class CheckoutFunnelRollupJob
 
   def roll_up(date)
     visits = visits_for(date)
+    # A failed read is nil, not empty: an empty read cannot tell "no visits" from "no index", and
+    # the delete below would then empty every seller's rows for the day.
+    return if visits.nil?
+
     abandoned_visits = visits.each_slice(BATCH_SIZE).flat_map { |batch| unconverted(batch) }
 
     visitors = visits.group_by { _1[:product_id] }
@@ -38,7 +42,10 @@ class CheckoutFunnelRollupJob
         computed_at: now, created_at: now, updated_at: now,
       }
     end
-    CheckoutFunnelDaily.where(date:).where.not(product_id: visitors.keys).delete_all
+    # `where.not(product_id: [])` renders `1=1`, so an empty list here deletes every row for the
+    # day. Prune only against a read that returned visits: an empty or failed read is not evidence
+    # that the day had none.
+    CheckoutFunnelDaily.where(date:).where.not(product_id: visitors.keys).delete_all if visitors.any?
     CheckoutFunnelDaily.upsert_all(rows) if rows.any?
   end
 
@@ -77,8 +84,10 @@ class CheckoutFunnelRollupJob
         after_key = agg["after_key"]
       end
       visits
-    rescue Elasticsearch::Transport::Transport::Errors::NotFound
-      []
+    rescue Elasticsearch::Transport::Transport::Errors::NotFound => e
+      # Nil, not []: the caller must be able to tell a missing index from a day with no visits.
+      ErrorNotifier.notify(e, job: self.class.name, date: date.iso8601, index: CheckoutPageView.index_name)
+      nil
     end
 
     def unconverted(batch)
