@@ -20,10 +20,10 @@ class PaypalMerchantAccountManager
   # Unlike the rest of the list, sellers here keep PayPal Connect enabled while they still have a connected account.
   COUNTRY_CODES_WITH_GRANDFATHERED_PCP = [Compliance::Countries::CHN].map(&:alpha2).freeze
 
-  def create_partner_referral(user, return_url)
+  def create_partner_referral(user, return_url, tracking_id: nil)
     payment_integration_api = PaypalIntegrationRestApi.new(user, authorization_header:)
 
-    @response = payment_integration_api.create_partner_referral(return_url)
+    @response = payment_integration_api.create_partner_referral(return_url, tracking_id:)
 
     if post_partner_referral_success?
       partner_referral_success_response_data
