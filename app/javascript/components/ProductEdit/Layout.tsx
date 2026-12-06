@@ -184,9 +184,9 @@ export const Layout = ({
       : null;
 
   const measureHeader = usePageHeaderOffset();
-  const location = useLocation();
+  const navigationState: unknown = useLocation().state;
   const navigationType = useNavigationType();
-  const focusHeader = navigationType === NavigationType.Push && location.state?.focusEditorHeader === true;
+  const focusHeader = navigationType === NavigationType.Push && navigationState === "focus-editor-header";
   const headerRef = React.useCallback(
     (header: HTMLDivElement | null) => {
       measureHeader(header);
@@ -222,7 +222,7 @@ export const Layout = ({
       if (tab === "share") {
         if (!published) {
           navigate.current(product.native_type === "coffee" ? rootPath : `${rootPath}/content`, {
-            state: { focusEditorHeader: true },
+            state: "focus-editor-header",
           });
         }
       } else if (published) {
@@ -267,13 +267,11 @@ export const Layout = ({
   const saveButton = (
     <WithTooltip tip={saveButtonTooltip}>
       <Button color="primary" className="min-h-11 py-2" disabled={isBusy} onClick={() => void save()}>
-        {saving ? (
-          "Saving changes..."
-        ) : (
-          <span>
-            Save<span className={product.is_published ? undefined : "max-sm:sr-only"}> changes</span>
-          </span>
-        )}
+        <span>
+          {saving ? "Saving" : "Save"}
+          <span className={product.is_published ? undefined : "@max-4xl:sr-only"}> changes</span>
+          {saving ? "..." : null}
+        </span>
       </Button>
     </WithTooltip>
   );
@@ -453,7 +451,7 @@ export const Layout = ({
                   {isPublishing ? (
                     "Publishing..."
                   ) : (
-                    <span>Publish{tab !== "share" && <span className="max-sm:sr-only"> and continue</span>}</span>
+                    <span>Publish{tab !== "share" && <span className="@max-4xl:sr-only"> and continue</span>}</span>
                   )}
                 </Button>
               </WithTooltip>

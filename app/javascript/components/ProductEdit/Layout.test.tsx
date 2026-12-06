@@ -494,7 +494,7 @@ describe("ProductEdit Layout Share tab on a draft", () => {
 
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit/content", {
-        state: { focusEditorHeader: true },
+        state: "focus-editor-header",
       }),
     );
   });
@@ -511,7 +511,7 @@ describe("ProductEdit Layout Share tab on a draft", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
     await waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit", { state: { focusEditorHeader: true } }),
+      expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit", { state: "focus-editor-header" }),
     );
   });
 });

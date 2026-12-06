@@ -26,7 +26,7 @@ export const EditorHeader = ({
       role="region"
       tabIndex={-1}
       aria-label="Product editor controls"
-      className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-border bg-body px-4 py-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] md:gap-4 md:px-8 dark:border-foreground/50"
+      className="@container sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-border bg-body px-4 py-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] md:gap-4 md:px-8 dark:border-foreground/50"
     >
       <span aria-hidden="true" className="hidden truncate text-base font-bold md:block" title={title}>
         {title}
