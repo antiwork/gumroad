@@ -101,6 +101,10 @@ class ContactingCreatorMailerPreview < ActionMailer::Preview
     ContactingCreatorMailer.high_volume_fee_enabled(User.last&.id)
   end
 
+  def high_volume_fee_reactivation
+    ContactingCreatorMailer.high_volume_fee_reactivation(User.last&.id)
+  end
+
   def notify
     ContactingCreatorMailer.notify(Purchase.last&.id)
   end

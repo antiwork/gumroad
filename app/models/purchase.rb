@@ -3985,6 +3985,9 @@ class Purchase < ApplicationRecord
     # the month's sales, one job per sale. The nightly job still pre-warms them; when ramping,
     # run RefreshHighVolumeSellerFeeEligibilityJob for the ramped sellers to cover same-day crossers.
     return unless seller && Feature.active?(:high_volume_seller_fee, seller)
+    # The rate is on for every seller, so this runs on every sale. A free sale adds nothing to the
+    # month's paid total, so it can never be the sale that crosses $20,000: skip the lock and the sum.
+    return if price_cents.to_i <= 0
 
     # A sale that crosses $20k must lower the very next sale's fee, so refresh
     # synchronously while the seller is below the cached threshold. Already-eligible

@@ -1,0 +1,12 @@
+<%= header_section("A lower fee for your next big month") %>
+<div>
+  <p>Hi there,</p>
+  <p>You've had months on Gumroad with more than <%= @threshold %> in sales, so we wanted you to know about a change to our fee.</p>
+  <p>Once your paid sales in a calendar month reach <%= @threshold %>, new sales on your own links that month are <span style="white-space: nowrap;"><%= @high_volume_rate %></span> instead of <span style="white-space: nowrap;"><%= @standard_rate %></span>. It is automatic: you don't need to ask or apply, and we email you when the lower rate starts.</p>
+  <ul>
+    <li>It resets on the 1st of each month.</li>
+    <li>Discover sales stay at 30%.</li>
+  </ul>
+  <p>Your account and your products are still here. You can read the details in <%= link_to "our fees article", @fees_article_url %>.</p>
+  <p>If there is something that would bring you back to selling on Gumroad, reply to this email and tell us. This is a one-time note and we won't send it again.</p>
+</div>
