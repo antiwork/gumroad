@@ -21,6 +21,38 @@ describe RefreshSitemapMonthlyWorker do
       expect(RefreshSitemapDailyWorker).to have_enqueued_sidekiq_job(product_2.created_at.beginning_of_month.to_date.to_s).in(30.minutes)
     end
 
+    # A deleted product is out of its month's file only if that month is rebuilt, and the row that
+    # records the deletion is the only thing left to find it by.
+    it "rebuilds the month of a product deleted in the last month", :freeze_time do
+      product = create(:product, created_at: 3.months.ago)
+      product.update_columns(updated_at: 1.month.ago, deleted_at: 1.month.ago)
+
+      described_class.new.perform
+
+      expect(RefreshSitemapDailyWorker).to have_enqueued_sidekiq_job(product.created_at.beginning_of_month.to_date.to_s)
+    end
+
+    # The whole table used to be grouped by DATE_FORMAT(created_at) in one query, which no index
+    # covers: it timed out at 300s in production every month from 2026-07. The walk is one
+    # created_at-bounded EXISTS per month, so a month with nothing touched is skipped entirely.
+    it "enqueues only the months that hold a product touched in the last month" do
+      touched = create(:product, created_at: 3.months.ago)
+      create(:product, created_at: 2.months.ago)
+      touched.update_columns(updated_at: 1.month.ago)
+
+      described_class.new.perform
+
+      expect(RefreshSitemapDailyWorker.jobs.size).to eq(1)
+    end
+
+    it "enqueues nothing when no product was touched in the last month" do
+      create(:product, created_at: 2.months.ago)
+
+      described_class.new.perform
+
+      expect(RefreshSitemapDailyWorker.jobs.size).to eq(0)
+    end
+
     it "doesn't enqueue jobs to generate sitemaps updated in the current month" do
       create(:product)
 
