@@ -3,7 +3,7 @@
 Status: draft spec (antiwork/gumroad-private#5420, answered "Build the gate"). No code yet.
 
 ## Problem
-A seller can ask to approve refunds before they are issued. Today nothing in the product does this. `RefundPolicy` only sets a refund window (0/7/14/30/183 days). A buyer who invokes the seller's own published guarantee is refunded at once by support or by the buyer-facing flow, and the seller is told afterwards. A seller who published a 30 day guarantee still wants to see the refund first (Ruby's Recipe Box, two $64 same-day refunds on 2026-12-06).
+A seller can ask to approve refunds before they are issued. Today nothing in the product does this. `RefundPolicy` only sets a refund window (0/7/14/30/183 days). A buyer who invokes the seller's own published guarantee is refunded at once by support or by the buyer-facing flow, and the seller is told afterwards. A seller who published a 30 day guarantee still wants to see the refund first (a seller report of two same-day refunds under the store's own 30 day guarantee).
 
 ## Behaviour
 - New boolean `refund_approval_required` on `refund_policies` (product level, default false). Only the seller sets it.
