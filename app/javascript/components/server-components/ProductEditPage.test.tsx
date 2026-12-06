@@ -2641,3 +2641,25 @@ describe("ProductEditPage thumbnail", () => {
     await waitFor(() => expect(contextCapture.current?.thumbnail).toEqual(uploaded));
   });
 });
+
+describe("the Discover gates the page shows", () => {
+  it("takes the gates a publish computed over the page-load snapshot", async () => {
+    const product = buildTieredProduct([buildTier("tier-a", "Tier A", [])]);
+    render(<ProductEditPage {...buildTieredProps(product)} />);
+    await waitFor(() => expect(contextCapture.current).not.toBeNull());
+
+    expect(contextCapture.current?.discoverReasons).toEqual({});
+
+    // Publishing flips `Link#alive?`, one of the gates, so the page-load snapshot is wrong the
+    // moment the publish lands. The Share tab read `alive: false` on a just-published listing as
+    // "This product is deleted".
+    act(() =>
+      contextCapture.current?.setDiscoverEligibility?.({
+        isListedOnDiscover: false,
+        discoverReasons: { alive: true, sale_made: false },
+      }),
+    );
+
+    await waitFor(() => expect(contextCapture.current?.discoverReasons).toEqual({ alive: true, sale_made: false }));
+  });
+});

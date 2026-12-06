@@ -193,6 +193,7 @@ const renderLayout = (
   {
     saveBlocked = false,
     updateProduct = vi.fn(),
+    setDiscoverEligibility = vi.fn(),
     webAppUploading = false,
     autoMarketingEnabled = false,
     waitlist = null,
@@ -200,6 +201,10 @@ const renderLayout = (
   }: {
     saveBlocked?: boolean;
     updateProduct?: (update: Partial<Product> | ((product: Product) => void)) => void;
+    setDiscoverEligibility?: (eligibility: {
+      isListedOnDiscover: boolean;
+      discoverReasons?: Record<string, boolean> | undefined;
+    }) => void;
     webAppUploading?: boolean;
     autoMarketingEnabled?: boolean;
     waitlist?: Waitlist | null;
@@ -231,6 +236,7 @@ const renderLayout = (
             currencyType: "usd",
             setCurrencyType: vi.fn(),
             isListedOnDiscover: false,
+            setDiscoverEligibility,
             canCloseMembershipTiers: false,
             isPhysical: false,
             profileSections: [],
@@ -423,6 +429,46 @@ describe("ProductEdit Layout publish and unpublish", () => {
         can_create_publish_schedule: false,
       }),
     );
+  });
+});
+
+describe("ProductEdit Layout Discover gates", () => {
+  it("takes the gates the publish response computed over the page-load snapshot", async () => {
+    const setDiscoverEligibility = vi.fn();
+    matchHandle.current = "content";
+    // `alive` is a Discover gate and publishing flips it, so the snapshot the page loaded with
+    // still says the listing is not alive. The Share tab read that as "This product is deleted".
+    setProductPublished.mockResolvedValueOnce({
+      first_published_at: "2026-01-23T12:00:00Z",
+      is_listed_on_discover: false,
+      discover_reasons: { alive: true, sale_made: false },
+    });
+    product.files = [];
+    product.is_published = false;
+    renderLayout(minor, { setDiscoverEligibility });
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish and continue" }));
+
+    await waitFor(() =>
+      expect(setDiscoverEligibility).toHaveBeenCalledWith({
+        isListedOnDiscover: false,
+        discoverReasons: { alive: true, sale_made: false },
+      }),
+    );
+  });
+
+  it("keeps the snapshot when the response carries no gates", async () => {
+    const setDiscoverEligibility = vi.fn();
+    matchHandle.current = "content";
+    setProductPublished.mockResolvedValueOnce({ first_published_at: null });
+    product.files = [];
+    product.is_published = false;
+    renderLayout(minor, { setDiscoverEligibility });
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish and continue" }));
+
+    await waitFor(() => expect(showAlert).toHaveBeenCalledWith("Published!", "success"));
+    expect(setDiscoverEligibility).not.toHaveBeenCalled();
   });
 });
 

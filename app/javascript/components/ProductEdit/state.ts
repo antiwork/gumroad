@@ -321,6 +321,14 @@ export const ProductEditContext = React.createContext<{
   setCurrencyType: (newCurrencyCode: CurrencyCode) => void;
   isListedOnDiscover: boolean;
   discoverReasons?: Record<string, boolean>;
+  // Publishing flips a Discover gate (`Link#alive?`), so the snapshot these two came from in the
+  // page load goes stale on the publish itself. The publish response carries the fresh gates; the
+  // page stores them here so the Share tab stops telling a just-published seller the product they
+  // published is deleted. Optional: an editor without it keeps its page-load snapshot.
+  setDiscoverEligibility?: (eligibility: {
+    isListedOnDiscover: boolean;
+    discoverReasons?: Record<string, boolean> | undefined;
+  }) => void;
   canCloseMembershipTiers: boolean;
   isPhysical: boolean;
   profileSections: ProfileSection[];

@@ -852,7 +852,7 @@ class LinksController < ApplicationController
     authorize @product
 
     @product.unpublish!
-    render json: { success: true }
+    render json: { success: true, **discover_eligibility_response }
   end
 
   def publish
@@ -876,7 +876,11 @@ class LinksController < ApplicationController
 
     # The editor reads the recorded date back from this response, so a seller sees it as soon as
     # the publish that set it lands instead of after a reload.
-    render json: { success: true, first_published_at: @product.first_published_at&.iso8601 }
+    render json: {
+      success: true,
+      first_published_at: @product.first_published_at&.iso8601,
+      **discover_eligibility_response,
+    }
   end
 
   def destroy
@@ -951,6 +955,16 @@ class LinksController < ApplicationController
   end
 
   private
+    # Publishing flips `Link#alive?`, which is one of the Discover gates, so the page-load snapshot
+    # the Share tab renders goes stale the moment a publish lands: a just-published listing kept
+    # saying "This product is deleted" until a reload. Send the gates the publish changed.
+    def discover_eligibility_response
+      {
+        is_listed_on_discover: @product.recommendable?,
+        discover_reasons: @product.recommendable_reasons,
+      }
+    end
+
     def external_analytics_view_id(analytics_view_payload:)
       Digest::SHA256.hexdigest([@product.id, analytics_view_payload.fetch("event_id")].join("\0"))
     end

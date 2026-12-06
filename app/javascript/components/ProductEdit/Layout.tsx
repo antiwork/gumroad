@@ -151,8 +151,17 @@ export const Layout = ({
   // preview body), shown in the Receipt tab's email chrome. Null while the preview is loading.
   receiptSubject?: string | null;
 }) => {
-  const { product, updateProduct, uniquePermalink, saving, saveBlocked, save, receiptEmailFrom, webAppUploading } =
-    useProductEditContext();
+  const {
+    product,
+    updateProduct,
+    uniquePermalink,
+    saving,
+    saveBlocked,
+    save,
+    receiptEmailFrom,
+    webAppUploading,
+    setDiscoverEligibility,
+  } = useProductEditContext();
   const currentSeller = useCurrentSeller();
   const rootPath = Routes.edit_link_path(uniquePermalink);
 
@@ -208,7 +217,15 @@ export const Layout = ({
       if (!saved) return;
       // The publish request is what records the date, so take it from the response — otherwise
       // the editor keeps showing the listing as never published until a full reload.
-      const { first_published_at } = await setProductPublished(uniquePermalink, published);
+      const { first_published_at, is_listed_on_discover, discover_reasons } = await setProductPublished(
+        uniquePermalink,
+        published,
+      );
+      // `alive` is a Discover gate, so publishing (or unpublishing) makes the page-load gates wrong:
+      // left alone, the Share tab told a seller the product they had just published "is deleted".
+      // Take the gates the response computed over the publish instead.
+      if (is_listed_on_discover !== undefined)
+        setDiscoverEligibility?.({ isListedOnDiscover: is_listed_on_discover, discoverReasons: discover_reasons });
       if (!published && tab !== "share" && moreActionsRef.current?.matches(":focus")) {
         moreActionsRef.current.closest<HTMLElement>('[role="region"]')?.focus();
       }
