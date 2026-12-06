@@ -1,6 +1,6 @@
 # Per-product refund approval hold
 
-Status: draft spec (gp#2502). No code yet.
+Status: draft spec (antiwork/gumroad-private#5420, answered "Build the gate"). No code yet.
 
 ## Problem
 A seller can ask to approve refunds before they are issued. Today nothing in the product does this. `RefundPolicy` only sets a refund window (0/7/14/30/183 days). A buyer who invokes the seller's own published guarantee is refunded at once by support or by the buyer-facing flow, and the seller is told afterwards. A seller who published a 30 day guarantee still wants to see the refund first (Ruby's Recipe Box, two $64 same-day refunds on 2026-12-06).
