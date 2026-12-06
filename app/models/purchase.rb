@@ -89,6 +89,12 @@ class Purchase < ApplicationRecord
   }.freeze
 
   attr_json_data_accessor :locale, default: -> { "en" }
+  # Where a GDPR erasure run leaves the browser GUIDs of a guest buyer whose GUID steps it could not
+  # finish, because that same run nulls the `browser_guid` column they came from. A rerun reads them
+  # to retry those steps and the run that finishes them drops the key; the key's presence is itself
+  # the marker that work is still owed. Read and written in bulk by GdprBuyerErasureService, so there
+  # is no accessor here: it would only ever see a single row at a time.
+  GDPR_BROWSER_GUIDS_KEY = "gdpr_browser_guids"
   attr_json_data_accessor :card_country_source
   attr_json_data_accessor :chargeback_reason
   attr_json_data_accessor :perceived_price_cents
