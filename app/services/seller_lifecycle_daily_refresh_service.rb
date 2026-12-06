@@ -67,7 +67,8 @@ class SellerLifecycleDailyRefreshService
       audience = Follower.active.where(followed_id: ids).group(:followed_id).count
       installments = Installment.where(seller_id: ids).group(:seller_id).maximum(:published_at)
       demand = demand_signals(ids)
-      accounts = User.where(id: ids).pluck(:id, :last_sign_in_at, :confirmed_at, :banned_at)
+      accounts = User.where(id: ids)
+                     .pluck(:id, :last_sign_in_at, :confirmed_at, :deleted_at, :user_risk_state, :banned_at)
                      .index_by(&:first)
 
       ids.map do |id|
@@ -159,12 +160,17 @@ class SellerLifecycleDailyRefreshService
       "active"
     end
 
-    # A confirmed, unbanned account. Suppression is applied at send time by the mailer; this is the
-    # cheap nightly gate, not the final word.
+    # A confirmed, live, unsuspended account: the same test as User#account_active?, read off the
+    # columns this batch already has instead of instantiating each seller (gp#5125). banned_at is
+    # kept as a further exclusion but nothing in the app writes it: the only banned_at writers are
+    # on links (User::Risk), and the column holds no row newer than 2013, so suspension has to be
+    # read from user_risk_state or it is not read at all. Suppression is applied at send time by the
+    # mailer; this is the cheap nightly gate, not the final word.
     def send_eligible?(account)
       return false if account.nil?
 
-      _id, _last_sign_in_at, confirmed_at, banned_at = account
-      confirmed_at.present? && banned_at.nil?
+      _id, _last_sign_in_at, confirmed_at, deleted_at, user_risk_state, banned_at = account
+      confirmed_at.present? && deleted_at.nil? && banned_at.nil? &&
+        !User::SUSPENDED_STATES.include?(user_risk_state)
     end
 end

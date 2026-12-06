@@ -130,6 +130,36 @@ describe SellerLifecycleDailyRefreshService do
     expect(lifecycle_for(seller).send_eligible).to be(true)
   end
 
+  # users.banned_at is not the suspension flag: nothing in the app writes it (the only writers are
+  # on links), so eligibility has to read user_risk_state and deleted_at (gp#5125).
+  it "marks a suspended seller ineligible to send" do
+    buy!(days_ago: 10)
+    seller.update_column(:user_risk_state, User::SUSPENDED_STATES.first)
+
+    refresh!
+
+    expect(lifecycle_for(seller).send_eligible).to be(false)
+  end
+
+  it "marks a deleted seller ineligible to send" do
+    buy!(days_ago: 10)
+    seller.update_column(:deleted_at, now - 1.day)
+
+    refresh!
+
+    expect(lifecycle_for(seller).send_eligible).to be(false)
+  end
+
+  it "keeps a suspended seller out of the Relaunch cohort" do
+    buy!(days_ago: 400, price_cents: 4_000)
+    create(:follower, followed_id: seller.id, created_at: now - 40.days, confirmed_at: now - 40.days)
+    seller.update_column(:user_risk_state, User::SUSPENDED_STATES.first)
+
+    refresh!
+
+    expect(Marketing::HoldoutAssignment.where(program: Marketing::HoldoutAssignment::RELAUNCH_V1).count).to eq(0)
+  end
+
   # The Relaunch coin is frozen in the pass that decides who is in the cohort, so a seller is assigned
   # when they trigger, not when they first open Relaunch (gp#5125).
   it "freezes a Relaunch assignment for a seller it puts in the cohort" do
