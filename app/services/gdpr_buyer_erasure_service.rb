@@ -61,6 +61,12 @@ class GdprBuyerErasureService
     # skipped and move on. The erasure does its best across everything it can
     # lock, and the admin sees which (if any) tables were deferred.
     {
+      # First: these find the buyer by the browser GUIDs on the purchases, and anonymize_purchases!
+      # nulls them. The search delete raises when the index is down, so a rerun after that failure
+      # has to still find the GUIDs, which it only does while the purchases are untouched.
+      checkout_page_views: -> { erase_checkout_page_views! },
+      discover_searches: -> { anonymize_discover_searches! },
+      utm_link_visits: -> { anonymize_utm_link_visits! },
       purchases: -> { anonymize_purchases! },
       purchase_versions: -> { redact_purchase_versions! },
       events: -> { anonymize_events! },
@@ -76,9 +82,6 @@ class GdprBuyerErasureService
       dispute_evidences: -> { anonymize_dispute_evidences! },
       purchase_custom_fields: -> { anonymize_purchase_custom_fields! },
       credit_cards: -> { anonymize_credit_cards! },
-      discover_searches: -> { anonymize_discover_searches! },
-      utm_link_visits: -> { anonymize_utm_link_visits! },
-      checkout_page_views: -> { erase_checkout_page_views! },
     }.each do |step_name, step|
       run_step(step_name, &step)
     end

@@ -31,7 +31,7 @@ class GdprDataErasureService
     original_email = @user.email
     credit_card_ids = credit_card_ids_for_erasure
     # Read before anything below nulls the browser_guid columns this attribution is built from.
-    guest_cart_browser_guids = exclusive_browser_guids(original_email)
+    guest_cart_browser_guids = snapshot_browser_guids!(exclusive_browser_guids(original_email))
     # Read before the transaction so the erasure's row locks are not held while it scans. A timeout
     # here fails the run before anything is changed.
     erase_sent_post_emails = email_keyed_erasure?(original_email:, anonymized_email: anonymized_account_email)
@@ -77,7 +77,9 @@ class GdprDataErasureService
       report_pending_sent_post_email_recheck!
     end
     remove_profile_assets!
-    erase_checkout_page_views!(guest_cart_browser_guids)
+    page_views_erased = erase_checkout_page_views!(guest_cart_browser_guids)
+    erase_discover_searches_and_utm_visits!(guest_cart_browser_guids)
+    clear_browser_guid_snapshot! if page_views_erased
     # Re-resolved after the commit and unioned with the snapshot, because an account created while
     # the transaction ran is absent from the snapshot and a sync can put a guardian Person on it.
     # Safe to trust this second read as final: past the anonymize no sync can create a Person at all
@@ -905,9 +907,33 @@ class GdprDataErasureService
       Rails.logger.warn("GDPR: Failed to purge profile assets for user #{@user.id}: #{e.message}")
     end
 
+    # The GUIDs are read from columns that the transaction nulls, so a rerun could not find them
+    # again. They are saved on the user before the transaction and dropped only once the search
+    # delete has succeeded; a run reads the saved set together with what it finds now.
+    def snapshot_browser_guids!(found_guids)
+      saved = @user.reload.gdpr_checkout_page_view_browser_guids
+      return saved if (found_guids - saved).empty?
+
+      @user.with_lock do
+        @user.gdpr_checkout_page_view_browser_guids = @user.gdpr_checkout_page_view_browser_guids | found_guids
+        @user.save!(validate: false)
+        @user.gdpr_checkout_page_view_browser_guids
+      end
+    end
+
+    def clear_browser_guid_snapshot!
+      return if @user.reload.gdpr_checkout_page_view_browser_guids.empty?
+
+      @user.with_lock do
+        @user.gdpr_checkout_page_view_browser_guids = nil
+        @user.save!(validate: false)
+      end
+    end
+
     # A signed-in visit carries the user_id; a guest visit only the browser_guid.
     def erase_checkout_page_views!(browser_guids)
       CheckoutPageView.erase!(user_id: @user.id, browser_guids:)
+      true
     rescue => e
       Rails.logger.error("GDPR: could not erase checkout page views for user #{@user.id}: #{e.message}")
       ErrorNotifier.notify(e)
@@ -915,6 +941,19 @@ class GdprDataErasureService
               "again to retry them before confirming the request as fulfilled."
       @search_index_error = [@search_index_error, error].compact.join(" ")
       record_incomplete_erasure_step_note!(error)
+      false
+    end
+
+    # Discover searches and UTM visits keep an IP address and a browser GUID. The buyer erasure clears
+    # them; an account holder's rows carry the user_id, and a guest's only the GUID.
+    def erase_discover_searches_and_utm_visits!(browser_guids)
+      searches = DiscoverSearch.where(user_id: @user.id)
+      searches = searches.or(DiscoverSearch.where(browser_guid: browser_guids)) if browser_guids.present?
+      @counts[:discover_searches] = searches.update_all(ip_address: nil, browser_guid: nil)
+
+      visits = UtmLinkVisit.where(user_id: @user.id)
+      visits = visits.or(UtmLinkVisit.where(browser_guid: browser_guids)) if browser_guids.present?
+      @counts[:utm_link_visits] = visits.update_all(ip_address: ANONYMIZED_VALUE, browser_guid: ANONYMIZED_VALUE, user_agent: nil)
     end
 
     def credit_card_ids_for_erasure
