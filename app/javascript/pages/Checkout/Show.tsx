@@ -75,6 +75,7 @@ import {
   getCustomFieldKey,
   getLoadedDirectListedAmountToken,
   getSelectableDirectListedCurrency,
+  getServerConfirmDirectListedCurrency,
   getTotalPriceFromProducts,
   type Gift,
   isTipSuspiciouslyLarge,
@@ -621,6 +622,14 @@ const CheckoutIndexPage = () => {
                 paymentMethod: state.paymentMethod,
               }),
         directListedAmountToken: getLoadedDirectListedAmountToken(state),
+        serverConfirmDirectListed: (() => {
+          const mountCurrency = getServerConfirmDirectListedCurrency(state);
+          const methodListToken =
+            state.checkoutPayment.integration === "payment_element"
+              ? state.checkoutPayment.elements_options.payment_method_list_token
+              : null;
+          return mountCurrency && methodListToken ? { mountCurrency, methodListToken } : null;
+        })(),
         lineItems: (() => {
           // Precompute each line's discounted price bases once so the tip can be allocated
           // across the whole cart in a single pass. The per-line tips must sum exactly to

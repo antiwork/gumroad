@@ -578,7 +578,7 @@ Rails.application.routes.draw do
   constraints GumroadDomainConstraint do
     get "/media_embeds/frame", to: "media_embeds#frame", as: :media_embeds_frame
     get "/about", to: "home#about"
-    get "/gumclaw", to: "gumclaw#index"
+    get "/gumclaw", to: redirect("/about")
     %w[muse claude chatgpt cursor antigravity].each do |client|
       get "/#{client}", to: "mcp_connectors#show", defaults: { client: }, as: client
     end
@@ -596,9 +596,9 @@ Rails.application.routes.draw do
     get "/.well-known/oauth-authorization-server" => "api/v2/mcp#oauth_metadata"
     get "/.well-known/oauth-protected-resource" => "api/v2/mcp#protected_resource_metadata"
     get "/.well-known/oauth-protected-resource/*resource_path" => "api/v2/mcp#protected_resource_metadata"
-    get "/careers", to: redirect("/gumclaw")
-    get "/careers/:slug", to: redirect("/gumclaw")
-    get "/jobs", to: redirect("/gumclaw")
+    get "/careers", to: redirect("/about")
+    get "/careers/:slug", to: redirect("/about")
+    get "/jobs", to: redirect("/about")
     get "/features.md", to: "home#features_md", format: false
     get "/features", to: "home#features"
     get "/pricing", to: "home#pricing"
@@ -1174,6 +1174,7 @@ Rails.application.routes.draw do
     # product files utility
     get "/product_files_utility/external_link_title", to: "product_files_utility#external_link_title", as: :external_link_title
     get "/product_files_utility/product_files/:product_id", to: "product_files_utility#download_product_files", as: :download_product_files
+    get "/product_files_utility/product_files/:product_id/read/:product_file_id", to: "product_files_utility#read_product_file", as: :read_product_file
     get "/product_files_utility/folder_archive/:folder_id", to: "product_files_utility#download_folder_archive", as: :download_folder_archive
 
     # The Agent tab is gone; kept for bookmarks and the mobile app's tombstone notice.

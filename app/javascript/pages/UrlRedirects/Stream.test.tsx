@@ -88,8 +88,8 @@ it("skips the placeholder replacement when the file has no guid", async () => {
   ]);
 });
 
-// JW Player reports play, and time from the start, before the item can be resumed. That time is not
-// where the buyer was, so it must not replace the saved position the resume reads.
+// The player can report play, and time from the start, before the item can be resumed. That time is
+// not where the buyer was, so it must not replace the saved position the resume reads.
 it("keeps the saved position until the item is resumed", async () => {
   const [first, second] = props.playlist;
   if (!first || !second) throw new Error("The playlist needs two items");

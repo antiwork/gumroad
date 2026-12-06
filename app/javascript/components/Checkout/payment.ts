@@ -46,7 +46,17 @@ const STRIPE_PAYMENT_ELEMENT_MINIMUM_USD_CHARGE_CENTS = 50;
 
 export type PaymentElementConfig = {
   stripe_elements_mode: StripeElementsModeForCheckout;
-  currency: "usd";
+  // "usd" everywhere except a same-currency membership (direct_listed_membership), which mounts in
+  // the listed currency so the sheet shows the price the buyer was shown.
+  currency: string;
+  // Server-confirm same-currency membership lane. The Element mounts in the listed currency and
+  // reports it with the signed rate token, so the order charges the listed amount. Absent on
+  // every other cart. The browser falls back to USD when the buyer leaves the card lane.
+  direct_listed_membership?: boolean;
+  presentment_amount_cents?: number | null;
+  listed_currency_display?: ListedCurrencyDisplayConfig | null;
+  direct_listed_currency_rate?: number | null;
+  payment_method_list_token?: string | null;
   // True when the server chose the buyer-currency presentment lane (a cart of USD-priced
   // one-time items from a single seller in the buyer-currency rollout, for a buyer seeing
   // local-currency prices). The element then mounts in the currency of the FX quote from the surcharge
@@ -785,6 +795,8 @@ export function getStripePaymentElementAmount(state: State) {
       (getSelectableDirectListedCurrency(state) !== null && state.buyerCurrency?.toLowerCase() !== "usd"))
   )
     return getDirectListedPaymentElementAmount(state);
+  if (state.checkoutPayment.integration === "payment_element" && getServerConfirmDirectListedCurrency(state) !== null)
+    return getDirectListedPaymentElementAmount(state);
   // Partial-payment carts mount with the amount the server will charge now, not the agreement total.
   return getChargeTodayPrice(state);
 }
@@ -882,9 +894,26 @@ export function getStripePaymentElementMountCurrency(state: State): string | nul
   }
   if (state.checkoutPayment.integration !== "payment_element") return null;
   const elementsOptions = state.checkoutPayment.elements_options;
+  if (elementsOptions.direct_listed_membership) {
+    // Active: the listed currency. Otherwise (saved card, shipping, wallet, or the buyer picked
+    // USD) the canonical USD element, which charges USD exactly as it displays.
+    return getServerConfirmDirectListedCurrency(state) ?? "usd";
+  }
   if (!elementsOptions.buyer_currency_presentment) return elementsOptions.currency;
   if (state.surcharges.type !== "loaded") return null;
   return getStripePaymentElementPresentment(state)?.currency ?? elementsOptions.currency;
+}
+
+// The listed currency a server-confirm same-currency membership element mounts and charges in, or
+// null when the buyer has left that lane. A null buyerCurrency means no picker choice yet and
+// counts as the listed currency; USD or any other pick takes the canonical USD element.
+export function getServerConfirmDirectListedCurrency(state: State): string | null {
+  if (state.checkoutPayment.integration !== "payment_element") return null;
+  const currency = getSelectableDirectListedCurrency(state);
+  if (!currency) return null;
+  const picked = state.buyerCurrency?.toLowerCase();
+  if (picked != null && picked !== currency) return null;
+  return currency;
 }
 
 function clientConfirmBuyerCurrencyPresentmentEnabled(state: State) {
@@ -897,6 +926,19 @@ function clientConfirmBuyerCurrencyPresentmentEnabled(state: State) {
 }
 
 export function getConfiguredDirectListedCurrency(state: Pick<State, "checkoutPayment">): string | null {
+  if (state.checkoutPayment.integration === "payment_element") {
+    const serverOptions = state.checkoutPayment.elements_options;
+    const serverCurrency = serverOptions.currency.toLowerCase();
+    if (
+      !serverOptions.direct_listed_membership ||
+      serverCurrency === "usd" ||
+      !serverOptions.presentment_amount_cents ||
+      serverOptions.presentment_amount_cents <= 0 ||
+      serverOptions.listed_currency_display?.currency.toLowerCase() !== serverCurrency
+    )
+      return null;
+    return serverCurrency;
+  }
   if (state.checkoutPayment.integration !== "payment_element_client_confirm") return null;
 
   const options = state.checkoutPayment.elements_options;
@@ -916,8 +958,10 @@ export function getSelectableDirectListedCurrency(
   { usingSavedCard = state.usingSavedCard }: { usingSavedCard?: boolean } = {},
 ): string | null {
   const currency = getConfiguredDirectListedCurrency(state);
-  if (!currency || !directListedCardActive(state, usingSavedCard) || !canUseStripePaymentElementClientConfirm(state))
-    return null;
+  if (!currency || !directListedCardActive(state, usingSavedCard)) return null;
+  if (state.checkoutPayment.integration === "payment_element")
+    return canUseStripePaymentElement(state) ? currency : null;
+  if (!canUseStripePaymentElementClientConfirm(state)) return null;
 
   return currency;
 }
@@ -930,6 +974,7 @@ export function getDisplayedUsingSavedCard(state: Pick<State, "usingSavedCard" |
 }
 
 function getDesiredStripePaymentElementMountCurrency(state: State): string | null {
+  if (state.checkoutPayment.integration === "payment_element") return getServerConfirmDirectListedCurrency(state);
   if (state.checkoutPayment.integration !== "payment_element_client_confirm") return null;
   if (isRecurringUpiPaymentConfig(state.checkoutPayment)) return state.checkoutPayment.elements_options.currency;
 
@@ -976,6 +1021,7 @@ function getMethodForcedDirectListedCurrency(state: State): string | null {
 // Currency of a client-confirm Element that will be mounted from per-line listed allocations:
 // selectable listed CARD, or method-forced listed (iDEAL/Bancontact/UPI/Pix).
 export function getDirectListedAllocationCurrency(state: State): string | null {
+  if (state.checkoutPayment.integration === "payment_element") return getServerConfirmDirectListedCurrency(state);
   return getSelectableDirectListedCurrency(state) ?? getMethodForcedDirectListedCurrency(state);
 }
 
@@ -993,7 +1039,8 @@ export function getLoadedDirectListedAmountToken(state: State): string | null {
 // cart rows carry no listed price: the server rendered the Element from that same amount.
 function getListedLinePrices(state: State) {
   const baseAmount =
-    state.checkoutPayment.integration === "payment_element_client_confirm"
+    state.checkoutPayment.integration === "payment_element_client_confirm" ||
+    state.checkoutPayment.integration === "payment_element"
       ? (state.checkoutPayment.elements_options.presentment_amount_cents ?? 0)
       : 0;
   return state.products.map((product) => ({
@@ -1006,7 +1053,11 @@ function getListedLinePrices(state: State) {
 }
 
 function getDirectListedPaymentElementAmount(state: State) {
-  if (state.checkoutPayment.integration !== "payment_element_client_confirm") return getChargeTodayPrice(state);
+  if (
+    state.checkoutPayment.integration !== "payment_element_client_confirm" &&
+    state.checkoutPayment.integration !== "payment_element"
+  )
+    return getChargeTodayPrice(state);
   if (state.surcharges.type !== "loaded") return null;
 
   const directListedAllocations = getMatchingDirectListedAllocations(
@@ -1317,7 +1368,8 @@ export const loadSurcharges = (state: State, abortSignal?: AbortSignal) => {
   const isGift = state.gift !== null;
   const paymentDetailsSource = state.usingSavedCard
     ? "saved_payment_method"
-    : state.paymentMethod === "card" && canUseStripePaymentElementClientConfirm(state)
+    : state.paymentMethod === "card" &&
+        (canUseStripePaymentElementClientConfirm(state) || getServerConfirmDirectListedCurrency(state) !== null)
       ? "payment_element"
       : undefined;
   const paymentElementMountCurrency =
@@ -1402,7 +1454,8 @@ export const loadSurcharges = (state: State, abortSignal?: AbortSignal) => {
       ...(paymentElementDirectListedCurrency
         ? { payment_element_direct_listed_currency: paymentElementDirectListedCurrency }
         : {}),
-      ...(state.checkoutPayment.integration === "payment_element_client_confirm" &&
+      ...((state.checkoutPayment.integration === "payment_element_client_confirm" ||
+        (state.checkoutPayment.integration === "payment_element" && paymentElementDirectListedCurrency !== null)) &&
       state.checkoutPayment.elements_options.payment_method_list_token
         ? { payment_method_list_token: state.checkoutPayment.elements_options.payment_method_list_token }
         : {}),

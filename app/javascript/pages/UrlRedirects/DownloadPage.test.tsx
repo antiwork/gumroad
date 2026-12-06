@@ -130,13 +130,13 @@ describe("DownloadPage media position polling", () => {
     mediaLocationsPoll()?.stop.mockClear();
 
     act(() => {
-      dispatchMediaPlaybackState("jwplayer-file-1", true);
+      dispatchMediaPlaybackState("video-player-file-1", true);
     });
     expect(mediaLocationsPoll()?.stop).toHaveBeenCalled();
     expect(mediaLocationsPoll()?.start).not.toHaveBeenCalled();
 
     act(() => {
-      dispatchMediaPlaybackState("jwplayer-file-1", false);
+      dispatchMediaPlaybackState("video-player-file-1", false);
     });
     expect(mediaLocationsPoll()?.start).toHaveBeenCalled();
   });
@@ -151,14 +151,14 @@ describe("DownloadPage media position polling", () => {
     heartbeatPoll()?.stop.mockClear();
 
     act(() => {
-      dispatchMediaPlaybackState("jwplayer-file-1", true);
+      dispatchMediaPlaybackState("video-player-file-1", true);
     });
     expect(heartbeatPoll()?.start).toHaveBeenCalled();
 
     heartbeatPoll()?.start.mockClear();
 
     act(() => {
-      dispatchMediaPlaybackState("jwplayer-file-1", false);
+      dispatchMediaPlaybackState("video-player-file-1", false);
     });
     // Once the full-rate poll is back it does the access check itself, so the heartbeat stops
     // rather than doubling up.
@@ -186,18 +186,18 @@ describe("DownloadPage media position polling", () => {
     render(<DownloadPage />);
 
     act(() => {
-      dispatchMediaPlaybackState("jwplayer-file-1", true);
-      dispatchMediaPlaybackState("jwplayer-file-2", true);
+      dispatchMediaPlaybackState("video-player-file-1", true);
+      dispatchMediaPlaybackState("video-player-file-2", true);
     });
     mediaLocationsPoll()?.start.mockClear();
 
     act(() => {
-      dispatchMediaPlaybackState("jwplayer-file-1", false);
+      dispatchMediaPlaybackState("video-player-file-1", false);
     });
     expect(mediaLocationsPoll()?.start).not.toHaveBeenCalled();
 
     act(() => {
-      dispatchMediaPlaybackState("jwplayer-file-2", false);
+      dispatchMediaPlaybackState("video-player-file-2", false);
     });
     expect(mediaLocationsPoll()?.start).toHaveBeenCalled();
   });
@@ -206,15 +206,15 @@ describe("DownloadPage media position polling", () => {
     render(<DownloadPage />);
 
     act(() => {
-      dispatchMediaPlaybackState("jwplayer-file-1", true);
+      dispatchMediaPlaybackState("video-player-file-1", true);
     });
     mediaLocationsPoll()?.start.mockClear();
 
-    // JW Player fires "play" again after each seek; a duplicate must not double-count the
+    // The player fires "play" again after a seek or a stall; a duplicate must not double-count the
     // player, or the matching single "pause" would leave the poll paused forever.
     act(() => {
-      dispatchMediaPlaybackState("jwplayer-file-1", true);
-      dispatchMediaPlaybackState("jwplayer-file-1", false);
+      dispatchMediaPlaybackState("video-player-file-1", true);
+      dispatchMediaPlaybackState("video-player-file-1", false);
     });
     expect(mediaLocationsPoll()?.start).toHaveBeenCalled();
   });

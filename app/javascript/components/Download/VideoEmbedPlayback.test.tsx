@@ -23,7 +23,7 @@ vi.mock("$app/data/media_location", () => ({ trackMediaLocationChanged: vi.fn() 
 vi.mock("$app/data/user_action_event", () => ({ trackUserActionEvent: vi.fn() }));
 
 const FILE_ID = "file-1";
-const PLAYER_ID = `jwplayer-${FILE_ID}`;
+const PLAYER_ID = `video-player-${FILE_ID}`;
 
 const videoFile: FileItem = {
   type: "file",
@@ -117,7 +117,7 @@ describe("embedded video playback reporting", () => {
     expect(playbackEvents).toEqual([{ playerId: PLAYER_ID, isPlaying: true }]);
   });
 
-  // Loading the player library is asynchronous, so an embed can be gone before setup finishes.
+  // Setting up the player is asynchronous, so an embed can be gone before setup finishes.
   // A player that arrives late must not tell the page a video is playing: the page would stop its
   // media-position poll and never restart it, since nothing is around to report the stop.
   it("does not report playback for a player that finishes setting up after the embed is gone", async () => {

@@ -1369,7 +1369,9 @@ class Installment < ApplicationRecord
       return if user.email_sending_override_active?
 
       if audience_members_count(SENDING_LIMIT + 1) > SENDING_LIMIT && user.sales_cents_total < MINIMUM_SALES_CENTS_VALUE
-        errors.add(:base, "<a href='/help/article/269-balance-page' target='_blank' rel='noreferrer'>Sorry, you cannot send out more than #{SENDING_LIMIT} emails until you have $#{MINIMUM_SALES_CENTS_VALUE / 100} in total earnings.</a>".html_safe)
+        # Plain text only: this message is shown in surfaces that render it as text (the Inertia
+        # flash toast, the emails JSON APIs), where an anchor tag arrived as visible raw markup.
+        errors.add(:base, "Sorry, you cannot send out more than #{SENDING_LIMIT} emails until you have $#{MINIMUM_SALES_CENTS_VALUE / 100} in total earnings.")
       end
     end
 

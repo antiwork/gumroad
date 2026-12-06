@@ -9,9 +9,11 @@ class ProductFilesUtilityController < ApplicationController
   EXTERNAL_LINK_READ_TIMEOUT_SECONDS = 10
   EXTERNAL_LINK_MAX_REDIRECTS = 3
 
+  layout "inertia", only: :read_product_file
+
   before_action :authenticate_user!
 
-  before_action :set_product, only: %i[download_product_files download_folder_archive]
+  before_action :set_product, only: %i[download_product_files read_product_file download_folder_archive]
 
   def external_link_title
     response = SsrfFilter.get(
@@ -53,6 +55,31 @@ class ProductFilesUtilityController < ApplicationController
       flash[:warning] = message
       redirect_to(edit_link_url(@product.unique_permalink))
     end
+  end
+
+  # The seller's own look inside a saved PDF, from its row in the editor: the reader a buyer gets, with no
+  # purchase behind it, so it keeps no reading position on the server. It reads the file as uploaded, since
+  # a stamp is made per purchase.
+  def read_product_file
+    product_file = downloadable_product_files.by_external_ids([params[:product_file_id]]).first
+    e404 unless product_file&.pdf?
+
+    title = product_file.name_displayable
+    set_meta_tag(title:)
+    render inertia: "UrlRedirects/Read", props: {
+      read_id: product_file.external_id,
+      url: signed_download_url_for_s3_key_and_filename(product_file.s3_key, product_file.s3_filename, cache_group: "read"),
+      url_redirect_id: "",
+      purchase_id: nil,
+      product_file_id: product_file.external_id,
+      latest_media_location: nil,
+      title:,
+      file_type: "pdf",
+    }
+  rescue Aws::S3::Errors::NotFound => e
+    ErrorNotifier.notify(e, context: { product_id: @product.id, product_file_id: params[:product_file_id] })
+    flash[:warning] = "This file is no longer available. Please re-upload it."
+    redirect_to(edit_link_url(@product.unique_permalink))
   end
 
   def download_folder_archive

@@ -57,7 +57,7 @@ describe Api::Internal::RelaunchesController do
         installment = seller.installments.sole
         expect(response.parsed_body).to eq(
           "success" => true,
-          "installment" => { "id" => installment.external_id, "subject" => installment.name, "state" => "draft" },
+          "installment" => { "id" => installment.external_id, "subject" => installment.name, "state" => "draft", "scheduled_send_at" => nil },
           "offer_code" => {
             "id" => offer_code.external_id,
             "code" => "comeback25",
@@ -71,6 +71,49 @@ describe Api::Internal::RelaunchesController do
         expect(PublishScheduledPostJob.jobs.size).to eq(0)
         expect(SendPostBlastEmailsJob.jobs.size).to eq(0)
         expect(PostEmailBlast.count).to eq(0)
+      end
+
+      describe "a send time the seller names" do
+        let(:send_at) { 2.days.from_now.change(usec: 0) }
+
+        it "stores the schedule and enqueues the publish for that moment" do
+          post :create, params: { scheduled_send_at: send_at.iso8601 }, as: :json
+
+          expect(response).to have_http_status(:created)
+          installment = seller.installments.sole
+          expect(installment.display_type).to eq("scheduled")
+          expect(installment.installment_rule.to_be_published_at).to eq(send_at)
+          expect(response.parsed_body["installment"]["scheduled_send_at"]).to eq(send_at.iso8601)
+          expect(response.parsed_body["installment"]["state"]).to eq("scheduled")
+          expect(PublishScheduledPostJob.jobs.size).to eq(1)
+          expect(SendPostBlastEmailsJob.jobs.size).to eq(0)
+        end
+
+        it "ends the code after the chosen send, not the suggestion" do
+          post :create, params: { scheduled_send_at: send_at.iso8601 }, as: :json
+
+          expect(seller.offer_codes.sole.expires_at).to eq(send_at + 72.hours)
+        end
+
+        bad_send_times = [
+          1.hour.ago.iso8601,
+          31.days.from_now.iso8601,
+          "next tuesday",
+          # Offset-less, inside the window: the only reason to refuse it is the missing offset.
+          2.days.from_now.strftime("%Y-%m-%dT%H:%M:%S"),
+        ]
+
+        bad_send_times.each do |bad|
+          it "refuses a send time of #{bad} and creates nothing" do
+            post :create, params: { scheduled_send_at: bad.to_s }, as: :json
+
+            expect(response).to have_http_status(:unprocessable_entity)
+            expect(response.parsed_body["error_code"]).to eq("invalid_schedule")
+            expect(seller.installments.count).to eq(0)
+            expect(seller.offer_codes.count).to eq(0)
+            expect(PublishScheduledPostJob.jobs.size).to eq(0)
+          end
+        end
       end
 
       it "passes the seller's choices through" do

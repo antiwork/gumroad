@@ -69,7 +69,8 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
             payload: { resourceId: @video_file.external_id, isDownload: false, isPost: false, type: nil, isPlaying: nil, resumeAt: "0", contentLength: nil }
           }.as_json
         )
-        expect(page).not_to have_selector("[aria-label='Video Player']")
+        wait_for_ajax
+        expect(page).not_to have_selector(".video-player")
       end
 
       within(find_embed(name: "Audio file")) do
@@ -131,7 +132,8 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
         expect(page.evaluate_script("window._messages[1]")).to eq(
           { resourceId: @video_file.external_id, isDownload: false }.as_json
         )
-        expect(page).not_to have_selector("[aria-label='Video Player']")
+        wait_for_ajax
+        expect(page).not_to have_selector(".video-player")
       end
 
       within(find_embed(name: "Audio file")) do
@@ -189,7 +191,8 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
             payload: { resourceId: @video_file.external_id, isDownload: false, isPost: false, type: nil, isPlaying: nil, resumeAt: "0", contentLength: nil, extension: "MOV" }
           }.as_json
         )
-        expect(page).not_to have_selector("[aria-label='Video Player']")
+        wait_for_ajax
+        expect(page).not_to have_selector(".video-player")
       end
 
       within(find_embed(name: "Audio file")) do
@@ -407,7 +410,7 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
         expect(page).to have_button("Play")
 
         click_on "Play"
-        expect(page).to have_selector("[aria-label='Video Player']")
+        expect(page).to have_selector(".video-player video")
       end
     end
 
@@ -497,6 +500,8 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
       subtitle_file = create(:subtitle_file, product_file: @video_file, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/6505430906858/ba3afa0e200b414caa6fe8b0be05ae20/original/sample.srt")
       subtitle_blob = ActiveStorage::Blob.create_and_upload!(io: Rack::Test::UploadedFile.new(Rails.root.join("spec", "support", "fixtures", "sample.srt"), "text/plain"), filename: "sample.srt")
       allow_any_instance_of(ProductFile).to receive(:signed_download_url_for_s3_key_and_filename).with(subtitle_file.s3_key, subtitle_file.s3_filename, is_video: true).and_return(subtitle_blob.url)
+      # The player loads the captions from the page's WebVTT endpoint, which converts the stored file.
+      allow_any_instance_of(SubtitleFile).to receive(:s3_object).and_return(double(get: double(body: StringIO.new(File.read(Rails.root.join("spec", "support", "fixtures", "sample.srt"))))))
 
       @video_file.thumbnail.attach(io: File.open(Rails.root.join("spec", "support", "fixtures", "autumn-leaves-1280x720.jpeg")), filename: "autumn-leaves-1280x720.jpeg")
 
@@ -512,10 +517,9 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
         click_on "Watch"
         expect(page).to_not have_button("Watch")
         expect(page).to_not have_selector("img[src='#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/#{@video_file.thumbnail_variant.key}']")
-        expect(page).to have_selector("[aria-label='Video Player']")
-        expect(page).to have_button("Pause")
-        expect(page).to have_button("Rewind 10 Seconds")
-        expect(page).to have_button("Closed Captions")
+        expect(page).to have_selector(".video-player video[controls]")
+        wait_for_video("!video.paused")
+        expect(page).to have_selector(".video-player video track[kind='captions'][label='English']", visible: :all)
       end
     end
 
@@ -530,7 +534,7 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
       expect(page).to have_alert(text: "Sorry, something went wrong. Please try again.")
       within(find_embed(name: "Video file")) do
         expect(page).to have_button("Watch")
-        expect(page).to_not have_selector("[aria-label='Video Player']")
+        expect(page).to_not have_selector(".video-player")
       end
     end
 
