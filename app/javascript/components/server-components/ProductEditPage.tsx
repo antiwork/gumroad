@@ -577,7 +577,10 @@ const ProductEditPage = (props: Props) => {
   // The Discover gates as the page last heard them. A publish flips `Link#alive?`, so the snapshot
   // in the page-load props is wrong the moment the publish lands, and the response carries the new
   // one — see setDiscoverEligibility below.
-  const [discoverEligibility, setDiscoverEligibility] = React.useState({
+  const [discoverEligibility, setDiscoverEligibility] = React.useState<{
+    isListedOnDiscover: boolean;
+    discoverReasons: Record<string, boolean> | undefined;
+  }>({
     isListedOnDiscover: props.is_listed_on_discover,
     discoverReasons: props.discover_reasons,
   });

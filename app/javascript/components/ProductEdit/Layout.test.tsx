@@ -203,7 +203,7 @@ const renderLayout = (
     updateProduct?: (update: Partial<Product> | ((product: Product) => void)) => void;
     setDiscoverEligibility?: (eligibility: {
       isListedOnDiscover: boolean;
-      discoverReasons?: Record<string, boolean> | undefined;
+      discoverReasons: Record<string, boolean> | undefined;
     }) => void;
     webAppUploading?: boolean;
     autoMarketingEnabled?: boolean;
