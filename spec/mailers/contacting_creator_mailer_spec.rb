@@ -3696,7 +3696,7 @@ describe ContactingCreatorMailer do
     let!(:user_compliance_info) { create(:user_compliance_info, user: seller) }
     let!(:bank_account) { create(:ach_account_stripe_succeed, user: seller) }
     let!(:tos_agreement) { create(:tos_agreement, user: seller) }
-    let!(:stripe_connect_account_id) { StripeMerchantAccountManager.create_account(seller, passphrase: "1234").charge_processor_merchant_id }
+    let!(:stripe_connect_account_id) { StripeMerchantAccountManager.create_account(seller).charge_processor_merchant_id }
 
     it "has the correct subject and body" do
       travel_to(Date.parse("2024-09-23")) do

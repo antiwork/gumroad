@@ -10,7 +10,6 @@ require "spec_helper"
 # is stubbed rather than recorded.
 describe StripeMerchantAccountManager, "guardian sync wiring" do
   let(:user) { create(:user) }
-  let(:passphrase) { GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD") }
   let(:stripe_account) { Stripe::StripeObject.construct_from(id: "acct_wiring_test", metadata: {}) }
 
   before do
@@ -28,9 +27,9 @@ describe StripeMerchantAccountManager, "guardian sync wiring" do
     end
 
     it "syncs the guardian" do
-      described_class.create_account(user, passphrase:)
+      described_class.create_account(user)
 
-      expect(StripeGuardianManager).to have_received(:sync).with(user, stripe_account, passphrase:)
+      expect(StripeGuardianManager).to have_received(:sync).with(user, stripe_account)
     end
 
     # The account and the merchant record are already live by this point, so a failing sync must not
@@ -38,7 +37,7 @@ describe StripeMerchantAccountManager, "guardian sync wiring" do
     it "does not fail account creation when the sync raises" do
       allow(StripeGuardianManager).to receive(:sync).and_raise(Stripe::APIError.new("stripe is down"))
 
-      expect { described_class.create_account(user, passphrase:) }.not_to raise_error
+      expect { described_class.create_account(user) }.not_to raise_error
       expect(user.reload.stripe_account).to be_present
     end
 
@@ -47,7 +46,7 @@ describe StripeMerchantAccountManager, "guardian sync wiring" do
     it "does not fail account creation when the sync raises a non-Stripe error" do
       allow(StripeGuardianManager).to receive(:sync).and_raise(ActiveRecord::Deadlocked.new("deadlock"))
 
-      expect { described_class.create_account(user, passphrase:) }.not_to raise_error
+      expect { described_class.create_account(user) }.not_to raise_error
       expect(user.reload.stripe_account).to be_present
     end
   end
@@ -81,15 +80,15 @@ describe StripeMerchantAccountManager, "guardian sync wiring" do
     # The seller's own country and date of birth decide whether a guardian is required at all, so
     # the sync runs on every update rather than only when the guardian itself changed.
     it "syncs the guardian" do
-      described_class.update_account(user, passphrase:)
+      described_class.update_account(user)
 
-      expect(StripeGuardianManager).to have_received(:sync).with(user, update_stripe_account, passphrase:)
+      expect(StripeGuardianManager).to have_received(:sync).with(user, update_stripe_account)
     end
 
     it "does not fail the seller's own save when the sync raises" do
       allow(StripeGuardianManager).to receive(:sync).and_raise(Stripe::APIError.new("stripe is down"))
 
-      expect { described_class.update_account(user, passphrase:) }.not_to raise_error
+      expect { described_class.update_account(user) }.not_to raise_error
     end
   end
 end

@@ -228,7 +228,7 @@ module StripeMerchantAccountManager
   # existing account permanently skips self-serve retries.
   STALE_HOLLOW_ACCOUNT_AGE = 10.minutes
 
-  def self.create_account(user, passphrase:, from_admin: false, notify: true)
+  def self.create_account(user, from_admin: false, notify: true)
     tos_agreement = nil
     user_compliance_info = nil
     bank_account = nil
@@ -273,8 +273,8 @@ module StripeMerchantAccountManager
           country: country_code,
           default_currency: currency
         }
-        account_params.deep_merge!(account_hash(user, tos_agreement, user_compliance_info, passphrase:))
-        account_params.deep_merge!(bank_account_hash(bank_account, passphrase:)) if bank_account && !bank_account.is_a?(CardBankAccount)
+        account_params.deep_merge!(account_hash(user, tos_agreement, user_compliance_info))
+        account_params.deep_merge!(bank_account_hash(bank_account)) if bank_account && !bank_account.is_a?(CardBankAccount)
 
         merchant_account = MerchantAccount.create!(
           user:,
@@ -291,7 +291,7 @@ module StripeMerchantAccountManager
         stripe_account, recovered_account = create_or_recover_stripe_account(user, account_params, idempotency_key)
         recovered_external_account = nil
         if recovered_account && bank_account && !bank_account.is_a?(CardBankAccount)
-          stripe_account, recovered_external_account = align_recovered_account_bank(bank_account, stripe_account, passphrase:)
+          stripe_account, recovered_external_account = align_recovered_account_bank(bank_account, stripe_account)
         elsif recovered_account
           remove_recovered_bank_destinations!(stripe_account)
         end
@@ -300,7 +300,7 @@ module StripeMerchantAccountManager
         merchant_account.save!
 
         if user_compliance_info.is_business?
-          person_params = person_hash(user_compliance_info, passphrase)
+          person_params = person_hash(user_compliance_info)
           person_params.deep_merge!(relationship: { representative: true, owner: true, title: user_compliance_info.job_title.presence || DEFAULT_RELATIONSHIP_TITLE, percent_ownership: 100 })
           Stripe::Account.create_person(stripe_account.id, force_utf8_encoding(person_params))
         end
@@ -327,7 +327,7 @@ module StripeMerchantAccountManager
       # or lock-wait timeout there must not escape and abort creation before the account is marked
       # alive.
       begin
-        StripeGuardianManager.sync(user, stripe_account, passphrase:)
+        StripeGuardianManager.sync(user, stripe_account)
       rescue => e
         ErrorNotifier.notify(e)
       end
@@ -506,7 +506,7 @@ module StripeMerchantAccountManager
   JP_ADDRESS_SUBHASH_KEYS = %w[address_kanji address_kana].freeze
   private_constant :JP_ADDRESS_SUBHASH_KEYS
 
-  def self.update_account(user, passphrase:, notify: true, force_address_resync: false, on_provider_mutation: nil)
+  def self.update_account(user, notify: true, force_address_resync: false, on_provider_mutation: nil)
     validate_for_update(user)
 
     stripe_account = Stripe::Account.retrieve(user.stripe_account.charge_processor_merchant_id)
@@ -515,8 +515,8 @@ module StripeMerchantAccountManager
     tos_agreement = user.tos_agreements.last
     user_compliance_info = user.alive_user_compliance_info
 
-    last_attributes = account_hash(user, nil, last_user_compliance_info, passphrase:, map_canada_legacy_structures: false)
-    current_attributes = account_hash(user, tos_agreement, user_compliance_info, passphrase:, map_canada_legacy_structures: false)
+    last_attributes = account_hash(user, nil, last_user_compliance_info, map_canada_legacy_structures: false)
+    current_attributes = account_hash(user, tos_agreement, user_compliance_info, map_canada_legacy_structures: false)
     country_code = user_compliance_info.legal_entity_country_code
     last_attributes[:metadata] = {}
     last_attributes[:business_profile] = {}
@@ -699,7 +699,7 @@ module StripeMerchantAccountManager
 
     person_address_submitted = false
     if user_compliance_info.is_business?
-      person_address_submitted = update_person(user, stripe_account, last_user_compliance_info&.external_id, passphrase, force_address_resync:, seed_representative_ownership:, unclaimed_percent_ownership:)
+      person_address_submitted = update_person(user, stripe_account, last_user_compliance_info&.external_id, force_address_resync:, seed_representative_ownership:, unclaimed_percent_ownership:)
       # Stripe keeps a company's payouts blocked on company.owners_provided until the platform
       # states the owner list is complete. Scoped to accounts we found blocked on it; the callee
       # re-reads the ownership before making the statement.
@@ -717,7 +717,7 @@ module StripeMerchantAccountManager
     # at creation — a Stripe failure here must not lose the seller's own saved details, which are
     # already on the account by this point.
     begin
-      StripeGuardianManager.sync(user, stripe_account, passphrase:)
+      StripeGuardianManager.sync(user, stripe_account)
     rescue => e
       ErrorNotifier.notify(e)
     end
@@ -1122,14 +1122,14 @@ module StripeMerchantAccountManager
     ErrorNotifier.notify(e)
   end
 
-  def self.update_person(user, stripe_account, last_user_compliance_info_id, passphrase, force_address_resync: false, seed_representative_ownership: nil, unclaimed_percent_ownership: nil)
+  def self.update_person(user, stripe_account, last_user_compliance_info_id, force_address_resync: false, seed_representative_ownership: nil, unclaimed_percent_ownership: nil)
     stripe_person = Stripe::Account.list_persons(stripe_account.id, relationship: { representative: true }, limit: 1)["data"].first
     return if stripe_person.nil?
 
     last_user_compliance_info = UserComplianceInfo.find_by_external_id(last_user_compliance_info_id)
     user_compliance_info = user.alive_user_compliance_info
 
-    current_attributes = person_hash(user_compliance_info, passphrase)
+    current_attributes = person_hash(user_compliance_info)
     current_attributes.deep_merge!(relationship: { representative: true })
     # `relationship.title` is otherwise unsent on an update (only creation sets it), so a person whose
     # title Stripe lost can never satisfy `person.<id>.relationship.title`. Fill it only when Stripe
@@ -1156,7 +1156,7 @@ module StripeMerchantAccountManager
       current_attributes.deep_merge!(relationship:)
     end
     diff_attributes = current_attributes
-    last_attributes = person_hash(last_user_compliance_info, passphrase)
+    last_attributes = person_hash(last_user_compliance_info)
 
     if last_attributes
       last_attributes[:email] = nil
@@ -1594,7 +1594,7 @@ module StripeMerchantAccountManager
     end
   end
 
-  def self.update_bank_account(user, passphrase:, notify: true, holder_name_only: false)
+  def self.update_bank_account(user, notify: true, holder_name_only: false)
     validate_for_update(user)
 
     bank_account = user.active_bank_account
@@ -1680,7 +1680,7 @@ module StripeMerchantAccountManager
       end
     end
 
-    attributes = bank_account_hash(bank_account, stripe_account:, passphrase:)
+    attributes = bank_account_hash(bank_account, stripe_account:)
     Stripe::Account.update(stripe_account.id, force_utf8_encoding(attributes))
 
     save_stripe_bank_account_info(bank_account, stripe_account.refresh)
@@ -2467,7 +2467,7 @@ module StripeMerchantAccountManager
   # A recovered account may still hold the bank from the lost request. Linking the seller's
   # current row to that external account would record the wrong payout destination.
   private_class_method
-  def self.align_recovered_account_bank(bank_account, stripe_account, passphrase:)
+  def self.align_recovered_account_bank(bank_account, stripe_account)
     stored_bank_id = stripe_account["metadata"].to_h.with_indifferent_access["bank_account_id"]
     identity_matches = stored_bank_id.blank? || stored_bank_id == bank_account.external_id
     match = matching_stripe_external_account(bank_account, stripe_account) if identity_matches
@@ -2476,7 +2476,7 @@ module StripeMerchantAccountManager
     # An incomplete external-account list cannot prove the current bank is absent.
     raise Stripe::APIError.new("Uncertain Stripe account creation could not be reconciled") if external_accounts_for_link_match(stripe_account).nil?
 
-    Stripe::Account.update(stripe_account.id, force_utf8_encoding(bank_account_hash(bank_account, stripe_account:, passphrase:)))
+    Stripe::Account.update(stripe_account.id, force_utf8_encoding(bank_account_hash(bank_account, stripe_account:)))
     [stripe_account.refresh, nil]
   end
 
@@ -3002,7 +3002,7 @@ module StripeMerchantAccountManager
   end
 
   private_class_method
-  def self.account_hash(user, tos_agreement, user_compliance_info, passphrase:, map_canada_legacy_structures: true)
+  def self.account_hash(user, tos_agreement, user_compliance_info, map_canada_legacy_structures: true)
     hash = {
       metadata: {
         user_id: user.external_id
@@ -3051,10 +3051,10 @@ module StripeMerchantAccountManager
       end
 
       if user_compliance_info.is_business?
-        hash.deep_merge!(company_hash(user_compliance_info, passphrase, map_canada_legacy_structures:))
+        hash.deep_merge!(company_hash(user_compliance_info, map_canada_legacy_structures:))
       else
         hash.deep_merge!(
-          individual: person_hash(user_compliance_info, passphrase)
+          individual: person_hash(user_compliance_info)
         )
       end
     end
@@ -3063,7 +3063,7 @@ module StripeMerchantAccountManager
   end
 
   private_class_method
-  def self.bank_account_hash(bank_account, stripe_account: {}, passphrase:)
+  def self.bank_account_hash(bank_account, stripe_account: {})
     country_code = bank_account.user.alive_user_compliance_info.legal_entity_country_code
     cross_border_payouts_only = Country.new(country_code).supports_stripe_cross_border_payouts?
 
@@ -3073,7 +3073,7 @@ module StripeMerchantAccountManager
       else
         account_number_for_stripe =
           if bank_account.respond_to?(:stripe_account_number)
-            bank_account.stripe_account_number(passphrase)
+            bank_account.stripe_account_number
           else
             bank_account.account_number.gsub(/[ -]/, "")
           end
@@ -3118,7 +3118,7 @@ module StripeMerchantAccountManager
   end
 
   private_class_method
-  def self.person_hash(user_compliance_info, passphrase)
+  def self.person_hash(user_compliance_info)
     if user_compliance_info
       personal_tax_id = user_compliance_info.individual_tax_id
       country_code = user_compliance_info.country_code
@@ -3214,7 +3214,7 @@ module StripeMerchantAccountManager
   end
   private_class_method :company_tax_id_accepted?
 
-  def self.company_hash(user_compliance_info, passphrase, map_canada_legacy_structures: true)
+  def self.company_hash(user_compliance_info, map_canada_legacy_structures: true)
     return unless user_compliance_info.present?
 
     business_tax_id = user_compliance_info.business_tax_id
@@ -3588,7 +3588,7 @@ module StripeMerchantAccountManager
         # Ignore request for card bank account until charges become enabled
         fields_needed.delete_if { |field_needed| field_needed[0] == UserComplianceInfoFields::BANK_ACCOUNT }
       elsif card_account_needs_syncing
-        result = update_bank_account(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        result = update_bank_account(user)
         active_bank_account = user.active_bank_account
         if result == :stripe_unknown_error && active_bank_account
           HandleNewBankAccountWorker.perform_in(5.seconds, active_bank_account.id)
@@ -3823,7 +3823,7 @@ module StripeMerchantAccountManager
     ApplicationRecord.connected_to(role: :writing) do
       return unless user_has_stripe_connect_merchant_account?(user_compliance_info.user)
 
-      update_account(user_compliance_info.user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"), notify:, force_address_resync:, on_provider_mutation:)
+      update_account(user_compliance_info.user, notify:, force_address_resync:, on_provider_mutation:)
     end
   end
 
@@ -3834,7 +3834,7 @@ module StripeMerchantAccountManager
       # A name-only job is for the row that was queued. A newer bank has its own sync.
       return if holder_name_only && bank_account.user.active_bank_account&.id != bank_account.id
 
-      update_bank_account(bank_account.user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"), holder_name_only:)
+      update_bank_account(bank_account.user, holder_name_only:)
     end
   end
 

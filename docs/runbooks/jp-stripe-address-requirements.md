@@ -37,7 +37,6 @@ Run this through the approved production write workflow:
 ```ruby
 StripeMerchantAccountManager.update_account(
   user,
-  passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"),
   force_address_resync: true
 )
 ```

@@ -28,7 +28,7 @@ describe StripeCreateMerchantAccountsWorker, :vcr do
         tos_agreement_2
         bank_account_2
         balance_2
-        StripeMerchantAccountManager.create_account(user_2, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        StripeMerchantAccountManager.create_account(user_2)
       end
 
       it "only queues the users that don't have merchant accounts" do

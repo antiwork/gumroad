@@ -229,8 +229,8 @@ describe PayoutUsersService, :vcr do
 
   context "when the processor_type is 'STRIPE'" do
     let!(:payout_processor_type) { PayoutProcessorType::STRIPE }
-    let(:merchant_account1) { StripeMerchantAccountManager.create_account(user1.reload, passphrase: "1234") }
-    let(:merchant_account2) { StripeMerchantAccountManager.create_account(user2.reload, passphrase: "1234") }
+    let(:merchant_account1) { StripeMerchantAccountManager.create_account(user1.reload) }
+    let(:merchant_account2) { StripeMerchantAccountManager.create_account(user2.reload) }
 
     before do
       create(:ach_account_stripe_succeed, user: user1)

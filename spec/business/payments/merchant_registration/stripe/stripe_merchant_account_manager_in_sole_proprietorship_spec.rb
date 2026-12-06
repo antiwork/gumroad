@@ -6,11 +6,10 @@ require "spec_helper"
 # for `company[tax_id]` there and refuses every save with `tax_id_invalid` (gumroad-private#4085).
 describe StripeMerchantAccountManager, "company tax ID on an India sole proprietorship" do
   let(:user) { create(:user) }
-  let(:passphrase) { GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD") }
 
   def company_hash_for(**attributes)
     info = create(:user_compliance_info_business, user:, **attributes)
-    described_class.send(:company_hash, info, passphrase)[:company]
+    described_class.send(:company_hash, info)[:company]
   end
 
   it "is not sent for an India sole proprietorship" do
@@ -72,7 +71,7 @@ describe StripeMerchantAccountManager, "company tax ID on an India sole propriet
     end
 
     it "does not send the tax ID the earlier company record carried" do
-      described_class.update_account(user, passphrase:)
+      described_class.update_account(user)
 
       companies = sent.filter_map { |params| params[:company] if params.is_a?(Hash) }
       expect(companies).not_to be_empty
