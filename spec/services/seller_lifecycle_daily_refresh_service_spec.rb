@@ -81,6 +81,25 @@ describe SellerLifecycleDailyRefreshService do
     expect(row.net_gmv_90d_cents).to eq(net_of(recent))
   end
 
+  it "marks a seller quiet for 60+ days dormant even when their trailing 90 days halved" do
+    buy!(days_ago: 150, price_cents: 20_000)
+    buy!(days_ago: 100, price_cents: 1_000)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("dormant")
+    expect(row.last_sale_at).to be_within(1.second).of(now - 100.days)
+  end
+
+  it "reads the last sale of a seller with no sale in 365 days from all time" do
+    buy!(days_ago: 400)
+
+    refresh!
+
+    expect(lifecycle_for(seller).last_sale_at).to be_within(1.second).of(now - 400.days)
+  end
+
   it "records reachable audience and the demand signals of the last 24 hours" do
     buy!(days_ago: 200)
     create(:follower, followed_id: seller.id, created_at: now - 1.hour, confirmed_at: now - 1.hour)

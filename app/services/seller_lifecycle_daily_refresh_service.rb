@@ -6,7 +6,9 @@
 # users and purchases are frozen tables: nothing here may change them, and the whole pass is a
 # set of grouped reads over a bounded window plus one upsert per batch of BATCH_SIZE sellers.
 class SellerLifecycleDailyRefreshService
-  BATCH_SIZE = 1_000
+  # Every grouped read is bounded by the rows of one batch: the session budget is 5 minutes per
+  # statement, and 1,000 sellers with heavy histories did not fit (gp#5447).
+  BATCH_SIZE = 200
   ACTIVE_WINDOW = 60.days
   LAPSED_WINDOW = 180.days
   DEMAND_WINDOW = 24.hours
@@ -61,7 +63,7 @@ class SellerLifecycleDailyRefreshService
 
     def rows_for(ids)
       windows = gmv_windows(ids)
-      last_sales = Purchase.successful.where(seller_id: ids).group(:seller_id).maximum(:created_at)
+      last_sales = last_sales_for(ids, windows)
       audience = Follower.active.where(followed_id: ids).group(:followed_id).count
       installments = Installment.where(seller_id: ids).group(:seller_id).maximum(:published_at)
       demand = demand_signals(ids)
@@ -70,7 +72,7 @@ class SellerLifecycleDailyRefreshService
 
       ids.map do |id|
         last_sale_at = last_sales[id]
-        gmv_30d, gmv_90d, gmv_365d, gmv_prior_90d = windows.fetch(id, [0, 0, 0, 0])
+        gmv_30d, gmv_90d, gmv_365d, gmv_prior_90d, = windows.fetch(id, [0, 0, 0, 0])
         account = accounts[id]
         signals = demand[id]
 
@@ -101,11 +103,24 @@ class SellerLifecycleDailyRefreshService
 
       recent.group(:seller_id).pluck(
         :seller_id,
+        Arel.sql("MAX(created_at)"),
         arel_sum_since(now - 30.days),
         arel_sum_since(now - 90.days),
         Arel.sql("SUM(#{NET_GMV})"),
         arel_sum_between(now - 180.days, now - 90.days)
-      ).to_h { |id, gmv_30d, gmv_90d, gmv_365d, gmv_prior_90d| [id, [gmv_30d, gmv_90d, gmv_365d, gmv_prior_90d]] }
+      ).to_h do |id, last_sale_at, gmv_30d, gmv_90d, gmv_365d, gmv_prior_90d|
+        [id, [gmv_30d, gmv_90d, gmv_365d, gmv_prior_90d, last_sale_at]]
+      end
+    end
+
+    # The 365-day read already holds the newest sale of every seller who sold in that window. Only
+    # the rest need the all-time read, which is the one that walks a seller's whole history.
+    def last_sales_for(ids, windows)
+      last_sales = windows.transform_values(&:last)
+      older_ids = ids - last_sales.keys
+      return last_sales if older_ids.empty?
+
+      last_sales.merge(Purchase.successful.where(seller_id: older_ids).group(:seller_id).maximum(:created_at))
     end
 
     def arel_sum_since(time)
@@ -137,10 +152,11 @@ class SellerLifecycleDailyRefreshService
     def state_for(last_sale_at, gmv_90d, gmv_prior_90d)
       return "never_sold" if last_sale_at.nil?
       return "lapsed" if last_sale_at < now - LAPSED_WINDOW
+      # Recency first: a seller quiet for 60 days or more is dormant whatever their GMV did.
+      return "dormant" if last_sale_at < now - ACTIVE_WINDOW
       return "at_risk" if gmv_prior_90d >= AT_RISK_FLOOR_CENTS && gmv_90d * 2 <= gmv_prior_90d
-      return "active" if last_sale_at >= now - ACTIVE_WINDOW
 
-      "dormant"
+      "active"
     end
 
     # A confirmed, unbanned account. Suppression is applied at send time by the mailer; this is the
