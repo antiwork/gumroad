@@ -364,6 +364,27 @@ describe("ProductEdit Layout save gating", () => {
 });
 
 describe("ProductEdit Layout publish and unpublish", () => {
+  it("keeps keyboard focus in the editor while unpublishing", async () => {
+    let finishUnpublish!: () => void;
+    setProductPublished.mockImplementationOnce(
+      () => new Promise((resolve) => (finishUnpublish = () => resolve({ first_published_at: null }))),
+    );
+    product.files = [];
+    product.is_published = true;
+    renderLayout(minor);
+
+    const trigger = screen.getByRole("button", { name: "More product actions" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
+
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(screen.getByRole("status").textContent).toBe("Unpublishing…");
+    finishUnpublish();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("region", { name: "Product editor controls" })),
+    );
+  });
+
   it("re-enables the buttons when unpublishing fails with an unexpected error", async () => {
     const reportErrorSpy = vi.fn();
     vi.stubGlobal("reportError", reportErrorSpy);

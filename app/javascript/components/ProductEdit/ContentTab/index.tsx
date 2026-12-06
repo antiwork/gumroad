@@ -1705,80 +1705,78 @@ export const ContentTab = () => {
         <EvaporateUploaderProvider value={evaporateUploader}>
           <S3UploadConfigProvider value={s3UploadConfig}>
             <Layout
-              headerActions={
+              versionPicker={
                 product.variants.length > 0 ? (
-                  <div className="max-w-sm">
-                    <ComboBox<Variant>
-                      input={(props) => (
-                        <InputGroup {...props} className="cursor-pointer py-3" aria-label="Select a version">
-                          <span className="flex-1 truncate">
-                            {selectedVariant && !product.has_same_rich_content_for_all_variants
-                              ? `Editing: ${selectedVariant.name || "Untitled"}`
-                              : "Editing: All versions"}
-                          </span>
-                          <ChevronDown className="size-5" />
-                        </InputGroup>
-                      )}
-                      options={product.variants}
-                      option={(item, props, index) => (
-                        <>
-                          <div
-                            {...props}
-                            onClick={(e) => {
-                              props.onClick?.(e);
-                              setSelectedVariantId(item.id);
-                            }}
-                            aria-selected={item.id === selectedVariantId}
-                            inert={product.has_same_rich_content_for_all_variants}
-                            className={classNames(
-                              props.className,
-                              product.has_same_rich_content_for_all_variants ? "opacity-30" : undefined,
-                            )}
-                          >
-                            <div className="flex-1">
-                              <h4>{item.name || "Untitled"}</h4>
-                              {item.id === selectedVariant?.id ? (
-                                <small className="block">Editing</small>
-                              ) : product.has_same_rich_content_for_all_variants || item.rich_content.length ? (
-                                <small className="block">
-                                  Last edited on{" "}
-                                  {formatDate(
-                                    (product.has_same_rich_content_for_all_variants
-                                      ? product.rich_content
-                                      : item.rich_content
-                                    ).reduce<Date | null>((acc: Date | null, item: { updated_at: string }) => {
-                                      const date = parseISO(item.updated_at);
-                                      return acc && acc > date ? acc : date;
-                                    }, null) ?? new Date(),
-                                  )}
-                                </small>
-                              ) : (
-                                <small className="block text-muted">No content yet</small>
-                              )}
-                            </div>
-                            {item.id === selectedVariant?.id && (
-                              <CheckCircle pack="filled" className="ml-auto size-5 text-success" />
+                  <ComboBox<Variant>
+                    input={(props) => (
+                      <InputGroup {...props} className="cursor-pointer py-3" aria-label="Select a version">
+                        <span className="flex-1 truncate">
+                          {selectedVariant && !product.has_same_rich_content_for_all_variants
+                            ? `Editing: ${selectedVariant.name || "Untitled"}`
+                            : "Editing: All versions"}
+                        </span>
+                        <ChevronDown className="size-5" />
+                      </InputGroup>
+                    )}
+                    options={product.variants}
+                    option={(item, props, index) => (
+                      <>
+                        <div
+                          {...props}
+                          onClick={(e) => {
+                            props.onClick?.(e);
+                            setSelectedVariantId(item.id);
+                          }}
+                          aria-selected={item.id === selectedVariantId}
+                          inert={product.has_same_rich_content_for_all_variants}
+                          className={classNames(
+                            props.className,
+                            product.has_same_rich_content_for_all_variants ? "opacity-30" : undefined,
+                          )}
+                        >
+                          <div className="flex-1">
+                            <h4>{item.name || "Untitled"}</h4>
+                            {item.id === selectedVariant?.id ? (
+                              <small className="block">Editing</small>
+                            ) : product.has_same_rich_content_for_all_variants || item.rich_content.length ? (
+                              <small className="block">
+                                Last edited on{" "}
+                                {formatDate(
+                                  (product.has_same_rich_content_for_all_variants
+                                    ? product.rich_content
+                                    : item.rich_content
+                                  ).reduce<Date | null>((acc: Date | null, item: { updated_at: string }) => {
+                                    const date = parseISO(item.updated_at);
+                                    return acc && acc > date ? acc : date;
+                                  }, null) ?? new Date(),
+                                )}
+                              </small>
+                            ) : (
+                              <small className="block text-muted">No content yet</small>
                             )}
                           </div>
-                          {index === product.variants.length - 1 ? (
-                            <div className="flex cursor-pointer items-center px-4 py-2">
-                              <Label className="items-center">
-                                <Checkbox
-                                  checked={product.has_same_rich_content_for_all_variants}
-                                  onChange={() => {
-                                    if (!product.has_same_rich_content_for_all_variants && product.variants.length > 1)
-                                      return setConfirmingDiscardVariantContent(true);
-                                    setHasSameRichContent(!product.has_same_rich_content_for_all_variants);
-                                  }}
-                                />
-                                <small className="block">Use the same content for all versions</small>
-                              </Label>
-                            </div>
-                          ) : null}
-                        </>
-                      )}
-                    />
-                  </div>
+                          {item.id === selectedVariant?.id && (
+                            <CheckCircle pack="filled" className="ml-auto size-5 text-success" />
+                          )}
+                        </div>
+                        {index === product.variants.length - 1 ? (
+                          <div className="flex cursor-pointer items-center px-4 py-2">
+                            <Label className="items-center">
+                              <Checkbox
+                                checked={product.has_same_rich_content_for_all_variants}
+                                onChange={() => {
+                                  if (!product.has_same_rich_content_for_all_variants && product.variants.length > 1)
+                                    return setConfirmingDiscardVariantContent(true);
+                                  setHasSameRichContent(!product.has_same_rich_content_for_all_variants);
+                                }}
+                              />
+                              <small className="block">Use the same content for all versions</small>
+                            </Label>
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                  />
                 ) : null
               }
             >

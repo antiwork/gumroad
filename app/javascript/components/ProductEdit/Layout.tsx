@@ -10,6 +10,7 @@ import { ResponseError } from "$app/utils/request";
 import { Button, NavigationButton } from "$app/components/Button";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
 import { useDomains } from "$app/components/DomainSettings";
+import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { Preview } from "$app/components/Preview";
 import { PreviewChrome, PreviewSidebar, WithPreviewSidebar } from "$app/components/PreviewSidebar";
@@ -125,7 +126,7 @@ export const Layout = ({
   children,
   preview,
   isLoading = false,
-  headerActions,
+  versionPicker,
   previewScaleFactor = 0.4,
   showBorder = true,
   showNavigationButton = true,
@@ -134,7 +135,7 @@ export const Layout = ({
   children: React.ReactNode;
   preview?: React.ReactNode;
   isLoading?: boolean;
-  headerActions?: React.ReactNode;
+  versionPicker?: React.ReactNode;
   previewScaleFactor?: number;
   showBorder?: boolean;
   showNavigationButton?: boolean;
@@ -175,6 +176,7 @@ export const Layout = ({
       : null;
 
   const headerRef = usePageHeaderOffset();
+  const moreActionsRef = React.useRef<HTMLButtonElement>(null);
   const [isPublishing, setIsPublishing] = React.useState(false);
   const setPublished = async (published: boolean) => {
     try {
@@ -189,6 +191,9 @@ export const Layout = ({
       // The publish request is what records the date, so take it from the response — otherwise
       // the editor keeps showing the listing as never published until a full reload.
       const { first_published_at } = await setProductPublished(uniquePermalink, published);
+      if (!published && moreActionsRef.current?.matches(":focus")) {
+        moreActionsRef.current.closest<HTMLElement>('[role="region"]')?.focus();
+      }
       updateProduct({
         is_published: published,
         ...(first_published_at ? { first_published_at } : {}),
@@ -337,6 +342,7 @@ export const Layout = ({
       <form className="hidden" data-id={uniquePermalink} id="edit-link-basic-form" />
       <EditorHeader
         headerRef={headerRef}
+        versionPicker={versionPicker}
         sections={
           <Tabs className="gap-0.5">
             {sections.map(({ id, label, path }) => (
@@ -381,8 +387,12 @@ export const Layout = ({
                   asChild
                   className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current focus-visible:outline-solid"
                 >
-                  <Button size="icon" className="size-11" aria-label="More product actions" disabled={isBusy}>
-                    <DotsHorizontalRounded className="size-5" />
+                  <Button ref={moreActionsRef} size="icon" className="size-11" aria-label="More product actions">
+                    {isPublishing ? (
+                      <LoadingSpinner className="size-5" aria-hidden="true" />
+                    ) : (
+                      <DotsHorizontalRounded className="size-5" />
+                    )}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="end" className="p-1" aria-label="More product actions">
@@ -393,6 +403,9 @@ export const Layout = ({
                   </PopoverClose>
                 </PopoverContent>
               </Popover>
+              <span className="sr-only" role="status">
+                {isPublishing ? "Unpublishing…" : null}
+              </span>
             </>
           ) : tab === "product" && !isCoffee ? (
             <Button
@@ -429,7 +442,6 @@ export const Layout = ({
           )
         }
       />
-      {headerActions ? <div className="border-b border-border px-4 py-2 md:px-8">{headerActions}</div> : null}
       {preview ? (
         <WithPreviewSidebar className="flex-1">
           {children}
