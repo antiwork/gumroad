@@ -353,6 +353,33 @@ describe Api::V2::LinksController do
         expect(@user.links.last.custom_attributes).to eq([{ "name" => "Pages", "value" => "40" }, { "name" => "Format", "value" => "PDF" }])
       end
 
+      it "keeps additional_details on a product whose type has template defaults" do
+        post @action, params: @params.merge(
+          native_type: "ebook",
+          additional_details: [{ name: "Format", value: "PDF" }]
+        )
+
+        expect(response).to be_successful
+        expect(@user.links.last.native_type).to eq("ebook")
+        expect(@user.links.last.custom_attributes).to eq([{ "name" => "Format", "value" => "PDF" }])
+        expect(response.parsed_body["product"]["additional_details"]).to eq([{ "name" => "Format", "value" => "PDF" }])
+      end
+
+      it "keeps an explicitly empty additional_details list on a product whose type has template defaults" do
+        post @action, params: @params.merge(native_type: "ebook", additional_details: []), as: :json
+
+        expect(response).to be_successful
+        expect(@user.links.last.custom_attributes).to eq([])
+        expect(response.parsed_body["product"]["additional_details"]).to eq([])
+      end
+
+      it "seeds the template defaults when a product type has them and no additional_details is sent" do
+        post @action, params: @params.merge(native_type: "ebook")
+
+        expect(response).to be_successful
+        expect(@user.links.last.custom_attributes).to eq([{ "name" => "Pages", "value" => "" }])
+      end
+
       it "rejects additional_details that is not an array of rows" do
         post @action, params: @params.merge(additional_details: "Pages: 40")
 
