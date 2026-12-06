@@ -885,6 +885,52 @@ describe GdprDataErasureService do
       end
     end
 
+    describe "the incomplete-erasure notes" do
+      def live_payout_notes(user)
+        user.comments.with_type_payout_note.alive.order(:id).pluck(:content)
+      end
+
+      it "retracts its own unfinished-step note once a later run reports success" do
+        allow(CheckoutPageView).to receive(:erase!).and_raise(Faraday::ConnectionFailed, "elasticsearch down")
+        expect(described_class.new(user, performed_by: admin).perform![:success]).to be(false)
+        expect(live_payout_notes(user)).to include(a_string_including("checkout page view"))
+
+        allow(CheckoutPageView).to receive(:erase!).and_call_original
+        expect(described_class.new(user.reload, performed_by: admin).perform![:success]).to be(true)
+
+        expect(live_payout_notes(user)).to be_empty
+        # Retracted, not destroyed: the record of what was reported stays readable.
+        expect(user.comments.with_type_payout_note.deleted.pluck(:content)).to include(a_string_including("checkout page view"))
+      end
+
+      it "leaves a payout pipeline note on the account alone" do
+        allow(CheckoutPageView).to receive(:erase!).and_raise(Faraday::ConnectionFailed, "elasticsearch down")
+        described_class.new(user, performed_by: admin).perform!
+        user.add_payout_note(content: "Payout was skipped because the balance was under the minimum.")
+
+        allow(CheckoutPageView).to receive(:erase!).and_call_original
+        described_class.new(user.reload, performed_by: admin).perform!
+
+        expect(live_payout_notes(user)).to eq(["Payout was skipped because the balance was under the minimum."])
+      end
+
+      it "keeps a note another erasure of the same account wrote while this one ran" do
+        concurrent_note = "GDPR: Erasure incomplete: checkout page view records could not be deleted."
+        write_note = lambda do
+          user.reload.add_payout_note(
+            content: concurrent_note,
+            seller_visible: false,
+            json_data: { GdprDataErasureService::INCOMPLETE_ERASURE_NOTE_FLAG => true },
+          )
+        end
+        allow(CheckoutPageView).to receive(:erase!).and_wrap_original { |m, **kw| write_note.call; m.call(**kw) }
+
+        expect(described_class.new(user, performed_by: admin).perform![:success]).to be(true)
+
+        expect(live_payout_notes(user)).to eq([concurrent_note])
+      end
+    end
+
     it "clears the ip address and browser guid from the user's discover searches and utm visits" do
       search = DiscoverSearch.create!(user:, query: "art", ip_address: "1.2.3.4", browser_guid: "gdpr-search-guid")
       other = DiscoverSearch.create!(user: create(:user), query: "art", ip_address: "5.6.7.8", browser_guid: "gdpr-other-guid")
