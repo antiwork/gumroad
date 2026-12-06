@@ -31,13 +31,9 @@ export const joinServer = async (
   token?: string | null,
 ): Promise<{ ok: true; serverName: string } | { ok: false }> => {
   const response = await request({
-    method: "GET",
-    url: Routes.join_server_integrations_discord_index_path({
-      format: "json",
-      code,
-      purchase_id: purchaseId,
-      token: token ?? undefined,
-    }),
+    method: "POST",
+    url: Routes.join_server_integrations_discord_index_path({ format: "json" }),
+    data: { code, purchase_id: purchaseId, token: token ?? undefined },
     accept: "json",
   });
   if (response.ok) {
@@ -55,12 +51,9 @@ export const leaveServer = async (
   token?: string | null,
 ): Promise<{ ok: true; serverName: string } | { ok: false }> => {
   const response = await request({
-    method: "GET",
-    url: Routes.leave_server_integrations_discord_index_path({
-      format: "json",
-      purchase_id: purchaseId,
-      token: token ?? undefined,
-    }),
+    method: "POST",
+    url: Routes.leave_server_integrations_discord_index_path({ format: "json" }),
+    data: { purchase_id: purchaseId, token: token ?? undefined },
     accept: "json",
   });
   if (response.ok) {

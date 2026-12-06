@@ -1105,8 +1105,8 @@ Rails.application.routes.draw do
         collection do
           get :oauth_redirect
           get :server_info
-          get :join_server
-          get :leave_server
+          post :join_server
+          post :leave_server
         end
       end
 
@@ -1594,8 +1594,8 @@ Rails.application.routes.draw do
       resources :discord, only: [], format: :json do
         collection do
           get :oauth_redirect
-          get :join_server
-          get :leave_server
+          post :join_server
+          post :leave_server
         end
       end
     end

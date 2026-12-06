@@ -186,7 +186,7 @@ describe Integrations::DiscordController do
     end
   end
 
-  describe "GET join_server" do
+  describe "POST join_server" do
     let(:user_id) { "user-0" }
     let(:integration) { create(:discord_integration) }
     let(:product) { create(:product, active_integrations: [integration]) }
@@ -208,7 +208,7 @@ describe Integrations::DiscordController do
       WebMock.stub_request(:put, "#{Discordrb::API.api_base}/guilds/0/members/#{user_id}").to_return(status: 201)
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
       end.to change { PurchaseIntegration.count }.by(1)
 
       purchase_discord_integration = PurchaseIntegration.last
@@ -223,7 +223,7 @@ describe Integrations::DiscordController do
       sign_out buyer
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
       end.not_to change { PurchaseIntegration.count }
 
       expect(response.parsed_body).to eq({ "success" => false })
@@ -233,7 +233,7 @@ describe Integrations::DiscordController do
       other_purchase = create(:free_purchase, link: product, purchaser: create(:user))
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: other_purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: other_purchase.external_id }
       end.not_to change { PurchaseIntegration.count }
 
       expect(response.parsed_body).to eq({ "success" => false })
@@ -258,7 +258,7 @@ describe Integrations::DiscordController do
       WebMock.stub_request(:put, "#{Discordrb::API.api_base}/guilds/0/members/#{user_id}").to_return(status: 201)
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id, token: redirect.token }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id, token: redirect.token }
       end.to change { PurchaseIntegration.count }.by(1)
 
       expect(response.status).to eq(200)
@@ -271,7 +271,7 @@ describe Integrations::DiscordController do
       sign_out buyer
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id, token: redirect.token }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id, token: redirect.token }
       end.not_to change { PurchaseIntegration.count }
 
       expect(response.parsed_body).to eq({ "success" => false })
@@ -281,7 +281,7 @@ describe Integrations::DiscordController do
       sign_out buyer
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id, token: { x: "y" } }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id, token: { x: "y" } }
       end.not_to change { PurchaseIntegration.count }
 
       expect(response.status).to eq(200)
@@ -308,7 +308,7 @@ describe Integrations::DiscordController do
       WebMock.stub_request(:put, "#{Discordrb::API.api_base}/guilds/0/members/#{user_id}").to_return(status: 201)
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
       end.to change { PurchaseIntegration.count }.by(1)
 
       purchase_discord_integration = PurchaseIntegration.last
@@ -321,7 +321,7 @@ describe Integrations::DiscordController do
 
     it "fails if code is not passed" do
       expect do
-        get :join_server, format: :json, params: { purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { purchase_id: purchase.external_id }
       end.to change { PurchaseIntegration.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -330,7 +330,7 @@ describe Integrations::DiscordController do
 
     it "fails if purchase_id is not passed" do
       expect do
-        get :join_server, format: :json, params: { code: "test_code" }
+        post :join_server, format: :json, params: { code: "test_code" }
       end.to change { PurchaseIntegration.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -343,7 +343,7 @@ describe Integrations::DiscordController do
         to_return(status: 500)
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
       end.to change { PurchaseIntegration.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -356,7 +356,7 @@ describe Integrations::DiscordController do
         to_return(status: 200, headers: { content_type: "application/json" })
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
       end.to change { PurchaseIntegration.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -375,7 +375,7 @@ describe Integrations::DiscordController do
         to_return(status: 401, body: { code: Discordrb::Errors::Unauthorized.code }.to_json)
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
       end.to change { PurchaseIntegration.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -398,7 +398,7 @@ describe Integrations::DiscordController do
       WebMock.stub_request(:put, "#{Discordrb::API.api_base}/guilds/0/members/#{user_id}").to_return(status: 403)
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
       end.to change { PurchaseIntegration.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -423,7 +423,7 @@ describe Integrations::DiscordController do
       WebMock.stub_request(:put, "#{Discordrb::API.api_base}/guilds/0/members/#{user_id}").to_return(status: 403)
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
       end.to change { PurchaseIntegration.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -442,7 +442,7 @@ describe Integrations::DiscordController do
         to_return(status: 200, body: "<html>upstream connect error</html>", headers: { content_type: "text/html" })
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
       end.not_to change { PurchaseIntegration.count }
 
       expect(response.status).to eq(200)
@@ -455,7 +455,7 @@ describe Integrations::DiscordController do
         to_return(status: 200, body: "<html>502 Bad Gateway</html>", headers: { content_type: "text/html" })
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
       end.not_to change { PurchaseIntegration.count }
 
       expect(response.status).to eq(200)
@@ -467,7 +467,7 @@ describe Integrations::DiscordController do
         purchase.update!(stripe_refunded: true)
 
         expect do
-          get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+          post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
         end.not_to change { PurchaseIntegration.count }
 
         expect(response.parsed_body).to eq({ "success" => false })
@@ -479,7 +479,7 @@ describe Integrations::DiscordController do
         sign_out buyer
 
         expect do
-          get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id, token: redirect.token }
+          post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id, token: redirect.token }
         end.not_to change { PurchaseIntegration.count }
 
         expect(response.parsed_body).to eq({ "success" => false })
@@ -489,7 +489,7 @@ describe Integrations::DiscordController do
         purchase.update!(chargeback_date: 1.day.ago)
 
         expect do
-          get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+          post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
         end.not_to change { PurchaseIntegration.count }
 
         expect(response.parsed_body).to eq({ "success" => false })
@@ -499,7 +499,7 @@ describe Integrations::DiscordController do
         purchase.update!(is_access_revoked: true)
 
         expect do
-          get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+          post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
         end.not_to change { PurchaseIntegration.count }
 
         expect(response.parsed_body).to eq({ "success" => false })
@@ -511,7 +511,7 @@ describe Integrations::DiscordController do
         purchase.update!(subscription:)
 
         expect do
-          get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+          post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
         end.not_to change { PurchaseIntegration.count }
 
         expect(response.parsed_body).to eq({ "success" => false })
@@ -536,7 +536,7 @@ describe Integrations::DiscordController do
       allow(PurchaseIntegration).to receive(:save).and_raise(ActiveRecord::ActiveRecordError)
 
       expect do
-        get :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
+        post :join_server, format: :json, params: { code: "test_code", purchase_id: purchase.external_id }
       end.to change { PurchaseIntegration.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -544,7 +544,7 @@ describe Integrations::DiscordController do
     end
   end
 
-  describe "GET leave_server" do
+  describe "POST leave_server" do
     let(:user_id) { "user-0" }
     let(:integration) { create(:discord_integration) }
     let(:product) { create(:product, active_integrations: [integration]) }
@@ -556,7 +556,7 @@ describe Integrations::DiscordController do
       WebMock.stub_request(:delete, "#{Discordrb::API.api_base}/guilds/0/members/#{user_id}").to_return(status: 204)
 
       expect do
-        get :leave_server, format: :json, params: { purchase_id: purchase.external_id }
+        post :leave_server, format: :json, params: { purchase_id: purchase.external_id }
       end.to change { purchase.live_purchase_integrations.reload.count }.by(-1)
 
       expect(response.status).to eq(200)
@@ -568,7 +568,7 @@ describe Integrations::DiscordController do
       sign_out buyer
 
       expect do
-        get :leave_server, format: :json, params: { purchase_id: purchase.external_id }
+        post :leave_server, format: :json, params: { purchase_id: purchase.external_id }
       end.to change { purchase.live_purchase_integrations.reload.count }.by(0)
 
       expect(response.parsed_body).to eq({ "success" => false })
@@ -582,7 +582,7 @@ describe Integrations::DiscordController do
       WebMock.stub_request(:delete, "#{Discordrb::API.api_base}/guilds/0/members/#{user_id}").to_return(status: 204)
 
       expect do
-        get :leave_server, format: :json, params: { purchase_id: purchase.external_id, token: redirect.token }
+        post :leave_server, format: :json, params: { purchase_id: purchase.external_id, token: redirect.token }
       end.to change { purchase.live_purchase_integrations.reload.count }.by(-1)
 
       expect(response.status).to eq(200)
@@ -596,7 +596,7 @@ describe Integrations::DiscordController do
       sign_out buyer
 
       expect do
-        get :leave_server, format: :json, params: { purchase_id: purchase.external_id, token: redirect.token }
+        post :leave_server, format: :json, params: { purchase_id: purchase.external_id, token: redirect.token }
       end.not_to change { purchase.live_purchase_integrations.reload.count }
 
       expect(response.parsed_body).to eq({ "success" => false })
@@ -607,7 +607,7 @@ describe Integrations::DiscordController do
       sign_out buyer
 
       expect do
-        get :leave_server, format: :json, params: { purchase_id: purchase.external_id, token: { x: "y" } }
+        post :leave_server, format: :json, params: { purchase_id: purchase.external_id, token: { x: "y" } }
       end.not_to change { purchase.live_purchase_integrations.reload.count }
 
       expect(response.status).to eq(200)
@@ -619,7 +619,7 @@ describe Integrations::DiscordController do
       create(:purchase_integration, integration:, purchase: other_purchase, discord_user_id: user_id)
 
       expect do
-        get :leave_server, format: :json, params: { purchase_id: other_purchase.external_id }
+        post :leave_server, format: :json, params: { purchase_id: other_purchase.external_id }
       end.not_to change { other_purchase.live_purchase_integrations.reload.count }
 
       expect(response.parsed_body).to eq({ "success" => false })
@@ -631,7 +631,7 @@ describe Integrations::DiscordController do
       WebMock.stub_request(:delete, "#{Discordrb::API.api_base}/guilds/0/members/#{user_id}").to_return(exception: Discordrb::Errors::UnknownServer)
 
       expect do
-        get :leave_server, format: :json, params: { purchase_id: purchase.external_id }
+        post :leave_server, format: :json, params: { purchase_id: purchase.external_id }
       end.to change { purchase.live_purchase_integrations.reload.count }.by(-1)
 
       expect(response.status).to eq(200)
@@ -644,7 +644,7 @@ describe Integrations::DiscordController do
         purchase.update!(stripe_refunded: true)
 
         expect do
-          get :leave_server, format: :json, params: { purchase_id: purchase.external_id }
+          post :leave_server, format: :json, params: { purchase_id: purchase.external_id }
         end.not_to change { purchase.live_purchase_integrations.reload.count }
 
         expect(response.parsed_body).to eq({ "success" => false })
@@ -657,7 +657,7 @@ describe Integrations::DiscordController do
         sign_out buyer
 
         expect do
-          get :leave_server, format: :json, params: { purchase_id: purchase.external_id, token: redirect.token }
+          post :leave_server, format: :json, params: { purchase_id: purchase.external_id, token: redirect.token }
         end.not_to change { purchase.live_purchase_integrations.reload.count }
 
         expect(response.parsed_body).to eq({ "success" => false })
@@ -668,7 +668,7 @@ describe Integrations::DiscordController do
         purchase.update!(is_access_revoked: true)
 
         expect do
-          get :leave_server, format: :json, params: { purchase_id: purchase.external_id }
+          post :leave_server, format: :json, params: { purchase_id: purchase.external_id }
         end.not_to change { purchase.live_purchase_integrations.reload.count }
 
         expect(response.parsed_body).to eq({ "success" => false })
@@ -681,7 +681,7 @@ describe Integrations::DiscordController do
         purchase.update!(subscription:)
 
         expect do
-          get :leave_server, format: :json, params: { purchase_id: purchase.external_id }
+          post :leave_server, format: :json, params: { purchase_id: purchase.external_id }
         end.not_to change { purchase.live_purchase_integrations.reload.count }
 
         expect(response.parsed_body).to eq({ "success" => false })
@@ -690,7 +690,7 @@ describe Integrations::DiscordController do
 
     it "fails if purchase_id is not passed" do
       expect do
-        get :leave_server, format: :json, params: {}
+        post :leave_server, format: :json, params: {}
       end.to change { purchase.live_purchase_integrations.reload.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -701,7 +701,7 @@ describe Integrations::DiscordController do
       purchase = create(:free_purchase, purchaser: buyer)
 
       expect do
-        get :leave_server, format: :json, params: { purchase_id: purchase.external_id }
+        post :leave_server, format: :json, params: { purchase_id: purchase.external_id }
       end.to change { purchase.live_purchase_integrations.reload.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -710,7 +710,7 @@ describe Integrations::DiscordController do
 
     it "fails if purchased product does not have an activated integration" do
       expect do
-        get :leave_server, format: :json, params: { purchase_id: purchase.external_id }
+        post :leave_server, format: :json, params: { purchase_id: purchase.external_id }
       end.to change { purchase.live_purchase_integrations.reload.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -721,7 +721,7 @@ describe Integrations::DiscordController do
       WebMock.stub_request(:delete, "#{Discordrb::API.api_base}/guilds/0/members/#{user_id}").to_return(status: 500)
 
       expect do
-        get :leave_server, format: :json, params: { purchase_id: purchase.external_id }
+        post :leave_server, format: :json, params: { purchase_id: purchase.external_id }
       end.to change { purchase.live_purchase_integrations.reload.count }.by(0)
 
       expect(response.status).to eq(200)
@@ -734,7 +734,7 @@ describe Integrations::DiscordController do
       WebMock.stub_request(:delete, "#{Discordrb::API.api_base}/guilds/0/members/#{user_id}").to_return(exception: Discordrb::Errors::NoPermission)
 
       expect do
-        get :leave_server, format: :json, params: { purchase_id: purchase.external_id }
+        post :leave_server, format: :json, params: { purchase_id: purchase.external_id }
       end.to change { purchase.live_purchase_integrations.reload.count }.by(0)
 
       expect(response.status).to eq(200)
