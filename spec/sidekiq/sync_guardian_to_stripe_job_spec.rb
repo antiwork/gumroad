@@ -17,7 +17,7 @@ describe SyncGuardianToStripeJob do
     merchant_account = create(:merchant_account, user: seller, charge_processor_merchant_id: "acct_spec_guardian_sync")
     expect(Stripe::Account).to receive(:retrieve)
       .with(merchant_account.charge_processor_merchant_id).and_return(stripe_account)
-    expect(StripeGuardianManager).to receive(:sync).with(seller, stripe_account, passphrase: anything)
+    expect(StripeGuardianManager).to receive(:sync).with(seller, stripe_account)
 
     described_class.new.perform(seller.id)
   end
@@ -43,7 +43,7 @@ describe SyncGuardianToStripeJob do
 
     expect(Stripe::Account).to receive(:retrieve)
       .with(merchant_account.charge_processor_merchant_id).and_return(stripe_account)
-    expect(StripeGuardianManager).to receive(:sync).with(seller, stripe_account, passphrase: anything)
+    expect(StripeGuardianManager).to receive(:sync).with(seller, stripe_account)
 
     described_class.new.perform(seller.id)
   end

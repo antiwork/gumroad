@@ -6,6 +6,6 @@ class CreateStripeMerchantAccountWorker
 
   def perform(user_id)
     user = User.find(user_id)
-    StripeMerchantAccountManager.create_account(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+    StripeMerchantAccountManager.create_account(user)
   end
 end

@@ -205,7 +205,7 @@ class Settings::PaymentsController < Settings::BaseController
     # we can create a stripe merchant account for them if they don't already have one.
     if create_stripe_account
       begin
-        StripeMerchantAccountManager.create_account(current_seller, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        StripeMerchantAccountManager.create_account(current_seller)
       rescue Stripe::StripeError, MerchantRegistrationUserNotReadyError => e
         if e.is_a?(Stripe::InvalidRequestError) && e.code == "postal_code_invalid"
           country = current_seller.fetch_or_build_user_compliance_info.legal_entity_country

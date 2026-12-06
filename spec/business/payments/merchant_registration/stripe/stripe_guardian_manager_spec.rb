@@ -3,7 +3,6 @@
 require "spec_helper"
 
 describe StripeGuardianManager do
-  let(:passphrase) { GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD") }
   let(:stripe_account_id) { "acct_test_guardian" }
   let(:user) { create(:user) }
 
@@ -34,7 +33,7 @@ describe StripeGuardianManager do
     it "creates a legal-guardian person and records the id Stripe assigns" do
       create_compliance_info(guardian_record: guardian)
 
-      described_class.sync(user, stripe_account, passphrase:)
+      described_class.sync(user, stripe_account)
 
       sent = nil
       expect(Stripe::Account).to have_received(:create_person) { |_, params| sent = params }
@@ -66,7 +65,7 @@ describe StripeGuardianManager do
       )
       create_compliance_info(guardian_record: guardian)
 
-      described_class.sync(user, stripe_account, passphrase:)
+      described_class.sync(user, stripe_account)
 
       expect(Stripe::Account).to have_received(:update_person).with(
         stripe_account_id,
@@ -84,7 +83,7 @@ describe StripeGuardianManager do
       )
       create_compliance_info(guardian_record: guardian)
 
-      described_class.sync(user, stripe_account, passphrase:)
+      described_class.sync(user, stripe_account)
 
       expect(Stripe::Account).to have_received(:list_persons).with(
         stripe_account_id, relationship: { legal_guardian: true }, limit: 1
@@ -103,7 +102,7 @@ describe StripeGuardianManager do
       )
       create_compliance_info(guardian_record: guardian)
 
-      described_class.sync(user, stripe_account, passphrase:)
+      described_class.sync(user, stripe_account)
 
       expect(guardian.reload.stripe_person_id).to eq("person_guardian_orphan")
     end
@@ -118,7 +117,7 @@ describe StripeGuardianManager do
       )
       create_compliance_info(guardian_record: guardian)
 
-      described_class.sync(user, stripe_account, passphrase:)
+      described_class.sync(user, stripe_account)
 
       expect(guardian.reload.stripe_person_id).to eq("person_shared")
       expect(superseded.reload.stripe_person_id).to be_nil
@@ -132,7 +131,7 @@ describe StripeGuardianManager do
         .and_raise(Stripe::InvalidRequestError.new("No such person: 'person_gone'", nil, code: "resource_missing"))
       create_compliance_info(guardian_record: guardian)
 
-      described_class.sync(user, stripe_account, passphrase:)
+      described_class.sync(user, stripe_account)
 
       expect(Stripe::Account).to have_received(:create_person)
       expect(guardian.reload.stripe_person_id).to eq("person_guardian_new")
@@ -143,7 +142,7 @@ describe StripeGuardianManager do
       guardian.update!(stripe_tos_accepted: true, stripe_tos_accepted_at: accepted_at, stripe_tos_ip: "203.0.113.7")
       create_compliance_info(guardian_record: guardian)
 
-      described_class.sync(user, stripe_account, passphrase:)
+      described_class.sync(user, stripe_account)
 
       expect(Stripe::Account).to have_received(:create_person).with(
         stripe_account_id,
@@ -163,7 +162,7 @@ describe StripeGuardianManager do
       guardian.update!(stripe_tos_accepted: true, stripe_tos_ip: nil)
       create_compliance_info(guardian_record: guardian)
 
-      described_class.sync(user, stripe_account, passphrase:)
+      described_class.sync(user, stripe_account)
 
       expect(guardian.reload).to have_attributes(has_completed_info?: false, stripe_person_id: nil)
       expect(Stripe::Account).not_to have_received(:create_person)
@@ -173,7 +172,7 @@ describe StripeGuardianManager do
       guardian.update!(stripe_tos_accepted: true, stripe_tos_accepted_at: nil)
       create_compliance_info(guardian_record: guardian)
 
-      described_class.sync(user, stripe_account, passphrase:)
+      described_class.sync(user, stripe_account)
 
       # Anchored on the predicate so the spec records WHY sync declined, not merely that it did.
       expect(guardian.reload.has_completed_info?).to be(false)
@@ -188,7 +187,7 @@ describe StripeGuardianManager do
       guardian.update!(stripe_tos_accepted: true, stripe_tos_accepted_at: nil, stripe_tos_ip: "1.2.3.4")
       compliance_info = create_compliance_info(guardian_record: guardian)
 
-      hash = described_class.send(:person_hash, guardian.reload, compliance_info, passphrase:)
+      hash = described_class.send(:person_hash, guardian.reload, compliance_info)
 
       expect(hash).not_to have_key(:additional_tos_acceptances)
     end
@@ -198,7 +197,7 @@ describe StripeGuardianManager do
       guardian.update!(stripe_tos_accepted: true, stripe_tos_accepted_at: accepted_at, stripe_tos_ip: "1.2.3.4")
       compliance_info = create_compliance_info(guardian_record: guardian)
 
-      hash = described_class.send(:person_hash, guardian.reload, compliance_info, passphrase:)
+      hash = described_class.send(:person_hash, guardian.reload, compliance_info)
 
       expect(hash[:additional_tos_acceptances]).to eq(
         account: { date: accepted_at.to_i, ip: "1.2.3.4" }
@@ -211,7 +210,7 @@ describe StripeGuardianManager do
       guardian.update!(nationality: nil)
       compliance_info = create_compliance_info(guardian_record: guardian)
 
-      hash = described_class.send(:person_hash, guardian.reload, compliance_info, passphrase:)
+      hash = described_class.send(:person_hash, guardian.reload, compliance_info)
 
       expect(hash).not_to have_key(:nationality)
     end
@@ -220,7 +219,7 @@ describe StripeGuardianManager do
       guardian.update!(nationality: "GR")
       compliance_info = create_compliance_info(guardian_record: guardian)
 
-      hash = described_class.send(:person_hash, guardian.reload, compliance_info, passphrase:)
+      hash = described_class.send(:person_hash, guardian.reload, compliance_info)
 
       expect(hash[:nationality]).to eq("GR")
     end
@@ -229,7 +228,7 @@ describe StripeGuardianManager do
       it "does nothing for a seller who is over 18" do
         create_compliance_info(birthday: 30.years.ago.to_date, guardian_record: guardian)
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).not_to have_received(:create_person)
         expect(Stripe::Account).not_to have_received(:update_person)
@@ -240,7 +239,7 @@ describe StripeGuardianManager do
       it "does nothing for an under-18 seller in an unsupported country" do
         create_compliance_info(country: "Germany", guardian_record: guardian)
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).not_to have_received(:create_person)
       end
@@ -248,7 +247,7 @@ describe StripeGuardianManager do
       it "does nothing when no guardian is attached" do
         create_compliance_info
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).not_to have_received(:create_person)
       end
@@ -259,7 +258,7 @@ describe StripeGuardianManager do
         guardian.update!(street_address: nil)
         create_compliance_info(guardian_record: guardian)
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).not_to have_received(:create_person)
       end
@@ -268,7 +267,7 @@ describe StripeGuardianManager do
         create_compliance_info(guardian_record: guardian)
         guardian.mark_deleted!
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).not_to have_received(:create_person)
       end
@@ -279,7 +278,7 @@ describe StripeGuardianManager do
         guardian.update!(individual_tax_id: "123456789")
         create_compliance_info(guardian_record: guardian)
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).to have_received(:create_person).with(
           stripe_account_id, hash_including(id_number: "123456789")
@@ -290,7 +289,7 @@ describe StripeGuardianManager do
         guardian.update!(individual_tax_id: "6789")
         create_compliance_info(guardian_record: guardian)
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         sent = nil
         expect(Stripe::Account).to have_received(:create_person) { |_, params| sent = params }
@@ -304,7 +303,7 @@ describe StripeGuardianManager do
         guardian.update!(country: "Germany", state: nil, individual_tax_id: "6789")
         create_compliance_info(guardian_record: guardian)
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         sent = nil
         expect(Stripe::Account).to have_received(:create_person) { |_, params| sent = params }
@@ -319,7 +318,7 @@ describe StripeGuardianManager do
         guardian.update!(individual_tax_id: "1234567")
         create_compliance_info(guardian_record: guardian)
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         sent = nil
         expect(Stripe::Account).to have_received(:create_person) { |_, params| sent = params }
@@ -359,7 +358,7 @@ describe StripeGuardianManager do
           Stripe::StripeObject.construct_from(id: "person_from_sibling")
         )
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).not_to have_received(:create_person)
         expect(Stripe::Account).to have_received(:update_person).with(
@@ -375,7 +374,7 @@ describe StripeGuardianManager do
           Stripe::StripeObject.construct_from(id: "person_guardian_new")
         end
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(held).to be_present
         expect($redis.get("stripe_guardian_sync:#{stripe_account_id}")).to be_nil
@@ -388,7 +387,7 @@ describe StripeGuardianManager do
         stub_const("#{described_class}::SYNC_LOCK_WAIT_TIMEOUT", 0.seconds)
         $redis.set("stripe_guardian_sync:#{stripe_account_id}", "someone-else")
 
-        expect { described_class.sync(user, stripe_account, passphrase:) }
+        expect { described_class.sync(user, stripe_account) }
           .to raise_error(StripeGuardianManager::SyncLockUnavailable)
         expect(Stripe::Account).not_to have_received(:create_person)
         # The other holder's lock must survive: releasing it would let both syncs run after all.
@@ -401,7 +400,7 @@ describe StripeGuardianManager do
         create_compliance_info(guardian_record: guardian)
         allow($redis).to receive(:set).and_raise(Redis::CannotConnectError, "no connection")
 
-        expect { described_class.sync(user, stripe_account, passphrase:) }
+        expect { described_class.sync(user, stripe_account) }
           .to raise_error(StripeGuardianManager::SyncLockUnavailable, /Redis unavailable/)
         expect(Stripe::Account).not_to have_received(:create_person)
       end
@@ -410,7 +409,7 @@ describe StripeGuardianManager do
         create_compliance_info(guardian_record: guardian)
         allow($redis).to receive(:set).and_raise(RedisClient::ConnectionError, "closed")
 
-        expect { described_class.sync(user, stripe_account, passphrase:) }
+        expect { described_class.sync(user, stripe_account) }
           .to raise_error(StripeGuardianManager::SyncLockUnavailable)
         expect(Stripe::Account).not_to have_received(:create_person)
       end
@@ -423,7 +422,7 @@ describe StripeGuardianManager do
           .and_return(Stripe::StripeObject.construct_from(id: "person_guardian_new"))
         allow($redis).to receive(:eval).and_raise(Redis::CannotConnectError, "no connection")
 
-        expect { described_class.sync(user, stripe_account, passphrase:) }.not_to raise_error
+        expect { described_class.sync(user, stripe_account) }.not_to raise_error
         expect(guardian.reload.stripe_person_id).to eq("person_guardian_new")
       end
 
@@ -442,7 +441,7 @@ describe StripeGuardianManager do
           )
         )
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).to have_received(:delete_person)
           .with(stripe_account_id, "person_orphaned_duplicate")
@@ -471,7 +470,7 @@ describe StripeGuardianManager do
           .with(stripe_account_id, "person_orphan_refused")
           .and_raise(Stripe::APIError.new("Stripe is down"))
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).to have_received(:delete_person)
           .with(stripe_account_id, "person_orphan_second")
@@ -493,7 +492,7 @@ describe StripeGuardianManager do
           )
         )
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).not_to have_received(:delete_person)
       end
@@ -516,7 +515,7 @@ describe StripeGuardianManager do
           end
         end
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).to have_received(:delete_person)
           .with(stripe_account_id, "person_orphan_page_two")
@@ -543,7 +542,7 @@ describe StripeGuardianManager do
           end
         end
 
-        expect(described_class.sync(user, stripe_account, passphrase:).id).to eq("person_guardian_new")
+        expect(described_class.sync(user, stripe_account).id).to eq("person_guardian_new")
 
         expect(ErrorNotifier).to have_received(:notify)
           .with(/reconciliation scanned only part of Stripe account #{stripe_account_id}/)
@@ -567,7 +566,7 @@ describe StripeGuardianManager do
           end
         end
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(ErrorNotifier).to have_received(:notify)
           .with(/reconciliation scanned only part of Stripe account #{stripe_account_id}/)
@@ -592,7 +591,7 @@ describe StripeGuardianManager do
           end
         end
 
-        expect(described_class.sync(user, stripe_account, passphrase:).id).to eq("person_guardian_new")
+        expect(described_class.sync(user, stripe_account).id).to eq("person_guardian_new")
 
         # The durable half is written first, so it survives the notifier being down.
         expect(user.reload.comments.last.content)
@@ -614,7 +613,7 @@ describe StripeGuardianManager do
           end
         end
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(ErrorNotifier).not_to have_received(:notify)
         expect(user.reload.comments).to be_empty
@@ -631,7 +630,7 @@ describe StripeGuardianManager do
           Stripe::ListObject.construct_from(data: params[:limit] == 1 ? [people.first] : people)
         end
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).not_to have_received(:create_person)
         expect(guardian.reload.stripe_person_id).to eq("person_guardian_first")
@@ -658,7 +657,7 @@ describe StripeGuardianManager do
           )
         )
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(Stripe::Account).to have_received(:update_person)
           .with(stripe_account_id, "person_guardian_existing", anything)
@@ -677,7 +676,7 @@ describe StripeGuardianManager do
           Stripe::ListObject.construct_from(data: [{ id: "person_guardian_orphan" }])
         )
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         expect(guardian.reload.stripe_person_id).to eq("person_guardian_orphan")
         expect(Stripe::Account).not_to have_received(:delete_person)
@@ -697,7 +696,7 @@ describe StripeGuardianManager do
           .with(stripe_account_id, hash_including(limit: 100))
           .and_raise(Stripe::APIError.new("Stripe is down"))
 
-        expect(described_class.sync(user, stripe_account, passphrase:).id).to eq("person_guardian_new")
+        expect(described_class.sync(user, stripe_account).id).to eq("person_guardian_new")
         expect(guardian.reload.stripe_person_id).to eq("person_guardian_new")
         expect(ErrorNotifier).to have_received(:notify)
       end
@@ -713,7 +712,7 @@ describe StripeGuardianManager do
         $redis.set("stripe_guardian_sync:#{stripe_account_id}", "sync-holding-other-guardian")
         stub_const("#{described_class}::SYNC_LOCK_WAIT_TIMEOUT", 0.seconds)
 
-        expect { described_class.sync(user, stripe_account, passphrase:) }
+        expect { described_class.sync(user, stripe_account) }
           .to raise_error(StripeGuardianManager::SyncLockUnavailable)
         expect(Stripe::Account).not_to have_received(:create_person)
         expect(Stripe::Account).not_to have_received(:delete_person)
@@ -733,7 +732,7 @@ describe StripeGuardianManager do
         guardian.anonymize!
         stub_stale_then_live_compliance_info(stale_info)
 
-        expect(described_class.sync(user, stripe_account, passphrase:)).to be_nil
+        expect(described_class.sync(user, stripe_account)).to be_nil
         expect(Stripe::Account).not_to have_received(:create_person)
         expect(Stripe::Account).not_to have_received(:update_person)
       end
@@ -755,7 +754,7 @@ describe StripeGuardianManager do
           superseded_info, UserComplianceInfo.alive.where(user_id: user.id).last
         )
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         sent = nil
         expect(Stripe::Account).to have_received(:create_person) { |_, params| sent = params }
@@ -778,7 +777,7 @@ describe StripeGuardianManager do
           stale_info, UserComplianceInfo.alive.where(user_id: user.id).last
         )
 
-        expect(described_class.sync(user, stripe_account, passphrase:)).to be_nil
+        expect(described_class.sync(user, stripe_account)).to be_nil
         expect(Stripe::Account).not_to have_received(:create_person)
         expect(Stripe::Account).not_to have_received(:update_person)
       end
@@ -800,7 +799,7 @@ describe StripeGuardianManager do
           stale_info, UserComplianceInfo.alive.where(user_id: user.id).last
         )
 
-        described_class.sync(user, stripe_account, passphrase:)
+        described_class.sync(user, stripe_account)
 
         sent = nil
         expect(Stripe::Account).to have_received(:create_person) { |_, params| sent = params }
@@ -893,7 +892,7 @@ describe StripeGuardianManager do
         Stripe::InvalidRequestError.new("No such person may be modified", nil, code: "account_invalid")
       )
 
-      expect { described_class.sync(user, stripe_account, passphrase:) }
+      expect { described_class.sync(user, stripe_account) }
         .to raise_error(Stripe::InvalidRequestError)
       expect(Stripe::Account).not_to have_received(:create_person)
     end
@@ -912,7 +911,7 @@ describe StripeGuardianManager do
 
       # The unique index is what should complain about a cross-user holder, loudly, rather than this
       # silently adopting the id out from under them.
-      expect { described_class.sync(user, stripe_account, passphrase:) }
+      expect { described_class.sync(user, stripe_account) }
         .to raise_error(ActiveRecord::RecordInvalid)
       expect(other_guardian.reload.stripe_person_id).to eq("person_shared")
     end

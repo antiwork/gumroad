@@ -1268,7 +1268,7 @@ describe UpdateUserComplianceInfo do
           user = create_pakistani_individual_user(individual_tax_id: nil)
 
           expect(StripeMerchantAccountManager).to receive(:handle_new_user_compliance_info) do |info|
-            expect(StripeMerchantAccountManager.send(:person_hash, info, "1234")).to include(id_number: "1234512345671")
+            expect(StripeMerchantAccountManager.send(:person_hash, info)).to include(id_number: "1234512345671")
           end
 
           expect(process_with(user, value)[:success]).to be true
@@ -1365,8 +1365,6 @@ describe UpdateUserComplianceInfo do
     end
 
     context "with a UAE seller" do
-      let(:passphrase) { GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD") }
-
       def create_uae_individual_user(individual_tax_id:)
         create(:user).tap { |u| create(:user_compliance_info_uae, user: u, individual_tax_id:) }
       end
@@ -1385,7 +1383,7 @@ describe UpdateUserComplianceInfo do
 
       def expect_stripe_to_receive_id_number(id_number)
         expect(StripeMerchantAccountManager).to receive(:handle_new_user_compliance_info) do |info|
-          expect(StripeMerchantAccountManager.send(:person_hash, info, passphrase)).to include(id_number:)
+          expect(StripeMerchantAccountManager.send(:person_hash, info)).to include(id_number:)
         end
       end
 

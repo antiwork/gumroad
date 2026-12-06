@@ -293,8 +293,6 @@ class RetryStripeRejectedPayoutSetupForSellerJob
     end
 
     def attempt_remediation(user, note)
-      passphrase = GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")
-
       # A live account is not a finished setup while the bank row is still unlinked. Resolving
       # here would delete the only note that brings the retry back.
       if no_verdict_note?(note) && user.stripe_account.present?
@@ -305,14 +303,14 @@ class RetryStripeRejectedPayoutSetupForSellerJob
           return true
         end
 
-        result = StripeMerchantAccountManager.update_bank_account(user, passphrase:, notify: false)
+        result = StripeMerchantAccountManager.update_bank_account(user, notify: false)
         return :account_blocked if result == :account_blocked_by_platform
         return [:synced, :noop_metadata_match].include?(result)
       end
 
       if user.stripe_account.present?
         if bank_note?(note)
-          result = StripeMerchantAccountManager.update_bank_account(user, passphrase:, notify: false)
+          result = StripeMerchantAccountManager.update_bank_account(user, notify: false)
           return :account_blocked if result == :account_blocked_by_platform
           # A refusal, not success: the row is still unlinked.
           [:synced, :noop_metadata_match].include?(result)
@@ -332,7 +330,7 @@ class RetryStripeRejectedPayoutSetupForSellerJob
         return false if StripeMerchantAccountManager::NEW_ACCOUNT_CREATION_BLOCKED_COUNTRIES
           .include?(user.alive_user_compliance_info&.legal_entity_country_code)
 
-        StripeMerchantAccountManager.create_account(user, passphrase:, notify: false)
+        StripeMerchantAccountManager.create_account(user, notify: false)
         true
       end
     rescue => e

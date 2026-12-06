@@ -7,7 +7,6 @@ require "spec_helper"
 describe StripeMerchantAccountManager do
   include_context "with Stripe API stubs"
 
-  let(:passphrase) { "1234" }
   let(:user) { create(:user, payment_address: nil) }
   let!(:user_compliance_info) { create(:user_compliance_info, user:) }
   let!(:merchant_account) { create(:merchant_account, user:) }
@@ -74,7 +73,7 @@ describe StripeMerchantAccountManager do
     it "links the external account Stripe already holds and reports the sync as done" do
       stub_stripe_account_with([stripe_bank_account_payload])
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:synced)
+      expect(described_class.update_bank_account(user)).to eq(:synced)
 
       bank_account.reload
       expect(bank_account.stripe_bank_account_id).to eq("ba_recovered_from_stripe")
@@ -87,7 +86,7 @@ describe StripeMerchantAccountManager do
       stub_stripe_account_with([stripe_bank_account_payload, stripe_bank_account_payload(id: "ba_replaced_eur", currency: "eur", last4: "3000")])
       allow(Stripe::Account).to receive(:delete_external_account)
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:synced)
+      expect(described_class.update_bank_account(user)).to eq(:synced)
 
       expect(Stripe::Account).to have_received(:delete_external_account).with(merchant_id, "ba_replaced_eur").once
       expect(bank_account.reload.stripe_bank_account_id).to eq("ba_recovered_from_stripe")
@@ -118,7 +117,7 @@ describe StripeMerchantAccountManager do
         reject_gbp_delete_with(Stripe::InvalidRequestError.new("No such external account: 'ba_replaced_gbp'", "id", code: "resource_missing", http_status: 404))
         expect(ErrorNotifier).not_to receive(:notify)
 
-        expect(described_class.update_bank_account(user, passphrase:)).to eq(:synced)
+        expect(described_class.update_bank_account(user)).to eq(:synced)
 
         expect(deleted_ids).to eq(["ba_replaced_eur"])
       end
@@ -128,7 +127,7 @@ describe StripeMerchantAccountManager do
         reject_gbp_delete_with(error)
         expect(ErrorNotifier).to receive(:notify).with(error, stripe_account_id: merchant_id)
 
-        expect(described_class.update_bank_account(user, passphrase:)).to eq(:synced)
+        expect(described_class.update_bank_account(user)).to eq(:synced)
 
         expect(deleted_ids).to eq([])
       end
@@ -138,7 +137,7 @@ describe StripeMerchantAccountManager do
       stub_stripe_account_with([stripe_bank_account_payload])
       expect(StripePayoutProcessor.has_valid_payout_info?(user)).to be(false)
 
-      described_class.update_bank_account(user, passphrase:)
+      described_class.update_bank_account(user)
 
       expect(StripePayoutProcessor.has_valid_payout_info?(user.reload)).to be(true)
     end
@@ -146,35 +145,35 @@ describe StripeMerchantAccountManager do
     it "does not link an external account that cannot be shown to be this row" do
       stub_stripe_account_with([stripe_bank_account_payload(last4: "9999")])
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       expect(bank_account.reload.stripe_bank_account_id).to be_nil
     end
 
     it "does not link an external account whose routing number differs from the row's" do
       stub_stripe_account_with([stripe_bank_account_payload(routing_number: "021000021")])
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       expect(bank_account.reload.stripe_bank_account_id).to be_nil
     end
 
     it "does not link when the currency differs" do
       stub_stripe_account_with([stripe_bank_account_payload(currency: "eur")])
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       expect(bank_account.reload.stripe_bank_account_id).to be_nil
     end
 
     it "does not link an account in a different country with matching bank details" do
       stub_stripe_account_with([stripe_bank_account_payload(country: "CA")])
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       expect(bank_account.reload.stripe_bank_account_id).to be_nil
     end
 
     it "does not link when Stripe omits the external account's country" do
       stub_stripe_account_with([stripe_bank_account_payload(country: nil)])
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       expect(bank_account.reload.stripe_bank_account_id).to be_nil
     end
 
@@ -187,7 +186,7 @@ describe StripeMerchantAccountManager do
       end
       expect(CheckPaymentAddressWorker).not_to receive(:perform_async)
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       bank_account.reload
       expect(bank_account.stripe_bank_account_id).to eq("ba_concurrent")
       expect(bank_account.stripe_fingerprint).to eq("fp_concurrent")
@@ -197,7 +196,7 @@ describe StripeMerchantAccountManager do
       bank_account.update_columns(bank_number: nil)
       stub_stripe_account_with([stripe_bank_account_payload(routing_number: nil)])
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       expect(bank_account.reload.stripe_bank_account_id).to be_nil
     end
 
@@ -207,14 +206,14 @@ describe StripeMerchantAccountManager do
                                  stripe_bank_account_payload(id: "ba_second_match")
                                ])
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       expect(bank_account.reload.stripe_bank_account_id).to be_nil
     end
 
     it "stays unresolved when Stripe holds no external account at all" do
       stub_stripe_account_with([])
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       expect(bank_account.reload.stripe_bank_account_id).to be_nil
     end
 
@@ -225,7 +224,7 @@ describe StripeMerchantAccountManager do
       )
       stub_full_external_account_list([stripe_bank_account_payload])
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:synced)
+      expect(described_class.update_bank_account(user)).to eq(:synced)
       bank_account.reload
       expect(bank_account.stripe_bank_account_id).to eq("ba_recovered_from_stripe")
       expect(bank_account.stripe_fingerprint).to eq("fp_recovered_from_stripe")
@@ -237,7 +236,7 @@ describe StripeMerchantAccountManager do
                                  stripe_bank_account_payload
                                ])
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:synced)
+      expect(described_class.update_bank_account(user)).to eq(:synced)
       bank_account.reload
       expect(bank_account.stripe_bank_account_id).to eq("ba_recovered_from_stripe")
       expect(bank_account.stripe_fingerprint).to eq("fp_recovered_from_stripe")
@@ -250,7 +249,7 @@ describe StripeMerchantAccountManager do
         has_more: false
       )
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       expect(bank_account.reload.stripe_bank_account_id).to be_nil
     end
 
@@ -259,7 +258,7 @@ describe StripeMerchantAccountManager do
       stub_full_external_account_list([stripe_bank_account_payload], has_more: true)
       expect(Stripe::Account).not_to receive(:update)
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       expect(bank_account.reload.stripe_bank_account_id).to be_nil
     end
 
@@ -268,7 +267,7 @@ describe StripeMerchantAccountManager do
       allow(Stripe::Account).to receive(:list_external_accounts).and_raise(Stripe::APIConnectionError.new("timeout"))
       expect(Stripe::Account).not_to receive(:update)
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:bank_link_not_restored)
+      expect(described_class.update_bank_account(user)).to eq(:bank_link_not_restored)
       expect(bank_account.reload.stripe_bank_account_id).to be_nil
     end
   end
@@ -287,7 +286,7 @@ describe StripeMerchantAccountManager do
       stub_stripe_account_with([stripe_bank_account_payload])
       expect(Stripe::Account).not_to receive(:update)
 
-      expect(described_class.update_bank_account(user, passphrase:)).to eq(:noop_metadata_match)
+      expect(described_class.update_bank_account(user)).to eq(:noop_metadata_match)
 
       bank_account.reload
       expect(bank_account.stripe_bank_account_id).to eq("ba_already_linked")
@@ -305,7 +304,7 @@ describe StripeMerchantAccountManager do
       hash_including(bank_account: hash_including(account_holder_name: "Updated Name"))
     ).and_raise(StandardError, "stop here")
 
-    expect { described_class.update_bank_account(user, passphrase:) }.to raise_error(StandardError, "stop here")
+    expect { described_class.update_bank_account(user) }.to raise_error(StandardError, "stop here")
   end
 
   context "with a Taiwan bank account" do
@@ -319,14 +318,14 @@ describe StripeMerchantAccountManager do
         hash_including(bank_account: hash_including(account_holder_name: "SHIE BING YUAN"))
       ).and_raise(StandardError, "stop here")
 
-      expect { described_class.update_bank_account(user, passphrase:) }.to raise_error(StandardError, "stop here")
+      expect { described_class.update_bank_account(user) }.to raise_error(StandardError, "stop here")
     end
 
     it "does not resubmit when Stripe already has the ASCII holder name" do
       stub_stripe_account_with([stripe_bank_account_payload])
       expect(Stripe::Account).not_to receive(:update)
 
-      described_class.update_bank_account(user, passphrase:)
+      described_class.update_bank_account(user)
     end
 
     it "does not resubmit a non-ASCII holder name" do
@@ -334,7 +333,7 @@ describe StripeMerchantAccountManager do
       stub_stripe_account_with([stripe_bank_account_payload(account_holder_name: nil)])
       expect(Stripe::Account).not_to receive(:update)
 
-      described_class.update_bank_account(user, passphrase:)
+      described_class.update_bank_account(user)
     end
 
     it "resubmits without a holder name when the name changed to non-ASCII after Stripe stored an ASCII one" do
@@ -345,7 +344,7 @@ describe StripeMerchantAccountManager do
         hash_including(bank_account: hash_excluding(:account_holder_name))
       ).and_raise(StandardError, "stop here")
 
-      expect { described_class.update_bank_account(user, passphrase:) }.to raise_error(StandardError, "stop here")
+      expect { described_class.update_bank_account(user) }.to raise_error(StandardError, "stop here")
     end
   end
 end
