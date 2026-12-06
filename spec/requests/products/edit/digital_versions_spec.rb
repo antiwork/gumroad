@@ -322,6 +322,7 @@ describe("Product Edit Digital Versions", type: :system, js: true) do
 
         # Unpublishing saves first, so it must pass through the same summary
         # confirmation — publish/unpublish used to skip it entirely.
+        click_on "More product actions"
         click_on "Unpublish"
         within_modal "Save and delete content?" do
           expect(page).to have_text("First Product Files Grouping")
@@ -330,6 +331,7 @@ describe("Product Edit Digital Versions", type: :system, js: true) do
 
         # Cancelling aborted the whole action: nothing was deleted and the
         # product is still published.
+        click_on "More product actions"
         expect(page).to have_button("Unpublish")
         expect(@variant_option.reload).not_to be_deleted
 

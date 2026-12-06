@@ -20,8 +20,10 @@ vi.mock("react-router-dom", () => ({
   ),
   useMatches: () => [{ handle: matchHandle.current }],
   useNavigate: () => navigate,
+  useLocation: () => ({ state: null }),
+  useNavigationType: () => "POP",
   useBlocker: () => ({ state: "unblocked" }),
-  NavigationType: { Pop: "POP" },
+  NavigationType: { Pop: "POP", Push: "PUSH" },
 }));
 
 vi.mock("$app/components/Preview", () => ({ Preview: () => null }));
@@ -310,6 +312,15 @@ describe("ProductEdit Layout save gating", () => {
         : { type: "unsaved", uploadStatus: { type: "failed" }, url: "blob:huge" },
   });
 
+  it("keeps the mobile section picker on the current section during an upload", () => {
+    renderLayout(minor, { webAppUploading: true });
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Editor section" }), { target: { value: "content" } });
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(showAlert).toHaveBeenCalledWith("Your web app is still uploading, please wait...", "warning");
+  });
+
   it("keeps the seller on the tab while a web app zip uploads", () => {
     renderLayout(minor, { webAppUploading: true });
 
@@ -356,6 +367,27 @@ describe("ProductEdit Layout save gating", () => {
 });
 
 describe("ProductEdit Layout publish and unpublish", () => {
+  it("keeps keyboard focus in the editor while unpublishing", async () => {
+    let finishUnpublish!: () => void;
+    setProductPublished.mockImplementationOnce(
+      () => new Promise((resolve) => (finishUnpublish = () => resolve({ first_published_at: null }))),
+    );
+    product.files = [];
+    product.is_published = true;
+    renderLayout(minor);
+
+    const trigger = screen.getByRole("button", { name: "More product actions" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
+
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(screen.getByRole("status").textContent).toBe("Unpublishing…");
+    finishUnpublish();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("region", { name: "Product editor controls" })),
+    );
+  });
+
   it("re-enables the buttons when unpublishing fails with an unexpected error", async () => {
     const reportErrorSpy = vi.fn();
     vi.stubGlobal("reportError", reportErrorSpy);
@@ -364,10 +396,12 @@ describe("ProductEdit Layout publish and unpublish", () => {
     product.is_published = true;
     renderLayout(minor);
 
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
     await waitFor(() => expect(reportErrorSpy).toHaveBeenCalledTimes(1));
     expect(showAlert).toHaveBeenCalledWith("Something went wrong. Please try again.", "error");
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Unpublish" }).disabled).toBe(false);
   });
 
@@ -456,9 +490,14 @@ describe("ProductEdit Layout Share tab on a draft", () => {
     product.is_published = true;
     renderLayout(minor);
 
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit/content"));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit/content", {
+        state: "focus-editor-header",
+      }),
+    );
   });
 
   it("sends a coffee product back to its Product tab when they unpublish from Share", async () => {
@@ -469,9 +508,12 @@ describe("ProductEdit Layout Share tab on a draft", () => {
     product.native_type = "coffee";
     renderLayout(minor);
 
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit"));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit", { state: "focus-editor-header" }),
+    );
   });
 });
 

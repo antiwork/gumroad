@@ -38,16 +38,29 @@ type PageProps = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  const { flash, logged_in_user, current_seller, is_mobile_app_web_view } = usePage<PageProps>().props;
+  const { component, props } = usePage<PageProps>();
+  const { flash, logged_in_user, current_seller, is_mobile_app_web_view } = props;
   useFlashMessage(flash);
   const loggedInUser = parseLoggedInUser(logged_in_user);
+  const isProductEditor = component === "Products/Edit";
 
   return (
     <LoggedInUserProvider value={loggedInUser}>
       <CurrentSellerProvider value={parseCurrentSeller(current_seller)}>
         <PageSlotsProvider>
           <MetaTags />
-          <Alert initial={null} />
+          <Alert
+            initial={null}
+            defaultPosition={isProductEditor ? "bottom" : "top"}
+            // Leave the fixed Edit/Preview switch and the header nav's bottom bar reachable.
+            className={
+              isProductEditor
+                ? loggedInUser?.headerNav
+                  ? "max-lg:[--toast-bottom:9.5rem]"
+                  : "max-lg:[--toast-bottom:5rem]"
+                : undefined
+            }
+          />
           {/* The sidebar sits beside the page on a wide screen; the header variant stays above it. */}
           <PageSearchProvider>
             <div

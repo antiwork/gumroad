@@ -116,10 +116,10 @@ describe "Dashboard header nav", type: :system, js: true do
       within("main section") { expect(page).to have_link("Add collaborator") }
     end
 
-    it "keeps a form's buttons in a bar under the page" do
+    it "keeps the product editor actions with the sections" do
       visit edit_link_path(product)
 
-      within("[role=group][aria-label='Page actions']") { expect(page).to have_button("Save changes") }
+      within("[aria-label='Product editor controls']") { expect(page).to have_button("Save changes") }
       expect(page).to have_button("Save changes", count: 1)
     end
 

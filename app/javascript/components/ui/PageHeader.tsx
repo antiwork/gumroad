@@ -69,10 +69,11 @@ export const PageHeader = React.forwardRef<
     >
       <div className={classNames("flex items-center justify-between gap-2 sm:min-h-8", titleInHeader && "lg:ml-auto")}>
         <h1
+          title={typeof title === "string" ? title : undefined}
           className={classNames(
             "line-clamp-2 text-2xl",
             // Under the header nav a phone's bar carries no title, so the page shows its own.
-            !showTitleOnMobile && !headerNav && "hidden! sm:block!",
+            !showTitleOnMobile && !headerNav && "max-sm:hidden!",
             titleInHeader && "lg:sr-only!",
           )}
         >

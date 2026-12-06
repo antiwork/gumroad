@@ -1,27 +1,38 @@
+import { DotsHorizontalRounded } from "@boxicons/react";
 import cx from "classnames";
 import * as React from "react";
-import { Link, NavigationType, useBlocker, useMatches, useNavigate } from "react-router-dom";
+import {
+  Link,
+  NavigationType,
+  useBlocker,
+  useLocation,
+  useMatches,
+  useNavigate,
+  useNavigationType,
+} from "react-router-dom";
 
 import { setProductPublished } from "$app/data/publish_product";
-import { classNames } from "$app/utils/classNames";
 import { getAccessibleAccent, getContrastColor, hexToRgb } from "$app/utils/color";
 import { ResponseError } from "$app/utils/request";
 
 import { Button, NavigationButton } from "$app/components/Button";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
 import { useDomains } from "$app/components/DomainSettings";
+import { LoadingSpinner } from "$app/components/LoadingSpinner";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { Preview } from "$app/components/Preview";
 import { PreviewChrome, PreviewSidebar, WithPreviewSidebar } from "$app/components/PreviewSidebar";
 import { PublishScheduleCard } from "$app/components/PublishScheduleCard";
 import { useImageUploadSettings } from "$app/components/RichTextEditor";
 import { showAlert } from "$app/components/server-components/Alert";
 import { Alert } from "$app/components/ui/Alert";
-import { PageHeader } from "$app/components/ui/PageHeader";
+import { Select } from "$app/components/ui/Select";
 import { Tab, Tabs } from "$app/components/ui/Tabs";
 import { usePageHeaderOffset } from "$app/components/ui/usePageHeaderOffset";
 import { useRefToLatest } from "$app/components/useRefToLatest";
 import { WithTooltip } from "$app/components/WithTooltip";
 
+import { EditorHeader } from "./EditorHeader";
 import { filesAreUploading, useProductEditContext } from "./state";
 
 export const useProductUrl = (params = {}) => {
@@ -123,7 +134,7 @@ export const Layout = ({
   children,
   preview,
   isLoading = false,
-  headerActions,
+  versionPicker,
   previewScaleFactor = 0.4,
   showBorder = true,
   showNavigationButton = true,
@@ -132,7 +143,7 @@ export const Layout = ({
   children: React.ReactNode;
   preview?: React.ReactNode;
   isLoading?: boolean;
-  headerActions?: React.ReactNode;
+  versionPicker?: React.ReactNode;
   previewScaleFactor?: number;
   showBorder?: boolean;
   showNavigationButton?: boolean;
@@ -148,7 +159,7 @@ export const Layout = ({
   const url = useProductUrl();
 
   const [match] = useMatches();
-  const tab = match?.handle ?? "product";
+  const tab = typeof match?.handle === "string" ? match.handle : "product";
 
   const navigate = useRefToLatest(useNavigate());
 
@@ -172,7 +183,18 @@ export const Layout = ({
       ? `https://fonts.googleapis.com/css2?family=${currentSeller.profileFont}:wght@400;600&display=swap`
       : null;
 
-  const headerRef = usePageHeaderOffset();
+  const measureHeader = usePageHeaderOffset();
+  const navigationState: unknown = useLocation().state;
+  const navigationType = useNavigationType();
+  const focusHeader = navigationType === NavigationType.Push && navigationState === "focus-editor-header";
+  const headerRef = React.useCallback(
+    (header: HTMLDivElement | null) => {
+      measureHeader(header);
+      if (focusHeader) header?.focus();
+    },
+    [focusHeader, measureHeader],
+  );
+  const moreActionsRef = React.useRef<HTMLButtonElement>(null);
   const [isPublishing, setIsPublishing] = React.useState(false);
   const setPublished = async (published: boolean) => {
     try {
@@ -187,6 +209,9 @@ export const Layout = ({
       // The publish request is what records the date, so take it from the response — otherwise
       // the editor keeps showing the listing as never published until a full reload.
       const { first_published_at } = await setProductPublished(uniquePermalink, published);
+      if (!published && tab !== "share" && moreActionsRef.current?.matches(":focus")) {
+        moreActionsRef.current.closest<HTMLElement>('[role="region"]')?.focus();
+      }
       updateProduct({
         is_published: published,
         ...(first_published_at ? { first_published_at } : {}),
@@ -196,8 +221,9 @@ export const Layout = ({
       showAlert(published ? "Published!" : "Unpublished!", "success");
       if (tab === "share") {
         if (!published) {
-          if (product.native_type === "coffee") navigate.current(rootPath);
-          else navigate.current(`${rootPath}/content`);
+          navigate.current(product.native_type === "coffee" ? rootPath : `${rootPath}/content`, {
+            state: "focus-editor-header",
+          });
         }
       } else if (published) {
         navigate.current(`${rootPath}/share`);
@@ -240,8 +266,12 @@ export const Layout = ({
 
   const saveButton = (
     <WithTooltip tip={saveButtonTooltip}>
-      <Button color="primary" disabled={isBusy} onClick={() => void save()}>
-        {saving ? "Saving changes..." : "Save changes"}
+      <Button color="primary" className="min-h-11 py-2" disabled={isBusy} onClick={() => void save()}>
+        <span>
+          {saving ? "Saving" : "Save"}
+          <span className={product.is_published ? undefined : "@max-4xl:sr-only"}> changes</span>
+          {saving ? "..." : null}
+        </span>
       </Button>
     </WithTooltip>
   );
@@ -262,17 +292,18 @@ export const Layout = ({
     blocker.reset();
   }, [blocker, uploadingMessage]);
 
-  const onTabClick = (e: React.MouseEvent<HTMLAnchorElement>, callback?: () => void) => {
-    if (uploadingMessage) {
-      e.preventDefault();
-      showAlert(uploadingMessage, "warning");
-      return;
-    }
-
-    callback?.();
+  const canChangeSection = () => {
+    if (uploadingMessage) showAlert(uploadingMessage, "warning");
+    return !uploadingMessage;
   };
 
   const isCoffee = product.native_type === "coffee";
+  const sections = [
+    { id: "product", label: "Product", path: rootPath },
+    ...(!isCoffee ? [{ id: "content", label: "Content", path: `${rootPath}/content` }] : []),
+    { id: "receipt", label: "Receipt", path: `${rootPath}/receipt` },
+    { id: "share", label: "Share", path: `${rootPath}/share` },
+  ];
 
   return (
     <>
@@ -326,24 +357,77 @@ export const Layout = ({
       ) : null}
       {/* TODO: remove this legacy uploader stuff */}
       <form className="hidden" data-id={uniquePermalink} id="edit-link-basic-form" />
-      <PageHeader
-        ref={headerRef}
-        className="sticky top-0 z-10 bg-body"
+      <EditorHeader
+        headerRef={headerRef}
+        versionPicker={versionPicker}
+        sections={
+          <Tabs className="gap-0.5">
+            {sections.map(({ id, label, path }) => (
+              <Tab key={id} asChild isSelected={tab === id} className="dark:aria-selected:border-foreground/50">
+                <Link
+                  to={path}
+                  onClick={(event) => {
+                    if (!canChangeSection()) event.preventDefault();
+                  }}
+                >
+                  {label}
+                </Link>
+              </Tab>
+            ))}
+          </Tabs>
+        }
+        sectionPicker={
+          <Select
+            aria-label="Editor section"
+            className="min-h-11 py-2"
+            wrapperClassName="max-w-full"
+            value={tab}
+            onChange={(event) => {
+              const section = sections.find(({ id }) => id === event.target.value);
+              if (section && canChangeSection()) navigate.current(section.path);
+            }}
+          >
+            {sections.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        }
         title={product.name || "Untitled"}
         actions={
           product.is_published ? (
             <>
-              {/* Just these two actions, on desktop and mobile alike. Copying the product /
-                  checkout links lives at the top of the Share tab instead of crowding the
-                  header. */}
-              <Button disabled={isBusy} onClick={() => void setPublished(false)}>
-                {isPublishing ? "Unpublishing..." : "Unpublish"}
-              </Button>
               {saveButton}
+              <Popover>
+                <PopoverTrigger
+                  asChild
+                  className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current focus-visible:outline-solid"
+                >
+                  <Button ref={moreActionsRef} size="icon" className="size-11" aria-label="More product actions">
+                    {isPublishing ? (
+                      <LoadingSpinner className="size-5" aria-hidden="true" />
+                    ) : (
+                      <DotsHorizontalRounded className="size-5" />
+                    )}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="p-1" aria-label="More product actions">
+                  <PopoverClose asChild>
+                    <Button className="border-0" disabled={isBusy} onClick={() => void setPublished(false)}>
+                      Unpublish
+                    </Button>
+                  </PopoverClose>
+                </PopoverContent>
+              </Popover>
+              <span className="sr-only" role="status">
+                {isPublishing ? "Unpublishing…" : null}
+              </span>
             </>
           ) : tab === "product" && !isCoffee ? (
             <Button
               color="primary"
+              className="min-h-11 py-2"
               disabled={isBusy}
               onClick={() =>
                 void save().then((saved) => {
@@ -357,48 +441,24 @@ export const Layout = ({
             <>
               {saveButton}
               <WithTooltip tip={saveButtonTooltip}>
-                <Button color="accent" disabled={isBusy} onClick={() => void setPublished(true)}>
+                <Button
+                  color="accent"
+                  className="min-h-11 py-2"
+                  disabled={isBusy}
+                  onClick={() => void setPublished(true)}
+                >
                   {/* Share is the last tab and publishing from it stays there, so there is nothing to continue to. */}
-                  {isPublishing ? "Publishing..." : tab === "share" ? "Publish" : "Publish and continue"}
+                  {isPublishing ? (
+                    "Publishing..."
+                  ) : (
+                    <span>Publish{tab !== "share" && <span className="@max-4xl:sr-only"> and continue</span>}</span>
+                  )}
                 </Button>
               </WithTooltip>
             </>
           )
         }
-      >
-        <div
-          className={classNames(
-            "flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between",
-            headerActions && "mt-2",
-          )}
-        >
-          <Tabs style={{ gridColumn: 1 }}>
-            <Tab asChild isSelected={tab === "product"}>
-              <Link to={rootPath} onClick={onTabClick}>
-                Product
-              </Link>
-            </Tab>
-            {!isCoffee ? (
-              <Tab asChild isSelected={tab === "content"}>
-                <Link to={`${rootPath}/content`} onClick={onTabClick}>
-                  Content
-                </Link>
-              </Tab>
-            ) : null}
-            <Tab asChild isSelected={tab === "receipt"}>
-              <Link to={`${rootPath}/receipt`} onClick={onTabClick}>
-                Receipt
-              </Link>
-            </Tab>
-            <Tab asChild isSelected={tab === "share"}>
-              <Link to={`${rootPath}/share`} onClick={onTabClick}>
-                Share
-              </Link>
-            </Tab>
-          </Tabs>
-          {headerActions}
-        </div>
-      </PageHeader>
+      />
       {preview ? (
         <WithPreviewSidebar className="flex-1">
           {children}
