@@ -43,6 +43,22 @@ describe Serr::SellerRecords do
     )
   end
 
+  it "keeps the sale of a chargeback the seller won, and drops only a lost one" do
+    kept = sale(created_at: Time.utc(2024, 8, 1))
+    won = sale(created_at: Time.utc(2024, 11, 2), chargeback_date: Time.utc(2024, 11, 20), chargeback_reversed: true)
+    sale(created_at: Time.utc(2024, 11, 3), chargeback_date: Time.utc(2024, 11, 21))
+
+    records = described_class.new(period_start:, aud_per_usd_by_quarter: rates).each.to_a
+
+    expect(records.size).to eq(1)
+    expect(records.first.transactions.map { [_1.period_start, _1.gross_aud, _1.fees_aud, _1.activity_count] }).to eq(
+      [
+        [Date.new(2024, 7, 1), BigDecimal("15"), kept.reload.fee_cents.to_d / 100 * BigDecimal("1.5"), 1],
+        [Date.new(2024, 10, 1), BigDecimal("20"), won.reload.fee_cents.to_d / 100 * 2, 1],
+      ]
+    )
+  end
+
   it "skips sellers whose current compliance record is not Australian" do
     create(:user_compliance_info, user: seller, country: "United States")
     sale(created_at: Time.utc(2024, 8, 1))
