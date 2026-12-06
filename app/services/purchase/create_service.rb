@@ -108,8 +108,18 @@ class Purchase::CreateService < Purchase::BaseService
       if purchase.offer_code&.minimum_amount_cents.present?
         valid_items = params[:cart_items]
         valid_items = if purchase.offer_code.universal
+          # A universal code scopes to the code owner's catalogue, so a multi-seller cart must not
+          # let another creator's lines reach this seller's minimum.
+          seller_links = Link.where(unique_permalink: valid_items.map { _1[:permalink] })
+            .where(user_id: purchase.offer_code.user_id)
+            .index_by(&:unique_permalink)
           excluded_permalinks = purchase.offer_code.excluded_products.pluck(:unique_permalink)
-          valid_items.reject { excluded_permalinks.include?(_1[:permalink]) }
+          valid_items.select do |item|
+            link = seller_links[item[:permalink]]
+            link.present? &&
+              !excluded_permalinks.include?(item[:permalink]) &&
+              purchase.offer_code.applicable_to_variants?(link, item[:variants])
+          end
         else
           valid_items = valid_items.filter do |item|
             link = purchase.offer_code.products.find_by(unique_permalink: item[:permalink])
