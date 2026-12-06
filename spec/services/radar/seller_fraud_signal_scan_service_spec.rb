@@ -75,10 +75,109 @@ describe Radar::SellerFraudSignalScanService do
   it "counts an early fraud warning that hangs off a charge rather than a purchase" do
     seller, purchases = seller_with_sales(30)
     purchases.first(8).each { |purchase| dispute(purchase, seller) }
-    create(:early_fraud_warning, purchase: nil, charge: create(:charge, seller:),
+    charge = create(:charge, seller:)
+    charge.purchases << purchases.last
+    create(:early_fraud_warning, purchase: nil, charge:,
                                  processor_id: "issfr_#{SecureRandom.hex(8)}")
 
     expect(scanned_sellers.first[:efws]).to eq(1)
+  end
+
+  it "counts a sale once when its early fraud warning is linked to its own dispute" do
+    seller, purchases = seller_with_sales(30)
+    purchases.first(8).each do |purchase|
+      dispute = dispute(purchase, seller)
+      create(:early_fraud_warning, purchase:, dispute:, processor_id: "issfr_#{SecureRandom.hex(8)}")
+    end
+
+    scanned = scanned_sellers.first
+    expect(scanned[:disputes]).to eq(8)
+    expect(scanned[:efws]).to eq(0)
+    expect(scanned[:signals]).to eq(8)
+    expect(scanned[:share]).to eq(0.2667)
+  end
+
+  it "counts a sale once when a warning shares it with a dispute but was never linked" do
+    seller, purchases = seller_with_sales(30)
+    purchases.first(8).each do |purchase|
+      dispute(purchase, seller)
+      efw(purchase)
+    end
+
+    scanned = scanned_sellers.first
+    expect(scanned[:disputes]).to eq(8)
+    expect(scanned[:efws]).to eq(0)
+    expect(scanned[:signals]).to eq(8)
+    expect(scanned[:share]).to eq(0.2667)
+  end
+
+  it "still counts a warning on a sale that drew no dispute" do
+    seller, purchases = seller_with_sales(30)
+    purchases.first(8).each { |purchase| dispute(purchase, seller) }
+    purchases.last(2).each { |purchase| efw(purchase) }
+
+    scanned = scanned_sellers.first
+    expect(scanned[:disputes]).to eq(8)
+    expect(scanned[:efws]).to eq(2)
+    expect(scanned[:signals]).to eq(10)
+    expect(scanned[:share]).to eq(0.3333)
+  end
+
+  it "does not count a dispute whose sale is older than the window" do
+    seller, purchases = seller_with_sales(30)
+    old_purchase = create(:purchase, link: purchases.first.link, created_at: 200.days.ago)
+    purchases.first(8).each { |purchase| dispute(purchase, seller) }
+    dispute(old_purchase, seller)
+
+    scanned = scanned_sellers.first
+    expect(scanned[:disputes]).to eq(8)
+    expect(scanned[:signals]).to eq(8)
+  end
+
+  it "does not count an early fraud warning whose sale is older than the window" do
+    seller, purchases = seller_with_sales(30)
+    old_purchase = create(:purchase, link: purchases.first.link, created_at: 200.days.ago)
+    purchases.first(8).each { |purchase| dispute(purchase, seller) }
+    efw(old_purchase)
+
+    expect(scanned_sellers.first[:efws]).to eq(0)
+  end
+
+  it "counts a dispute on a charge through the charge's purchase inside the window" do
+    seller, purchases = seller_with_sales(30)
+    charges = purchases.first(8).map do |purchase|
+      charge = create(:charge, seller:)
+      charge.purchases << purchase
+      charge
+    end
+    charges.each { |charge| create(:dispute, purchase: nil, charge:, seller:, reason: Dispute::REASON_FRAUDULENT, state: :formalized) }
+
+    scanned = scanned_sellers.first
+    expect(scanned[:disputes]).to eq(8)
+    expect(scanned[:share]).to eq(0.2667)
+  end
+
+  it "does not count a dispute on a charge whose purchases are all older than the window" do
+    seller, purchases = seller_with_sales(30)
+    charge = create(:charge, seller:)
+    charge.purchases << create(:purchase, link: purchases.first.link, created_at: 200.days.ago)
+    purchases.first(8).each { |purchase| dispute(purchase, seller) }
+    create(:dispute, purchase: nil, charge:, seller:, reason: Dispute::REASON_FRAUDULENT, state: :formalized)
+
+    expect(scanned_sellers.first[:disputes]).to eq(8)
+  end
+
+  it "does not count a dispute or warning that names no sale it can fold onto" do
+    seller, purchases = seller_with_sales(30)
+    purchases.first(8).each { |purchase| dispute(purchase, seller) }
+    create(:dispute, purchase: nil, charge: create(:charge, seller:), seller:,
+                     reason: Dispute::REASON_FRAUDULENT, state: :formalized)
+    create(:early_fraud_warning, purchase: nil, charge: create(:charge, seller:),
+                                 processor_id: "issfr_#{SecureRandom.hex(8)}")
+
+    scanned = scanned_sellers.first
+    expect(scanned[:disputes]).to eq(8)
+    expect(scanned[:efws]).to eq(0)
   end
 
   it "reports how many of the disputes are marked fraudulent" do
