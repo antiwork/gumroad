@@ -25,6 +25,7 @@ describe Bundles::ShareController, inertia: true do
         expect(inertia.props[:bundle][:name]).to eq(bundle.name)
         expect(inertia.props[:bundle][:products]).to be_an(Array)
         expect(inertia.props[:bundle][:hide_bundle_product_reviews]).to eq(false)
+        expect(inertia.props[:bundle][:exclude_from_search]).to eq(false)
         expect(inertia.props[:taxonomies]).to be_an(Array)
         expect(inertia.props[:profile_sections]).to be_an(Array)
         expect(inertia.props[:custom_html_pages_enabled]).to eq(false)
@@ -101,6 +102,18 @@ describe Bundles::ShareController, inertia: true do
 
       expect(response).to redirect_to(edit_bundle_share_path(bundle.external_id))
       expect(flash[:notice]).to eq("Changes saved!")
+    end
+
+    it "updates the search engines flag, and leaves it alone when the form omits it" do
+      put :update, params: { bundle_id: bundle.external_id, exclude_from_search: true }
+      expect(bundle.reload.exclude_from_search?).to eq(true)
+
+      put :update, params: { bundle_id: bundle.external_id, display_product_reviews: false }
+      expect(bundle.reload.exclude_from_search?).to eq(true)
+      expect(bundle.display_product_reviews).to eq(false)
+
+      put :update, params: { bundle_id: bundle.external_id, exclude_from_search: false }
+      expect(bundle.reload.exclude_from_search?).to eq(false)
     end
 
     context "when unpublishing" do

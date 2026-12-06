@@ -1,13 +1,14 @@
 # frozen_string_literal: true
 
 class Bundle::UpdateShareService
-  def initialize(bundle:, taxonomy_id: nil, tags: nil, section_ids: nil, display_product_reviews: nil, hide_bundle_product_reviews: nil, is_adult: nil)
+  def initialize(bundle:, taxonomy_id: nil, tags: nil, section_ids: nil, display_product_reviews: nil, hide_bundle_product_reviews: nil, exclude_from_search: nil, is_adult: nil)
     @bundle = bundle
     @taxonomy_id = taxonomy_id
     @tags = tags
     @section_ids = section_ids
     @display_product_reviews = display_product_reviews
     @hide_bundle_product_reviews = hide_bundle_product_reviews
+    @exclude_from_search = exclude_from_search
     @is_adult = is_adult
   end
 
@@ -22,6 +23,7 @@ class Bundle::UpdateShareService
       is_adult: @is_adult
     }
     attributes[:hide_bundle_product_reviews] = @hide_bundle_product_reviews unless @hide_bundle_product_reviews.nil?
+    attributes[:exclude_from_search] = @exclude_from_search unless @exclude_from_search.nil?
     @bundle.assign_attributes(attributes)
 
     @bundle.save_tags!(@tags || [])

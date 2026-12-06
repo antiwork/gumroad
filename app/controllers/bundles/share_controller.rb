@@ -21,6 +21,7 @@ class Bundles::ShareController < Bundles::BaseController
         section_ids: share_permitted_params[:section_ids],
         display_product_reviews: share_permitted_params[:display_product_reviews],
         hide_bundle_product_reviews: share_permitted_params[:hide_bundle_product_reviews],
+        exclude_from_search: share_permitted_params[:exclude_from_search],
         is_adult: share_permitted_params[:is_adult]
       ).perform
 
@@ -41,7 +42,7 @@ class Bundles::ShareController < Bundles::BaseController
 
   private
     def share_permitted_params
-      params.permit(:taxonomy_id, :display_product_reviews, :hide_bundle_product_reviews, :is_adult, section_ids: [], tags: [])
+      params.permit(:taxonomy_id, :display_product_reviews, :hide_bundle_product_reviews, :exclude_from_search, :is_adult, section_ids: [], tags: [])
     end
 
     def ensure_published
