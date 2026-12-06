@@ -7,7 +7,7 @@ A seller can ask to approve refunds before they are issued. Today nothing in the
 
 ## Behaviour
 - New boolean `refund_approval_required` on `refund_policies` (product level, default false). Only the seller sets it.
-- When true, a refund request for that product that is not made by the seller creates a `RefundRequest` in `pending` and does NOT call `Purchase#refund_and_save!`.
+- When true, a refund request for that product that is not made by the seller creates a `RefundApprovalRequest` in `pending` and does NOT call `Purchase#refund_and_save!`.
   - Sources held: buyer refund request, Help Center / support-issued refund by a team member, API refund by a non-owner.
   - Sources never held: the seller's own refund, chargebacks and disputes, fraud refunds (`refund_for_fraud`), legal or compliance refunds, and a refund the seller approves.
 - The seller gets an email and a dashboard row with Approve and Decline. Approve runs the existing refund with the original amount and reason. Decline closes the request and tells the buyer.
