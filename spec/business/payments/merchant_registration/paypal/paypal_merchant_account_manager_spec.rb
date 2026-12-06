@@ -518,6 +518,36 @@ describe PaypalMerchantAccountManager, :vcr do
       end
     end
 
+    describe "connecting a PayPal account that is already live on another seller" do
+      let(:creator) { create(:user) }
+      let(:paypal_merchant_id) { "GSQ5PDPXZCWGW" }
+
+      before do
+        creator.mark_compliant!(author_name: "ContentModeration")
+        allow_any_instance_of(User).to receive(:sales_cents_total).and_return(100_00)
+        create(:payment_completed, user: creator)
+      end
+
+      it "still connects it and records the share" do
+        other = create(:merchant_account_paypal, charge_processor_merchant_id: paypal_merchant_id)
+
+        expect(ErrorNotifier).to receive(:notify).with(
+          "PayPal account connected to more than one seller",
+          user_id: creator.id, paypal_merchant_id:, other_seller_ids: [other.user_id]
+        )
+
+        expect do
+          subject.update_merchant_account(user: creator, paypal_merchant_id:)
+        end.to change { creator.merchant_accounts.alive.paypal.count }.by(1)
+      end
+
+      it "records nothing when no other seller has it" do
+        expect(ErrorNotifier).not_to receive(:notify).with("PayPal account connected to more than one seller", anything)
+
+        subject.update_merchant_account(user: creator, paypal_merchant_id:)
+      end
+    end
+
     it "marks all other paypal merchant accounts of the creator as deleted" do
       creator = create(:user)
       creator.mark_compliant!(author_name: "ContentModeration")

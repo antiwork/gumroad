@@ -77,6 +77,7 @@ class PaypalMerchantAccountManager
     parsed_response = nil
 
     unless already_verified
+      notify_shared_paypal_account(merchant_account, user)
       parsed_response = merchant_account.paypal_account_details
       connected_email = parsed_response&.dig("primary_email")
 
@@ -222,6 +223,21 @@ class PaypalMerchantAccountManager
       return if %w[INTERNAL_SERVICE_ERROR INTERNAL_SERVER_ERROR PERMISSION_DENIED CONNECTION_ERROR].include?(response_error_name)
 
       notify_error
+    end
+
+    # One PayPal account backing several sellers is allowed on purpose (gumroad-old#15743, 2020; ruled
+    # again 2026-12-06, gumroad-private#5412). It is only recorded, never refused, so a takeover shows up.
+    def notify_shared_paypal_account(merchant_account, user)
+      other_seller_ids = MerchantAccount.paypal.charge_processor_alive
+                                        .where(charge_processor_merchant_id: merchant_account.charge_processor_merchant_id)
+                                        .where.not(user_id: user.id)
+                                        .limit(50).pluck(:user_id)
+      return if other_seller_ids.empty?
+
+      ErrorNotifier.notify("PayPal account connected to more than one seller",
+                           user_id: user.id,
+                           paypal_merchant_id: merchant_account.charge_processor_merchant_id,
+                           other_seller_ids:)
     end
 
     def notify_error
