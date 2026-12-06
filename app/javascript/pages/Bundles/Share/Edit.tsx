@@ -45,6 +45,7 @@ type SharePageProps = {
     installment_plan: { number_of_installments: number } | null;
     display_product_reviews: boolean;
     hide_bundle_product_reviews: boolean;
+    exclude_from_search: boolean;
     quantity_enabled: boolean;
     should_show_sales_count: boolean;
     custom_button_text_option: CustomButtonTextOption | null;
@@ -79,6 +80,7 @@ type ShareFormData = {
   tags: string[];
   display_product_reviews: boolean;
   hide_bundle_product_reviews: boolean;
+  exclude_from_search: boolean;
   is_adult: boolean;
   unpublish?: boolean;
 };
@@ -113,6 +115,7 @@ export default function BundlesShareEdit() {
     tags: bundle.tags,
     display_product_reviews: bundle.display_product_reviews,
     hide_bundle_product_reviews: bundle.hide_bundle_product_reviews,
+    exclude_from_search: bundle.exclude_from_search,
     is_adult: bundle.is_adult,
   });
 
@@ -194,6 +197,22 @@ export default function BundlesShareEdit() {
           onChange={(sectionIds) => form.setData("section_ids", sectionIds)}
           profileSections={profile_sections}
         />
+        <section className="grid gap-8 border-t border-border p-4 md:p-8">
+          <header>
+            <h2>Search engines</h2>
+          </header>
+          <Fieldset>
+            <Switch
+              checked={form.data.exclude_from_search}
+              onChange={(e) => form.setData("exclude_from_search", e.target.checked)}
+              label="Keep this product out of Google and other search results"
+            />
+          </Fieldset>
+          <p>
+            Buyers who have the link can still open and buy the product. Google may take a few weeks to drop a page it
+            has already indexed.
+          </p>
+        </section>
         <section className="grid gap-8 border-t border-border p-4 md:p-8">
           <header className="flex items-center justify-between">
             <h2>Gumroad Discover</h2>
