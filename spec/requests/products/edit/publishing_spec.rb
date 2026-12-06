@@ -117,6 +117,7 @@ describe("Product Edit - Publishing Scenario", type: :system, js: true) do
       wait_for_ajax
       expect(page).to have_button("Publish and continue")
       expect(page).to have_current_path("#{edit_link_path(@product.unique_permalink)}/content")
+      expect(page).to have_css("[aria-label='Product editor controls']:focus")
       expect(@product.reload.alive?).to be(false)
       expect(@product.published?).to be(false)
     end

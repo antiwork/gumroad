@@ -1,7 +1,15 @@
 import { DotsHorizontalRounded } from "@boxicons/react";
 import cx from "classnames";
 import * as React from "react";
-import { Link, NavigationType, useBlocker, useMatches, useNavigate } from "react-router-dom";
+import {
+  Link,
+  NavigationType,
+  useBlocker,
+  useLocation,
+  useMatches,
+  useNavigate,
+  useNavigationType,
+} from "react-router-dom";
 
 import { setProductPublished } from "$app/data/publish_product";
 import { getAccessibleAccent, getContrastColor, hexToRgb } from "$app/utils/color";
@@ -175,7 +183,17 @@ export const Layout = ({
       ? `https://fonts.googleapis.com/css2?family=${currentSeller.profileFont}:wght@400;600&display=swap`
       : null;
 
-  const headerRef = usePageHeaderOffset();
+  const measureHeader = usePageHeaderOffset();
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const focusHeader = navigationType === NavigationType.Push && location.state?.focusEditorHeader === true;
+  const headerRef = React.useCallback(
+    (header: HTMLDivElement | null) => {
+      measureHeader(header);
+      if (focusHeader) header?.focus();
+    },
+    [focusHeader, measureHeader],
+  );
   const moreActionsRef = React.useRef<HTMLButtonElement>(null);
   const [isPublishing, setIsPublishing] = React.useState(false);
   const setPublished = async (published: boolean) => {
@@ -191,7 +209,7 @@ export const Layout = ({
       // The publish request is what records the date, so take it from the response — otherwise
       // the editor keeps showing the listing as never published until a full reload.
       const { first_published_at } = await setProductPublished(uniquePermalink, published);
-      if (!published && moreActionsRef.current?.matches(":focus")) {
+      if (!published && tab !== "share" && moreActionsRef.current?.matches(":focus")) {
         moreActionsRef.current.closest<HTMLElement>('[role="region"]')?.focus();
       }
       updateProduct({
@@ -203,8 +221,9 @@ export const Layout = ({
       showAlert(published ? "Published!" : "Unpublished!", "success");
       if (tab === "share") {
         if (!published) {
-          if (product.native_type === "coffee") navigate.current(rootPath);
-          else navigate.current(`${rootPath}/content`);
+          navigate.current(product.native_type === "coffee" ? rootPath : `${rootPath}/content`, {
+            state: { focusEditorHeader: true },
+          });
         }
       } else if (published) {
         navigate.current(`${rootPath}/share`);

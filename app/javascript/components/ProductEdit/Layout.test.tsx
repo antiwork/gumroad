@@ -20,8 +20,10 @@ vi.mock("react-router-dom", () => ({
   ),
   useMatches: () => [{ handle: matchHandle.current }],
   useNavigate: () => navigate,
+  useLocation: () => ({ state: null }),
+  useNavigationType: () => "POP",
   useBlocker: () => ({ state: "unblocked" }),
-  NavigationType: { Pop: "POP" },
+  NavigationType: { Pop: "POP", Push: "PUSH" },
 }));
 
 vi.mock("$app/components/Preview", () => ({ Preview: () => null }));
@@ -490,7 +492,11 @@ describe("ProductEdit Layout Share tab on a draft", () => {
     fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit/content"));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit/content", {
+        state: { focusEditorHeader: true },
+      }),
+    );
   });
 
   it("sends a coffee product back to its Product tab when they unpublish from Share", async () => {
@@ -504,7 +510,9 @@ describe("ProductEdit Layout Share tab on a draft", () => {
     fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit"));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit", { state: { focusEditorHeader: true } }),
+    );
   });
 });
 
