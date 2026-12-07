@@ -163,12 +163,27 @@ export const getCheckoutListedCurrencyDisplay = (
     hasShipping = false,
   }: CheckoutListedCurrencyOptions = {},
 ): CheckoutLocalCurrencyFormat | null => {
-  if (checkoutPayment.integration !== "payment_element_client_confirm") return null;
+  // Two direct-listed surfaces reach this function. A method-forced one-time cart mounts the
+  // listed currency on the client-confirm element; a same-currency MEMBERSHIP can never use
+  // client-confirm (`PaymentMethodResolver` reports `recurring_charge`), so it mounts the listed
+  // currency on the server-confirm element instead (gumroad#9391). Both charge the listed amount,
+  // so both must render the summary in it: leaving the membership case out printed converted USD
+  // rows over a EUR payment step (gp#2502, lumoria8).
+  const integration = checkoutPayment.integration;
+  const serverConfirmMembership =
+    integration === "payment_element" && checkoutPayment.elements_options.direct_listed_membership === true;
+  if (integration !== "payment_element_client_confirm" && !serverConfirmMembership) return null;
   const listedCurrency = checkoutPayment.elements_options.listed_currency_display;
   if (!listedCurrency) return null;
+  // The direct-listed CARD lane, which only the client-confirm shape carries; the membership lane
+  // is the same idea reached through the server-confirm element.
+  const directListedCard =
+    integration === "payment_element_client_confirm" && !!checkoutPayment.elements_options.direct_listed_card;
   // Keep shipping aligned with payment.ts `directListedCardActive`: shipping carts still fall
-  // back because the Element amount is not updated from a listed-currency shipping basis.
-  if (checkoutPayment.elements_options.direct_listed_card && hasShipping) return null;
+  // back because the Element amount is not updated from a listed-currency shipping basis. The
+  // server-confirm membership lane has no shipping at all (the presenter refuses `is_physical`);
+  // gate it anyway so a future cart shape cannot print listed rows over a USD amount.
+  if (hasShipping && (serverConfirmMembership || directListedCard)) return null;
   if (usingSavedCard || paymentMethod !== "card") return null;
   if (cartItems.length === 0) return null;
 
@@ -176,10 +191,12 @@ export const getCheckoutListedCurrencyDisplay = (
   if (!firstProduct) return null;
   for (const item of cartItems) {
     const product = item.product;
-    // These fields are editable while the server-owned checkout config remains fixed. Only the
-    // narrowly configured recurring UPI lane may keep listed-currency display for a subscription.
+    // These fields are editable while the server-owned checkout config remains fixed. Only two
+    // subscription lanes may keep listed-currency display: the narrowly configured recurring UPI
+    // one, and the same-currency membership one, whose whole point is that a membership mounts in
+    // the listed currency. Every other recurring cart falls back to canonical USD.
     if (item.pay_in_installments) return null;
-    if (!!item.recurrence !== isRecurringUpiPaymentConfig(checkoutPayment)) return null;
+    if (!!item.recurrence !== (isRecurringUpiPaymentConfig(checkoutPayment) || serverConfirmMembership)) return null;
     if (product.currency_code !== listedCurrency.currency) return null;
     // A zero or missing rate would make every converted row 0; fall back to canonical USD instead.
     if (!(product.exchange_rate > 0)) return null;

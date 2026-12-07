@@ -916,6 +916,29 @@ export function getServerConfirmDirectListedCurrency(state: State): string | nul
   return currency;
 }
 
+// True when the surface this buyer will actually pay through charges the listed currency: the
+// client-confirm element (a method-forced one-time cart) or the server-confirm same-currency
+// membership element. Both gate on their own dynamic eligibility, so a cart edit that drops either
+// one off its lane turns this false and the summary falls back to canonical USD with it.
+//
+// This is what the summary and the order's tip basis key off — NOT
+// `canUseStripePaymentElementClientConfirm`, which a membership can never satisfy (the resolver
+// reports `recurring_charge`), and which is why the rows above a listed-currency membership sheet
+// used to print converted USD (gp#2502).
+//
+// `usingSavedCard` is the surface the caller is rendering as of, for the same reason the summary
+// takes `getDisplayedUsingSavedCard`: a surface switch must not flip the held amounts before the
+// replacement quote lands.
+export function paySurfaceChargesListedCurrency(
+  state: State,
+  { usingSavedCard = state.usingSavedCard }: { usingSavedCard?: boolean } = {},
+): boolean {
+  return (
+    canUseStripePaymentElementClientConfirm(state) ||
+    getSelectableDirectListedCurrency(state, { usingSavedCard }) !== null
+  );
+}
+
 function clientConfirmBuyerCurrencyPresentmentEnabled(state: State) {
   return (
     state.checkoutPayment.integration === "payment_element_client_confirm" &&

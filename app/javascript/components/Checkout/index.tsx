@@ -84,7 +84,7 @@ import {
 } from "./cartState";
 import {
   canDisplayBuyerCurrencyQuote,
-  canUseStripePaymentElementClientConfirm,
+  paySurfaceChargesListedCurrency,
   computeTip,
   computeTipForListedLines,
   computeTipForPrice,
@@ -491,7 +491,7 @@ export const Checkout = ({
       ? !(state.paymentMethod === "card" && displayedBuyerCurrency?.toLowerCase() === "usd")
       : selectableDirectListedCurrency !== null && displayedBuyerCurrency?.toLowerCase() !== "usd");
   const listedCurrency =
-    buyerCurrencyDisplay || !canUseStripePaymentElementClientConfirm(state) || !directListedCurrencySelected
+    buyerCurrencyDisplay || !paySurfaceChargesListedCurrency(state) || !directListedCurrencySelected
       ? null
       : getCheckoutListedCurrencyDisplay(state.checkoutPayment, cart.items, {
           usingSavedCard: displayedUsingSavedCard,

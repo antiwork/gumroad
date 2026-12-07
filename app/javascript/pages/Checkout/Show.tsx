@@ -65,7 +65,7 @@ import {
   hasExpiredDirectListedAmountToken,
   canDisplayBuyerCurrencyQuote,
   canUseStripePaymentElement,
-  canUseStripePaymentElementClientConfirm,
+  paySurfaceChargesListedCurrency,
   computeTip,
   computeTipForListedLines,
   computeTipsForLines,
@@ -311,7 +311,7 @@ const CheckoutIndexPage = () => {
     configuredDirectListedCurrency === null ||
     (selectableDirectListedCurrency !== null && state.buyerCurrency?.toLowerCase() !== "usd");
   const listedCurrency =
-    buyerCurrencyDisplay || !canUseStripePaymentElementClientConfirm(state) || !directListedCurrencySelected
+    buyerCurrencyDisplay || !paySurfaceChargesListedCurrency(state) || !directListedCurrencySelected
       ? null
       : getCheckoutListedCurrencyDisplay(state.checkoutPayment, cartForm.data.cart.items, {
           usingSavedCard: state.usingSavedCard,

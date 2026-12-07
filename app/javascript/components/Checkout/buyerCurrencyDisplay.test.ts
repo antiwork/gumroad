@@ -412,6 +412,85 @@ describe("getCheckoutListedCurrencyDisplay", () => {
     ).toBeNull();
   });
 
+  // A same-currency MEMBERSHIP (gumroad#9391). The plan is listed in EUR and the buyer's IP
+  // resolves to EUR, so the server mounts the payment element in EUR at the listed cents. A
+  // recurring cart can never reach client-confirm, so before gp#2502 the summary rows above that
+  // EUR sheet were the canonical USD conversion of the same cart.
+  const membershipPayment = (directListedMembership: boolean): CheckoutPaymentConfig => ({
+    integration: "payment_element",
+    fallback_reason: null,
+    disable_wallets: true,
+    request_apple_pay_merchant_tokens: false,
+    payment_element_wallets: false,
+    flat_payment_methods: true,
+    elements_options: {
+      stripe_elements_mode: "payment",
+      currency: "eur",
+      buyer_currency_presentment: false,
+      direct_listed_membership: directListedMembership,
+      presentment_amount_cents: 2_000,
+      listed_currency_display: { currency: "eur", subunit_to_unit: 100 },
+      direct_listed_currency_rate: 0.920513,
+      payment_method_types: ["card"],
+      payment_method_creation: "manual",
+      payment_method_list_token: "signed-token",
+      stripe_link_enabled: false,
+    },
+  });
+
+  const eurMembershipItem = (overrides: { currencyCode?: CurrencyCode; exchangeRate?: number } = {}) => [
+    {
+      product: {
+        currency_code: overrides.currencyCode ?? ("eur" as const),
+        exchange_rate: overrides.exchangeRate ?? 0.920513,
+        creator: { id: "seller-a" },
+      },
+      recurrence: "monthly",
+    },
+  ];
+
+  it("renders the listed currency for a same-currency membership on the server-confirm element", () => {
+    expect(getCheckoutListedCurrencyDisplay(membershipPayment(true), eurMembershipItem())).toEqual({
+      currencyCode: "eur",
+      rate: 0.920513,
+      subunitToUnit: 100,
+    });
+  });
+
+  it("stays in canonical USD for a server-confirm element the server did not mark as listed", () => {
+    // Every other server-confirm element charges canonical USD, whatever the cart is priced in.
+    expect(getCheckoutListedCurrencyDisplay(membershipPayment(false), eurMembershipItem())).toBeNull();
+  });
+
+  it("stays in canonical USD for a membership cart that ships, or that is not recurring", () => {
+    // The presenter refuses `is_physical` for this lane, and a one-time cart is not a membership.
+    expect(
+      getCheckoutListedCurrencyDisplay(membershipPayment(true), eurMembershipItem(), { hasShipping: true }),
+    ).toBeNull();
+    expect(
+      getCheckoutListedCurrencyDisplay(membershipPayment(true), [
+        { product: { currency_code: "eur" as const, exchange_rate: 0.920513, creator: { id: "seller-a" } } },
+      ]),
+    ).toBeNull();
+  });
+
+  it("stays in canonical USD when the membership's plan is priced in another currency", () => {
+    expect(
+      getCheckoutListedCurrencyDisplay(membershipPayment(true), eurMembershipItem({ currencyCode: "usd" })),
+    ).toBeNull();
+  });
+
+  it("stays in canonical USD for a membership while a saved card or PayPal is selected", () => {
+    // Both leave the listed-currency element for the canonical USD charge (payment.ts
+    // getServerConfirmDirectListedCurrency).
+    expect(
+      getCheckoutListedCurrencyDisplay(membershipPayment(true), eurMembershipItem(), { usingSavedCard: true }),
+    ).toBeNull();
+    expect(
+      getCheckoutListedCurrencyDisplay(membershipPayment(true), eurMembershipItem(), { paymentMethod: "paypal" }),
+    ).toBeNull();
+  });
+
   it("renders INR for the server-selected recurring UPI registration lane", () => {
     expect(
       getCheckoutListedCurrencyDisplay(recurringUpiPayment(), [

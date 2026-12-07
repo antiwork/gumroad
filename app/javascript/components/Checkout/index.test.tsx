@@ -833,6 +833,88 @@ describe("Checkout method-forced listed-currency amounts", () => {
   });
 });
 
+describe("Checkout same-currency membership amounts", () => {
+  // The case from gp#2502 (seller lumoria8): a €20/month plan, buyer in Belgium, so the server
+  // mounts the Payment Element in EUR at the listed 2 000 cents. The cart is recurring, so it can
+  // never reach client-confirm; before this the summary above that EUR sheet divided the listed
+  // price by the plan's stored rate and printed US$21.73 / US$4.56 / US$26.29 beside it.
+  const membershipPayment: CheckoutPaymentConfig = {
+    integration: "payment_element",
+    fallback_reason: null,
+    disable_wallets: true,
+    request_apple_pay_merchant_tokens: false,
+    payment_element_wallets: false,
+    flat_payment_methods: true,
+    elements_options: {
+      stripe_elements_mode: "payment",
+      currency: "eur",
+      buyer_currency_presentment: false,
+      direct_listed_membership: true,
+      presentment_amount_cents: 2_000,
+      listed_currency_display: { currency: "eur", subunit_to_unit: 100 },
+      direct_listed_currency_rate: 0.920513,
+      payment_method_types: ["card"],
+      payment_method_creation: "manual",
+      payment_method_list_token: "signed-token",
+      stripe_link_enabled: false,
+    },
+  };
+
+  const eurProduct = (overrides: Partial<CartProduct> = {}) =>
+    cartProduct({
+      id: "test2",
+      permalink: "test2",
+      name: "test2",
+      currency_code: "eur",
+      exchange_rate: 0.920513,
+      ...overrides,
+    });
+
+  // The surcharge response is canonical USD: €20.00 is US$21.73 at the plan's stored rate, and
+  // Belgian VAT on it is US$4.56.
+  const membershipState = (overrides: Partial<State> = {}): State =>
+    buildState({
+      checkoutPayment: membershipPayment,
+      products: [stateProduct({ permalink: "test2", name: "test2", price: 2_173, recurrence: "monthly" })],
+      surcharges: {
+        type: "loaded",
+        result: {
+          vat_id_valid: false,
+          has_vat_id_input: false,
+          shipping_rate_cents: 0,
+          tax_cents: 456,
+          tax_included_cents: 0,
+          subtotal: 2_173,
+          buyer_currency_quote: null,
+        },
+      },
+      ...overrides,
+    });
+
+  const membershipCart = (): CartState => ({
+    items: [cartItem({ product: eurProduct(), price: 2_000, recurrence: "monthly" })],
+    discountCodes: [],
+  });
+
+  it("shows the listed EUR amounts the sheet beside it charges, not a USD conversion", () => {
+    const { getAllByText, queryByText } = renderCheckout(membershipState(), membershipCart());
+
+    expect(getAllByText("€20.00")).toHaveLength(2); // the cart line and the Subtotal row
+    expect(getAllByText("€24.20")).toHaveLength(1); // 2 000 + VAT 420
+    expect(getAllByText("€4.20")).toHaveLength(1);
+    // The reported rendering: the canonical USD figures for the same cart.
+    expect(queryByText("US$21.73")).toBeNull();
+    expect(queryByText("US$26.29")).toBeNull();
+  });
+
+  it("falls back to canonical USD when the buyer switches to a saved card", () => {
+    const { getAllByLabelText } = renderCheckout(membershipState({ usingSavedCard: true }), membershipCart());
+
+    // The canonical USD charge for the same plan: 2 000 listed cents at the stored rate.
+    expect(getAllByLabelText("Price").map((node) => node.textContent)).toEqual(["US$21.72"]);
+  });
+});
+
 describe("Checkout recurring UPI registration amounts", () => {
   // The server-selected INR registration lane: the Payment Element mounts INR for ₹730/month
   // (getStripePaymentElementAmount pins the server-rendered amount), so the summary must show
