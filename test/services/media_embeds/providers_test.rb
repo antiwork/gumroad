@@ -8,6 +8,9 @@ class MediaEmbeds::ProvidersTest < ActiveSupport::TestCase
     "https://youtu.be/Qku-fDzi3Os?list=PLx0sYbCqOb8" => ["YouTube", "https://www.youtube-nocookie.com/embed/Qku-fDzi3Os?list=PLx0sYbCqOb8"],
     "https://www.youtube.com/playlist?list=PLx0sYbCqOb8" => ["YouTube", "https://www.youtube-nocookie.com/embed/videoseries?list=PLx0sYbCqOb8"],
     "https://www.youtube.com/shorts/Qku-fDzi3Os" => ["YouTube", "https://www.youtube-nocookie.com/embed/Qku-fDzi3Os"],
+    "https://youtu.be/Qku-fDzi3Os." => ["YouTube", "https://www.youtube-nocookie.com/embed/Qku-fDzi3Os"],
+    "https://youtu.be/Qku-fDzi3Os%E2%80%94launch" => ["YouTube", "https://www.youtube-nocookie.com/embed/Qku-fDzi3Os"],
+    "https://www.youtube.com/watch?v=Qku-fDzi3Os%20How%20we%20launched" => ["YouTube", "https://www.youtube-nocookie.com/embed/Qku-fDzi3Os"],
     "https://vimeo.com/76979871" => ["Vimeo", "https://player.vimeo.com/video/76979871"],
     "https://vimeo.com/76979871/abc123" => ["Vimeo", "https://player.vimeo.com/video/76979871?h=abc123"],
     "https://vimeo.com/showcase/123" => ["Vimeo", "https://vimeo.com/showcase/123/embed"],
@@ -66,6 +69,7 @@ class MediaEmbeds::ProvidersTest < ActiveSupport::TestCase
   test "maps no player for a page a provider cannot embed or a host it does not serve" do
     %w[
       https://www.youtube.com/@gumroad
+      https://www.youtube.com/watch?v=Qku-fDzi3Osx
       https://docs.google.com/forms/d/1FAIpQL/edit
       https://calendly.com/app/login
       https://youtube.com.example.com/watch?v=Qku-fDzi3Os
