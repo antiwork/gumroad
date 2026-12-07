@@ -58,8 +58,13 @@ class Wishlist < ApplicationRecord
     followers_last_contacted_at? ? wishlist_products.alive.where("created_at > ?", followers_last_contacted_at) : wishlist_products.alive
   end
 
+  # A deleted wishlist is never recommendable. `WishlistsController#destroy` marks the row deleted
+  # without touching its products, and `mark_deleted!` is a save, so this hook runs on the way out:
+  # the flag must read false on that write, or the row keeps `recommendable: true` for ever and
+  # every caller that trusts the flag (the Discover strip, the follower-count ranking job) keeps
+  # serving a card whose page 404s.
   def update_recommendable(save: true)
-    self.recommendable = !discover_opted_out? && name !~ DEFAULT_NAME_MATCHER && !AdultKeywordDetector.adult?(name) && !AdultKeywordDetector.adult?(description) && alive_wishlist_products.any?
+    self.recommendable = alive? && !discover_opted_out? && name !~ DEFAULT_NAME_MATCHER && !AdultKeywordDetector.adult?(name) && !AdultKeywordDetector.adult?(description) && alive_wishlist_products.any?
     self.save if save
   end
 end
