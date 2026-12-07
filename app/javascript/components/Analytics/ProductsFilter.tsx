@@ -13,11 +13,10 @@ import { Button } from "$app/components/Button";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Card, CardContent } from "$app/components/ui/Card";
 import { Checkbox } from "$app/components/ui/Checkbox";
-import { Fieldset } from "$app/components/ui/Fieldset";
+import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Input } from "$app/components/ui/Input";
 import { InputGroup } from "$app/components/ui/InputGroup";
 import { Label } from "$app/components/ui/Label";
-import { Select } from "$app/components/ui/Select";
 
 export type ProductOption = Product & { selected: boolean };
 
@@ -112,7 +111,6 @@ export const ProductsFilter = ({
               id={`${uid}-search`}
               type="search"
               value={query}
-              placeholder="Search products by name"
               onChange={(event) => setQuery(event.target.value)}
             />
           </Fieldset>
@@ -164,37 +162,26 @@ export const ProductsFilter = ({
         </Fieldset>
 
         <Fieldset>
-          <Label htmlFor={`${uid}-saved`}>Saved selections</Label>
+          <FieldsetTitle>Saved selections</FieldsetTitle>
           {saved.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Select
-                id={`${uid}-saved`}
-                aria-label="Apply a saved selection"
-                value=""
-                wrapperClassName="w-auto"
-                onChange={(event) => {
-                  const selection = saved.find((candidate) => candidate.name === event.target.value);
-                  if (selection) apply(selection);
-                }}
-              >
-                <option value="">Apply a saved selection…</option>
-                {saved.map((selection) => (
-                  <option key={selection.name} value={selection.name}>
-                    {selection.name} ({selection.permalinks.length})
-                  </option>
-                ))}
-              </Select>
+            <ul className="flex max-h-40 flex-col gap-2 overflow-y-auto">
               {saved.map((selection) => (
-                <Button
-                  key={selection.name}
-                  size="icon"
-                  aria-label={`Delete saved selection ${selection.name}`}
-                  onClick={() => remove(selection)}
-                >
-                  ×
-                </Button>
+                <li key={selection.name} className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {selection.name} ({selection.permalinks.length}{" "}
+                    {selection.permalinks.length === 1 ? "product" : "products"})
+                  </span>
+                  <div className="flex gap-2">
+                    <Button onClick={() => apply(selection)} aria-label={`Apply saved selection ${selection.name}`}>
+                      Apply
+                    </Button>
+                    <Button onClick={() => remove(selection)} aria-label={`Delete saved selection ${selection.name}`}>
+                      Delete
+                    </Button>
+                  </div>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
             <span className="text-muted">
               No saved selections yet. Choose the products you want, then save them under a name to reuse them.
@@ -212,8 +199,10 @@ export const ProductsFilter = ({
               Save selection
             </Button>
           </InputGroup>
+          {/* The name is capped, so the cap is on screen: typing that stops with no warning reads as lost input. */}
           <span className="text-muted">
-            {current.length} of {products.length} products selected. Saving under a name already used replaces it.
+            {current.length} of {products.length} products selected. Names can be up to {MAX_SELECTION_NAME_LENGTH}{" "}
+            characters; reusing a name replaces its products.
           </span>
         </Fieldset>
       </CardContent>

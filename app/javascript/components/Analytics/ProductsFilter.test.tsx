@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -156,9 +156,7 @@ describe("ProductsFilter", () => {
     // Picking a product after the save, then applying the saved set, restores the saved set exactly.
     fireEvent.click(screen.getByRole("checkbox", { name: "Season 1" }));
     expect(selected()).toBe("Season 1,Season 2,Bonus");
-    fireEvent.change(screen.getByRole("combobox", { name: "Apply a saved selection" }), {
-      target: { value: "No season 1" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply saved selection No season 1" }));
 
     expect(selected()).toBe("Season 2,Bonus");
   });
@@ -178,6 +176,12 @@ describe("ProductsFilter", () => {
     expect(save.disabled).toBe(false);
   });
 
+  it("says on screen that the selection name is capped", () => {
+    render(<Harness />);
+
+    expect(screen.getByText(/Names can be up to 40 characters/u)).toBeTruthy();
+  });
+
   it("deletes a saved selection", () => {
     render(<Harness />);
 
@@ -185,11 +189,11 @@ describe("ProductsFilter", () => {
       target: { value: "Season 1 only" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save selection" }));
-    expect(screen.getByRole("combobox", { name: "Apply a saved selection" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Apply saved selection Season 1 only" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete saved selection Season 1 only" }));
 
-    expect(screen.queryByRole("combobox", { name: "Apply a saved selection" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Apply saved selection Season 1 only" })).toBeNull();
     expect(screen.getByText(/No saved selections yet/u)).toBeTruthy();
   });
 
@@ -205,8 +209,7 @@ describe("ProductsFilter", () => {
 
     render(<Harness />);
 
-    const options = within(screen.getByRole("combobox", { name: "Apply a saved selection" })).getAllByRole("option");
-    expect(options.map((option) => option.textContent)).toContain("No bonus (2)");
+    expect(screen.getByText(/No bonus \(2 products\)/u)).toBeTruthy();
   });
 
   it("still shows the plain checkboxes when the browser refuses to store anything", () => {
