@@ -69,5 +69,14 @@ describe Wishlists::FollowersController do
       expect(response).to redirect_to(wishlist_url(wishlist.url_slug, host: wishlist.user.subdomain_with_protocol))
       expect(wishlist_follower.reload).to be_deleted
     end
+
+    it "leaves the follower count alone when the same link is opened again" do
+      get :unsubscribe, params: { wishlist_id: wishlist.external_id, follower_id: wishlist_follower.external_id }
+      expect(wishlist.reload.follower_count).to eq(0)
+
+      expect do
+        get :unsubscribe, params: { wishlist_id: wishlist.external_id, follower_id: wishlist_follower.external_id }
+      end.not_to change { wishlist.reload.follower_count }
+    end
   end
 end

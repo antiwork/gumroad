@@ -32,7 +32,9 @@ class Wishlists::FollowersController < ApplicationController
 
   def unsubscribe
     wishlist_follower = WishlistFollower.find_by_external_id!(params[:follower_id])
-    wishlist_follower.mark_deleted!
+    # The link is a plain GET in a mail footer, so a scanner prefetch followed by the click, or a
+    # revisit of the same URL, reaches this action more than once. The follow is off after the first.
+    wishlist_follower.mark_deleted! if wishlist_follower.alive?
 
     flash[:notice] = "You are no longer following #{wishlist_follower.wishlist.name}."
     redirect_to wishlist_url(wishlist_follower.wishlist.url_slug, host: wishlist_follower.wishlist.user.subdomain_with_protocol), allow_other_host: true
