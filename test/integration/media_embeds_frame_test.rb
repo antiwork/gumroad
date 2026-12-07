@@ -8,6 +8,7 @@ class MediaEmbedsFrameTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
 
   PAGE_URL = "https://example.com/posts/launch"
+  VIDEO_URL = "https://example.com/media/clip.mp4"
 
   setup do
     host! "app.test.gumroad.com"
@@ -61,6 +62,32 @@ class MediaEmbedsFrameTest < ActionDispatch::IntegrationTest
       else
         assert_select ".path", false, url
       end
+    end
+  end
+
+  test "plays a link straight to a video file in the browser's own player" do
+    get "/media_embeds/frame", params: { url: VIDEO_URL }
+
+    assert_response :ok
+    assert_select "video[src=?][controls][playsinline]", VIDEO_URL
+    assert_select "a", false
+    assert_nil response.headers["Set-Cookie"]
+    assert_equal "max-age=86400, public", response.headers["Cache-Control"]
+  end
+
+  test "tells a video file by the extension that ends its path, over https only" do
+    {
+      "https://example.com/media/clip.MP4?token=abc" => true,
+      "https://example.com/media/clip.webm#t=10" => true,
+      "https://example.com/media/clip.mp4.html" => false,
+      "https://example.com/watch?file=clip.mp4" => false,
+      "http://example.com/media/clip.mp4" => false,
+    }.each do |url, video|
+      get "/media_embeds/frame", params: { url: }
+
+      assert_response :ok, url
+      assert_select "video[src=?]", url, { count: video ? 1 : 0 }, url
+      assert_select "a[href=?]", url, { count: video ? 0 : 1 }, url
     end
   end
 
