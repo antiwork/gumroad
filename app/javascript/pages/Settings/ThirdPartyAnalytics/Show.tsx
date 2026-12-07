@@ -272,6 +272,28 @@ export default function ThirdPartyAnalyticsPage() {
                   Enter meta tag containing the Facebook domain verification code.
                 </FieldsetDescription>
               </Fieldset>
+              <Fieldset>
+                <FieldsetTitle>
+                  <Label htmlFor={`${uid}googleMetaTag`}>Google Search Console</Label>
+                  <a
+                    href="/help/article/174-third-party-analytics#Google-Search-Console-g7QaR"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Learn more
+                  </a>
+                </FieldsetTitle>
+                <Textarea
+                  id={`${uid}googleMetaTag`}
+                  placeholder='<meta name="google-site-verification" content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx" />'
+                  value={thirdPartyAnalytics.google_meta_tag}
+                  onChange={(evt) => updateThirdPartyAnalytics({ google_meta_tag: evt.target.value })}
+                />
+                <FieldsetDescription>
+                  Enter the HTML tag Google Search Console gives you for the "HTML tag" verification method. It is only
+                  added to a custom domain; on a {`{username}.gumroad.com`} subdomain use the DNS record instead.
+                </FieldsetDescription>
+              </Fieldset>
             </Dropdown>
           </Details>
         </FormSection>

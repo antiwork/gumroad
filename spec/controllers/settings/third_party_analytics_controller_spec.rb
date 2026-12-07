@@ -46,6 +46,7 @@ describe Settings::ThirdPartyAnalyticsController, type: :controller, inertia: tr
     facebook_pixel_id = "123456789"
     tiktok_pixel_id = "CFH83AJC77UUUGLE2TJG"
     facebook_meta_tag = '<meta name="facebook-domain-verification" content="dkd8382hfdjs" />'
+    google_meta_tag = '<meta name="google-site-verification" content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx" />'
 
     context "when all of the fields are valid" do
       it "returns a successful response" do
@@ -58,6 +59,7 @@ describe Settings::ThirdPartyAnalyticsController, type: :controller, inertia: tr
             skip_free_sale_analytics: true,
             enable_verify_domain_third_party_services: true,
             facebook_meta_tag:,
+            google_meta_tag:,
           }
         }
         expect(response).to redirect_to(settings_third_party_analytics_path)
@@ -71,6 +73,7 @@ describe Settings::ThirdPartyAnalyticsController, type: :controller, inertia: tr
         expect(seller.skip_free_sale_analytics).to eq(true)
         expect(seller.enable_verify_domain_third_party_services).to eq(true)
         expect(seller.facebook_meta_tag).to eq(facebook_meta_tag)
+        expect(seller.google_meta_tag).to eq(google_meta_tag)
       end
     end
 
@@ -100,6 +103,7 @@ describe Settings::ThirdPartyAnalyticsController, type: :controller, inertia: tr
         expect(seller.skip_free_sale_analytics).to eq(false)
         expect(seller.enable_verify_domain_third_party_services).to eq(false)
         expect(seller.facebook_meta_tag).to be_nil
+        expect(seller.google_meta_tag).to be_nil
       end
 
       it "returns an error response for invalid TikTok Pixel ID" do

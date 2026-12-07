@@ -172,6 +172,7 @@ class SettingsPresenter
       tiktok_pixel_id: seller.tiktok_pixel_id || "",
       skip_free_sale_analytics: seller.skip_free_sale_analytics,
       facebook_meta_tag: seller.facebook_meta_tag || "",
+      google_meta_tag: seller.google_meta_tag || "",
       enable_verify_domain_third_party_services: seller.enable_verify_domain_third_party_services,
       snippets: seller.third_party_analytics.alive.map do |third_party_analytic|
         {
