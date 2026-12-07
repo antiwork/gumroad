@@ -97,6 +97,18 @@ describe "Web build limits for unproven sellers" do
         expect(build.free_play_allowed?(paid)).to be(true)
       end
 
+      # The content page used to offer Play from the purchase-independent #playable?, so a discounted
+      # buyer got a Play button that the play route answered with the 404 page.
+      it "offers the discounted buyer no Play action, matching the route's refusal" do
+        product.update!(price_cents: 500)
+        build.update!(site_unpacked_at: Time.current)
+        free = create(:purchase, link: product, price_cents: 0)
+
+        expect(build.playable?(free)).to be(false)
+        expect(build.playable?(build_stubbed(:purchase, link: product, price_cents: 500))).to be(true)
+        expect(build.playable?).to be(true)
+      end
+
       it "plays a bundle buyer's build, reading the charge from the bundle purchase" do
         # A bundle component is written with a price of 0, so the price resolution is what decides here:
         # without this stub the seller would already count as proven (see the example below).
