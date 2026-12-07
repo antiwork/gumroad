@@ -60,6 +60,7 @@ class Thumbnail < ApplicationRecord
     new_uri = URI.parse(new_url)
     raise URI::InvalidURIError.new("URL '#{new_url}' is not a web url") unless new_uri.scheme.in?(["http", "https"])
     raise URI::InvalidURIError.new("URL must include a valid host") if new_uri.host.blank?
+    raise URI::InvalidURIError.new("URL host is not a valid DNS name") unless DnsHostname.valid?(new_uri.hostname)
     new_url = new_uri.to_s
     filename = File.basename(new_uri.path)
     filename = "thumbnail" if filename.blank? || filename == "/"

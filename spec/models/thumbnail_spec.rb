@@ -227,5 +227,14 @@ describe Thumbnail do
       )
       expect(thumbnail.file).to be_attached
     end
+
+    it "refuses a host whose DNS label is longer than the wire format allows, without fetching it" do
+      allow(SsrfFilter).to receive(:get)
+      thumbnail = Thumbnail.new(product: @product)
+
+      expect { thumbnail.url = "https://#{"uc59f7" * 11}.example.com/thumbnail.png" }
+        .to raise_error(URI::InvalidURIError, "URL host is not a valid DNS name")
+      expect(SsrfFilter).not_to have_received(:get)
+    end
   end
 end

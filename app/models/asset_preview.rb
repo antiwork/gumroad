@@ -399,6 +399,9 @@ class AssetPreview < ApplicationRecord
     new_uri = URI.parse(new_url)
     raise URI::InvalidURIError.new("URL '#{new_url}' is not a web url") unless new_uri.scheme.in?(["http", "https"])
     raise URI::InvalidURIError.new("URL must include a valid host") if new_uri.host.blank?
+    # The host goes to the resolver below, which raises for a name the DNS wire format cannot
+    # carry; that is a bad URL, not a fetch that failed.
+    raise URI::InvalidURIError.new("URL host is not a valid DNS name") unless DnsHostname.valid?(new_uri.hostname)
     new_url = new_uri.to_s
     embeddable = OEmbedFinder.embeddable_from_url(new_url)
 
