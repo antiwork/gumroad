@@ -13,9 +13,7 @@ import { Button } from "$app/components/Button";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Card, CardContent } from "$app/components/ui/Card";
 import { Checkbox } from "$app/components/ui/Checkbox";
-import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Input } from "$app/components/ui/Input";
-import { InputGroup } from "$app/components/ui/InputGroup";
 import { Label } from "$app/components/ui/Label";
 
 export type ProductOption = Product & { selected: boolean };
@@ -101,110 +99,147 @@ export const ProductsFilter = ({
   };
   const remove = (selection: SavedProductSelection) => setSaved(removeSelection(sellerId, selection.name));
 
+  const canSave = name.trim() !== "" && current.length > 0;
+  const toggleOne = (permalink: string, checked: boolean) =>
+    setProducts((prev) =>
+      prev.map((product) => (product.unique_permalink === permalink ? { ...product, selected: checked } : product)),
+    );
+
+  // Layout (gp#5492 design pass): a titled panel whose header carries the live count and the one way
+  // out, then two columns on wide screens — what to show (search, checkboxes) and what to reuse (saved
+  // selections). Controls inside are small and quiet so the checkboxes, not the chrome, carry the panel.
   return (
-    <Card id={panelId}>
-      <CardContent className="flex-col items-stretch gap-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <Fieldset className="grow">
-            <Label htmlFor={`${uid}-search`}>Find a product</Label>
+    <Card id={panelId} aria-labelledby={`${uid}-title`} role="region">
+      <CardContent>
+        <div>
+          <h2 id={`${uid}-title`} className="font-bold">
+            Filter by product
+          </h2>
+          <p className="text-sm text-muted" aria-live="polite">
+            {current.length} of {products.length} selected
+          </p>
+        </div>
+        <Button size="sm" onClick={onClose}>
+          Done
+        </Button>
+      </CardContent>
+      <CardContent className="items-start">
+        <div className="grid w-full gap-8 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <section className="flex flex-col gap-3" aria-label="Products">
             <Input
-              id={`${uid}-search`}
               type="search"
+              aria-label="Search products"
+              placeholder="Search products"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-          </Fieldset>
-          <Button onClick={onClose}>Done</Button>
-        </div>
+            <div className="flex flex-col gap-2">
+              <Label className="border-b border-border pb-2">
+                <Checkbox
+                  ref={allRef}
+                  checked={allChecked}
+                  onChange={(event) =>
+                    setProducts((prev) => prev.map((product) => ({ ...product, selected: event.target.checked })))
+                  }
+                />
+                All products
+              </Label>
+              <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
+                {shown.map(({ id, name: productName, unique_permalink, selected }) => (
+                  <Label key={id}>
+                    <Checkbox
+                      checked={selected}
+                      onChange={(event) => toggleOne(unique_permalink, event.target.checked)}
+                    />
+                    {productName}
+                  </Label>
+                ))}
+                {shown.length === 0 ? (
+                  <span className="text-sm text-muted">No product matches “{query.trim()}”.</span>
+                ) : null}
+              </div>
+            </div>
+            <div>
+              <Button
+                size="sm"
+                onClick={() =>
+                  setProducts((prev) => prev.map((product) => ({ ...product, selected: !product.selected })))
+                }
+              >
+                Invert selection
+              </Button>
+            </div>
+          </section>
 
-        <Fieldset>
-          <Label>
-            <Checkbox
-              ref={allRef}
-              checked={allChecked}
-              onChange={(event) =>
-                setProducts((prev) => prev.map((product) => ({ ...product, selected: event.target.checked })))
-              }
-            />
-            All products
-          </Label>
-          <div className="max-h-80 overflow-y-auto pl-1">
-            <Fieldset>
-              {shown.map(({ id, name: productName, unique_permalink, selected }) => (
-                <Label key={id}>
-                  <Checkbox
-                    checked={selected}
-                    onChange={(event) =>
-                      setProducts((prev) =>
-                        prev.map((product) =>
-                          product.unique_permalink === unique_permalink
-                            ? { ...product, selected: event.target.checked }
-                            : product,
-                        ),
-                      )
-                    }
-                  />
-                  {productName}
-                </Label>
-              ))}
-              {shown.length === 0 ? <span className="text-muted">No product matches “{query.trim()}”.</span> : null}
-            </Fieldset>
-          </div>
-          <div>
-            <Button
-              onClick={() =>
-                setProducts((prev) => prev.map((product) => ({ ...product, selected: !product.selected })))
-              }
+          <section className="flex flex-col gap-3" aria-labelledby={`${uid}-saved`}>
+            <h3 id={`${uid}-saved`} className="font-bold">
+              Saved selections
+            </h3>
+            {saved.length > 0 ? (
+              <ul className="m-0 flex max-h-48 list-none flex-col overflow-y-auto p-0">
+                {saved.map((selection) => (
+                  <li
+                    key={selection.name}
+                    className="flex items-center justify-between gap-3 border-b border-border py-2 first:pt-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate">{selection.name}</div>
+                      <div className="text-sm text-muted">
+                        {selection.permalinks.length} {selection.permalinks.length === 1 ? "product" : "products"}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <button
+                        type="button"
+                        className="cursor-pointer border-0 bg-transparent p-0 text-sm text-muted underline hover:text-current"
+                        onClick={() => remove(selection)}
+                        aria-label={`Delete saved selection ${selection.name}`}
+                      >
+                        Delete
+                      </button>
+                      <Button
+                        size="sm"
+                        onClick={() => apply(selection)}
+                        aria-label={`Apply saved selection ${selection.name}`}
+                      >
+                        Apply
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">Name the products you check to switch back to them in one click.</p>
+            )}
+            <form
+              className="flex flex-col gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                save();
+              }}
             >
-              Toggle selected
-            </Button>
-          </div>
-        </Fieldset>
-
-        <Fieldset>
-          <FieldsetTitle>Saved selections</FieldsetTitle>
-          {saved.length > 0 ? (
-            <ul className="flex max-h-40 flex-col gap-2 overflow-y-auto">
-              {saved.map((selection) => (
-                <li key={selection.name} className="flex flex-wrap items-center justify-between gap-2">
-                  <span>
-                    {selection.name} ({selection.permalinks.length}{" "}
-                    {selection.permalinks.length === 1 ? "product" : "products"})
-                  </span>
-                  <div className="flex gap-2">
-                    <Button onClick={() => apply(selection)} aria-label={`Apply saved selection ${selection.name}`}>
-                      Apply
-                    </Button>
-                    <Button onClick={() => remove(selection)} aria-label={`Delete saved selection ${selection.name}`}>
-                      Delete
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <span className="text-muted">
-              No saved selections yet. Choose the products you want, then save them under a name to reuse them.
-            </span>
-          )}
-          <InputGroup>
-            <Input
-              aria-label="Name for this selection"
-              value={name}
-              maxLength={MAX_SELECTION_NAME_LENGTH}
-              placeholder="e.g. Season 1"
-              onChange={(event) => setName(event.target.value)}
-            />
-            <Button onClick={save} disabled={!name.trim() || current.length === 0}>
-              Save selection
-            </Button>
-          </InputGroup>
-          {/* The name is capped, so the cap is on screen: typing that stops with no warning reads as lost input. */}
-          <span className="text-muted">
-            {current.length} of {products.length} products selected. Names can be up to {MAX_SELECTION_NAME_LENGTH}{" "}
-            characters; reusing a name replaces its products.
-          </span>
-        </Fieldset>
+              <div className="flex gap-2">
+                <Input
+                  aria-label="Name for this selection"
+                  className="grow"
+                  value={name}
+                  maxLength={MAX_SELECTION_NAME_LENGTH}
+                  placeholder="Name, e.g. Season 1"
+                  onChange={(event) => setName(event.target.value)}
+                />
+                <Button type="submit" className="shrink-0 whitespace-nowrap" disabled={!canSave}>
+                  Save
+                </Button>
+              </div>
+              {/* The name is capped, so the cap is on screen: typing that stops with no warning reads as lost input. */}
+              <p className="text-sm text-muted">
+                {current.length === 0
+                  ? "Check at least one product to save."
+                  : `Up to ${MAX_SELECTION_NAME_LENGTH} characters. Reusing a name replaces it.`}
+              </p>
+            </form>
+          </section>
+        </div>
       </CardContent>
     </Card>
   );

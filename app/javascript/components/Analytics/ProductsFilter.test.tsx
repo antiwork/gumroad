@@ -123,14 +123,14 @@ describe("ProductsFilter", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "All products" }));
     expect(selected()).toBe("Season 1,Season 2,Bonus");
 
-    fireEvent.click(screen.getByRole("button", { name: "Toggle selected" }));
+    fireEvent.click(screen.getByRole("button", { name: "Invert selection" }));
     expect(selected()).toBe("");
   });
 
   it("finds a product by name in a long catalogue", () => {
     render(<Harness />);
 
-    fireEvent.change(screen.getByRole("searchbox", { name: "Find a product" }), { target: { value: "bon" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search products" }), { target: { value: "bon" } });
 
     expect(screen.queryByRole("checkbox", { name: "Season 1" })).toBeNull();
     expect(screen.getByRole("checkbox", { name: "Bonus" })).toBeTruthy();
@@ -139,7 +139,7 @@ describe("ProductsFilter", () => {
   it("says so when nothing matches the search", () => {
     render(<Harness />);
 
-    fireEvent.change(screen.getByRole("searchbox", { name: "Find a product" }), { target: { value: "zzz" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search products" }), { target: { value: "zzz" } });
 
     expect(screen.getByText(/No product matches/u)).toBeTruthy();
   });
@@ -151,7 +151,7 @@ describe("ProductsFilter", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name for this selection" }), {
       target: { value: "No season 1" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save selection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     // Picking a product after the save, then applying the saved set, restores the saved set exactly.
     fireEvent.click(screen.getByRole("checkbox", { name: "Season 1" }));
@@ -164,7 +164,7 @@ describe("ProductsFilter", () => {
   it("keeps the save button off until there is a name and a product", () => {
     render(<Harness products={[product("Season 1", "season-1", false), product("Season 2", "season-2", false)]} />);
 
-    const save = cast<HTMLButtonElement>(screen.getByRole("button", { name: "Save selection" }));
+    const save = cast<HTMLButtonElement>(screen.getByRole("button", { name: "Save" }));
     expect(save.disabled).toBe(true);
 
     fireEvent.change(screen.getByRole("textbox", { name: "Name for this selection" }), {
@@ -179,7 +179,7 @@ describe("ProductsFilter", () => {
   it("says on screen that the selection name is capped", () => {
     render(<Harness />);
 
-    expect(screen.getByText(/Names can be up to 40 characters/u)).toBeTruthy();
+    expect(screen.getByText(/Up to 40 characters/u)).toBeTruthy();
   });
 
   it("deletes a saved selection", () => {
@@ -188,13 +188,13 @@ describe("ProductsFilter", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name for this selection" }), {
       target: { value: "Season 1 only" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save selection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByRole("button", { name: "Apply saved selection Season 1 only" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete saved selection Season 1 only" }));
 
     expect(screen.queryByRole("button", { name: "Apply saved selection Season 1 only" })).toBeNull();
-    expect(screen.getByText(/No saved selections yet/u)).toBeTruthy();
+    expect(screen.getByText(/switch back to them in one click/u)).toBeTruthy();
   });
 
   it("remembers a saved selection for the next visit", () => {
@@ -204,12 +204,13 @@ describe("ProductsFilter", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name for this selection" }), {
       target: { value: "No bonus" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save selection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     unmount();
 
     render(<Harness />);
 
-    expect(screen.getByText(/No bonus \(2 products\)/u)).toBeTruthy();
+    expect(screen.getByText("No bonus")).toBeTruthy();
+    expect(screen.getByText("2 products")).toBeTruthy();
   });
 
   it("still shows the plain checkboxes when the browser refuses to store anything", () => {
@@ -227,7 +228,7 @@ describe("ProductsFilter", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name for this selection" }), {
       target: { value: "Season 1 only" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save selection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(screen.getByRole("button", { name: "Select products..." })).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: "Season 1" })).toBeTruthy();
