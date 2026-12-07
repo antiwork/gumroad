@@ -10,6 +10,7 @@ import { isOpenTuple } from "$app/utils/array";
 import { classNames } from "$app/utils/classNames";
 import { findCurrencyByCode, isCurrencyCode } from "$app/utils/currency";
 import { formatCallDate } from "$app/utils/date";
+import { IN_APP_BROWSER_NOTICE, isInAppBrowser } from "$app/utils/inAppBrowser";
 import { variantLabel } from "$app/utils/labels";
 import {
   formatAmountPerRecurrence,
@@ -708,6 +709,11 @@ export const Checkout = ({
               View the product
             </a>
           </Alert>
+        </div>
+      ) : null}
+      {isInAppBrowser() ? (
+        <div className="px-4 pt-4 md:px-16 md:pt-8">
+          <Alert variant="warning">{IN_APP_BROWSER_NOTICE}</Alert>
         </div>
       ) : null}
       {ownedNames.length > 0 ? (
