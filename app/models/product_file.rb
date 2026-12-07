@@ -320,11 +320,12 @@ class ProductFile < ApplicationRecord
   end
 
   # The build that owns this file, when a promoted web build put it here. Nil for every file a
-  # seller uploaded directly, so callers can label builds without a second lookup each.
-  def web_build_summary
+  # seller uploaded directly, so callers can label builds without a second lookup each. Pass the
+  # buyer's purchase so `playable` answers for that buyer, as `ProductBuild#playable?` does.
+  def web_build_summary(purchase = nil)
     build = product_build
     return if build.nil?
-    { number: build.number, status: build.status, deployed_at: build.created_at, playable: build.playable?, version_history: build.live? && build.player_enabled? }
+    { number: build.number, status: build.status, deployed_at: build.created_at, playable: build.playable?(purchase), version_history: build.live? && build.player_enabled? }
   end
 
   def consumable?

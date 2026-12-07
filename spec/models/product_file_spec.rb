@@ -445,6 +445,18 @@ describe ProductFile do
       expect(file.reload.as_json).to include(web_build: { number: 3, status: "live", deployed_at: build.created_at, playable: false, version_history: false })
     end
 
+    it "answers playability for the buyer's purchase, as the play route does" do
+      seller = create(:user, created_at: 1.day.ago, email: "new-#{SecureRandom.hex(4)}@example.com")
+      product = create(:product, user: seller, price_cents: 500)
+      file = create(:readable_document, link: product)
+      create(:product_build, :live, product:, product_file: file, number: 3, site_unpacked_at: Time.current)
+      Feature.activate_user(:product_build_player, seller)
+
+      expect(file.reload.web_build_summary(create(:purchase, link: product, price_cents: 0))).to include(playable: false)
+      expect(file.reload.web_build_summary(build_stubbed(:purchase, link: product, price_cents: 500))).to include(playable: true)
+      expect(file.reload.web_build_summary).to include(playable: true)
+    end
+
     it "marks the build playable once it is unpacked and the player is on for the seller" do
       product = create(:product)
       file = create(:readable_document, link: product)
