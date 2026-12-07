@@ -22,11 +22,11 @@ describe Purchase::YoungAccountBasketHold do
     purchases
   end
 
-  def young_purchase(products:, account_age: 2.days)
+  def young_purchase(products:, account_age: 2.days, browser_guid: nil)
     buyer = create(:user, created_at: account_age.ago)
     order = create(:order, purchaser: buyer)
     purchases = products.map do |p|
-      create(:purchase, link: p, seller:, purchaser: buyer, email: buyer.email, purchase_state: "in_progress").tap { order.purchases << _1 }
+      create(:purchase, link: p, seller:, purchaser: buyer, email: buyer.email, purchase_state: "in_progress", browser_guid:).tap { order.purchases << _1 }
     end
     purchases.first
   end
@@ -151,6 +151,104 @@ describe Purchase::YoungAccountBasketHold do
       mark_successful(purchase)
 
       expect(purchase.is_access_revoked).to eq(true)
+    end
+
+    describe "device match" do
+      let(:other) { create(:product, user: seller, price_cents: 500) }
+      let(:guid) { "guid-#{SecureRandom.hex(6)}" }
+
+      # One buyer disputes one single product; their browser is on that purchase.
+      def charged_back_on_device(email: "disputer@example.com", guid: self.guid, chargeback_date: 5.days.ago, block: false)
+        create(:purchase, link: product, seller:, email:, browser_guid: guid, chargeback_date:)
+        BlockedCustomerObject.block_email!(email:, seller_id: seller.id) if block
+      end
+
+      it "holds a young account on a browser a charged-back buyer of this seller used, with a different basket" do
+        charged_back_on_device
+        purchase = young_purchase(products: [other], browser_guid: guid)
+        mark_successful(purchase)
+
+        expect(purchase.is_access_revoked).to eq(true)
+        expect(purchase.stripe_refunded).to be_falsey
+        expect(purchase.comments.last.content).to include("its browser was used by a buyer who charged back this seller")
+      end
+
+      it "holds even when the charged-back buyer is not blocked" do
+        charged_back_on_device(block: false)
+        purchase = young_purchase(products: [product], browser_guid: guid)
+        mark_successful(purchase)
+        expect(purchase.is_access_revoked).to eq(true)
+      end
+
+      it "matches the browser on any purchase of the charged-back buyer, not only the disputed one" do
+        create(:purchase, link: product, seller:, email: "disputer@example.com", browser_guid: "another-guid", chargeback_date: 5.days.ago)
+        create(:purchase, link: other, seller:, email: "disputer@example.com", browser_guid: guid)
+        purchase = young_purchase(products: [other], browser_guid: guid)
+        mark_successful(purchase)
+        expect(purchase.is_access_revoked).to eq(true)
+      end
+
+      it "does not hold a young account on a browser no charged-back buyer used" do
+        charged_back_on_device
+        purchase = young_purchase(products: [product], browser_guid: "fresh-guid")
+        mark_successful(purchase)
+        expect(purchase.is_access_revoked).to eq(false)
+      end
+
+      it "does not hold when the browser is shared only with buyers who never charged back" do
+        create(:purchase, link: product, seller:, email: "fine@example.com", browser_guid: guid)
+        purchase = young_purchase(products: [product], browser_guid: guid)
+        mark_successful(purchase)
+        expect(purchase.is_access_revoked).to eq(false)
+      end
+
+      it "does not hold an old account on that browser" do
+        charged_back_on_device
+        purchase = young_purchase(products: [product], browser_guid: guid, account_age: 30.days)
+        mark_successful(purchase)
+        expect(purchase.is_access_revoked).to eq(false)
+      end
+
+      it "does not hold on a browser a buyer charged back at another seller" do
+        create(:purchase, link: create(:product), email: "disputer@example.com", browser_guid: guid, chargeback_date: 5.days.ago)
+        purchase = young_purchase(products: [product], browser_guid: guid)
+        mark_successful(purchase)
+        expect(purchase.is_access_revoked).to eq(false)
+      end
+
+      it "does not count a reversed chargeback, a PayPal dispute, or one older than the lookback" do
+        create(:purchase, link: product, seller:, email: "a@example.com", browser_guid: guid, chargeback_date: 5.days.ago, chargeback_reversed: true)
+        create(:purchase, link: product, seller:, email: "b@example.com", browser_guid: guid, chargeback_date: 5.days.ago)
+          .update!(charge_processor_id: PaypalChargeProcessor.charge_processor_id)
+        create(:purchase, link: product, seller:, email: "c@example.com", browser_guid: guid, chargeback_date: 200.days.ago)
+        purchase = young_purchase(products: [product], browser_guid: guid)
+        mark_successful(purchase)
+        expect(purchase.is_access_revoked).to eq(false)
+      end
+
+      it "does not hold a purchase with no browser guid" do
+        create(:purchase, link: product, seller:, email: "disputer@example.com", browser_guid: nil, chargeback_date: 5.days.ago)
+        purchase = young_purchase(products: [product], browser_guid: nil)
+        mark_successful(purchase)
+        expect(purchase.is_access_revoked).to eq(false)
+      end
+
+      it "does nothing with the flag off" do
+        Feature.deactivate_user(described_class::FEATURE_FLAG, seller)
+        charged_back_on_device
+        purchase = young_purchase(products: [other], browser_guid: guid)
+        mark_successful(purchase)
+        expect(purchase.is_access_revoked).to eq(false)
+      end
+
+      it "fails open when the device match raises" do
+        charged_back_on_device
+        purchase = young_purchase(products: [other], browser_guid: guid)
+        allow_any_instance_of(Purchase).to receive(:young_account_device_match?).and_raise("boom")
+        expect { mark_successful(purchase) }.not_to raise_error
+        expect(purchase.purchase_state).to eq("successful")
+        expect(purchase.is_access_revoked).to eq(false)
+      end
     end
   end
 end
