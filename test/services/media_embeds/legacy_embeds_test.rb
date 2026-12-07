@@ -119,4 +119,41 @@ class MediaEmbeds::LegacyEmbedsTest < ActiveSupport::TestCase
       assert_nil MediaEmbeds::LegacyEmbeds.page_uri(url), url
     end
   end
+
+  test "reads the page a seller pasted a title onto, or a sentence after" do
+    {
+      "#{YOUTUBE_URL} Making $100,000 with bots" => YOUTUBE_URL,
+      "#{YOUTUBE_URL}    #{YOUTUBE_URL}" => YOUTUBE_URL,
+      "www.youtube.com/watch?v=Qku-fDzi3Os" => YOUTUBE_URL,
+      # A title pasted on with no space at all is cut only when a provider plays the page before it.
+      "#{YOUTUBE_URL}中文简介：" => YOUTUBE_URL,
+    }.each do |saved, page|
+      assert_equal page, MediaEmbeds::LegacyEmbeds.page_uri(saved).to_s, saved
+    end
+  end
+
+  test "keeps a name in another script that ends the address itself" do
+    assert_equal "https://example.com/products/%D8%AD%D9%82%D9%8A%D8%A8%D8%A9",
+                 MediaEmbeds::LegacyEmbeds.page_uri("https://example.com/products/حقيبة").to_s
+    assert_equal "https://example.com/%D8%B5%D9%88%D8%B1",
+                 MediaEmbeds::LegacyEmbeds.page_uri("https://example.com/صور").to_s
+  end
+
+  test "drops the invisible characters a copy brings along, and escapes the rest of the address" do
+    {
+      "#{YOUTUBE_URL}\u00a0" => YOUTUBE_URL,
+      "#{YOUTUBE_URL}\u00a0Who this video is for" => YOUTUBE_URL,
+      "#{YOUTUBE_URL}\u200f" => YOUTUBE_URL,
+      "https://example.com/حقيبة" => "https://example.com/%D8%AD%D9%82%D9%8A%D8%A8%D8%A9",
+      "https://example.com/x?text=هلا+" => "https://example.com/x?text=%D9%87%D9%84%D8%A7+",
+    }.each do |saved, page|
+      assert_equal page, MediaEmbeds::LegacyEmbeds.page_uri(saved).to_s, saved
+    end
+  end
+
+  test "reads no page out of a sentence that merely starts with a word and a dot" do
+    ["Launch day", "Ship 1.2 today", "e.g. this one", "https://exa mple.com", "blob:https://www.youtube.com/a1787b9b"].each do |saved|
+      assert_nil MediaEmbeds::LegacyEmbeds.page_uri(saved), saved
+    end
+  end
 end
