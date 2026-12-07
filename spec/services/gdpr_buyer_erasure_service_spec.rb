@@ -95,4 +95,53 @@ describe GdprBuyerErasureService, :elasticsearch_wait_for_refresh do
 
     expect(result[:skipped]).to include(:browser_guid_snapshot)
   end
+
+  it "writes no retry copy at all when even an empty one would not fit the row" do
+    purchase = create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-wide-guid")
+    # Other keys alone take the row to within 16 characters of the column, and the copy costs 44 even
+    # with no GUID in it. MySQL truncates on write, so the row must be left exactly as it was.
+    wide = { "pad" => "x" * 4_070 }
+    purchase.update_columns(json_data: wide)
+
+    allow(CheckoutPageView).to receive(:erase!).and_raise(ActiveRecord::StatementTimeout, "timed out")
+    result = described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(result[:skipped]).to include(:checkout_page_views, :browser_guid_snapshot)
+    expect(Purchase.where(id: purchase.id).pick(:json_data)).to eq(wide)
+  end
+
+  it "keeps a partial copy, records the drop, and says in the seller note how many GUIDs were lost" do
+    purchases = 3.times.map do |index|
+      create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-part-#{index}".ljust(36, "0"))
+    end
+    # Room for one 36-character GUID beside these keys, not for all three, on every row the buyer has.
+    purchases.each { |purchase| purchase.update_columns(json_data: { "pad" => "x" * 4_000 }) }
+
+    allow(CheckoutPageView).to receive(:erase!).and_raise(ActiveRecord::StatementTimeout, "timed out")
+    result = described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(result[:skipped]).to include(:browser_guid_snapshot)
+    kept = purchases.flat_map do |purchase|
+      json_data = JSON.parse(Purchase.where(id: purchase.id).pick(:json_data).to_json)
+      Array(json_data[Purchase::GDPR_BROWSER_GUIDS_KEY])
+    end
+    expect(kept.uniq.size).to eq(1)
+
+    note = purchases.first.link.user.comments.find { |comment| comment.content.include?("GDPR buyer erasure performed") }
+    expect(note.content).to include("2 of the guest's 3 browser GUIDs")
+  end
+
+  it "warns once per run about dropped GUIDs, not once per purchase row" do
+    purchases = 3.times.map do |index|
+      create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-warn-#{index}".ljust(36, "0"))
+    end
+    purchases.each { |purchase| purchase.update_columns(json_data: { "pad" => "x" * 4_000 }) }
+
+    allow(CheckoutPageView).to receive(:erase!).and_raise(ActiveRecord::StatementTimeout, "timed out")
+    warnings = []
+    allow(Rails.logger).to receive(:warn) { |message| warnings << message }
+    described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(warnings.grep(/retry snapshot/).size).to eq(1)
+  end
 end
