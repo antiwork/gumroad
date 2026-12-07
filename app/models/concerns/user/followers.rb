@@ -48,7 +48,10 @@ module User::Followers
                             .group(:followed_id)
                             .order(Arel.sql("MAX(followers.confirmed_at) DESC"), :followed_id)
                             .pluck(:followed_id)
-    creators_by_id = User.alive.not_suspended.where(id: followed_ids).index_by(&:id)
+    # `with_attached_avatar` loads the attachment and its blob once for the whole list: every
+    # caller of this list renders an avatar, and `User#avatar_url` opens with `avatar.attached?`,
+    # which is one `active_storage_attachments` query per creator without it.
+    creators_by_id = User.alive.not_suspended.with_attached_avatar.where(id: followed_ids).index_by(&:id)
     followed_ids.filter_map { |followed_id| creators_by_id[followed_id] }
   end
 

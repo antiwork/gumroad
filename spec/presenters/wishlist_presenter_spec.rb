@@ -9,6 +9,16 @@ describe WishlistPresenter do
     let(:wishlist1) { create(:wishlist, name: "My Wishlist 1", user: create(:user, name: "Wishlist 1 User"), discover_opted_out: true) }
     let(:wishlist2) { create(:wishlist, name: "My Wishlist 2") }
 
+    it "loads every followed wishlist's creator and avatar in a fixed number of queries" do
+      row_queries = /FROM `(users|active_storage_attachments|active_storage_blobs)`/
+      create(:wishlist, user: create(:user, :with_avatar))
+      one_wishlist = count_queries(matching: row_queries) { described_class.library_props(wishlists: Wishlist.all, is_wishlist_creator: false) }
+
+      2.times { create(:wishlist, user: create(:user, :with_avatar)) }
+
+      expect(count_queries(matching: row_queries) { described_class.library_props(wishlists: Wishlist.all, is_wishlist_creator: false) }).to eq(one_wishlist)
+    end
+
     before do
       create(:wishlist_product, wishlist: wishlist1)
       create(:wishlist_product, wishlist: wishlist1)
