@@ -1002,7 +1002,84 @@ describe OrdersController, :vcr do
             ReconcilePaypalOrderJob.new.perform(charge_id, 1)
             expect(purchase.reload).to be_successful
             expect(purchase.stripe_transaction_id).to eq("CHECKOUT-CAPTURE")
-            expect(api).to have_received(:capture).once
+            expect(api).to have_received(:capture).twice
+          end
+
+          context "when the capture call never reached PayPal" do
+            let(:paypal_error) do
+              lambda do |status_code, name, issue = nil|
+                details = issue ? [OpenStruct.new(issue:)] : nil
+                OpenStruct.new(status_code:, result: OpenStruct.new(name:, details:, message: name))
+              end
+            end
+
+            before do
+              allow(api).to receive(:successful_response?) { |response| response.status_code.nil? || response.status_code.between?(200, 299) }
+              allow(api).to receive(:capture).and_raise(Net::ReadTimeout)
+              post :create, params: params
+              @purchase = Purchase.payment_settling.sole
+              @charge_id = @purchase.charge.id
+            end
+
+            it "captures the approved order again and completes the purchase" do
+              allow(api).to receive(:capture).with(order_id:, billing_agreement_id: nil) do
+                unit["payments"] = { "captures" => [capture] }
+                OpenStruct.new(result: JSON.parse(order.to_json, object_class: OpenStruct))
+              end
+
+              ReconcilePaypalOrderJob.new.perform(@charge_id)
+
+              expect(@purchase.reload).to be_successful
+              expect(@purchase.stripe_transaction_id).to eq("CHECKOUT-CAPTURE")
+            end
+
+            it "reads the existing capture when PayPal says the order is already captured" do
+              allow(api).to receive(:capture).and_return(paypal_error.call(422, "UNPROCESSABLE_ENTITY", "ORDER_ALREADY_CAPTURED"))
+              unit["payments"] = { "captures" => [capture] }
+
+              ReconcilePaypalOrderJob.new.perform(@charge_id)
+
+              expect(@purchase.reload).to be_successful
+              expect(@purchase.stripe_transaction_id).to eq("CHECKOUT-CAPTURE")
+            end
+
+            it "fails the purchase when PayPal no longer has the order" do
+              allow(api).to receive(:fetch_order).with(order_id:).and_return(paypal_error.call(404, "RESOURCE_NOT_FOUND"))
+
+              ReconcilePaypalOrderJob.new.perform(@charge_id)
+
+              expect(@purchase.reload).to be_failed
+              expect(@purchase.stripe_status).to eq("order_not_found")
+            end
+
+            it "leaves the purchase in_progress when PayPal answers 404 without RESOURCE_NOT_FOUND" do
+              allow(api).to receive(:fetch_order).with(order_id:).and_return(paypal_error.call(404, "SOMETHING_ELSE"))
+
+              ReconcilePaypalOrderJob.new.perform(@charge_id)
+
+              expect(@purchase.reload).to be_in_progress
+            end
+
+            it "leaves the purchase in_progress when reading the order fails" do
+              allow(api).to receive(:fetch_order).with(order_id:).and_return(paypal_error.call(500, "INTERNAL_SERVER_ERROR"))
+
+              ReconcilePaypalOrderJob.new.perform(@charge_id)
+
+              expect(@purchase.reload).to be_in_progress
+              expect(ReconcilePaypalOrderJob).to have_enqueued_sidekiq_job(@charge_id, 1)
+            end
+
+            it "still reconciles a purchase whose stripe_status is nil" do
+              @purchase.update_column(:stripe_status, nil)
+              allow(api).to receive(:capture).with(order_id:, billing_agreement_id: nil) do
+                unit["payments"] = { "captures" => [capture] }
+                OpenStruct.new(result: JSON.parse(order.to_json, object_class: OpenStruct))
+              end
+
+              ReconcilePaypalOrderJob.new.perform(@charge_id)
+
+              expect(@purchase.reload).to be_successful
+            end
           end
 
           it "releases a timed-out checkout after PayPal voids its uncaptured order" do
