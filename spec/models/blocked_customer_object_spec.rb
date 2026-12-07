@@ -165,3 +165,21 @@ describe BlockedCustomerObject do
     end
   end
 end
+
+describe BlockedCustomerObject, ".comparable_email_sql" do
+  it "normalizes an email the same way comparable_email does" do
+    [
+      "Bad.Buyer+promo@Example.com",
+      "badbuyer@example.com",
+      "Bad.Buyer@Example.COM",
+      "noplus@example.com",
+    ].each do |email|
+      comparable = BlockedCustomerObject.send(:comparable_email, email:)
+      sql_value = BlockedCustomerObject.connection.select_value(
+        "SELECT #{BlockedCustomerObject.comparable_email_sql(BlockedCustomerObject.connection.quote(email))}"
+      )
+
+      expect(sql_value).to eq(comparable)
+    end
+  end
+end

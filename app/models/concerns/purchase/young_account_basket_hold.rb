@@ -65,26 +65,52 @@ module Purchase::YoungAccountBasketHold
     end
 
     # Number of distinct charged-back orders of this seller, by blocked buyers, with exactly this basket.
+    #
+    # The blocked-buyer filter runs in SQL, before the limit, so SAMPLE_LIMIT bounds blocked-buyer
+    # rows rather than every charged-back row (gp#5475). Note the email normalization comes from
+    # BlockedCustomerObject.comparable_email_sql, the SQL twin of the Ruby check this used to call:
+    # blocked_customer_objects.object_value holds the comparable form that email_blocked? compares.
+    #
+    # Not-reversed and non-PayPal only: the rest of the risk surface (Purchase::Risk) counts a
+    # chargeback the same way, and a PayPal dispute is seller-liability, so neither is evidence
+    # that this seller lost money to this buyer.
     def young_account_basket_matches
       basket = young_account_basket_product_ids
       rows = Purchase.chargedback.where(seller_id:)
+                     .excluding_paypal_processor
+                     .not_chargeback_reversed
                      .where("purchases.chargeback_date >= ?", LOOKBACK.ago)
                      .where("purchases.purchaser_id IS NULL OR purchases.purchaser_id != ?", purchaser_id)
                      .where(link_id: basket)
+                     .where(
+                       "EXISTS (SELECT 1 FROM blocked_customer_objects bco " \
+                       "WHERE bco.seller_id = purchases.seller_id " \
+                       "AND bco.blocked_at IS NOT NULL " \
+                       "AND bco.object_type = ? " \
+                       "AND bco.object_value = #{BlockedCustomerObject.comparable_email_sql("purchases.email")})",
+                       BlockedCustomerObject::SUPPORTED_OBJECT_TYPES[:email]
+                     )
                      .order(chargeback_date: :desc).limit(SAMPLE_LIMIT)
-                     .select(:id, :email, :link_id)
-                     .select { |p| BlockedCustomerObject.email_blocked?(email: p.email, seller_id:) }
+                     .select(:id, :link_id)
       return 0 if rows.empty?
 
       order_by_purchase = OrderPurchase.where(purchase_id: rows.map(&:id)).pluck(:purchase_id, :order_id).to_h
       keys = rows.map { |p| order_by_purchase[p.id] ? [:order, order_by_purchase[p.id]] : [:purchase, p.id] }.uniq
-      keys.count do |kind, key|
-        ids = if kind == :order
-          Purchase.joins(:order_purchase).where(order_purchases: { order_id: key }).distinct.pluck(:link_id)
-        else
-          [Purchase.where(id: key).pick(:link_id)]
-        end
-        ids.sort == basket
+
+      # Product sets for every candidate in two grouped queries rather than one per key.
+      order_ids = keys.filter_map { |kind, key| key if kind == :order }
+      purchase_ids = keys.filter_map { |kind, key| key if kind == :purchase }
+      products_by_key = {}
+      if order_ids.any?
+        Purchase.joins(:order_purchase).where(order_purchases: { order_id: order_ids })
+                .distinct.pluck("order_purchases.order_id", :link_id)
+                .each { |order_id, link_id| (products_by_key[[:order, order_id]] ||= []) << link_id }
       end
+      if purchase_ids.any?
+        Purchase.where(id: purchase_ids).pluck(:id, :link_id)
+                .each { |purchase_id, link_id| products_by_key[[:purchase, purchase_id]] = [link_id] }
+      end
+
+      keys.count { |key| (products_by_key[key] || []).sort == basket }
     end
 end

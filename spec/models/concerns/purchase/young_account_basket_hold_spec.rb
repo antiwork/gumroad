@@ -11,10 +11,10 @@ describe Purchase::YoungAccountBasketHold do
   let(:seller) { create(:user) }
   let(:product) { create(:product, user: seller, price_cents: 2999) }
 
-  def charged_back_order(email:, products:, block: true)
+  def charged_back_order(email:, products:, block: true, chargeback_date: 5.days.ago)
     order = create(:order)
     purchases = products.map do |p|
-      create(:purchase, link: p, seller:, email:, order:, chargeback_date: 5.days.ago).tap do |purchase|
+      create(:purchase, link: p, seller:, email:, order:, chargeback_date:).tap do |purchase|
         order.purchases << purchase unless order.purchases.include?(purchase)
       end
     end
@@ -104,6 +104,53 @@ describe Purchase::YoungAccountBasketHold do
       expect { mark_successful(purchase) }.not_to raise_error
       expect(purchase.purchase_state).to eq("successful")
       expect(purchase.is_access_revoked).to eq(false)
+    end
+
+    it "counts blocked buyers whose chargebacks are older than the sample limit (filter runs before the cap)" do
+      stub_const("Purchase::YoungAccountBasketHold::SAMPLE_LIMIT", 2)
+      2.times { |i| charged_back_order(email: "bad#{i}@example.com", products: [product], chargeback_date: 10.days.ago) }
+      2.times { |i| charged_back_order(email: "ok#{i}@example.com", products: [product], block: false, chargeback_date: 1.day.ago) }
+      purchase = young_purchase(products: [product])
+      mark_successful(purchase)
+
+      expect(purchase.is_access_revoked).to eq(true)
+    end
+
+    it "does not count a reversed chargeback" do
+      charged_back_order(email: "bad@example.com", products: [product]).each { _1.update!(chargeback_reversed: true) }
+      charged_back_order(email: "bad2@example.com", products: [product])
+      purchase = young_purchase(products: [product])
+      mark_successful(purchase)
+
+      expect(purchase.is_access_revoked).to eq(false)
+    end
+
+    it "does not count a PayPal dispute" do
+      2.times do |i|
+        charged_back_order(email: "bad#{i}@example.com", products: [product])
+          .each { _1.update!(charge_processor_id: PaypalChargeProcessor.charge_processor_id) }
+      end
+      purchase = young_purchase(products: [product])
+      mark_successful(purchase)
+
+      expect(purchase.is_access_revoked).to eq(false)
+    end
+
+    it "matches a block on the normalized email form" do
+      other = create(:product, user: seller, price_cents: 500)
+      2.times do |i|
+        order = create(:order)
+        [product, other].each do |p|
+          create(:purchase, link: p, seller:, email: "First.Last+buyer#{i}@example.com", order:, chargeback_date: 5.days.ago).tap do |purchase|
+            order.purchases << purchase unless order.purchases.include?(purchase)
+          end
+        end
+      end
+      BlockedCustomerObject.block_email!(email: "firstlast@example.com", seller_id: seller.id)
+      purchase = young_purchase(products: [product, other])
+      mark_successful(purchase)
+
+      expect(purchase.is_access_revoked).to eq(true)
     end
   end
 end
