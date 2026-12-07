@@ -17,10 +17,13 @@ class WishlistPresenter
     counts = wishlists.joins(:alive_wishlist_products).group("wishlists.id").count
     # Every row reads `wishlist.user` (`subdomain_with_protocol` in the url, and the creator's
     # name, profile url and avatar when the list is someone else's), and `User#avatar_url` opens
-    # with `avatar.attached?`, so without this each row costs a `users` query plus an
-    # `active_storage_attachments` query. Preload on the relation that is mapped, not on the one
-    # `counts` ran on: `group("wishlists.id").count` needs it ungrouped and unjoined.
-    wishlists = wishlists.includes(user: { avatar_attachment: :blob })
+    # with `avatar.attached?` and then reads the blob's variant records, so without this each row
+    # costs a `users` query, an `active_storage_attachments` query and a variant-record lookup.
+    # This is the tree `User.with_attached_avatar` loads, spelled out for the relation the
+    # presenter maps: it is the wishlists that carry the user, not a users relation.
+    # `group("wishlists.id").count` above needs the relation ungrouped and unjoined, so this is
+    # applied here rather than at the caller.
+    wishlists = wishlists.includes(user: { avatar_attachment: { blob: { variant_records: { image_attachment: :blob } } } })
     wishlists.map do |wishlist|
       new(wishlist:).library_props(product_count: counts[wishlist.id] || 0, is_wishlist_creator:)
     end
