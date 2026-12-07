@@ -5,7 +5,9 @@ class Wishlists::ProductsController < ApplicationController
   after_action :verify_authorized, except: :index
 
   def index
-    wishlist = Wishlist.find_by_external_id!(params[:wishlist_id])
+    # Public and unauthenticated, addressed by an id the app itself renders on a card: a wishlist the
+    # owner deleted must read as gone here instead of serving its products under a 404 page.
+    wishlist = Wishlist.alive.find_by_external_id!(params[:wishlist_id])
 
     render json: WishlistPresenter.new(wishlist:).public_items(request:, pundit_user:, page: public_page_param)
   end

@@ -215,6 +215,19 @@ describe Wishlists::ProductsController do
         expect(response.parsed_body["pagination"]["next"]).to be_nil
       end
     end
+
+    context "when the wishlist is soft-deleted" do
+      before do
+        create(:wishlist_product, wishlist:)
+        wishlist.mark_deleted!
+      end
+
+      it "reads as gone instead of serving the products of the deleted wishlist" do
+        expect do
+          get :index, params: { wishlist_id: wishlist.external_id }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
   end
 
   describe "DELETE destroy" do

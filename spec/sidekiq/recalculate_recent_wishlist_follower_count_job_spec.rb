@@ -35,5 +35,15 @@ describe RecalculateRecentWishlistFollowerCountJob do
       described_class.new.perform
       expect(wishlist3.reload.recent_follower_count).to eq(0)
     end
+
+    it "does not rank a deleted wishlist, even with recent followers" do
+      deleted_wishlist = create(:wishlist)
+      create_list(:wishlist_follower, 5, wishlist: deleted_wishlist, created_at: 1.day.ago)
+      deleted_wishlist.mark_deleted!
+
+      described_class.new.perform
+
+      expect(deleted_wishlist.reload.recent_follower_count).to eq(0)
+    end
   end
 end

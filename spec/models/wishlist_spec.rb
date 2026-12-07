@@ -258,6 +258,22 @@ describe Wishlist do
       end
     end
 
+    context "when the wishlist is soft-deleted" do
+      before { wishlist.mark_deleted! }
+
+      it "clears the flag on the delete write itself, without a second call" do
+        expect(wishlist.reload.recommendable).to be false
+      end
+
+      it "stays false while the products that made it recommendable are still alive" do
+        expect(wishlist.alive_wishlist_products).to be_present
+
+        wishlist.update_recommendable
+
+        expect(wishlist.reload.recommendable).to be false
+      end
+    end
+
     context "when save is false" do
       before { wishlist.discover_opted_out = true }
 

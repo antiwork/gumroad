@@ -5,7 +5,9 @@ class Wishlists::FollowersController < ApplicationController
   after_action :verify_authorized, except: :unsubscribe
 
   def create
-    wishlist = Wishlist.find_by_external_id!(params[:wishlist_id])
+    # The policy only asks that the caller be a signed-in seller, so a deleted wishlist would take a
+    # follower, and that follower raises the dead row's rank in Discover's recommended strip.
+    wishlist = Wishlist.alive.find_by_external_id!(params[:wishlist_id])
 
     authorize WishlistFollower
 
@@ -19,7 +21,7 @@ class Wishlists::FollowersController < ApplicationController
   end
 
   def destroy
-    wishlist = Wishlist.find_by_external_id!(params[:wishlist_id])
+    wishlist = Wishlist.alive.find_by_external_id!(params[:wishlist_id])
     wishlist_follower = wishlist.wishlist_followers.alive.find_by(follower_user: current_seller)
 
     e404 if wishlist_follower.blank?
