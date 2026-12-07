@@ -35,6 +35,7 @@ import { PurchasePaymentMethod } from "$app/data/purchase";
 import { assert, assertDefined } from "$app/utils/assert";
 import { classNames } from "$app/utils/classNames";
 import { checkEmailForTypos as checkEmailForTyposUtil } from "$app/utils/email";
+import { IN_APP_BROWSER_NOTICE, isInAppBrowser } from "$app/utils/inAppBrowser";
 import { asyncVoid } from "$app/utils/promise";
 
 import { Button } from "$app/components/Button";
@@ -545,7 +546,10 @@ const PaymentMethodRadioRow = ({
 const useFail = () => {
   const [_, dispatch] = useState();
   return () => {
-    showAlert("Sorry, something went wrong. You were not charged.", "error");
+    showAlert(
+      `Sorry, something went wrong. You were not charged.${isInAppBrowser() ? ` ${IN_APP_BROWSER_NOTICE}` : ""}`,
+      "error",
+    );
     dispatch({ type: "cancel" });
   };
 };
