@@ -9,7 +9,10 @@
 #   - the buying account is younger than MAX_ACCOUNT_AGE, and
 #   - its basket (the set of products in the order) equals the basket of at least
 #     MIN_MATCHING_CHARGEBACKS charged-back orders of this seller from buyers whose email is
-#     blocked for this seller.
+#     blocked for this seller, or
+#   - its browser (browser_guid) appears on a purchase from this seller by a buyer who already
+#     charged this seller back (the device match, gp#5393). One person disputing many different
+#     single products never repeats a basket, but comes back on the same browser.
 # A hold withholds file access (is_access_revoked) and leaves a note on the purchase and an alert.
 # Nothing is refunded and nothing is blocked: the seller or support restores access with the
 # existing "restore access" action, and that decision is final for this purchase.
@@ -33,17 +36,24 @@ module Purchase::YoungAccountBasketHold
     return if is_access_revoked?
 
     matches = young_account_basket_matches
-    return if matches < MIN_MATCHING_CHARGEBACKS
+    if matches >= MIN_MATCHING_CHARGEBACKS
+      reason = "its basket matches #{matches} charged-back orders from blocked buyers on this seller"
+      signal = "basket matches=#{matches}"
+    elsif young_account_device_match?
+      reason = "its browser was used by a buyer who charged back this seller"
+      signal = "device"
+    else
+      return
+    end
 
     update!(is_access_revoked: true)
     comments.create!(
       comment_type: Comment::COMMENT_TYPE_NOTE,
       author_name: "young_account_basket_hold",
-      content: "#{NOTE_PREFIX}: account #{purchaser_id} is under #{MAX_ACCOUNT_AGE.in_days.to_i} days old and its basket " \
-               "matches #{matches} charged-back orders from blocked buyers on this seller. Access is withheld, " \
-               "nothing was refunded. Restore access if this is a real customer."
+      content: "#{NOTE_PREFIX}: account #{purchaser_id} is under #{MAX_ACCOUNT_AGE.in_days.to_i} days old and #{reason}. " \
+               "Access is withheld, nothing was refunded. Restore access if this is a real customer."
     )
-    ErrorNotifier.notify("young_account_basket_hold: purchase_id=#{id} seller_id=#{seller_id} purchaser_id=#{purchaser_id} matches=#{matches}")
+    ErrorNotifier.notify("young_account_basket_hold: purchase_id=#{id} seller_id=#{seller_id} purchaser_id=#{purchaser_id} signal=#{signal}")
   rescue StandardError => e
     ErrorNotifier.notify(e, purchase_id: id, seller_id:)
     nil
@@ -112,5 +122,24 @@ module Purchase::YoungAccountBasketHold
       end
 
       keys.count { |key| (products_by_key[key] || []).sort == basket }
+    end
+
+    # True when this purchase's browser_guid is on another purchase from this seller by an email
+    # that charged this seller back (same chargeback filters as the basket match). The block list is
+    # not required: the 2026-12-04 return in gp#5393 came before its browser was blocked, and the
+    # chargeback history already existed. Only chargebacks that exist now count, so it is predictive.
+    def young_account_device_match?
+      return false if browser_guid.blank?
+
+      emails = Purchase.chargedback.where(seller_id:)
+                       .excluding_paypal_processor
+                       .not_chargeback_reversed
+                       .where("purchases.chargeback_date >= ?", LOOKBACK.ago)
+                       .where.not(email: [nil, ""])
+                       .order(chargeback_date: :desc).limit(SAMPLE_LIMIT)
+                       .pluck(:email).uniq
+      return false if emails.empty?
+
+      Purchase.where(seller_id:, browser_guid:, email: emails).where.not(id:).exists?
     end
 end
