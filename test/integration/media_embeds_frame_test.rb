@@ -26,6 +26,12 @@ class MediaEmbedsFrameTest < ActionDispatch::IntegrationTest
     assert_redirected_to "https://www.youtube-nocookie.com/embed/Qku-fDzi3Os"
   end
 
+  test "sends a page saved with the text pasted after it to the provider's player" do
+    get "/media_embeds/frame", params: { url: "https://youtu.be/Qku-fDzi3Os\u00A0How we launched" }
+
+    assert_redirected_to "https://www.youtube-nocookie.com/embed/Qku-fDzi3Os"
+  end
+
   test "shows any other page as a card that links to it, the same for every visitor" do
     get "/media_embeds/frame", params: { url: PAGE_URL }
 
@@ -89,6 +95,13 @@ class MediaEmbedsFrameTest < ActionDispatch::IntegrationTest
       assert_select "video[src=?]", url, { count: video ? 1 : 0 }, url
       assert_select "a[href=?]", url, { count: video ? 0 : 1 }, url
     end
+  end
+
+  test "plays a video file whose name holds a character ASCII lacks" do
+    get "/media_embeds/frame", params: { url: "https://example.com/media/clip-1080\u00D71920.mp4" }
+
+    assert_response :ok
+    assert_select "video[src=?]", "https://example.com/media/clip-1080%C3%971920.mp4"
   end
 
   test "finds no frame for a URL that is not a web page" do

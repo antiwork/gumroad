@@ -21,7 +21,8 @@ module MediaEmbeds::Providers
   NUMBER = /\A\d+\z/
   VIDEO = { ratio: 56.25 }.freeze
 
-  YOUTUBE_VIDEO_ID = /\A[\w-]{11}\z/
+  # YouTube reads an ID's eleven characters, so text glued on after them, such as a full stop, names the same video.
+  YOUTUBE_VIDEO_ID = /\A[\w-]{11}(?![\w-])/
   YOUTUBE_START_TIME = /\A(?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?\z/
   # Also eleven characters long, so it reads as a video ID unless it is checked first.
   YOUTUBE_PLAYLIST_FRAME = "videoseries"
@@ -60,7 +61,8 @@ module MediaEmbeds::Providers
       return unless list
       return { src: "https://www.youtube-nocookie.com/embed/videoseries?#{{ list: }.to_query}", oembed_url: "https://www.youtube.com/playlist?#{{ list: }.to_query}" }
     end
-    return unless YOUTUBE_VIDEO_ID.match?(id.to_s)
+    id = id.to_s[YOUTUBE_VIDEO_ID]
+    return unless id
 
     params = { list:, start: youtube_start_seconds(page.query["t"] || page.query["start"]) }.compact
     src = "https://www.youtube-nocookie.com/embed/#{id}"

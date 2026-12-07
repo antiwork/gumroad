@@ -13,6 +13,9 @@ module MediaEmbeds::LegacyEmbeds
   FRAME_SRC = %r{\A#{Regexp.escape("#{PROTOCOL}://#{DOMAIN}#{FRAME_PATH}")}#{MediaEmbeds::Providers::QUERY}\z}
   # An embed.js card stored no size of its own; the page card fits this.
   CARD_SIZE = { height: 120 }.freeze
+  # Spaces of every kind, and the marks that show nothing, which text pasted with a page can hold.
+  BLANK = /[[:space:]\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/
+  SENTENCE_END = /[.,:;!?]+\z/
 
   # The HTML with its legacy embeds rewritten, or the same string when it has none. Each embed is
   # yielded with its page and the provider's embed; an embed that names no page is left as it is.
@@ -73,10 +76,26 @@ module MediaEmbeds::LegacyEmbeds
     return unless url.is_a?(String) && url.length <= MediaEmbeds::Resolver::MAX_URL_LENGTH
 
     # Some were saved with the rest of the pasted tag after the page: `…/embed/ID" frameborder="0"`.
-    uri = URI.parse(url.partition('"').first.strip)
+    url = url.partition('"').first
+    web_page(url.strip) || page_in_text(url)
+  end
+
+  def self.web_page(url)
+    uri = URI.parse(url)
     uri if uri.is_a?(URI::HTTP) && uri.host.present? && uri.userinfo.nil?
   rescue URI::Error
     nil
+  end
+
+  # Some were saved with the text pasted after the page, or with a space no URL can hold. That text is
+  # read as the description's links are: the page ends at the first space, the punctuation ending a
+  # sentence isn't part of it, and its host has a dot. As in the editor, a page with no scheme is https.
+  def self.page_in_text(text)
+    page = text.gsub(BLANK, " ").split.first.to_s.sub(SENTENCE_END, "")
+    page = "https://#{page}" unless MediaEmbeds::Resolver::SCHEME.match?(page)
+    # A browser sends the characters ASCII lacks percent-encoded.
+    uri = web_page(page.gsub(/[^[:ascii:]]+/) { URI.encode_uri_component(_1) })
+    uri if uri&.host&.include?(".")
   end
 
   def self.url_param(src)
@@ -96,5 +115,5 @@ module MediaEmbeds::LegacyEmbeds
     end
   end
 
-  private_class_method :url_param, :raw_url, :card_html
+  private_class_method :web_page, :page_in_text, :url_param, :raw_url, :card_html
 end
