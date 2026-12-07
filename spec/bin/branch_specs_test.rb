@@ -437,6 +437,19 @@ check(
   expect_specs: %w[spec/requests/library_spec.rb],
 )
 
+# Churn tab: pages/Churn/Show.tsx mounts the Analytics components but is not
+# under pages/Analytics/, so a diff touching it contributed nothing and
+# escalated the whole suite (gp#5492).
+check(
+  "Churn page maps to the churn analytics spec, not a mapping gap",
+  base_files: {
+    "spec/requests/analytics/churn_spec.rb" => SPEC_STUB,
+    "app/javascript/pages/Churn/Show.tsx" => "old",
+  },
+  head_files: { "app/javascript/pages/Churn/Show.tsx" => "new" },
+  expect_specs: %w[spec/requests/analytics/churn_spec.rb],
+)
+
 # Seller checkout settings: the same gap as Library, for the components the
 # Discounts, Upsells and Form pages mount.
 check(

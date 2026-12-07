@@ -170,6 +170,10 @@ FANOUT = {
   %r{\Aapp/javascript/components/ApiDocumentation} => API_DOCS_SPECS,
   %r{\Aapp/javascript/components/Analytics/} => ANALYTICS_FLOW_SPECS,
   %r{\Aapp/javascript/pages/Analytics/} => ANALYTICS_FLOW_SPECS,
+  # Churn/Show.tsx is the churn tab: it mounts the Analytics components and has
+  # no page dir of its own in ANALYTICS_FLOW_SPECS, so a diff touching it
+  # escalated as a mapping gap (gp#5492).
+  %r{\Aapp/javascript/pages/Churn/} => %w[spec/requests/analytics/churn_spec.rb],
   %r{\Aapp/javascript/components/Audience/} => AUDIENCE_FLOW_SPECS,
   %r{\Aapp/javascript/pages/Bundles/} => BUNDLE_FLOW_SPECS,
   %r{\Aapp/javascript/components/BundleEdit/} => BUNDLE_FLOW_SPECS,
