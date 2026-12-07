@@ -2272,6 +2272,19 @@ describe OrdersController, :vcr do
           expect(product_2.user.unpaid_balance_cents).to eq(1503) # product 1 and 2 sellers are same
         end
 
+        it "completes the order with no affiliate when a cookie names a collaborator" do
+          collaborator = create(:collaborator, seller: product_1.user)
+          cookies["#{Affiliate::AFFILIATE_COOKIE_NAME_PREFIX}#{collaborator.external_id}"] = Time.current.to_i + 10
+
+          expect do
+            post :create, params: multiple_purchase_params
+          end.to change(Purchase.successful, :count).by(2)
+
+          purchase_1 = Purchase.second_to_last
+          expect(purchase_1.affiliate).to be_nil
+          expect(purchase_1.affiliate_credit_cents).to eq(0)
+        end
+
         context "when multiple affiliates have referred the buyer" do
           let(:affiliate_user_1) { create(:affiliate_user) }
           let(:affiliate_user_2) { create(:affiliate_user) }

@@ -4,7 +4,7 @@ class AffiliateRedirectController < ApplicationController
   include AffiliateCookie
 
   def set_cookie_and_redirect
-    affiliate = Affiliate.find_by_external_id_numeric(params[:affiliate_id].to_i)
+    affiliate = Affiliate.direct_or_global_affiliates.find_by_external_id_numeric(params[:affiliate_id].to_i)
     if affiliate.nil?
       Rails.logger.info("No affiliate found for id #{params[:affiliate_id]}")
       return e404
