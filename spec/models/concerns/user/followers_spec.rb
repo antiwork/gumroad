@@ -76,6 +76,16 @@ describe User::Followers do
       expect(unconfirmed_buyer.followed_creators).to eq([])
     end
 
+    it "loads the creators' avatars in a fixed number of queries, however many creators there are" do
+      row_queries = /FROM `(users|active_storage_attachments|active_storage_blobs)`/
+      create(:active_follower, user: create(:user), email: buyer.email, follower_user_id: buyer.id)
+      one_creator = count_queries(matching: row_queries) { User.find(buyer.id).followed_creators.map(&:avatar_url) }
+
+      2.times { create(:active_follower, user: create(:user), email: buyer.email, follower_user_id: buyer.id) }
+
+      expect(count_queries(matching: row_queries) { User.find(buyer.id).followed_creators.map(&:avatar_url) }).to eq(one_creator)
+    end
+
     it "leaves out suspended and deleted creators" do
       suspended_creator = create(:user, user_risk_state: "suspended_for_tos_violation")
       deleted_creator = create(:user, deleted_at: Time.current)

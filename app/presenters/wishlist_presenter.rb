@@ -15,6 +15,12 @@ class WishlistPresenter
 
   def self.library_props(wishlists:, is_wishlist_creator: true)
     counts = wishlists.joins(:alive_wishlist_products).group("wishlists.id").count
+    # Every row reads `wishlist.user` (`subdomain_with_protocol` in the url, and the creator's
+    # name, profile url and avatar when the list is someone else's), and `User#avatar_url` opens
+    # with `avatar.attached?`, so without this each row costs a `users` query plus an
+    # `active_storage_attachments` query. Preload on the relation that is mapped, not on the one
+    # `counts` ran on: `group("wishlists.id").count` needs it ungrouped and unjoined.
+    wishlists = wishlists.includes(user: { avatar_attachment: :blob })
     wishlists.map do |wishlist|
       new(wishlist:).library_props(product_count: counts[wishlist.id] || 0, is_wishlist_creator:)
     end
