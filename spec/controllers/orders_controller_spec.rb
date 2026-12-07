@@ -2273,6 +2273,9 @@ describe OrdersController, :vcr do
         end
 
         it "completes the order with no affiliate when a cookie names a collaborator" do
+          # The outer before sets the direct affiliate's cookie too; this example is about the
+          # collaborator cookie alone.
+          cookies.delete("#{Affiliate::AFFILIATE_COOKIE_NAME_PREFIX}#{direct_affiliate.external_id}")
           collaborator = create(:collaborator, seller: product_1.user)
           cookies["#{Affiliate::AFFILIATE_COOKIE_NAME_PREFIX}#{collaborator.external_id}"] = Time.current.to_i + 10
 
