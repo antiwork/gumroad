@@ -23,7 +23,7 @@ import { FileDownloadsTable } from "$app/components/Analytics/FileDownloadsTable
 import { LazySalesChart, warmSalesChart } from "$app/components/Analytics/loadChart";
 import { AnalyticsTableSkeleton, SalesChartSkeleton } from "$app/components/Analytics/LoadingSkeleton";
 import { LocationsTable } from "$app/components/Analytics/LocationsTable";
-import { ProductsPopover } from "$app/components/Analytics/ProductsPopover";
+import { ProductsFilter, ProductsFilterButton } from "$app/components/Analytics/ProductsFilter";
 import { ReferrersTable } from "$app/components/Analytics/ReferrersTable";
 import { SalesChartBoundary } from "$app/components/Analytics/SalesChartBoundary";
 import { SalesQuickStats } from "$app/components/Analytics/SalesQuickStats";
@@ -177,6 +177,10 @@ const Analytics = ({
   const [products, setProducts] = React.useState(
     initialProducts.map((product) => ({ ...product, selected: product.alive })),
   );
+  // The product filter opens as a panel in the page body and stays there until the seller closes it.
+  // It used to be a popover, which covered part of the sales chart while it was open (gp#5492).
+  const [filterOpen, setFilterOpen] = React.useState(false);
+  const filterPanelId = React.useId();
   const [aggregateBy, setAggregateBy] = React.useState<"hourly" | "daily" | "monthly">("daily");
   const minDate = React.useMemo(() => startOfDay(parseISO(earliest_date)), [earliest_date]);
   const dateRange = useAnalyticsDateRange(seller_time_zone);
@@ -434,7 +438,12 @@ const Analytics = ({
               <option value="daily">Daily</option>
               <option value="monthly">Monthly</option>
             </Select>
-            <ProductsPopover products={products} setProducts={setProducts} />
+            <ProductsFilterButton
+              products={products}
+              panelId={filterPanelId}
+              open={filterOpen}
+              onToggle={() => setFilterOpen((open) => !open)}
+            />
             <div className="col-span-2">
               <DateRangePicker {...dateRange} minDate={minDate} timeZone={seller_time_zone} />
             </div>
@@ -445,6 +454,14 @@ const Analytics = ({
     >
       {hasContent ? (
         <div className="space-y-8 p-4 md:p-8">
+          {filterOpen ? (
+            <ProductsFilter
+              panelId={filterPanelId}
+              products={products}
+              setProducts={setProducts}
+              onClose={() => setFilterOpen(false)}
+            />
+          ) : null}
           <SalesQuickStats total={mainData?.total} />
           {mainData ? (
             <SalesChartBoundary>

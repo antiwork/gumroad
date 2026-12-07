@@ -3,7 +3,7 @@ import { format, lightFormat, parseISO } from "date-fns";
 import * as React from "react";
 
 import { AnalyticsLayout } from "$app/components/Analytics/AnalyticsLayout";
-import { ProductsPopover, type ProductOption } from "$app/components/Analytics/ProductsPopover";
+import { ProductsFilter, ProductsFilterButton, type ProductOption } from "$app/components/Analytics/ProductsFilter";
 import { useAnalyticsDateRange } from "$app/components/Analytics/useAnalyticsDateRange";
 import { ChurnChart, type DataPoint as ChurnChartDataPoint } from "$app/components/Churn/ChurnChart";
 import ChurnQuickStats, { type ChurnSummary } from "$app/components/Churn/ChurnQuickStats";
@@ -142,6 +142,9 @@ export default function Churn() {
   const dateRange = useAnalyticsDateRange();
   const [aggregateBy, setAggregateBy] = React.useState<"daily" | "monthly">("daily");
   const [isReloading, setIsReloading] = React.useState(false);
+  // The product filter opens as a panel in the page body, not a popover over the chart (gp#5492).
+  const [filterOpen, setFilterOpen] = React.useState(false);
+  const filterPanelId = React.useId();
 
   const allPermalinks = React.useMemo(() => churn.metadata.products.map((product) => product.permalink), [churn]);
 
@@ -305,7 +308,12 @@ export default function Churn() {
               <option value="daily">Daily</option>
               <option value="monthly">Monthly</option>
             </Select>
-            <ProductsPopover products={products} setProducts={setProducts} />
+            <ProductsFilterButton
+              products={products}
+              panelId={filterPanelId}
+              open={filterOpen}
+              onToggle={() => setFilterOpen((open) => !open)}
+            />
             <div className="col-span-2">
               <DateRangePicker {...dateRange} />
             </div>
@@ -315,6 +323,14 @@ export default function Churn() {
     >
       {hasProducts ? (
         <div className="space-y-8 p-4 md:p-8">
+          {filterOpen ? (
+            <ProductsFilter
+              panelId={filterPanelId}
+              products={products}
+              setProducts={setProducts}
+              onClose={() => setFilterOpen(false)}
+            />
+          ) : null}
           <ChurnQuickStats summary={summary} />
           {isReloading ? (
             <InputGroup>
