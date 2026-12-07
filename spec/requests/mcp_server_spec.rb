@@ -2556,6 +2556,26 @@ describe "MCP server" do
       expect(response.parsed_body.dig("result", "content", 0, "text")).to include("Could not fetch an image from that URL")
     end
 
+    it "reports a resolver failure as a tool error instead of crashing the tool call" do
+      allow(SsrfFilter).to receive(:get).and_raise(Resolv::ResolvError, "DNS resolv timeout: example.com")
+
+      expect { call_tool("add_cover", { id: @product.external_id, url: "https://example.com/cover.png" }) }.not_to change { AssetPreview.count }
+
+      expect(response).to be_successful
+      expect(response.parsed_body.dig("result", "isError")).to eq(true)
+      expect(response.parsed_body.dig("result", "content", 0, "text")).to include("Could not fetch an image from that URL")
+    end
+
+    it "refuses a cover URL whose host cannot be a DNS name, without fetching it" do
+      allow(SsrfFilter).to receive(:get)
+
+      expect { call_tool("add_cover", { id: @product.external_id, url: "https://#{"uc59f7" * 11}.example.com/cover.png" }) }.not_to change { AssetPreview.count }
+
+      expect(SsrfFilter).not_to have_received(:get)
+      expect(response.parsed_body.dig("result", "isError")).to eq(true)
+      expect(response.parsed_body.dig("result", "content", 0, "text")).to include("Could not fetch an image from that URL")
+    end
+
     it "names the HTTP status when the cover URL is a broken link, without adding a cover" do
       allow(SsrfFilter).to receive(:get).and_return(http_response(Net::HTTPNotFound, "404", body: "<html>Not found</html>"))
 
