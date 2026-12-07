@@ -11,10 +11,12 @@ describe Purchase::YoungAccountBasketHold do
   let(:seller) { create(:user) }
   let(:product) { create(:product, user: seller, price_cents: 2999) }
 
-  def charged_back_order(email:, products:, block: true)
+  def charged_back_order(email:, products:, block: true, chargeback_date: 5.days.ago, chargeback_reversed: false, charge_processor_id: nil)
     order = create(:order)
+    attributes = { link: nil, seller:, email:, order:, chargeback_date:, chargeback_reversed: }
+    attributes[:charge_processor_id] = charge_processor_id if charge_processor_id
     purchases = products.map do |p|
-      create(:purchase, link: p, seller:, email:, order:, chargeback_date: 5.days.ago).tap do |purchase|
+      create(:purchase, **attributes.merge(link: p)).tap do |purchase|
         order.purchases << purchase unless order.purchases.include?(purchase)
       end
     end
@@ -104,6 +106,46 @@ describe Purchase::YoungAccountBasketHold do
       expect { mark_successful(purchase) }.not_to raise_error
       expect(purchase.purchase_state).to eq("successful")
       expect(purchase.is_access_revoked).to eq(false)
+    end
+
+    it "still matches when the blocked buyer's rows are older than the read cap" do
+      stub_const("Purchase::YoungAccountBasketHold::SAMPLE_LIMIT", 3)
+      4.times { |i| charged_back_order(email: "ok#{i}@example.com", products: [product], block: false, chargeback_date: i.hours.ago) }
+      2.times { |i| charged_back_order(email: "bad#{i}@example.com", products: [product], chargeback_date: 10.days.ago - i.hours) }
+      purchase = young_purchase(products: [product])
+      mark_successful(purchase)
+
+      expect(purchase.is_access_revoked).to eq(true)
+    end
+
+    it "does not count a chargeback the seller won" do
+      2.times { |i| charged_back_order(email: "bad#{i}@example.com", products: [product], chargeback_reversed: true) }
+      purchase = young_purchase(products: [product])
+      mark_successful(purchase)
+
+      expect(purchase.is_access_revoked).to eq(false)
+    end
+
+    it "does not count a PayPal dispute, which the seller carries" do
+      2.times do |i|
+        charged_back_order(email: "bad#{i}@example.com", products: [product],
+                           charge_processor_id: PaypalChargeProcessor.charge_processor_id)
+      end
+      purchase = young_purchase(products: [product])
+      mark_successful(purchase)
+
+      expect(purchase.is_access_revoked).to eq(false)
+    end
+
+    it "matches an email written with dots and a plus tag against a normalized block" do
+      charged_back_order(email: "Bad.One+promo@example.com", products: [product], block: false)
+      charged_back_order(email: "Bad.Two+promo@example.com", products: [product], block: false)
+      BlockedCustomerObject.block_email!(email: "badone@example.com", seller_id: seller.id)
+      BlockedCustomerObject.block_email!(email: "badtwo@example.com", seller_id: seller.id)
+      purchase = young_purchase(products: [product])
+      mark_successful(purchase)
+
+      expect(purchase.is_access_revoked).to eq(true)
     end
   end
 end

@@ -44,6 +44,16 @@ class BlockedCustomerObject < ApplicationRecord
   end
   private_class_method :comparable_email
 
+  # SQL twin of .comparable_email, for the email column of a purchases table whose rows are
+  # already in the query. A buyer-block metric that has to filter in SQL (rather than one row at
+  # a time through #email_blocked?) uses this; keep the two in sync.
+  def self.comparable_email_sql(purchases_table: "purchases")
+    local_part = "REPLACE(SUBSTRING_INDEX(SUBSTRING_INDEX(#{purchases_table}.email, '@', 1), '+', 1), '.', '')"
+    domain = "SUBSTRING_INDEX(SUBSTRING_INDEX(#{purchases_table}.email, '@', 2), '@', -1)"
+
+    "LOWER(CONCAT(#{local_part}, '@', #{domain}))"
+  end
+
   def unblock!
     return true if blocked_at.nil?
 

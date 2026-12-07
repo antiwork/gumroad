@@ -67,24 +67,61 @@ module Purchase::YoungAccountBasketHold
     # Number of distinct charged-back orders of this seller, by blocked buyers, with exactly this basket.
     def young_account_basket_matches
       basket = young_account_basket_product_ids
-      rows = Purchase.chargedback.where(seller_id:)
-                     .where("purchases.chargeback_date >= ?", LOOKBACK.ago)
-                     .where("purchases.purchaser_id IS NULL OR purchases.purchaser_id != ?", purchaser_id)
-                     .where(link_id: basket)
-                     .order(chargeback_date: :desc).limit(SAMPLE_LIMIT)
-                     .select(:id, :email, :link_id)
-                     .select { |p| BlockedCustomerObject.email_blocked?(email: p.email, seller_id:) }
-      return 0 if rows.empty?
+      purchase_ids = blocked_buyer_chargeback_purchase_ids(basket)
+      return 0 if purchase_ids.empty?
 
-      order_by_purchase = OrderPurchase.where(purchase_id: rows.map(&:id)).pluck(:purchase_id, :order_id).to_h
-      keys = rows.map { |p| order_by_purchase[p.id] ? [:order, order_by_purchase[p.id]] : [:purchase, p.id] }.uniq
+      order_by_purchase = OrderPurchase.where(purchase_id: purchase_ids).pluck(:purchase_id, :order_id).to_h
+      order_ids = order_by_purchase.values.uniq
+      lone_purchase_ids = purchase_ids.reject { |id| order_by_purchase.key?(id) }
+
+      basket_by_order = order_baskets(order_ids)
+      basket_by_purchase = lone_purchase_ids.empty? ? {} : Purchase.where(id: lone_purchase_ids).pluck(:id, :link_id).to_h
+
+      keys = purchase_ids.map { |id| order_by_purchase.key?(id) ? [:order, order_by_purchase[id]] : [:purchase, id] }.uniq
       keys.count do |kind, key|
-        ids = if kind == :order
-          Purchase.joins(:order_purchase).where(order_purchases: { order_id: key }).distinct.pluck(:link_id)
-        else
-          [Purchase.where(id: key).pick(:link_id)]
-        end
-        ids.sort == basket
+        ids = kind == :order ? basket_by_order.fetch(key, []) : [basket_by_purchase[key]]
+        ids.compact.sort == basket
       end
+    end
+
+    # Charged-back rows of this seller whose buyer is blocked, newest first, up to SAMPLE_LIMIT.
+    # The blocked-buyer test runs as a join condition, so the cap bounds blocked-buyer rows rather
+    # than every charged-back row of the seller. Chargebacks the seller did not lose are not
+    # evidence a buyer blocked them: a reversed chargeback was won by the seller, and a PayPal
+    # dispute is seller-liability (see User::Risk.not_paypal_processor_sql).
+    def blocked_buyer_chargeback_purchase_ids(basket)
+      Purchase.chargedback.where(seller_id:)
+             .excluding_paypal_processor
+             .not_chargeback_reversed
+             .where("purchases.chargeback_date >= ?", LOOKBACK.ago)
+             .where("purchases.purchaser_id IS NULL OR purchases.purchaser_id != ?", purchaser_id)
+             .where(link_id: basket)
+             .where(blocked_buyer_condition)
+             .order(chargeback_date: :desc)
+             .limit(SAMPLE_LIMIT)
+             .pluck(:id)
+    end
+
+    # SQL twin of BlockedCustomerObject.email_blocked?, so the filter can run inside the query.
+    def blocked_buyer_condition
+      comparable_email = BlockedCustomerObject.comparable_email_sql(purchases_table: "purchases")
+      ["EXISTS (SELECT 1 FROM blocked_customer_objects " \
+       "WHERE blocked_customer_objects.seller_id = purchases.seller_id " \
+       "AND blocked_customer_objects.blocked_at IS NOT NULL " \
+       "AND blocked_customer_objects.object_type = ? " \
+       "AND blocked_customer_objects.object_value = #{comparable_email})",
+       BlockedCustomerObject::SUPPORTED_OBJECT_TYPES[:email]]
+    end
+
+    # Product ids of each order in one grouped query, keyed by order id.
+    def order_baskets(order_ids)
+      return {} if order_ids.empty?
+
+      Purchase.joins(:order_purchase)
+              .where(order_purchases: { order_id: order_ids })
+              .distinct
+              .pluck("order_purchases.order_id", :link_id)
+              .group_by(&:first)
+              .transform_values { |pairs| pairs.map(&:last).uniq.sort }
     end
 end
