@@ -10,8 +10,6 @@ class GdprBuyerErasureService
   GUID_STEPS = %i[checkout_page_views discover_searches utm_link_visits].freeze
   # Where a run that could not finish those steps leaves its GUIDs for the next run.
   BROWSER_GUID_SNAPSHOT_KEY = Purchase::GDPR_BROWSER_GUIDS_KEY
-  # The width of the json_data column, which MySQL truncates on rather than raising.
-  JSON_DATA_LENGTH_LIMIT = 4_096
 
   # Errors raised when a statement contends for a row lock or exceeds the
   # configured statement timeout. On very old guest purchases the erasure can
@@ -172,16 +170,24 @@ class GdprBuyerErasureService
     def persist_browser_guid_snapshot!
       return if @browser_guids.empty?
 
+      saved = []
       Purchase.transaction do
         @purchase_ids.each do |purchase_id|
           purchase = Purchase.lock.find_by(id: purchase_id)
           next unless purchase
 
           json_data = purchase.json_data
-          merged = json_data.merge(BROWSER_GUID_SNAPSHOT_KEY => guids_that_fit(json_data))
+          guids = guids_that_fit(json_data)
+          # nil means not even an empty copy fits this row: writing one would truncate json_data into
+          # JSON nothing can parse, and still not carry the GUIDs. Other rows may still hold the copy.
+          next if guids.nil?
+
+          merged = json_data.merge(BROWSER_GUID_SNAPSHOT_KEY => guids)
           purchase.update_columns(json_data: merged) unless merged == json_data
+          saved |= guids
         end
       end
+      record_incomplete_snapshot!(@browser_guids - saved)
     rescue *TIMEOUT_ERRORS => e
       # Contention on the purchases table must not cost the buyer the rest of their erasure (#438).
       # Recorded as a skip because the retry copy is now missing: if a GUID step also times out, the
@@ -213,25 +219,43 @@ class GdprBuyerErasureService
       Rails.logger.warn("GDPR buyer erasure: could not drop the browser GUID retry copy for #{@anonymized_email} (#{e.class})")
     end
 
-    # json_data is a 4096-character column of serialized JSON and update_columns skips the over-length
-    # guard a save runs, so a value that does not fit would be truncated by MySQL into JSON nothing can
-    # parse. Keep the GUIDs that fit beside the row's other keys and log what was dropped: a later run
-    # then retries with fewer GUIDs rather than dying on the write.
+    # json_data is a column MySQL truncates on rather than raising, and update_columns skips the
+    # over-length guard a save runs, so a value that does not fit would leave JSON nothing can parse.
+    # Keep the GUIDs that fit beside the row's other keys; nil means the copy does not fit this row at
+    # all, not even empty, so the row must be left alone.
     def guids_that_fit(existing_json_data)
-      kept = @browser_guids.dup
-      loop do
-        candidate = existing_json_data.merge(BROWSER_GUID_SNAPSHOT_KEY => kept)
-        break if JSON.generate(candidate).length <= JSON_DATA_LENGTH_LIMIT || kept.empty?
+      limit = json_data_length_limit
+      return if json_length(existing_json_data, []) > limit
 
-        kept.pop
-      end
-      if kept.size < @browser_guids.size
-        Rails.logger.warn(
-          "GDPR buyer erasure: kept #{kept.size} of #{@browser_guids.size} browser GUIDs for #{@anonymized_email} " \
-          "in the retry snapshot; the rest fit in no row of json_data and a rerun cannot reach them."
-        )
-      end
+      kept = @browser_guids.dup
+      kept.pop while kept.any? && json_length(existing_json_data, kept) > limit
       kept
+    end
+
+    def json_length(existing_json_data, guids)
+      JSON.generate(existing_json_data.merge(BROWSER_GUID_SNAPSHOT_KEY => guids)).length
+    end
+
+    # Read off the column rather than hard-coded: a widening migration would otherwise leave this
+    # guard behind, the failure ensure_json_data_fits_column's own comment describes for a cached limit.
+    def json_data_length_limit
+      Purchase.columns_hash["json_data"].limit
+    end
+
+    # A copy that holds some of the GUIDs keeps the retry path alive for those, but the ones it could
+    # not hold are unreachable for ever: a rerun rebuilds its GUIDs from the copy alone, the column
+    # having been nulled by the run that wrote it. Recorded as a skip, with the count carried into the
+    # seller note log_erasure! writes, so a person reads how many were lost instead of only a log line.
+    # Warned once per run: a buyer with many purchase rows would otherwise repeat it per row.
+    def record_incomplete_snapshot!(dropped_guids)
+      return if dropped_guids.empty?
+
+      @browser_guid_snapshot_dropped = dropped_guids.size
+      skipped << :browser_guid_snapshot
+      Rails.logger.warn(
+        "GDPR buyer erasure: kept #{@browser_guids.size - dropped_guids.size} of #{@browser_guids.size} browser GUIDs for " \
+        "#{@anonymized_email} in the retry snapshot; the rest fit in no row of json_data and a rerun cannot reach them."
+      )
     end
 
     # Its own step: a rerun finds the purchases again through @anonymized_email, so a timeout here
@@ -466,8 +490,14 @@ class GdprBuyerErasureService
         notes << "#{table_skips.size} table(s) were skipped due to lock-wait timeouts and may retain data: #{table_skips.join(', ')}."
       end
       if skipped.include?(:browser_guid_snapshot)
-        notes << "The guest's browser GUID could not be kept or could not be read back for a retry, " \
-                 "so the checkout page view, discover search and UTM visit steps cannot be re-run from this record."
+        notes << if @browser_guid_snapshot_dropped
+          "#{@browser_guid_snapshot_dropped} of the guest's #{@browser_guids.size} browser GUIDs could not be kept in " \
+          "the retry copy, because no purchase's json_data had room for them, so the checkout page view, discover " \
+          "search and UTM visit steps cannot be re-run for those from this record."
+        else
+          "The guest's browser GUID could not be kept or could not be read back for a retry, " \
+          "so the checkout page view, discover search and UTM visit steps cannot be re-run from this record."
+        end
       end
       skipped_note = notes.any? ? " #{notes.join(' ')}" : ""
 
