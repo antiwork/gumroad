@@ -975,16 +975,18 @@ class Purchase < ApplicationRecord
     .order(id: :desc)
     .includes(:preorder, :purchaser, :seller, :subscription, :link, url_redirect: { purchase: { link: [:user, :thumbnail_alive, { display_asset_previews: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } } }] } })
   }
-  scope :for_library, lambda {
+  # Purchases that still give their buyer access to the product. The gift sender's own leg is
+  # included: the library hides it only because the giftee's leg stands in for it.
+  scope :granting_access, lambda {
     all_success_states
       .not_is_additional_contribution
       .not_recurring_charge
-      .not_is_gift_sender_purchase
       .not_refunded_except_subscriptions
       .not_chargedback_or_chargedback_reversed
       .not_is_archived_original_subscription_purchase
       .not_is_access_revoked
   }
+  scope :for_library, -> { granting_access.not_is_gift_sender_purchase }
   # The rows the buyer's library can actually render. LibraryPresenter loads exactly this set, so
   # anything excluded here has no card there and cannot stand in for a bundle it belongs to.
   scope :visible_in_library, -> { for_library.not_rental_expired.not_is_deleted_by_buyer }
