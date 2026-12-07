@@ -7,7 +7,9 @@ module AffiliateCookie
     def set_affiliate_cookie
       affiliate_id = fetch_affiliate_id(params)
       return unless affiliate_id.present?
-      affiliate = Affiliate.find_by_external_id_numeric(affiliate_id)
+      # Scoped: an id that names a Collaborator row must be a miss, not a record that reaches
+      # `cookie_lifetime`, which only DirectAffiliate and GlobalAffiliate define.
+      affiliate = Affiliate.direct_or_global_affiliates.find_by_external_id_numeric(affiliate_id)
       create_affiliate_id_cookie(affiliate)
     end
 

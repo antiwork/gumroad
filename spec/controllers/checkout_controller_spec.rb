@@ -955,6 +955,28 @@ describe CheckoutController, type: :controller, inertia: true do
         )
       end
 
+      it "does not store a collaborator id sent as a cart item's affiliate" do
+        product = create(:product, user: seller)
+        collaborator = create(:collaborator)
+
+        patch :update, params: {
+          cart: {
+            items: [{
+              product: { id: product.external_id },
+              price: product.price_cents,
+              quantity: 1,
+              rent: false,
+              referrer: "direct",
+              url_parameters: {},
+              affiliate_id: collaborator.external_id_numeric
+            }]
+          }
+        }, as: :json
+
+        expect(response).to have_http_status(:see_other)
+        expect(controller.logged_in_user.alive_cart.cart_products.sole.affiliate).to be_nil
+      end
+
       it "updates an existing cart" do
         product1 = create(:membership_product_with_preset_tiered_pwyw_pricing, user: seller)
         product2 = create(:product, user: seller)

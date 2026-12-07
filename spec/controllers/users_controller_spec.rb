@@ -87,6 +87,20 @@ describe UsersController do
       expect(response.cookies[affiliate.cookie_key]).to be_present
     end
 
+    it "does not set an affiliate cookie if affiliate_id names a collaborator" do
+      collaborator = create(:collaborator)
+      user = create(:named_user)
+
+      # skip redirection to profile page
+      stub_const("ROOT_DOMAIN", "test.gumroad.com")
+      @request.host = "#{user.username}.test.gumroad.com"
+
+      get :show, params: { username: user.username, affiliate_id: collaborator.external_id_numeric }
+
+      expect(response).to be_successful
+      expect(response.cookies[collaborator.cookie_key]).to be_nil
+    end
+
     describe "profile meta description" do
       before do
         stub_const("ROOT_DOMAIN", "test.gumroad.com")

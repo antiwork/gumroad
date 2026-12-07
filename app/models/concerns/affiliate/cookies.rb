@@ -7,7 +7,9 @@ module Affiliate::Cookies
 
   class_methods do
     def by_cookies(cookies)
-      in_order_of(:id, ids_from_cookies(cookies))
+      # Scoped: a hand-made cookie naming a Collaborator id must come back empty, not as a record
+      # that lacks `eligible_for_purchase_credit?`.
+      in_order_of(:id, ids_from_cookies(cookies)).direct_or_global_affiliates
     end
 
     def ids_from_cookies(cookies)
