@@ -7,7 +7,7 @@ class Wishlists::ProductsController < ApplicationController
   def index
     wishlist = Wishlist.find_by_external_id!(params[:wishlist_id])
 
-    render json: WishlistPresenter.new(wishlist:).public_items(request:, pundit_user:, page: params[:page])
+    render json: WishlistPresenter.new(wishlist:).public_items(request:, pundit_user:, page: public_page_param)
   end
 
   def create
@@ -43,4 +43,15 @@ class Wishlists::ProductsController < ApplicationController
 
     head :no_content
   end
+
+  private
+    # The page number is a scalar in the URLs the app builds, and this endpoint is public, so a
+    # non-numeric value ("abc", "0", "-1") and an array- or hash-shaped param both arrive from
+    # crawlers and hand-edited links. Pagy raises Pagy::VariableError for any page below 1 and
+    # `overflow: :empty_page` rescues only Pagy::OverflowError, so both shapes 500ed. Clamp a
+    # scalar to 1 and treat any other shape as page 1.
+    def public_page_param
+      page = params[:page]
+      page.is_a?(String) || page.is_a?(Integer) ? [page.to_i, 1].max : 1
+    end
 end
