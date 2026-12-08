@@ -1391,7 +1391,7 @@ class Link < ApplicationRecord
     eligible_purchases = if is_in_preorder_state
       eligible_purchases.preorder_authorization_successful_or_gift
     else
-      eligible_purchases.successful_gift_or_nongift.not_fully_refunded.not_chargedback.not_additional_contribution
+      eligible_purchases.successful_gift_or_nongift.not_fully_refunded.not_chargedback_or_chargedback_reversed.not_additional_contribution
     end
 
     bought_purchase = eligible_purchases.not_is_gift_sender_purchase.last
