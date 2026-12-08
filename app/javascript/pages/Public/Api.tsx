@@ -86,6 +86,7 @@ import {
   UpdateUserCustomHtml,
   PreviewUserCustomHtml,
 } from "$app/components/ApiDocumentation/Endpoints/User";
+import { GetUtmLinks } from "$app/components/ApiDocumentation/Endpoints/UtmLinks";
 import {
   CreateVariant,
   CreateVariantCategory,
@@ -221,6 +222,10 @@ export default function Api() {
                 <CreateOfferCode />
                 <UpdateOfferCode />
                 <DeleteOfferCode />
+              </ApiResource>
+
+              <ApiResource name="UTM links" id="utm-links">
+                <GetUtmLinks />
               </ApiResource>
 
               <ApiResource name="Emails" id="emails">
