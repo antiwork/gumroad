@@ -266,13 +266,23 @@ class CheckoutController < ApplicationController
     end
 
     RECOMMENDED_PRODUCTS_TIMEOUT_SECONDS = 10
+    # The page asks for 2 or 6. A `limit` that is unreadable, zero or negative gets this, not
+    # an empty list: `take(0)` returns nothing, and a negative one raises.
+    DEFAULT_RECOMMENDED_PRODUCTS_LIMIT = 6
+
+    def recommended_products_limit
+      requested = Integer(params[:limit], 10, exception: false)
+      return DEFAULT_RECOMMENDED_PRODUCTS_LIMIT if requested.nil? || requested <= 0
+
+      requested
+    end
 
     def recommended_products
       args = {
         purchaser: logged_in_user,
         cart_product_ids: browser_cart_product_ids,
         recommender_model_name: session[:recommender_model_name],
-        limit: Integer(params[:limit], 10, exception: false) || 6,
+        limit: recommended_products_limit,
         recommendation_type: params[:recommendation_type],
       }
 

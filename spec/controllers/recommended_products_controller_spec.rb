@@ -91,6 +91,19 @@ describe RecommendedProductsController do
       expect(response).to have_http_status(:ok)
     end
 
+    it "falls back to the default limit when limit is zero or negative" do
+      expect(RecommendedProducts::CheckoutService).to receive(:fetch_for_cart)
+        .with(hash_including(limit: 3)).and_return([]).twice
+
+      get :index, params: { cart_product_ids: [cart_product.external_id], limit: "-1" }, session: { recommender_model_name: }
+
+      expect(response).to have_http_status(:ok)
+
+      get :index, params: { cart_product_ids: [cart_product.external_id], limit: "0" }, session: { recommender_model_name: }
+
+      expect(response).to have_http_status(:ok)
+    end
+
     it "falls back to the default limit when limit is a hash of values" do
       expect(RecommendedProducts::CheckoutService).to receive(:fetch_for_cart)
         .with(hash_including(limit: 3)).and_return([])

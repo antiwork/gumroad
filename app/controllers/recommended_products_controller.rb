@@ -28,7 +28,10 @@ class RecommendedProductsController < ApplicationController
 
     def limit
       # A non-scalar `limit` (an array or a hash from a duplicated field) is not one to honour.
-      @_limit ||= Integer(params.require(:limit), 10, exception: false) || DEFAULT_LIMIT
+      @_limit ||= begin
+        requested = Integer(params.require(:limit), 10, exception: false)
+        requested.nil? || requested <= 0 ? DEFAULT_LIMIT : requested
+      end
     end
 
     def fetch_recommended_product_infos

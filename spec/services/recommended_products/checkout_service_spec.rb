@@ -39,6 +39,30 @@ describe RecommendedProducts::CheckoutService do
         limit: 5
       )
     end
+
+    it "raises a limit below one to one, so a negative one never reaches take" do
+      expect(RecommendedProducts::CheckoutService).to receive(:new).with(hash_including(limit: 1)).and_call_original
+
+      expect do
+        described_class.fetch_for_cart(
+          purchaser:,
+          cart_product_ids: [product1.id],
+          recommender_model_name:,
+          limit: -1
+        )
+      end.not_to raise_error
+    end
+
+    it "caps a limit above the search result window" do
+      expect(RecommendedProducts::CheckoutService).to receive(:new).with(hash_including(limit: Link::MAX_RESULT_WINDOW)).and_call_original
+
+      described_class.fetch_for_cart(
+        purchaser:,
+        cart_product_ids: [product1.id],
+        recommender_model_name:,
+        limit: Link::MAX_RESULT_WINDOW + 1
+      )
+    end
   end
 
   describe ".fetch_for_receipt" do

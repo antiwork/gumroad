@@ -776,6 +776,18 @@ describe CheckoutController, type: :controller, inertia: true do
         expect(response).to be_successful
       end
 
+      it "falls back to the default limit when limit is zero or negative" do
+        expect(RecommendedProducts::CheckoutService).to receive(:fetch_for_cart).with(hash_including(limit: 6)).and_return([]).twice
+
+        get :show, params: { cart_product_ids: [cart_product.external_id], on_discover_page: "false", limit: "-1" }, session: { recommender_model_name: }
+
+        expect(response).to be_successful
+
+        get :show, params: { cart_product_ids: [cart_product.external_id], on_discover_page: "false", limit: "0" }, session: { recommender_model_name: }
+
+        expect(response).to be_successful
+      end
+
       it "returns empty array when recommendations time out" do
         allow(RecommendedProducts::CheckoutService).to receive(:fetch_for_cart).and_raise(Timeout::Error)
 

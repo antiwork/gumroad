@@ -8,7 +8,10 @@ class RecommendedProducts::CheckoutService < RecommendedProducts::BaseService
       recommender_model_name:,
       recommended_by: RecommendationType::GUMROAD_MORE_LIKE_THIS_RECOMMENDATION,
       target: Product::Layout::PROFILE,
-      limit: [limit, Link::MAX_RESULT_WINDOW].min,
+      # Both bounds, not only the ceiling: `Array#take` raises ArgumentError on a negative
+      # size, so a caller that passes one turns into a 500 further down the page build. The
+      # controllers fall back to their defaults, and this clamp closes every future caller.
+      limit: limit.clamp(1, Link::MAX_RESULT_WINDOW),
       recommendation_type:,
     ).result(prefer_paid_products:)
   end
