@@ -56,6 +56,9 @@ export const Navigation = () => (
             <a href="#offer-codes">Offer codes</a>
           </li>
           <li>
+            <a href="#utm-links">UTM links</a>
+          </li>
+          <li>
             <a href="#emails">Emails</a>
           </li>
           <li>

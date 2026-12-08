@@ -76,6 +76,56 @@ describe Api::V2::UtmLinksController do
         expect(count_queries(matching: row_queries) { get @action, params: @params }).to eq(four_links)
       end
 
+      describe "pagination" do
+        before { stub_const("Api::V2::UtmLinksController::RESULTS_PER_PAGE", 2) }
+
+        it "returns no page key when everything fits on one page" do
+          create_list(:utm_link, 2, seller: @user)
+
+          get @action, params: @params
+          expect(response.parsed_body["utm_links"].size).to eq(2)
+          expect(response.parsed_body).not_to have_key("next_page_key")
+          expect(response.parsed_body).not_to have_key("next_page_url")
+        end
+
+        it "walks every link exactly once, newest first, including links that share a created_at" do
+          same_time = 1.day.ago.change(usec: 0)
+          links = [
+            create(:utm_link, seller: @user, created_at: 3.days.ago),
+            create(:utm_link, seller: @user, created_at: same_time),
+            create(:utm_link, seller: @user, created_at: same_time),
+            create(:utm_link, seller: @user, created_at: same_time),
+            create(:utm_link, seller: @user, created_at: 1.hour.ago),
+          ]
+          expected = links.sort_by { [-_1.created_at.to_r, -_1.id] }.map(&:external_id)
+
+          seen = []
+          page_key = nil
+          pages = 0
+          loop do
+            get @action, params: @params.merge(page_key:).compact
+            expect(response).to be_successful
+            body = response.parsed_body
+            expect(body["utm_links"].size).to be <= 2
+            seen.concat(body["utm_links"].map { _1["id"] })
+            pages += 1
+            page_key = body["next_page_key"]
+            break if page_key.nil?
+            expect(body["next_page_url"]).to include("page_key=#{CGI.escape(page_key)}")
+            expect(body["next_page_url"]).not_to include("access_token")
+          end
+
+          expect(pages).to eq(3)
+          expect(seen).to eq(expected)
+        end
+
+        it "rejects a malformed page key" do
+          get @action, params: @params.merge(page_key: "not-a-key")
+          expect(response).to have_http_status(:bad_request)
+          expect(response.parsed_body["error"]).to eq("Invalid page_key.")
+        end
+      end
+
       it "does not return another seller's links" do
         create(:utm_link, title: "Theirs")
         get @action, params: @params
