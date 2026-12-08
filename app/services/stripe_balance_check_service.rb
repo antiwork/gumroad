@@ -19,8 +19,20 @@ class StripeBalanceCheckService
     # still points at the cycle that just paid for the rest of Friday, so after Friday's run the
     # amount and the run dates would describe different cycles.
     @payout_end_date = cycle_last_run_at.to_date - User::PayoutSchedule::PAYOUT_DELAY_DAYS
-    @per_user_payouts_cents = PayoutEstimates.estimate_gumroad_held_stripe_cents_per_user(@payout_end_date)
-    @upcoming_payouts_cents = @per_user_payouts_cents.values.sum
+    estimated_per_user_cents = PayoutEstimates.estimate_gumroad_held_stripe_cents_per_user(@payout_end_date)
+    @per_user_payouts_cents = PayoutEstimates.drop_sellers_not_due_by_cadence(estimated_per_user_cents, cycle_last_run_at.to_date)
+    @not_due_by_cadence_cents = estimated_per_user_cents.values.sum - @per_user_payouts_cents.values.sum
+    # A cohort whose run already passed this cycle is not drawn again until the next cycle (only a
+    # re-issue or a manual payout draws part of it), so it is not part of what the balance must cover.
+    # If the weekday split fails, keep those cohorts in the total (the estimate errs high) and still
+    # send a verdict; `already_run_cents` is nil then, and the message says so.
+    @already_run_cents = begin
+      past_run_weekdays.sum { |weekday| per_run_estimate_cents[weekday].to_i }
+    rescue ActiveRecord::ActiveRecordError => e
+      ErrorNotifier.notify(e)
+      nil
+    end
+    @upcoming_payouts_cents = @per_user_payouts_cents.values.sum - @already_run_cents.to_i
 
     balance = Stripe::Balance.retrieve
     # Stamped once the read returns, not from `now`: the aggregate above and the provider call can
@@ -32,7 +44,19 @@ class StripeBalanceCheckService
     @pending_cents = [usd_cents(balance.pending), 0].max
   end
 
-  attr_reader :balance_read_at, :upcoming_payouts_cents, :available_cents, :pending_cents, :payout_end_date
+  attr_reader :balance_read_at, :upcoming_payouts_cents, :available_cents, :pending_cents, :payout_end_date,
+              :already_run_cents, :not_due_by_cadence_cents
+
+  # Weekdays whose run this cycle is already behind us.
+  def past_run_weekdays
+    PAYOUT_RUN_WDAYS.filter_map do |wday|
+      PayoutRailSchedule::WEEKDAYS[wday] if run_at_for_wday(wday) < next_payout_run_at
+    end
+  end
+
+  def run_at_for_wday(wday)
+    cycle_last_run_at - (PAYOUT_RUN_WDAYS.last - wday).days
+  end
 
   def current_balance_cents
     available_cents + pending_cents
@@ -46,9 +70,8 @@ class StripeBalanceCheckService
     topup_amount_cents > 0
   end
 
-  # Information only: the cycle total split by weekday cohort, from the same per-user estimate. For a
-  # cohort whose run already passed it is what that run left unpaid. `topup_needed?` deliberately
-  # does not read it -- the amount the next run alone draws has no per-run estimate behind it.
+  # The cycle split by weekday cohort, from the same per-user estimate. For a cohort whose run already
+  # passed it is what that run left unpaid, which is left out of `upcoming_payouts_cents`.
   def per_run_estimate_cents
     @per_run_estimate_cents ||= PayoutEstimates.split_gumroad_held_stripe_cents_by_weekday(@per_user_payouts_cents)
   end

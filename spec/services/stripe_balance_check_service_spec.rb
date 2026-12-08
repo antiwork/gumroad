@@ -147,6 +147,58 @@ describe StripeBalanceCheckService do
     end
   end
 
+  describe "cohorts whose run already passed" do
+    before do
+      allow(PayoutEstimates).to receive(:estimate_gumroad_held_stripe_cents_per_user)
+        .and_return({ 1 => 180_000_00, 2 => 95_000_00, 3 => 75_000_00 })
+      allow(PayoutEstimates).to receive(:split_gumroad_held_stripe_cents_by_weekday)
+        .and_return({ tuesday: 180_000_00, wednesday: 95_000_00, thursday: 75_000_00 })
+      stub_balance(available: 90_000_00, pending: 165_000_00)
+    end
+
+    it "leaves the cohort of a run that already passed out of the amount the balance must cover" do
+      service = described_class.new(now:) # Tuesday after the run
+      expect(service.past_run_weekdays).to eq([:tuesday])
+      expect(service.already_run_cents).to eq(180_000_00)
+      expect(service.upcoming_payouts_cents).to eq(170_000_00)
+      expect(service.topup_needed?).to eq(false)
+    end
+
+    it "counts every cohort before the cycle's first run" do
+      service = described_class.new(now: Time.utc(2026, 9, 14, 14, 0)) # Monday
+      expect(service.past_run_weekdays).to eq([])
+      expect(service.upcoming_payouts_cents).to eq(350_000_00)
+      expect(service.topup_needed?).to eq(true)
+    end
+
+    it "keeps every cohort in the total and reports the error when the weekday split fails" do
+      error = ActiveRecord::StatementTimeout.new("Query execution was interrupted")
+      allow(PayoutEstimates).to receive(:split_gumroad_held_stripe_cents_by_weekday).and_raise(error)
+      expect(ErrorNotifier).to receive(:notify).with(error)
+
+      service = described_class.new(now:) # Tuesday after the run
+      expect(service.already_run_cents).to be_nil
+      expect(service.upcoming_payouts_cents).to eq(350_000_00)
+    end
+  end
+
+  describe "sellers not due by their payout cadence" do
+    it "leaves out monthly sellers outside the month's last cycle and keeps them in it" do
+      monthly = create(:user, payout_frequency: User::PayoutSchedule::MONTHLY)
+      weekly = create(:user)
+      allow(PayoutEstimates).to receive(:estimate_gumroad_held_stripe_cents_per_user)
+        .and_return({ monthly.id => 50_000_00, weekly.id => 10_000_00 })
+
+      mid_month = described_class.new(now:) # cycle Friday 2026-09-18, not the last Friday of September
+      expect(mid_month.upcoming_payouts_cents).to eq(10_000_00)
+      expect(mid_month.not_due_by_cadence_cents).to eq(50_000_00)
+
+      month_end = described_class.new(now: Time.utc(2026, 9, 22, 14, 0)) # cycle Friday 2026-09-25, the last one
+      expect(month_end.upcoming_payouts_cents).to eq(60_000_00)
+      expect(month_end.not_due_by_cadence_cents).to eq(0)
+    end
+  end
+
   describe "#day_before_first_run?" do
     it "is true only on the day before the cycle's first run" do
       expect(described_class.new(now: Time.utc(2026, 9, 14, 14, 0)).day_before_first_run?).to eq(true)  # Monday, next run Tuesday

@@ -38,9 +38,10 @@ class SendStripeBalanceCheckNotificationJob
         "(#{formatted_dollar_amount(balance_check.available_cents)} available + " \
         "#{pending} pending, which normally settles within a couple of business days).",
         "Seller payouts for balances up to #{period_end} need #{formatted_dollar_amount(balance_check.upcoming_payouts_cents)} " \
-        "from Gumroad's Stripe balance in total, counting any sellers an earlier run this cycle left unpaid. " \
+        "from Gumroad's Stripe balance in the runs still ahead. " \
         "The payout jobs run Tuesday to Friday at 10:00 UTC, each drawing separately for its own group of sellers; " \
         "the next run is #{first_run} and the last run of the cycle is #{last_run}.",
+        not_counted(balance_check),
         cohort_split(balance_check),
         "Gap counting pending (available + pending against the whole cycle, assuming the #{pending} pending settles " \
         "before it is drawn): #{formatted_dollar_amount([balance_check.topup_amount_cents, 0].max)}. " \
@@ -68,13 +69,23 @@ class SendStripeBalanceCheckNotificationJob
       lines.join("\n")
     end
 
+    def not_counted(balance_check)
+      cadence = "#{formatted_dollar_amount(balance_check.not_due_by_cadence_cents)} for monthly or quarterly sellers not due this cycle."
+      if balance_check.already_run_cents.nil?
+        "Not counted: #{cadence} Sellers whose run already passed this cycle are still in the total, because their lookup failed (reported)."
+      else
+        "Not counted: #{formatted_dollar_amount(balance_check.already_run_cents)} for sellers whose run already passed " \
+          "this cycle (only a re-issued or manual payout draws it before next cycle) and #{cadence}"
+      end
+    end
+
     def available_only_gap_cents(balance_check)
       [balance_check.upcoming_payouts_cents - balance_check.available_cents, 0].max
     end
 
     # Cohorts whose run already passed this cycle are sellers that run left unpaid (other payout
-    # cadences, holds, failures). They stay in the total, and the daily transient-failure requeue and
-    # manual payouts can still draw part of them, so label them instead of dropping them.
+    # cadences, holds, failures). They are not in the total, since no scheduled run draws them before
+    # next cycle; they are still listed because a re-issued or manual payout can draw part of them.
     def cohort_split(balance_check)
       by_weekday = balance_check.per_run_estimate_cents
       ahead = []
@@ -84,13 +95,12 @@ class SendStripeBalanceCheckNotificationJob
         cents = by_weekday[weekday].to_i
         next unless cents.positive?
 
-        run_at = balance_check.cycle_last_run_at - (StripeBalanceCheckService::PAYOUT_RUN_WDAYS.last - wday).days
-        (run_at < balance_check.next_payout_run_at ? past : ahead) << "#{weekday.to_s.capitalize} #{formatted_dollar_amount(cents)}"
+        (balance_check.past_run_weekdays.include?(weekday) ? past : ahead) << "#{weekday.to_s.capitalize} #{formatted_dollar_amount(cents)}"
       end
 
       parts = []
       parts << "runs still ahead: #{ahead.join(', ')}" if ahead.any?
-      parts << "already run this cycle and still unpaid (in the total above; re-issued or manual payouts can still draw it): #{past.join(', ')}" if past.any?
+      parts << "already run this cycle and still unpaid (not in the total above): #{past.join(', ')}" if past.any?
       return "By weekday cohort: nothing payable." if parts.empty?
 
       "By weekday cohort (estimates, which err high): #{parts.join('; ')}."
