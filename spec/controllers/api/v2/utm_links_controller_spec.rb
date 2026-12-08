@@ -54,6 +54,28 @@ describe Api::V2::UtmLinksController do
         expect(result.first["enabled"]).to eq(false)
       end
 
+      it "loads every link's destination in a fixed number of queries, however many links there are" do
+        # One example per destination shape: a product and a post need their own row, and the
+        # profile and subscribe pages have no target row at all and read the seller instead.
+        product = create(:product, user: @user)
+        post = create(:installment, seller: @user)
+        create(:utm_link, seller: @user, target_resource_type: :product_page, target_resource_id: product.id, utm_campaign: "product")
+        create(:utm_link, seller: @user, target_resource_type: :post_page, target_resource_id: post.id, utm_campaign: "post")
+        create(:utm_link, seller: @user, target_resource_type: :profile_page, utm_campaign: "profile")
+        create(:utm_link, seller: @user, target_resource_type: :subscribe_page, utm_campaign: "subscribe")
+        row_queries = /FROM `(utm_links|users|links|installments)`/
+
+        four_links = count_queries(matching: row_queries) { get @action, params: @params }
+
+        4.times do |n|
+          more = create(:product, user: @user)
+          create(:utm_link, seller: @user, target_resource_type: :product_page, target_resource_id: more.id, utm_campaign: "product-#{n + 2}")
+          create(:utm_link, seller: @user, target_resource_type: :subscribe_page, utm_campaign: "subscribe-#{n + 2}")
+        end
+
+        expect(count_queries(matching: row_queries) { get @action, params: @params }).to eq(four_links)
+      end
+
       it "does not return another seller's links" do
         create(:utm_link, title: "Theirs")
         get @action, params: @params

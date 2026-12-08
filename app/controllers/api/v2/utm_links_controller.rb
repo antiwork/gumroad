@@ -11,7 +11,7 @@ class Api::V2::UtmLinksController < Api::V2::BaseController
   before_action :fetch_utm_link, only: %i[show update destroy disable enable]
 
   def index
-    success_with_object(:utm_links, utm_links_scope.order(created_at: :desc, id: :desc))
+    success_with_object(:utm_links, utm_links_scope.includes(:seller, target_resource: [:seller, :user]).order(created_at: :desc, id: :desc))
   end
 
   def show
