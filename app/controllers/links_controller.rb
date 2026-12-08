@@ -550,6 +550,18 @@ class LinksController < ApplicationController
 
         omit_unspecified_product_scalars!
 
+        # Read while the product is still on the SKU path: this save is about to leave it (the
+        # `skus_enabled = false` below). The per-option caps travel back in the payload, because
+        # the editor now serves them from the SKU row, but the sold counter has no field there
+        # and would otherwise start at zero on the Variant rows that count sales from here on.
+        # See Product::SkuCapCarryOver.
+        sku_caps_by_variant_id = Product::SkuCapCarryOver.pairs_by_variant_id(@product)
+        uncapped_sku_backed_variant_ids = if sku_caps_by_variant_id.empty?
+          []
+        else
+          BaseVariant.where(id: sku_caps_by_variant_id.keys, max_purchase_count: nil).pluck(:id)
+        end
+
         rental_price_cents_before_save = @product.rental_price_cents if @product.buy_and_rent?
 
         @product.assign_attributes(product_permitted_params.except(
@@ -704,6 +716,11 @@ class LinksController < ApplicationController
 
         Product::SaveIntegrationsService.perform(@product, product_permitted_params[:integrations], contract: product_save_contract)
         update_variants
+        # The caps come back in the payload (the editor serves them from the SKU row now), so
+        # this only fires for a page served before that change, which submitted "∞" for a
+        # colour that was in fact capped. The sold counts never appear in the payload at all.
+        Product::SkuCapCarryOver.restore_cap!(sku_caps_by_variant_id, uncapped_sku_backed_variant_ids)
+        Product::SkuCapCarryOver.carry_sold_counts!(sku_caps_by_variant_id)
         # Versions are written after the first save in this action, so a $0-base product gaining its
         # first paid version here had the flag forced on with no paid version yet. Re-apply what the
         # seller submitted; the save below still forces it on when no paid version remains.

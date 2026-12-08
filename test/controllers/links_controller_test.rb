@@ -2785,6 +2785,106 @@ class LinksControllerUpdateTest < ActionController::TestCase
     assert_equal false, product.skus_enabled
   end
 
+  # A physical product can be backed by SKU rows rather than Variant rows
+  # (`skus_enabled`), and the per-option purchase cap then lives on the SKU
+  # row, which is what the storefront (Link#options) and the purchase
+  # validators read. The editor walks Variant rows, so before this change a
+  # save moved the listing off the SKU path with no caps at all: every colour
+  # back to unlimited on top of stock already sold. One live listing
+  # (gp#2502, link 2203233) was one save away from exactly that.
+  #
+  # Product::SkuCapCarryOver is the fix: the presenter serves the SKU's cap, and
+  # the save restores a cap for a Variant that had none before this save and
+  # carries the sold counter, which has no field in the payload at all.
+  def create_sku_backed_physical_product
+    product = create_physical_product(user: @seller, skus_enabled: true)
+    category = create_variant_category(link: product, title: "Colour")
+    blue = create_variant(variant_category: category, name: "Blue")
+    red = create_variant(variant_category: category, name: "Red")
+    blue_sku = create_sku(link: product, name: "Blue", max_purchase_count: 7,
+                          sales_count_for_inventory_cache: 3, variants: [blue])
+    red_sku = create_sku(link: product, name: "Red", max_purchase_count: 4,
+                         sales_count_for_inventory_cache: 1, variants: [red])
+    [product, category, blue, red, blue_sku, red_sku]
+  end
+
+  def physical_save_params(product, variants)
+    shipping_destination = product.shipping_destinations.first
+    {
+      id: product.unique_permalink,
+      name: product.name,
+      shipping_destinations: [
+        {
+          id: shipping_destination.id,
+          country_code: shipping_destination.country_code,
+          one_item_rate_cents: shipping_destination.one_item_rate_cents,
+          multiple_items_rate_cents: shipping_destination.multiple_items_rate_cents,
+        },
+      ],
+      variants: variants,
+    }
+  end
+
+  test "an editor save on a SKU-backed physical product keeps each option's cap and sold count" do
+    product, _category, blue, red, blue_sku, red_sku = create_sku_backed_physical_product
+    assert product.reload.skus_enabled?, "precondition: the product is on the SKU path"
+
+    # The page this payload was built from predates the presenter change, so it
+    # shows the drawer's "∞" for both colours and submits no cap. Without the
+    # carry-over that is exactly the edit that uncaps the whole listing.
+    variants = [{ id: blue.external_id, name: "Blue" }, { id: red.external_id, name: "Red" }]
+    post :update, params: physical_save_params(product, variants), format: :json
+    assert_response :success
+
+    assert_equal false, product.reload.skus_enabled, "the editor save still moves the product off the SKU path"
+    assert_equal blue_sku.reload.max_purchase_count, blue.reload.max_purchase_count
+    assert_equal red_sku.reload.max_purchase_count, red.reload.max_purchase_count
+    assert_equal 7, blue.reload.max_purchase_count
+    assert_equal 4, red.reload.max_purchase_count
+    assert_equal 3, blue.reload.sales_count_for_inventory_cache
+    assert_equal 1, red.reload.sales_count_for_inventory_cache
+    assert_equal 4, blue.reload.quantity_left, "stock already sold must not be sellable again"
+  end
+
+  # The deploy window, pinned rather than left to a comment: between this deploy and the
+  # backfill, a Variant row has no cap of its own, so a seller who sees the SKU's number in the
+  # drawer and clears it submits exactly what a stale page submits (no cap). The save restores
+  # it, once. The alternative, reading that payload as "clear it", would silently uncap the
+  # listings of everyone whose page predates the deploy. The backfill empties this window.
+  test "in the deploy window a cleared cap comes back once, and clearing it again sticks" do
+    product, _category, blue, red, _blue_sku, _red_sku = create_sku_backed_physical_product
+
+    cleared = [{ id: blue.external_id, name: "Blue", max_purchase_count: nil },
+               { id: red.external_id, name: "Red" }]
+    post :update, params: physical_save_params(product, cleared), format: :json
+    assert_response :success
+    assert_equal 7, blue.reload.max_purchase_count, "the window restores it rather than guessing"
+    assert_equal false, product.reload.skus_enabled
+
+    # Off the SKU path now, so the second clear is unambiguous.
+    post :update, params: physical_save_params(product, cleared), format: :json
+    assert_response :success
+    assert_nil blue.reload.max_purchase_count
+    assert_equal 3, blue.reload.sales_count_for_inventory_cache, "the sold count still stands"
+  end
+
+  test "an editor save keeps a cap the seller really cleared, and the cap the presenter served" do
+    product, _category, blue, red, _blue_sku, _red_sku = create_sku_backed_physical_product
+    # Post-backfill state: both Variant rows already carry the SKU's cap, so
+    # the seller was shown a number for each colour and can clear one of them.
+    blue.update!(max_purchase_count: 7, sales_count_for_inventory_cache: 3)
+    red.update!(max_purchase_count: 4, sales_count_for_inventory_cache: 1)
+
+    kept = { id: blue.external_id, name: "Blue", max_purchase_count: 7 }
+    cleared = { id: red.external_id, name: "Red", max_purchase_count: nil }
+    post :update, params: physical_save_params(product, [kept, cleared]), format: :json
+    assert_response :success
+
+    assert_equal 7, blue.reload.max_purchase_count
+    assert_nil red.reload.max_purchase_count, "a cap cleared on a page that showed it must stay cleared"
+    assert_equal 1, red.reload.sales_count_for_inventory_cache, "clearing a cap must not reset what sold"
+  end
+
   test "PUT update appends removed_file_info_attributes when additional keys are provided" do
     put :update, params: @params.merge(file_attributes: []), format: :json
     assert_equal %i[Size Length], @product.reload.removed_file_info_attributes
