@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class SaveInstallmentService
+  # Anything the service does not expect is a bug of ours, so the seller gets this instead of the
+  # Ruby message. The exception still goes to Sentry with its own text.
+  UNEXPECTED_ERROR_MESSAGE = "Something went wrong. Please try again."
+
   attr_reader :seller, :params, :installment, :product, :preview_email_recipient, :error
 
   def initialize(seller:, params:, installment: nil, preview_email_recipient:)
@@ -42,8 +46,13 @@ class SaveInstallmentService
       end
     rescue Installment::InstallmentInvalid, Installment::PreviewEmailError => e
       @error = e.message
+    rescue ActiveRecord::RecordInvalid => e
+      # A validation message is written for the seller ("Content contains invalid upsell data."),
+      # so it stays; the failure is still ours to see.
+      @error ||= e.record&.errors&.full_messages&.first || UNEXPECTED_ERROR_MESSAGE
+      ErrorNotifier.notify(e)
     rescue => e
-      @error ||= e.message
+      @error ||= UNEXPECTED_ERROR_MESSAGE
       ErrorNotifier.notify(e)
     end
 

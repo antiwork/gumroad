@@ -230,8 +230,33 @@ describe SaveInstallmentService do
         service.process
       end.to_not change { Installment.count }
 
-      expect(service.error).to include("unexpected failure")
+      expect(service.error).to eq("unexpected failure")
       expect(SendPostBlastEmailsJob.jobs).to be_empty
+    end
+
+    # A NoMethodError or a storage failure says nothing a seller can act on, and reading it out
+    # tells them the shape of our code. Sentry keeps the real text.
+    it "shows a plain message, and no Ruby, when an unexpected error is raised" do
+      error = NoMethodError.new("undefined method 'upcase' for nil")
+      allow_any_instance_of(Installment).to receive(:save).and_raise(error)
+      expect(ErrorNotifier).to receive(:notify).with(error)
+
+      service = described_class.new(seller:, params:, installment: nil, preview_email_recipient:)
+
+      expect { service.process }.to_not change { Installment.count }
+      expect(service.error).to eq(described_class::UNEXPECTED_ERROR_MESSAGE)
+    end
+
+    it "keeps a validation message a seller can act on" do
+      invalid_installment = Installment.new
+      invalid_installment.errors.add(:base, "Content contains invalid upsell data.")
+      allow_any_instance_of(Installment).to receive(:save).and_raise(ActiveRecord::RecordInvalid.new(invalid_installment))
+      expect(ErrorNotifier).to receive(:notify)
+
+      service = described_class.new(seller:, params:, installment: nil, preview_email_recipient:)
+      service.process
+
+      expect(service.error).to eq("Content contains invalid upsell data.")
     end
 
     it "creates and sends a preview email" do
@@ -686,15 +711,15 @@ describe SaveInstallmentService do
       expect(service.installment.slug).not_to eq("hello")
     end
 
-    it "re-raises RecordNotUnique for non-slug index violations" do
+    it "reports a non-slug index violation and does not show the SQL to the seller" do
+      error = ActiveRecord::RecordNotUnique.new("Mysql2::Error: Duplicate entry for key 'installments.some_other_index'")
+      allow_any_instance_of(Installment).to receive(:save).and_raise(error)
+      expect(ErrorNotifier).to receive(:notify).with(error)
+
       service = described_class.new(seller:, params:, installment: nil, preview_email_recipient:)
-
-      allow_any_instance_of(Installment).to receive(:save).and_raise(
-        ActiveRecord::RecordNotUnique.new("Mysql2::Error: Duplicate entry for key 'installments.some_other_index'")
-      )
-
       service.process
-      expect(service.error).to include("Duplicate entry")
+
+      expect(service.error).to eq(described_class::UNEXPECTED_ERROR_MESSAGE)
     end
   end
 end
