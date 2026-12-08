@@ -19,6 +19,16 @@ class Api::V2::UsersController < Api::V2::BaseController
 
   SEO_PARAMS = %i[seo_title seo_description].freeze
 
+  # The IFTTT sale trigger's page size. The default is what an integration that sends no
+  # `limit` gets, and the cap stops a single poll from serializing a whole sales history.
+  DEFAULT_SALE_TRIGGER_LIMIT = 50
+  MAX_SALE_TRIGGER_LIMIT = 100
+
+  # `created_at` is a MySQL DATETIME, so an epoch outside this range is not a date the
+  # database can compare: it answers `Incorrect DATETIME value` instead (Sentry GUMROAD-2AE).
+  SALE_TRIGGER_MIN_TIME = Time.utc(1000, 1, 1).to_i
+  SALE_TRIGGER_MAX_TIME = Time.utc(9999, 12, 31, 23, 59, 59).to_i
+
   before_action -> { doorkeeper_authorize!(*Doorkeeper.configuration.public_api_read_scopes.concat([:view_public])) }, only: [:show, :ifttt_sale_trigger, :custom_html, :theme]
   before_action(only: [:profile_layout]) { doorkeeper_authorize! :view_profile }
   before_action(only: [:profile_layout]) { require_oauth_scope! :view_profile }
@@ -260,17 +270,17 @@ class Api::V2::UsersController < Api::V2::BaseController
   end
 
   def ifttt_sale_trigger
-    limit = Integer(params[:limit], exception: false) || 50
+    limit = sale_trigger_limit
 
     sales = current_resource_owner.sales
       .successful_or_preorder_authorization_successful
       .includes(:link, :purchaser)
 
     sales = if params[:after].present?
-      sales.where("created_at >= ?", Time.zone.at(params[:after].to_i))
+      sales.where("created_at >= ?", sale_trigger_time(params[:after]))
            .order("created_at ASC").limit(limit)
     elsif params[:before].present?
-      sales.where("created_at <= ?", Time.zone.at(params[:before].to_i))
+      sales.where("created_at <= ?", sale_trigger_time(params[:before]))
            .order("created_at DESC").limit(limit)
     else
       sales.order("created_at DESC").limit(limit)
@@ -282,6 +292,25 @@ class Api::V2::UsersController < Api::V2::BaseController
   end
 
   private
+    # A poll that asks for no page, or for a page of zero or fewer rows, gets the default page
+    # rather than a query MySQL rejects: `LIMIT -1` is a syntax error, not an empty list.
+    def sale_trigger_limit
+      requested = Integer(params[:limit], exception: false)
+      return DEFAULT_SALE_TRIGGER_LIMIT if requested.nil? || requested <= 0
+
+      [requested, MAX_SALE_TRIGGER_LIMIT].min
+    end
+
+    # `after` and `before` are epoch seconds straight from the caller, and `created_at` is a
+    # MySQL DATETIME, so an epoch outside that range is clamped to the nearest year the column
+    # can hold instead of reaching the query as a date MySQL answers with an error. A fractional
+    # epoch is read as `to_i` always read it, and a value we cannot read at all is 0.
+    def sale_trigger_time(value)
+      epoch = Float(value.to_s, exception: false)
+      epoch = 0 unless epoch&.finite?
+      Time.zone.at(epoch.clamp(SALE_TRIGGER_MIN_TIME, SALE_TRIGGER_MAX_TIME).to_i)
+    end
+
     def permitted_update_params
       params.permit(:name, :bio)
     end
