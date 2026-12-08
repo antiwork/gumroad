@@ -78,6 +78,11 @@ class SaveInstallmentService
     # section's "add new posts by default" flag, so a section the seller unticked there keeps the
     # post out even though the flag is on.
     def update_profile_posts_sections!
+      # A caller that never mentions the sections must leave them alone. An absent key permits to nil,
+      # and `nil.in?` raises; an empty list is a real instruction to remove the post from every section,
+      # so the two cannot be folded together.
+      return unless installment_params.key?(:shown_in_profile_sections)
+
       seller.with_profile_sections_lock do
         seller.seller_profile_posts_sections.reload.each do |section|
           shown_posts = Set.new(section.shown_posts)
