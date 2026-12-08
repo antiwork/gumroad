@@ -16,9 +16,7 @@ class Exports::TaxSummary::Base
     def payouts_summary
       return { transaction_cents_by_month: {},
                total_transaction_cents: 0,
-               transactions_count: 0 } unless @user.sales.where("created_at BETWEEN ? AND ?",
-                                                                date_in_year.beginning_of_year,
-                                                                date_in_year.end_of_year).exists?
+               transactions_count: 0 } unless @user.sales_for_1099_k(year_range).exists?
 
       transaction_cents_by_month = Hash.new(0)
       total_transaction_cents = 0
@@ -39,11 +37,14 @@ class Exports::TaxSummary::Base
         transactions_count: }
     end
 
+    # The same sales the 1099-K filing check counts (User::Taxation#sales_for_1099_k), in the
+    # seller's own time zone, so the reported gross is the one that made the seller eligible.
+    # Ranges are full days: a Date bound would cut off the last day of each month after midnight.
     def sales_scope_for(date)
-      @user.sales.successful_or_preorder_authorization_successful_and_not_refunded_or_chargedback.
-          where("created_at BETWEEN ? AND ?",
-                date.beginning_of_month,
-                date.end_of_month)
-           .where("purchases.price_cents > 0")
+      @user.sales_for_1099_k(date.in_time_zone(@user.timezone).all_month)
+    end
+
+    def year_range
+      date_in_year.in_time_zone(@user.timezone).all_year
     end
 end
