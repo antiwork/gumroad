@@ -2848,6 +2848,32 @@ class LinksControllerUpdateTest < ActionController::TestCase
     assert_equal 4, blue.reload.quantity_left, "stock already sold must not be sellable again"
   end
 
+  # The deploy window, pinned rather than left to a comment: between this deploy and the
+  # backfill, a Variant row has no cap of its own, so a seller who sees the SKU's number in the
+  # drawer and clears it submits exactly what a stale page submits (no cap). The save restores
+  # it, once. The alternative, reading that payload as "clear it", would silently uncap the
+  # listings of everyone whose page predates the deploy. The backfill empties this window.
+  test "in the deploy window a cleared cap comes back once, and clearing it again sticks" do
+    product, _category, blue, red, _blue_sku, _red_sku = create_sku_backed_physical_product
+
+    post :update, params: physical_save_params(product, [
+      { id: blue.external_id, name: "Blue", max_purchase_count: nil },
+      { id: red.external_id, name: "Red" },
+    ]), format: :json
+    assert_response :success
+    assert_equal 7, blue.reload.max_purchase_count, "the window restores it rather than guessing"
+    assert_equal false, product.reload.skus_enabled
+
+    # Off the SKU path now, so the second clear is unambiguous.
+    post :update, params: physical_save_params(product, [
+      { id: blue.external_id, name: "Blue", max_purchase_count: nil },
+      { id: red.external_id, name: "Red" },
+    ]), format: :json
+    assert_response :success
+    assert_nil blue.reload.max_purchase_count
+    assert_equal 3, blue.reload.sales_count_for_inventory_cache, "the sold count still stands"
+  end
+
   test "an editor save keeps a cap the seller really cleared, and the cap the presenter served" do
     product, _category, blue, red, _blue_sku, _red_sku = create_sku_backed_physical_product
     # Post-backfill state: both Variant rows already carry the SKU's cap, so
