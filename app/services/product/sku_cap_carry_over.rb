@@ -45,9 +45,15 @@ class Product::SkuCapCarryOver
   #
   # This covers the window between deploying the presenter change and running the backfill: a
   # page served before it carries "∞" for that colour, so the payload submits null and the
-  # save would leave the row uncapped exactly as the flag flips off. A seller who clears a
-  # number they were actually shown starts with that row capped, so it is not in
-  # `uncapped_before_save_ids` and stays cleared. After the backfill the set is empty.
+  # save would leave the row uncapped exactly as the flag flips off.
+  #
+  # The trade the window forces: a seller whose page was served AFTER this deploy sees the
+  # SKU's number and may deliberately clear it, and the payload for that row is null just like
+  # the stale page's. Nothing in the payload separates the two, so this restores the cap in
+  # both cases and the deliberate clear comes back once. That direction is chosen on purpose:
+  # a restored cap is visible on the next load and clearing it there sticks (the product is off
+  # the SKU path by then), while the alternative silently uncapped a listing the seller had
+  # limited. The backfill runs right after the deploy and empties `uncapped_before_save_ids`.
   def self.restore_cap!(pairs_by_variant_id, uncapped_before_save_ids)
     return [] if pairs_by_variant_id.empty? || uncapped_before_save_ids.empty?
 
