@@ -29,5 +29,31 @@ describe UpdateBundlePurchasesContentJob do
 
       described_class.new.perform(bundle.id)
     end
+
+    context "when a purchase's chargeback was won" do
+      # A won dispute sets chargeback_reversed but never clears chargeback_date
+      # (Charge::Disputable#handle_event_dispute_won!), so the buyer still holds access and
+      # must receive products added to the bundle later.
+      let(:reversed_purchase) do
+        create(:purchase, link: bundle, created_at: 1.year.ago, chargeback_date: 6.months.ago, chargeback_reversed: true)
+      end
+      let(:chargedback_purchase) do
+        create(:purchase, link: bundle, created_at: 1.year.ago, chargeback_date: 6.months.ago)
+      end
+
+      before do
+        reversed_purchase.create_artifacts_and_send_receipt!
+        reversed_purchase.product_purchases.each(&:destroy!)
+        chargedback_purchase.create_artifacts_and_send_receipt!
+        chargedback_purchase.product_purchases.each(&:destroy!)
+      end
+
+      it "updates the reversed purchase's content and still skips a purchase whose chargeback stands" do
+        described_class.new.perform(bundle.id)
+
+        expect(reversed_purchase.product_purchases.reload.map(&:link_id)).to contain_exactly(product.id, versioned_product.id)
+        expect(chargedback_purchase.product_purchases.reload).to be_empty
+      end
+    end
   end
 end

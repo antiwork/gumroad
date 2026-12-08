@@ -12,7 +12,7 @@ class UpdateBundlePurchasesContentJob
     bundle.sales
       .is_bundle_purchase
       .successful_gift_or_nongift
-      .not_chargedback
+      .not_chargedback_or_chargedback_reversed
       .not_fully_refunded
       .where(created_at: ..content_updated_at)
       .find_in_batches do |batch|
