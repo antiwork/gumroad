@@ -248,6 +248,20 @@ describe PostsController, type: :controller, inertia: true do
         expect { get :show, params: { username: @user.username, slug: installment.slug } }.to raise_error(ActionController::RoutingError)
       end
 
+      it "404s a deleted post that has a link but no seller, instead of crashing in the presenter" do
+        installment = create(:published_installment, link: @product, seller: nil, shown_on_profile: false, deleted_at: Time.current)
+
+        expect(installment.seller).to be_nil
+        expect(installment.user).to eq(@user)
+        expect { get :show, params: { username: @user.username, slug: installment.slug } }.to raise_error(ActionController::RoutingError)
+      end
+
+      it "404s a live post that has a link but no seller" do
+        installment = create(:published_installment, link: @product, seller: nil, shown_on_profile: false)
+
+        expect { get :show, params: { username: @user.username, slug: installment.slug } }.to raise_error(ActionController::RoutingError)
+      end
+
       it "raises routing error if slug is invalid" do
         expect { get :show, params: { username: @user.username, slug: "invalid_slug" } }.to raise_error(ActionController::RoutingError)
       end

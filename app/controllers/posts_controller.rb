@@ -100,14 +100,20 @@ class PostsController < ApplicationController
 
   private
     def fetch_post(viewed_by_seller = true)
+      # Deleted posts must 404 on both lookups: a legacy row can carry link_id but no
+      # seller_id, and Deletable rows are otherwise served to the public page.
       if params[:slug]
-        @post = Installment.find_by_slug(params[:slug])
+        @post = Installment.alive.find_by_slug(params[:slug])
       elsif params[:id]
-        @post = Installment.find_by_external_id(params[:id])
+        @post = Installment.alive.find_by_external_id(params[:id])
       else
         e404
       end
       e404 if @post.blank?
+
+      # The page, its presenter and its favicons are all built from the post's seller, so a row
+      # with no seller has nothing to render. Legacy rows can carry a link and no seller at all.
+      e404 if @post.seller.blank?
 
       if viewed_by_seller
         e404 if @post.seller != current_seller
