@@ -370,6 +370,19 @@ describe SaveInstallmentService do
 
       expect(section.reload.shown_posts).to eq([])
     end
+
+    it "leaves the sections alone when the caller never mentions them" do
+      section = create(:seller_profile_posts_section, seller:, shown_posts: [2000], add_new_posts: true)
+      params_without_sections = ActionController::Parameters.new(params.to_unsafe_h.deep_dup)
+      params_without_sections[:installment].delete(:shown_in_profile_sections)
+
+      service = described_class.new(seller:, installment:, params: params_without_sections, preview_email_recipient:)
+
+      expect(service.process).to eq(true)
+      expect(service.error).to be_nil
+      expect(Installment.last.name).to eq("Hello")
+      expect(section.reload.shown_posts).to eq([2000])
+    end
   end
 
   context "when installment is present" do

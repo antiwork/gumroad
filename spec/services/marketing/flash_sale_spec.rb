@@ -112,6 +112,15 @@ RSpec.describe Marketing::FlashSale do
       expect(purchase.purchase_offer_code_discount.duration_in_billing_cycles).to eq(1)
     end
 
+    it "launches a sale on a store that has a profile posts section" do
+      section = create(:seller_profile_posts_section, seller:, shown_posts: [2000])
+
+      result = described_class.launch!(seller, tier: "standard", starts_at:)
+
+      expect(result[:installment]).to be_persisted
+      expect(section.reload.shown_posts).to eq([2000])
+    end
+
     it "launches a sale on a store whose membership has an already-free tier" do
       membership = create(:membership_product_with_preset_tiered_pricing, user: seller)
       membership.tiers.last.save_recurring_prices!({ "monthly": { enabled: true, price: "0" } })
