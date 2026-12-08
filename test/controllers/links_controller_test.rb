@@ -2832,10 +2832,8 @@ class LinksControllerUpdateTest < ActionController::TestCase
     # The page this payload was built from predates the presenter change, so it
     # shows the drawer's "∞" for both colours and submits no cap. Without the
     # carry-over that is exactly the edit that uncaps the whole listing.
-    post :update, params: physical_save_params(product, [
-      { id: blue.external_id, name: "Blue" },
-      { id: red.external_id, name: "Red" },
-    ]), format: :json
+    variants = [{ id: blue.external_id, name: "Blue" }, { id: red.external_id, name: "Red" }]
+    post :update, params: physical_save_params(product, variants), format: :json
     assert_response :success
 
     assert_equal false, product.reload.skus_enabled, "the editor save still moves the product off the SKU path"
@@ -2856,19 +2854,15 @@ class LinksControllerUpdateTest < ActionController::TestCase
   test "in the deploy window a cleared cap comes back once, and clearing it again sticks" do
     product, _category, blue, red, _blue_sku, _red_sku = create_sku_backed_physical_product
 
-    post :update, params: physical_save_params(product, [
-      { id: blue.external_id, name: "Blue", max_purchase_count: nil },
-      { id: red.external_id, name: "Red" },
-    ]), format: :json
+    cleared = [{ id: blue.external_id, name: "Blue", max_purchase_count: nil },
+               { id: red.external_id, name: "Red" }]
+    post :update, params: physical_save_params(product, cleared), format: :json
     assert_response :success
     assert_equal 7, blue.reload.max_purchase_count, "the window restores it rather than guessing"
     assert_equal false, product.reload.skus_enabled
 
     # Off the SKU path now, so the second clear is unambiguous.
-    post :update, params: physical_save_params(product, [
-      { id: blue.external_id, name: "Blue", max_purchase_count: nil },
-      { id: red.external_id, name: "Red" },
-    ]), format: :json
+    post :update, params: physical_save_params(product, cleared), format: :json
     assert_response :success
     assert_nil blue.reload.max_purchase_count
     assert_equal 3, blue.reload.sales_count_for_inventory_cache, "the sold count still stands"
@@ -2881,10 +2875,9 @@ class LinksControllerUpdateTest < ActionController::TestCase
     blue.update!(max_purchase_count: 7, sales_count_for_inventory_cache: 3)
     red.update!(max_purchase_count: 4, sales_count_for_inventory_cache: 1)
 
-    post :update, params: physical_save_params(product, [
-      { id: blue.external_id, name: "Blue", max_purchase_count: 7 },
-      { id: red.external_id, name: "Red", max_purchase_count: nil },
-    ]), format: :json
+    kept = { id: blue.external_id, name: "Blue", max_purchase_count: 7 }
+    cleared = { id: red.external_id, name: "Red", max_purchase_count: nil }
+    post :update, params: physical_save_params(product, [kept, cleared]), format: :json
     assert_response :success
 
     assert_equal 7, blue.reload.max_purchase_count

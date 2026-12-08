@@ -265,11 +265,7 @@ class ProductPresenter
             # deletion summary uses this to treat file-only variants as
             # content-bearing, matching the server-side deletion guard.
             has_files: variant.has_files?,
-            sales_count_for_inventory: if sku_cap && variant.max_purchase_count.nil?
-              sku_cap.sales_count_for_inventory
-            else
-              variant.max_purchase_count? ? variant.sales_count_for_inventory : 0
-            end,
+            sales_count_for_inventory: inventory_sold_count(variant, sku_cap),
             active_subscribers_count: variant.active_subscribers_count,
           }
           props[:duration_in_minutes] = variant.duration_in_minutes if product.native_type == Link::NATIVE_TYPE_CALL
@@ -508,6 +504,14 @@ class ProductPresenter
     # Empty unless this is a SKU-backed product (see Product::SkuCapCarryOver).
     def sku_caps_by_variant_id
       @_sku_caps_by_variant_id ||= Product::SkuCapCarryOver.pairs_by_variant_id(product)
+    end
+
+    # The sold count the editor shows beside a cap comes from the row that holds the cap: the
+    # Sku's while that is what is in force, the Variant's own once it is not.
+    def inventory_sold_count(variant, sku_cap)
+      return sku_cap.sales_count_for_inventory if sku_cap && variant.max_purchase_count.nil?
+
+      variant.max_purchase_count? ? variant.sales_count_for_inventory : 0
     end
 
     def collaborating_user
