@@ -13,15 +13,17 @@
 class Checkout::PaymentMethodResolver
   # Buyer-present single-seller dynamic set. Apple Pay / Google Pay ride on "card" in the Payment
   # Element, so they are not separate types here.
-  ONE_TIME_PAYMENT_METHOD_TYPES = %w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix cashapp us_bank_account alipay].freeze
+  ONE_TIME_PAYMENT_METHOD_TYPES = %w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik cashapp us_bank_account alipay].freeze
   # Dropped on the general recurring lifecycle:
   #   - afterpay_clearpay, affirm, upi: buyer-present only. The narrowly scoped UPI Autopay
   #     registration path below replaces this set with card + UPI.
-  #   - ideal, bancontact, pix: one-shot bank approvals with no stored mandate. Re-billing
-  #     iDEAL/Bancontact needs a SEPA Direct Debit mandate we don't collect; Pix cannot re-bill.
+  #   - ideal, bancontact, pix, blik: one-shot bank approvals with no stored mandate. Re-billing
+  #     iDEAL/Bancontact needs a SEPA Direct Debit mandate we don't collect; Pix cannot re-bill;
+  #     BLIK has the buyer approve each charge in their banking app (its recurring mode needs a
+  #     separate mandate flow we do not build).
   #   - alipay: Stripe gates recurring Alipay behind approval and excludes it from subscription mode.
   #   - klarna: a launch decision, not a capability limit (gumroad-private#933).
-  RECURRING_INELIGIBLE_PAYMENT_METHOD_TYPES = %w[afterpay_clearpay affirm upi pix klarna alipay ideal bancontact].freeze
+  RECURRING_INELIGIBLE_PAYMENT_METHOD_TYPES = %w[afterpay_clearpay affirm upi pix blik klarna alipay ideal bancontact].freeze
   # Always-on for the client-confirmed path; cashapp is still region-gated below. Everything else is
   # flag-gated instead: the forced-currency methods (LOCAL_METHOD_LAUNCH_FEATURES on
   # Checkout::BuyerCurrencyEligibility), Klarna and Alipay (KLARNA_/ALIPAY_LAUNCH_FEATURE). SEPA is
@@ -72,6 +74,9 @@ class Checkout::PaymentMethodResolver
   # Brazilian buyers on BRL PaymentIntents only — Pix settles over Brazil's domestic instant-payment
   # rails, so the buyer needs an account at a Brazilian bank. Unknown GeoIP fails safe.
   BR_LOCKED_PAYMENT_METHOD_TYPES = %w[pix].freeze
+  # Polish buyers on PLN PaymentIntents only — BLIK runs inside Polish banks' apps, and Stripe
+  # lists Poland as its only customer country. Unknown GeoIP fails safe.
+  PL_LOCKED_PAYMENT_METHOD_TYPES = %w[blik].freeze
   # Withheld from buyers GeoIP places outside the eurozone. Offering one mounts the whole Element in
   # EUR, so card and Link are billed in EUR too, a currency the product page never showed them.
   EUR_LOCKED_PAYMENT_METHOD_TYPES = %w[ideal bancontact].freeze
@@ -95,13 +100,14 @@ class Checkout::PaymentMethodResolver
   US_ALPHA2 = "US"
   IN_ALPHA2 = "IN"
   BR_ALPHA2 = "BR"
+  PL_ALPHA2 = "PL"
   # PPP method matrix (U13): a PPP-discounted checkout may only offer methods whose funding country
   # Stripe exposes pre-charge (card.country, later sepa_debit.country). sepa_debit is wired but
   # dormant until SEPA launches post-FX.
   PPP_VERIFIABLE_PAYMENT_METHOD_TYPES = %w[card sepa_debit].freeze
   # Also allowed on a PPP checkout: region-locked methods, because the discount is based on the
   # buyer's GeoIP country and the region gates above already require it to be the lock country.
-  PPP_REGION_LOCKED_PAYMENT_METHOD_TYPES = (US_LOCKED_PAYMENT_METHOD_TYPES + IN_LOCKED_PAYMENT_METHOD_TYPES + BR_LOCKED_PAYMENT_METHOD_TYPES).freeze
+  PPP_REGION_LOCKED_PAYMENT_METHOD_TYPES = (US_LOCKED_PAYMENT_METHOD_TYPES + IN_LOCKED_PAYMENT_METHOD_TYPES + BR_LOCKED_PAYMENT_METHOD_TYPES + PL_LOCKED_PAYMENT_METHOD_TYPES).freeze
   # Multi-seller and other Lane A carts keep Gumroad's existing card + PayPal set.
   LANE_A_PAYMENT_METHOD_TYPES = %w[card paypal].freeze
 
@@ -260,6 +266,7 @@ class Checkout::PaymentMethodResolver
       methods -= US_LOCKED_PAYMENT_METHOD_TYPES unless buyer_country == US_ALPHA2
       methods -= IN_LOCKED_PAYMENT_METHOD_TYPES unless buyer_country == IN_ALPHA2
       methods -= BR_LOCKED_PAYMENT_METHOD_TYPES unless buyer_country == BR_ALPHA2
+      methods -= PL_LOCKED_PAYMENT_METHOD_TYPES unless buyer_country == PL_ALPHA2
       methods -= EUR_LOCKED_PAYMENT_METHOD_TYPES unless eur_locked_methods_allowed?
       methods
     end
