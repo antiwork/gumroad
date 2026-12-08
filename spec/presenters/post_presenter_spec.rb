@@ -29,6 +29,16 @@ describe PostPresenter do
       expect(user_presenter.post).to eq @product_post
       expect(user_presenter.purchase).to eq another_purchase
     end
+
+    it "builds for a post whose link has no seller, with no visible posts and no purchase" do
+      legacy_post = create(:published_installment, link: @product, seller: nil, shown_on_profile: false, deleted_at: Time.current)
+      presenter = PostPresenter.new(pundit_user: SellerContext.logged_out, post: legacy_post, purchase_id_param: nil)
+
+      expect(presenter.seller).to be_nil
+      expect(presenter.visible_posts).to eq Installment.none
+      expect(presenter.purchase).to be_nil
+      expect(presenter.e404?).to be(true)
+    end
   end
 
   describe "#post_component_props" do
