@@ -114,6 +114,27 @@ describe SellerLifecycleDailyRefreshService do
     expect(row.demand_signal_at).to be_within(1.second).of(now)
   end
 
+  # The enumeration used to be `User.where(id: Link.select(:user_id)).in_batches`, which MySQL ran as a
+  # primary-key walk of users filtered by an IN (subquery): 21.7s for the first 200 sellers on the
+  # production replica, so no run ever reached its first upsert (gp#5447). It is a keyset over
+  # links.user_id now, and a seller with several products must still appear in exactly one page.
+  it "pages the whole seller population once each, in id order, with no seller repeated" do
+    other = create(:user)
+    create(:product, user: other)
+    create(:product, user: other)
+    buy!(days_ago: 10)
+    stub_const("SellerLifecycleDailyRefreshService::BATCH_SIZE", 1)
+
+    pages = []
+    described_class.new(now: now).send(:each_batch_of_sellers) { |ids| pages << ids }
+
+    expect(pages.flatten).to eq(pages.flatten.sort)
+    expect(pages.flatten).to include(seller.id, other.id)
+    expect(pages.flatten.count(seller.id)).to eq(1)
+    expect(pages.flatten.count(other.id)).to eq(1)
+    expect(pages.size).to be > 1
+  end
+
   it "writes one row per seller however often it runs" do
     buy!(days_ago: 10)
 

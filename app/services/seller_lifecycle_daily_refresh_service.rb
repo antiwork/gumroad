@@ -51,14 +51,40 @@ class SellerLifecycleDailyRefreshService
       if @seller_ids
         @seller_ids.each_slice(BATCH_SIZE, &block)
       else
-        seller_scope.in_batches(of: BATCH_SIZE) { |relation| yield relation.pluck(:id) }
+        each_page_of_seller_ids(&block)
       end
     end
 
     # Sellers are everyone with a product on record, deleted products included: their audience and
-    # buyers are still real, and Relaunch works by re-publishing what they already had.
-    def seller_scope
-      User.where(id: Link.where.not(user_id: nil).select(:user_id))
+    # buyers are still real, and Relaunch works by re-publishing what they already had. So the ids
+    # come from links itself, not from a filtered scan of users.
+    #
+    # `User.where(id: Link.select(:user_id)).in_batches` rendered as
+    # `SELECT users.* FROM users WHERE users.id IN (SELECT links.user_id ...) ORDER BY users.id
+    # LIMIT 200`, and MySQL answered it by walking users in primary-key order to fill the LIMIT: 21.7s
+    # for the first batch and 39.9s for two on the production replica (gp#5447, 2026-12-08), more than
+    # one batch ever gets inside the 5-minute statement budget. A keyset over links.user_id reads the
+    # index_links_on_user_id key directly ("Using index for group-by", a loose distinct scan): the
+    # whole population walked in 23,440 pages in 46.5s on the same replica, 0.002-0.013s a page. The
+    # EXISTS keeps the old scope's meaning exactly — a link whose user row is gone is not a seller —
+    # and costs nothing: it is a primary-key probe per row.
+    def each_page_of_seller_ids
+      cursor = 0
+      loop do
+        ids = Link.where.not(user_id: nil)
+                  .where("links.user_id > ?", cursor)
+                  .where("EXISTS (SELECT 1 FROM users WHERE users.id = links.user_id)")
+                  .distinct
+                  .order(:user_id)
+                  .limit(BATCH_SIZE)
+                  .pluck(:user_id)
+        break if ids.empty?
+
+        yield ids
+        break if ids.size < BATCH_SIZE
+
+        cursor = ids.last
+      end
     end
 
     def rows_for(ids)
