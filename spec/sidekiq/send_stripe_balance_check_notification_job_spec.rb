@@ -76,6 +76,16 @@ describe SendStripeBalanceCheckNotificationJob do
         expect($redis.get(RedisKey.stripe_balance_topup_needed)).to eq("true")
       end
 
+      it "says the past cohorts are still in the total when their lookup failed" do
+        allow(balance_check).to receive(:already_run_cents).and_return(nil)
+
+        described_class.new.perform
+
+        message = InternalNotificationWorker.jobs.last["args"][2]
+        expect(message).to include("Not counted: $40,000 for monthly or quarterly sellers not due this cycle. " \
+                                   "Sellers whose run already passed this cycle are still in the total, because their lookup failed (reported).")
+      end
+
       it "sends nothing and keeps the previous state when the core estimate fails" do
         $redis.set(RedisKey.stripe_balance_topup_needed, true)
         allow(StripeBalanceCheckService).to receive(:new).and_call_original

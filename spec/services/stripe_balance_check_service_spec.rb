@@ -170,6 +170,16 @@ describe StripeBalanceCheckService do
       expect(service.upcoming_payouts_cents).to eq(350_000_00)
       expect(service.topup_needed?).to eq(true)
     end
+
+    it "keeps every cohort in the total and reports the error when the weekday split fails" do
+      error = ActiveRecord::StatementTimeout.new("Query execution was interrupted")
+      allow(PayoutEstimates).to receive(:split_gumroad_held_stripe_cents_by_weekday).and_raise(error)
+      expect(ErrorNotifier).to receive(:notify).with(error)
+
+      service = described_class.new(now:) # Tuesday after the run
+      expect(service.already_run_cents).to be_nil
+      expect(service.upcoming_payouts_cents).to eq(350_000_00)
+    end
   end
 
   describe "sellers not due by their payout cadence" do

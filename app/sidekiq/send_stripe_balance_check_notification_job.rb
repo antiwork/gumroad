@@ -70,9 +70,13 @@ class SendStripeBalanceCheckNotificationJob
     end
 
     def not_counted(balance_check)
-      "Not counted: #{formatted_dollar_amount(balance_check.already_run_cents)} for sellers whose run already passed " \
-        "this cycle (only a re-issued or manual payout draws it before next cycle) and " \
-        "#{formatted_dollar_amount(balance_check.not_due_by_cadence_cents)} for monthly or quarterly sellers not due this cycle."
+      cadence = "#{formatted_dollar_amount(balance_check.not_due_by_cadence_cents)} for monthly or quarterly sellers not due this cycle."
+      if balance_check.already_run_cents.nil?
+        "Not counted: #{cadence} Sellers whose run already passed this cycle are still in the total, because their lookup failed (reported)."
+      else
+        "Not counted: #{formatted_dollar_amount(balance_check.already_run_cents)} for sellers whose run already passed " \
+          "this cycle (only a re-issued or manual payout draws it before next cycle) and #{cadence}"
+      end
     end
 
     def available_only_gap_cents(balance_check)

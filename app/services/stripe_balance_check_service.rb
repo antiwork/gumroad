@@ -24,8 +24,15 @@ class StripeBalanceCheckService
     @not_due_by_cadence_cents = estimated_per_user_cents.values.sum - @per_user_payouts_cents.values.sum
     # A cohort whose run already passed this cycle is not drawn again until the next cycle (only a
     # re-issue or a manual payout draws part of it), so it is not part of what the balance must cover.
-    @already_run_cents = past_run_weekdays.sum { |weekday| per_run_estimate_cents[weekday].to_i }
-    @upcoming_payouts_cents = @per_user_payouts_cents.values.sum - @already_run_cents
+    # If the weekday split fails, keep those cohorts in the total (the estimate errs high) and still
+    # send a verdict; `already_run_cents` is nil then, and the message says so.
+    @already_run_cents = begin
+      past_run_weekdays.sum { |weekday| per_run_estimate_cents[weekday].to_i }
+    rescue ActiveRecord::ActiveRecordError => e
+      ErrorNotifier.notify(e)
+      nil
+    end
+    @upcoming_payouts_cents = @per_user_payouts_cents.values.sum - @already_run_cents.to_i
 
     balance = Stripe::Balance.retrieve
     # Stamped once the read returns, not from `now`: the aggregate above and the provider call can
