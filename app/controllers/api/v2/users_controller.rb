@@ -302,11 +302,13 @@ class Api::V2::UsersController < Api::V2::BaseController
     end
 
     # `after` and `before` are epoch seconds straight from the caller, and `created_at` is a
-    # MySQL DATETIME, so a value outside that range is clamped to the nearest year the column
-    # can hold instead of reaching the query as a date MySQL answers with an error.
+    # MySQL DATETIME, so an epoch outside that range is clamped to the nearest year the column
+    # can hold instead of reaching the query as a date MySQL answers with an error. A fractional
+    # epoch is read as `to_i` always read it, and a value we cannot read at all is 0.
     def sale_trigger_time(value)
-      epoch = Integer(value, exception: false) || 0
-      Time.zone.at(epoch.clamp(SALE_TRIGGER_MIN_TIME, SALE_TRIGGER_MAX_TIME))
+      epoch = Float(value.to_s, exception: false)
+      epoch = 0 unless epoch&.finite?
+      Time.zone.at(epoch.clamp(SALE_TRIGGER_MIN_TIME, SALE_TRIGGER_MAX_TIME).to_i)
     end
 
     def permitted_update_params

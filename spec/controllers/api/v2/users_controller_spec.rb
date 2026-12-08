@@ -405,6 +405,18 @@ describe Api::V2::UsersController do
         expect(response).to be_successful
         expect(response.parsed_body["data"].length).to eq(1)
       end
+
+      it "keeps the seconds of a fractional after timestamp" do
+        old_purchase = create(:purchase, link: @product, seller: @user)
+        old_purchase.update_columns(created_at: 5.days.ago)
+        @purchase.update_columns(created_at: 2.days.ago)
+
+        get @action, params: @params.merge(after: "#{3.days.ago.to_i}.5")
+
+        expect(response).to be_successful
+        expect(response.parsed_body["data"].length).to eq(1)
+        expect(response.parsed_body["data"].first["meta"]["id"]).to eq(@purchase.external_id)
+      end
     end
   end
 end
