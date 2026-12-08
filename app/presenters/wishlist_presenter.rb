@@ -97,14 +97,24 @@ class WishlistPresenter
     :user,
     {
       alive_wishlist_products: {
-        product: [:thumbnail_alive, :display_asset_previews]
+        # `:user` on the product, not only on the wishlist: the adult filter below
+        # reads `product.rated_as_adult?`, which asks the PRODUCT's seller for
+        # `all_adult_products`, so without it every card costs one users query per
+        # distinct seller on the list.
+        product: [:thumbnail_alive, :display_asset_previews, :user]
       }
     }
   ].freeze
 
+  CARD_THUMBNAIL_COUNT = 4
+  # How far back from the end of the list the card looks for four products it may
+  # show. Ten rows per tile: a list whose whole tail is adult still fills its card
+  # from older products without loading a very long list in full.
+  CARD_THUMBNAIL_SCAN = CARD_THUMBNAIL_COUNT * 10
+
   def card_props(pundit_user:, following:, layout: nil, recommended_by: nil)
-    thumbnails = wishlist.alive_wishlist_products.last(4).map { product_thumbnail(_1.product) }
-    thumbnails = [thumbnails.last].compact if thumbnails.size < 4
+    thumbnails = card_thumbnail_products(pundit_user:).map { product_thumbnail(_1) }
+    thumbnails = [thumbnails.last].compact if thumbnails.size < CARD_THUMBNAIL_COUNT
     {
       id: wishlist.external_id,
       url: wishlist_url(wishlist.url_slug, host: wishlist.user.subdomain_with_protocol, layout:, recommended_by:),
@@ -120,6 +130,33 @@ class WishlistPresenter
   end
 
   private
+    # The card renders imagery for the last four products on the list. Discover's
+    # product grid, directly above or below the strip, already hides adult products
+    # from a viewer who has not turned adult content on (`Product::Searchable`
+    # filters on `rated_as_adult` unless `include_rated_as_adult`), so the strip
+    # uses the same predicate and the two surfaces agree on one definition of adult.
+    # Walking backwards instead of taking the last four rows and then filtering
+    # keeps a clean product that sits older than an adult one, so a mixed list still
+    # fills its card.
+    def card_thumbnail_products(pundit_user:)
+      products = wishlist.alive_wishlist_products.last(CARD_THUMBNAIL_SCAN).map(&:product)
+      return products.last(CARD_THUMBNAIL_COUNT) if card_shows_adult_products?(pundit_user)
+
+      products.reverse.reject { adult_product?(_1) }.first(CARD_THUMBNAIL_COUNT).reverse
+    end
+
+    def card_shows_adult_products?(pundit_user)
+      pundit_user&.user&.show_nsfw_products? || false
+    end
+
+    # `Link#rated_as_adult?` reads the product's seller (`all_adult_products`, plus the
+    # seller's name, username and bio keywords) and raises on a product whose seller
+    # row is gone, which would take the whole strip down; such a product is never
+    # sold, so it is also never worth a tile. Same predicate product search filters on.
+    def adult_product?(product)
+      product.user.present? && product.rated_as_adult?
+    end
+
     def paginated_public_items(request:, pundit_user:, recommended_by:, page:)
       # `overflow: :empty_page` returns an empty page (with `next: nil`) instead
       # of raising Pagy::OverflowError when the requested page exceeds the total

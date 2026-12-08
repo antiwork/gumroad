@@ -537,5 +537,52 @@ describe WishlistPresenter do
         expect(described_class.new(wishlist:).card_props(pundit_user:, following: false)[:can_follow]).to eq(false)
       end
     end
+
+    context "when the list holds adult products" do
+      let(:wishlist) { create(:wishlist, name: "Mixed List", user: create(:user, name: "Wishlister")) }
+      let!(:clean_products) { create_list(:product, 4) }
+      let!(:adult_product) { create(:product, is_adult: true) }
+      let!(:suspect_seller) { create(:user, name: "Adult Store", all_adult_products: true) }
+      let!(:seller_wide_adult_product) { create(:product, user: suspect_seller) }
+
+      before do
+        # A thumbnail on every product makes each tile's url identify the product.
+        (clean_products + [adult_product, seller_wide_adult_product]).each { create(:thumbnail, product: _1) }
+        clean_products.each { create(:wishlist_product, wishlist:, product: _1) }
+        # Added last, so both adult rows sit inside the card's last-four window.
+        create(:wishlist_product, wishlist:, product: adult_product)
+        create(:wishlist_product, wishlist:, product: seller_wide_adult_product)
+        wishlist.reload
+      end
+
+      def thumbnail_urls(pundit_user)
+        described_class.new(wishlist:)
+          .card_props(pundit_user:, following: false)[:thumbnails]
+          .map { _1[:url] }
+      end
+
+      it "leaves adult products out for a signed-out viewer and backfills the card" do
+        urls = thumbnail_urls(SellerContext.logged_out)
+
+        expect(urls).to eq(clean_products.map(&:thumbnail_or_cover_url))
+        expect(urls).not_to include(adult_product.thumbnail_or_cover_url)
+        expect(urls).not_to include(seller_wide_adult_product.thumbnail_or_cover_url)
+      end
+
+      it "leaves adult products out for a viewer who has not turned adult content on" do
+        viewer = create(:user, show_nsfw_products: false)
+
+        expect(thumbnail_urls(SellerContext.new(user: viewer, seller: viewer))).to eq(clean_products.map(&:thumbnail_or_cover_url))
+      end
+
+      it "shows them to a viewer who has turned adult content on" do
+        viewer = create(:user, show_nsfw_products: true)
+
+        urls = thumbnail_urls(SellerContext.new(user: viewer, seller: viewer))
+
+        expect(urls.size).to eq(WishlistPresenter::CARD_THUMBNAIL_COUNT)
+        expect(urls.last(2)).to contain_exactly(adult_product.thumbnail_or_cover_url, seller_wide_adult_product.thumbnail_or_cover_url)
+      end
+    end
   end
 end
