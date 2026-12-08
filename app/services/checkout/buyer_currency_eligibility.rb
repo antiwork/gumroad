@@ -30,6 +30,15 @@ class Checkout::BuyerCurrencyEligibility
   EUR_NATIVE_CHARGING_FEATURE_NAME = :eur_native_charging
   EUR_NATIVE_QUOTE_TTL = 1.hour
 
+  # Sellers with a Gumroad-managed Custom account are charged with destination charges, and a
+  # native EUR destination charge would move EUR to their account with Stripe choosing the
+  # conversion, so the seller would carry the FX spread. With this flag on (default off), the
+  # native EUR charge for such a seller is made on the shared platform account instead: their
+  # earnings are booked in USD on Gumroad's account, exactly as for a USD charge, and reach
+  # them as the USD transfer every payout already makes for Gumroad-held balances. Gumroad
+  # carries the spread (gumroad-private#5481).
+  EUR_NATIVE_USD_TRANSFER_FEATURE_NAME = :eur_native_charging_usd_transfer
+
   # Memberships get their own ramp because the buyer-currency amount outlives checkout.
   # Pulling it stops new memberships; renewals keep billing the stored fixed amount.
   SUBSCRIPTION_FEATURE_NAME = :buyer_currency_subscriptions
@@ -90,8 +99,56 @@ class Checkout::BuyerCurrencyEligibility
     seller.present? && Feature.active?(EUR_NATIVE_CHARGING_FEATURE_NAME, seller)
   end
 
+  def self.eur_native_usd_transfer_enabled?(seller)
+    seller.present? && Feature.active?(EUR_NATIVE_USD_TRANSFER_FEATURE_NAME, seller)
+  end
+
+  # A Gumroad-managed Custom account: the intent is a destination charge on the platform
+  # account. Stripe Connect (direct charge) and the platform account itself are not.
+  def self.destination_charge_merchant_account?(merchant_account)
+    merchant_account.present? &&
+      merchant_account.stripe_charge_processor? &&
+      merchant_account.user_id.present? &&
+      !merchant_account.is_a_stripe_connect_account?
+  end
+
+  # The account a native EUR charge for this seller is created on. For a destination-charge
+  # seller with EUR_NATIVE_USD_TRANSFER_FEATURE_NAME on, and a cart the native lane takes, that
+  # is the platform account (see the constant); otherwise it is the account given. The quote
+  # side calls this, and the signed token then carries the account to the charge side (see
+  # .eur_native_usd_transfer_merchant_account), so the two cannot disagree.
+  def self.eur_native_charging_merchant_account(seller:, merchant_account:, buyer_currency:, products: [], purchases: [])
+    return merchant_account unless destination_charge_merchant_account?(merchant_account)
+    return merchant_account unless eur_native_usd_transfer_enabled?(seller)
+
+    platform_account = MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id)
+    return merchant_account unless eur_native_charging_shape?(seller:, merchant_account: platform_account, buyer_currency:, products:, purchases:)
+
+    platform_account
+  end
+
+  # Charge side of .eur_native_charging_merchant_account: the platform account when the quote
+  # token the buyer confirmed was minted on it for this destination-charge seller, else nil.
+  # The token is signed, so this only follows a decision the quote side already made; every
+  # lane gate (shape, flag, payment method) runs again in #decision on the platform account.
+  # Every purchase must be one the native lane takes, so a later-charge line (free trial,
+  # membership, preorder) never lands on the platform account through a cart-wide token.
+  def self.eur_native_usd_transfer_merchant_account(seller:, merchant_account:, quote_token:, purchases:)
+    return if quote_token.blank?
+    return unless destination_charge_merchant_account?(merchant_account)
+    return unless eur_native_usd_transfer_enabled?(seller)
+    return if purchases.blank? || !purchases.all? { eur_native_charging_purchase?(_1) }
+
+    platform_account = MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id)
+    return if platform_account.blank?
+    return unless Checkout::BuyerCurrencyQuote.signed_merchant_account_id(quote_token, seller:) == platform_account.id
+
+    platform_account
+  end
+
   # Shared platform account only (MerchantAccount.gumroad / user_id nil). Connect and
-  # Custom destination charges keep the FX-quote path.
+  # Custom destination charges keep the FX-quote path; a Custom seller reaches this lane only
+  # by being charged on the platform account (see .eur_native_charging_merchant_account).
   def self.platform_charging_account?(merchant_account)
     merchant_account.present? &&
       merchant_account.stripe_charge_processor? &&

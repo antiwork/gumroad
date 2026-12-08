@@ -699,7 +699,8 @@ class Purchase < ApplicationRecord
                 :is_applying_plan_change, :setup_intent, :charge_intent, :setup_future_charges, :skip_preparing_for_charge,
                 :installment_plan, :authenticated_offer_code_buyer, :ip_location_inherited,
                 :submitted_pre_discount_price_cents, :once_per_cart_discount_allocation, :offer_code_cart_quantity,
-                :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase
+                :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase,
+                :eur_native_usd_transfer_merchant_account
 
   delegate :email, :name, to: :seller, prefix: "seller"
   delegate :name, to: :link, prefix: "link", allow_nil: true
@@ -5289,13 +5290,23 @@ class Purchase < ApplicationRecord
         # must not move the saved Customer and PaymentMethod to an account that cannot see them.
         MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id)
       else
-        resolved_merchant_account || seller.merchant_account(charge_processor_id) || MerchantAccount.gumroad(charge_processor_id)
+        resolved_merchant_account || eur_native_usd_transfer_account_for(charge_processor_id) ||
+          seller.merchant_account(charge_processor_id) || MerchantAccount.gumroad(charge_processor_id)
       end
       if merchant_account&.is_a_brazilian_stripe_connect_account? && affiliate.present?
         self.error_code = PurchaseErrorCode::BRAZILIAN_MERCHANT_ACCOUNT_WITH_AFFILIATE
         errors.add(:base, "Affiliate sales are not currently supported for this product.")
       end
       calculate_fees
+    end
+
+    # The platform account, when the checkout's signed native-EUR quote moved this
+    # destination-charge seller's charge onto it (Checkout::BuyerCurrencyEligibility::
+    # EUR_NATIVE_USD_TRANSFER_FEATURE_NAME). Set by the charge services from the verified token.
+    def eur_native_usd_transfer_account_for(charge_processor_id)
+      return if charge_processor_id != StripeChargeProcessor.charge_processor_id
+
+      eur_native_usd_transfer_merchant_account
     end
 
     def create_setup_intent(chargeable)
