@@ -104,14 +104,21 @@ module User::Taxation
     from_us?
   end
 
+  # The sales a 1099-K reports for this seller within `range`: charged, not fully refunded or
+  # charged back, and settled by Gumroad. PayPal orders and direct Stripe Connect charges are
+  # left out because PayPal and Stripe report those themselves. Both the filing check and the
+  # tax summary export (Exports::TaxSummary::Base) use this scope, so they always agree.
+  def sales_for_1099_k(range)
+    sales.successful.not_fully_refunded.not_chargedback_or_chargedback_reversed
+         .where("purchases.price_cents > 0")
+         .where(paypal_order_id: nil)
+         .where.not(merchant_account_id: merchant_accounts.select { _1.is_a_stripe_connect_account? }.map(&:id))
+         .where(created_at: range)
+  end
+
   private
     def sales_scope_for(year)
-      range = Date.new(year).in_time_zone(timezone).all_year
-      sales.successful.not_fully_refunded.not_chargedback_or_chargedback_reversed
-           .where("purchases.price_cents > 0")
-           .where(paypal_order_id: nil)
-           .where.not(merchant_account_id: merchant_accounts.select { _1.is_a_stripe_connect_account? }.map(&:id))
-           .where(created_at: range)
+      sales_for_1099_k(Date.new(year).in_time_zone(timezone).all_year)
     end
 
     # affiliate_credit_cents on a collab purchase that also credits a direct affiliate is the sum of
