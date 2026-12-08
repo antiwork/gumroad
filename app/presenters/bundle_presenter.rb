@@ -104,6 +104,7 @@ class BundlePresenter
         max_refund_period_in_days: refund_policy.max_refund_period_in_days,
         fine_print: refund_policy.fine_print,
         fine_print_enabled: refund_policy.fine_print.present?,
+        refund_approval_required: refund_policy.refund_approval_required?,
         title: refund_policy.title,
       }
     end

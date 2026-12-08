@@ -170,4 +170,49 @@ describe PurchaseRefundRequest do
       expect(described_class.ineligibility(charge)).to eq("no_refunds")
     end
   end
+
+  describe "seller approval hold" do
+    let(:product) { purchase.link }
+
+    def hold!(enabled: true, policy_enabled: true)
+      product.update!(product_refund_policy_enabled: policy_enabled)
+      product.find_or_initialize_product_refund_policy.update!(max_refund_period_in_days: 30, refund_approval_required: enabled)
+      purchase.reload
+    end
+
+    it "is off by default" do
+      expect(described_class.seller_approval_required?(purchase)).to be(false)
+      expect(described_class.awaiting_seller_approval?(purchase)).to be(false)
+    end
+
+    it "needs the product's own refund policy to be on" do
+      hold!(policy_enabled: false)
+
+      expect(described_class.seller_approval_required?(purchase)).to be(false)
+    end
+
+    it "waits for the seller until the request is escalated or past its deadline" do
+      hold!
+      expect(described_class.awaiting_seller_approval?(purchase)).to be(true)
+
+      request = create(:purchase_refund_request, purchase:)
+      expect(described_class.awaiting_seller_approval?(purchase.reload)).to be(true)
+
+      travel_to(request.escalation_deadline + 1.minute) do
+        expect(described_class.awaiting_seller_approval?(purchase)).to be(false)
+      end
+
+      request.update!(escalated_at: Time.current)
+      expect(described_class.awaiting_seller_approval?(purchase.reload)).to be(false)
+    end
+
+    it "turns the request flow on for a held product while the seller's flag is off" do
+      Feature.deactivate_user(:buyer_refund_requests, purchase.seller)
+      expect(described_class.flow_enabled?(purchase)).to be(false)
+
+      hold!
+
+      expect(described_class.flow_enabled?(purchase)).to be(true)
+    end
+  end
 end

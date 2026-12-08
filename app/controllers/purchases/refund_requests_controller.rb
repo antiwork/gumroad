@@ -45,7 +45,7 @@ class Purchases::RefundRequestsController < ApplicationController
     end
 
     def check_feature_flag
-      e404 unless Feature.active?(:buyer_refund_requests, @purchase.seller)
+      e404 unless PurchaseRefundRequest.flow_enabled?(@purchase)
     end
 
     def set_no_store_and_referrer_policy

@@ -646,7 +646,7 @@ class ContactingCreatorMailer < ApplicationMailer
     end
     # The flag can be turned off, or the purchase refunded, before this delivers. A send delayed
     # past escalation still goes out: the seller is the one who can refund.
-    return do_not_send unless Feature.active?(:buyer_refund_requests, @purchase.seller)
+    return do_not_send unless PurchaseRefundRequest.flow_enabled?(@purchase)
     return do_not_send unless @refund_request.status.in?(%w[requested escalated])
 
     @seller = @purchase.seller

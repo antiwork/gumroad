@@ -504,7 +504,7 @@ class CustomerLowPriorityMailer < ApplicationMailer
         @purchase = @refund_request&.purchase
       end
       return false if @purchase.nil? || !EmailFormatValidator.valid?(@refund_request.email)
-      return false unless Feature.active?(:buyer_refund_requests, @purchase.seller)
+      return false unless PurchaseRefundRequest.flow_enabled?(@purchase)
       return false unless @refund_request.status == status
 
       @seller_name = @purchase.seller.name_or_username

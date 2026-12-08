@@ -189,6 +189,9 @@ describe("Bundle edit page", type: :system, js: true) do
       end
       select "7-day money back guarantee", from: "Refund period"
       find_field("Fine print (optional)", with: "This is a product-level refund policy").fill_in with: "I hate being small"
+      # The buyer preview opens on the textarea mouse-enter, so put the pointer on the field
+      # instead of relying on where the previous interaction left it.
+      find_field("Fine print (optional)").hover
       within "[role=dialog]" do
         expect(page).to have_selector("h2", text: "7-day money back guarantee")
         expect(page).to have_text("I hate being small")

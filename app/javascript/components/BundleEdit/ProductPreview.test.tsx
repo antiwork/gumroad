@@ -58,6 +58,7 @@ const baseBundle: ProductPreviewBundle = {
     allowed_refund_periods_in_days: [{ key: 30, value: "30-day money back guarantee" }],
     max_refund_period_in_days: 30,
     fine_print_enabled: false,
+    refund_approval_required: false,
     fine_print: null,
     title: "30-day money back guarantee",
   },
