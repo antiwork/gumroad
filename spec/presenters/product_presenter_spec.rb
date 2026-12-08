@@ -490,6 +490,58 @@ describe ProductPresenter do
     end
   end
 
+  describe "#edit_props inventory caps on a SKU-backed product" do
+    let(:request) { instance_double(ActionDispatch::Request, host: "test.gumroad.com", host_with_port: "test.gumroad.com:1234", protocol: "http", remote_ip: "0.0.0.0", params: {}, cookie_jar: {}) }
+    let(:seller) { create(:named_seller) }
+    let(:product) { create(:physical_product, user: seller, skus_enabled: true, price_cents: 100) }
+    let(:category) { create(:variant_category, title: "Colour", link: product) }
+    let!(:blue) { create(:variant, variant_category: category, name: "Blue") }
+    let!(:red) { create(:variant, variant_category: category, name: "Red") }
+    let!(:blue_sku) { create(:sku, link: product, name: "Blue", max_purchase_count: 7, sales_count_for_inventory_cache: 3, variants: [blue]) }
+    let!(:red_sku) { create(:sku, link: product, name: "Red", max_purchase_count: 4, sales_count_for_inventory_cache: 1, variants: [red]) }
+
+    def variant_props(props, variant)
+      props[:product][:variants].find { _1[:id] == variant.external_id }
+    end
+
+    before { product.update!(skus_enabled: true) }
+
+    it "shows each colour's real cap from its SKU row instead of ∞" do
+      props = described_class.new(product:, request:, pundit_user: SellerContext.new(user: seller, seller:)).edit_props
+
+      expect(variant_props(props, blue)[:max_purchase_count]).to eq(7)
+      expect(variant_props(props, blue)[:sales_count_for_inventory]).to eq(3)
+      expect(variant_props(props, red)[:max_purchase_count]).to eq(4)
+      expect(variant_props(props, red)[:sales_count_for_inventory]).to eq(1)
+    end
+
+    it "serves the SKU row's cap while the product is still on the SKU path, and the Variant's own once it is off" do
+      blue.update!(max_purchase_count: 9, sales_count_for_inventory_cache: 2)
+
+      on_sku_path = described_class.new(product:, request:, pundit_user: SellerContext.new(user: seller, seller:)).edit_props
+      # The SKU row is what the storefront and the purchase validators read, so that is the
+      # number the drawer must show while the flag is on.
+      expect(variant_props(on_sku_path, blue)[:max_purchase_count]).to eq(7)
+
+      product.update!(skus_enabled: false)
+      off_sku_path = described_class.new(product:, request:, pundit_user: SellerContext.new(user: seller, seller:)).edit_props
+      expect(variant_props(off_sku_path, blue)[:max_purchase_count]).to eq(9)
+      expect(variant_props(off_sku_path, blue)[:sales_count_for_inventory]).to eq(2)
+    end
+
+    it "shows no per-colour cap for a combination SKU, whose cap limits the combination" do
+      size = create(:variant_category, title: "Size", link: product)
+      small = create(:variant, variant_category: size, name: "Small")
+      blue_sku.variants = [blue, small]
+
+      props = described_class.new(product:, request:, pundit_user: SellerContext.new(user: seller, seller:)).edit_props
+
+      expect(variant_props(props, blue)[:max_purchase_count]).to be_nil
+      expect(variant_props(props, small)[:max_purchase_count]).to be_nil
+      expect(variant_props(props, red)[:max_purchase_count]).to eq(4)
+    end
+  end
+
   describe "#edit_props" do
     let(:request) { instance_double(ActionDispatch::Request, host: "test.gumroad.com", host_with_port: "test.gumroad.com:1234", protocol: "http", remote_ip: "0.0.0.0", params: {}, cookie_jar: {}) }
     let(:circle_integration) { create(:circle_integration) }
