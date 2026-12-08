@@ -301,6 +301,12 @@ module CurrencyHelper
     merchant_account = buyer_currency_merchant_account(seller)
     return false if merchant_account.blank?
     return false unless merchant_account.stripe_charge_processor?
+    merchant_account = Checkout::BuyerCurrencyEligibility.eur_native_charging_merchant_account(
+      seller:,
+      merchant_account:,
+      buyer_currency:,
+      products: [product]
+    )
     return false unless Checkout::BuyerCurrencyEligibility.supported_merchant_account?(merchant_account, seller:)
     if product.is_recurring_billing?
       return false unless Checkout::BuyerCurrencyEligibility.indian_card_mandate_presentment_supported?(
