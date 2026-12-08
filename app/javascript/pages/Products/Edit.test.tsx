@@ -135,6 +135,7 @@ const makePageProps = (id: string): Record<string, unknown> => ({
       allowed_refund_periods_in_days: [],
       max_refund_period_in_days: 30,
       fine_print_enabled: false,
+      refund_approval_required: false,
       fine_print: null,
       title: "",
     },

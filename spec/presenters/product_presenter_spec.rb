@@ -633,7 +633,8 @@ describe ProductPresenter do
               max_refund_period_in_days: 30,
               title: "30-day money back guarantee",
               fine_print: "This is a product-level refund policy",
-              fine_print_enabled: true
+              fine_print_enabled: true,
+              refund_approval_required: false
             },
             is_published: true,
             first_published_at: nil,
@@ -1120,6 +1121,7 @@ describe ProductPresenter do
                 title: "30-day money back guarantee",
                 fine_print: nil,
                 fine_print_enabled: false,
+                refund_approval_required: false,
               },
               is_published: true,
               first_published_at: nil,
@@ -1460,6 +1462,7 @@ describe ProductPresenter do
                 title: "30-day money back guarantee",
                 fine_print: nil,
                 fine_print_enabled: false,
+                refund_approval_required: false,
               },
               is_published: true,
               first_published_at: nil,

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_30_000001) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_31_000001) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -2614,6 +2614,7 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "max_refund_period_in_days"
+    t.boolean "refund_approval_required", default: false, null: false
     t.index ["product_id"], name: "index_refund_policies_on_product_id", unique: true
     t.index ["seller_id"], name: "index_refund_policies_on_seller_id"
   end

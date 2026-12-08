@@ -9,7 +9,7 @@ import { Modal } from "$app/components/Modal";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { Select } from "$app/components/Select";
 import { Details, DetailsToggle } from "$app/components/ui/Details";
-import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
+import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Label } from "$app/components/ui/Label";
 import { Select as FormSelect } from "$app/components/ui/Select";
 import { Switch } from "$app/components/ui/Switch";
@@ -21,6 +21,7 @@ export type RefundPolicy = {
   max_refund_period_in_days: number;
   fine_print_enabled: boolean;
   fine_print: string | null;
+  refund_approval_required: boolean;
   title: string;
 };
 
@@ -163,6 +164,17 @@ export const RefundPolicySelector = ({
             onMouseEnter={() => setShowPreview(true)}
             onMouseLeave={() => setShowPreview(false)}
           />
+        </Fieldset>
+        <Fieldset>
+          <Switch
+            checked={refundPolicy.refund_approval_required}
+            onChange={(evt) => setRefundPolicy({ ...refundPolicy, refund_approval_required: evt.target.checked })}
+            label="Ask me before support refunds a sale"
+          />
+          <FieldsetDescription>
+            When a buyer asks Gumroad support for a refund, we send the request to you first. Refund it from the sale
+            page. If you don't answer within 2 business days, support may refund it inside your refund policy.
+          </FieldsetDescription>
         </Fieldset>
       </Dropdown>
     </Details>

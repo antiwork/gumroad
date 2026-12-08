@@ -13,7 +13,7 @@ class PurchaseRefundRequests::EscalateOverdueJob
     with_primary_database do
       PurchaseRefundRequest.escalation_candidates.includes(purchase: [:link, :seller]).find_each do |refund_request|
         next unless refund_request.escalation_due?
-        next unless Feature.active?(:buyer_refund_requests, refund_request.purchase.seller)
+        next unless PurchaseRefundRequest.flow_enabled?(refund_request.purchase)
 
         refund_request.escalate!
       rescue => e

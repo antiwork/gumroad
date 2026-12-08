@@ -118,7 +118,8 @@ class LinkPolicy < ApplicationPolicy
       refund_policy: [
         :max_refund_period_in_days,
         :title,
-        :fine_print
+        :fine_print,
+        :refund_approval_required
       ],
       covers: [],
       custom_attributes: [
@@ -225,7 +226,7 @@ class LinkPolicy < ApplicationPolicy
       :is_epublication,
       :product_refund_policy_enabled,
       :seller_refund_policy_enabled,
-      refund_policy: [:max_refund_period_in_days, :title, :fine_print],
+      refund_policy: [:max_refund_period_in_days, :title, :fine_print, :refund_approval_required],
       section_ids: [],
       tags: [],
       covers: [],
