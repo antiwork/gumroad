@@ -165,6 +165,19 @@ describe PayoutEstimates do
     end
   end
 
+  describe "drop_sellers_not_due_by_cadence" do
+    it "keeps weekly sellers and monthly or quarterly sellers only on their cadence's last Friday" do
+      weekly = create(:user)
+      monthly = create(:user, payout_frequency: User::PayoutSchedule::MONTHLY)
+      quarterly = create(:user, payout_frequency: User::PayoutSchedule::QUARTERLY)
+      per_user = { weekly.id => 1_00, monthly.id => 2_00, quarterly.id => 3_00 }
+
+      expect(described_class.drop_sellers_not_due_by_cadence(per_user, Date.new(2026, 12, 11))).to eq(weekly.id => 1_00)
+      expect(described_class.drop_sellers_not_due_by_cadence(per_user, Date.new(2026, 11, 27))).to eq(weekly.id => 1_00, monthly.id => 2_00)
+      expect(described_class.drop_sellers_not_due_by_cadence(per_user, Date.new(2026, 12, 25))).to eq(per_user)
+    end
+  end
+
   describe "estimate_payments_for_balances_up_to_date_for_users" do
     describe "common payment cases (ACH via Stripe)" do
       let(:payout_date) { Date.today - 1 }

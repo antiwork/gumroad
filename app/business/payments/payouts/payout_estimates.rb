@@ -38,6 +38,32 @@ module PayoutEstimates
     end
   end
 
+  # Drops monthly and quarterly sellers whose cadence does not pay them in the cycle that ends on
+  # `cycle_friday`. The weekly batch skips them the same way (User::PayoutSchedule#next_payout_cycle_date
+  # only lands on the last Friday of the month or quarter), so counting them every week makes the
+  # cycle look far larger than what the runs draw.
+  def self.drop_sellers_not_due_by_cadence(per_user_cents, cycle_friday)
+    return per_user_cents if per_user_cents.empty?
+
+    not_due_user_ids = []
+    per_user_cents.keys.each_slice(Payouts::BANK_ACCOUNT_LOOKUP_BATCH_SIZE) do |user_ids|
+      User.where(id: user_ids)
+          .where("json_data->>'$.payout_frequency' IN (?)", [User::PayoutSchedule::MONTHLY, User::PayoutSchedule::QUARTERLY])
+          .pluck(:id, Arel.sql("json_data->>'$.payout_frequency'"))
+          .each { |user_id, frequency| not_due_user_ids << user_id unless cadence_due_on?(frequency, cycle_friday) }
+    end
+    per_user_cents.except(*not_due_user_ids)
+  end
+
+  def self.cadence_due_on?(frequency, cycle_friday)
+    period_end = case frequency
+                 when User::PayoutSchedule::MONTHLY then cycle_friday.end_of_month
+                 when User::PayoutSchedule::QUARTERLY then cycle_friday.end_of_quarter
+                 else return true
+    end
+    cycle_friday == (period_end.friday? ? period_end : period_end.prev_occurring(:friday))
+  end
+
   def self.estimate_gumroad_held_stripe_cents_per_user(date)
     merchant_account_ids = MerchantAccount.where(
       user_id: nil,

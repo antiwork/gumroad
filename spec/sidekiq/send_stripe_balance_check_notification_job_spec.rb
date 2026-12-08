@@ -20,7 +20,10 @@ describe SendStripeBalanceCheckNotificationJob do
         next_payout_run_at: Time.utc(2026, 9, 16, 10, 0),
         cycle_last_run_at: Time.utc(2026, 9, 18, 10, 0),
         swept_to_bank_last_day_cents: 301_513_34,
-        sweeps_in_flight_last_day_cents: 12_000_00
+        sweeps_in_flight_last_day_cents: 12_000_00,
+        already_run_cents: 120_000_00,
+        not_due_by_cadence_cents: 40_000_00,
+        past_run_weekdays: [:tuesday]
       )
     end
 
@@ -48,13 +51,15 @@ describe SendStripeBalanceCheckNotificationJob do
         expect($redis.get(RedisKey.stripe_balance_topup_needed)).to eq("true")
       end
 
-      it "labels a cohort whose run already passed this cycle as still unpaid rather than as an upcoming run, and keeps it in the total" do
+      it "labels a cohort whose run already passed this cycle as still unpaid and names what the total leaves out" do
         described_class.new.perform
 
         message = InternalNotificationWorker.jobs.last["args"][2]
         expect(message).to include("By weekday cohort (estimates, which err high): runs still ahead: Wednesday $90,000, Thursday $90,000; " \
-                                   "already run this cycle and still unpaid (in the total above; re-issued or manual payouts can still draw it): Tuesday $120,000.")
-        expect(message).to include("need $300,000 from Gumroad's Stripe balance in total, counting any sellers an earlier run this cycle left unpaid.")
+                                   "already run this cycle and still unpaid (not in the total above): Tuesday $120,000.")
+        expect(message).to include("need $300,000 from Gumroad's Stripe balance in the runs still ahead.")
+        expect(message).to include("Not counted: $120,000 for sellers whose run already passed this cycle (only a re-issued or manual payout " \
+                                   "draws it before next cycle) and $40,000 for monthly or quarterly sellers not due this cycle.")
       end
 
       it "still sends the red verdict when the optional cohort lookup fails, and reports the failure" do
@@ -156,7 +161,7 @@ describe SendStripeBalanceCheckNotificationJob do
       end
 
       it "re-sends the verdict on the Monday before the cycle's first run, with no transition to report and every cohort ahead" do
-        allow(balance_check).to receive_messages(day_before_first_run?: true, next_payout_run_at: Time.utc(2026, 9, 15, 10, 0))
+        allow(balance_check).to receive_messages(day_before_first_run?: true, next_payout_run_at: Time.utc(2026, 9, 15, 10, 0), past_run_weekdays: [], already_run_cents: 0)
         $redis.set(RedisKey.stripe_balance_topup_needed, false)
 
         described_class.new.perform
