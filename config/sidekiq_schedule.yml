@@ -51,6 +51,10 @@ flush_installment_delivered_deltas:
   cron: "* * * * *" # Every minute
   class: FlushInstallmentDeliveredDeltasJob
   description: Flushes Redis-buffered installment customer_count increments from blast sends and email callbacks
+flush_blast_delivery_deltas:
+  cron: "* * * * *" # Every minute
+  class: FlushBlastDeliveryDeltasJob
+  description: Folds Redis-buffered post blast delivery counters into one UPDATE per blast, instead of one per provider batch
 
 # Hourly
 repair_order_charge_outcomes:

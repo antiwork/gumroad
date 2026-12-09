@@ -168,5 +168,13 @@ class RedisKey
     # waves (and blast sends) used to UPDATE the same row per event/batch.
     def installment_delivered_delta(installment_id) = "installment:#{installment_id}:delivered_delta"
     def installment_delivered_delta_ids = "installment:delivered_delta_ids"
+    # Buffered post_email_blasts delivery counters, a HASH per blast:
+    # {c: count, f: earliest delivery, l: latest delivery}, stamps in microseconds.
+    # One provider batch used to be one UPDATE of the same row; a 488k-recipient blast wrote it
+    # ~4,900 times and held the primary at its IOPS ceiling (gumroad-private#5607).
+    def blast_delivery_delta(blast_id) = "blast:#{blast_id}:delivery_delta"
+    def blast_delivery_delta_ids = "blast:delivery_delta_ids"
+    # Set by a blast's first delivery, so later ones buffer instead of updating the row.
+    def blast_delivery_started(blast_id) = "blast:#{blast_id}:delivery_started"
   end
 end
