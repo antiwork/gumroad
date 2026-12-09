@@ -1279,7 +1279,8 @@ class Installment < ApplicationRecord
   def can_be_blasted? = send_emails? && !has_been_blasted?
 
   def featured_image_url
-    return nil if message.blank?
+    # Most posts open with text, and a profile grid asks this of up to 999 posts per render: skip the parse when no figure exists.
+    return nil if message.blank? || !message.include?("<figure")
 
     fragment = Nokogiri::HTML.fragment(message)
     first_element = fragment.element_children.first

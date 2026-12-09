@@ -25,6 +25,7 @@ import { useSelectionDiscounts } from "$app/components/Product/selectionDiscount
 import { FollowForm } from "$app/components/Profile/FollowForm";
 import { CardContent } from "$app/components/ui/Card";
 import { Input } from "$app/components/ui/Input";
+import { ProductCard, ProductCardFigure } from "$app/components/ui/ProductCard";
 import { useUserAgentInfo } from "$app/components/UserAgent";
 import { Card as WishlistCard, CardGrid as WishlistCardGrid, CardWishlist } from "$app/components/Wishlist/Card";
 
@@ -39,9 +40,19 @@ type ProductsSection = BaseSection &
     exclude_ids?: string[];
   };
 
-export type Post = { id: string; slug: string; name: string; published_at: string | null };
+export type Post = {
+  id: string;
+  slug: string;
+  name: string;
+  published_at: string | null;
+  // Sent only where a grid can show them: a grid section on the profile, and the editor.
+  featured_image_url?: string | null;
+  message_snippet?: string;
+};
+export type PostsLayout = SavedPostsSection["layout"];
 type PostsSection = BaseSection & {
   type: SavedPostsSection["type"];
+  layout?: PostsLayout;
   posts: Post[];
 };
 
@@ -61,8 +72,44 @@ export type Section =
   | FeaturedProductSection
   | WishlistsSection;
 
-export const PostsView = ({ posts }: { posts: Post[] }) => {
+const PostCard = ({ post, locale }: { post: Post; locale: string }) => (
+  <ProductCard className="h-full">
+    <a
+      href={Routes.custom_domain_view_post_path(post.slug)}
+      className="flex h-full flex-col no-underline"
+      aria-label={post.name}
+    >
+      {post.featured_image_url ? (
+        <ProductCardFigure className="aspect-1800/1080">
+          <img src={post.featured_image_url} alt="" loading="lazy" />
+        </ProductCardFigure>
+      ) : null}
+      <div className="flex flex-1 flex-col gap-2 p-4">
+        <h3 className="line-clamp-2">{post.name}</h3>
+        {!post.featured_image_url && post.message_snippet ? (
+          <p className="line-clamp-4 text-muted">{post.message_snippet}</p>
+        ) : null}
+        <time className="mt-auto text-muted">{formatPostDate(post.published_at, locale)}</time>
+      </div>
+    </a>
+  </ProductCard>
+);
+
+export const PostsView = ({ posts, layout = "list" }: { posts: Post[]; layout?: PostsLayout | undefined }) => {
   const userAgentInfo = useUserAgentInfo();
+  if (layout === "grid") {
+    return (
+      <div className="@container">
+        <div className="grid grid-cols-1 gap-4 @md:grid-cols-2 @3xl:grid-cols-3" role="list">
+          {posts.map((post) => (
+            <div key={post.slug} role="listitem">
+              <PostCard post={post} locale={userAgentInfo.locale} />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
   return (
     <>
       {posts.map((post) => (
@@ -210,7 +257,9 @@ export const WishlistsSectionView = ({ section }: { section: WishlistsSection })
 const FeaturedProductSectionView = ({ section }: { section: FeaturedProductSection }) =>
   section.props ? <FeaturedProductView props={section.props} /> : null;
 
-const PostsSectionView = ({ section }: { section: PostsSection }) => <PostsView posts={section.posts} />;
+const PostsSectionView = ({ section }: { section: PostsSection }) => (
+  <PostsView posts={section.posts} layout={section.layout} />
+);
 
 // Rich text sections are Tiptap JSON with no stored HTML to show first, so the page holds until the
 // editor arrives (see LoggedInUserLayout). Pages without one never download it.

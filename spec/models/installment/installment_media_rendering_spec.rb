@@ -3,6 +3,24 @@
 require "spec_helper"
 
 describe Installment do
+  describe "#featured_image_url" do
+    it "reads the image of a figure that opens the post" do
+      post = build(:installment, message: %(<figure><img src="https://example.com/a.jpg"><figcaption>A</figcaption></figure><p>Text</p>))
+      expect(post.featured_image_url).to eq("https://example.com/a.jpg")
+    end
+
+    it "is nil when the post opens with text, even with a figure further down" do
+      post = build(:installment, message: %(<p>Text</p><figure><img src="https://example.com/a.jpg"></figure>))
+      expect(post.featured_image_url).to be_nil
+    end
+
+    it "is nil without parsing when the post has no figure" do
+      post = build(:installment, message: "<p>Only text</p>")
+      expect(Nokogiri::HTML).not_to receive(:fragment)
+      expect(post.featured_image_url).to be_nil
+    end
+  end
+
   describe "#message_with_inline_syntax_highlighting_and_upsells" do
     let(:installment) { create(:audience_installment, message:) }
     let(:rendered_message) { Capybara.string(installment.message_with_inline_syntax_highlighting_and_upsells) }

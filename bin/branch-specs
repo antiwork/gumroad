@@ -622,6 +622,9 @@ def spec_candidates(path)
     ["spec/#{$1}/#{$2}_spec.rb"]
   when %r{\Alib/(.*)\.(?:rb|rake)\z}
     ["spec/lib/#{$1}_spec.rb"]
+  when %r{\Alib/json_schemas/([a-z0-9_]+)\.json\z}
+    # The model of the same name loads its schema from here and validates json_data against it.
+    ["spec/models/#{$1}_spec.rb"]
   else
     []
   end
