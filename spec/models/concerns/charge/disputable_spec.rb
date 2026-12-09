@@ -1002,6 +1002,47 @@ describe Charge::Disputable, :vcr do
         end
       end
 
+      context "when the close was handled before the withdrawal" do
+        # Discover takes the funds only when the dispute is lost, so Stripe sends the close and
+        # the withdrawal together and the close can be handled first.
+        before do
+          Purchase.handle_charge_event(build(:charge_event_dispute_lost, charge_id: "ch_zitkxbhds3zqlt"))
+          expect(purchase.reload.dispute).to be_lost
+          expect(seller.reload.unpaid_balance_cents).to eq(initial_balance)
+        end
+
+        it "still debits the seller and flags the sale" do
+          Purchase.handle_charge_event(event)
+
+          expect(seller.reload.unpaid_balance_cents).to eq(initial_balance - purchase.payment_cents)
+          purchase.reload
+          expect(purchase.chargeback_date).to be_present
+          expect(purchase.purchase_chargeback_balance).to be_present
+          dispute = purchase.dispute
+          expect(dispute).to be_lost
+          expect(dispute.formalized_at).to be_present
+          expect(dispute.formalized_side_effects_finished_at).to be_present
+        end
+
+        it "does not open evidence or contest a closed case" do
+          expect do
+            Purchase.handle_charge_event(event)
+          end.not_to have_enqueued_mail(ContactingCreatorMailer, :chargeback_notice)
+
+          expect(purchase.reload.dispute.dispute_evidence).to be_nil
+          expect(FightDisputeJob.jobs).to be_empty
+        end
+
+        it "debits once when the withdrawal is delivered again" do
+          Purchase.handle_charge_event(event)
+          balance_after_first_delivery = seller.reload.unpaid_balance_cents
+
+          Purchase.handle_charge_event(event)
+
+          expect(seller.reload.unpaid_balance_cents).to eq(balance_after_first_delivery)
+        end
+      end
+
       describe "webhook replay safety" do
         let!(:purchase_event) { create(:event, event_name: "purchase", purchase_id: purchase.id, link_id: product.id) }
 
