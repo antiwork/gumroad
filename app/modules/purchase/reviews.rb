@@ -25,8 +25,28 @@ module Purchase::Reviews
   end
 
   def original_product_review
-    purchase = is_gift_sender_purchase? ? gift_given&.giftee_purchase : self
-    purchase&.true_original_purchase&.product_review
+    review_owner_purchase&.product_review
+  end
+
+  # The purchase the review row hangs off. Normally the original subscription purchase, so every
+  # renewal shares one review. Two gift shapes break that walk:
+  #
+  # - A gift sender never reviews; the recipient's linked purchase owns it.
+  # - A gift recipient of a MEMBERSHIP has a `subscription_id` of its own, and the subscription's
+  #   original purchase is the SENDER's row, which can never be reviewed
+  #   (`not_is_gift_sender_purchase`). Walking into it made `post_review` build the review on the
+  #   sender's row, where `ProductReview` raised `RestrictedOperationError`, so the form failed for
+  #   every gifted membership. The recipient's own row owns the review instead. One-time gifts
+  #   already resolved this way through `true_original_purchase` returning `self`.
+  def review_owner_purchase
+    return gift_given&.giftee_purchase || self if is_gift_sender_purchase?
+    return self if is_gift_receiver_purchase?
+
+    original = true_original_purchase
+    # A renewal charge of a gifted membership is an ordinary row on a subscription whose original
+    # purchase is the SENDER's, which can never be reviewed, so the recipient's leg owns the review
+    # and every renewal shares it.
+    original.is_gift_sender_purchase? ? original.gift_given&.giftee_purchase || original : original
   end
 
   def alive_original_product_review
@@ -40,7 +60,7 @@ module Purchase::Reviews
   end
 
   def post_review(rating:, message: nil, anonymous: :unchanged, video_options: {})
-    review = original_product_review || true_original_purchase.build_product_review(link:)
+    review = original_product_review || review_owner_purchase.build_product_review(link:)
     ProductReview::UpdateService.new(review, rating:, message:, anonymous:, video_options:).update
   end
 
@@ -93,14 +113,14 @@ module Purchase::Reviews
       allowed &= !stripe_refunded?
       allowed &= !stripe_partially_refunded? || !is_bundle_product_purchase?
       allowed &= chargeback_date.nil?
-      allowed &= subscription_id.nil? || is_original_subscription_purchase? unless permit_recurring_charges
+      allowed &= subscription_id.nil? || is_original_subscription_purchase? || is_gift_receiver_purchase? unless permit_recurring_charges
       allowed &= !is_access_revoked || paid?
       allowed &= not_is_commission_completion_purchase
       allowed
     end
 
     def update_product_review_stat
-      return if saved_changes.blank? || original_product_review.blank? || true_original_purchase != self
+      return if saved_changes.blank? || original_product_review.blank? || review_owner_purchase != self
       link.update_review_stat_via_purchase_changes(saved_changes, product_review: original_product_review)
     end
 end
