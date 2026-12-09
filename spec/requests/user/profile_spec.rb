@@ -28,6 +28,35 @@ describe "User profile page", type: :system, js: true do
       end
     end
 
+    it "keeps the page tabs on one row that reaches the screen's edge and fades where tabs continue, on a phone", :mobile_view do
+      names = ["About me", "Video tutorials", "Notion templates", "Free resources", "1:1 coaching", "Newsletter archive"]
+      section = create(:seller_profile_products_section, seller: creator)
+      create(:seller_profile, seller: creator, json_data: { tabs: names.each_with_index.map { |name, i| { name:, sections: i.zero? ? [section.id] : [] } } })
+      visit creator.subdomain_with_protocol
+      # The headless phone driver does not always hold a phone's width, so pin it.
+      page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride", width: 375, height: 812, deviceScaleFactor: 1, mobile: false)
+      expect(page).to have_css("[role=tablist][aria-label='Profile Tabs'] [role=tab]", count: names.size)
+
+      row = page.evaluate_script(<<~JS)
+        (() => {
+          const list = document.querySelector("[aria-label='Profile Tabs']");
+          const rect = list.getBoundingClientRect();
+          return {
+            rows: new Set(Array.from(list.querySelectorAll("[role=tab]")).map((tab) => tab.offsetTop)).size,
+            reachesEdges: rect.left <= 0 && rect.right >= document.documentElement.clientWidth,
+          };
+        })()
+      JS
+      expect(row).to eq("rows" => 1, "reachesEdges" => true)
+      expect(page).to have_css("[aria-label='Profile Tabs']", style: { "mask-image" => /\Alinear-gradient\(to left/ })
+
+      page.execute_script("const list = document.querySelector(\"[aria-label='Profile Tabs']\"); list.scrollLeft = list.scrollWidth")
+      # Only the start side fades now; the mask for both sides carries a calc() stop.
+      expect(page).to have_css("[aria-label='Profile Tabs']", style: { "mask-image" => /\Alinear-gradient\(to right(?!.*calc)/ })
+    ensure
+      page.driver.browser.execute_cdp("Emulation.clearDeviceMetricsOverride")
+    end
+
     describe "viewing products" do
       it "displays the lowest cost variant's price for a product with variants" do
         recreate_model_indices(Link)

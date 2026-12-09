@@ -18,7 +18,7 @@ import { ImageUploadSettingsContext } from "$app/components/RichTextEditor";
 import { showAlert } from "$app/components/server-components/Alert";
 import PlainTextStarterKit from "$app/components/TiptapExtensions/PlainTextStarterKit";
 import { Row, RowActions, RowContent, RowDragHandle, Rows } from "$app/components/ui/Rows";
-import { Tab, Tabs } from "$app/components/ui/Tabs";
+import { Tab } from "$app/components/ui/Tabs";
 import { useRefToLatest } from "$app/components/useRefToLatest";
 
 import {
@@ -33,6 +33,7 @@ import {
   useSectionImageUploadSettings,
 } from "./EditSections";
 import { FollowFormBlock } from "./FollowForm";
+import { ProfileTabs } from "./ProfileTabs";
 
 export type ProfileEditorProps = ProfileProps & SectionsProps;
 export type ProfileEditorState = Pick<ProfileEditorProps, "sections" | "tabs">;
@@ -249,7 +250,7 @@ export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...pr
               </p>
             ) : null}
             {controls || tabs.length > 1 ? (
-              <Tabs aria-label="Profile Tabs">
+              <ProfileTabs>
                 {tabs.map((tab) => (
                   <Tab
                     key={tab.id}
@@ -265,7 +266,7 @@ export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...pr
                     {tab.name}
                   </Tab>
                 ))}
-              </Tabs>
+              </ProfileTabs>
             ) : null}
           </div>
         </header>
