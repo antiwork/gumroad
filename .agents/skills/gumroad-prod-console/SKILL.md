@@ -15,7 +15,7 @@ description: >
 
 Read-only Rails runner against the production read replica via bastion SSH.
 
-Queries run in the production console containers: the allocations of gumroad-private's `web_server_generic` Nomad job, one 6,000 MiB container per generic host. They never run on the blue/green hosts that serve shoppers, so a heavy query can only exhaust its own console's memory. Every production deploy replaces these containers with the new image; a query in flight at that moment is cut off (usually `rc 255`) and should be rerun.
+Queries run in the production console containers: the allocations of gumroad-private's `console` Nomad job, one 6,000 MiB container per generic host, which exist only for these queries. They never run on the blue/green hosts that serve shoppers, so a heavy query can only exhaust its own console's memory. Every production deploy replaces these containers with the new image, one at a time; a query in flight in the one being replaced is cut off (usually `rc 255`) and should be rerun.
 
 ## Execution
 
@@ -92,7 +92,7 @@ EC2 recycles private IPs, so the **bastion's** `known_hosts` accumulates stale k
 - **`LC_PAPER=127.0.0.1` means the bastion itself.** The forced command jumps to whatever `LC_PAPER` names, and omitting the variable — or the `-o SendEnv=LC_PAPER` that ships it — fails with `ssh: Could not resolve hostname`; instance IPs run the command on that instance. Anything aimed at the bastion's own files goes through `127.0.0.1`.
 - **The warning text is often noise.** A run can print the whole man-in-the-middle banner for a *previous* hop and still succeed. Judge by exit code and `MARK` output, not the banner. `rc 255` is the transport dropping mid-flight, so the outcome is unknown — do not read it as a failed query. Any *other* nonzero rc whose only output is the banner means the query failed: look for `Query process killed by SIGKILL` or the query's own output.
 
-### "No web_server_generic allocation passed the health probe" usually means slow, not down
+### "No console allocation passed the health probe" usually means slow, not down
 
 The candidate probe is deliberately impatient (20s) so one hung host cannot eat the caller's budget, but that also rejects hosts which are merely slow under load. When *every* candidate fails, a fleet-wide outage is the less likely reading.
 
@@ -135,7 +135,7 @@ The DB is fast; `Stripe::Transfer.list` / `Charge.retrieve` per record is what b
 
 - SSH access to the production bastion (`bastion-production.gumroad.net`), including port forwarding: allocation discovery forwards the Nomad API through it. No AWS credentials are needed.
 - `curl` and `python3` on the machine running the script.
-- A running `web_server_generic` job. Every production deploy rolls it; if it is missing, `prod_query.sh` says so and stops rather than using a shopper host.
+- A running `console` job. Every production deploy submits it; if it is missing, `prod_query.sh` says so and stops rather than using a shopper host.
 
 ## Configuration (self-hosters)
 

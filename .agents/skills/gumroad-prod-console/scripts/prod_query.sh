@@ -1,7 +1,7 @@
 #!/bin/bash
 # Execute read-only Ruby code via rails runner in a production console
-# container: an allocation of the web_server_generic Nomad job, never a
-# blue/green host serving shoppers.
+# container: an allocation of the `console` Nomad job, never a blue/green host
+# serving shoppers.
 # Usage:
 #   ./prod_query.sh 'puts User.count'
 #   ./prod_query.sh path/to/script.rb
@@ -15,8 +15,8 @@ set -e
 : "${PROD_BASTION:=bastion-production.gumroad.net}"
 # Resolved by the bastion, which forwards the Nomad API to this script.
 : "${PROD_NOMAD_ADDR:=rpc.nomad.service.consul:4646}"
-: "${PROD_CONSOLE_JOB:=web_server_generic}"
-: "${PROD_CONSOLE_TASK:=puma}"
+: "${PROD_CONSOLE_JOB:=console}"
+: "${PROD_CONSOLE_TASK:=console}"
 : "${PROD_DB_HOST_VAR:=DATABASE_WORKER_REPLICA1_HOST}"
 : "${PROD_SSH_CONTROL_PATH:=$HOME/.ssh/cm-gr-%C}"
 # Key the cache file by discovery scope. A cached allocation only means
@@ -245,7 +245,7 @@ if [ -n "$need_discovery" ]; then
 
   discovered=$(discover_console_allocations) || exit 1
   if [ -z "$discovered" ]; then
-    echo "Error: No running $PROD_CONSOLE_JOB allocation. Production deploys roll it; to provision it by hand, run gumroad-private's deployment/nomad/production/start_generic_web.sh. There is no fallback to a shopper host." >&2
+    echo "Error: No running $PROD_CONSOLE_JOB allocation. Every production deploy submits it (gumroad-private's deployment/nomad/production/console.nomad.erb); check \`nomad job status $PROD_CONSOLE_JOB\`. There is no fallback to a shopper host." >&2
     exit 1
   fi
   candidates=""
