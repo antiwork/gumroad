@@ -28,6 +28,7 @@ import { ReferrersTable } from "$app/components/Analytics/ReferrersTable";
 import { SalesChartBoundary } from "$app/components/Analytics/SalesChartBoundary";
 import { SalesQuickStats } from "$app/components/Analytics/SalesQuickStats";
 import { useAnalyticsDateRange } from "$app/components/Analytics/useAnalyticsDateRange";
+import { useProductSelection } from "$app/components/Analytics/useProductSelection";
 import { Button } from "$app/components/Button";
 import { DateRangePicker } from "$app/components/DateRangePicker";
 import { showAlert } from "$app/components/server-components/Alert";
@@ -174,9 +175,7 @@ const Analytics = ({
   country_codes,
   state_names,
 }: AnalyticsProps) => {
-  const [products, setProducts] = React.useState(
-    initialProducts.map((product) => ({ ...product, selected: product.alive })),
-  );
+  const [products, setProducts] = useProductSelection(initialProducts);
   const [aggregateBy, setAggregateBy] = React.useState<"hourly" | "daily" | "monthly">("daily");
   const minDate = React.useMemo(() => startOfDay(parseISO(earliest_date)), [earliest_date]);
   const dateRange = useAnalyticsDateRange(seller_time_zone);
