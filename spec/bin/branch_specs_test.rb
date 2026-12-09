@@ -437,6 +437,16 @@ check(
   expect_specs: %w[spec/requests/library_spec.rb],
 )
 
+check(
+  "Churn page selects the churn analytics spec",
+  base_files: {
+    "spec/requests/analytics/churn_spec.rb" => SPEC_STUB,
+    "app/javascript/pages/Churn/Show.tsx" => "old",
+  },
+  head_files: { "app/javascript/pages/Churn/Show.tsx" => "new" },
+  expect_specs: %w[spec/requests/analytics/churn_spec.rb],
+)
+
 # Seller checkout settings: the same gap as Library, for the components the
 # Discounts, Upsells and Form pages mount.
 check(

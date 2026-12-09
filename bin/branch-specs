@@ -170,6 +170,8 @@ FANOUT = {
   %r{\Aapp/javascript/components/ApiDocumentation} => API_DOCS_SPECS,
   %r{\Aapp/javascript/components/Analytics/} => ANALYTICS_FLOW_SPECS,
   %r{\Aapp/javascript/pages/Analytics/} => ANALYTICS_FLOW_SPECS,
+  # The churn tab lives outside pages/Analytics/.
+  %r{\Aapp/javascript/pages/Churn/} => %w[spec/requests/analytics/churn_spec.rb],
   %r{\Aapp/javascript/components/Audience/} => AUDIENCE_FLOW_SPECS,
   %r{\Aapp/javascript/pages/Bundles/} => BUNDLE_FLOW_SPECS,
   %r{\Aapp/javascript/components/BundleEdit/} => BUNDLE_FLOW_SPECS,
