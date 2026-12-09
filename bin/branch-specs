@@ -573,6 +573,31 @@ def spec_candidates(path)
       Dir.glob("spec/#{$1}/#{$2}#{$3}/**/*_spec.rb")
     e2e = Dir.glob("spec/requests/**/#{$3}*_spec.rb")
     unit + e2e
+  when %r{\Aapp/business/(.*)\.rb\z}
+    # app/business/ mirrors spec/business/ by path, but only 59 of its 107
+    # files have an exact `_spec.rb`: the error classes, the Stripe/Braintree
+    # helpers and the merchant-registration managers are covered by their
+    # sibling specs in the directory above (or further up), never by a spec of
+    # their own. Without this fallback every diff touching one of those files
+    # selects nothing and escalates the whole suite, which is how gp#5521's
+    # `stripe_card_type.rb` change went red on all 12 Test Relevant shards.
+    # Nearest spec directory wins, so an errors/ file pulls its errors specs
+    # and a charging/ file pulls charging's, not all of spec/business.
+    unit = ["spec/business/#{$1}_spec.rb"] +
+      Dir.glob("spec/business/#{$1}_*_spec.rb") +
+      Dir.glob("spec/business/#{$1}/**/*_spec.rb")
+    if unit.any? { |s| File.exist?(s) }
+      unit.select { |s| File.exist?(s) }
+    else
+      spec_dir = "spec/business/#{File.dirname($1)}"
+      nearest = Dir.glob("#{spec_dir}/**/*_spec.rb")
+      # File.dirname returns "." for a file at the root of app/business/.
+      while nearest.empty? && spec_dir.include?("/")
+        spec_dir = File.dirname(spec_dir)
+        nearest = Dir.glob("#{spec_dir}/*_spec.rb") + Dir.glob("#{spec_dir}/**/*_spec.rb")
+      end
+      nearest.uniq
+    end
   when "app/views/layouts/custom_styles/styles.scss.erb"
     # Read only by SellerProfile#custom_styles (File.read), which every themed
     # surface calls. Specs that name custom_styles cover the compiled output.

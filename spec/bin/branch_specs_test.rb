@@ -1461,6 +1461,49 @@ check(
   expect_escalate: true,
 )
 
+# app/business/ mirrors spec/business/ by path, but many of its files have no
+# exact `_spec.rb` and are covered by their siblings in the directory above.
+# Without the nearest-directory fallback each of those diffs selected nothing
+# and escalated the whole suite (gp#5521, 2026-12-09: a stripe_card_type.rb
+# change went red on all 12 Test Relevant shards with a mapping gap).
+check(
+  "app/business file with no exact spec maps to its sibling specs, not a mapping gap",
+  base_files: {
+    "spec/business/payments/charging/charge_processor_spec.rb" => SPEC_STUB,
+    "spec/business/payments/charging/chargeable_spec.rb" => SPEC_STUB,
+    "app/business/payments/charging/implementations/stripe/stripe_card_type.rb" => "old",
+  },
+  head_files: {
+    "app/business/payments/charging/implementations/stripe/stripe_card_type.rb" => "new",
+  },
+  expect_specs: %w[
+    spec/business/payments/charging/charge_processor_spec.rb
+    spec/business/payments/charging/chargeable_spec.rb
+  ],
+)
+
+check(
+  "app/business exact spec still wins over the directory fallback",
+  base_files: {
+    "spec/business/payments/charging/chargeable_spec.rb" => SPEC_STUB,
+    "app/business/payments/charging/chargeable.rb" => "old",
+    "app/business/payments/currency.rb" => "old",
+  },
+  head_files: { "app/business/payments/charging/chargeable.rb" => "new" },
+  expect_specs: %w[spec/business/payments/charging/chargeable_spec.rb],
+)
+
+check(
+  "an app/business file with no spec anywhere above it still escalates",
+  base_files: {
+    "app/business/payments/charging/chargeable_funding_type.rb" => "old",
+    "README.md" => "x",
+  },
+  head_files: { "app/business/payments/charging/chargeable_funding_type.rb" => "new" },
+  expect_escalate: true,
+  expect_reason: "chargeable_funding_type.rb but no specs were selected for it (mapping gap)",
+)
+
 check(
   "User/Passwords selects password_reset spec, not generic user/",
   base_files: {
