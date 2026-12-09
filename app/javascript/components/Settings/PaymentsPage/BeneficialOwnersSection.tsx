@@ -1,5 +1,11 @@
 import * as React from "react";
 
+import {
+  CANADA_SIN_DIGITS,
+  CANADA_SIN_ERROR_MESSAGE,
+  CANADA_SIN_HELP_TEXT,
+  isValidCanadaSin,
+} from "$app/utils/canadaSin";
 import { cast } from "$app/utils/cast";
 import {
   COLOMBIA_ID_MAX_INPUT_LENGTH,
@@ -22,6 +28,12 @@ import {
 } from "$app/utils/personalTaxId";
 import { countryRequiresPostalCode } from "$app/utils/postalCodes";
 import { request, ResponseError } from "$app/utils/request";
+import {
+  isValidUaeEmiratesId,
+  UAE_EMIRATES_ID_DIGITS,
+  UAE_EMIRATES_ID_ERROR_MESSAGE,
+  UAE_EMIRATES_ID_HELP_TEXT,
+} from "$app/utils/uaeEmiratesId";
 
 import { Button } from "$app/components/Button";
 import { Modal } from "$app/components/Modal";
@@ -165,9 +177,11 @@ const TAX_ID_CONFIGS: Record<string, TaxIdConfig> = {
   US: SSN_LAST_4_CONFIG,
   CA: {
     label: "Social Insurance Number",
-    placeholder: "•••••••••",
-    minLength: 9,
-    maxLength: 9,
+    placeholder: "123-456-789",
+    minLength: CANADA_SIN_DIGITS,
+    // No maxLength: the SIN is printed with two dashes, so a 9-character cap cuts it to 7 digits,
+    // which Stripe refuses. isValidCanadaSin and the server check the actual shape.
+    helpText: CANADA_SIN_HELP_TEXT,
     idSuffix: "social-insurance-number",
   },
   HK: {
@@ -184,7 +198,15 @@ const TAX_ID_CONFIGS: Record<string, TaxIdConfig> = {
     maxLength: 9,
     idSuffix: "singapore-id-number",
   },
-  AE: { label: "Emirates ID", placeholder: "123456789123456", minLength: 15, maxLength: 15, idSuffix: "uae-id-number" },
+  AE: {
+    label: "Emirates ID",
+    placeholder: "784-1234-1234567-1",
+    minLength: UAE_EMIRATES_ID_DIGITS,
+    // No maxLength: the ID is printed with three dashes, so a 15-character cap cuts it to 13 digits.
+    // isValidUaeEmiratesId and the server check the actual shape.
+    helpText: UAE_EMIRATES_ID_HELP_TEXT,
+    idSuffix: "uae-id-number",
+  },
   MX: {
     label: "Personal RFC",
     placeholder: "1234567891234",
@@ -207,6 +229,7 @@ const TAX_ID_CONFIGS: Record<string, TaxIdConfig> = {
     minLength: PAKISTAN_CNIC_DIGITS,
     // No maxLength: a cap cuts a CNIC pasted with its dashes and a stray space. isValidPakistanCnic
     // and the server check the actual shape.
+    helpText: PAKISTAN_CNIC_HELP_TEXT,
     idSuffix: "snic",
   },
   CR: {
@@ -552,6 +575,20 @@ const BeneficialOwnersSection = ({
     return null;
   };
 
+  const validateCanadaSin = (): string | null => {
+    if (defaultCountry !== "CA") return null;
+    if (editState?.mode === "edit" && editState.owner.relationship.representative) return null;
+    if (!formState.id_number.trim()) return null;
+    return isValidCanadaSin(formState.id_number) ? null : CANADA_SIN_ERROR_MESSAGE;
+  };
+
+  const validateUaeEmiratesId = (): string | null => {
+    if (defaultCountry !== "AE") return null;
+    if (editState?.mode === "edit" && editState.owner.relationship.representative) return null;
+    if (!formState.id_number.trim()) return null;
+    return isValidUaeEmiratesId(formState.id_number) ? null : UAE_EMIRATES_ID_ERROR_MESSAGE;
+  };
+
   const validateColombiaIdNumber = (): string | null => {
     if (defaultCountry !== "CO") return null;
     if (editState?.mode === "edit" && editState.owner.relationship.representative) return null;
@@ -583,7 +620,12 @@ const BeneficialOwnersSection = ({
       setFormError(kanaError);
       return;
     }
-    const idNumberError = validateColombiaIdNumber() ?? validateDominicanRepublicCie() ?? validatePakistanCnic();
+    const idNumberError =
+      validateCanadaSin() ??
+      validateUaeEmiratesId() ??
+      validateColombiaIdNumber() ??
+      validateDominicanRepublicCie() ??
+      validatePakistanCnic();
     if (idNumberError) {
       setFormError(idNumberError);
       return;
@@ -1283,10 +1325,10 @@ const BeneficialOwnersSection = ({
                               value={formState.id_number}
                               onChange={(event) => updateForm({ id_number: event.target.value })}
                             />
-                            {taxIdConfig.idSuffix === "snic" ? (
+                            {taxIdConfig.helpText ? (
                               // The muted default measures under 4.5:1 here; this line is the only format guidance.
                               <FieldsetDescription className="text-foreground">
-                                {PAKISTAN_CNIC_HELP_TEXT}
+                                {taxIdConfig.helpText}
                               </FieldsetDescription>
                             ) : null}
                             {isUs ? (

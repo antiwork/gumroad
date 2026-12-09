@@ -349,6 +349,144 @@ describe StripeBeneficialOwnersManager do
       end
     end
 
+    context "when the seller's legal entity is in Canada" do
+      let(:canada_params) do
+        params.deep_dup.tap do |p|
+          p[:address] = { line1: "12 King Street", city: "Toronto", state: "ON", postal_code: "M5V 2T6", country: "CA" }
+        end
+      end
+
+      before do
+        user.alive_user_compliance_info.mark_deleted!
+        create(:user_compliance_info_business, user:, business_country: "Canada", country: "Canada")
+      end
+
+      it "rejects a SIN that the old 9-character cap had clipped to 7 digits" do
+        # "571 118 0" is what a 9-character cap left of "571 118 045"; it saves clean and Stripe
+        # refuses it on every retry.
+        clipped = canada_params.deep_dup.tap { |p| p[:id_number] = "571 118 0" }
+        expect(Stripe::Account).not_to receive(:create_person)
+        expect { described_class.create(user, clipped) }
+          .to raise_error(StripeBeneficialOwnersManager::InvalidFieldError, Compliance::CanadaSin::ERROR_MESSAGE)
+      end
+
+      it "rejects a SIN with too few or too many digits" do
+        %w[57111804 5711180456].each do |value|
+          out_of_range = canada_params.deep_dup.tap { |p| p[:id_number] = value }
+          expect { described_class.create(user, out_of_range) }
+            .to raise_error(StripeBeneficialOwnersManager::InvalidFieldError, Compliance::CanadaSin::ERROR_MESSAGE)
+        end
+      end
+
+      ["571-118-045", "571 118 045", "571118045"].each do |value|
+        it "sends Stripe the 9 digits of the SIN entered as #{value.inspect}" do
+          given = canada_params.deep_dup.tap { |p| p[:id_number] = value }
+          expect(Stripe::Account).to receive(:create_person) do |_account_id, attrs|
+            expect(attrs[:id_number]).to eq("571118045")
+            other_owner_person
+          end
+          described_class.create(user, given)
+        end
+      end
+
+      %w[571_118_045 5711-1804-5 57-1118-045].push("\uFEFF571_118_045").each do |value|
+        it "rejects #{value.inspect} rather than sending Stripe only its digits" do
+          malformed = canada_params.deep_dup.tap { |p| p[:id_number] = value }
+          expect(Stripe::Account).not_to receive(:create_person)
+          expect { described_class.create(user, malformed) }
+            .to raise_error(StripeBeneficialOwnersManager::InvalidFieldError, Compliance::CanadaSin::ERROR_MESSAGE)
+        end
+      end
+
+      ["\u00a0571-118-045 ", "\uFEFF571-118-045\u0085"].each do |value|
+        it "sends Stripe the 9 digits of the SIN pasted as #{value.inspect}" do
+          pasted = canada_params.deep_dup.tap { |p| p[:id_number] = value }
+          expect(Stripe::Account).to receive(:create_person) do |_account_id, attrs|
+            expect(attrs[:id_number]).to eq("571118045")
+            other_owner_person
+          end
+          described_class.create(user, pasted)
+        end
+      end
+
+      it "leaves a foreign owner's document number untouched" do
+        foreign = canada_params.deep_dup.tap do |p|
+          p[:id_number] = "AB1234567"
+          p[:address] = p[:address].merge(country: "US", state: "NY", postal_code: "10001")
+        end
+        expect(Stripe::Account).to receive(:create_person) do |_account_id, attrs|
+          expect(attrs[:id_number]).to eq("AB1234567")
+          other_owner_person
+        end
+        described_class.create(user, foreign)
+      end
+    end
+
+    context "when the seller's legal entity is in the United Arab Emirates" do
+      # The UAE is one of the countries Stripe requires a nationality for, and the required-field
+      # check runs before the Emirates ID guard, so the fixture has to carry one.
+      let(:uae_params) do
+        params.deep_dup.tap do |p|
+          p[:nationality] = "AE"
+          p[:address] = { line1: "12 Sheikh Zayed Road", city: "Dubai", state: "DXB", postal_code: "00000", country: "AE" }
+        end
+      end
+
+      before do
+        user.alive_user_compliance_info.mark_deleted!
+        create(:user_compliance_info_business, user:, business_country: "United Arab Emirates", country: "United Arab Emirates")
+      end
+
+      it "rejects an Emirates ID that the old 15-character cap had clipped to 13 digits" do
+        # "784-1234-1234567" is 15 characters, the value a dashed ID was truncated to, and carries
+        # only 13 digits.
+        clipped = uae_params.deep_dup.tap { |p| p[:id_number] = "784-1234-1234567" }
+        expect(Stripe::Account).not_to receive(:create_person)
+        expect { described_class.create(user, clipped) }
+          .to raise_error(StripeBeneficialOwnersManager::InvalidFieldError, Compliance::UaeEmiratesId::ERROR_MESSAGE)
+      end
+
+      it "rejects an Emirates ID with too few or too many digits" do
+        %w[78412341234567 7841234123456712].each do |value|
+          out_of_range = uae_params.deep_dup.tap { |p| p[:id_number] = value }
+          expect { described_class.create(user, out_of_range) }
+            .to raise_error(StripeBeneficialOwnersManager::InvalidFieldError, Compliance::UaeEmiratesId::ERROR_MESSAGE)
+        end
+      end
+
+      ["784-1234-1234567-1", "784 1234 1234567 1", "784123412345671"].each do |value|
+        it "sends Stripe the 15 digits of the Emirates ID entered as #{value.inspect}" do
+          given = uae_params.deep_dup.tap { |p| p[:id_number] = value }
+          expect(Stripe::Account).to receive(:create_person) do |_account_id, attrs|
+            expect(attrs[:id_number]).to eq("784123412345671")
+            other_owner_person
+          end
+          described_class.create(user, given)
+        end
+      end
+
+      %w[784_1234_1234567_1 784-12341234567-1 7841-234-1234567-1].push("\uFEFF784_1234_1234567_1").each do |value|
+        it "rejects #{value.inspect} rather than sending Stripe only its digits" do
+          malformed = uae_params.deep_dup.tap { |p| p[:id_number] = value }
+          expect(Stripe::Account).not_to receive(:create_person)
+          expect { described_class.create(user, malformed) }
+            .to raise_error(StripeBeneficialOwnersManager::InvalidFieldError, Compliance::UaeEmiratesId::ERROR_MESSAGE)
+        end
+      end
+
+      it "leaves a foreign owner's document number untouched" do
+        foreign = uae_params.deep_dup.tap do |p|
+          p[:id_number] = "AB1234567"
+          p[:address] = p[:address].merge(country: "US", state: "NY", postal_code: "10001")
+        end
+        expect(Stripe::Account).to receive(:create_person) do |_account_id, attrs|
+          expect(attrs[:id_number]).to eq("AB1234567")
+          other_owner_person
+        end
+        described_class.create(user, foreign)
+      end
+    end
+
     it "raises NotEligibleError for ineligible users" do
       allow(user).to receive(:stripe_account).and_return(nil)
       expect { described_class.create(user, params) }.to raise_error(StripeBeneficialOwnersManager::NotEligibleError)
@@ -774,6 +912,81 @@ describe StripeBeneficialOwnersManager do
 
       it "leaves a foreign owner's document number untouched" do
         foreign = pakistan_params.merge(id_number: "AB1234567")
+        foreign[:address] = foreign[:address].merge(country: "GB", state: "London", postal_code: "EC2")
+        expect(Stripe::Account).to receive(:update_person) do |_account_id, _person_id, attrs|
+          expect(attrs[:id_number]).to eq("AB1234567")
+          other_owner_person
+        end
+        described_class.update(user, "person_phil", foreign)
+      end
+    end
+
+    context "when the seller's legal entity is in Canada" do
+      let(:canada_params) do
+        params.merge(address: { line1: "12 King Street", city: "Toronto", state: "ON", postal_code: "M5V 2T6", country: "CA" })
+      end
+
+      before do
+        user.alive_user_compliance_info.mark_deleted!
+        create(:user_compliance_info_business, user:, business_country: "Canada", country: "Canada")
+        allow(Stripe::Account).to receive(:retrieve_person).with(stripe_account_id, "person_phil").and_return(other_owner_person)
+      end
+
+      it "rejects a clipped SIN before it reaches Stripe" do
+        expect(Stripe::Account).not_to receive(:update_person)
+        expect { described_class.update(user, "person_phil", canada_params.merge(id_number: "571 118 0")) }
+          .to raise_error(StripeBeneficialOwnersManager::InvalidFieldError, Compliance::CanadaSin::ERROR_MESSAGE)
+      end
+
+      it "sends Stripe the 9 digits of a dashed SIN" do
+        expect(Stripe::Account).to receive(:update_person) do |_account_id, _person_id, attrs|
+          expect(attrs[:id_number]).to eq("571118045")
+          other_owner_person
+        end
+        described_class.update(user, "person_phil", canada_params.merge(id_number: " 571-118-045"))
+      end
+
+      it "leaves a foreign owner's document number untouched" do
+        foreign = canada_params.merge(id_number: "AB1234567")
+        foreign[:address] = foreign[:address].merge(country: "GB", state: "London", postal_code: "EC2")
+        expect(Stripe::Account).to receive(:update_person) do |_account_id, _person_id, attrs|
+          expect(attrs[:id_number]).to eq("AB1234567")
+          other_owner_person
+        end
+        described_class.update(user, "person_phil", foreign)
+      end
+    end
+
+    context "when the seller's legal entity is in the United Arab Emirates" do
+      let(:uae_params) do
+        params.merge(
+          nationality: "AE",
+          address: { line1: "12 Sheikh Zayed Road", city: "Dubai", state: "DXB", postal_code: "00000", country: "AE" },
+        )
+      end
+
+      before do
+        user.alive_user_compliance_info.mark_deleted!
+        create(:user_compliance_info_business, user:, business_country: "United Arab Emirates", country: "United Arab Emirates")
+        allow(Stripe::Account).to receive(:retrieve_person).with(stripe_account_id, "person_phil").and_return(other_owner_person)
+      end
+
+      it "rejects a clipped Emirates ID before it reaches Stripe" do
+        expect(Stripe::Account).not_to receive(:update_person)
+        expect { described_class.update(user, "person_phil", uae_params.merge(id_number: "784-1234-1234567")) }
+          .to raise_error(StripeBeneficialOwnersManager::InvalidFieldError, Compliance::UaeEmiratesId::ERROR_MESSAGE)
+      end
+
+      it "sends Stripe the 15 digits of a dashed Emirates ID" do
+        expect(Stripe::Account).to receive(:update_person) do |_account_id, _person_id, attrs|
+          expect(attrs[:id_number]).to eq("784123412345671")
+          other_owner_person
+        end
+        described_class.update(user, "person_phil", uae_params.merge(id_number: " 784-1234-1234567-1"))
+      end
+
+      it "leaves a foreign owner's document number untouched" do
+        foreign = uae_params.merge(id_number: "AB1234567")
         foreign[:address] = foreign[:address].merge(country: "GB", state: "London", postal_code: "EC2")
         expect(Stripe::Account).to receive(:update_person) do |_account_id, _person_id, attrs|
           expect(attrs[:id_number]).to eq("AB1234567")
