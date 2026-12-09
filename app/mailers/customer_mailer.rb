@@ -309,7 +309,10 @@ class CustomerMailer < ApplicationMailer
     recipient_email = cart.user&.email.presence || cart.email
     return if recipient_email.blank?
 
-    workflows = Workflow.where(id: workflow_ids_with_product_ids.keys).abandoned_cart_type.published.includes(:alive_installments)
+    # `.alive` is not redundant with `.published`: `Workflow#mark_deleted!` soft deletes the emails and
+    # leaves `published_at` set, so a workflow deleted after this mail was queued still matches the
+    # published scope with nothing to send (gumroad-private#5594).
+    workflows = Workflow.where(id: workflow_ids_with_product_ids.keys).abandoned_cart_type.published.alive.includes(:alive_installments)
 
     # Re-checked at render time rather than trusted from scheduling: a run walks a month of
     # windows, so a buyer can complete the purchase between being selected and the mail being
@@ -318,7 +321,13 @@ class CustomerMailer < ApplicationMailer
     purchased_product_ids = is_preview ? [] : cart.purchased_product_ids
 
     @installments = workflows.filter_map do |workflow|
-      installment = workflow.alive_installments.sole
+      # Anything but exactly one alive email drops this workflow and nothing else: `.sole` raises on
+      # zero (deleted since the run selected it) and on two or more (a race between the email edits),
+      # and the raise sat inside this `filter_map`, so it cost the cart every other seller's reminder
+      # too (gumroad-private#5594).
+      alive_installments = workflow.alive_installments.to_a
+      next unless alive_installments.one?
+      installment = alive_installments.first
       products = workflow.abandoned_cart_products.select do |product|
         product_id = ObfuscateIds.decrypt(product[:external_id])
         workflow_ids_with_product_ids[workflow.id.to_s].include?(product_id) &&
