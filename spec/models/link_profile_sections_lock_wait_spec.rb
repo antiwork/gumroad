@@ -66,6 +66,41 @@ describe Link, "the profile row lock the after_create section write takes" do
       lock_reports = reported.select { |exception, _| exception.is_a?(ActiveRecord::LockWaitTimeout) }
       expect(lock_reports.size).to eq(1)
       expect(lock_reports.first.last).to include(product_id: product.id, seller_id: seller.id, profile_sections_lock_timeout: true)
+      # gp#5572: until the retry was queued this drop was final, so an MCP-created draft never
+      # reached the seller's profile and nothing put it there later.
+      expect(AddProductToProfileSectionsJob).to have_enqueued_sidekiq_job(product.id)
+    ensure
+      release_holder(thread, release)
+    end
+
+    it "re-adds the product to the sections the create had to skip once the row is free" do
+      section = create(:seller_profile_products_section, seller:, add_new_products: true)
+      opted_out = create(:seller_profile_products_section, seller:, add_new_products: false)
+      allow(ErrorNotifier).to receive(:notify)
+      thread, release = hold_row(SellerProfile.where(seller_id: seller.id))
+
+      product = create(:product, user: seller)
+      expect(section.reload.shown_products).to be_empty
+
+      release_holder(thread, release)
+      thread = release = nil
+
+      AddProductToProfileSectionsJob.new.perform(product.id)
+
+      expect(section.reload.shown_products).to eq([product.id])
+      # The retry honors the same seller-facing toggle the create-time add does.
+      expect(opted_out.reload.shown_products).to be_empty
+    ensure
+      release_holder(thread, release)
+    end
+
+    it "keeps a lost wait on the retry raising, so Sidekiq runs the add again instead of dropping it" do
+      create(:seller_profile_products_section, seller:, add_new_products: true)
+      allow(ErrorNotifier).to receive(:notify)
+      thread, release = hold_row(SellerProfile.where(seller_id: seller.id))
+      product = create(:product, user: seller)
+
+      expect { AddProductToProfileSectionsJob.new.perform(product.id) }.to raise_error(User::ProfileSectionsLockTimeout)
     ensure
       release_holder(thread, release)
     end
@@ -117,6 +152,15 @@ describe Link, "the profile row lock the after_create section write takes" do
       # Lifted before the section writes, which are not the wait this bound was chosen for.
       expect(set_indexes.last).to be < section_write
       expect(statements[set_indexes.last]).to eq("SET SESSION innodb_lock_wait_timeout = #{previous}")
+    end
+
+    it "does not list the product twice when a retry runs for a product that is already shown" do
+      product = create(:product, user: seller)
+      section = create(:seller_profile_products_section, seller:, shown_products: [product.id])
+
+      AddProductToProfileSectionsJob.new.perform(product.id)
+
+      expect(section.reload.shown_products).to eq([product.id])
     end
 
     it "restores the session's lock wait timeout, so the pooled connection hands it to no one else" do
