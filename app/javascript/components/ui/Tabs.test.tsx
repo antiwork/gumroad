@@ -240,6 +240,139 @@ describe("Tabs radiogroup", () => {
   });
 });
 
+describe("Tabs scroll affordance", () => {
+  // happy-dom does no layout, so the test says how wide the row is and how much of it is hidden.
+  const layOut = (list: HTMLElement, clientWidth: number, scrollWidth: number) => {
+    Object.defineProperty(list, "clientWidth", { configurable: true, value: clientWidth });
+    Object.defineProperty(list, "scrollWidth", { configurable: true, value: scrollWidth });
+  };
+  const scrollTo = (list: HTMLElement, scrollLeft: number) => {
+    list.scrollLeft = scrollLeft;
+    fireEvent.scroll(list);
+  };
+  const marks = () => ({
+    start: screen.queryByRole("button", { name: "Scroll tabs left" }),
+    end: screen.queryByRole("button", { name: "Scroll tabs right" }),
+  });
+
+  const renderRow = () =>
+    render(
+      <Tabs aria-label="Pages">
+        <Tab isSelected={false}>Purchases</Tab>
+        <Tab isSelected>Subscriptions</Tab>
+        <Tab isSelected={false}>Saved</Tab>
+      </Tabs>,
+    );
+
+  it("marks only the sides that still have tabs past them", () => {
+    renderRow();
+    const list = screen.getByRole("tablist");
+    layOut(list, 300, 1100);
+
+    scrollTo(list, 0);
+    expect(marks().start).toBeNull();
+    expect(marks().end).not.toBeNull();
+
+    scrollTo(list, 400);
+    expect(marks().start).not.toBeNull();
+    expect(marks().end).not.toBeNull();
+
+    // At the far end the row has nothing left to reveal, so the last mark goes too.
+    scrollTo(list, 800);
+    expect(marks().start).not.toBeNull();
+    expect(marks().end).toBeNull();
+  });
+
+  it("marks nothing while the row still fits", () => {
+    renderRow();
+    const list = screen.getByRole("tablist");
+    layOut(list, 300, 300);
+
+    scrollTo(list, 0);
+
+    expect(marks().start).toBeNull();
+    expect(marks().end).toBeNull();
+  });
+
+  it("keeps the tabs clear of the button it draws over them, then fades them out", () => {
+    renderRow();
+    const list = screen.getByRole("tablist");
+    layOut(list, 300, 1100);
+
+    // The button covers the first stretch of the edge, so the mask is fully clear there and only
+    // starts fading past it; a label must not read as a cut letter under the circle.
+    scrollTo(list, 0);
+    expect(list.style.maskImage).toBe("linear-gradient(to left, transparent 1.75rem, black 3.5rem)");
+
+    scrollTo(list, 400);
+    expect(list.style.maskImage).toContain("transparent 1.75rem, black 3.5rem");
+    expect(list.style.maskImage).toContain("black calc(100% - 3.5rem), transparent calc(100% - 1.75rem)");
+  });
+
+  it("scrolls most of a page towards the side that was pressed", () => {
+    const scrollBy = vi.spyOn(Element.prototype, "scrollBy").mockImplementation(() => {});
+    renderRow();
+    const list = screen.getByRole("tablist");
+    layOut(list, 300, 1100);
+    scrollTo(list, 200);
+
+    fireEvent.click(screen.getByRole("button", { name: "Scroll tabs right" }));
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 240, behavior: "smooth" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Scroll tabs left" }));
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: -240, behavior: "smooth" });
+  });
+
+  it("jumps instead of gliding when the reader asked for less motion", () => {
+    const realMatchMedia = window.matchMedia.bind(window);
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query.includes("prefers-reduced-motion")
+        ? { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }
+        : realMatchMedia(query),
+    );
+    const scrollBy = vi.spyOn(Element.prototype, "scrollBy").mockImplementation(() => {});
+    renderRow();
+    const list = screen.getByRole("tablist");
+    layOut(list, 300, 1100);
+    scrollTo(list, 0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Scroll tabs right" }));
+
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 240, behavior: "auto" });
+  });
+
+  it("leaves the buttons variant alone: its tabs wrap instead of scrolling", () => {
+    render(
+      <Tabs variant="buttons">
+        <Tab isSelected>Monthly</Tab>
+        <Tab isSelected={false}>Yearly</Tab>
+      </Tabs>,
+    );
+    const list = screen.getByRole("tablist");
+    layOut(list, 300, 1100);
+    scrollTo(list, 0);
+
+    expect(marks().start).toBeNull();
+    expect(marks().end).toBeNull();
+  });
+
+  it("keeps the caller's style on the box that holds the row, and the row's classes on the row", () => {
+    const ref = React.createRef<HTMLDivElement>();
+    render(
+      <Tabs ref={ref} className="gap-0.5" style={{ gridColumn: 1 }}>
+        <Tab isSelected>Purchases</Tab>
+      </Tabs>,
+    );
+    const list = screen.getByRole("tablist");
+
+    // The marks sit over the row's edges, so the row lives in a box that takes the caller's layout.
+    expect(list.parentElement?.style.gridColumn).toBe("1");
+    expect(list.className).toContain("gap-0.5");
+    // Everything else still reaches the row itself, the element a caller holds.
+    expect(ref.current).toBe(list);
+  });
+});
+
 describe("Tabs hover halo", () => {
   // The buttons variant lifts the tab up and left, so it has to carry the halo that keeps a pointer
   // resting on its right or bottom edge inside it.

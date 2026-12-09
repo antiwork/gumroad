@@ -1,3 +1,4 @@
+import { ChevronLeft, ChevronRight } from "@boxicons/react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
@@ -79,12 +80,90 @@ const tabVariants = cva("", {
 
 const TabVariantContext = React.createContext<"pills" | "buttons">("pills");
 
+// A Mac or a phone keeps its scrollbar hidden until the row is already being dragged, so nothing says
+// a pill row continues past its edge. These say it, one per side that still has tabs past it, and
+// each one goes away once that side runs out.
+const SCROLL_EDGE_TOLERANCE_PX = 1;
+// A page less a sliver, so the tab at the edge of one page is not the only one carried onto the next.
+const SCROLL_PAGE_RATIO = 0.8;
+const NO_EDGES = { start: false, end: false };
+
+const useScrollEdges = (listRef: React.RefObject<HTMLDivElement | null>, enabled: boolean) => {
+  const [edges, setEdges] = React.useState(NO_EDGES);
+
+  React.useEffect(() => {
+    const list = listRef.current;
+    if (!enabled || !list) {
+      setEdges(NO_EDGES);
+      return;
+    }
+    // A tab's own width changes when a web font loads or a label changes, and neither resizes the row.
+    const update = () => {
+      const start = list.scrollLeft > SCROLL_EDGE_TOLERANCE_PX;
+      const end = list.scrollLeft < list.scrollWidth - list.clientWidth - SCROLL_EDGE_TOLERANCE_PX;
+      setEdges((edges) => (edges.start === start && edges.end === end ? edges : { start, end }));
+    };
+    update();
+    if ("fonts" in document) void document.fonts.ready.then(update);
+    list.addEventListener("scroll", update, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(list);
+    [...list.children].forEach((child) => observer?.observe(child));
+    return () => {
+      list.removeEventListener("scroll", update);
+      observer?.disconnect();
+    };
+  }, [enabled, listRef]);
+
+  return edges;
+};
+
+// How far in from an edge the tabs dim, so a label ends in a soft edge under the button rather than
+// a letter cut in half by it. The first stretch is fully clear: the button is drawn over it, so a
+// label must not read underneath the circle.
+const EDGE_CLEAR_REM = 1.75;
+const EDGE_FADE_REM = 1.75;
+const edgeMask = ({ start, end }: { start: boolean; end: boolean }) => {
+  if (!start && !end) return undefined;
+  const from = `${EDGE_CLEAR_REM}rem`;
+  const to = `${EDGE_CLEAR_REM + EDGE_FADE_REM}rem`;
+  if (start && end) {
+    return `linear-gradient(to right, transparent ${from}, black ${to}, black calc(100% - ${to}), transparent calc(100% - ${from}))`;
+  }
+  return start
+    ? `linear-gradient(to right, transparent ${from}, black ${to})`
+    : `linear-gradient(to left, transparent ${from}, black ${to})`;
+};
+
+const ScrollEdgeButton = ({
+  side,
+  onClick,
+}: {
+  side: "start" | "end";
+  onClick: React.MouseEventHandler<HTMLButtonElement>;
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    // Named, not only drawn: a bare chevron reads as decoration to a screen reader.
+    aria-label={side === "start" ? "Scroll tabs left" : "Scroll tabs right"}
+    className={classNames(
+      // text-foreground, not the inherited colour: a button with no colour of its own takes the
+      // browser's buttontext, which is white on a dark color-scheme while bg-background stays light.
+      "absolute top-1/2 z-1 grid size-7 -translate-y-1/2 place-items-center rounded-full border border-border bg-background text-foreground",
+      side === "start" ? "left-0" : "right-0",
+    )}
+  >
+    {side === "start" ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />}
+  </button>
+);
+
 interface TabsProps extends React.HTMLProps<HTMLDivElement>, VariantProps<typeof tabsVariants> {
   children: React.ReactNode;
 }
 
 export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
-  ({ children, className, variant, role, onKeyDown, ...props }, ref) => {
+  ({ children, className, variant, role, onKeyDown, style, ...props }, ref) => {
     const listRef = React.useRef<HTMLDivElement>(null);
     React.useImperativeHandle<HTMLDivElement | null, HTMLDivElement | null>(ref, () => listRef.current);
 
@@ -113,24 +192,53 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
     const isRadioGroup = role === "radiogroup";
     useRadioGroupTabStop(listRef, isRadioGroup);
 
+    // Only the pill row scrolls sideways; the buttons variant is a grid and the menu is a vertical list.
+    const scrollsSideways = (variant ?? "pills") === "pills" && textTabs !== "menu";
+    const edges = useScrollEdges(listRef, scrollsSideways);
+    const scrollByPage = (side: "start" | "end") => {
+      const list = listRef.current;
+      if (!list) return;
+      const reducedMotion =
+        typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      list.scrollBy({
+        left: Math.round(list.clientWidth * SCROLL_PAGE_RATIO) * (side === "end" ? 1 : -1),
+        behavior: reducedMotion ? "auto" : "smooth",
+      });
+    };
+
+    const mask = scrollsSideways ? edgeMask(edges) : undefined;
+    const list = (
+      <div
+        role={role ?? "tablist"}
+        onKeyDown={
+          isRadioGroup
+            ? (event: React.KeyboardEvent<HTMLDivElement>) => {
+                onKeyDown?.(event);
+                selectAdjacentRadio(event);
+              }
+            : onKeyDown
+        }
+        className={classNames(tabsVariants({ variant }), textTabs && textTabsClasses[textTabs], className)}
+        {...props}
+        style={scrollsSideways ? { maskImage: mask, WebkitMaskImage: mask } : style}
+        ref={listRef}
+      >
+        {children}
+      </div>
+    );
     const tabs = (
       <TabVariantContext.Provider value={variant ?? "pills"}>
-        <div
-          role={role ?? "tablist"}
-          onKeyDown={
-            isRadioGroup
-              ? (event: React.KeyboardEvent<HTMLDivElement>) => {
-                  onKeyDown?.(event);
-                  selectAdjacentRadio(event);
-                }
-              : onKeyDown
-          }
-          className={classNames(tabsVariants({ variant }), textTabs && textTabsClasses[textTabs], className)}
-          {...props}
-          ref={listRef}
-        >
-          {children}
-        </div>
+        {scrollsSideways ? (
+          // The wrapper takes the caller's layout box (and nothing else), so the chevrons can sit over
+          // the row's own edge rather than take a tab's worth of room from it.
+          <div className="relative min-w-0" style={style}>
+            {list}
+            {edges.start ? <ScrollEdgeButton side="start" onClick={() => scrollByPage("start")} /> : null}
+            {edges.end ? <ScrollEdgeButton side="end" onClick={() => scrollByPage("end")} /> : null}
+          </div>
+        ) : (
+          list
+        )}
       </TabVariantContext.Provider>
     );
     return textTabs === "menu" && navTabs
