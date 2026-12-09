@@ -191,6 +191,8 @@ describe WishlistProduct do
   end
 
   describe ".available_to_buy" do
+    # This row names no version, so every example here also proves the variant left join keeps
+    # such rows rather than dropping them.
     let!(:valid_wishlist_product) { create(:wishlist_product) }
 
     it "filters out products with a suspended user" do
@@ -203,6 +205,15 @@ describe WishlistProduct do
       create(:wishlist_product, product: create(:product, purchase_disabled_at: Time.current))
 
       expect(described_class.available_to_buy).to contain_exactly valid_wishlist_product
+    end
+
+    it "filters out a row whose version the seller deleted" do
+      product = create(:product_with_digital_versions)
+      alive_version_row = create(:wishlist_product, product:, variant: product.alive_variants.second)
+      deleted_version_row = create(:wishlist_product, product:, variant: product.alive_variants.first)
+      deleted_version_row.variant.mark_deleted!
+
+      expect(described_class.available_to_buy).to contain_exactly valid_wishlist_product, alive_version_row
     end
   end
 end

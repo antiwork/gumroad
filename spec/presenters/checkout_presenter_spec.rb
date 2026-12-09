@@ -651,6 +651,24 @@ describe CheckoutPresenter do
         )
       end
 
+      it "does not gift the product when the seller deleted the version" do
+        product = create(:product_with_digital_versions)
+        wishlist_product = create(:wishlist_product, wishlist:, product:, variant: product.alive_variants.first)
+        wishlist_product.variant.mark_deleted!
+        other_version = product.alive_variants.second
+
+        # No row, no gift and the cart left alone: the buyer is not taken to a checkout for a
+        # version they did not pick.
+        expect(@instance.checkout_props(params: { gift_wishlist_product: wishlist_product.external_id }, browser_guid:))
+          .to include(add_products: [], gift: nil, clear_cart: false)
+
+        # The other version of the same product is still a valid gift, so this is not a
+        # product-wide refusal.
+        other_row = create(:wishlist_product, wishlist:, product:, variant: other_version)
+        expect(@instance.checkout_props(params: { gift_wishlist_product: other_row.external_id }, browser_guid:)[:add_products].sole[:option_id])
+          .to eq other_version.external_id
+      end
+
       it "falls back to the username when the user has not set a name" do
         wishlist.user.update!(name: nil)
 
@@ -664,6 +682,19 @@ describe CheckoutPresenter do
           }
         )
       end
+    end
+
+    it "does not add a wishlist product whose version the seller deleted" do
+      wishlist = create(:wishlist)
+      product = create(:product_with_digital_versions)
+      deleted_version_row = create(:wishlist_product, wishlist:, product:, variant: product.alive_variants.first)
+      alive_version_row = create(:wishlist_product, wishlist:, product:, variant: product.alive_variants.second)
+      deleted_version_row.variant.mark_deleted!
+
+      # Only the row for the deleted version goes; the other version stays in the cart, so the
+      # buyer is never charged for the first option cart_item would have substituted.
+      expect(@instance.checkout_props(params: { wishlist: wishlist.external_id, recommended_by: "discover" }, browser_guid:)[:add_products])
+        .to contain_exactly(a_hash_including(option_id: alive_version_row.variant.external_id))
     end
 
     it "does not add unavailable wishlist products" do

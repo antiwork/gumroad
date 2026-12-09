@@ -14,7 +14,16 @@ class WishlistProduct < ApplicationRecord
   belongs_to :product, class_name: "Link"
   belongs_to :variant, class_name: "BaseVariant", optional: true
 
-  scope :available_to_buy, -> { joins(product: :user).merge(Link.alive).merge(User.not_suspended) }
+  # A row whose version the seller deleted is not buyable: the version is gone, and checkout
+  # would otherwise let `Link#cart_item` substitute the first option still in stock, charging for
+  # a version the wishlist owner never chose. `left_joins` keeps rows that carry no version at all.
+  scope :available_to_buy, -> {
+    joins(product: :user)
+      .merge(Link.alive)
+      .merge(User.not_suspended)
+      .left_joins(:variant)
+      .where(variant: { deleted_at: nil })
+  }
 
   validates :product_id, uniqueness: { scope: [:wishlist_id, :variant_id, :recurrence, :deleted_at] }
   validates :recurrence, inclusion: { in: BasePrice::Recurrence::ALLOWED_RECURRENCES }, if: -> { product&.is_recurring_billing }
@@ -33,6 +42,11 @@ class WishlistProduct < ApplicationRecord
 
   after_create :update_wishlist_recommendable
   after_update :update_wishlist_recommendable, if: :saved_change_to_deleted_at?
+
+  # True when the row names no version, or names one the seller has not deleted.
+  def variant_available?
+    variant.nil? || variant.alive?
+  end
 
   private
     def update_wishlist_recommendable

@@ -237,13 +237,18 @@ class WishlistPresenter
           recommended_by: recommended_by || RecommendationType::WISHLIST_RECOMMENDATION,
           affiliate_id: wishlist.user.global_affiliate&.external_id_numeric&.to_s,
         ),
+        # A version the seller deleted keeps its name on the card, so the owner can see what went
+        # away, but nothing that costs money stays reachable for it: Add to cart and Gift both go
+        # through `cart_item`, which substitutes the first option still in stock when the named one
+        # is gone.
         option: wishlist_product.variant&.to_option,
+        variant_unavailable: !wishlist_product.variant_available?,
         recurrence: wishlist_product.recurrence,
         quantity: wishlist_product.quantity,
         rent: wishlist_product.rent,
         created_at: wishlist_product.created_at,
-        purchasable: wishlist_product.product.alive? && wishlist_product.product.published?,
-        giftable: wishlist_product.product.can_gift? && wishlist.user != current_seller,
+        purchasable: wishlist_product.product.alive? && wishlist_product.product.published? && wishlist_product.variant_available?,
+        giftable: wishlist_product.product.can_gift? && wishlist_product.variant_available? && wishlist.user != current_seller,
       }
     end
 end
