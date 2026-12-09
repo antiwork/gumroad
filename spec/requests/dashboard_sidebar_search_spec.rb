@@ -419,20 +419,28 @@ describe "Dashboard sidebar search", type: :system, js: true do
       within("main section") { expect(page).to have_link("Add collaborator") }
     end
 
-    it "keeps a product's own title, tabs and actions in its page header" do
+    it "keeps a product's own name, sections and actions in the editor's bar, on the page's surface" do
       visit edit_link_path(product)
 
-      within("main header", match: :first) do
-        expect(page).to have_selector("h1", text: "Beautiful widget")
+      within("[aria-label='Product editor controls']") do
+        expect(page).to have_text("Beautiful widget")
         expect(page).to have_selector("[role=tab]", text: "Content")
         expect(page).to have_button("Save changes")
       end
       expect(page).to have_button("Save changes", count: 1)
       within(sidebar) { expect(page).to have_selector("a[aria-current='page']", exact_text: "Products") }
+      colors = page.evaluate_script(<<~JS)
+        [document.querySelector("[aria-label='Product editor controls']"), document.querySelector("main").parentElement]
+          .map(element => getComputedStyle(element).backgroundColor)
+      JS
+      expect(colors.uniq.size).to eq(1)
     end
 
     context "on a phone", :mobile_view do
       it "has the wordmark in its bar, then search, the + menu and the drawer, each a button" do
+        original_size = page.current_window.size
+        # The headless phone driver's window is wider than a phone, and search only takes the bar's place below `sm`.
+        page.current_window.resize_to(390, 844)
         visit products_path
 
         within(sidebar) do
