@@ -14,7 +14,6 @@ class Api::Mobile::ProductsController < Api::Mobile::BaseController
     products = products.order(created_at: :desc, id: :desc)
 
     pagination, records = pagy(products, page:, limit: PRODUCTS_PER_PAGE)
-    ActiveRecord::Associations::Preloader.new(records:, associations: DashboardProductsPagePresenter::THUMBNAIL_INCLUDES).call
 
     presenter = Api::Mobile::ProductsPresenter.new(records, pundit_user: seller_context)
     render json: {
