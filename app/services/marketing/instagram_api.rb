@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 # Publishing to a seller's Instagram professional account with the token they granted
-# through Instagram Login. A post is two calls: Meta downloads the image into a
+# through Unified Login. A post is two calls: Meta downloads the image into a
 # container, and only publishing that container makes anything public.
 class Marketing::InstagramApi
-  GRAPH_URL = "https://graph.instagram.com"
+  GRAPH_URL = "https://graph.facebook.com"
   # Meta's OAuthException code for a token that is expired, revoked or malformed.
   INVALID_TOKEN_CODE = 190
 
@@ -24,16 +24,6 @@ class Marketing::InstagramApi
   NETWORK_ERRORS = [
     Timeout::Error, EOFError, SocketError, SystemCallError, OpenSSL::SSL::SSLError, HTTParty::Error, JSON::ParserError,
   ].freeze
-
-  def self.exchange_for_long_lived_token(short_lived_token)
-    get("#{GRAPH_URL}/access_token", query: {
-          grant_type: "ig_exchange_token", client_secret: INSTAGRAM_APP_SECRET, access_token: short_lived_token,
-        })
-  end
-
-  def self.refresh_token(token)
-    get("#{GRAPH_URL}/refresh_access_token", query: { grant_type: "ig_refresh_token", access_token: token })
-  end
 
   def initialize(identity)
     @identity = identity

@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 class UserInstagramIdentity < ApplicationRecord
-  # Meta's long-lived tokens last 60 days and can be renewed once they are a day old.
-  TOKEN_REFRESH_WINDOW = 7.days
-
   belongs_to :user
 
   validates :instagram_user_id, presence: true
@@ -21,12 +18,10 @@ class UserInstagramIdentity < ApplicationRecord
     self.encrypted_access_token = token.presence && self.class.token_encryptor.encrypt_and_sign(token)
   end
 
+  # Unified Login tokens never expire and are stored without an expiry. A token Meta has
+  # revoked is caught by the API's invalid-token reply, which asks the seller to reconnect.
   def can_publish?
-    access_token.present? && access_token_expires_at&.future?
-  end
-
-  def token_due_for_refresh?
-    can_publish? && access_token_expires_at < TOKEN_REFRESH_WINDOW.from_now
+    access_token.present? && (access_token_expires_at.nil? || access_token_expires_at.future?)
   end
 
   def self.token_encryptor
