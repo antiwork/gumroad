@@ -448,6 +448,27 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end.to change { user.reload.payouts_paused_by_user }.from(false).to(true)
     end
 
+    context "when a Stripe webhook resumes payouts while the request is running" do
+      before do
+        user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_STRIPE, payouts_paused_by_user: true)
+        allow(controller).to receive(:update_user_compliance_info).and_wrap_original do |original, *args|
+          result = original.call(*args)
+          # Another process clears the Stripe pause after this request loaded the seller.
+          User.find(user.id).update!(payouts_paused_internally: false, payouts_paused_by: nil)
+          result
+        end
+      end
+
+      it "saves the seller's preference without putting the cleared pause back" do
+        put :update, params: { payouts_paused_by_user: false }
+
+        user.reload
+        expect(user.payouts_paused_by_user?).to eq(false)
+        expect(user.payouts_paused_internally?).to eq(false)
+        expect(user.payouts_paused_by).to be_nil
+      end
+    end
+
     context "when the seller paused their own payouts under a chargeback-rate hold" do
       before do
         user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM, payouts_paused_by_user: true)

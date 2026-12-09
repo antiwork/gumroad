@@ -182,7 +182,14 @@ class Settings::PaymentsController < Settings::BaseController
       end
 
       payout_preference_params = params.permit(:payouts_paused_by_user, :payout_threshold_cents, :payout_frequency, :disable_buyer_local_currency, :disable_buyer_currency_rounding)
-      unless current_seller.update(payout_preference_params)
+      # `update` saves the whole `flags` integer, and `current_seller` was loaded when this request
+      # began. A Stripe `account.updated` webhook that pauses or resumes payouts while the payout
+      # method is being saved would have its bit put back by that stale copy: a resume undone this
+      # way leaves `payouts_paused_internally` set with `payouts_paused_by` nil, which reads as an
+      # admin pause and is skipped by ReconcileStripePayoutsPauseForSellerJob. Lock and reload the
+      # row first so only the preferences submitted here change.
+      preferences_saved = current_seller.with_lock { current_seller.update(payout_preference_params) }
+      unless preferences_saved
         return redirect_with_error(current_seller.errors.full_messages.first)
       end
 
