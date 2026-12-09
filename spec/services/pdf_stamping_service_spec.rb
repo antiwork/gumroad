@@ -113,6 +113,43 @@ describe PdfStampingService do
     end
   end
 
+  # The files-ready poll reads this up to 120 times. A file that can never be stamped must not
+  # count as pending, or the poll runs out and the buyer's mail is dropped.
+  describe ".stamp_pending?" do
+    let(:seller) { create(:named_seller) }
+    let(:product) { create(:product, user: seller) }
+    let(:purchase) { create(:purchase, link: product, seller:) }
+
+    before { purchase.create_url_redirect! }
+
+    it "is true while a stampable file still has no copy" do
+      product.product_files << create(:readable_document, pdf_stamp_enabled: true)
+
+      expect(described_class.stamp_pending?(purchase)).to be(true)
+    end
+
+    it "is false once every stampable file has a copy" do
+      product_file = create(:readable_document, pdf_stamp_enabled: true)
+      product.product_files << product_file
+      purchase.url_redirect.stamped_pdfs.create!(product_file:, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/stamped.pdf")
+
+      expect(described_class.stamp_pending?(purchase)).to be(false)
+    end
+
+    it "is false for a file already flagged unstampable, which will never get a copy" do
+      product.product_files << create(:readable_document, pdf_stamp_enabled: true, stampable_pdf: false)
+
+      expect(described_class.stamp_pending?(purchase)).to be(false)
+    end
+
+    # nil means the stamping check has not reached the file yet, so it still has to be stamped.
+    it "is true for a file the check has not reached yet" do
+      product.product_files << create(:readable_document, pdf_stamp_enabled: true, stampable_pdf: nil)
+
+      expect(described_class.stamp_pending?(purchase)).to be(true)
+    end
+  end
+
   describe ".deliver_files_ready_notification!" do
     let(:seller) { create(:named_seller) }
     let(:product) { create(:product, user: seller) }

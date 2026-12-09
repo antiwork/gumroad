@@ -37,16 +37,27 @@ module PdfStampingService::StampForPurchase
       )
     end
 
+    # stampable_pdf is a nullable column: nil means the stamping check has not reached this file
+    # yet, so both true and nil have to stay. `where.not(stampable_pdf: false)` cannot say that:
+    # MySQL compares NULL to FALSE as NULL, so it drops every unchecked file and a stamp-enabled
+    # PDF would never get its copy.
     def find_products_to_stamp(product, url_redirect)
       product.product_files
         .alive
         .pdf
         .pdf_stamp_enabled
-        .where.not(id: url_redirect.alive_stamped_pdfs.pluck(:product_file_id))
+        .where(stampable_pdf: [true, nil])
+        .where.not(id: url_redirect.alive_stamped_pdfs.select(:product_file_id))
     end
 
     def process_product_file(url_redirect:, product_file:, watermark_text:)
       stamped_pdf_url = stamp_and_upload!(product_file:, watermark_text:)
+      # A file the stamping check flagged unstampable has no copy to make, and stamp_and_upload!
+      # says so with nil. Creating a StampedPdf for that nil raised RecordInvalid, which no rescue
+      # here covers: it burned the job's retries, so is_done_pdf_stamping was never written and the
+      # purchase waited on a stamp that could never happen. The file is done, not failed.
+      return OpenStruct.new(success?: true) if stamped_pdf_url.blank?
+
       url_redirect.stamped_pdfs.create!(product_file:, url: stamped_pdf_url)
       OpenStruct.new(success?: true)
     rescue *PdfStampingService::ERRORS_TO_RESCUE => error
