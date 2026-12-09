@@ -1029,6 +1029,24 @@ class LinksControllerSellerAreaTest < ActionController::TestCase
     end
   end
 
+  test "POST send_sample_price_change_email rejects a malformed effective date" do
+    assert_no_enqueued_emails do
+      post :send_sample_price_change_email, params: sample_email_required_params.merge(effective_date: "garbage")
+    end
+
+    assert_response :unprocessable_entity
+    assert_equal({ "success" => false, "error" => "Invalid effective date" }, response.parsed_body)
+  end
+
+  test "POST send_sample_price_change_email rejects a nested effective date" do
+    assert_no_enqueued_emails do
+      post :send_sample_price_change_email, params: sample_email_required_params.merge(effective_date: { a: "1" })
+    end
+
+    assert_response :unprocessable_entity
+    assert_equal({ "success" => false, "error" => "Invalid effective date" }, response.parsed_body)
+  end
+
   test "POST send_sample_price_change_email rejects malformed amounts" do
     assert_no_enqueued_emails do
       post :send_sample_price_change_email, params: sample_email_required_params.merge(amount: "1e1000000")

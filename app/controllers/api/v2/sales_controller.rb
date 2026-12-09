@@ -343,9 +343,15 @@ class Api::V2::SalesController < Api::V2::BaseController
       filters
     end
 
+    # `Date.strptime` answers a malformed string with a `Date::Error`, an `ArgumentError`, but a
+    # nested param (`from[x]=1`) arrives as `ActionController::Parameters` and raises a `TypeError`,
+    # which used to escape as a 500 on the seller's own token. Both are the same 400 to the caller.
     def parse_export_date_param(param)
-      Date.strptime(params[param], "%Y-%m-%d")
-      params[param]
+      value = params[param]
+      return error_400("Invalid date format provided in field '#{param}'. Dates must be in the format YYYY-MM-DD.") unless value.is_a?(String)
+
+      Date.strptime(value, "%Y-%m-%d")
+      value
     rescue ArgumentError
       error_400("Invalid date format provided in field '#{param}'. Dates must be in the format YYYY-MM-DD.")
     end
@@ -374,7 +380,10 @@ class Api::V2::SalesController < Api::V2::BaseController
     end
 
     def parse_summary_date_param(param)
-      Date.strptime(params[param], "%Y-%m-%d")
+      value = params[param]
+      return error_400("Invalid date format provided in field '#{param}'. Dates must be in the format YYYY-MM-DD.") unless value.is_a?(String)
+
+      Date.strptime(value, "%Y-%m-%d")
     rescue ArgumentError
       error_400("Invalid date format provided in field '#{param}'. Dates must be in the format YYYY-MM-DD.")
     end
