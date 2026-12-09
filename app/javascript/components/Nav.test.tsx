@@ -56,6 +56,24 @@ describe("Nav", () => {
     expect(scrollRegion?.contains(screen.getByRole("link", { name: "Settings" }))).toBe(false);
   });
 
+  it.each([
+    ["the sidebar's phone bar", undefined],
+    ["the header trial's phone bar", { search: <input aria-label="Search" />, searchExpanded: false }],
+  ])("says whether the menu is open on %s", (_bar, phoneBar) => {
+    render(
+      <Nav title="Dashboard" footer={null} {...(phoneBar && { phoneBar })}>
+        <NavSection>
+          <a href="/products">Products</a>
+        </NavSection>
+      </Nav>,
+    );
+
+    const toggle = screen.getByRole("button", { name: "Toggle navigation" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("does not scroll the nav as a whole", () => {
     renderNav();
 

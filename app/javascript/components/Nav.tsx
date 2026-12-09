@@ -199,7 +199,7 @@ export const Nav = ({ title, children, footer, headerAction, search, className, 
               inert={phoneBar.searchExpanded}
               className={classNames("gap-4", collapsible(phoneBar.searchExpanded, "-ml-3"))}
             >
-              <button className="all-unset" aria-label="Toggle navigation" onClick={toggle}>
+              <button className="all-unset" aria-label="Toggle navigation" aria-expanded={open} onClick={toggle}>
                 {open ? <X className="size-5" /> : <Menu className="size-5" />}
               </button>
             </div>
@@ -213,7 +213,7 @@ export const Nav = ({ title, children, footer, headerAction, search, className, 
             <h1 className="w-full truncate text-center text-base">{title}</h1>
             <div className="flex items-center gap-4">
               {headerAction}
-              <button className="all-unset" aria-label="Toggle navigation" onClick={toggle}>
+              <button className="all-unset" aria-label="Toggle navigation" aria-expanded={open} onClick={toggle}>
                 {open ? <X className="size-5" /> : <Menu className="size-5" />}
               </button>
             </div>
