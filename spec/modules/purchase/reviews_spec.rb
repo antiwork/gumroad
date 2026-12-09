@@ -375,6 +375,41 @@ describe Purchase::Reviews do
     end
   end
 
+  describe "gifted membership" do
+    let(:product) { create(:membership_product) }
+    let(:gift) { create(:gift, link: product) }
+    let(:subscription) { create(:subscription, link: product, user: nil, credit_card: nil) }
+    let(:gifter_purchase) { create(:membership_purchase, link: product, gift_given: gift, is_gift_sender_purchase: true, is_original_subscription_purchase: true, subscription:) }
+    let(:giftee_purchase) { create(:membership_purchase, link: product, gift_received: gift, is_gift_receiver_purchase: true, is_original_subscription_purchase: false, subscription:) }
+
+    it "lets the giftee review the product the membership is for" do
+      expect(giftee_purchase.allows_review_to_be_counted?).to eq(true)
+      expect(gifter_purchase.allows_review_to_be_counted?).to eq(false)
+      expect(Purchase.where(id: giftee_purchase.id).allowing_reviews_to_be_counted).to eq([giftee_purchase])
+
+      review = giftee_purchase.post_review(rating: 4, message: "Lovely gift")
+
+      expect(review.purchase).to eq(giftee_purchase)
+      expect(review.link).to eq(product)
+      expect(giftee_purchase.reload.original_product_review).to eq(review)
+      expect(gifter_purchase.reload.original_product_review).to eq(review)
+      expect(product.reload.reviews_count).to eq(1)
+      expect(product.average_rating).to eq(4)
+    end
+
+    it "removes the review and the stat when the giftee purchase is refunded" do
+      review = giftee_purchase.post_review(rating: 4)
+      expect(product.reload.average_rating).to eq(4)
+
+      gifter_purchase.mark_giftee_purchase_as_refunded
+
+      expect(giftee_purchase.reload.product_review.reload).to be_deleted
+      expect(product.reload.reviews_count).to eq(0)
+      expect(product.average_rating).to eq(0)
+      expect(review).to be_present
+    end
+  end
+
   describe "#original_product_review" do
     context "when purchase is for a subscription" do
       let!(:original_purchase) { create(:membership_purchase, is_original_subscription_purchase: true) }
