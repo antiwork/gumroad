@@ -303,6 +303,15 @@ module PostBlastSending
   end
 
   def clear_blast_state(keep_quota_decision: false)
+    # Fold in the buffered delivery counters before the keys go: the blast is over either way, so
+    # a row that reads as complete (or stopped) then also reads its final count and last-delivery
+    # time instead of waiting up to a minute for FlushBlastDeliveryDeltasJob. A failure here must
+    # not skip the cleanup, and the buffer survives it for the next flush.
+    begin
+      PostEmailBlast.flush_delivery_delta!(@blast.id)
+    rescue StandardError => e
+      ErrorNotifier.notify(e, blast_id: @blast.id)
+    end
     # The blast is done, so the retry-resume snapshot, the non-opener checkpoint, the
     # pending-recipient count and the per-chunk completion set have served their purpose.
     # Also remove the temporary write-in-progress keys in case a previous attempt died

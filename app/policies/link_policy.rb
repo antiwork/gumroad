@@ -29,6 +29,10 @@ class LinkPolicy < ApplicationPolicy
   end
 
   def update?
+    # The record's owner needs no role lookup: `role_owner_for?` below answers for them anyway, and
+    # the collaborator check ahead of it is a links/affiliates query per row (a mobile product page
+    # of 20 paid 20 of them, all false). Both cheap conditions first, in that order.
+    return true if record.user == user && user.role_owner_for?(seller)
     return true if user.collaborator_for?(record)
     return false if record.user != seller
 

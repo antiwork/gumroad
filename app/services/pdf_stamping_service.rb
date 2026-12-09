@@ -92,6 +92,10 @@ module PdfStampingService
 
   # is_done_pdf_stamping stays set after the first stamp. A later file can still be
   # missing its copy, and the follower must not email until that copy exists.
+  # A file marked unstampable will never get a copy, so it must not count as pending:
+  # the poll would otherwise run its 120 waits and drop the buyer's mail.
+  # stampable_pdf is nullable (nil means unchecked) and MySQL compares NULL to FALSE as NULL, so
+  # the two allowed values are named: true, and nil.
   def stamp_pending?(purchase)
     redirect = purchase.url_redirect
     return false if redirect.blank?
@@ -100,6 +104,7 @@ module PdfStampingService
     return false if product.blank?
 
     product.product_files.alive.pdf.pdf_stamp_enabled
+      .where(stampable_pdf: [true, nil])
       .where.not(id: redirect.alive_stamped_pdfs.select(:product_file_id))
       .exists?
   end

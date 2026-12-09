@@ -65,4 +65,41 @@ describe Api::Mobile::ProductsPresenter do
     expect(props_for([draft, unpublished, preorder, published]).map { _1[:status] })
       .to eq(["unpublished", "unpublished", "preorder", "published"])
   end
+
+  it "loads the price, option and thumbnail reads for the whole page instead of per row" do
+    # Three shapes that each read prices and options differently: a plain product with a SKU,
+    # a membership with a tier, and a product with one variant category.
+    products = 3.times.map { |i| create(:product, user: seller, name: "Plain #{i}", price_cents: 500) }
+    products.each { |product| create(:sku, link: product) }
+    2.times do |i|
+      products << create(:membership_product, user: seller, name: "Tier #{i}").tap do |product|
+        create(:variant, variant_category: product.tier_category, name: "T1", price_difference_cents: 300)
+      end
+    end
+    products << create(:product, user: seller, name: "Varied", price_cents: 500).tap do |product|
+      create(:variant, variant_category: create(:variant_category, link: product, title: "Size"), name: "L", price_difference_cents: 200)
+    end
+    products.each { |product| create(:thumbnail, product:) }
+
+    # A row's own read names its one id; the page-wide preload names a list.
+    per_row_queries = []
+    counter = lambda do |*, payload|
+      sql = payload[:sql].to_s
+      next unless sql.start_with?("SELECT")
+      next unless sql.match?(/`(?:link_id|product_id)` = \d+/)
+
+      per_row_queries << sql
+    end
+
+    props = nil
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+      props = props_for(products)
+    end
+
+    expect(props.size).to eq(6)
+    expect(props.map { _1[:price_formatted] }).to eq(["$5", "$5", "$5", "$1+ a month", "$1+ a month", "$7"])
+    expect(props.map { _1[:thumbnail_url] }).to all(be_present)
+    expect(per_row_queries).to be_empty,
+                               "Expected zero per-row SELECTs for prices, options and thumbnails, got:\n#{per_row_queries.join("\n")}"
+  end
 end
