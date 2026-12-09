@@ -363,7 +363,7 @@ class Installment < ApplicationRecord
   def displayed_name
     return name if name.present?
 
-    truncate(strip_tags(message), separator: " ", length: 48)
+    truncate(TextScrubber.plain_text(message), separator: " ", length: 48)
   end
 
   def truncated_description
@@ -1295,7 +1295,7 @@ class Installment < ApplicationRecord
     # becomes `Hello World`.
     spaced_message = message.split(%r{</p>|<br\s*/?>}i).join(" ")
 
-    strip_tags(spaced_message)
+    TextScrubber.plain_text(spaced_message)
       .squish
       .truncate(200, separator: " ", omission: "...")
   end

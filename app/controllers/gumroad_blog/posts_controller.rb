@@ -77,7 +77,7 @@ class GumroadBlog::PostsController < GumroadBlog::BaseController
     # Keep words apart where block elements used to be: stripping tags alone runs
     # "<p>one</p><p>two</p>" together into "onetwo".
     spaced_body = @post.message.to_s.gsub(%r{</(?:p|div|h[1-6]|li|blockquote|tr|td)>|<br\s*/?>}i, " ")
-    plain_body = helpers.strip_tags(spaced_body)
+    plain_body = TextScrubber.plain_text(spaced_body)
     @seo_article_fallback = { title: @post.name, html: helpers.simple_format(ERB::Util.html_escape(plain_body)) }
 
     render inertia: "GumroadBlog/Posts/Show", props: post_presenter.post_component_props

@@ -18,7 +18,7 @@ class RefundPolicy < ApplicationRecord
 
   belongs_to :seller, class_name: "User"
 
-  stripped_fields :title, :fine_print, transform: -> { ActionController::Base.helpers.strip_tags(_1) }
+  stripped_fields :title, :fine_print, transform: -> { TextScrubber.plain_text(_1) }
 
   validates_presence_of :seller
   validates :fine_print, length: { maximum: 3_000 }
@@ -158,7 +158,7 @@ class RefundPolicy < ApplicationRecord
         parameters: {
           messages: [
             { role: "system", content: fine_print_classifier_instructions },
-            { role: "user", content: { untrusted_fine_print: fine_print }.to_json },
+            { role: "user", content: { untrusted_fine_print: TextScrubber.plain_text(fine_print) }.to_json },
           ],
           model: FINE_PRINT_CLASSIFICATION_MODEL,
           temperature: 0.0,

@@ -158,7 +158,7 @@ class ProductPublishSchedule < ApplicationRecord
         status: outcome,
         claimed_at: nil,
         published_at: (Time.current if outcome == "published"),
-        failure_message: (ActionController::Base.helpers.strip_tags(failure_message).truncate(250) if failure_message),
+        failure_message: (TextScrubber.plain_text(failure_message).truncate(250) if failure_message),
         updated_at: Time.current
       )
       return if finished.zero?
