@@ -91,6 +91,17 @@ describe Api::Mobile::ProductsController do
       expect(response.parsed_body["products"].map { _1["id"] }).to eq([brand_product.unique_permalink])
     end
 
+    it "answers the list without an Elasticsearch call, so an ES outage cannot 500 the screen" do
+      create(:product, user: @seller, name: "First")
+      create(:product, user: @seller, name: "Second")
+      allow(PurchaseSearchService).to receive(:search).and_raise(Faraday::TimeoutError.new("timed out"))
+
+      get :index, params: @params
+
+      expect(response).to be_successful
+      expect(response.parsed_body["products"].map { _1["name"] }).to eq(["Second", "First"])
+    end
+
     it "returns 401 when the access token is invalid" do
       get :index, params: @params.merge(access_token: "invalid")
 
