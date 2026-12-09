@@ -64,7 +64,11 @@ describe("PageHeader", () => {
       renderSection(true);
       expect(titleHiddenOnWideScreens()).toBe(true);
       expect(tabsHiddenOnWideScreens()).toBe(true);
-      expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
+      // The actions move right by their own margin. `justify-end` on the row would move the hidden
+      // title too, past the page's edge where the header has no padding.
+      const actions = screen.getByRole("button", { name: "Export" }).parentElement;
+      expect(actions?.classList.contains("lg:ml-auto")).toBe(true);
+      expect(actions?.parentElement?.classList.contains("lg:justify-end")).toBe(false);
     });
 
     it("keeps a title the sidebar does not name while its tabs move there", () => {
@@ -98,9 +102,9 @@ describe("PageHeader", () => {
       expect(heading.classList.contains("lg:sr-only")).toBe(false);
       expect(screen.getByText("Sales").classList.contains("lg:hidden")).toBe(true);
       expect(screen.getByText("All sales (7)").classList.contains("max-lg:hidden")).toBe(true);
-      // The list's name takes the left of the row, so the actions are not pulled to the right on their own.
-      expect(heading.parentElement?.classList.contains("lg:justify-end")).toBe(false);
+      // The list's name takes the left of the row, which is what holds the actions on the right.
       expect(heading.nextElementSibling?.contains(screen.getByRole("button", { name: "Export" }))).toBe(true);
+      expect(heading.nextElementSibling?.classList.contains("lg:ml-auto")).toBe(false);
       cleanup();
 
       for (const [enabled, props] of [

@@ -65,7 +65,7 @@ export const PageHeader = React.forwardRef<
           // As tall as a default control with or without actions, so the tabs hold their place.
           // On a phone the actions take a full row below the title, so a long title cannot squeeze them.
           enhanced && "max-md:min-h-12 max-sm:flex-col max-sm:items-stretch lg:min-h-12 lg:gap-6",
-          titleInSidebar && !listHeading && "lg:min-h-0 lg:justify-end",
+          titleInSidebar && !listHeading && "lg:min-h-0",
         )}
       >
         <h1
@@ -92,6 +92,10 @@ export const PageHeader = React.forwardRef<
           className={classNames(
             "grid flex-1 grid-cols-2 gap-2 has-[>*:only-child]:grid-cols-1 sm:flex sm:flex-none md:-my-2",
             enhanced && "empty:hidden lg:my-0 lg:min-w-0 lg:flex-wrap lg:items-center lg:justify-end",
+            // Not `justify-end` on the row: the hidden title would take its place from the row's end.
+            // With no actions the header has no padding, so sr-only's -1px margin would put the title
+            // past the page's edge and the page would scroll sideways.
+            titleInSidebar && !listHeading && "lg:ml-auto",
           )}
         >
           {empty && enhanced ? null : actions}

@@ -334,13 +334,23 @@ describe "Dashboard sidebar search", type: :system, js: true do
       page.current_window.resize_to(*original_size)
     end
 
+    it "does not scroll a page sideways where its header hides the title" do
+      [dashboard_path, products_path, settings_main_path].each do |path|
+        visit path
+        expect(page).to have_css("main header h1", visible: :all)
+        sideways = page.evaluate_script("(main => main.scrollWidth - main.clientWidth)(document.querySelector('main'))")
+        expect(sideways).to eq(0), "#{path} scrolls sideways by #{sideways}px"
+      end
+    end
+
     describe "a form's save button" do
       def bottom(element)
         element.rect.y + element.rect.height
       end
 
+      # The bottom of what main shows: its box, less a scrollbar along that edge where scrollbars take room.
       def main_bottom
-        page.evaluate_script("document.querySelector('main').getBoundingClientRect().bottom")
+        page.evaluate_script("(main => main.getBoundingClientRect().top + main.clientTop + main.clientHeight)(document.querySelector('main'))")
       end
 
       it "ends the settings form, and stays in view above the page's bottom edge as the form scrolls" do
