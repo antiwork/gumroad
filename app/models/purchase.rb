@@ -6,7 +6,7 @@ class Purchase < ApplicationRecord
   include Rails.application.routes.url_helpers
   include ActionView::Helpers::DateHelper, CurrencyHelper, ProductsHelper, PurchaseErrorCode,
           ExternalId, JsonData, TimestampScopes, Accounting, Blockable, CardCountrySource, Targeting,
-          Refundable, Reviews, PingNotification, Searchable, Risk, ChargebackRingSignal,
+          Refundable, Reviews, PingNotification, Searchable, Risk, ChargebackRingSignal, YoungAccountBasketHold,
           CreatorAnalyticsCallbacks, FlagShihTzu, AfterCommitEverywhere, CompletionHandler, Integrations,
           ChargeEventsHandler, AudienceMember, Reportable, Recommended, CustomFields, Charge::Disputable,
           Charge::Chargeable, Charge::Refundable, DisputeWinCredits, Order::Orderable, Paypal, Receipt, UnusedColumns, SecureExternalId,
@@ -89,6 +89,12 @@ class Purchase < ApplicationRecord
   }.freeze
 
   attr_json_data_accessor :locale, default: -> { "en" }
+  # Where a GDPR erasure run leaves the browser GUIDs of a guest buyer whose GUID steps it could not
+  # finish, because that same run nulls the `browser_guid` column they came from. A rerun reads them
+  # to retry those steps and the run that finishes them drops the key; the key's presence is itself
+  # the marker that work is still owed. Read and written in bulk by GdprBuyerErasureService, so there
+  # is no accessor here: it would only ever see a single row at a time.
+  GDPR_BROWSER_GUIDS_KEY = "gdpr_browser_guids"
   attr_json_data_accessor :card_country_source
   attr_json_data_accessor :chargeback_reason
   attr_json_data_accessor :perceived_price_cents
@@ -309,6 +315,7 @@ class Purchase < ApplicationRecord
                                                                                                                                    purchase.not_charged_and_not_free_trial?
                                                                                                                                  }
     after_transition any => :successful, :do => :block_fraudulent_free_purchases!
+    after_transition any => :successful, :do => :hold_for_young_account_basket!
     after_transition any => %i[successful not_charged gift_receiver_purchase_successful], :do => :schedule_order_review_reminder
     after_transition any => NON_GIFT_SUCCESS_STATES.map(&:to_sym), :do => :schedule_indian_card_mandate_registration_check
     after_transition any => any, :do => :log_transition
@@ -692,7 +699,8 @@ class Purchase < ApplicationRecord
                 :is_applying_plan_change, :setup_intent, :charge_intent, :setup_future_charges, :skip_preparing_for_charge,
                 :installment_plan, :authenticated_offer_code_buyer, :ip_location_inherited,
                 :submitted_pre_discount_price_cents, :once_per_cart_discount_allocation, :offer_code_cart_quantity,
-                :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase
+                :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase,
+                :eur_native_usd_transfer_merchant_account
 
   delegate :email, :name, to: :seller, prefix: "seller"
   delegate :name, to: :link, prefix: "link", allow_nil: true
@@ -968,16 +976,18 @@ class Purchase < ApplicationRecord
     .order(id: :desc)
     .includes(:preorder, :purchaser, :seller, :subscription, :link, url_redirect: { purchase: { link: [:user, :thumbnail_alive, { display_asset_previews: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } } }] } })
   }
-  scope :for_library, lambda {
+  # Purchases that still give their buyer access to the product. The gift sender's own leg is
+  # included: the library hides it only because the giftee's leg stands in for it.
+  scope :granting_access, lambda {
     all_success_states
       .not_is_additional_contribution
       .not_recurring_charge
-      .not_is_gift_sender_purchase
       .not_refunded_except_subscriptions
       .not_chargedback_or_chargedback_reversed
       .not_is_archived_original_subscription_purchase
       .not_is_access_revoked
   }
+  scope :for_library, -> { granting_access.not_is_gift_sender_purchase }
   # The rows the buyer's library can actually render. LibraryPresenter loads exactly this set, so
   # anything excluded here has no card there and cannot stand in for a bundle it belongs to.
   scope :visible_in_library, -> { for_library.not_rental_expired.not_is_deleted_by_buyer }
@@ -3985,6 +3995,9 @@ class Purchase < ApplicationRecord
     # the month's sales, one job per sale. The nightly job still pre-warms them; when ramping,
     # run RefreshHighVolumeSellerFeeEligibilityJob for the ramped sellers to cover same-day crossers.
     return unless seller && Feature.active?(:high_volume_seller_fee, seller)
+    # The rate is on for every seller, so this runs on every sale. A free sale adds nothing to the
+    # month's paid total, so it can never be the sale that crosses $20,000: skip the lock and the sum.
+    return if price_cents.to_i <= 0
 
     # A sale that crosses $20k must lower the very next sale's fee, so refresh
     # synchronously while the seller is below the cached threshold. Already-eligible
@@ -5277,13 +5290,23 @@ class Purchase < ApplicationRecord
         # must not move the saved Customer and PaymentMethod to an account that cannot see them.
         MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id)
       else
-        resolved_merchant_account || seller.merchant_account(charge_processor_id) || MerchantAccount.gumroad(charge_processor_id)
+        resolved_merchant_account || eur_native_usd_transfer_account_for(charge_processor_id) ||
+          seller.merchant_account(charge_processor_id) || MerchantAccount.gumroad(charge_processor_id)
       end
       if merchant_account&.is_a_brazilian_stripe_connect_account? && affiliate.present?
         self.error_code = PurchaseErrorCode::BRAZILIAN_MERCHANT_ACCOUNT_WITH_AFFILIATE
         errors.add(:base, "Affiliate sales are not currently supported for this product.")
       end
       calculate_fees
+    end
+
+    # The platform account, when the checkout's signed native-EUR quote moved this
+    # destination-charge seller's charge onto it (Checkout::BuyerCurrencyEligibility::
+    # EUR_NATIVE_USD_TRANSFER_FEATURE_NAME). Set by the charge services from the verified token.
+    def eur_native_usd_transfer_account_for(charge_processor_id)
+      return if charge_processor_id != StripeChargeProcessor.charge_processor_id
+
+      eur_native_usd_transfer_merchant_account
     end
 
     def create_setup_intent(chargeable)

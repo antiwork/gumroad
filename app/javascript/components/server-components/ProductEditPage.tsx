@@ -149,6 +149,7 @@ const createContextValue = (props: Props) => ({
   canCloseMembershipTiers: props.can_close_membership_tiers,
   isListedOnDiscover: props.is_listed_on_discover,
   discoverReasons: props.discover_reasons,
+  setDiscoverEligibility: () => {},
   isPhysical: props.is_physical,
   profileSections: props.profile_sections,
   taxonomies: props.taxonomies,
@@ -573,6 +574,16 @@ const ProductEditPage = (props: Props) => {
   // What the seller has by the time a save's response lands, which the closure's `product` predates.
   const productRef = useRefToLatest(product);
   const [savedWaitlistEnabled, setSavedWaitlistEnabled] = React.useState(props.product.waitlist_enabled);
+  // The Discover gates as the page last heard them. A publish flips `Link#alive?`, so the snapshot
+  // in the page-load props is wrong the moment the publish lands, and the response carries the new
+  // one — see setDiscoverEligibility below.
+  const [discoverEligibility, setDiscoverEligibility] = React.useState<{
+    isListedOnDiscover: boolean;
+    discoverReasons: Record<string, boolean> | undefined;
+  }>({
+    isListedOnDiscover: props.is_listed_on_discover,
+    discoverReasons: props.discover_reasons,
+  });
 
   const updateProduct = (update: Partial<Product> | ((product: Product) => void)) =>
     setProduct((prevProduct) => {
@@ -977,6 +988,8 @@ const ProductEditPage = (props: Props) => {
   const contextValue = React.useMemo(
     () => ({
       ...createContextValue({ ...props, product }),
+      ...discoverEligibility,
+      setDiscoverEligibility,
       setCurrencyType,
       currencyType,
       existingFiles,
@@ -1014,6 +1027,7 @@ const ProductEditPage = (props: Props) => {
       deletedFileIds,
       webAppUploading,
       savedWaitlistEnabled,
+      discoverEligibility,
     ],
   );
 

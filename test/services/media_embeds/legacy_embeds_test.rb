@@ -60,6 +60,29 @@ class MediaEmbeds::LegacyEmbedsTest < ActiveSupport::TestCase
     end
   end
 
+  test "plays a page saved with the text pasted after it" do
+    ["https://youtu.be/Qku-fDzi3Os How we launched", "https://youtu.be/Qku-fDzi3Os.\u00A0", "https://youtu.be/Qku-fDzi3Os\u200F", "www.youtube.com/watch?v=Qku-fDzi3Os"].each do |text|
+      html = %(<iframe src="//cdn.iframe.ly/api/iframe?url=#{CGI.escape(text)}&amp;key=0123abcd"></iframe>)
+
+      assert_equal %(<iframe src="#{YOUTUBE_PLAYER}"></iframe>), MediaEmbeds::LegacyEmbeds.rewrite(html), text
+    end
+  end
+
+  test "reads a page that does not parse as the description's links are read" do
+    {
+      "#{PAGE_URL}\u00A0Read this first:" => PAGE_URL,
+      "#{PAGE_URL}.\u00A0\u00A0" => PAGE_URL,
+      "#{PAGE_URL}    #{PAGE_URL}" => PAGE_URL,
+      "\u200B#{PAGE_URL}\u3000" => PAGE_URL,
+      "example.com/posts/launch" => PAGE_URL,
+      "https://example.com/caf\u00E9?q=\u00FC" => "https://example.com/caf%C3%A9?q=%C3%BC",
+      # A page that parses is read as it was saved.
+      "#{PAGE_URL}?q=two words" => "#{PAGE_URL}?q=two%20words",
+    }.each do |text, page|
+      assert_equal page, MediaEmbeds::LegacyEmbeds.page_uri(text).to_s, text
+    end
+  end
+
   test "asks for the page of a frame that names none" do
     short_link = "https://iframely.net/AbCd1234?theme=dark"
     named = %(<iframe src="//cdn.iframe.ly/api/iframe?url=#{CGI.escape(PAGE_URL)}"></iframe>)
@@ -115,7 +138,7 @@ class MediaEmbeds::LegacyEmbedsTest < ActiveSupport::TestCase
 
   test "takes only a web page as the page" do
     assert_equal PAGE_URL, MediaEmbeds::LegacyEmbeds.page_uri(" #{PAGE_URL} ").to_s
-    ["javascript:alert(1)", "ftp://example.com/file", "https://user:secret@example.com/", "https:///launch", "#{PAGE_URL}/#{"a" * 2_048}", "https://exa mple.com", nil].each do |url|
+    ["javascript:alert(1)", "ftp://example.com/file", "https://user:secret@example.com/", "https:///launch", "#{PAGE_URL}/#{"a" * 2_048}", "https://exa mple.com", "blob:#{PAGE_URL}", nil].each do |url|
       assert_nil MediaEmbeds::LegacyEmbeds.page_uri(url), url
     end
   end

@@ -893,6 +893,52 @@ describe PurchasesController, :vcr do
         expect(response.body.lines.size - 2).to eq(1)
       end
 
+      # A malformed date used to reach `Date.parse` in the export service unparsed and answer a 500
+      # page on the seller's own session. A 400 is the answer, and the CSV must not go out: a
+      # dropped filter would return every sale the seller has to someone who asked for a week.
+      context "when a date filter is not a date" do
+        before do
+          create(:purchase, link: @product, seller: seller, created_at: Time.utc(2023, 6, 15, 12, 0, 0))
+          index_model_records(Purchase)
+        end
+
+        it "answers 400 for a malformed start_time" do
+          get :export, params: { start_time: "garbage" }
+
+          expect(response).to have_http_status(:bad_request)
+          expect(response.parsed_body).to eq("success" => false, "error" => "Invalid start_time.")
+          expect(response.body).not_to include("Purchase ID")
+        end
+
+        it "answers 400 for a date that does not exist" do
+          get :export, params: { end_time: "2026-02-30" }
+
+          expect(response).to have_http_status(:bad_request)
+          expect(response.parsed_body).to eq("success" => false, "error" => "Invalid end_time.")
+        end
+
+        it "answers 400 for a nested start_time param instead of raising TypeError" do
+          get :export, params: { start_time: { a: "1" } }
+
+          expect(response).to have_http_status(:bad_request)
+          expect(response.parsed_body).to eq("success" => false, "error" => "Invalid start_time.")
+        end
+
+        it "answers 400 for an array end_time param" do
+          get :export, params: { end_time: ["2023-06-10"] }
+
+          expect(response).to have_http_status(:bad_request)
+          expect(response.parsed_body).to eq("success" => false, "error" => "Invalid end_time.")
+        end
+
+        it "still accepts a valid range" do
+          get :export, params: { start_time: "2023-06-10", end_time: "2023-06-20" }
+
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include("Purchase ID")
+        end
+      end
+
       it "filters out non-charged sales, and sales from other sellers" do
         create(:purchase)
         create(:failed_purchase, link: @product)

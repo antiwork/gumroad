@@ -54,6 +54,78 @@ describe Api::V2::UtmLinksController do
         expect(result.first["enabled"]).to eq(false)
       end
 
+      it "loads every link's destination in a fixed number of queries, however many links there are" do
+        # One example per destination shape: a product and a post need their own row, and the
+        # profile and subscribe pages have no target row at all and read the seller instead.
+        product = create(:product, user: @user)
+        post = create(:installment, seller: @user)
+        create(:utm_link, seller: @user, target_resource_type: :product_page, target_resource_id: product.id, utm_campaign: "product")
+        create(:utm_link, seller: @user, target_resource_type: :post_page, target_resource_id: post.id, utm_campaign: "post")
+        create(:utm_link, seller: @user, target_resource_type: :profile_page, utm_campaign: "profile")
+        create(:utm_link, seller: @user, target_resource_type: :subscribe_page, utm_campaign: "subscribe")
+        row_queries = /FROM `(utm_links|users|links|installments)`/
+
+        four_links = count_queries(matching: row_queries) { get @action, params: @params }
+
+        4.times do |n|
+          more = create(:product, user: @user)
+          create(:utm_link, seller: @user, target_resource_type: :product_page, target_resource_id: more.id, utm_campaign: "product-#{n + 2}")
+          create(:utm_link, seller: @user, target_resource_type: :subscribe_page, utm_campaign: "subscribe-#{n + 2}")
+        end
+
+        expect(count_queries(matching: row_queries) { get @action, params: @params }).to eq(four_links)
+      end
+
+      describe "pagination" do
+        before { stub_const("Api::V2::UtmLinksController::RESULTS_PER_PAGE", 2) }
+
+        it "returns no page key when everything fits on one page" do
+          create_list(:utm_link, 2, seller: @user)
+
+          get @action, params: @params
+          expect(response.parsed_body["utm_links"].size).to eq(2)
+          expect(response.parsed_body).not_to have_key("next_page_key")
+          expect(response.parsed_body).not_to have_key("next_page_url")
+        end
+
+        it "walks every link exactly once, newest first, including links that share a created_at" do
+          same_time = 1.day.ago.change(usec: 0)
+          links = [
+            create(:utm_link, seller: @user, created_at: 3.days.ago),
+            create(:utm_link, seller: @user, created_at: same_time),
+            create(:utm_link, seller: @user, created_at: same_time),
+            create(:utm_link, seller: @user, created_at: same_time),
+            create(:utm_link, seller: @user, created_at: 1.hour.ago),
+          ]
+          expected = links.sort_by { [-_1.created_at.to_r, -_1.id] }.map(&:external_id)
+
+          seen = []
+          page_key = nil
+          pages = 0
+          loop do
+            get @action, params: @params.merge(page_key:).compact
+            expect(response).to be_successful
+            body = response.parsed_body
+            expect(body["utm_links"].size).to be <= 2
+            seen.concat(body["utm_links"].map { _1["id"] })
+            pages += 1
+            page_key = body["next_page_key"]
+            break if page_key.nil?
+            expect(body["next_page_url"]).to include("page_key=#{CGI.escape(page_key)}")
+            expect(body["next_page_url"]).not_to include("access_token")
+          end
+
+          expect(pages).to eq(3)
+          expect(seen).to eq(expected)
+        end
+
+        it "rejects a malformed page key" do
+          get @action, params: @params.merge(page_key: "not-a-key")
+          expect(response).to have_http_status(:bad_request)
+          expect(response.parsed_body["error"]).to eq("Invalid page_key.")
+        end
+      end
+
       it "does not return another seller's links" do
         create(:utm_link, title: "Theirs")
         get @action, params: @params

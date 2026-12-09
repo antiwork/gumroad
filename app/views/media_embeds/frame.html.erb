@@ -16,14 +16,19 @@
       <%# Underlined the way Gumroad marks a link, so the card reads as one that opens the page. %>
       .host { font-weight: bold; text-decoration: underline; }
       .path { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; opacity: 0.7; }
+      video { display: block; width: 100%; height: 100%; background: #000; }
     </style>
   </head>
   <body>
-    <a href="<%= @page %>" target="_blank" rel="noopener noreferrer nofollow">
-      <span class="host"><%= @page.host.delete_prefix("www.") %></span>
-      <% if @path %>
-        <span class="path"><%= @path %></span>
-      <% end %>
-    </a>
+    <% if @video %>
+      <video src="<%= @page %>" controls playsinline preload="metadata"></video>
+    <% else %>
+      <a href="<%= @page %>" target="_blank" rel="noopener noreferrer nofollow">
+        <span class="host"><%= @page.host.delete_prefix("www.") %></span>
+        <% if @path %>
+          <span class="path"><%= @path %></span>
+        <% end %>
+      </a>
+    <% end %>
   </body>
 </html>

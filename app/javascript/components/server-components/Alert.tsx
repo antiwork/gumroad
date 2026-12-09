@@ -27,8 +27,18 @@ const isAlertPayload = (value: unknown): value is AlertPayload =>
   (value.html === undefined || isBoolean(value.html)) &&
   (value.position === undefined || isOneOf(value.position, ["top", "bottom"]));
 
-const ToastAlert = ({ initial }: { initial: AlertPayload | null }) => {
-  const [alert, setAlert] = React.useState<AlertPayload | null>(initial);
+const ToastAlert = ({
+  initial,
+  defaultPosition = "top",
+  className,
+}: {
+  initial: AlertPayload | null;
+  defaultPosition?: AlertPayload["position"];
+  className?: string | undefined;
+}) => {
+  const [alert, setAlert] = React.useState<AlertPayload | null>(() =>
+    initial ? { ...initial, position: initial.position ?? defaultPosition } : null,
+  );
   const [isVisible, setIsVisible] = React.useState(!!initial);
   const [isClosing, setIsClosing] = React.useState(false);
   const timerRef = React.useRef<number | null>(null);
@@ -55,8 +65,8 @@ const ToastAlert = ({ initial }: { initial: AlertPayload | null }) => {
   useGlobalEventListener("message", (event: MessageEvent) => {
     if (event.origin !== window.location.origin) return;
     if (hasType(event.data, "alert") && isAlertPayload(event.data.payload)) {
-      const newAlert = event.data.payload;
-      if ((newAlert.position ?? "top") !== (alert?.position ?? "top")) isHoveringRef.current = false;
+      const newAlert = { ...event.data.payload, position: event.data.payload.position ?? defaultPosition };
+      if (newAlert.position !== alert?.position) isHoveringRef.current = false;
       setAlert(newAlert);
       setIsClosing(false);
       setIsVisible(true);
@@ -82,9 +92,10 @@ const ToastAlert = ({ initial }: { initial: AlertPayload | null }) => {
       className={classNames(
         "fixed left-1/2 z-100 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded bg-background shadow md:max-w-md starting:translate-y-(--toast-offset)",
         isBottom
-          ? "bottom-[calc(1rem+env(safe-area-inset-bottom))] [--toast-offset:calc(100%+var(--spacer-4)+env(safe-area-inset-bottom))]"
+          ? "bottom-[calc(var(--toast-bottom,1rem)+env(safe-area-inset-bottom))] [--toast-offset:calc(100%+var(--toast-bottom,1rem)+env(safe-area-inset-bottom))]"
           : "top-4 [--toast-offset:calc(-100%-var(--spacer-4))]",
         isVisible ? "visible translate-y-0" : "invisible translate-y-(--toast-offset)",
+        className,
       )}
       style={{
         transition: isClosing ? "all 0.15s ease-out" : "all 0.3s ease-out 0.5s",

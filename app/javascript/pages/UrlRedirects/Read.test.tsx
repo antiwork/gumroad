@@ -10,6 +10,7 @@ import Read, {
   canResumePdfFromLocation,
   downloadEpubArchive,
   ensureDefiniteReaderHeight,
+  leaveReader,
   syncPinnedReaderHeight,
 } from "./Read";
 
@@ -968,5 +969,31 @@ describe("stored and live reading positions", () => {
     expect(isStoredMediaLocation({ unit: "chapters" })).toBe(false);
     expect(isStoredMediaLocation({ unit: null })).toBe(false);
     expect(isStoredMediaLocation([])).toBe(false);
+  });
+});
+
+describe("leaving the reader", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("goes back when the tab has a page to go back to", () => {
+    vi.spyOn(window.history, "length", "get").mockReturnValue(2);
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+
+    leaveReader();
+
+    expect(back).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("closes a tab that was opened on the reader, where there is nothing to go back to", () => {
+    vi.spyOn(window.history, "length", "get").mockReturnValue(1);
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+
+    leaveReader();
+
+    expect(close).toHaveBeenCalledOnce();
+    expect(back).not.toHaveBeenCalled();
   });
 });

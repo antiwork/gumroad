@@ -17,7 +17,7 @@
     "paths": {
       "$app/*": ["./app/javascript/*"]
     },
-    "types": ["grecaptcha", "facebook-pixel", "google.analytics", "gtag.js", "vite/client", "jwplayer"],
+    "types": ["grecaptcha", "facebook-pixel", "google.analytics", "gtag.js", "vite/client"],
     "allowJs": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,

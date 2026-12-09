@@ -65,9 +65,14 @@ class PaypalController < ApplicationController
     authorize [:settings, :payments, current_seller], :paypal_connect?
 
     paypal_merchant_account_manager = PaypalMerchantAccountManager.new
-    response = paypal_merchant_account_manager.create_partner_referral(current_seller, paypal_connect_settings_payments_url)
+    # The return URL is a GET that PayPal sends the seller's browser back to, so it cannot carry a CSRF
+    # token. We mint the tracking id here, keep it in this browser's session, and the return only counts
+    # when it brings the same id back (Settings::PaymentsController#paypal_connect). gumroad-private#5412.
+    tracking_id = "#{current_seller.external_id}-#{SecureRandom.hex(16)}"
+    response = paypal_merchant_account_manager.create_partner_referral(current_seller, paypal_connect_settings_payments_url, tracking_id:)
 
     if response[:success]
+      session[:paypal_connect_tracking_id] = tracking_id
       redirect_to response[:redirect_url], allow_other_host: true
     else
       redirect_to checkout_form_path, notice: response[:error_message]

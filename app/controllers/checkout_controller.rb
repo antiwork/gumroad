@@ -79,7 +79,9 @@ class CheckoutController < ApplicationController
         option = item[:option_id].present? ? BaseVariant.find_by_external_id(item[:option_id]) : nil
 
         cart_product = cart.cart_products.alive.find_or_initialize_by(product:, option:)
-        cart_product.affiliate = item[:affiliate_id].to_i.zero? ? nil : Affiliate.find_by_external_id_numeric(item[:affiliate_id].to_i)
+        # Scoped: a collaborator id must not be stored on the cart line, where every consumer
+        # (CartPresenter, the checkout payload) expects a direct or global affiliate.
+        cart_product.affiliate = item[:affiliate_id].to_i.zero? ? nil : Affiliate.direct_or_global_affiliates.find_by_external_id_numeric(item[:affiliate_id].to_i)
         accepted_offer = item[:accepted_offer]
         if accepted_offer.present? && accepted_offer[:id].present?
           cart_product.accepted_offer = Upsell.find_by_external_id(accepted_offer[:id])
@@ -264,13 +266,23 @@ class CheckoutController < ApplicationController
     end
 
     RECOMMENDED_PRODUCTS_TIMEOUT_SECONDS = 10
+    # The page asks for 2 or 6. A `limit` that is unreadable, zero or negative gets this, not
+    # an empty list: `take(0)` returns nothing, and a negative one raises.
+    DEFAULT_RECOMMENDED_PRODUCTS_LIMIT = 6
+
+    def recommended_products_limit
+      requested = Integer(params[:limit], 10, exception: false)
+      return DEFAULT_RECOMMENDED_PRODUCTS_LIMIT if requested.nil? || requested <= 0
+
+      requested
+    end
 
     def recommended_products
       args = {
         purchaser: logged_in_user,
         cart_product_ids: browser_cart_product_ids,
         recommender_model_name: session[:recommender_model_name],
-        limit: Integer(params[:limit], 10, exception: false) || 6,
+        limit: recommended_products_limit,
         recommendation_type: params[:recommendation_type],
       }
 

@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "shared_examples/authorize_called"
+require "inertia_rails/rspec"
 
 describe ProductFilesUtilityController, :vcr do
   describe "GET external_link_title", :skip_ssrf_stub do
@@ -191,6 +192,103 @@ describe ProductFilesUtilityController, :vcr do
         expect(response).to redirect_to(edit_link_url(product.unique_permalink))
         expect(flash[:warning]).to eq("This file is no longer available. Please re-upload it.")
       end
+    end
+  end
+
+  describe "GET read_product_file", inertia: true do
+    let(:seller) { create(:named_seller) }
+    let(:product) { create(:product, user: seller) }
+    let(:file) { create(:readable_document, link: product, display_name: "Field guide") }
+
+    include_context "with user signed in as admin for seller"
+
+    before do
+      allow_any_instance_of(described_class).to receive(:signed_download_url_for_s3_key_and_filename)
+        .with(file.s3_key, file.s3_filename, cache_group: "read").and_return("https://example.com/read.pdf")
+    end
+
+    it "fails if user is not logged in" do
+      sign_out(seller)
+      get :read_product_file, params: { product_id: product.external_id, product_file_id: file.external_id }
+      expect(response).to redirect_to(login_path(next: request.fullpath))
+    end
+
+    it_behaves_like "authorize called for action", :get, :read_product_file do
+      let(:record) { product }
+      let(:policy_method) { :edit? }
+      let(:request_params) { { product_id: product.external_id, product_file_id: file.external_id } }
+    end
+
+    it "opens the reader on the seller's own PDF, with no purchase behind it" do
+      get :read_product_file, params: { product_id: product.external_id, product_file_id: file.external_id }
+
+      expect(response).to have_http_status(:success)
+      expect_inertia.to render_component("UrlRedirects/Read")
+      expect(inertia.props).to include(
+        read_id: file.external_id,
+        url: "https://example.com/read.pdf",
+        url_redirect_id: "",
+        purchase_id: nil,
+        product_file_id: file.external_id,
+        latest_media_location: nil,
+        title: "Field guide",
+        file_type: "pdf",
+      )
+    end
+
+    it "does not open a file that is not a PDF" do
+      video = create(:streamable_video, link: product)
+
+      expect do
+        get :read_product_file, params: { product_id: product.external_id, product_file_id: video.external_id }
+      end.to raise_error(ActionController::RoutingError, "Not Found")
+    end
+
+    it "does not open a file of another seller" do
+      other_file = create(:readable_document, link: create(:product))
+
+      expect do
+        get :read_product_file, params: { product_id: product.external_id, product_file_id: other_file.external_id }
+      end.to raise_error(ActionController::RoutingError, "Not Found")
+    end
+
+    context "when the current user is a collaborator on the product" do
+      let(:affiliate_user) { create(:user) }
+      let!(:collaborator) { create(:collaborator, seller:, affiliate_user:, products: [product]) }
+
+      before do
+        sign_out(user_with_role_for_seller)
+        sign_in(affiliate_user)
+      end
+
+      it "opens the product's own PDF" do
+        get :read_product_file, params: { product_id: product.external_id, product_file_id: file.external_id }
+
+        expect(response).to have_http_status(:success)
+        expect(inertia.props[:url]).to eq("https://example.com/read.pdf")
+      end
+
+      it "does not open a PDF attached to another product of the same seller" do
+        other_file = create(:readable_document, link: create(:product, user: seller))
+
+        expect do
+          get :read_product_file, params: { product_id: product.external_id, product_file_id: other_file.external_id }
+        end.to raise_error(ActionController::RoutingError, "Not Found")
+      end
+    end
+
+    it "sends the seller back to the editor when the stored file is gone" do
+      allow_any_instance_of(described_class).to receive(:signed_download_url_for_s3_key_and_filename)
+        .and_raise(Aws::S3::Errors::NotFound.new(nil, "Not Found"))
+      expect(ErrorNotifier).to receive(:notify).with(
+        instance_of(Aws::S3::Errors::NotFound),
+        context: { product_id: product.id, product_file_id: file.external_id }
+      )
+
+      get :read_product_file, params: { product_id: product.external_id, product_file_id: file.external_id }
+
+      expect(response).to redirect_to(edit_link_url(product.unique_permalink))
+      expect(flash[:warning]).to eq("This file is no longer available. Please re-upload it.")
     end
   end
 

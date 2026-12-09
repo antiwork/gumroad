@@ -627,7 +627,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         create(:ach_account_stripe_succeed, user:)
         create(:tos_agreement, user:)
 
-        StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+        StripeMerchantAccountManager.create_account(user)
 
         create(:user_compliance_info_request, user:, field_needed: UserComplianceInfoFields::Individual::STRIPE_IDENTITY_DOCUMENT_ID)
         expect(user.user_compliance_info_requests.requested.
@@ -645,7 +645,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         create(:ach_account_stripe_succeed, user:)
         create(:tos_agreement, user:)
 
-        StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+        StripeMerchantAccountManager.create_account(user)
 
         expect(user.user_compliance_info_requests.requested.count).to eq(0)
 
@@ -663,7 +663,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         create(:ach_account_stripe_succeed, user:)
         create(:tos_agreement, user:)
 
-        merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+        merchant_account = StripeMerchantAccountManager.create_account(user)
 
         create(:user_compliance_info_request, user:, field_needed: UserComplianceInfoFields::Individual::TAX_ID)
         expect(user.user_compliance_info_requests.requested.
@@ -688,7 +688,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
           create(:tos_agreement, user:)
         end
 
-        let!(:merchant_account) { StripeMerchantAccountManager.create_account(user, passphrase: "1234") }
+        let!(:merchant_account) { StripeMerchantAccountManager.create_account(user) }
 
         before do
           expect(user.merchant_accounts.alive.count).to eq(1)
@@ -2197,7 +2197,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         create(:uae_bank_account, user:)
         create(:tos_agreement, user:)
 
-        StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+        StripeMerchantAccountManager.create_account(user)
         expect(user.merchant_accounts.alive.count).to eq(1)
         expect(user.merchant_accounts.alive.last.charge_processor_merchant_id).to be_present
 

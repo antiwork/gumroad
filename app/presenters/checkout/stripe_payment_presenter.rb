@@ -74,6 +74,17 @@ class Checkout::StripePaymentPresenter
       return client_confirm_props unless quoted && !client_confirm_quote_remount?
     end
 
+    # A membership listed in the buyer's own currency has no FX quote to mount from, and a
+    # recurring cart never reaches client-confirm. Mount this server-confirm element in the
+    # listed currency so the charge and the price the buyer was shown are the same amount.
+    if direct_listed_membership_shape?(checkout_items)
+      return payment_element_props(
+        STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
+        direct_listed_membership: true,
+        disable_wallets: true
+      )
+    end
+
     if buyer_currency_presentment_element_shape?(checkout_items)
       return payment_element_props(
         STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
@@ -122,7 +133,9 @@ class Checkout::StripePaymentPresenter
       }
     end
 
-    def payment_element_props(stripe_elements_mode, buyer_currency_presentment: false, disable_wallets: false)
+    def payment_element_props(stripe_elements_mode, buyer_currency_presentment: false, disable_wallets: false, direct_listed_membership: false)
+      listed_currency = direct_listed_membership ? items.first[:product_currency].to_s.downcase : nil
+      listed_rate = direct_listed_membership ? listed_lane_rate(items) : nil
       {
         integration: STRIPE_PAYMENT_ELEMENT_INTEGRATION,
         fallback_reason: nil,
@@ -137,7 +150,7 @@ class Checkout::StripePaymentPresenter
         flat_payment_methods: flat_payment_methods?(disable_wallets),
         elements_options: {
           stripe_elements_mode:,
-          currency: "usd",
+          currency: listed_currency || "usd",
           # True only for the buyer-currency presentment element shape. The browser owns the
           # effective mount currency/amount for that shape because both come from the FX quote
           # in the surcharge response — the same quote whose signed token the charge path later
@@ -159,7 +172,28 @@ class Checkout::StripePaymentPresenter
           # check at purchase (Purchase#validate_purchasing_power_parity). Gate it out up front.
           # A seller can also switch the whole thing off from checkout settings.
           stripe_link_enabled: !link_disabled_for_cart? && !ppp_verification_applies?,
+          **(direct_listed_membership ? direct_listed_membership_options(listed_currency, listed_rate) : {}),
         },
+      }
+    end
+
+    # The listed-currency fields of a same-currency membership element. The signed token carries
+    # the page rate, which is the only rate the charge may convert tax at; the browser returns it
+    # with the surcharge request and the order, and the order refuses a mount without it.
+    def direct_listed_membership_options(currency, rate)
+      {
+        direct_listed_membership: true,
+        presentment_amount_cents: listed_element_amount_cents,
+        listed_currency_display: { currency:, subunit_to_unit: subunit_to_unit(currency) },
+        direct_listed_currency_rate: rate,
+        payment_method_list_token: Checkout::PaymentMethodListToken.issue(
+          payment_method_types: ["card"],
+          sellers:,
+          quoted_payment_method_types: [],
+          inr_payment_method_types: nil,
+          direct_listed_currency: currency,
+          direct_listed_currency_rate: rate,
+        ),
       }
     end
 
@@ -540,6 +574,23 @@ class Checkout::StripePaymentPresenter
 
       items.all? { _1[:product_currency] == buyer_currency } &&
         listed_lane_rates_uniform?(items)
+    end
+
+    # A membership (or a cart with one) priced in the currency the buyer's IP resolves to, in the
+    # subscription ramp. Same lane gates as the direct-listed card shape, plus what the charge-time
+    # decision refuses for a listed signup: a free trial, installments, a preorder, a commission,
+    # shipping. Those carts never get here (fallback_reason_for) or keep the USD element.
+    def direct_listed_membership_shape?(items)
+      return false unless items.any? { _1[:recurrence].present? }
+      return false unless direct_listed_card_shape?(items)
+      return false unless items.all? { Checkout::BuyerCurrencyEligibility.subscriptions_enabled?(_1[:seller]) }
+      return false if items.any? do |item|
+        item[:pay_in_installments] || item[:offers_installment_plan] ||
+          item[:is_preorder] || item[:has_free_trial] || item[:is_physical] ||
+          item[:native_type] == Link::NATIVE_TYPE_COMMISSION || item[:ppp_discounted]
+      end
+
+      true
     end
 
     # A zero rate would render every converted row as 0. Uniformity is not implied by the

@@ -61,6 +61,22 @@ describe Affiliate::Cookies do
         expect(result).to contain_exactly(affiliate, another_affiliate)
       end
 
+      it "ignores a cookie that names a collaborator" do
+        collaborator = create(:collaborator)
+
+        result = Affiliate.by_cookies(cookies.merge(collaborator.cookie_key => Time.current.to_i.to_s))
+
+        expect(result).to contain_exactly(affiliate, another_affiliate)
+      end
+
+      it "returns empty array when the only affiliate cookie names a collaborator" do
+        collaborator = create(:collaborator)
+
+        result = Affiliate.by_cookies(collaborator.cookie_key => Time.current.to_i.to_s)
+
+        expect(result).to be_empty
+      end
+
       it "returns empty array when no affiliate cookies present" do
         empty_cookies = { "_gumroad_guid" => "some-guid" }
         result = Affiliate.by_cookies(empty_cookies)

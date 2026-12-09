@@ -49,6 +49,17 @@ describe PurchaseRefundRequests::EscalateOverdueJob do
     expect(request.reload.escalated_at).to be_nil
   end
 
+  it "escalates a held product's request while the seller's flag is off" do
+    request = create_request(created_at: Time.utc(2026, 11, 4, 12))
+    Feature.deactivate_user(:buyer_refund_requests, seller)
+    product.update!(product_refund_policy_enabled: true)
+    product.find_or_initialize_product_refund_policy.update!(max_refund_period_in_days: 30, refund_approval_required: true)
+
+    described_class.new.perform
+
+    expect(request.reload.escalated_at).to be_present
+  end
+
   it "keeps going when one escalation fails, and retries it on the next run" do
     failing = create_request(created_at: Time.utc(2026, 11, 4, 12))
     other = create_request(created_at: Time.utc(2026, 11, 4, 12))

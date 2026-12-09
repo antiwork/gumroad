@@ -73,14 +73,12 @@ function Stream() {
 
       let lastPlayedId: number | undefined;
       // The item last resumed where the buyer left it. Until then its position is not the buyer's
-      // and must not overwrite the saved one. Kept per item rather than reset on play: the native
-      // player can seek an item before it plays, JW Player only once it does.
+      // and must not overwrite the saved one. Kept per item rather than reset on play, as the player
+      // can seek an item before it plays.
       let resumedItem: number | undefined;
       const playlist = initialPlaylist;
 
       const createdPlayer = await createPlayer(playerId, {
-        width: "100%",
-        height: "100%",
         playlist: playlist.map((video) => ({
           sources: video.sources.map((source) => ({
             file: video.guid == null ? source : source.replace(FAKE_VIDEO_URL_GUID_FOR_OBFUSCATION, video.guid),

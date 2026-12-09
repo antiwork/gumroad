@@ -243,8 +243,9 @@ class LowBalanceProbationRecovery
         .order(id: :desc)
         .first
       return [:missing_probation_history] if version.nil?
-      return [:probation_history_ambiguous, version] unless risk_state_change(version).last == "on_probation"
-      return [:probation_history_ambiguous, version] if user_versions.where("id > ?", version.id).where(object_changes: nil).exists?
+      probation_state = risk_state_change(version).last
+      return [:probation_history_ambiguous, version] unless probation_state == "on_probation"
+      return [:probation_history_ambiguous, version] if later_history_unreadable?(user_versions, version, probation_state)
 
       failure = nil
       chain.each do |comment|
@@ -292,6 +293,30 @@ class LowBalanceProbationRecovery
       return false if candidates.empty?
 
       (candidates - PaperTrail::Version.where(item_type: "Comment", item_id: candidates, event: "create").distinct.pluck(:item_id)).any?
+    end
+
+    # A later version with no change set records no move of its own, but PaperTrail still writes the
+    # row that version started from into `object`, so the state at that moment is still readable. A
+    # version whose pre-image is missing, or names a state other than the probation's, is genuinely
+    # unreadable, and the history is excluded rather than guessed.
+    #
+    # `object` is the PRE-image: it proves what the state was when the version was written, not what
+    # the version left behind. What it cannot see is a move off probation that lost its own change set
+    # and the change set of the move back. Only a live `on_probation` reaches this check, and any
+    # traced move away appears in the next version's pre-image, so that needs two PaperTrail failures
+    # at once.
+    def later_history_unreadable?(user_versions, version, probation_state)
+      user_versions.where("id > ?", version.id).where(object_changes: nil)
+        .pluck(:object).any? { |snapshot| pre_image_risk_state(snapshot) != probation_state }
+    end
+
+    def pre_image_risk_state(snapshot)
+      return nil if snapshot.nil?
+
+      parsed = JSON.parse(snapshot)
+      parsed.is_a?(Hash) ? parsed["user_risk_state"] : nil
+    rescue JSON::ParserError
+      nil
     end
 
     def risk_state_change(version)

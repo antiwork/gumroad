@@ -16,6 +16,7 @@ import { trackCtaClick } from "$app/components/Product/CtaButton";
 import { showAlert } from "$app/components/server-components/Alert";
 import { Avatar } from "$app/components/ui/Avatar";
 import { PageHeader } from "$app/components/ui/PageHeader";
+import { Pill } from "$app/components/ui/Pill";
 import { Placeholder } from "$app/components/ui/Placeholder";
 import { ProductCardGrid } from "$app/components/ui/ProductCardGrid";
 import { FollowButton } from "$app/components/Wishlist/FollowButton";
@@ -31,6 +32,8 @@ export type WishlistItem = {
   rent: boolean;
   purchasable: boolean;
   giftable: boolean;
+  /** The version this row names was deleted by the seller, so the row can no longer be bought or gifted. */
+  variant_unavailable: boolean;
   created_at: string;
 };
 
@@ -147,7 +150,13 @@ const WishlistItemCard = ({
         </>
       }
       badge={
-        item.purchasable ? (
+        item.variant_unavailable ? (
+          <div style={{ position: "absolute", top: "var(--spacer-4)", right: "var(--spacer-4)" }}>
+            <WithTooltip position="top" tip="The seller deleted this version, so it can no longer be bought">
+              <Pill size="small">No longer available</Pill>
+            </WithTooltip>
+          </div>
+        ) : item.purchasable ? (
           <div style={{ position: "absolute", top: "var(--spacer-4)", right: "var(--spacer-4)" }}>
             <WithTooltip position="top" tip="Add to cart">
               <NavigationButton

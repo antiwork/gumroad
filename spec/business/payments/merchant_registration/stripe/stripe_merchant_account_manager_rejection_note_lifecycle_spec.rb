@@ -133,7 +133,7 @@ describe StripeMerchantAccountManager, "#update_account clearing a resolved reje
   let(:user) { create(:user) }
   let!(:user_compliance_info) { create(:user_compliance_info, user:) }
   let!(:tos_agreement) { create(:tos_agreement, user:) }
-  let!(:merchant_account) { described_class.create_account(user, passphrase: "1234") }
+  let!(:merchant_account) { described_class.create_account(user) }
 
   before do
     original_stripe_account_retrieve = Stripe::Account.method(:retrieve)
@@ -155,7 +155,7 @@ describe StripeMerchantAccountManager, "#update_account clearing a resolved reje
     )
     create(:user_compliance_info, user:, individual_tax_id: "111223333")
 
-    described_class.update_account(user, passphrase: "1234")
+    described_class.update_account(user)
 
     expect(user.latest_payout_setup_rejection_note).to be_nil
   end
@@ -171,7 +171,7 @@ describe StripeMerchantAccountManager, "#update_account clearing a resolved reje
     )
     create(:user_compliance_info, user:, city: "Palo Alto")
 
-    described_class.update_account(user, passphrase: "1234")
+    described_class.update_account(user)
 
     expect(user.latest_payout_setup_rejection_note).to be_present
   end

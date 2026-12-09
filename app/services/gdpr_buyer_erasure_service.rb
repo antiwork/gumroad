@@ -5,6 +5,11 @@ class GdprBuyerErasureService
   ANONYMIZED_NAME = GdprDataErasureService::ANONYMIZED_NAME
   ANONYMIZED_VALUE = GdprDataErasureService::ANONYMIZED_VALUE
   SENT_POST_EMAIL_BATCH_SIZE = 1_000
+  # The three steps that key on the guest's browser GUID. They run before the purchases step nulls the
+  # column they read, so they are also the three a rerun cannot rebuild from the row on its own.
+  GUID_STEPS = %i[checkout_page_views discover_searches utm_link_visits].freeze
+  # Where a run that could not finish those steps leaves its GUIDs for the next run.
+  BROWSER_GUID_SNAPSHOT_KEY = Purchase::GDPR_BROWSER_GUIDS_KEY
 
   # Errors raised when a statement contends for a row lock or exceeds the
   # configured statement timeout. On very old guest purchases the erasure can
@@ -48,9 +53,7 @@ class GdprBuyerErasureService
     purchases = Purchase.where(purchaser_id: nil, email: [email, @anonymized_email])
     @purchase_ids = purchases.pluck(:id)
     @credit_card_ids = purchases.where.not(credit_card_id: nil).distinct.pluck(:credit_card_id)
-    candidate_browser_guids = purchases.where.not(browser_guid: nil).distinct.pluck(:browser_guid)
-    shared_browser_guids = candidate_browser_guids.any? ? Purchase.where(browser_guid: candidate_browser_guids).where.not(id: @purchase_ids).distinct.pluck(:browser_guid) : []
-    @browser_guids = candidate_browser_guids - shared_browser_guids
+    @browser_guids = browser_guids_for(purchases)
     @seller_ids = purchases.distinct.pluck(:seller_id)
 
     # Best-effort, per-step erasure. We intentionally do NOT wrap these in a
@@ -61,6 +64,12 @@ class GdprBuyerErasureService
     # skipped and move on. The erasure does its best across everything it can
     # lock, and the admin sees which (if any) tables were deferred.
     {
+      # First: these find the buyer by the browser GUIDs on the purchases, and anonymize_purchases!
+      # nulls them. The search delete raises when the index is down, so a rerun after that failure
+      # has to still find the GUIDs, which it only does while the purchases are untouched.
+      checkout_page_views: -> { erase_checkout_page_views! },
+      discover_searches: -> { anonymize_discover_searches! },
+      utm_link_visits: -> { anonymize_utm_link_visits! },
       purchases: -> { anonymize_purchases! },
       purchase_versions: -> { redact_purchase_versions! },
       events: -> { anonymize_events! },
@@ -76,13 +85,11 @@ class GdprBuyerErasureService
       dispute_evidences: -> { anonymize_dispute_evidences! },
       purchase_custom_fields: -> { anonymize_purchase_custom_fields! },
       credit_cards: -> { anonymize_credit_cards! },
-      discover_searches: -> { anonymize_discover_searches! },
-      utm_link_visits: -> { anonymize_utm_link_visits! },
-      checkout_page_views: -> { erase_checkout_page_views! },
     }.each do |step_name, step|
       run_step(step_name, &step)
     end
 
+    clear_browser_guid_snapshot!
     log_erasure!
 
     { success: true, email: email, anonymized_to: @anonymized_email, counts: counts, skipped: skipped }
@@ -113,8 +120,142 @@ class GdprBuyerErasureService
       "buyer-#{digest}@#{ANONYMIZED_EMAIL_DOMAIN}"
     end
 
+    # The GUIDs to erase by: the column values still on these rows, plus any an earlier run saved in
+    # json_data before nulling that column (#5454, and the same shape as the account path's own
+    # snapshot). A GUID that also appears on another buyer's purchase is dropped, as before: it is a
+    # device cookie and those rows are not this erasure's to touch.
+    def browser_guids_for(purchases)
+      rows = purchases.pluck(:browser_guid, :json_data)
+      saved = rows.flat_map { |(_guid, json_data)| json_data.is_a?(Hash) ? Array(json_data[BROWSER_GUID_SNAPSHOT_KEY]) : [] }
+      candidate = (rows.map(&:first) + saved).compact_blank.uniq
+      if candidate.empty?
+        record_unretryable_snapshot if rows.any? { |(_guid, json_data)| json_data.is_a?(Hash) && json_data.key?(BROWSER_GUID_SNAPSHOT_KEY) }
+        return []
+      end
+
+      shared = Purchase.where(browser_guid: candidate).where.not(id: @purchase_ids).distinct.pluck(:browser_guid)
+      candidate - shared
+    end
+
+    # A row that carries the retry key but no GUID in it is the one case worth reporting: an earlier run
+    # said these steps were still owed and the copy it left is unusable, so this run cannot do the work
+    # and must not read as a clean erasure (#5454 item 2).
+    #
+    # The undetectable case is the one this method cannot fix: a run from before the copy existed
+    # nulled the GUIDs and left nothing behind, and that state is identical to a completed erasure.
+    def record_unretryable_snapshot
+      @browser_guid_snapshot_unusable = true
+      skipped << :browser_guid_snapshot
+      Rails.logger.warn(
+        "GDPR buyer erasure: a browser GUID retry copy for #{@anonymized_email} holds no usable GUID, " \
+        "so the checkout page view, discover search and UTM visit steps cannot be retried from it."
+      )
+    end
+
     def anonymize_purchases!
+      # This statement nulls the column the GUID steps read, so if one of them timed out the only way a
+      # rerun can find those GUIDs is a copy saved now. Written here rather than before the steps so a
+      # run that needs no retry path writes nothing extra.
+      persist_browser_guid_snapshot! if skipped.intersect?(GUID_STEPS)
       counts[:purchases] = Purchase.where(id: @purchase_ids).update_all(purchase_pii)
+    end
+
+    # A GUID step reads the browser_guid column and anonymize_purchases! nulls it, so a rerun could
+    # only find the GUIDs again from a copy. Same shape as the account path's own snapshot: written
+    # before that nulling statement, dropped once every GUID step has finished.
+    #
+    # The copy does outlive a run killed outright between the two calls, which is the price of being
+    # able to retry at all; a GUID is a device cookie and the next run that completes drops it. The
+    # key's presence is itself the marker that steps are owed, so no separate flag can go stale.
+    def persist_browser_guid_snapshot!
+      return if @browser_guids.empty?
+
+      saved = []
+      Purchase.transaction do
+        @purchase_ids.each do |purchase_id|
+          purchase = Purchase.lock.find_by(id: purchase_id)
+          next unless purchase
+
+          json_data = purchase.json_data
+          guids = guids_that_fit(json_data)
+          # nil means not even an empty copy fits this row: writing one would truncate json_data into
+          # JSON nothing can parse, and still not carry the GUIDs. Other rows may still hold the copy.
+          next if guids.nil?
+
+          merged = json_data.merge(BROWSER_GUID_SNAPSHOT_KEY => guids)
+          purchase.update_columns(json_data: merged) unless merged == json_data
+          saved |= guids
+        end
+      end
+      record_incomplete_snapshot!(@browser_guids - saved)
+    rescue *TIMEOUT_ERRORS => e
+      # Contention on the purchases table must not cost the buyer the rest of their erasure (#438).
+      # Recorded as a skip because the retry copy is now missing: if a GUID step also times out, the
+      # rerun has no way back to these GUIDs and someone has to know that.
+      skipped << :browser_guid_snapshot
+      Rails.logger.warn("GDPR buyer erasure: could not save the browser GUID retry copy for #{@anonymized_email} (#{e.class})")
+    end
+
+    # Drops the copy once every GUID step has finished, so a completed erasure keeps no GUID it no
+    # longer needs. A skipped step keeps it for the run that retries.
+    def clear_browser_guid_snapshot!
+      return if skipped.intersect?(GUID_STEPS)
+      # An unusable copy is kept, not dropped: it is the only thing that tells a later run this buyer's
+      # GUID steps were never retried, and dropping it would make the next run read as a clean erasure.
+      return if @browser_guid_snapshot_unusable
+
+      Purchase.transaction do
+        @purchase_ids.each do |purchase_id|
+          purchase = Purchase.lock.find_by(id: purchase_id)
+          next unless purchase&.json_data&.key?(BROWSER_GUID_SNAPSHOT_KEY)
+
+          purchase.update_columns(json_data: purchase.json_data.except(BROWSER_GUID_SNAPSHOT_KEY).presence)
+        end
+      end
+    rescue *TIMEOUT_ERRORS => e
+      # All the GUID steps finished, so this only leaves the retry copy behind: the next run sees the
+      # key, re-runs those three steps as a harmless no-op, and drops it then. Not a skip, because
+      # nothing about the erasure is unfinished.
+      Rails.logger.warn("GDPR buyer erasure: could not drop the browser GUID retry copy for #{@anonymized_email} (#{e.class})")
+    end
+
+    # json_data is a column MySQL truncates on rather than raising, and update_columns skips the
+    # over-length guard a save runs, so a value that does not fit would leave JSON nothing can parse.
+    # Keep the GUIDs that fit beside the row's other keys; nil means the copy does not fit this row at
+    # all, not even empty, so the row must be left alone.
+    def guids_that_fit(existing_json_data)
+      limit = json_data_length_limit
+      return if json_length(existing_json_data, []) > limit
+
+      kept = @browser_guids.dup
+      kept.pop while kept.any? && json_length(existing_json_data, kept) > limit
+      kept
+    end
+
+    def json_length(existing_json_data, guids)
+      JSON.generate(existing_json_data.merge(BROWSER_GUID_SNAPSHOT_KEY => guids)).length
+    end
+
+    # Read off the column rather than hard-coded: a widening migration would otherwise leave this
+    # guard behind, the failure ensure_json_data_fits_column's own comment describes for a cached limit.
+    def json_data_length_limit
+      Purchase.columns_hash["json_data"].limit
+    end
+
+    # A copy that holds some of the GUIDs keeps the retry path alive for those, but the ones it could
+    # not hold are unreachable for ever: a rerun rebuilds its GUIDs from the copy alone, the column
+    # having been nulled by the run that wrote it. Recorded as a skip, with the count carried into the
+    # seller note log_erasure! writes, so a person reads how many were lost instead of only a log line.
+    # Warned once per run: a buyer with many purchase rows would otherwise repeat it per row.
+    def record_incomplete_snapshot!(dropped_guids)
+      return if dropped_guids.empty?
+
+      @browser_guid_snapshot_dropped = dropped_guids.size
+      skipped << :browser_guid_snapshot
+      Rails.logger.warn(
+        "GDPR buyer erasure: kept #{@browser_guids.size - dropped_guids.size} of #{@browser_guids.size} browser GUIDs for " \
+        "#{@anonymized_email} in the retry snapshot; the rest fit in no row of json_data and a rerun cannot reach them."
+      )
     end
 
     # Its own step: a rerun finds the purchases again through @anonymized_email, so a timeout here
@@ -341,7 +482,24 @@ class GdprBuyerErasureService
     end
 
     def log_erasure!
-      skipped_note = skipped.any? ? " #{skipped.size} table(s) were skipped due to lock-wait timeouts and may retain data: #{skipped.join(', ')}." : ""
+      # Two different skips reach this note, so they are stated apart: a timed-out table may still hold
+      # data, while a lost GUID copy means the search-holdings steps cannot be retried from this record.
+      notes = []
+      table_skips = skipped - [:browser_guid_snapshot]
+      if table_skips.any?
+        notes << "#{table_skips.size} table(s) were skipped due to lock-wait timeouts and may retain data: #{table_skips.join(', ')}."
+      end
+      if skipped.include?(:browser_guid_snapshot)
+        notes << if @browser_guid_snapshot_dropped
+          "#{@browser_guid_snapshot_dropped} of the guest's #{@browser_guids.size} browser GUIDs could not be kept in " \
+          "the retry copy, because no purchase's json_data had room for them, so the checkout page view, discover " \
+          "search and UTM visit steps cannot be re-run for those from this record."
+        else
+          "The guest's browser GUID could not be kept or could not be read back for a retry, " \
+          "so the checkout page view, discover search and UTM visit steps cannot be re-run from this record."
+        end
+      end
+      skipped_note = notes.any? ? " #{notes.join(' ')}" : ""
 
       @seller_ids.each do |seller_id|
         seller = User.find_by(id: seller_id)

@@ -107,6 +107,14 @@ describe AffiliateRedirectController do
       subject(:make_request) { get :set_cookie_and_redirect, params: { affiliate_id: direct_affiliate.external_id_numeric } }
     end
 
+    it "404s when the id names a collaborator instead of a direct or global affiliate" do
+      collaborator = create(:collaborator)
+
+      expect do
+        get :set_cookie_and_redirect, params: { affiliate_id: collaborator.external_id_numeric }
+      end.to raise_error(ActionController::RoutingError)
+    end
+
     context "when affiliate has no destination URL set and has multiple products" do
       let(:creator) { create(:named_user) }
       let(:direct_affiliate) { create(:direct_affiliate, seller: creator, products: [create(:product), create(:product)]) }

@@ -5471,6 +5471,51 @@ describe User, :vcr do
       end
     end
 
+    context "with a purchase in a given state" do
+      let(:community_product) { other_product }
+      let!(:community) { create(:community, seller: other_product.user, resource: other_product) }
+      let!(:purchase) { create(:purchase, purchaser: user, link: other_product) }
+
+      it "allows a gift receiver leg, by account" do
+        purchase.update!(is_gift_receiver_purchase: true)
+        purchase.update_columns(purchase_state: "gift_receiver_purchase_successful")
+        expect_parity_with_accessible_communities_ids(true)
+      end
+
+      it "allows a gift receiver leg, by email only" do
+        purchase.update!(is_gift_receiver_purchase: true)
+        purchase.update_columns(purchase_state: "gift_receiver_purchase_successful", purchaser_id: nil, email: user.email)
+        expect_parity_with_accessible_communities_ids(true)
+      end
+
+      it "allows a gift sender leg" do
+        purchase.update!(is_gift_sender_purchase: true)
+        expect_parity_with_accessible_communities_ids(true)
+      end
+
+      %w[not_charged preorder_authorization_successful].each do |state|
+        it "allows #{state}" do
+          purchase.update_columns(purchase_state: state)
+          expect_parity_with_accessible_communities_ids(true)
+        end
+      end
+
+      it "denies a refunded purchase" do
+        purchase.update_columns(stripe_refunded: true)
+        expect_parity_with_accessible_communities_ids(false)
+      end
+
+      it "denies a charged back purchase" do
+        purchase.update_columns(chargeback_date: Time.current)
+        expect_parity_with_accessible_communities_ids(false)
+      end
+
+      it "denies a purchase whose access was revoked" do
+        purchase.update!(is_access_revoked: true)
+        expect_parity_with_accessible_communities_ids(false)
+      end
+    end
+
     it "does not match guest purchases without an email when the user has a nil email" do
       create(:community, seller: other_product.user, resource: other_product)
       create(:purchase, purchaser: nil, link: other_product).update_column(:email, nil)

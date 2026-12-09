@@ -195,11 +195,11 @@ class UrlRedirectsController < ApplicationController
   # Serves a subtitle file to the video player as WebVTT with explicit cue
   # positioning, converting from the seller's stored file (usually .srt) on the
   # fly. The player can't be given the raw stored file: on iOS, Safari always
-  # renders side-loaded captions with WebKit's native renderer (JW Player's
-  # renderCaptionsNatively option is ignored there), and WebKit places cues that
-  # carry no explicit position settings at the right edge of the video instead
-  # of centered at the bottom. Serving VTT with "align:center position:50%" on
-  # every cue is the only fix that works regardless of the player's renderer.
+  # renders side-loaded captions with WebKit's native renderer, and WebKit
+  # places cues that carry no explicit position settings at the right edge of
+  # the video instead of centered at the bottom. Serving VTT with
+  # "align:center position:50%" on every cue is the only fix that works
+  # regardless of the player's renderer.
   # Serve-time conversion also covers every already-uploaded seller file with no
   # backfill. See https://github.com/antiwork/gumroad/issues/6043
   def subtitle_file_vtt

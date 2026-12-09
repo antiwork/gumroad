@@ -7,7 +7,6 @@ require "spec_helper"
 describe StripeMerchantAccountManager, "JP address fields Stripe still requires" do
   include_context "with Stripe API stubs"
 
-  let(:passphrase) { GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD") }
   let(:user) { create(:user) }
   let!(:tos_agreement) { create(:tos_agreement, user:) }
   let(:jp_attributes) do
@@ -43,7 +42,7 @@ describe StripeMerchantAccountManager, "JP address fields Stripe still requires"
     let!(:original_compliance_info) { create(:user_compliance_info, user:, **jp_attributes, city: "大阪市", city_kana: nil) }
 
     before do
-      described_class.create_account(user, passphrase:)
+      described_class.create_account(user)
       user.reload
     end
 
@@ -236,7 +235,7 @@ describe StripeMerchantAccountManager, "JP address fields Stripe still requires"
     let!(:compliance_info) { create(:user_compliance_info, user:) }
 
     before do
-      described_class.create_account(user, passphrase:)
+      described_class.create_account(user)
       user.reload
     end
 
@@ -261,7 +260,7 @@ describe StripeMerchantAccountManager, "JP address fields Stripe still requires"
     end
 
     before do
-      described_class.create_account(user, passphrase:)
+      described_class.create_account(user)
       user.reload
     end
 

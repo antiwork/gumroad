@@ -53,6 +53,39 @@ RSpec.describe Marketing::Eligibility do
     expect(described_class.enabled_for?(build(:user))).to eq(false)
   end
 
+  describe "the Relaunch gate" do
+    let(:program) { Marketing::HoldoutAssignment::RELAUNCH_V1 }
+
+    it "reads the relaunch coin, not the auto-marketing one" do
+      create(:marketing_holdout_assignment, user: seller, marketing_holdout: false)
+      create(:marketing_holdout_assignment, user: seller, program:, marketing_holdout: true)
+      Feature.activate(:relaunch)
+
+      expect(described_class.enabled_for?(seller, flag: :relaunch)).to eq(false)
+    end
+
+    it "lets a treatment seller through when the flag is on for them" do
+      create(:marketing_holdout_assignment, user: seller, program:, marketing_holdout: false)
+      Feature.activate_user(:relaunch, seller)
+
+      expect(described_class.enabled_for?(seller, flag: :relaunch)).to eq(true)
+    end
+
+    it "assigns nobody: a seller outside the cohort is not in the trial" do
+      Feature.activate(:relaunch)
+
+      expect(described_class.enabled_for?(seller, flag: :relaunch)).to eq(true)
+      expect(Marketing::HoldoutAssignment.where(user_id: seller.id).count).to eq(0)
+    end
+
+    it "still fails closed when the flag read stalls" do
+      create(:marketing_holdout_assignment, user: seller, program:, marketing_holdout: false)
+      allow(Flipper).to receive(:enabled?).with(:relaunch, seller).and_raise(RedisClient::ReadTimeoutError.new("Waited 1.0 seconds"))
+
+      expect(described_class.enabled_for?(seller, flag: :relaunch)).to eq(false)
+    end
+  end
+
   # RedisFailOpen re-raises for a gate it has not memoized yet, so a stalled read
   # reaches the caller as an exception rather than as a false.
   [RedisClient::ReadTimeoutError, Redis::TimeoutError].each do |error_class|

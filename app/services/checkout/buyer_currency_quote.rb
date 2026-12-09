@@ -441,6 +441,16 @@ class Checkout::BuyerCurrencyQuote
     nil
   end
 
+  # The merchant account this seller's charge was quoted on, from a signature-checked token, or
+  # nil. Non-authoritative like .quoted_currency_hint: verify! still binds the account.
+  def self.signed_merchant_account_id(token, seller:)
+    return if token.blank? || seller.blank?
+
+    charge_payload_for(verifier.verify(token), seller)["merchant_account_id"]
+  rescue ActiveSupport::MessageVerifier::InvalidSignature, InvalidToken, TypeError, ArgumentError, NoMethodError
+    nil
+  end
+
   def self.verifier
     Rails.application.message_verifier(TOKEN_PURPOSE)
   end
@@ -684,6 +694,14 @@ class Checkout::BuyerCurrencyQuote
       merchant_account = seller.merchant_account(StripeChargeProcessor.charge_processor_id) ||
                          MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id)
       return unless merchant_account&.stripe_charge_processor?
+      # A destination-charge seller in the native EUR USD-transfer ramp is charged on the
+      # platform account, so the token must name that account (gumroad-private#5481).
+      merchant_account = Checkout::BuyerCurrencyEligibility.eur_native_charging_merchant_account(
+        seller:,
+        merchant_account:,
+        buyer_currency:,
+        products: charge_line_items.map(&:product)
+      )
       return unless Checkout::BuyerCurrencyEligibility.supported_merchant_account?(merchant_account, seller:)
       if charge_line_items.any? { _1.product.is_recurring_billing? }
         return unless Checkout::BuyerCurrencyEligibility.indian_card_mandate_presentment_supported?(

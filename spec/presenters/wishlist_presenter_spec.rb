@@ -9,6 +9,16 @@ describe WishlistPresenter do
     let(:wishlist1) { create(:wishlist, name: "My Wishlist 1", user: create(:user, name: "Wishlist 1 User"), discover_opted_out: true) }
     let(:wishlist2) { create(:wishlist, name: "My Wishlist 2") }
 
+    it "loads every followed wishlist's creator and avatar in a fixed number of queries" do
+      row_queries = /FROM `(users|active_storage_attachments|active_storage_blobs)`/
+      create(:wishlist, user: create(:user, :with_avatar))
+      one_wishlist = count_queries(matching: row_queries) { described_class.library_props(wishlists: Wishlist.all, is_wishlist_creator: false) }
+
+      2.times { create(:wishlist, user: create(:user, :with_avatar)) }
+
+      expect(count_queries(matching: row_queries) { described_class.library_props(wishlists: Wishlist.all, is_wishlist_creator: false) }).to eq(one_wishlist)
+    end
+
     before do
       create(:wishlist_product, wishlist: wishlist1)
       create(:wishlist_product, wishlist: wishlist1)
@@ -205,6 +215,7 @@ describe WishlistPresenter do
             ),
             purchasable: true,
             giftable: true,
+            variant_unavailable: false,
             option: nil,
             quantity: 5,
             recurrence: nil,
@@ -218,6 +229,7 @@ describe WishlistPresenter do
             ),
             purchasable: true,
             giftable: true,
+            variant_unavailable: false,
             option: wishlist.wishlist_products.second.variant.to_option,
             quantity: 1,
             recurrence: "monthly",
@@ -331,6 +343,42 @@ describe WishlistPresenter do
     end
   end
 
+  describe "#public_props for a deleted version" do
+    let(:product) { create(:product_with_digital_versions) }
+    let(:wishlist) { create(:wishlist) }
+    let!(:wishlist_product) do
+      create(:wishlist_product, wishlist:, product:, variant: product.alive_variants.first)
+    end
+    let(:other_variant) { product.alive_variants.second }
+
+    it "is not purchasable or giftable once the seller deletes the version" do
+      wishlist_product.variant.mark_deleted!
+
+      item = described_class.new(wishlist:).public_props(request: nil, pundit_user: nil)[:items].sole
+
+      expect(item).to include(purchasable: false, giftable: false, variant_unavailable: true)
+      expect(item[:option]).to include(wishlist_product.variant.to_option)
+    end
+
+    it "is purchasable and giftable again when the seller restores the version" do
+      wishlist_product.variant.mark_deleted!
+      wishlist_product.variant.mark_undeleted!
+
+      expect(described_class.new(wishlist:).public_props(request: nil, pundit_user: nil)[:items].sole)
+        .to include(purchasable: true, giftable: true, variant_unavailable: false)
+    end
+
+    it "leaves the other versions of the same product buyable" do
+      wishlist_product.variant.mark_deleted!
+      create(:wishlist_product, wishlist:, product:, variant: other_variant)
+
+      items = described_class.new(wishlist:).public_props(request: nil, pundit_user: nil)[:items]
+
+      expect(items.map { _1[:variant_unavailable] }).to contain_exactly(true, false)
+      expect(items.map { _1[:purchasable] }).to contain_exactly(false, true)
+    end
+  end
+
   describe "#public_items" do
     let(:wishlist) { create(:wishlist, name: "My Wishlist", user: create(:user, name: "Wishlister")) }
     let(:pundit_user) { SellerContext.logged_out }
@@ -344,7 +392,7 @@ describe WishlistPresenter do
 
       expect(result[:items].length).to eq(2)
       expect(result[:items].first).to include(
-        :id, :product, :option, :recurrence, :quantity, :rent, :created_at, :purchasable, :giftable
+        :id, :product, :option, :recurrence, :quantity, :rent, :created_at, :purchasable, :giftable, :variant_unavailable
       )
       expect(result[:pagination]).to include(
         count: 2,
@@ -525,6 +573,53 @@ describe WishlistPresenter do
 
       it "cannot be followed" do
         expect(described_class.new(wishlist:).card_props(pundit_user:, following: false)[:can_follow]).to eq(false)
+      end
+    end
+
+    context "when the list holds adult products" do
+      let(:wishlist) { create(:wishlist, name: "Mixed List", user: create(:user, name: "Wishlister")) }
+      let!(:clean_products) { create_list(:product, 4) }
+      let!(:adult_product) { create(:product, is_adult: true) }
+      let!(:suspect_seller) { create(:user, name: "Adult Store", all_adult_products: true) }
+      let!(:seller_wide_adult_product) { create(:product, user: suspect_seller) }
+
+      before do
+        # A thumbnail on every product makes each tile's url identify the product.
+        (clean_products + [adult_product, seller_wide_adult_product]).each { create(:thumbnail, product: _1) }
+        clean_products.each { create(:wishlist_product, wishlist:, product: _1) }
+        # Added last, so both adult rows sit inside the card's last-four window.
+        create(:wishlist_product, wishlist:, product: adult_product)
+        create(:wishlist_product, wishlist:, product: seller_wide_adult_product)
+        wishlist.reload
+      end
+
+      def thumbnail_urls(pundit_user)
+        described_class.new(wishlist:)
+          .card_props(pundit_user:, following: false)[:thumbnails]
+          .map { _1[:url] }
+      end
+
+      it "leaves adult products out for a signed-out viewer and backfills the card" do
+        urls = thumbnail_urls(SellerContext.logged_out)
+
+        expect(urls).to eq(clean_products.map(&:thumbnail_or_cover_url))
+        expect(urls).not_to include(adult_product.thumbnail_or_cover_url)
+        expect(urls).not_to include(seller_wide_adult_product.thumbnail_or_cover_url)
+      end
+
+      it "leaves adult products out for a viewer who has not turned adult content on" do
+        viewer = create(:user, show_nsfw_products: false)
+
+        expect(thumbnail_urls(SellerContext.new(user: viewer, seller: viewer))).to eq(clean_products.map(&:thumbnail_or_cover_url))
+      end
+
+      it "shows them to a viewer who has turned adult content on" do
+        viewer = create(:user, show_nsfw_products: true)
+
+        urls = thumbnail_urls(SellerContext.new(user: viewer, seller: viewer))
+
+        expect(urls.size).to eq(WishlistPresenter::CARD_THUMBNAIL_COUNT)
+        expect(urls.last(2)).to contain_exactly(adult_product.thumbnail_or_cover_url, seller_wide_adult_product.thumbnail_or_cover_url)
       end
     end
   end

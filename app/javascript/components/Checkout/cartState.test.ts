@@ -116,6 +116,30 @@ describe("getDiscountedPrice", () => {
     expect(getDiscountedPrice(cart, eligible).discount).toBeNull();
   });
 
+  it("does not count another creator's lines toward a universal code's minimum amount", () => {
+    const otherProduct: Product = {
+      ...product,
+      id: "other-product-id",
+      permalink: "other-product",
+      creator: { ...product.creator, id: "other-seller-id" },
+    };
+    const sellerLine = { ...item, price: 1_000, quantity: 1 };
+    const otherLine = { ...item, product: otherProduct, price: 5_000, quantity: 1 };
+    const universalDiscount = {
+      type: "percent" as const,
+      percents: 30,
+      ...discountConditions,
+      minimum_amount_cents: 4_100,
+    };
+    const cart: CartState = {
+      items: [sellerLine, otherLine],
+      discountCodes: [{ code: "SAVE", products: { product: universalDiscount }, fromUrl: false }],
+    };
+
+    expect(getDiscountedPrice(cart, sellerLine).discount).toBeNull();
+    expect(getDiscountedPrice(cart, sellerLine).price).toBe(1_000);
+  });
+
   it("allocates a cart discount in stable product order", () => {
     const firstItem = { ...item, price: 500, quantity: 1 };
     const secondProduct = { ...product, id: "second-product-id", permalink: "second-product" };

@@ -3,8 +3,10 @@
 # Builds a lapsed seller's comeback in one call (gp#5125): an optional seller-funded discount code
 # and a DRAFT email to their audience, plus a suggested send time.
 #
-# It never publishes or schedules. Scheduling a post enqueues PublishScheduledPostJob, which mails
-# the audience without the seller looking at it; the seller sends from the composer instead.
+# It never publishes. It stores a send only when the seller names the time (`scheduled_send_at`);
+# with no time it leaves a draft and suggests one, so nothing is mailed while the seller has not
+# picked a moment. A schedule goes through SaveInstallmentService, the same path as the composer,
+# which enqueues PublishScheduledPostJob for that time.
 class RelaunchDraftService
   FEATURE = :relaunch
   DISCOUNT_PERCENTS = [0, 20, 25, 30].freeze
@@ -12,6 +14,11 @@ class RelaunchDraftService
   MIN_EXPIRY = 72.hours
   MAX_EXPIRY = 7.days
   SUGGESTED_SEND_HOUR = 10
+  # A relaunch sale runs 72h to 7d, so a send later than this would carry a code that already ended.
+  MAX_SCHEDULE_WINDOW = 30.days
+  # A send time must carry its offset: Time.iso8601 reads an offset-less string in the app's
+  # zone, which would mail the seller's audience hours from the moment they picked.
+  ABSOLUTE_TIME = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})\z/
   MAX_LINKED_PRODUCTS = 3
   OFFER_CODE_NAME = "Comeback sale"
 
@@ -21,7 +28,7 @@ class RelaunchDraftService
     no_audience: "You don't have any customers or followers to email yet.",
   }.freeze
 
-  Result = Struct.new(:installment, :offer_code, :suggested_send_at, :error, :error_code, keyword_init: true) do
+  Result = Struct.new(:installment, :offer_code, :suggested_send_at, :scheduled_send_at, :error, :error_code, keyword_init: true) do
     def success? = error.nil?
   end
 
@@ -29,11 +36,12 @@ class RelaunchDraftService
     Feature.active?(FEATURE, seller)
   end
 
-  def initialize(seller:, discount_percent: nil, expires_in_hours: nil, not_purchased_since: nil, now: Time.current)
+  def initialize(seller:, discount_percent: nil, expires_in_hours: nil, not_purchased_since: nil, scheduled_send_at: nil, now: Time.current)
     @seller = seller
     @discount_percent = discount_percent.presence || DEFAULT_DISCOUNT_PERCENT
     @expires_in_hours = expires_in_hours.presence || MIN_EXPIRY.in_hours.to_i
     @not_purchased_since = not_purchased_since.presence
+    @scheduled_send_at = scheduled_send_at.presence
     @now = now
   end
 
@@ -62,7 +70,11 @@ class RelaunchDraftService
       end
 
       if @not_purchased_since && not_purchased_since_date.nil?
-        failure(:invalid_segment, "Please provide a valid date.")
+        return failure(:invalid_segment, "Please provide a valid date.")
+      end
+
+      if @scheduled_send_at && schedule_time.nil?
+        failure(:invalid_schedule, "Please provide a valid send time in the next #{MAX_SCHEDULE_WINDOW.in_days.to_i} days.")
       end
     end
 
@@ -85,26 +97,30 @@ class RelaunchDraftService
         return failure(:offer_code_invalid, offer_code.errors.full_messages.first)
       end
 
-      # No publish or to_be_published_at, so the service saves a draft and sends nothing.
+      # With no to_be_published_at the service saves a draft and sends nothing. With one, it stores
+      # the schedule and enqueues PublishScheduledPostJob — the seller's own chosen moment.
       service = SaveInstallmentService.new(
         seller:,
         params: ActionController::Parameters.new(
-          installment: {
-            name: subject(offer_code),
-            message: message(offer_code),
-            installment_type: Installment::AUDIENCE_TYPE,
-            not_purchased_since: not_purchased_since_date&.iso8601,
-            send_emails: true,
-            shown_on_profile: false,
-            shown_in_profile_sections: [],
-          }
+          {
+            installment: {
+              name: subject(offer_code),
+              message: message(offer_code),
+              installment_type: Installment::AUDIENCE_TYPE,
+              not_purchased_since: not_purchased_since_date&.iso8601,
+              send_emails: true,
+              shown_on_profile: false,
+              shown_in_profile_sections: [],
+            },
+            to_be_published_at: schedule_time&.iso8601,
+          }.compact
         ),
         installment: nil,
         preview_email_recipient: seller
       )
       return failure(:draft_invalid, service.error) unless service.process
 
-      Result.new(installment: service.installment, offer_code:, suggested_send_at:)
+      Result.new(installment: service.installment, offer_code:, suggested_send_at:, scheduled_send_at: schedule_time)
     end
 
     # A plain shop-wide code, valid from now so an early send still works. Not auto_apply: that
@@ -177,8 +193,32 @@ class RelaunchDraftService
       @suggested_send_at ||= now.in_time_zone(seller.timezone).tomorrow.change(hour: SUGGESTED_SEND_HOUR)
     end
 
+    # The seller's own send time, or nil to leave a draft. A time in the past, a time past the
+    # schedule window, and anything unparseable are refused rather than quietly moved.
+    def schedule_time
+      return @schedule_time if defined?(@schedule_time)
+
+      @schedule_time = parse_schedule_time
+    end
+
+    def parse_schedule_time
+      return if @scheduled_send_at.nil?
+
+      value = @scheduled_send_at.to_s
+      return unless ABSOLUTE_TIME.match?(value)
+
+      time = Time.iso8601(value)
+      return if time <= now
+      return if time > now + MAX_SCHEDULE_WINDOW
+
+      time
+    rescue ArgumentError
+      nil
+    end
+
+    # Counted from the send the seller picked, or from the suggestion when it is still a draft.
     def sale_ends_at
-      suggested_send_at + expiry
+      (schedule_time || suggested_send_at) + expiry
     end
 
     def sale_ends_on

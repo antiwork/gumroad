@@ -1150,6 +1150,7 @@ describe("removing a file from the product", () => {
       Routes: {
         internal_product_existing_product_files_path: () => "/existing_product_files",
         download_product_files_path: () => "/download",
+        read_product_file_path: (productId: string, fileId: string) => `/products/${productId}/read/${fileId}`,
       },
     });
     const library = [

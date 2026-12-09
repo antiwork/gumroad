@@ -72,6 +72,29 @@ class PurchaseRefundRequest < ApplicationRecord
 
   def self.purchase_eligible?(purchase) = ineligibility(purchase).nil?
 
+  # The buyer flow is still behind its flag. A product whose seller turned on the approval hold
+  # uses the flow anyway, because the hold routes support-issued refunds through a request.
+  def self.flow_enabled?(purchase)
+    Feature.active?(:buyer_refund_requests, purchase.seller) || seller_approval_required?(purchase)
+  end
+
+  # Per product only (gp#5420): the switch lives on the product's own refund policy.
+  def self.seller_approval_required?(purchase)
+    product = purchase.link
+    return false if product.nil? || !product.product_refund_policy_enabled?
+
+    product.product_refund_policy&.refund_approval_required? || false
+  end
+
+  # A held refund waits for the seller until its request is escalated or past its deadline.
+  # After that, silence counts as approval: support may refund inside the policy window.
+  def self.awaiting_seller_approval?(purchase)
+    return false unless seller_approval_required?(purchase)
+
+    request = purchase.refund_request
+    request.nil? || !(request.escalated_at? || request.escalation_deadline.past?)
+  end
+
   def self.ineligibility(purchase)
     # Not preorder authorizations: the card is only held, so there is nothing to refund.
     return "not_charged" if !purchase.successful? || purchase.price_cents.to_i <= 0

@@ -30,8 +30,6 @@ export function mountHelpVideos(root: HTMLElement): () => void {
     let completed = false;
 
     void createPlayer(playerId, {
-      width: "100%",
-      aspectratio: "16:9",
       playlist: [
         {
           sources: [{ file: src }],

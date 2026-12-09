@@ -55,5 +55,14 @@ describe AssetPreview do
 
       expect(preview.file.filename.to_s).to eq("cover")
     end
+
+    it "refuses a host whose DNS label is longer than the wire format allows, without fetching it" do
+      allow(SsrfFilter).to receive(:get)
+      preview = build(:asset_preview, link: create(:product), attach: false)
+
+      expect { preview.url = "https://#{"uc59f7" * 11}.example.com/cover.png" }
+        .to raise_error(URI::InvalidURIError, "URL host is not a valid DNS name")
+      expect(SsrfFilter).not_to have_received(:get)
+    end
   end
 end

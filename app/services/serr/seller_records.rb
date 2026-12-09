@@ -3,7 +3,8 @@
 # Collects the SERR seller records for one half-year reporting period.
 #
 # A seller is reportable when their live compliance record puts the legal entity in Australia and
-# they had a paid, successful, non-chargebacked sale in the period. Each seller gets one
+# they had a paid, successful sale in the period that was not lost to a chargeback (a chargeback
+# the seller won is reversed, so that sale still counts). Each seller gets one
 # transaction row per quarter with sales, as the ATO asks for quarterly rows inside the
 # half-year report.
 #
@@ -65,7 +66,12 @@ class Serr::SellerRecords
     def quarterly_totals(user_ids)
       totals = Hash.new { |hash, key| hash[key] = {} }
       quarters.each do |quarter_start, quarter_end|
-        sales = Purchase.successful.not_chargedback
+        # A chargeback the seller won is reversed, so the sale stands and belongs in the quarter it
+        # was made in; only a lost chargeback drops it. not_chargedback_for_tax_reporting is the
+        # wrong scope here: it keeps a lost chargeback's sale in its own period and pairs it with a
+        # separate negative chargeback leg, and this report has no leg to pair it with, so using it
+        # would overstate gross.
+        sales = Purchase.successful.not_chargedback_or_chargedback_reversed
           .where(seller_id: user_ids, created_at: quarter_start.beginning_of_day..quarter_end.end_of_day)
           .where("purchases.price_cents > 0")
         refunded = Refund.effective.joins(:purchase).merge(sales).group("purchases.seller_id").sum("refunds.amount_cents")

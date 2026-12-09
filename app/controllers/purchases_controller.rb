@@ -353,13 +353,22 @@ class PurchasesController < ApplicationController
     end
   end
 
+  # A malformed date filter used to reach the service unparsed and raise out of `Date.parse`, which
+  # answered a 500 page on the seller's own session. Reject it rather than dropping the filter: a
+  # silently dropped range would send a seller who asked for one week a CSV of every sale they have.
   def export
     authorize [:audience, Purchase], :index?
+
+    filters = params.slice(:start_time, :end_time, :product_ids, :variant_ids)
+    [:start_time, :end_time].each do |key|
+      next if filters[key].blank?
+      return render json: { success: false, error: "Invalid #{key}." }, status: :bad_request if DateParamParsing.parse(filters[key]).nil?
+    end
 
     tempfile = Exports::PurchaseExportService.export(
       seller: current_seller,
       recipient: impersonating_user || logged_in_user,
-      filters: params.slice(:start_time, :end_time, :product_ids, :variant_ids),
+      filters:,
       force_async: params[:force_async].present?,
       in_seller_time_zone: params[:in_seller_time_zone].present?,
     )

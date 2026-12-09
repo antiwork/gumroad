@@ -52,9 +52,11 @@ export const PageHeader = React.forwardRef<
         )}
       >
         <h1
+          title={typeof title === "string" ? title : undefined}
           className={classNames(
             "line-clamp-2 text-2xl",
-            !showTitleOnMobile && !enhanced && "hidden! sm:block!",
+            // `max-sm:hidden!` rather than `sm:block!`, which would undo the two-line clamp.
+            !showTitleOnMobile && !enhanced && "max-sm:hidden!",
             enhanced && "lg:min-w-0 lg:text-[2rem] lg:leading-10 lg:font-medium lg:wrap-anywhere",
             titleInSidebar && "lg:sr-only",
           )}

@@ -202,7 +202,9 @@ class Order::ChargeService
   end
 
   def prepare_purchases_for_charge(purchases, card_data_handling_mode, card_data_handling_error, chargeable, credit_card)
+    eur_native_usd_transfer_account = eur_native_usd_transfer_merchant_account_for(purchases, chargeable)
     purchases.each do |purchase|
+      purchase.eur_native_usd_transfer_merchant_account = eur_native_usd_transfer_account
       purchase.card_data_handling_mode = card_data_handling_mode
       purchase.card_data_handling_error = card_data_handling_error
       purchase.chargeable = chargeable
@@ -219,6 +221,24 @@ class Order::ChargeService
     end
 
     chargeable
+  end
+
+  # The platform account when this seller group's signed native-EUR quote was minted on it
+  # (gumroad-private#5481); Purchase#prepare_merchant_account then charges there.
+  def eur_native_usd_transfer_merchant_account_for(purchases, chargeable)
+    return if params[:buyer_currency_quote].blank?
+    return if params[:paypal_order_id].present? || params[:billing_agreement_id].present?
+    return if chargeable.present? && chargeable.charge_processor_id != StripeChargeProcessor.charge_processor_id
+
+    seller = purchases.first&.seller
+    return if seller.blank?
+
+    Checkout::BuyerCurrencyEligibility.eur_native_usd_transfer_merchant_account(
+      seller:,
+      merchant_account: seller.merchant_account(StripeChargeProcessor.charge_processor_id),
+      quote_token: params[:buyer_currency_quote],
+      purchases:
+    )
   end
 
   def setup_for_future_charges_without_charging(purchases, chargeable, card_already_saved)

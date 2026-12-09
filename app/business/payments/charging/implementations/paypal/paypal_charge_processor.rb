@@ -438,7 +438,10 @@ class PaypalChargeProcessor
     if paypal_rest_api.successful_response?(api_response)
       open_struct_to_hash(api_response.result).as_json
     else
-      raise ChargeProcessorError, build_error_message(api_response.status_code, api_response.result)
+      message = build_error_message(api_response.status_code, api_response.result)
+      raise ChargeProcessorOrderNotFoundError, message if order_not_found_response?(api_response)
+
+      raise ChargeProcessorError, message
     end
   end
 
@@ -640,6 +643,11 @@ class PaypalChargeProcessor
       error_message = PaypalChargeProcessor.build_error_message("Failed PayPal create order: ", paypal_rejection_description(api_response))
       raise build_paypal_rejection(determine_create_order_error(api_response), error_message, api_response)
     end
+  end
+
+  # A 404 alone is not enough: only PayPal's own RESOURCE_NOT_FOUND says the order is gone.
+  def self.order_not_found_response?(api_response)
+    api_response.status_code == 404 && api_response.result.try(:name) == "RESOURCE_NOT_FOUND"
   end
 
   def self.capture(order_id:, billing_agreement_id: nil)
@@ -1137,6 +1145,8 @@ class PaypalChargeProcessor
         ChargeProcessorUnavailableError
       elsif api_response.result.name == "UNPROCESSABLE_ENTITY" && issue == "AGREEMENT_ALREADY_CANCELLED"
         ChargeProcessorPayerCancelledBillingAgreementError
+      elsif api_response.result.name == "UNPROCESSABLE_ENTITY" && issue == "ORDER_ALREADY_CAPTURED"
+        ChargeProcessorOrderAlreadyCapturedError
       elsif api_response.result.name == "UNPROCESSABLE_ENTITY" && issue == "TRANSACTION_REFUSED"
         ChargeProcessorPaymentDeclinedByPayerAccountError
       elsif api_response.result.name == "UNPROCESSABLE_ENTITY" && issue == "PAYEE_ACCOUNT_RESTRICTED"

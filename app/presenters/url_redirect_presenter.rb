@@ -267,7 +267,7 @@ class UrlRedirectPresenter
       media_location = media_locations_by_file[file.id]
       download_url = url_redirect.is_file_downloadable?(file) ? url_redirect_download_product_files_path(url_redirect.token, { product_file_ids: [file.external_id] }) : nil
       # A promoted web build's zip is labelled for the buyer; every hand-uploaded file leaves it nil.
-      web_build = file.is_a?(ProductFile) ? file.web_build_summary : nil
+      web_build = file.is_a?(ProductFile) ? file.web_build_summary(purchase) : nil
 
       {
         type: "file",

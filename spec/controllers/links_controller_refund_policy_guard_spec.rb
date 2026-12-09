@@ -58,6 +58,18 @@ describe LinksController, type: :controller do
     expect(product.reload.product_refund_policy.fine_print).to eq("Within 30 days.")
   end
 
+  it "stores the seller approval setting submitted with the terms" do
+    post :update, params: editor_save_params(refund_policy: { title: "30-day money back guarantee", max_refund_period_in_days: 30, fine_print: "Within 30 days.", refund_approval_required: true }), as: :json
+
+    expect(response).to be_successful
+    expect(product.reload.product_refund_policy.refund_approval_required).to be(true)
+
+    post :update, params: editor_save_params(refund_policy: { title: "30-day money back guarantee", max_refund_period_in_days: 30, fine_print: "Within 30 days.", refund_approval_required: false }), as: :json
+
+    expect(response).to be_successful
+    expect(product.reload.product_refund_policy.refund_approval_required).to be(false)
+  end
+
   describe "baseline checks for deliberate price and refund-policy writes" do
     let(:new_terms) { { title: "30-day money back guarantee", max_refund_period_in_days: 30, fine_print: "Within 30 days." } }
 

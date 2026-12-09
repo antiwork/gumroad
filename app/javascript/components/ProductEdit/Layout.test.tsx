@@ -20,8 +20,10 @@ vi.mock("react-router-dom", () => ({
   ),
   useMatches: () => [{ handle: matchHandle.current }],
   useNavigate: () => navigate,
+  useLocation: () => ({ state: null }),
+  useNavigationType: () => "POP",
   useBlocker: () => ({ state: "unblocked" }),
-  NavigationType: { Pop: "POP" },
+  NavigationType: { Pop: "POP", Push: "PUSH" },
 }));
 
 vi.mock("$app/components/Preview", () => ({ Preview: () => null }));
@@ -139,12 +141,14 @@ const product: Product = {
   should_show_sales_count: false,
   hide_sold_out_variants: false,
   waitlist_enabled: false,
+  exclude_from_search: false,
   is_epublication: false,
   product_refund_policy_enabled: false,
   refund_policy: {
     allowed_refund_periods_in_days: [],
     max_refund_period_in_days: 30,
     fine_print_enabled: false,
+    refund_approval_required: false,
     fine_print: null,
     title: "",
   },
@@ -190,6 +194,7 @@ const renderLayout = (
   {
     saveBlocked = false,
     updateProduct = vi.fn(),
+    setDiscoverEligibility = vi.fn(),
     webAppUploading = false,
     autoMarketingEnabled = false,
     waitlist = null,
@@ -197,6 +202,10 @@ const renderLayout = (
   }: {
     saveBlocked?: boolean;
     updateProduct?: (update: Partial<Product> | ((product: Product) => void)) => void;
+    setDiscoverEligibility?: (eligibility: {
+      isListedOnDiscover: boolean;
+      discoverReasons: Record<string, boolean> | undefined;
+    }) => void;
     webAppUploading?: boolean;
     autoMarketingEnabled?: boolean;
     waitlist?: Waitlist | null;
@@ -228,6 +237,7 @@ const renderLayout = (
             currencyType: "usd",
             setCurrencyType: vi.fn(),
             isListedOnDiscover: false,
+            setDiscoverEligibility,
             canCloseMembershipTiers: false,
             isPhysical: false,
             profileSections: [],
@@ -309,6 +319,15 @@ describe("ProductEdit Layout save gating", () => {
         : { type: "unsaved", uploadStatus: { type: "failed" }, url: "blob:huge" },
   });
 
+  it("keeps the mobile section picker on the current section during an upload", () => {
+    renderLayout(minor, { webAppUploading: true });
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Editor section" }), { target: { value: "content" } });
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(showAlert).toHaveBeenCalledWith("Your web app is still uploading, please wait...", "warning");
+  });
+
   it("keeps the seller on the tab while a web app zip uploads", () => {
     renderLayout(minor, { webAppUploading: true });
 
@@ -355,6 +374,27 @@ describe("ProductEdit Layout save gating", () => {
 });
 
 describe("ProductEdit Layout publish and unpublish", () => {
+  it("keeps keyboard focus in the editor while unpublishing", async () => {
+    let finishUnpublish!: () => void;
+    setProductPublished.mockImplementationOnce(
+      () => new Promise((resolve) => (finishUnpublish = () => resolve({ first_published_at: null }))),
+    );
+    product.files = [];
+    product.is_published = true;
+    renderLayout(minor);
+
+    const trigger = screen.getByRole("button", { name: "More product actions" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
+
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(screen.getByRole("status").textContent).toBe("Unpublishing…");
+    finishUnpublish();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("region", { name: "Product editor controls" })),
+    );
+  });
+
   it("re-enables the buttons when unpublishing fails with an unexpected error", async () => {
     const reportErrorSpy = vi.fn();
     vi.stubGlobal("reportError", reportErrorSpy);
@@ -363,10 +403,12 @@ describe("ProductEdit Layout publish and unpublish", () => {
     product.is_published = true;
     renderLayout(minor);
 
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
     await waitFor(() => expect(reportErrorSpy).toHaveBeenCalledTimes(1));
     expect(showAlert).toHaveBeenCalledWith("Something went wrong. Please try again.", "error");
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Unpublish" }).disabled).toBe(false);
   });
 
@@ -388,6 +430,46 @@ describe("ProductEdit Layout publish and unpublish", () => {
         can_create_publish_schedule: false,
       }),
     );
+  });
+});
+
+describe("ProductEdit Layout Discover gates", () => {
+  it("takes the gates the publish response computed over the page-load snapshot", async () => {
+    const setDiscoverEligibility = vi.fn();
+    matchHandle.current = "content";
+    // `alive` is a Discover gate and publishing flips it, so the snapshot the page loaded with
+    // still says the listing is not alive. The Share tab read that as "This product is deleted".
+    setProductPublished.mockResolvedValueOnce({
+      first_published_at: "2026-01-23T12:00:00Z",
+      is_listed_on_discover: false,
+      discover_reasons: { alive: true, sale_made: false },
+    });
+    product.files = [];
+    product.is_published = false;
+    renderLayout(minor, { setDiscoverEligibility });
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish and continue" }));
+
+    await waitFor(() =>
+      expect(setDiscoverEligibility).toHaveBeenCalledWith({
+        isListedOnDiscover: false,
+        discoverReasons: { alive: true, sale_made: false },
+      }),
+    );
+  });
+
+  it("keeps the snapshot when the response carries no gates", async () => {
+    const setDiscoverEligibility = vi.fn();
+    matchHandle.current = "content";
+    setProductPublished.mockResolvedValueOnce({ first_published_at: null });
+    product.files = [];
+    product.is_published = false;
+    renderLayout(minor, { setDiscoverEligibility });
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish and continue" }));
+
+    await waitFor(() => expect(showAlert).toHaveBeenCalledWith("Published!", "success"));
+    expect(setDiscoverEligibility).not.toHaveBeenCalled();
   });
 });
 
@@ -455,9 +537,14 @@ describe("ProductEdit Layout Share tab on a draft", () => {
     product.is_published = true;
     renderLayout(minor);
 
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit/content"));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit/content", {
+        state: "focus-editor-header",
+      }),
+    );
   });
 
   it("sends a coffee product back to its Product tab when they unpublish from Share", async () => {
@@ -468,9 +555,12 @@ describe("ProductEdit Layout Share tab on a draft", () => {
     product.native_type = "coffee";
     renderLayout(minor);
 
+    fireEvent.click(screen.getByRole("button", { name: "More product actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Unpublish" }));
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit"));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/products/product-permalink/edit", { state: "focus-editor-header" }),
+    );
   });
 });
 

@@ -268,6 +268,14 @@ FANOUT = {
   %r{\Aapp/javascript/pages/Wishlists/Index} => WISHLIST_FLOW_SPECS,
   %r{\Aapp/javascript/pages/Wishlists/Following} => WISHLIST_FLOW_SPECS,
   # Wishlists/Show is also a Discover purchase/commission surface — escalate.
+  # Card.tsx mounts in Discover's recommended wishlists and in the profile's
+  # wishlists section, index.tsx is the Show page's whole product list, and
+  # FollowButton/WishlistEditor are reached from both, so the wishlist request
+  # specs (Show's own purchase, gift-checkout and affiliate examples included)
+  # plus discover_spec are this directory's e2e coverage. A component here
+  # without a co-located vitest file contributed nothing and escalated the
+  # whole suite (gumroad#9454, 2026-12-09, red Test Relevant in 20s).
+  %r{\Aapp/javascript/components/Wishlist/} => WISHLIST_FLOW_SPECS + %w[spec/requests/discover/discover_spec.rb],
   %r{\Aapp/javascript/components/WorkflowsPage/} => WORKFLOW_FLOW_SPECS,
   %r{\Aapp/javascript/entrypoints/custom_html_analytics} => %w[
     spec/requests/products/show/custom_html_analytics_spec.rb

@@ -223,7 +223,7 @@ class LinksController < ApplicationController
       )
     end
 
-    set_noindex_header if !@product.alive?
+    set_noindex_header if !@product.alive? || @product.exclude_from_search?
 
     respond_to do |format|
       format.html do
@@ -552,6 +552,18 @@ class LinksController < ApplicationController
 
         omit_unspecified_product_scalars!
 
+        # Read while the product is still on the SKU path: this save is about to leave it (the
+        # `skus_enabled = false` below). The per-option caps travel back in the payload, because
+        # the editor now serves them from the SKU row, but the sold counter has no field there
+        # and would otherwise start at zero on the Variant rows that count sales from here on.
+        # See Product::SkuCapCarryOver.
+        sku_caps_by_variant_id = Product::SkuCapCarryOver.pairs_by_variant_id(@product)
+        uncapped_sku_backed_variant_ids = if sku_caps_by_variant_id.empty?
+          []
+        else
+          BaseVariant.where(id: sku_caps_by_variant_id.keys, max_purchase_count: nil).pluck(:id)
+        end
+
         rental_price_cents_before_save = @product.rental_price_cents if @product.buy_and_rent?
 
         @product.assign_attributes(product_permitted_params.except(
@@ -706,6 +718,11 @@ class LinksController < ApplicationController
 
         Product::SaveIntegrationsService.perform(@product, product_permitted_params[:integrations], contract: product_save_contract)
         update_variants
+        # The caps come back in the payload (the editor serves them from the SKU row now), so
+        # this only fires for a page served before that change, which submitted "∞" for a
+        # colour that was in fact capped. The sold counts never appear in the payload at all.
+        Product::SkuCapCarryOver.restore_cap!(sku_caps_by_variant_id, uncapped_sku_backed_variant_ids)
+        Product::SkuCapCarryOver.carry_sold_counts!(sku_caps_by_variant_id)
         # Versions are written after the first save in this action, so a $0-base product gaining its
         # first paid version here had the flag forced on with no paid version yet. Re-apply what the
         # seller submitted; the save below still forces it on when no paid version remains.
@@ -854,7 +871,7 @@ class LinksController < ApplicationController
     authorize @product
 
     @product.unpublish!
-    render json: { success: true }
+    render json: { success: true, **discover_eligibility_response }
   end
 
   def publish
@@ -878,7 +895,11 @@ class LinksController < ApplicationController
 
     # The editor reads the recorded date back from this response, so a seller sees it as soon as
     # the publish that set it lands instead of after a reload.
-    render json: { success: true, first_published_at: @product.first_published_at&.iso8601 }
+    render json: {
+      success: true,
+      first_published_at: @product.first_published_at&.iso8601,
+      **discover_eligibility_response,
+    }
   end
 
   def destroy
@@ -940,10 +961,21 @@ class LinksController < ApplicationController
     new_price = price_cents_from_units(params.require(:amount))
     return render json: { success: false, error: "Invalid amount" }, status: :unprocessable_entity if new_price.nil?
 
+    # The date picker sends one, but a hand-made request can send `effective_date=garbage` or a
+    # nested `effective_date[x]=1`, which `Date.parse` answers with an `ArgumentError` or a
+    # `TypeError` and a 500 for a seller who is only previewing an email to themselves.
+    effective_date = if params[:effective_date].present?
+      DateParamParsing.parse(params[:effective_date])
+    else
+      tier.subscription_price_change_effective_date
+    end
+    invalid_date = params[:effective_date].present? && effective_date.nil?
+    return render json: { success: false, error: "Invalid effective date" }, status: :unprocessable_entity if invalid_date
+
     CustomerLowPriorityMailer.sample_subscription_price_change_notification(
       user: logged_in_user,
       tier:,
-      effective_date: params[:effective_date].present? ? Date.parse(params[:effective_date]) : tier.subscription_price_change_effective_date,
+      effective_date:,
       recurrence: params.require(:recurrence),
       new_price:,
       custom_message: strip_tags(params[:custom_message]).present? ? params[:custom_message] : nil,
@@ -953,6 +985,16 @@ class LinksController < ApplicationController
   end
 
   private
+    # Publishing flips `Link#alive?`, which is one of the Discover gates, so the page-load snapshot
+    # the Share tab renders goes stale the moment a publish lands: a just-published listing kept
+    # saying "This product is deleted" until a reload. Send the gates the publish changed.
+    def discover_eligibility_response
+      {
+        is_listed_on_discover: @product.recommendable?,
+        discover_reasons: @product.recommendable_reasons,
+      }
+    end
+
     def external_analytics_view_id(analytics_view_payload:)
       Digest::SHA256.hexdigest([@product.id, analytics_view_payload.fetch("event_id")].join("\0"))
     end

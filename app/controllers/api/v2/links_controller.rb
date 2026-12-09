@@ -184,7 +184,10 @@ class Api::V2::LinksController < Api::V2::BaseController
 
     ActiveRecord::Base.transaction do
       @product.save!
-      @product.set_template_properties_if_needed
+      # additional_details replaces the whole list, so the template's seeded rows must not run
+      # over it: an ebook created through the API keeps the rows the caller sent, and an explicit
+      # empty list stays empty.
+      @product.set_template_properties_if_needed(skip_default_attributes: params.key?(:additional_details))
 
       if params.key?(:description)
         @product.description = SaveContentUpsellsService.new(seller: @product.user, content: @product.description, old_content: nil).from_html

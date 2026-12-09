@@ -448,6 +448,27 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end.to change { user.reload.payouts_paused_by_user }.from(false).to(true)
     end
 
+    context "when a Stripe webhook resumes payouts while the request is running" do
+      before do
+        user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_STRIPE, payouts_paused_by_user: true)
+        allow(controller).to receive(:update_user_compliance_info).and_wrap_original do |original, *args|
+          result = original.call(*args)
+          # Another process clears the Stripe pause after this request loaded the seller.
+          User.find(user.id).update!(payouts_paused_internally: false, payouts_paused_by: nil)
+          result
+        end
+      end
+
+      it "saves the seller's preference without putting the cleared pause back" do
+        put :update, params: { payouts_paused_by_user: false }
+
+        user.reload
+        expect(user.payouts_paused_by_user?).to eq(false)
+        expect(user.payouts_paused_internally?).to eq(false)
+        expect(user.payouts_paused_by).to be_nil
+      end
+    end
+
     context "when the seller paused their own payouts under a chargeback-rate hold" do
       before do
         user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM, payouts_paused_by_user: true)
@@ -846,7 +867,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
             end
 
             it "saves a new bank account and creates a Gumroad-managed account beside the Connect row" do
-              expect(StripeMerchantAccountManager).to receive(:create_account).with(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).and_call_original
+              expect(StripeMerchantAccountManager).to receive(:create_account).with(user).and_call_original
 
               put :update, params: all_params.merge(bank_account: bank_account_params)
 
@@ -863,7 +884,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
 
             it "saves a new debit card and creates a Gumroad-managed account beside the Connect row" do
               card_token = CardParamsSpecHelper.success_debit_visa.to_stripejs_token
-              expect(StripeMerchantAccountManager).to receive(:create_account).with(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).and_call_original
+              expect(StripeMerchantAccountManager).to receive(:create_account).with(user).and_call_original
 
               put :update, params: all_params.merge(card: { stripe_token: card_token })
 
@@ -918,7 +939,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           end
 
           it "creates a stripe merchant account instead of treating the leftover row as done" do
-            expect(StripeMerchantAccountManager).to receive(:create_account).with(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).and_call_original
+            expect(StripeMerchantAccountManager).to receive(:create_account).with(user).and_call_original
 
             put :update, params: all_params
 
@@ -953,7 +974,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
               }
             )
 
-            expect(StripeMerchantAccountManager).to receive(:create_account).with(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).and_call_original
+            expect(StripeMerchantAccountManager).to receive(:create_account).with(user).and_call_original
 
             put :update, params: all_params
 
@@ -974,7 +995,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
               }
             )
 
-            expect(StripeMerchantAccountManager).to receive(:create_account).with(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).and_call_original
+            expect(StripeMerchantAccountManager).to receive(:create_account).with(user).and_call_original
 
             put :update, params: all_params
 
@@ -1095,7 +1116,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
               create(:merchant_account, user: checked_user, country: "US", currency: "usd", charge_processor_merchant_id: nil, charge_processor_alive_at: nil) if guard_checks == 1
               blocked
             end
-            expect(StripeMerchantAccountManager).to receive(:create_account).with(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD")).and_call_original
+            expect(StripeMerchantAccountManager).to receive(:create_account).with(user).and_call_original
             expect(Stripe::Account).not_to receive(:create)
 
             put :update, params: all_params
@@ -2923,6 +2944,30 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
 
     before do
       seller.mark_compliant!(author_name: "ContentModeration")
+      session[:paypal_connect_tracking_id] = "6"
+    end
+
+    context "when the return does not match a connect started in this browser" do
+      it "connects nothing when the session holds no tracking id" do
+        session.delete(:paypal_connect_tracking_id)
+        expect do
+          get :paypal_connect, params: paypal_params(paypal_merchant_reference: "ATTACKERMERCH")
+        end.not_to change { MerchantAccount.count }
+        expect(flash[:notice]).to eq("There was an error connecting your PayPal account with Gumroad.")
+      end
+
+      it "connects nothing when merchantId only shares the seller's external_id prefix" do
+        session[:paypal_connect_tracking_id] = "6-1700000000abc"
+        expect do
+          get :paypal_connect, params: paypal_params(paypal_merchant_reference: "ATTACKERMERCH").merge(merchantId: "6-x")
+        end.not_to change { MerchantAccount.count }
+        expect(flash[:notice]).to eq("There was an error connecting your PayPal account with Gumroad.")
+      end
+
+      it "uses the tracking id once" do
+        get :paypal_connect, params: paypal_params(paypal_merchant_reference: "A8RLJ7R5E389A")
+        expect(session[:paypal_connect_tracking_id]).to be_nil
+      end
     end
 
     context "when the user has merchant migration enabled" do
@@ -3241,7 +3286,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     it "still creates a Stripe account link for a rejected account with an open verification request (appealable fork)" do
       # e.g. Japan `rejected.listed` collision: rejected, but Stripe still has
       # a live identity-document request — the remediation link must keep working.
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       merchant_account.update!(stripe_disabled_reason: "rejected.listed")
       create(:user_compliance_info_request, user:, field_needed: UserComplianceInfoFields::Individual::STRIPE_IDENTITY_DOCUMENT_ID)
       allow(Stripe::AccountLink).to receive(:create).and_return(double(url: "https://connect.stripe.com/setup/s/test"))
@@ -3253,7 +3298,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     end
 
     it "does nothing and redirects to payments settings page if there's no pending stripe information request and Stripe agrees" do
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       allow(Stripe::Account).to receive(:retrieve).with(merchant_account.charge_processor_merchant_id).and_return(
         Stripe::Account.construct_from(
           id: merchant_account.charge_processor_merchant_id,
@@ -3272,7 +3317,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       # `disabled_reason: "other"` with all three lists empty: Stripe pauses out of band
       # and owes us nothing, so every requirement check passes and the seller still can't
       # be paid. This is the case that must NOT get "You're all set".
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_STRIPE)
       allow(Stripe::Account).to receive(:retrieve).with(merchant_account.charge_processor_merchant_id).and_return(
         Stripe::Account.construct_from(
@@ -3295,7 +3340,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     it "still says 'all set' when the pause came from us rather than Stripe" do
       # An admin/system pause is ours to explain elsewhere on the page; only a
       # Stripe-sourced pause means nobody has told the seller what is wrong.
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_ADMIN)
       allow(Stripe::Account).to receive(:retrieve).with(merchant_account.charge_processor_merchant_id).and_return(
         Stripe::Account.construct_from(
@@ -3314,7 +3359,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     end
 
     it "opens a Stripe AccountLink when local has no pending requests but Stripe still has open requirements" do
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       stripe_connect_account_id = merchant_account.charge_processor_merchant_id
       allow(Stripe::Account).to receive(:retrieve).with(stripe_connect_account_id).and_return(
         Stripe::Account.construct_from(
@@ -3420,7 +3465,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     end
 
     it "opens a Stripe AccountLink when Stripe still has future_requirements.eventually_due (volume-threshold case)" do
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       stripe_connect_account_id = merchant_account.charge_processor_merchant_id
       allow(Stripe::Account).to receive(:retrieve).with(stripe_connect_account_id).and_return(
         Stripe::Account.construct_from(
@@ -3461,7 +3506,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
 
       it "opens a Stripe AccountLink when a blocked review has nothing due, no errors and no deadline" do
         # All six "due" lists empty with charges off: the redirect here is the dead end.
-        merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+        merchant_account = StripeMerchantAccountManager.create_account(user)
         stripe_connect_account_id = merchant_account.charge_processor_merchant_id
         stub_unfinishable_review(stripe_connect_account_id)
         expect(Stripe::AccountLink).to receive(:create).with(
@@ -3479,7 +3524,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
 
       it "keeps the reassuring redirect while the account can still take payments" do
-        merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+        merchant_account = StripeMerchantAccountManager.create_account(user)
         stub_unfinishable_review(merchant_account.charge_processor_merchant_id, charges_enabled: true, payouts_enabled: true)
         expect(Stripe::AccountLink).not_to receive(:create)
 
@@ -3490,7 +3535,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
 
       it "keeps the reassuring redirect when Stripe reported an error on the pending requirement" do
-        merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+        merchant_account = StripeMerchantAccountManager.create_account(user)
         stub_unfinishable_review(merchant_account.charge_processor_merchant_id,
                                  errors: [{ "code" => "verification_document_failed", "requirement" => "person_123.verification.document" }])
         expect(Stripe::AccountLink).not_to receive(:create)
@@ -3501,7 +3546,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
 
       it "keeps the reassuring redirect when Stripe set a deadline that has not passed" do
-        merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+        merchant_account = StripeMerchantAccountManager.create_account(user)
         stub_unfinishable_review(merchant_account.charge_processor_merchant_id, current_deadline: 7.days.from_now.to_i)
         expect(Stripe::AccountLink).not_to receive(:create)
 
@@ -3511,7 +3556,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
 
       it "opens a Stripe AccountLink when payouts are disabled behind a review whose deadline has passed" do
-        merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+        merchant_account = StripeMerchantAccountManager.create_account(user)
         stripe_connect_account_id = merchant_account.charge_processor_merchant_id
         stub_unfinishable_review(stripe_connect_account_id, charges_enabled: true, payouts_enabled: false,
                                                             pending_verification: ["individual.first_name", "individual.address.line1"],
@@ -3524,7 +3569,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
 
       it "keeps the reassuring redirect when payouts are disabled but the review deadline is still ahead" do
-        merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+        merchant_account = StripeMerchantAccountManager.create_account(user)
         stub_unfinishable_review(merchant_account.charge_processor_merchant_id, charges_enabled: true, payouts_enabled: false,
                                                                                 current_deadline: 7.days.from_now.to_i)
         expect(Stripe::AccountLink).not_to receive(:create)
@@ -3535,7 +3580,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
 
       it "still opens a Stripe AccountLink while Stripe lists a due requirement" do
-        merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+        merchant_account = StripeMerchantAccountManager.create_account(user)
         allow(Stripe::Account).to receive(:retrieve).with(merchant_account.charge_processor_merchant_id).and_return(
           Stripe::Account.construct_from(
             id: merchant_account.charge_processor_merchant_id,
@@ -3566,7 +3611,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     end
 
     it "falls back to the 'Thanks' redirect when Stripe::Account.retrieve raises and local has no pending requests" do
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: "1234")
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       allow(Stripe::Account).to receive(:retrieve).with(merchant_account.charge_processor_merchant_id).and_raise(
         Stripe::APIConnectionError.new("Stripe is down")
       )
@@ -3578,7 +3623,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     end
 
     it "generates a remediation link for the associated Stripe account and redirects to it" do
-      stripe_connect_account_id = StripeMerchantAccountManager.create_account(user, passphrase: "1234").charge_processor_merchant_id
+      stripe_connect_account_id = StripeMerchantAccountManager.create_account(user).charge_processor_merchant_id
 
       create(:user_compliance_info_request,
              user:,
@@ -3695,7 +3740,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     let!(:user_compliance_info) { create(:user_compliance_info, user:) }
     let!(:bank_account) { create(:ach_account_stripe_succeed, user:) }
     let!(:tos_agreement) { create(:tos_agreement, user:) }
-    let!(:stripe_connect_account_id) { StripeMerchantAccountManager.create_account(user, passphrase: "1234").charge_processor_merchant_id }
+    let!(:stripe_connect_account_id) { StripeMerchantAccountManager.create_account(user).charge_processor_merchant_id }
 
     before do
       sign_in user

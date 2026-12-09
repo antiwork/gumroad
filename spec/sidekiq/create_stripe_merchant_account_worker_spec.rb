@@ -12,7 +12,7 @@ describe CreateStripeMerchantAccountWorker do
     end
 
     it "creates an account for the user" do
-      expect(StripeMerchantAccountManager).to receive(:create_account).with(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+      expect(StripeMerchantAccountManager).to receive(:create_account).with(user)
 
       described_class.new.perform(user.id)
     end

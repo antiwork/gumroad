@@ -35,6 +35,18 @@ describe Wishlists::FollowersController do
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body["error"]).to eq("Follower user is already following this wishlist.")
     end
+
+    context "when the wishlist is soft-deleted" do
+      before { wishlist.mark_deleted! }
+
+      it "does not take a follower on the deleted wishlist" do
+        expect do
+          post :create, params: { wishlist_id: wishlist.external_id }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+
+        expect(WishlistFollower.count).to eq(0)
+      end
+    end
   end
 
   describe "DELETE destroy" do
@@ -68,6 +80,15 @@ describe Wishlists::FollowersController do
 
       expect(response).to redirect_to(wishlist_url(wishlist.url_slug, host: wishlist.user.subdomain_with_protocol))
       expect(wishlist_follower.reload).to be_deleted
+    end
+
+    it "leaves the follower count alone when the same link is opened again" do
+      get :unsubscribe, params: { wishlist_id: wishlist.external_id, follower_id: wishlist_follower.external_id }
+      expect(wishlist.reload.follower_count).to eq(0)
+
+      expect do
+        get :unsubscribe, params: { wishlist_id: wishlist.external_id, follower_id: wishlist_follower.external_id }
+      end.not_to change { wishlist.reload.follower_count }
     end
   end
 end

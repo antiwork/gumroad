@@ -97,6 +97,22 @@ export const ShareTab = () => {
             profileSections={profileSections}
           />
           <section className="grid gap-8 border-t border-border p-4 md:p-8">
+            <header>
+              <h2>Search engines</h2>
+            </header>
+            <Fieldset>
+              <Switch
+                checked={product.exclude_from_search}
+                onChange={(e) => updateProduct({ exclude_from_search: e.target.checked })}
+                label="Keep this product out of Google and other search results"
+              />
+            </Fieldset>
+            <p>
+              Buyers who have the link can still open and buy the product. Google may take a few weeks to drop a page it
+              has already indexed.
+            </p>
+          </section>
+          <section className="grid gap-8 border-t border-border p-4 md:p-8">
             <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <h2>Gumroad Discover</h2>
               <a href="/help/article/79-gumroad-discover" target="_blank" rel="noreferrer">

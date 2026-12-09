@@ -2,6 +2,8 @@ import * as React from "react";
 
 import { Skeleton } from "$app/components/Skeleton";
 
+import { EditorHeader } from "./EditorHeader";
+
 // What the product editor shows while its code and data are still arriving.
 //
 // The shape deliberately matches the real editor — a header with the product title and its action
@@ -12,26 +14,18 @@ import { Skeleton } from "$app/components/Skeleton";
 export const ProductEditLoadingSkeleton = ({ title }: { title?: string | null }) => (
   <div aria-busy="true" aria-live="polite">
     <span className="sr-only">Loading product…</span>
-    <header className="flex flex-col gap-4 border-b border-border p-4 md:p-8">
-      <div className="flex items-center justify-between gap-2 sm:min-h-8">
-        {/* The product name is already known from the row that was clicked, so show the real title
-            instead of a grey bar — it confirms which product is opening. */}
-        {title ? (
-          <h1 className="line-clamp-2 hidden! text-2xl sm:block!">{title}</h1>
-        ) : (
-          <Skeleton className="hidden! h-8 w-64 sm:block!" />
-        )}
-        <div className="grid flex-1 grid-cols-2 gap-2 sm:flex sm:flex-none sm:justify-end md:-my-2">
-          <Skeleton className="h-10 w-full sm:w-28" />
-          <Skeleton className="h-10 w-full sm:w-36" />
+    <EditorHeader
+      title={title ?? ""}
+      sections={
+        <div className="flex gap-2">
+          {["Product", "Content", "Receipt", "Share"].map((tab) => (
+            <Skeleton key={tab} className="h-8 w-16" />
+          ))}
         </div>
-      </div>
-      <div className="flex gap-2">
-        {["Product", "Content", "Receipt", "Share"].map((tab) => (
-          <Skeleton key={tab} className="h-8 w-20" />
-        ))}
-      </div>
-    </header>
+      }
+      sectionPicker={<Skeleton className="h-11 w-28" />}
+      actions={<Skeleton className="h-11 w-32" />}
+    />
 
     <div className="lg:grid lg:grid-cols-[1fr_30vw]">
       <div className="flex flex-col gap-6 p-4 md:p-8">

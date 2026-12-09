@@ -44,10 +44,11 @@ type PageProps = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  const { flash, logged_in_user, current_seller, is_mobile_app_web_view, omnibar_navigation } =
-    usePage<PageProps>().props;
+  const { component, props } = usePage<PageProps>();
+  const { flash, logged_in_user, current_seller, is_mobile_app_web_view, omnibar_navigation } = props;
   useFlashMessage(flash);
   const loggedInUser = parseLoggedInUser(logged_in_user);
+  const isProductEditor = component === "Products/Edit";
   const enhanced = !!loggedInUser?.dashboardOmnibar && !is_mobile_app_web_view;
   const [barSearchHost, setBarSearchHost] = React.useState<HTMLDivElement | null>(null);
   const [isDesktop, setIsDesktop] = React.useState(() => desktopQuery()?.matches ?? false);
@@ -65,7 +66,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     <LoggedInUserProvider value={loggedInUser}>
       <CurrentSellerProvider value={parseCurrentSeller(current_seller)}>
         <MetaTags />
-        <Alert initial={null} />
+        <Alert
+          initial={null}
+          defaultPosition={isProductEditor ? "bottom" : "top"}
+          // Leave the editor's fixed Edit/Preview switch reachable.
+          className={isProductEditor ? "max-lg:[--toast-bottom:5rem]" : undefined}
+        />
         <PageSearchProvider enabled={enhanced}>
           <div
             id="inertia-shell"

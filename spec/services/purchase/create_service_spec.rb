@@ -1483,6 +1483,63 @@ describe Purchase::CreateService, :vcr do
       end
     end
 
+    context "when a universal code's cart holds another seller's products" do
+      let(:other_seller) { create(:user) }
+      let(:other_product) { create(:product, name: "Other seller's product", user: other_seller, price_cents: 1_000) }
+      let(:universal_offer_code) { create(:universal_offer_code, user: seller, minimum_amount_cents: 200) }
+
+      before do
+        params[:purchase][:perceived_price_cents] = 0
+        params[:purchase][:discount_code] = universal_offer_code.code
+        params[:cart_items] = [
+          {
+            permalink: product1.unique_permalink,
+            price_cents: 100,
+          },
+          {
+            permalink: other_product.unique_permalink,
+            price_cents: 1_000,
+          }
+        ]
+      end
+
+      it "refuses the code instead of counting another creator's spend toward the minimum" do
+        _, error = Purchase::CreateService.new(
+          product: product1,
+          params:,
+          buyer:
+        ).perform
+
+        expect(error).to eq("Sorry, you have not met the offer code's minimum amount.")
+      end
+
+      it "accepts the code once the seller's own items reach the minimum" do
+        params[:cart_items] = [
+          {
+            permalink: product1.unique_permalink,
+            price_cents: 100,
+          },
+          {
+            permalink: product3.unique_permalink,
+            price_cents: 100,
+          },
+          {
+            permalink: other_product.unique_permalink,
+            price_cents: 1_000,
+          }
+        ]
+
+        purchase, error = Purchase::CreateService.new(
+          product: product1,
+          params:,
+          buyer:
+        ).perform
+
+        expect(error).to be_nil
+        expect(purchase.offer_code).to eq(universal_offer_code)
+      end
+    end
+
     context "when the cart items don't meet the minimum amount" do
       before do
         params[:purchase][:perceived_price_cents] = 0

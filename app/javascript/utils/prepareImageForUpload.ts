@@ -1,4 +1,5 @@
 import FileUtils from "$app/utils/file";
+import { readImageDimensionsFromHeader } from "$app/utils/imageHeaderDimensions";
 
 const DECODE_EXTENSIONS = ["heic", "heif", "avif", "bmp", "tif", "tiff", "jpeg", "jpg", "png", "webp", "gif"];
 const DECODE_TYPES = new Set([
@@ -116,6 +117,15 @@ export const prepareImageForUpload = async (file: File, options: PrepareImageOpt
 
   const alreadyFine =
     PASSTHROUGH_TYPES.has(file.type) && file.size <= maxBytes && ext !== "heic" && ext !== "heif" && ext !== "avif";
+
+  // A file that needs no conversion is returned without decoding it. A browser
+  // decode can fail on a perfectly valid image (antiwork/gumroad-private#5503: a
+  // 40 KB 1280x720 PNG), and decoding only ever answered one question here, the
+  // pixel size for the maxDimension check, which the header answers as well.
+  if (alreadyFine) {
+    const headerDimensions = await readImageDimensionsFromHeader(file);
+    if (headerDimensions && Math.max(headerDimensions.width, headerDimensions.height) <= maxDimension) return file;
+  }
 
   const source = await decodeImage(file);
   try {

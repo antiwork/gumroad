@@ -1235,6 +1235,38 @@ describe Order::CreateService, :vcr do
       end
     end
 
+    describe "a same-currency membership signup from the server-confirm Payment Element" do
+      let(:membership) { create(:membership_product, user: seller_1, price_currency_type: "eur", price_cents: 15_00) }
+      let(:membership_params) do
+        {
+          line_items: [{ uid: "unique-id-m", permalink: membership.unique_permalink, perceived_price_cents: 15_00, quantity: 1, price_id: membership.prices.alive.first.external_id }],
+          payment_details_source: "payment_element",
+          stripe_payment_method_id: "pm_123",
+          payment_element_mount_currency: "eur",
+        }.merge(common_order_params_without_payment)
+      end
+
+      before { allow_any_instance_of(Purchase).to receive(:charge!) }
+
+      it "accepts the order when the element reports the listed mount with its signed rate token" do
+        membership_params[:payment_method_list_token] = Checkout::PaymentMethodListToken.issue(
+          payment_method_types: ["card"], sellers: [seller_1], quoted_payment_method_types: [],
+          inr_payment_method_types: nil, direct_listed_currency: "eur", direct_listed_currency_rate: 0.8
+        )
+
+        order, responses = Order::CreateService.new(params: membership_params).perform
+
+        expect(responses["unique-id-m"]).to be_nil
+        expect(order.purchases.sole).to be_in_progress
+      end
+
+      it "refuses the order when the listed mount arrives without a signed rate" do
+        _order, responses = Order::CreateService.new(params: membership_params).perform
+
+        expect(responses["unique-id-m"]).to include(success: false, error_message: described_class::LISTED_CURRENCY_RATE_EXPIRED_MESSAGE)
+      end
+    end
+
     it_behaves_like "order association with cart post checkout" do
       let(:user) { create(:buyer_user) }
       let(:sign_in_user_action) { @signed_in = true }

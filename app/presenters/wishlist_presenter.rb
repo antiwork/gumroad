@@ -15,6 +15,15 @@ class WishlistPresenter
 
   def self.library_props(wishlists:, is_wishlist_creator: true)
     counts = wishlists.joins(:alive_wishlist_products).group("wishlists.id").count
+    # Every row reads `wishlist.user` (`subdomain_with_protocol` in the url, and the creator's
+    # name, profile url and avatar when the list is someone else's), and `User#avatar_url` opens
+    # with `avatar.attached?` and then reads the blob's variant records, so without this each row
+    # costs a `users` query, an `active_storage_attachments` query and a variant-record lookup.
+    # This is the tree `User.with_attached_avatar` loads, spelled out for the relation the
+    # presenter maps: it is the wishlists that carry the user, not a users relation.
+    # `group("wishlists.id").count` above needs the relation ungrouped and unjoined, so this is
+    # applied here rather than at the caller.
+    wishlists = wishlists.includes(user: { avatar_attachment: { blob: { variant_records: { image_attachment: :blob } } } })
     wishlists.map do |wishlist|
       new(wishlist:).library_props(product_count: counts[wishlist.id] || 0, is_wishlist_creator:)
     end
@@ -88,14 +97,24 @@ class WishlistPresenter
     :user,
     {
       alive_wishlist_products: {
-        product: [:thumbnail_alive, :display_asset_previews]
+        # `:user` on the product, not only on the wishlist: the adult filter below
+        # reads `product.rated_as_adult?`, which asks the PRODUCT's seller for
+        # `all_adult_products`, so without it every card costs one users query per
+        # distinct seller on the list.
+        product: [:thumbnail_alive, :display_asset_previews, :user]
       }
     }
   ].freeze
 
+  CARD_THUMBNAIL_COUNT = 4
+  # How far back from the end of the list the card looks for four products it may
+  # show. Ten rows per tile: a list whose whole tail is adult still fills its card
+  # from older products without loading a very long list in full.
+  CARD_THUMBNAIL_SCAN = CARD_THUMBNAIL_COUNT * 10
+
   def card_props(pundit_user:, following:, layout: nil, recommended_by: nil)
-    thumbnails = wishlist.alive_wishlist_products.last(4).map { product_thumbnail(_1.product) }
-    thumbnails = [thumbnails.last].compact if thumbnails.size < 4
+    thumbnails = card_thumbnail_products(pundit_user:).map { product_thumbnail(_1) }
+    thumbnails = [thumbnails.last].compact if thumbnails.size < CARD_THUMBNAIL_COUNT
     {
       id: wishlist.external_id,
       url: wishlist_url(wishlist.url_slug, host: wishlist.user.subdomain_with_protocol, layout:, recommended_by:),
@@ -111,6 +130,33 @@ class WishlistPresenter
   end
 
   private
+    # The card renders imagery for the last four products on the list. Discover's
+    # product grid, directly above or below the strip, already hides adult products
+    # from a viewer who has not turned adult content on (`Product::Searchable`
+    # filters on `rated_as_adult` unless `include_rated_as_adult`), so the strip
+    # uses the same predicate and the two surfaces agree on one definition of adult.
+    # Walking backwards instead of taking the last four rows and then filtering
+    # keeps a clean product that sits older than an adult one, so a mixed list still
+    # fills its card.
+    def card_thumbnail_products(pundit_user:)
+      products = wishlist.alive_wishlist_products.last(CARD_THUMBNAIL_SCAN).map(&:product)
+      return products.last(CARD_THUMBNAIL_COUNT) if card_shows_adult_products?(pundit_user)
+
+      products.reverse.reject { adult_product?(_1) }.first(CARD_THUMBNAIL_COUNT).reverse
+    end
+
+    def card_shows_adult_products?(pundit_user)
+      pundit_user&.user&.show_nsfw_products? || false
+    end
+
+    # `Link#rated_as_adult?` reads the product's seller (`all_adult_products`, plus the
+    # seller's name, username and bio keywords) and raises on a product whose seller
+    # row is gone, which would take the whole strip down; such a product is never
+    # sold, so it is also never worth a tile. Same predicate product search filters on.
+    def adult_product?(product)
+      product.user.present? && product.rated_as_adult?
+    end
+
     def paginated_public_items(request:, pundit_user:, recommended_by:, page:)
       # `overflow: :empty_page` returns an empty page (with `next: nil`) instead
       # of raising Pagy::OverflowError when the requested page exceeds the total
@@ -191,13 +237,18 @@ class WishlistPresenter
           recommended_by: recommended_by || RecommendationType::WISHLIST_RECOMMENDATION,
           affiliate_id: wishlist.user.global_affiliate&.external_id_numeric&.to_s,
         ),
+        # A version the seller deleted keeps its name on the card, so the owner can see what went
+        # away, but nothing that costs money stays reachable for it: Add to cart and Gift both go
+        # through `cart_item`, which substitutes the first option still in stock when the named one
+        # is gone.
         option: wishlist_product.variant&.to_option,
+        variant_unavailable: !wishlist_product.variant_available?,
         recurrence: wishlist_product.recurrence,
         quantity: wishlist_product.quantity,
         rent: wishlist_product.rent,
         created_at: wishlist_product.created_at,
-        purchasable: wishlist_product.product.alive? && wishlist_product.product.published?,
-        giftable: wishlist_product.product.can_gift? && wishlist.user != current_seller,
+        purchasable: wishlist_product.product.alive? && wishlist_product.product.published? && wishlist_product.variant_available?,
+        giftable: wishlist_product.product.can_gift? && wishlist_product.variant_available? && wishlist.user != current_seller,
       }
     end
 end

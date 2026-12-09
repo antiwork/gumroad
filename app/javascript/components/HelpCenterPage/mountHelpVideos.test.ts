@@ -59,8 +59,6 @@ describe("mountHelpVideos", () => {
     expect(mocks.createPlayer).toHaveBeenCalledWith(
       "help-video-0",
       expect.objectContaining({
-        width: "100%",
-        aspectratio: "16:9",
         playlist: [
           {
             sources: [{ file: "/images/help_center/beginner-walkthrough.mp4" }],

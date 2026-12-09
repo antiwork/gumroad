@@ -111,7 +111,8 @@ describe Purchase::FinalizeConfirmedChargeService, "after a missing-settlement d
 
     giftee_purchase = gift.giftee_purchase
     gift_booking = -> { [purchase.reload.purchase_state, purchase.balance_transactions.count, access_count([purchase, giftee_purchase]), ActivateIntegrationsWorker.jobs.size] }
-    expect(gift_booking.call).to eq(["successful", 1, 1, 1])
+    # One activation for the gifter purchase and one for the giftee purchase it restores.
+    expect(gift_booking.call).to eq(["successful", 1, 1, 2])
     expect(gift.reload).to be_successful
     expect(giftee_purchase.reload).to be_gift_receiver_purchase_successful
     expect(giftee_purchase.url_redirect).to be_present

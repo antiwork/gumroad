@@ -11,7 +11,7 @@ class WishlistFollower < ApplicationRecord
   validate :cannot_follow_own_wishlist
 
   after_create :increment_follower_count
-  after_update :update_follower_count, if: :saved_change_to_deleted_at?
+  after_update :update_follower_count, if: :follow_visibility_changed?
 
   private
     def cannot_follow_own_wishlist
@@ -22,6 +22,13 @@ class WishlistFollower < ApplicationRecord
 
     def increment_follower_count
       wishlist.increment!(:follower_count)
+    end
+
+    # Only a flip between alive and deleted moves the count. `mark_deleted!` writes a fresh
+    # `deleted_at` on every call, so a second delete changes the column without changing whether
+    # it is set, and must not decrement the wishlist again.
+    def follow_visibility_changed?
+      saved_change_to_deleted_at? && saved_change_to_deleted_at.first.nil? != saved_change_to_deleted_at.last.nil?
     end
 
     def update_follower_count

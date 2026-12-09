@@ -13,6 +13,8 @@ class AffiliateRequestsController < ApplicationController
   before_action :set_affiliate_request, only: %i[approve ignore]
   before_action :hide_layouts, only: %i[approve ignore]
 
+  after_action :verify_authorized, except: PUBLIC_ACTIONS
+
   def new
     set_meta_tag(title: "Become an affiliate for #{@user.display_name}")
     profile_presenter = ProfilePresenter.new(pundit_user:, seller: @user)
@@ -77,6 +79,8 @@ class AffiliateRequestsController < ApplicationController
   end
 
   def approve
+    authorize @affiliate_request, :update?
+
     begin
       perform_action_if_permitted(AffiliateRequest::ACTION_APPROVE) do
         @affiliate_request.approve!
@@ -90,6 +94,8 @@ class AffiliateRequestsController < ApplicationController
   end
 
   def ignore
+    authorize @affiliate_request, :update?
+
     begin
       perform_action_if_permitted(AffiliateRequest::ACTION_IGNORE) do
         @affiliate_request.ignore!

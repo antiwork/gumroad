@@ -4498,7 +4498,7 @@ class StripePayoutProcessorTest < ActiveSupport::TestCase
     # currency — mirrors the inline `StripeMerchantAccountManager.create_account`
     # the non-US perform_payment describes use.
     def create_managed_stripe_account(user:, currency:)
-      merchant_account = StripeMerchantAccountManager.create_account(user.reload, passphrase: "1234")
+      merchant_account = StripeMerchantAccountManager.create_account(user.reload)
       merchant_account.currency = currency
       merchant_account.save!
       merchant_account

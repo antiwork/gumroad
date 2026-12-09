@@ -20,6 +20,8 @@ import {
   getSelectableDirectListedCurrency,
   getStripePaymentElementAmount,
   getStripePaymentElementMountCurrency,
+  getServerConfirmDirectListedCurrency,
+  getDirectListedAllocationCurrency,
   getStripePaymentElementPresentment,
   isCardReadyToPay,
   isSubmitDisabled,
@@ -1835,6 +1837,68 @@ describe("direct-listed card element", () => {
     });
 
     expect(getStripePaymentElementAmount(s)).toBe(1_200);
+    expect(getStripePaymentElementMountCurrency(s)).toBe("usd");
+  });
+});
+
+describe("server-confirm same-currency membership element", () => {
+  const membershipConfig: CheckoutPaymentConfig = {
+    integration: "payment_element",
+    fallback_reason: null,
+    disable_wallets: true,
+    request_apple_pay_merchant_tokens: false,
+    payment_element_wallets: false,
+    flat_payment_methods: true,
+    elements_options: {
+      stripe_elements_mode: STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
+      currency: "gbp",
+      buyer_currency_presentment: false,
+      payment_method_types: ["card"],
+      payment_method_creation: "manual",
+      stripe_link_enabled: false,
+      direct_listed_membership: true,
+      presentment_amount_cents: 3_500,
+      listed_currency_display: { currency: "gbp", subunit_to_unit: 100 },
+      direct_listed_currency_rate: 0.8,
+      payment_method_list_token: "signed-token",
+    },
+  };
+  const membership = (overrides: Partial<State> = {}) =>
+    state({
+      checkoutPayment: membershipConfig,
+      products: [product({ recurrence: "monthly", listedCurrency: "gbp" })],
+      ...overrides,
+    });
+
+  it("mounts in the listed currency with the listed amount and reports the signed token", () => {
+    const s = membership();
+
+    expect(getConfiguredDirectListedCurrency(s)).toBe("gbp");
+    expect(getServerConfirmDirectListedCurrency(s)).toBe("gbp");
+    expect(getStripePaymentElementMountCurrency(s)).toBe("gbp");
+    expect(getStripePaymentElementAmount(s)).toBe(3_500);
+    expect(getDirectListedAllocationCurrency(s)).toBe("gbp");
+  });
+
+  it("falls back to the USD element when the buyer picks USD, so the display matches the charge", () => {
+    const s = membership({ buyerCurrency: "usd" });
+
+    expect(getServerConfirmDirectListedCurrency(s)).toBeNull();
+    expect(getStripePaymentElementMountCurrency(s)).toBe("usd");
+    expect(getStripePaymentElementAmount(s)).toBe(1_000);
+  });
+
+  it("falls back to USD with a saved card", () => {
+    const s = membership({ usingSavedCard: true });
+
+    expect(getServerConfirmDirectListedCurrency(s)).toBeNull();
+    expect(getStripePaymentElementMountCurrency(s)).toBe("usd");
+  });
+
+  it("is off for a USD membership", () => {
+    const s = state({ products: [product({ recurrence: "monthly" })] });
+
+    expect(getServerConfirmDirectListedCurrency(s)).toBeNull();
     expect(getStripePaymentElementMountCurrency(s)).toBe("usd");
   });
 });

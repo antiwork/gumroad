@@ -140,6 +140,9 @@ export type StartCartPurchaseRequestPayload = {
   usedStripePaymentElement: boolean;
   buyerCurrencyQuote: string | null;
   directListedAmountToken: string | null;
+  // Server-confirm same-currency membership: the listed currency the Payment Element mounted in
+  // and the signed rate token it was issued with. Null on every other order.
+  serverConfirmDirectListed?: { mountCurrency: string; methodListToken: string } | null;
 };
 
 export type PaymentDetailsSource = "card_element" | "payment_element" | "payment_request" | "saved_payment_method";
@@ -361,6 +364,11 @@ export const createPurchasesRequestData = (
     data.payment_element_mount_currency = payload.paymentMethod.mountCurrency;
     if (payload.paymentMethod.methodListToken !== null)
       data.payment_method_list_token = payload.paymentMethod.methodListToken;
+  }
+
+  if (payload.serverConfirmDirectListed) {
+    data.payment_element_mount_currency = payload.serverConfirmDirectListed.mountCurrency;
+    data.payment_method_list_token = payload.serverConfirmDirectListed.methodListToken;
   }
 
   // Client-confirm wallet payments: the payment details live in the ConfirmationToken, so the

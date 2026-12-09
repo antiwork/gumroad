@@ -7984,7 +7984,7 @@ class PurchaseTest < ActiveSupport::TestCase
       user ||= create_user
       create_tos_agreement(user:)
       create_user_compliance_info(user:)
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       StripeMerchantAccountHelper.upload_verification_document(merchant_account.charge_processor_merchant_id)
       # Mirrors StripeMerchantAccountHelper.ensure_charges_enabled (retry Account.retrieve
       # until charges are enabled), but without its RSpec.current_example logging, which is

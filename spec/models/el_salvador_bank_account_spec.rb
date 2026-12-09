@@ -84,21 +84,19 @@ describe ElSalvadorBankAccount do
   end
 
   describe "#stripe_account_number" do
-    let(:passphrase) { GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD") }
-
     it "constructs an IBAN when a plain account number is stored" do
       ba = create(:el_salvador_bank_account, account_number: "3280602160", bank_number: "CAGRSVSS", account_number_last_four: "2160")
-      expect(ba.stripe_account_number(passphrase)).to eq("SV88CAGR00000000003280602160")
+      expect(ba.stripe_account_number).to eq("SV88CAGR00000000003280602160")
     end
 
     it "constructs an IBAN for a BAC-style 9-digit account number" do
       ba = create(:el_salvador_bank_account, account_number: "123456789", bank_number: "BAMCSVSS", account_number_last_four: "6789")
-      expect(ba.stripe_account_number(passphrase)).to eq("SV96BAMC00000000000123456789")
+      expect(ba.stripe_account_number).to eq("SV96BAMC00000000000123456789")
     end
 
     it "passes through a stored IBAN unchanged" do
       ba = create(:el_salvador_bank_account, account_number: "SV88CAGR00000000003280602160", bank_number: "CAGRSVSS", account_number_last_four: "2160")
-      expect(ba.stripe_account_number(passphrase)).to eq("SV88CAGR00000000003280602160")
+      expect(ba.stripe_account_number).to eq("SV88CAGR00000000003280602160")
     end
   end
 end

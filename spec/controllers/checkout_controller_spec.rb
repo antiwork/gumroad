@@ -776,6 +776,18 @@ describe CheckoutController, type: :controller, inertia: true do
         expect(response).to be_successful
       end
 
+      it "falls back to the default limit when limit is zero or negative" do
+        expect(RecommendedProducts::CheckoutService).to receive(:fetch_for_cart).with(hash_including(limit: 6)).and_return([]).twice
+
+        get :show, params: { cart_product_ids: [cart_product.external_id], on_discover_page: "false", limit: "-1" }, session: { recommender_model_name: }
+
+        expect(response).to be_successful
+
+        get :show, params: { cart_product_ids: [cart_product.external_id], on_discover_page: "false", limit: "0" }, session: { recommender_model_name: }
+
+        expect(response).to be_successful
+      end
+
       it "returns empty array when recommendations time out" do
         allow(RecommendedProducts::CheckoutService).to receive(:fetch_for_cart).and_raise(Timeout::Error)
 
@@ -953,6 +965,28 @@ describe CheckoutController, type: :controller, inertia: true do
           url_parameters: {},
           pay_in_installments: false
         )
+      end
+
+      it "does not store a collaborator id sent as a cart item's affiliate" do
+        product = create(:product, user: seller)
+        collaborator = create(:collaborator)
+
+        patch :update, params: {
+          cart: {
+            items: [{
+              product: { id: product.external_id },
+              price: product.price_cents,
+              quantity: 1,
+              rent: false,
+              referrer: "direct",
+              url_parameters: {},
+              affiliate_id: collaborator.external_id_numeric
+            }]
+          }
+        }, as: :json
+
+        expect(response).to have_http_status(:see_other)
+        expect(controller.logged_in_user.alive_cart.cart_products.sole.affiliate).to be_nil
       end
 
       it "updates an existing cart" do

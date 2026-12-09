@@ -19,4 +19,129 @@ describe GdprBuyerErasureService, :elasticsearch_wait_for_refresh do
     expect(left).to eq(["buyer-keep-guid"])
     expect(service.counts[:checkout_page_views]).to eq(1)
   end
+
+  it "deletes the guest's views on a rerun after the first run could not reach the index" do
+    create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-rerun-guid")
+    EsClient.index(index: CheckoutPageView.index_name, id: SecureRandom.uuid, body: { product_id: 1, seller_id: 2, timestamp: Time.current.iso8601, browser_guid: "buyer-rerun-guid" })
+
+    allow(CheckoutPageView).to receive(:erase!).and_raise(Faraday::ConnectionFailed, "elasticsearch down")
+    expect { described_class.new("guest@example.com", performed_by: admin).perform! }.to raise_error(Faraday::ConnectionFailed)
+
+    allow(CheckoutPageView).to receive(:erase!).and_call_original
+    described_class.new("guest@example.com", performed_by: admin).perform!
+
+    EsClient.indices.refresh(index: CheckoutPageView.index_name)
+    expect(EsClient.search(index: CheckoutPageView.index_name, body: { query: { terms: { browser_guid: %w[buyer-rerun-guid] } } })["hits"]["hits"]).to be_empty
+  end
+
+  it "retries a browser GUID step a timed-out run could not reach, on a rerun" do
+    purchase = create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-timeout-guid")
+    EsClient.index(index: CheckoutPageView.index_name, id: SecureRandom.uuid, body: { product_id: 1, seller_id: 2, timestamp: Time.current.iso8601, browser_guid: "buyer-timeout-guid" })
+
+    allow(CheckoutPageView).to receive(:erase!).and_raise(ActiveRecord::StatementTimeout, "timed out")
+    first_run = described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(first_run[:skipped]).to eq([:checkout_page_views])
+    expect(purchase.reload.browser_guid).to be_nil
+    expect(purchase.reload.json_data[Purchase::GDPR_BROWSER_GUIDS_KEY]).to eq(["buyer-timeout-guid"])
+
+    allow(CheckoutPageView).to receive(:erase!).and_call_original
+    described_class.new("guest@example.com", performed_by: admin).perform!
+
+    EsClient.indices.refresh(index: CheckoutPageView.index_name)
+    expect(EsClient.search(index: CheckoutPageView.index_name, body: { query: { terms: { browser_guid: %w[buyer-timeout-guid] } } })["hits"]["hits"]).to be_empty
+    # The run that finished the step drops the copy, so nothing is left to retry. Read the column
+    # itself: the json_data reader answers {} for a NULL column.
+    expect(Purchase.where(id: purchase.id).pick(:json_data)).to be_nil
+  end
+
+  it "leaves no browser GUID copy behind on a run that finishes every GUID step" do
+    purchase = create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-clean-guid")
+
+    described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(purchase.reload.browser_guid).to be_nil
+    expect(Purchase.where(id: purchase.id).pick(:json_data).to_h).not_to have_key(Purchase::GDPR_BROWSER_GUIDS_KEY)
+  end
+
+  it "retries the discover searches a timed-out run could not reach, on a rerun" do
+    create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-search-guid")
+    search = DiscoverSearch.create!(query: "art", ip_address: "1.2.3.4", browser_guid: "buyer-search-guid")
+
+    runs = 0
+    allow_any_instance_of(described_class).to receive(:anonymize_discover_searches!).and_wrap_original do |original, *args|
+      runs += 1
+      raise ActiveRecord::StatementTimeout, "timed out" if runs == 1
+      original.call(*args)
+    end
+
+    first_run = described_class.new("guest@example.com", performed_by: admin).perform!
+    expect(first_run[:skipped]).to eq([:discover_searches])
+    expect(search.reload.browser_guid).to eq("buyer-search-guid")
+
+    described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(search.reload.browser_guid).to be_nil
+    expect(search.reload.ip_address).to be_nil
+  end
+
+  it "records a skip rather than a clean run when a retry copy exists but holds no GUID" do
+    purchase = create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-empty-guid")
+    # The shape a run leaves when the row had no room in json_data for the GUIDs: the column is already
+    # nulled and the retry key is there but empty.
+    purchase.update_columns(browser_guid: nil, json_data: { Purchase::GDPR_BROWSER_GUIDS_KEY => [] })
+
+    result = described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(result[:skipped]).to include(:browser_guid_snapshot)
+  end
+
+  it "writes no retry copy at all when even an empty one would not fit the row" do
+    purchase = create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-wide-guid")
+    # Other keys alone take the row to within 16 characters of the column, and the copy costs 44 even
+    # with no GUID in it. MySQL truncates on write, so the row must be left exactly as it was.
+    wide = { "pad" => "x" * 4_070 }
+    purchase.update_columns(json_data: wide)
+
+    allow(CheckoutPageView).to receive(:erase!).and_raise(ActiveRecord::StatementTimeout, "timed out")
+    result = described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(result[:skipped]).to include(:checkout_page_views, :browser_guid_snapshot)
+    expect(Purchase.where(id: purchase.id).pick(:json_data)).to eq(wide)
+  end
+
+  it "keeps a partial copy, records the drop, and says in the seller note how many GUIDs were lost" do
+    purchases = 3.times.map do |index|
+      create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-part-#{index}".ljust(36, "0"))
+    end
+    # Room for one 36-character GUID beside these keys, not for all three, on every row the buyer has.
+    purchases.each { |purchase| purchase.update_columns(json_data: { "pad" => "x" * 4_000 }) }
+
+    allow(CheckoutPageView).to receive(:erase!).and_raise(ActiveRecord::StatementTimeout, "timed out")
+    result = described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(result[:skipped]).to include(:browser_guid_snapshot)
+    kept = purchases.flat_map do |purchase|
+      json_data = JSON.parse(Purchase.where(id: purchase.id).pick(:json_data).to_json)
+      Array(json_data[Purchase::GDPR_BROWSER_GUIDS_KEY])
+    end
+    expect(kept.uniq.size).to eq(1)
+
+    note = purchases.first.link.user.comments.find { |comment| comment.content.include?("GDPR buyer erasure performed") }
+    expect(note.content).to include("2 of the guest's 3 browser GUIDs")
+  end
+
+  it "warns once per run about dropped GUIDs, not once per purchase row" do
+    purchases = 3.times.map do |index|
+      create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-warn-#{index}".ljust(36, "0"))
+    end
+    purchases.each { |purchase| purchase.update_columns(json_data: { "pad" => "x" * 4_000 }) }
+
+    allow(CheckoutPageView).to receive(:erase!).and_raise(ActiveRecord::StatementTimeout, "timed out")
+    warnings = []
+    allow(Rails.logger).to receive(:warn) { |message| warnings << message }
+    described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(warnings.grep(/retry snapshot/).size).to eq(1)
+  end
 end

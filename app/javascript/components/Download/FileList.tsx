@@ -23,7 +23,7 @@ import { dispatchMediaPlaybackState } from "$app/utils/media_playback";
 import { isFinishedMediaLocation, isResumableMediaLocation, persistableMediaLocation } from "$app/utils/mediaLocation";
 import { asyncVoid } from "$app/utils/promise";
 import { assertResponseError, request, ResponseError } from "$app/utils/request";
-import { videoFrameIsPortrait, videoFrameStyle, videoPlayerAspectRatio } from "$app/utils/videoFrame";
+import { videoFrameIsPortrait, videoFrameStyle } from "$app/utils/videoFrame";
 import { createPlayer, type VideoPlayer } from "$app/utils/videoPlayer";
 
 import { Button, NavigationButton } from "$app/components/Button";
@@ -701,7 +701,7 @@ const VideoEmbedPreview = ({
   const [isVideoPlayerShowing, setIsVideoPlayerShowing] = React.useState(false);
   const [didPlayerFailToLoad, setDidPlayerFailToLoad] = React.useState(false);
   const duration = React.useRef(0);
-  const videoPlayerId = `jwplayer-${file.id}`;
+  const videoPlayerId = `video-player-${file.id}`;
   const { purchaseId, redirectId } = usePurchaseInfo();
   const [allMediaUrls] = useMediaUrls();
   const mediaUrls = allMediaUrls[file.id] ?? [];
@@ -735,7 +735,6 @@ const VideoEmbedPreview = ({
     };
     let player: VideoPlayer | null = null;
     void createPlayer(videoPlayerId, {
-      ...videoPlayerAspectRatio(file),
       playlist: [
         {
           sources: mediaUrls.map((url) => ({ file: url })),
@@ -795,8 +794,8 @@ const VideoEmbedPreview = ({
           });
       })
       .catch(() => {
-        // A vendor outage or an offline buyer must not leave the embed blank with no explanation:
-        // hand the frame back to the still and say what happened.
+        // A player that cannot be set up must not leave the embed blank with no explanation: hand
+        // the frame back to the still and say what happened.
         if (!isCurrentPlayer) return;
         setDidPlayerFailToLoad(true);
         setIsVideoPlayerShowing(false);

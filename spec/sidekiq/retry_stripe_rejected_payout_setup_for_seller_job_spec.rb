@@ -744,20 +744,17 @@ describe RetryStripeRejectedPayoutSetupForSellerJob do
   describe "postal code remediation through the real Stripe update (regression for false resolve)" do
     include_context "with Stripe API stubs"
 
-    let(:passphrase) { "1234" }
     let(:business_user) { create(:user, payment_address: nil) }
     let!(:tos_agreement) { create(:tos_agreement, user: business_user) }
     let!(:bank_account) { create(:ach_account, user: business_user) }
     let!(:business_compliance_info) { create(:user_compliance_info_business, user: business_user, zip_code: "94107") }
 
     before do
-      StripeMerchantAccountManager.create_account(business_user, passphrase:)
+      StripeMerchantAccountManager.create_account(business_user)
       business_user.reload
       business_user.add_payout_note(
         content: "#{StripeMerchantAccountManager::POSTAL_CODE_FAILURE_NOTE_PREFIX}: postal_code_invalid — bad"
       )
-      allow(GlobalConfig).to receive(:get).and_call_original
-      allow(GlobalConfig).to receive(:get).with("STRONGBOX_GENERAL_PASSWORD").and_return(passphrase)
       allow(Stripe::Account).to receive(:update_person) do |_account_id, person_id, params|
         if params.is_a?(Hash) && params.dig(:address, :postal_code).present?
           raise Stripe::InvalidRequestError.new(

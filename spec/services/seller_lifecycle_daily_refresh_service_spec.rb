@@ -81,6 +81,25 @@ describe SellerLifecycleDailyRefreshService do
     expect(row.net_gmv_90d_cents).to eq(net_of(recent))
   end
 
+  it "marks a seller quiet for 60+ days dormant even when their trailing 90 days halved" do
+    buy!(days_ago: 150, price_cents: 20_000)
+    buy!(days_ago: 100, price_cents: 1_000)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("dormant")
+    expect(row.last_sale_at).to be_within(1.second).of(now - 100.days)
+  end
+
+  it "reads the last sale of a seller with no sale in 365 days from all time" do
+    buy!(days_ago: 400)
+
+    refresh!
+
+    expect(lifecycle_for(seller).last_sale_at).to be_within(1.second).of(now - 400.days)
+  end
+
   it "records reachable audience and the demand signals of the last 24 hours" do
     buy!(days_ago: 200)
     create(:follower, followed_id: seller.id, created_at: now - 1.hour, confirmed_at: now - 1.hour)
@@ -93,6 +112,27 @@ describe SellerLifecycleDailyRefreshService do
     expect(row.reachable_audience_count).to eq(1)
     expect(row.demand_signals).to match_array(%w[new_follower wishlist_add])
     expect(row.demand_signal_at).to be_within(1.second).of(now)
+  end
+
+  # The enumeration used to be `User.where(id: Link.select(:user_id)).in_batches`, which MySQL ran as a
+  # primary-key walk of users filtered by an IN (subquery): 21.7s for the first 200 sellers on the
+  # production replica, so no run ever reached its first upsert (gp#5447). It is a keyset over
+  # links.user_id now, and a seller with several products must still appear in exactly one page.
+  it "pages the whole seller population once each, in id order, with no seller repeated" do
+    other = create(:user)
+    create(:product, user: other)
+    create(:product, user: other)
+    buy!(days_ago: 10)
+    stub_const("SellerLifecycleDailyRefreshService::BATCH_SIZE", 1)
+
+    pages = []
+    described_class.new(now: now).send(:each_batch_of_sellers) { |ids| pages << ids }
+
+    expect(pages.flatten).to eq(pages.flatten.sort)
+    expect(pages.flatten).to include(seller.id, other.id)
+    expect(pages.flatten.count(seller.id)).to eq(1)
+    expect(pages.flatten.count(other.id)).to eq(1)
+    expect(pages.size).to be > 1
   end
 
   it "writes one row per seller however often it runs" do
@@ -109,5 +149,113 @@ describe SellerLifecycleDailyRefreshService do
     refresh!
 
     expect(lifecycle_for(seller).send_eligible).to be(true)
+  end
+
+  # users.banned_at is not the suspension flag: nothing in the app writes it (the only writers are
+  # on links), so eligibility has to read user_risk_state and deleted_at (gp#5125).
+  it "marks a suspended seller ineligible to send" do
+    buy!(days_ago: 10)
+    seller.update_column(:user_risk_state, User::SUSPENDED_STATES.first)
+
+    refresh!
+
+    expect(lifecycle_for(seller).send_eligible).to be(false)
+  end
+
+  it "marks a deleted seller ineligible to send" do
+    buy!(days_ago: 10)
+    seller.update_column(:deleted_at, now - 1.day)
+
+    refresh!
+
+    expect(lifecycle_for(seller).send_eligible).to be(false)
+  end
+
+  it "keeps a suspended seller out of the Relaunch cohort" do
+    buy!(days_ago: 400, price_cents: 4_000)
+    create(:follower, followed_id: seller.id, created_at: now - 40.days, confirmed_at: now - 40.days)
+    seller.update_column(:user_risk_state, User::SUSPENDED_STATES.first)
+
+    refresh!
+
+    expect(Marketing::HoldoutAssignment.where(program: Marketing::HoldoutAssignment::RELAUNCH_V1).count).to eq(0)
+  end
+
+  # The Relaunch coin is frozen in the pass that decides who is in the cohort, so a seller is assigned
+  # when they trigger, not when they first open Relaunch (gp#5125).
+  it "freezes a Relaunch assignment for a seller it puts in the cohort" do
+    purchase = buy!(days_ago: 400, price_cents: 4_000)
+    # A seller with no audience cannot be mailed, so they are not in the trial yet.
+    create(:follower, followed_id: seller.id, created_at: now - 40.days, confirmed_at: now - 40.days)
+
+    refresh!
+
+    assignment = Marketing::HoldoutAssignment.find_by(user_id: seller.id, program: Marketing::HoldoutAssignment::RELAUNCH_V1)
+    expect(assignment).to have_attributes(
+      dormancy_band: "lapsed_12m_plus",
+      gmv_band: Marketing::HoldoutAssignment.gmv_band_for(net_of(purchase))
+    )
+  end
+
+  # A refund leaves purchase_state at successful and sets only stripe_refunded, so this pass must
+  # read the money back out: a fully refunded sale is not activity and not GMV.
+  it "does not count a fully refunded sale as a sale or as GMV" do
+    purchase = buy!(days_ago: 10, price_cents: 2_000)
+    purchase.update_columns(stripe_refunded: true)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("never_sold")
+    expect(row.last_sale_at).to be_nil
+    expect(row.net_gmv_30d_cents).to eq(0)
+    expect(row.net_gmv_90d_cents).to eq(0)
+    expect(row.net_gmv_365d_cents).to eq(0)
+  end
+
+  it "does not count a lost chargeback as a sale or as GMV" do
+    purchase = buy!(days_ago: 10, price_cents: 2_000)
+    purchase.update_columns(chargeback_date: now - 5.days)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("never_sold")
+    expect(row.last_sale_at).to be_nil
+    expect(row.net_gmv_365d_cents).to eq(0)
+  end
+
+  it "still counts a won chargeback as a sale and as GMV" do
+    purchase = buy!(days_ago: 10, price_cents: 2_000)
+    purchase.update_columns(chargeback_date: now - 5.days)
+    purchase.update!(chargeback_reversed: true)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("active")
+    expect(row.last_sale_at).to be_within(1.second).of(now - 10.days)
+    expect(row.net_gmv_365d_cents).to eq(net_of(purchase))
+  end
+
+  # A free sale is real activity, so it keeps a seller's recency even though it adds no GMV.
+  it "keeps a free sale for recency" do
+    buy!(days_ago: 10, price_cents: 0)
+
+    refresh!
+
+    row = lifecycle_for(seller)
+    expect(row.state).to eq("active")
+    expect(row.last_sale_at).to be_within(1.second).of(now - 10.days)
+    expect(row.net_gmv_365d_cents).to eq(0)
+  end
+
+  it "does not put an active seller in the Relaunch cohort" do
+    buy!(days_ago: 10)
+    create(:follower, followed_id: seller.id, created_at: now - 40.days, confirmed_at: now - 40.days)
+
+    refresh!
+
+    expect(Marketing::HoldoutAssignment.where(program: Marketing::HoldoutAssignment::RELAUNCH_V1).count).to eq(0)
   end
 end

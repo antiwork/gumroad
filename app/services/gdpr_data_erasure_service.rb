@@ -5,6 +5,10 @@ class GdprDataErasureService
   ANONYMIZED_NAME = "[deleted]"
   ANONYMIZED_VALUE = "[redacted]"
   SENT_POST_EMAIL_DELETE_BATCH_SIZE = 1_000
+  # Marks the payout note a run writes when it could not finish a step, so a later run that reports
+  # success can retract it. Notes without the flag are left alone: some are a seller-facing payout
+  # message and some predate the flag, and neither says anything this erasure has settled.
+  INCOMPLETE_ERASURE_NOTE_FLAG = "gdpr_incomplete_erasure"
   # Clearing a value other than the one noted would hide a newer run's unfinished recheck.
   SENT_POST_EMAIL_MANUAL_STEP = "A rerun cannot find them. Once no other erasure of this account is running, note " \
                                 "the account's gdpr_sent_post_emails_recheck_pending value, delete the original " \
@@ -25,13 +29,16 @@ class GdprDataErasureService
     # email and deleted_at, and a retry would then skip deactivation and every email-keyed step.
     @user.reload
     reset_run_state!
+    # Notes written from here on belong to another run that started alongside this one, and this run's
+    # success says nothing about the steps that run could not finish.
+    @incomplete_erasure_note_ids_at_start = incomplete_erasure_note_ids
 
     # Only the confirmed address: unconfirmed_email was typed in but never proven to be theirs, so
     # matching other people's rows on it could erase a stranger's data.
     original_email = @user.email
     credit_card_ids = credit_card_ids_for_erasure
     # Read before anything below nulls the browser_guid columns this attribution is built from.
-    guest_cart_browser_guids = exclusive_browser_guids(original_email)
+    guest_cart_browser_guids = snapshot_browser_guids!(exclusive_browser_guids(original_email))
     # Read before the transaction so the erasure's row locks are not held while it scans. A timeout
     # here fails the run before anything is changed.
     erase_sent_post_emails = email_keyed_erasure?(original_email:, anonymized_email: anonymized_account_email)
@@ -77,7 +84,9 @@ class GdprDataErasureService
       report_pending_sent_post_email_recheck!
     end
     remove_profile_assets!
-    erase_checkout_page_views!(guest_cart_browser_guids)
+    page_views_erased = erase_checkout_page_views!(guest_cart_browser_guids)
+    erase_discover_searches_and_utm_visits!(guest_cart_browser_guids)
+    clear_browser_guid_snapshot! if page_views_erased
     # Re-resolved after the commit and unioned with the snapshot, because an account created while
     # the transaction ran is absent from the snapshot and a sync can put a guardian Person on it.
     # Safe to trust this second read as final: past the anonymize no sync can create a Person at all
@@ -117,6 +126,10 @@ class GdprDataErasureService
       return { success: false, error: [@search_index_error, @sent_post_email_error].compact.join(" "), summary: erasure_summary }
     end
 
+    # Last, and only on a run that reports success: those notes said steps were unfinished, and this
+    # is the run that says they are not. Nothing retracted them before, so a finished erasure kept
+    # reading as unfinished on the account for ever.
+    retire_incomplete_erasure_notes!
     { success: true, summary: erasure_summary }
   rescue => e
     Rails.logger.error("GDPR erasure failed for user #{@user.id}: #{e.message}")
@@ -139,6 +152,7 @@ class GdprDataErasureService
       @search_index_error = nil
       @sent_post_email_error = nil
       @sent_post_email_recheck_generation = nil
+      @incomplete_erasure_note_ids_at_start = []
     end
 
     # Hands every recorded guardian Person to the retry job and leaves the durable note. Selects on
@@ -197,7 +211,8 @@ class GdprDataErasureService
       @user.add_payout_note(
         content: "GDPR erasure incomplete: #{subject}. " \
                  "#{incomplete_erasure_error(retained_guardian_person_ids)}",
-        seller_visible: false
+        seller_visible: false,
+        json_data: { INCOMPLETE_ERASURE_NOTE_FLAG => true }
       )
     rescue => e
       Rails.logger.error("GDPR: failed to record incomplete-erasure note for user #{@user.id}: #{e.message}")
@@ -792,10 +807,58 @@ class GdprDataErasureService
 
     # Durable like the guardian note: the returned error is gone once the console session is.
     def record_incomplete_erasure_step_note!(error)
-      @user.add_payout_note(content: "GDPR: #{error}", seller_visible: false)
+      @user.add_payout_note(
+        content: "GDPR: #{error}",
+        seller_visible: false,
+        json_data: { INCOMPLETE_ERASURE_NOTE_FLAG => true },
+      )
     rescue => e
       Rails.logger.error("GDPR: failed to record incomplete-erasure note for user #{@user.id}: #{e.message}")
       ErrorNotifier.notify(e)
+    end
+
+    # A run that reaches success has finished every step those notes named, including the guardian
+    # deletes a retry job confirmed in the meantime, so the notes stop being true and are retracted.
+    # Soft-deleted rather than destroyed: a payout note is the audit trail of what we told ourselves
+    # about a completed erasure, and `git log` is not the only reader that wants it back.
+    #
+    # Only the notes this service flagged. `payout_note` is shared with the payout pipeline, whose
+    # notes describe a payout rather than an erasure and are not settled by one.
+    #
+    # And only those that were already there when this run started: another erasure of the same
+    # account may be running alongside, its unfinished step is this run's news to nobody, and
+    # retracting its note would hide a failure that is still true.
+    def retire_incomplete_erasure_notes!
+      return if @incomplete_erasure_note_ids_at_start.empty?
+
+      @user.comments
+           .with_type_payout_note
+           .alive
+           .where(id: @incomplete_erasure_note_ids_at_start)
+           .each(&:mark_deleted!)
+    rescue => e
+      # Never fails the run: the erasure itself is finished, and a note that outlives its truth is a
+      # stale record rather than retained PII.
+      Rails.logger.error("GDPR: failed to retract incomplete-erasure notes for user #{@user.id}: #{e.message}")
+      ErrorNotifier.notify(e)
+    end
+
+    # The flagged notes standing on the account right now. The flag lives in `json_data`, which MySQL
+    # cannot filter on usefully; the LIKE only narrows the scan and Ruby does the check. Read on the
+    # writing role like the other fresh reads here: the note a failed run wrote moments ago is the one
+    # that most needs retiring, and a lagging replica would leave it standing.
+    def incomplete_erasure_note_ids
+      ApplicationRecord.connected_to(role: :writing) do
+        @user.comments
+             .with_type_payout_note
+             .alive
+             .where("json_data LIKE ?", "%#{INCOMPLETE_ERASURE_NOTE_FLAG}%")
+             .filter_map { |note| note.id if note.json_data[INCOMPLETE_ERASURE_NOTE_FLAG] == true }
+      end
+    rescue => e
+      Rails.logger.error("GDPR: could not read incomplete-erasure notes for user #{@user.id}: #{e.message}")
+      ErrorNotifier.notify(e)
+      []
     end
 
     def delete_device_records!
@@ -905,9 +968,33 @@ class GdprDataErasureService
       Rails.logger.warn("GDPR: Failed to purge profile assets for user #{@user.id}: #{e.message}")
     end
 
+    # The GUIDs are read from columns that the transaction nulls, so a rerun could not find them
+    # again. They are saved on the user before the transaction and dropped only once the search
+    # delete has succeeded; a run reads the saved set together with what it finds now.
+    def snapshot_browser_guids!(found_guids)
+      saved = @user.reload.gdpr_checkout_page_view_browser_guids
+      return saved if (found_guids - saved).empty?
+
+      @user.with_lock do
+        @user.gdpr_checkout_page_view_browser_guids = @user.gdpr_checkout_page_view_browser_guids | found_guids
+        @user.save!(validate: false)
+        @user.gdpr_checkout_page_view_browser_guids
+      end
+    end
+
+    def clear_browser_guid_snapshot!
+      return if @user.reload.gdpr_checkout_page_view_browser_guids.empty?
+
+      @user.with_lock do
+        @user.gdpr_checkout_page_view_browser_guids = nil
+        @user.save!(validate: false)
+      end
+    end
+
     # A signed-in visit carries the user_id; a guest visit only the browser_guid.
     def erase_checkout_page_views!(browser_guids)
       CheckoutPageView.erase!(user_id: @user.id, browser_guids:)
+      true
     rescue => e
       Rails.logger.error("GDPR: could not erase checkout page views for user #{@user.id}: #{e.message}")
       ErrorNotifier.notify(e)
@@ -915,6 +1002,19 @@ class GdprDataErasureService
               "again to retry them before confirming the request as fulfilled."
       @search_index_error = [@search_index_error, error].compact.join(" ")
       record_incomplete_erasure_step_note!(error)
+      false
+    end
+
+    # Discover searches and UTM visits keep an IP address and a browser GUID. The buyer erasure clears
+    # them; an account holder's rows carry the user_id, and a guest's only the GUID.
+    def erase_discover_searches_and_utm_visits!(browser_guids)
+      searches = DiscoverSearch.where(user_id: @user.id)
+      searches = searches.or(DiscoverSearch.where(browser_guid: browser_guids)) if browser_guids.present?
+      @counts[:discover_searches] = searches.update_all(ip_address: nil, browser_guid: nil)
+
+      visits = UtmLinkVisit.where(user_id: @user.id)
+      visits = visits.or(UtmLinkVisit.where(browser_guid: browser_guids)) if browser_guids.present?
+      @counts[:utm_link_visits] = visits.update_all(ip_address: ANONYMIZED_VALUE, browser_guid: ANONYMIZED_VALUE, user_agent: nil)
     end
 
     def credit_card_ids_for_erasure

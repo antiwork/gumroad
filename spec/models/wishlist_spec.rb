@@ -168,6 +168,29 @@ describe Wishlist do
       expect(wishlist.structured_data).to eq({})
     end
 
+    it "leaves adult products out of the ItemList" do
+      clean = create(:product, name: "Plain Planner")
+      flagged = create(:product, name: "Flagged", is_adult: true)
+      suspect_seller = create(:user, name: "Adult Shop", all_adult_products: true)
+      seller_wide = create(:product, name: "Seller Wide", user: suspect_seller)
+      # The keyword class comes from the SELLER's name here: a product whose own name
+      # trips `AdultKeywordDetector` is rejected by its own validation.
+      keyword_seller = create(:user, name: "Boudoir Studio")
+      keyworded = create(:product, name: "Photo Set", user: keyword_seller)
+      [clean, flagged, seller_wide, keyworded].each { create(:wishlist_product, wishlist:, product: _1) }
+
+      data = wishlist.structured_data
+
+      expect(data["numberOfItems"]).to eq(1)
+      expect(data["itemListElement"].map { _1["item"]["name"] }).to eq(["Plain Planner"])
+    end
+
+    it "returns an empty hash when every alive product is adult" do
+      create(:wishlist_product, wishlist:, product: create(:product, is_adult: true))
+
+      expect(wishlist.structured_data).to eq({})
+    end
+
     it "omits the offer for a product whose currency is NULL but keeps a stale price" do
       product = create(:product, price_cents: 500)
       create(:wishlist_product, wishlist:, product:)
@@ -254,6 +277,22 @@ describe Wishlist do
 
       it "saves the record" do
         wishlist.update_recommendable(save: true)
+        expect(wishlist.reload.recommendable).to be false
+      end
+    end
+
+    context "when the wishlist is soft-deleted" do
+      before { wishlist.mark_deleted! }
+
+      it "clears the flag on the delete write itself, without a second call" do
+        expect(wishlist.reload.recommendable).to be false
+      end
+
+      it "stays false while the products that made it recommendable are still alive" do
+        expect(wishlist.alive_wishlist_products).to be_present
+
+        wishlist.update_recommendable
+
         expect(wishlist.reload.recommendable).to be false
       end
     end

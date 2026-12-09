@@ -141,12 +141,14 @@ it("saves changed state after the active save reconciles server ids", async () =
     should_show_sales_count: false,
     hide_sold_out_variants: false,
     waitlist_enabled: false,
+    exclude_from_search: false,
     is_epublication: false,
     product_refund_policy_enabled: false,
     refund_policy: {
       allowed_refund_periods_in_days: [],
       max_refund_period_in_days: 30,
       fine_print_enabled: false,
+      refund_approval_required: false,
       fine_print: null,
       title: "",
     },
@@ -321,12 +323,14 @@ it("reconciles same-id pages in different variant scopes using each variant's ow
     should_show_sales_count: false,
     hide_sold_out_variants: false,
     waitlist_enabled: false,
+    exclude_from_search: false,
     is_epublication: false,
     product_refund_policy_enabled: false,
     refund_policy: {
       allowed_refund_periods_in_days: [],
       max_refund_period_in_days: 30,
       fine_print_enabled: false,
+      refund_approval_required: false,
       fine_print: null,
       title: "",
     },
@@ -528,12 +532,14 @@ it("keeps a newly-created variant's move provenance after its own id is remapped
     should_show_sales_count: false,
     hide_sold_out_variants: false,
     waitlist_enabled: false,
+    exclude_from_search: false,
     is_epublication: false,
     product_refund_policy_enabled: false,
     refund_policy: {
       allowed_refund_periods_in_days: [],
       max_refund_period_in_days: 30,
       fine_print_enabled: false,
+      refund_approval_required: false,
       fine_print: null,
       title: "",
     },
@@ -713,12 +719,14 @@ const buildTieredProduct = (variants: Version[]): Product => ({
   should_show_sales_count: false,
   hide_sold_out_variants: false,
   waitlist_enabled: false,
+  exclude_from_search: false,
   is_epublication: false,
   product_refund_policy_enabled: false,
   refund_policy: {
     allowed_refund_periods_in_days: [],
     max_refund_period_in_days: 30,
     fine_print_enabled: false,
+    refund_approval_required: false,
     fine_print: null,
     title: "",
   },
@@ -2635,5 +2643,27 @@ describe("ProductEditPage thumbnail", () => {
     act(() => contextCapture.current?.setThumbnail(uploaded));
 
     await waitFor(() => expect(contextCapture.current?.thumbnail).toEqual(uploaded));
+  });
+});
+
+describe("the Discover gates the page shows", () => {
+  it("takes the gates a publish computed over the page-load snapshot", async () => {
+    const product = buildTieredProduct([buildTier("tier-a", "Tier A", [])]);
+    render(<ProductEditPage {...buildTieredProps(product)} />);
+    await waitFor(() => expect(contextCapture.current).not.toBeNull());
+
+    expect(contextCapture.current?.discoverReasons).toEqual({});
+
+    // Publishing flips `Link#alive?`, one of the gates, so the page-load snapshot is wrong the
+    // moment the publish lands. The Share tab read `alive: false` on a just-published listing as
+    // "This product is deleted".
+    act(() =>
+      contextCapture.current?.setDiscoverEligibility?.({
+        isListedOnDiscover: false,
+        discoverReasons: { alive: true, sale_made: false },
+      }),
+    );
+
+    await waitFor(() => expect(contextCapture.current?.discoverReasons).toEqual({ alive: true, sale_made: false }));
   });
 });

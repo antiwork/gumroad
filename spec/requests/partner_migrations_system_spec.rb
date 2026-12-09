@@ -90,6 +90,7 @@ describe "Partner migration seller flow", type: :system, js: true, skip_ssrf_stu
     expect(page).to have_field("Name", with: "Texture Pack")
     select_tab "Content"
     click_on "Publish and continue"
+    click_on "More product actions"
     expect(page).to have_button("Unpublish")
     expect(product.reload).to be_published
     expect(partner_application.partner_sellers.sole.migrated_at).to eq(product.first_published_at)

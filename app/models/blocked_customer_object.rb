@@ -44,6 +44,15 @@ class BlockedCustomerObject < ApplicationRecord
   end
   private_class_method :comparable_email
 
+  # SQL twin of comparable_email, for a query that has to match the same rows email_blocked?
+  # matches without leaving SQL. Keep the two in sync: a join that normalized differently would
+  # match fewer rows than the Ruby check and silently stop a block from firing.
+  def self.comparable_email_sql(column)
+    local_part = "SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(#{column}), '@', 1), '+', 1)"
+    domain = "SUBSTRING_INDEX(LOWER(#{column}), '@', -1)"
+    "CONCAT(REPLACE(#{local_part}, '.', ''), '@', #{domain})"
+  end
+
   def unblock!
     return true if blocked_at.nil?
 

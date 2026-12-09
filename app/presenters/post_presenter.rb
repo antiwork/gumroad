@@ -11,7 +11,8 @@ class PostPresenter
     @pundit_user = pundit_user
     @post = post
     @purchase_id_param = purchase_id_param
-    @visible_posts = seller.visible_posts_for(pundit_user:, shown_on_profile: false)
+    # A legacy post can carry a link and no seller, so nothing here may assume a seller is present.
+    @visible_posts = seller ? seller.visible_posts_for(pundit_user:, shown_on_profile: false) : Installment.none
     set_purchase
   end
 
@@ -78,6 +79,8 @@ class PostPresenter
     # for posts targeted to customers of specific products, we need to make sure access is authorized
     # by seeking a purchase record with a purchase_id param or via the logged-in user's access to the purchase
     def set_purchase
+      return if seller.blank?
+
       if purchase_id_param
         @purchase = seller.sales
                           .all_success_states

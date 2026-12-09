@@ -12,6 +12,14 @@ module Wishlist::StructuredData
 
   def structured_data
     products = alive_wishlist_products.includes(product: :user).limit(ITEM_LIST_LIMIT).map(&:product).uniq
+    # A page has no viewer, so adult products are left out for everyone here, the
+    # way product search leaves them out for a signed-out visitor
+    # (`Product::Searchable` filters on `rated_as_adult` unless
+    # `include_rated_as_adult`). This markup is what a crawler and a stranger's link
+    # preview read, so the list owner's own adult-content setting does not apply.
+    # Filtering inside the ITEM_LIST_LIMIT window means an adult-heavy list
+    # publishes a shorter ItemList, never a longer one.
+    products = products.reject(&:rated_as_adult?)
     return {} if products.empty?
 
     {

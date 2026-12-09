@@ -369,6 +369,54 @@ describe Api::V2::UsersController do
           data: @user.sales.successful_or_preorder_authorization_successful.order("created_at DESC").limit(50).map(&:as_json_for_ifttt)
         }.to_json))
       end
+
+      it "falls back to the default limit when limit is zero or negative" do
+        get @action, params: @params.merge(limit: "-1")
+
+        expect(response).to be_successful
+        expect(response.parsed_body["data"].length).to eq(1)
+
+        get @action, params: @params.merge(limit: "0")
+
+        expect(response).to be_successful
+        expect(response.parsed_body["data"].length).to eq(1)
+      end
+
+      it "caps the page at the maximum limit" do
+        create_list(:purchase, 3, link: @product, seller: @user)
+        stub_const("Api::V2::UsersController::MAX_SALE_TRIGGER_LIMIT", 2)
+
+        get @action, params: @params.merge(limit: "1000000000")
+
+        expect(response).to be_successful
+        expect(response.parsed_body["data"].length).to eq(2)
+      end
+
+      it "clamps an out-of-range after timestamp instead of raising" do
+        get @action, params: @params.merge(after: (10**20).to_s)
+
+        expect(response).to be_successful
+        expect(response.parsed_body["data"]).to eq([])
+      end
+
+      it "clamps an out-of-range before timestamp instead of raising" do
+        get @action, params: @params.merge(before: (10**20).to_s)
+
+        expect(response).to be_successful
+        expect(response.parsed_body["data"].length).to eq(1)
+      end
+
+      it "keeps the seconds of a fractional after timestamp" do
+        old_purchase = create(:purchase, link: @product, seller: @user)
+        old_purchase.update_columns(created_at: 5.days.ago)
+        @purchase.update_columns(created_at: 2.days.ago)
+
+        get @action, params: @params.merge(after: "#{3.days.ago.to_i}.5")
+
+        expect(response).to be_successful
+        expect(response.parsed_body["data"].length).to eq(1)
+        expect(response.parsed_body["data"].first["meta"]["id"]).to eq(@purchase.external_id)
+      end
     end
   end
 end

@@ -683,6 +683,34 @@ describe Link do
     end
   end
 
+  describe "#purchase_info_for_product_page" do
+    let(:product) { create(:product) }
+    let(:buyer) { create(:buyer_user) }
+
+    context "when the buyer's chargeback was won" do
+      # A won dispute keeps chargeback_date and sets chargeback_reversed, and the buyer keeps
+      # access (Purchase.not_chargedback_or_chargedback_reversed), so the page must not read
+      # as not bought.
+      before do
+        create(:purchase, link: product, purchaser: buyer, chargeback_date: 1.month.ago, chargeback_reversed: true)
+      end
+
+      it "still reports the purchase" do
+        expect(product.purchase_info_for_product_page(buyer, nil)).to be_present
+      end
+    end
+
+    context "when the buyer's chargeback stands" do
+      before do
+        create(:purchase, link: product, purchaser: buyer, chargeback_date: 1.month.ago)
+      end
+
+      it "reports no purchase" do
+        expect(product.purchase_info_for_product_page(buyer, nil)).to be_nil
+      end
+    end
+  end
+
   describe "#cart_item rent param" do
     let(:product) { create(:product, purchase_type: "buy_and_rent", rental_price_cents: 99) }
 

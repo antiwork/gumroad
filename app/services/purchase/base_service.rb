@@ -32,6 +32,8 @@ class Purchase::BaseService
       purchase.seller.save_gumroad_day_timezone
       after_commit do
         ActivateIntegrationsWorker.perform_async(purchase.id)
+        # The recipient's own purchase never reaches the generic success hooks, so activate it here.
+        ActivateIntegrationsWorker.perform_async(giftee_purchase.id) if giftee_purchase
       end
     end
 

@@ -169,6 +169,7 @@ class SitemapService
 
       Link.from("#{Link.quoted_table_name} FORCE INDEX (PRIMARY)")
         .alive
+        .not_exclude_from_search
         .where(id: first_id..last_id, created_at: period)
     end
 

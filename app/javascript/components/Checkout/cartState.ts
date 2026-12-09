@@ -225,7 +225,12 @@ const hasMetCartDiscountConditions = (cart: CartState, item: CartItem, discount:
     cart.items
       .filter(
         ({ product, option_id }) =>
-          (!discount.product_ids || discount.product_ids.includes(product.id)) &&
+          // A null product_ids means the code is universal, so it scopes to its owner's catalogue:
+          // another creator's lines in a multi-seller cart must not count toward this code's minimum
+          // (the server refuses the code in that case, so showing the discount would be a lie).
+          (discount.product_ids
+            ? discount.product_ids.includes(product.id)
+            : product.creator.id === item.product.creator.id) &&
           !discount.excluded_product_ids?.includes(product.id) &&
           discountAppliesToOption(discount, product, option_id),
       )

@@ -29,6 +29,6 @@ class SyncGuardianToStripeJob
     return if merchant_account.nil?
 
     stripe_account = Stripe::Account.retrieve(merchant_account.charge_processor_merchant_id)
-    StripeGuardianManager.sync(user, stripe_account, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+    StripeGuardianManager.sync(user, stripe_account)
   end
 end

@@ -97,9 +97,6 @@ SecureHeaders::Configuration.default do |config|
       FILE_DOWNLOAD_DISTRIBUTION_URL,
       HLS_DISTRIBUTION_URL,
 
-      # jw player
-      "entitlements.jwplayer.com",
-
       # paypal
       "*.braintreegateway.com",
       "www.paypalobjects.com",
@@ -162,10 +159,6 @@ SecureHeaders::Configuration.default do |config|
 
       # oembeds - rich text editor
       "platform.twitter.com",
-
-      # jw player
-      "cdn.jwplayer.com",
-      "*.jwpcdn.com",
 
       # mailchimp
       "gumroad.us3.list-manage.com",

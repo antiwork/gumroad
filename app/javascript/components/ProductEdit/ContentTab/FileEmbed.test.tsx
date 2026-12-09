@@ -30,6 +30,7 @@ Object.assign(globalThis, {
   Routes: {
     download_product_files_path: (productId: string, options: { product_file_ids: string[] }) =>
       `/products/${productId}/download?product_file_ids=${options.product_file_ids.join(",")}`,
+    read_product_file_path: (productId: string, fileId: string) => `/products/${productId}/read/${fileId}`,
   },
 });
 
@@ -563,4 +564,32 @@ it("leaves a hand-uploaded zip unlabelled", async () => {
   await act(() => Promise.resolve());
 
   expect(screen.queryByText(/Web build/u)).toBeNull();
+});
+
+it("offers a saved PDF a View link to the reader, and no other file one", async () => {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- fixture only needs the fields the node view reads
+  const savedPdf = { ...failedFile, extension: "PDF", is_pdf: true, status: { type: "saved" } } as FileEntry;
+  const filesById = new Map<string, FileEntry>([[FILE_ID, savedPdf]]);
+  context.filesById = filesById;
+
+  const { unmount } = render(<FileEmbedEditor config={{ filesById }} />);
+  await act(() => Promise.resolve());
+
+  const view = screen.getByText("View").closest("a");
+  expect(view?.getAttribute("href")).toBe(`/products/product-id/read/${FILE_ID}`);
+  expect(view?.getAttribute("target")).toBe("_blank");
+  unmount();
+
+  // A PDF that is still uploading is not on the server yet, and a saved ZIP has no reader.
+  for (const file of [
+    { ...uploadingFile, extension: "PDF", is_pdf: true },
+    { ...savedPdf, extension: "ZIP", is_pdf: false },
+  ]) {
+    const others = new Map<string, FileEntry>([[FILE_ID, file]]);
+    context.filesById = others;
+    const rendered = render(<FileEmbedEditor config={{ filesById: others }} />);
+    await act(() => Promise.resolve());
+    expect(screen.queryByText("View")).toBeNull();
+    rendered.unmount();
+  }
 });

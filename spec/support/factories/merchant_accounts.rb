@@ -24,7 +24,7 @@ FactoryBot.define do
     initialize_with do
       create(:tos_agreement, user:)
       create(:user_compliance_info, user:)
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       StripeMerchantAccountHelper.upload_verification_document(merchant_account.charge_processor_merchant_id)
       StripeMerchantAccountHelper.ensure_charges_enabled(merchant_account.charge_processor_merchant_id)
       merchant_account
@@ -36,7 +36,7 @@ FactoryBot.define do
     initialize_with do
       create(:tos_agreement, user:)
       create(:user_compliance_info_canada, user:)
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       StripeMerchantAccountHelper.upload_verification_document(merchant_account.charge_processor_merchant_id)
       StripeMerchantAccountHelper.ensure_charges_enabled(merchant_account.charge_processor_merchant_id)
       merchant_account
@@ -48,7 +48,7 @@ FactoryBot.define do
     initialize_with do
       create(:tos_agreement, user:)
       create(:user_compliance_info_korea, user:)
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       StripeMerchantAccountHelper.upload_verification_document(merchant_account.charge_processor_merchant_id)
       StripeMerchantAccountHelper.ensure_charges_enabled(merchant_account.charge_processor_merchant_id)
       merchant_account
@@ -60,7 +60,7 @@ FactoryBot.define do
     initialize_with do
       create(:tos_agreement, user:)
       create(:user_compliance_info_mex_business, user:)
-      merchant_account = StripeMerchantAccountManager.create_account(user, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+      merchant_account = StripeMerchantAccountManager.create_account(user)
       StripeMerchantAccountHelper.upload_verification_document(merchant_account.charge_processor_merchant_id)
       StripeMerchantAccountHelper.ensure_charges_enabled(merchant_account.charge_processor_merchant_id)
       merchant_account

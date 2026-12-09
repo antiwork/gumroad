@@ -4,14 +4,12 @@
 # WebVTT with explicit positioning settings on every cue.
 #
 # Why this exists: on iOS, Safari always renders side-loaded caption tracks with
-# WebKit's native TextTrack renderer — JW Player's "renderCaptionsNatively: false"
-# is ignored there (the player's html5 provider hardcodes native rendering for
-# iOS/Safari). WebKit positions cues that carry no explicit settings at the right
-# edge of the video instead of centered at the bottom, which made captions
-# unreadable for buyers watching purchased videos on iPhones/iPads. SRT has no way
-# to express positioning, but WebVTT does: appending "align:center position:50%"
-# to each cue's timing line tells WebKit exactly where to draw the cue, and it
-# renders centered at the bottom as expected.
+# WebKit's native TextTrack renderer. WebKit positions cues that carry no explicit
+# settings at the right edge of the video instead of centered at the bottom, which
+# made captions unreadable for buyers watching purchased videos on iPhones/iPads.
+# SRT has no way to express positioning, but WebVTT does: appending
+# "align:center position:50%" to each cue's timing line tells WebKit exactly where
+# to draw the cue, and it renders centered at the bottom as expected.
 # See https://github.com/antiwork/gumroad/issues/6043
 #
 # The conversion is deliberately forgiving: seller files arrive with BOMs, CRLF

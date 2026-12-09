@@ -584,10 +584,26 @@ class Order::PreparePaymentIntentService
     # Single-seller (enforced above), so resolve the account once and reuse it across purchases.
     def resolve_merchant_account_and_fees
       first, *rest = purchases_to_charge
-      first.resolve_merchant_account_and_recompute_fees!(StripeChargeProcessor.charge_processor_id)
+      first.resolve_merchant_account_and_recompute_fees!(StripeChargeProcessor.charge_processor_id,
+                                                         merchant_account: eur_native_usd_transfer_merchant_account)
       rest.each do |purchase|
         purchase.resolve_merchant_account_and_recompute_fees!(StripeChargeProcessor.charge_processor_id, merchant_account: first.merchant_account)
       end
+    end
+
+    # The platform account when the signed native-EUR card quote moved this destination-charge
+    # seller onto it (gumroad-private#5481); nil keeps the seller's own account. A forced-currency
+    # method (iDEAL, …) keeps its own presentment path, so it never follows a card quote here.
+    def eur_native_usd_transfer_merchant_account
+      return if params[:buyer_currency_quote].blank?
+      return unless Checkout::BuyerCurrencyEligibility.eur_native_charging_payment_method?(@previewed_payment_method_type)
+
+      Checkout::BuyerCurrencyEligibility.eur_native_usd_transfer_merchant_account(
+        seller:,
+        merchant_account: seller.merchant_account(StripeChargeProcessor.charge_processor_id),
+        quote_token: params[:buyer_currency_quote],
+        purchases: purchases_to_charge
+      )
     end
 
     def block_unsupported_upi_recurring_charge_model

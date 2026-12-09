@@ -1,13 +1,8 @@
-// The one way the app plays a video: `createPlayer` sets up a player in the element with the given
-// id and answers with the small interface below, the part of JW Player's API that the six places
-// that embed a video use. Behind it is either the browser's own <video> (with hls.js where the
-// browser cannot play HLS itself) or JW Player, picked per visitor by the native_video_player flag
-// (utils/videoPlayerSettings.ts). JW Player, its adapter and the flag go away once the native
-// player is on for everyone.
+// The one way the app plays a video: `createPlayer` sets up the browser's own <video> (with hls.js
+// where the browser cannot play HLS itself) in the element with the given id, and answers with the
+// small interface below, which the six places that embed a video use.
 import type Hls from "hls.js";
 
-import { createJWPlayer } from "$app/utils/jwPlayer";
-import { usesNativeVideoPlayer } from "$app/utils/videoPlayerSettings";
 import { toWebVtt } from "$app/utils/webVtt";
 
 export type VideoPlayerSource = { file: string; type?: string | undefined };
@@ -23,14 +18,10 @@ export type VideoPlayerItem = {
   image?: string | undefined;
 };
 
-// The sizes are JW Player's. The native player ignores them and fills the box around its container,
-// which every call site shapes to the video (utils/videoFrame.ts), as the `.jwplayer` rule in
-// tailwind.css makes JW Player do.
+// The player fills the box around its container, which every call site shapes to the video
+// (utils/videoFrame.ts).
 export type VideoPlayerOptions = {
   playlist: VideoPlayerItem[];
-  width?: number | string;
-  height?: number | string;
-  aspectratio?: string;
 };
 
 export type VideoPlayerState = "idle" | "buffering" | "playing" | "paused" | "complete" | "error";
@@ -68,13 +59,12 @@ export type VideoPlayer = {
   remove: () => void;
 };
 
-export const createPlayer = async (containerId: string, options: VideoPlayerOptions): Promise<VideoPlayer> => {
-  if (!usesNativeVideoPlayer()) return wrapJWPlayer(await createJWPlayer(containerId, options));
-
-  const container = document.getElementById(containerId);
-  if (!container) throw new Error(`There is no element with the id ${containerId} to play a video in`);
-  return createNativePlayer(container, options);
-};
+export const createPlayer = (containerId: string, options: VideoPlayerOptions): Promise<VideoPlayer> =>
+  new Promise((resolve) => {
+    const container = document.getElementById(containerId);
+    if (!container) throw new Error(`There is no element with the id ${containerId} to play a video in`);
+    resolve(createNativePlayer(container, options));
+  });
 
 // HTMLMediaElement.readyState values.
 const HAVE_METADATA = 1;
@@ -83,10 +73,8 @@ const HAVE_FUTURE_DATA = 3;
 const HLS_MIME_TYPE = "application/vnd.apple.mpegurl";
 const UNPLAYABLE_MESSAGE = "This video could not be played.";
 
-// The caption language the buyer last picked, or "Off", kept across videos and visits. JW Player
-// kept it under its own key, read as a fallback so the switch keeps the choice.
+// The caption language the buyer last picked, or "Off", kept across videos and visits.
 const CAPTION_LABEL_KEY = "videoPlayer.captionLabel";
-const JW_PLAYER_CAPTION_LABEL_KEY = "jwplayer.captionLabel";
 const CAPTIONS_OFF = "Off";
 
 const pathOf = (file: string) => {
@@ -98,8 +86,8 @@ const pathOf = (file: string) => {
 };
 
 // The server lists a SMIL document first when a video has no HLS rendition yet (UrlRedirect#smil,
-// the review video stream). A browser cannot play one, and JW Player 8 skipped it too, falling back
-// to the file the SMIL names, which is always the next source.
+// the review video stream). A browser cannot play one, so the player skips it for the file the SMIL
+// names, which is always the next source.
 const isSmil = ({ file, type }: VideoPlayerSource) => type?.toLowerCase() === "smil" || pathOf(file).endsWith(".smil");
 
 const isHls = ({ file, type }: VideoPlayerSource) => {
@@ -125,7 +113,7 @@ const playsHlsNatively = (video: HTMLVideoElement) => {
 
 const readCaptionLabel = () => {
   try {
-    return localStorage.getItem(CAPTION_LABEL_KEY) ?? localStorage.getItem(JW_PLAYER_CAPTION_LABEL_KEY);
+    return localStorage.getItem(CAPTION_LABEL_KEY);
   } catch {
     return null;
   }
@@ -151,8 +139,8 @@ const fetchCaptions = async (track: VideoPlayerTrack) => {
 const players = new WeakMap<HTMLElement, VideoPlayer>();
 
 const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions): VideoPlayer => {
-  // A second setup in the same element replaces the first player, as JW Player's does. The content
-  // editor sets up again whenever the seller changes a subtitle file.
+  // A second setup in the same element replaces the first player. The content editor sets up again
+  // whenever the seller changes a subtitle file.
   players.get(container)?.remove();
 
   const listeners: { [E in VideoPlayerEvent]: Handler<E>[] } = {
@@ -174,8 +162,9 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   video.controls = true;
   video.playsInline = true;
   video.preload = "metadata";
-  // Casting and AirPlay hand the stream to a device that fetches it without the buyer's session, so
-  // a purchased video would never play there (see the note in utils/jwPlayer.ts).
+  // Casting and AirPlay hand the stream to a device that fetches it without the buyer's session
+  // cookies, which a purchased stream needs (UrlRedirectsController#hls_playlist), so a purchased
+  // video would never play there.
   video.disableRemotePlayback = true;
   video.setAttribute("x-webkit-airplay", "deny");
   video.setAttribute("controlslist", "nodownload noremoteplayback");
@@ -231,8 +220,8 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   };
 
   const playIfWanted = () => {
-    // Rejected when the browser blocks playback with sound until the buyer interacts with the page,
-    // as JW Player's was. The controls stay there to start it.
+    // Rejected when the browser blocks playback with sound until the buyer interacts with the page.
+    // The controls stay there to start it.
     if (wantsToPlay && hasSource) video.play().catch(() => undefined);
   };
 
@@ -341,7 +330,7 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
         return;
       }
       captionUrls = urls;
-      // Captions are off unless the buyer turned on that language before, as in JW Player.
+      // Captions are off unless the buyer turned on that language before.
       let label = readCaptionLabel();
       results.forEach((result, trackIndex) => {
         const track = tracks[trackIndex];
@@ -383,7 +372,7 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     started = true;
     wantsToPlay = true;
   });
-  // JW Player's "play" is entering the playing state, which `playing` is, also after a stall.
+  // The interface's "play" is entering the playing state, which `playing` is, also after a stall.
   listen("playing", () => emit("play", undefined));
   listen("pause", () => {
     wantsToPlay = false;
@@ -409,9 +398,8 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     load(itemIndex + 1);
   });
   listen("error", () => onSourceError?.());
-  // JW Player put its own menu here. Keep the browser's out of a file's way, as its "Save video as"
-  // would download it, but not out of a stream's: that one has nothing to save, and Firefox puts
-  // the playback speed there.
+  // Keep the browser's menu out of a file's way, as its "Save video as" would download it, but not
+  // out of a stream's: that one has nothing to save, and Firefox puts the playback speed there.
   video.addEventListener("contextmenu", (event) => {
     if (isProgressive) event.preventDefault();
   });
@@ -460,8 +448,8 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   };
   players.set(container, player);
 
-  // Ready comes after the caller has had the player to attach handlers to, like JW Player's. The
-  // first item loads after it, unless a handler loaded another one.
+  // Ready comes after the caller has had the player to attach handlers to. The first item loads
+  // after it, unless a handler loaded another one.
   setTimeout(() => {
     if (removedAt) return;
     emit("ready", undefined);
@@ -469,45 +457,4 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   }, 0);
 
   return player;
-};
-
-// JW Player's events in the shape of the ones above. Its "visualQuality" comes when the first frame
-// of a quality is shown, which is when the call sites resumed a video.
-const jwPlayerSubscriptions: {
-  [E in VideoPlayerEvent]: (player: jwplayer.JWPlayer, handler: Handler<E>) => void;
-} = {
-  ready: (player, handler) => player.on("ready", () => handler(undefined)),
-  play: (player, handler) => player.on("play", () => handler(undefined)),
-  pause: (player, handler) => player.on("pause", () => handler(undefined)),
-  error: (player, handler) => player.on("error", () => handler(undefined)),
-  complete: (player, handler) => player.on("complete", () => handler(undefined)),
-  mediaReady: (player, handler) => player.on("visualQuality", () => handler(undefined)),
-  seek: (player, handler) => player.on("seek", ({ offset }) => handler({ offset })),
-  time: (player, handler) => player.on("time", ({ position, duration }) => handler({ position, duration })),
-};
-
-const wrapJWPlayer = (player: jwplayer.JWPlayer): VideoPlayer => {
-  const wrapper: VideoPlayer = {
-    on: (event, handler) => {
-      jwPlayerSubscriptions[event](player, handler);
-      return wrapper;
-    },
-    play: () => {
-      player.play();
-    },
-    seek: (position) => {
-      player.seek(position);
-    },
-    getDuration: () => player.getDuration(),
-    getPosition: () => player.getPosition(),
-    getState: () => player.getState(),
-    getPlaylistIndex: () => player.getPlaylistIndex(),
-    playlistItem: (index) => {
-      player.playlistItem(index);
-    },
-    remove: () => {
-      player.remove();
-    },
-  };
-  return wrapper;
 };

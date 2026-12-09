@@ -11,13 +11,18 @@ class Api::Internal::RelaunchesController < Api::Internal::BaseController
 
     result = RelaunchDraftService.new(
       seller: current_seller,
-      **params.permit(:discount_percent, :expires_in_hours, :not_purchased_since).to_h.symbolize_keys
+      **params.permit(:discount_percent, :expires_in_hours, :not_purchased_since, :scheduled_send_at).to_h.symbolize_keys
     ).process
 
     if result.success?
       render json: {
         success: true,
-        installment: { id: result.installment.external_id, subject: result.installment.name, state: result.installment.display_type },
+        installment: {
+          id: result.installment.external_id,
+          subject: result.installment.name,
+          state: result.installment.display_type,
+          scheduled_send_at: result.scheduled_send_at&.iso8601,
+        },
         offer_code: result.offer_code && {
           id: result.offer_code.external_id,
           code: result.offer_code.code,

@@ -134,4 +134,51 @@ describe CheckoutFunnelRollupJob, :elasticsearch_wait_for_refresh do
     EsClient.indices.refresh(index: CheckoutPageView.index_name)
     expect(EsClient.count(index: CheckoutPageView.index_name, body: { query: { term: { browser_guid: "ancient" } } })["count"]).to eq(0)
   end
+
+  it "keeps every seller's rows for a day when the index is missing" do
+    stale = CheckoutFunnelDaily.create!(
+      seller_id: other_seller.id, product_id: other_product.id, date: now.to_date,
+      visitors: 5, abandoned: 4, computed_at: now - 1.day
+    )
+    visit(product, "g1")
+
+    allow(EsClient).to receive(:search).and_raise(Elasticsearch::Transport::Transport::Errors::NotFound.new("[404] no such index"))
+    expect(ErrorNotifier).to receive(:notify).at_least(:once)
+
+    described_class.new.perform
+
+    expect(row(product)).to be_nil
+    expect(stale.reload).to have_attributes(visitors: 5, abandoned: 4)
+  end
+
+  it "counts every page of a day that arrives in pages, and prunes only the rows it did not refresh" do
+    stub_const("ES_MAX_BUCKET_SIZE", 2)
+    other = create(:product, user: other_seller)
+    3.times { |i| visit(product, "g#{i}") }
+    visit(product, "g0")
+    visit(other, "g0")
+    # A row for a product with no visits today: it must go, whichever page it would have been on.
+    gone = create(:product, user: seller)
+    stale = CheckoutFunnelDaily.create!(
+      seller_id: seller.id, product_id: gone.id, date: now.to_date,
+      visitors: 9, abandoned: 9, computed_at: now - 1.day
+    )
+
+    described_class.new.perform
+
+    expect(row(product)).to have_attributes(seller_id: seller.id, visitors: 3, abandoned: 3)
+    expect(row(other)).to have_attributes(seller_id: other_seller.id, visitors: 1, abandoned: 1)
+    expect(CheckoutFunnelDaily.exists?(stale.id)).to be(false)
+  end
+
+  it "does not prune a day whose read came back empty" do
+    stale = CheckoutFunnelDaily.create!(
+      seller_id: seller.id, product_id: product.id, date: now.to_date,
+      visitors: 7, abandoned: 3, computed_at: now - 1.day
+    )
+
+    described_class.new.perform
+
+    expect(stale.reload).to have_attributes(visitors: 7, abandoned: 3, computed_at: now - 1.day)
+  end
 end

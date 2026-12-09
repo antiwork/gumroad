@@ -10,8 +10,28 @@ class Api::V2::UtmLinksController < Api::V2::BaseController
   before_action(only: [:create, :update, :destroy, :disable, :enable]) { doorkeeper_authorize! :edit_products }
   before_action :fetch_utm_link, only: %i[show update destroy disable enable]
 
+  # Paged with a `page_key` cursor, like sales and subscribers: before this the list came back
+  # whole, and the biggest sellers hold tens of thousands of links (gumroad-private#5538).
+  RESULTS_PER_PAGE = 100
+
   def index
-    success_with_object(:utm_links, utm_links_scope.order(created_at: :desc, id: :desc))
+    utm_links = utm_links_scope.includes(:seller, target_resource: [:seller, :user]).order(created_at: :desc, id: :desc)
+
+    if params[:page_key].present?
+      begin
+        last_created_at, last_id = decode_page_key(params[:page_key])
+      rescue ArgumentError
+        return error_400("Invalid page_key.")
+      end
+      # Strictly after the last row in (created_at DESC, id DESC) order, so rows that share a
+      # created_at are neither skipped nor repeated across pages.
+      utm_links = utm_links.where("utm_links.created_at < :t OR (utm_links.created_at = :t AND utm_links.id < :id)", t: last_created_at, id: last_id)
+    end
+
+    page = utm_links.limit(RESULTS_PER_PAGE + 1).to_a
+    has_next_page = page.size > RESULTS_PER_PAGE
+    page = page.first(RESULTS_PER_PAGE)
+    success_with_object(:utm_links, page, has_next_page ? pagination_info(page.last) : {})
   end
 
   def show

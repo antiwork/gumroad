@@ -73,7 +73,6 @@ export default defineConfig(() => ({
       $app: path.join(rootPath, "app/javascript"),
       $assets: path.join(rootPath, "public"),
       $vendor: path.join(rootPath, "vendor/assets/javascripts"),
-      jwplayer: path.join(rootPath, "vendor/assets/components/jwplayer-7.12.13/jwplayer"),
     },
   },
   define: {

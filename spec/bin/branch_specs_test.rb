@@ -1434,6 +1434,26 @@ check(
   expect_escalate: true,
 )
 
+# Wishlist components: the same gap as Library, for the tree the Show page and
+# Discover's recommended wishlists mount. A component there without a
+# co-located vitest file (index.tsx, FollowButton.tsx, WishlistEditor.tsx)
+# contributed nothing and escalated the whole suite (gumroad#9454, 2026-12-09).
+check(
+  "Wishlist component without a co-located test maps to the wishlist flow specs, not a mapping gap",
+  base_files: {
+    "spec/requests/wishlists/wishlist_show_spec.rb" => SPEC_STUB,
+    "spec/requests/wishlists/wishlist_card_controls_spec.rb" => SPEC_STUB,
+    "spec/requests/discover/discover_spec.rb" => SPEC_STUB,
+    "app/javascript/components/Wishlist/index.tsx" => "old",
+  },
+  head_files: { "app/javascript/components/Wishlist/index.tsx" => "new" },
+  expect_specs: %w[
+    spec/requests/wishlists/wishlist_show_spec.rb
+    spec/requests/wishlists/wishlist_card_controls_spec.rb
+    spec/requests/discover/discover_spec.rb
+  ],
+)
+
 check(
   "Wishlists/Show still escalates (Discover purchase/commission consumer)",
   base_files: { "app/javascript/pages/Wishlists/Show.tsx" => "old" },

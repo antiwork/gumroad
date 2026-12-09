@@ -38,10 +38,17 @@ class Api::V2::ResourceSubscriptionsController < Api::V2::BaseController
   end
 
   def destroy
-    resource_subscription = ResourceSubscription.find_by_external_id(params[:id])
+    # Scoped to the token's own user and application, like test_event below. The id is an
+    # obfuscated row id, so matching on it alone let any user's token for the same OAuth
+    # application delete another user's subscription.
+    resource_subscription = current_resource_owner.resource_subscriptions
+      .where(oauth_application_id: doorkeeper_token.application_id)
+      .find_by_external_id(params[:id])
 
-    if resource_subscription && doorkeeper_token.application_id == resource_subscription.oauth_application.id
-      resource_subscription.mark_deleted!
+    if resource_subscription
+      # Deleting twice is not an error, but keep the first deleted_at: it is when the
+      # subscription was actually revoked.
+      resource_subscription.mark_deleted! if resource_subscription.alive?
       success_with_resource_subscription(nil)
     else
       error_with_object(:resource_subscription, nil)

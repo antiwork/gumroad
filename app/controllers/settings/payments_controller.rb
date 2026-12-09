@@ -182,7 +182,14 @@ class Settings::PaymentsController < Settings::BaseController
       end
 
       payout_preference_params = params.permit(:payouts_paused_by_user, :payout_threshold_cents, :payout_frequency, :disable_buyer_local_currency, :disable_buyer_currency_rounding)
-      unless current_seller.update(payout_preference_params)
+      # `update` saves the whole `flags` integer, and `current_seller` was loaded when this request
+      # began. A Stripe `account.updated` webhook that pauses or resumes payouts while the payout
+      # method is being saved would have its bit put back by that stale copy: a resume undone this
+      # way leaves `payouts_paused_internally` set with `payouts_paused_by` nil, which reads as an
+      # admin pause and is skipped by ReconcileStripePayoutsPauseForSellerJob. Lock and reload the
+      # row first so only the preferences submitted here change.
+      preferences_saved = current_seller.with_lock { current_seller.update(payout_preference_params) }
+      unless preferences_saved
         return redirect_with_error(current_seller.errors.full_messages.first)
       end
 
@@ -205,7 +212,7 @@ class Settings::PaymentsController < Settings::BaseController
     # we can create a stripe merchant account for them if they don't already have one.
     if create_stripe_account
       begin
-        StripeMerchantAccountManager.create_account(current_seller, passphrase: GlobalConfig.get("STRONGBOX_GENERAL_PASSWORD"))
+        StripeMerchantAccountManager.create_account(current_seller)
       rescue Stripe::StripeError, MerchantRegistrationUserNotReadyError => e
         if e.is_a?(Stripe::InvalidRequestError) && e.code == "postal_code_invalid"
           country = current_seller.fetch_or_build_user_compliance_info.legal_entity_country
@@ -279,7 +286,13 @@ class Settings::PaymentsController < Settings::BaseController
   end
 
   def paypal_connect
-    if params[:merchantIdInPayPal].blank? || params[:merchantId].blank? || current_seller.external_id != params[:merchantId].split("-")[0]
+    # Single use: the id was minted for this browser when the seller pressed Connect, so a link someone
+    # else made cannot reach this action with a matching value. gumroad-private#5412.
+    expected_tracking_id = session.delete(:paypal_connect_tracking_id)
+
+    if params[:merchantIdInPayPal].blank? || params[:merchantId].blank? || expected_tracking_id.blank? ||
+        !ActiveSupport::SecurityUtils.secure_compare(expected_tracking_id.to_s, params[:merchantId].to_s) ||
+        current_seller.external_id != params[:merchantId].split("-")[0]
       redirect_to checkout_form_path, notice: "There was an error connecting your PayPal account with Gumroad."
       return
     end

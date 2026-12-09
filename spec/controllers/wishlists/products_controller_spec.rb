@@ -179,6 +179,55 @@ describe Wishlists::ProductsController do
         expect(response.parsed_body["items"].map { |wp| wp["id"] }).to match_array([wishlist_product1.external_id, wishlist_product2.external_id])
       end
     end
+
+    context "with a page number that is not a positive integer" do
+      let!(:wishlist_product) { create(:wishlist_product, wishlist:) }
+
+      it "serves page 1 for a non-numeric page" do
+        get :index, params: { wishlist_id: wishlist.external_id, page: "abc" }
+
+        expect(response).to be_successful
+        expect(response.parsed_body["items"].map { |wp| wp["id"] }).to eq([wishlist_product.external_id])
+        expect(response.parsed_body["pagination"]["page"]).to eq(1)
+      end
+
+      it "serves page 1 for page 0 and for a negative page" do
+        ["0", "-1"].each do |page|
+          get :index, params: { wishlist_id: wishlist.external_id, page: }
+
+          expect(response).to be_successful
+          expect(response.parsed_body["pagination"]["page"]).to eq(1)
+        end
+      end
+
+      it "serves page 1 for an array-shaped page" do
+        get :index, params: { wishlist_id: wishlist.external_id, page: ["2"] }
+
+        expect(response).to be_successful
+        expect(response.parsed_body["pagination"]["page"]).to eq(1)
+      end
+
+      it "still serves an empty page past the last page" do
+        get :index, params: { wishlist_id: wishlist.external_id, page: "9" }
+
+        expect(response).to be_successful
+        expect(response.parsed_body["items"]).to eq([])
+        expect(response.parsed_body["pagination"]["next"]).to be_nil
+      end
+    end
+
+    context "when the wishlist is soft-deleted" do
+      before do
+        create(:wishlist_product, wishlist:)
+        wishlist.mark_deleted!
+      end
+
+      it "reads as gone instead of serving the products of the deleted wishlist" do
+        expect do
+          get :index, params: { wishlist_id: wishlist.external_id }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
   end
 
   describe "DELETE destroy" do

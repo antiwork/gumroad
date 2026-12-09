@@ -45,6 +45,7 @@ class Link < ApplicationRecord
             33 => :hide_sold_out_variants,
             34 => :hide_bundle_product_reviews,
             35 => :waitlist_enabled,
+            36 => :exclude_from_search,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -1390,7 +1391,7 @@ class Link < ApplicationRecord
     eligible_purchases = if is_in_preorder_state
       eligible_purchases.preorder_authorization_successful_or_gift
     else
-      eligible_purchases.successful_gift_or_nongift.not_fully_refunded.not_chargedback.not_additional_contribution
+      eligible_purchases.successful_gift_or_nongift.not_fully_refunded.not_chargedback_or_chargedback_reversed.not_additional_contribution
     end
 
     bought_purchase = eligible_purchases.not_is_gift_sender_purchase.last
@@ -1758,6 +1759,21 @@ class Link < ApplicationRecord
     end
   end
 
+  # The add `add_to_profile_sections` makes on create, callable on its own by the retry job that
+  # re-adds a product whose create-time wait ran out (gp#5572). Under the bounded wait, and it
+  # raises User::ProfileSectionsLockTimeout so the caller decides what a lost wait means: the
+  # create reports and queues a retry, the retry job just raises and Sidekiq runs it again.
+  # A product already in a section is left alone, so a retry after a partial add cannot list it twice.
+  def add_to_profile_sections!
+    user.with_profile_sections_lock(lock_wait_timeout_seconds: PROFILE_SECTIONS_LOCK_WAIT_TIMEOUT_SECONDS) do
+      user.seller_profile_products_sections.reload.each do |section|
+        next unless section.add_new_products
+        next if section.shown_products.include?(id)
+        section.update!(shown_products: section.shown_products + [id])
+      end
+    end
+  end
+
   def has_integration?(integration_type)
     active_integrations.where(type: integration_type).exists?
   end
@@ -1850,11 +1866,16 @@ class Link < ApplicationRecord
 
   def toggle_community_chat!(enable)
     if enable
-      return if community_chat_enabled?
+      # The flag alone does not mean chat works: a row written by product duplication carries it
+      # with no Community row (the copy never got one), so a bare `community_chat_enabled?`
+      # early return made the seller's next save a no-op and left the row unrepairable except by
+      # toggling off and on again. Treat "flag on but no live community" as not enabled.
+      return if community_chat_enabled? && active_community.present?
 
       transaction do
         update!(community_chat_enabled: true)
-        return if active_community.present?
+        # Read the rows, not `active_community`: the guard above may have loaded it as nil.
+        return if communities.alive.exists?
         community = communities.deleted.order(deleted_at: :asc).last
         if community.present?
           community.mark_undeleted!
@@ -2331,17 +2352,17 @@ class Link < ApplicationRecord
     # Deliberately unscoped: "Add new products by default" is a seller-facing
     # toggle on per-product sections too (EditSections), so honor it there.
     # Best-effort: a held profile row must not fail the create or roll back the caller's transaction.
-    # The add is dropped when that wait runs out and nothing re-adds it later, so report it. Only the
-    # acquisition is bounded — a section write timing out behind the lock still raises.
+    # The add is dropped when that wait runs out, so report it and queue the retry that re-adds it:
+    # gp#5572 (an MCP draft that never reached the profile) and gp#5029 (the same drop mid-import)
+    # were both final losses. Only the acquisition is bounded — a section write timing out behind
+    # the lock still raises, and the retry job lets that raise so Sidekiq runs it again.
     def add_to_profile_sections
-      user.with_profile_sections_lock(lock_wait_timeout_seconds: PROFILE_SECTIONS_LOCK_WAIT_TIMEOUT_SECONDS) do
-        user.seller_profile_products_sections.reload.each do |section|
-          next unless section.add_new_products
-          section.update!(shown_products: section.shown_products + [id])
-        end
-      end
+      add_to_profile_sections!
     rescue User::ProfileSectionsLockTimeout => e
       ErrorNotifier.notify(e.cause || e, product_id: id, seller_id: user_id, profile_sections_lock_timeout: true)
+      # Queued after the create commits: the retry looks the product up, and a row this transaction
+      # has not committed yet is invisible to it.
+      AfterCommitEverywhere.after_commit { AddProductToProfileSectionsJob.perform_async(id) }
     end
 
     def alive_category_variants_presence

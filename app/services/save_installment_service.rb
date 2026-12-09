@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class SaveInstallmentService
+  # Anything the service does not expect is a bug of ours, so the seller gets this instead of the
+  # Ruby message. The exception still goes to Sentry with its own text.
+  UNEXPECTED_ERROR_MESSAGE = "Something went wrong. Please try again."
+
   attr_reader :seller, :params, :installment, :product, :preview_email_recipient, :error
 
   def initialize(seller:, params:, installment: nil, preview_email_recipient:)
@@ -42,8 +46,13 @@ class SaveInstallmentService
       end
     rescue Installment::InstallmentInvalid, Installment::PreviewEmailError => e
       @error = e.message
+    rescue ActiveRecord::RecordInvalid => e
+      # A validation message is written for the seller ("Content contains invalid upsell data."),
+      # so it stays; the failure is still ours to see.
+      @error ||= e.record&.errors&.full_messages&.first || UNEXPECTED_ERROR_MESSAGE
+      ErrorNotifier.notify(e)
     rescue => e
-      @error ||= e.message
+      @error ||= UNEXPECTED_ERROR_MESSAGE
       ErrorNotifier.notify(e)
     end
 
@@ -78,6 +87,11 @@ class SaveInstallmentService
     # section's "add new posts by default" flag, so a section the seller unticked there keeps the
     # post out even though the flag is on.
     def update_profile_posts_sections!
+      # A caller that never mentions the sections must leave them alone. An absent key permits to nil,
+      # and `nil.in?` raises; an empty list is a real instruction to remove the post from every section,
+      # so the two cannot be folded together.
+      return unless installment_params.key?(:shown_in_profile_sections)
+
       seller.with_profile_sections_lock do
         seller.seller_profile_posts_sections.reload.each do |section|
           shown_posts = Set.new(section.shown_posts)

@@ -643,6 +643,7 @@ RSpec.configure do |config|
   config.include ProductWantThisHelpers, type: :system
   config.include CheckoutHelpers, type: :system
   config.include RichTextEditorHelpers, type: :system
+  config.include VideoPlayerHelpers, type: :system
   config.include DiscoverHelpers, type: :system
   config.include MockTableHelpers
   config.include QueryCountHelpers

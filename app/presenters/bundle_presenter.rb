@@ -104,6 +104,7 @@ class BundlePresenter
         max_refund_period_in_days: refund_policy.max_refund_period_in_days,
         fine_print: refund_policy.fine_print,
         fine_print_enabled: refund_policy.fine_print.present?,
+        refund_approval_required: refund_policy.refund_approval_required?,
         title: refund_policy.title,
       }
     end
@@ -145,6 +146,7 @@ class BundlePresenter
           tags: bundle.tags.pluck(:name),
           display_product_reviews: bundle.display_product_reviews,
           hide_bundle_product_reviews: bundle.hide_bundle_product_reviews?,
+          exclude_from_search: bundle.exclude_from_search?,
           is_adult: bundle.is_adult,
           discover_fee_per_thousand: bundle.discover_fee_per_thousand,
           section_ids: bundle.user.seller_profile_products_sections.on_profile.filter_map { |section| section.external_id if section.shown_products.include?(bundle.id) },
