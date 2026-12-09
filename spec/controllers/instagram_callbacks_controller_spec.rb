@@ -48,6 +48,49 @@ describe InstagramCallbacksController do
 
       expect(response).to have_http_status(:bad_request)
     end
+
+    it "matches the stored app-scoped id when that is the id Meta sends" do
+      verification = create(:social_connect_verification, platform: "instagram", uid: instagram_user_id,
+                                                          app_scoped_uid: "app-scoped-1")
+      identity = create(:user_instagram_identity, user: verification.user, instagram_user_id: instagram_user_id,
+                                                  app_scoped_user_id: "app-scoped-1")
+      allow(signed_request).to receive(:parse).with("signed-request").and_return("user_id" => "app-scoped-1")
+
+      post :deauthorize, params: { signed_request: "signed-request" }
+
+      expect(response).to have_http_status(:ok)
+      expect(verification.reload.superseded_at).to be_present
+      expect(UserInstagramIdentity.exists?(identity.id)).to be(false)
+    end
+
+    it "deletes the identity by its app-scoped id when only the identity carries it" do
+      verification = create(:social_connect_verification, platform: "instagram", uid: instagram_user_id)
+      identity = create(:user_instagram_identity, user: verification.user, instagram_user_id: instagram_user_id,
+                                                  app_scoped_user_id: "app-scoped-1")
+      allow(signed_request).to receive(:parse).with("signed-request").and_return("user_id" => "app-scoped-1")
+
+      post :deauthorize, params: { signed_request: "signed-request" }
+
+      expect(response).to have_http_status(:ok)
+      expect(verification.reload.superseded_at).to be_present
+      expect(UserInstagramIdentity.exists?(identity.id)).to be(false)
+    end
+
+    it "logs the unmatched id and touches nothing when no Instagram row matches it" do
+      verification = create(:social_connect_verification, platform: "instagram", uid: instagram_user_id,
+                                                          app_scoped_uid: "app-scoped-1")
+      identity = create(:user_instagram_identity, user: verification.user, instagram_user_id: instagram_user_id,
+                                                  app_scoped_user_id: "app-scoped-1")
+      allow(signed_request).to receive(:parse).with("signed-request").and_return("user_id" => "someone-else")
+      allow(Rails.logger).to receive(:warn)
+
+      post :deauthorize, params: { signed_request: "signed-request" }
+
+      expect(response).to have_http_status(:ok)
+      expect(Rails.logger).to have_received(:warn).with(/deauthorize for an unknown user_id=someone-else/)
+      expect(verification.reload.superseded_at).to be_nil
+      expect(UserInstagramIdentity.exists?(identity.id)).to be(true)
+    end
   end
 
   describe "POST data_deletion" do
@@ -63,6 +106,34 @@ describe InstagramCallbacksController do
       expect(UserInstagramIdentity.exists?(identity.id)).to be(false)
       expect(response.parsed_body["url"]).to end_with("/instagram/data_deletion/#{'a' * 48}")
       expect(response.parsed_body["confirmation_code"]).to eq("a" * 48)
+    end
+
+    it "erases the rows whose stored app-scoped id is the id Meta sends" do
+      verification = create(:social_connect_verification, platform: "instagram", uid: instagram_user_id,
+                                                          app_scoped_uid: "app-scoped-1")
+      identity = create(:user_instagram_identity, user: verification.user, instagram_user_id: instagram_user_id,
+                                                  app_scoped_user_id: "app-scoped-1")
+      allow(signed_request).to receive(:parse).with("signed-request").and_return("user_id" => "app-scoped-1")
+      allow(signed_request).to receive(:confirmation_code).and_return("a" * 48)
+
+      post :data_deletion, params: { signed_request: "signed-request" }
+
+      expect(response).to have_http_status(:ok)
+      expect(SocialConnectVerification.exists?(verification.id)).to be(false)
+      expect(UserInstagramIdentity.exists?(identity.id)).to be(false)
+    end
+
+    it "logs the unmatched id and erases nothing when no Instagram row matches it" do
+      verification = create(:social_connect_verification, platform: "instagram", uid: instagram_user_id)
+      allow(signed_request).to receive(:parse).with("signed-request").and_return("user_id" => "someone-else")
+      allow(signed_request).to receive(:confirmation_code).and_return("a" * 48)
+      allow(Rails.logger).to receive(:warn)
+
+      post :data_deletion, params: { signed_request: "signed-request" }
+
+      expect(response).to have_http_status(:ok)
+      expect(Rails.logger).to have_received(:warn).with(/data_deletion for an unknown user_id=someone-else/)
+      expect(SocialConnectVerification.exists?(verification.id)).to be(true)
     end
   end
 

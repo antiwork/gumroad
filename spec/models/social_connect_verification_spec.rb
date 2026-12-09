@@ -45,6 +45,34 @@ describe SocialConnectVerification do
       end
     end
 
+    describe "#currently_linked? on instagram" do
+      it "is linked when the uid matches the live identity's account id" do
+        user = create(:user)
+        create(:user_instagram_identity, user:, instagram_user_id: "17841400000000000")
+        verification = create(:social_connect_verification, user:, platform: "instagram", uid: "17841400000000000")
+
+        expect(verification.currently_linked?).to be(true)
+      end
+
+      it "is linked when the uid is the app-scoped id stored on the identity" do
+        user = create(:user)
+        create(:user_instagram_identity, user:, instagram_user_id: "17841400000000000",
+                                         app_scoped_user_id: "987654321")
+        verification = create(:social_connect_verification, user:, platform: "instagram", uid: "987654321")
+
+        expect(verification.currently_linked?).to be(true)
+      end
+
+      it "is not linked when neither stored id matches" do
+        user = create(:user)
+        create(:user_instagram_identity, user:, instagram_user_id: "17841400000000000",
+                                         app_scoped_user_id: "987654321")
+        verification = create(:social_connect_verification, user:, platform: "instagram", uid: "555")
+
+        expect(verification.currently_linked?).to be(false)
+      end
+    end
+
     it "does not consider a superseded row linked even when its uid still matches the live identity" do
       verification = create(:social_connect_verification, platform: "twitter", uid: "123", superseded_at: 1.day.ago)
       verification.user.update!(twitter_user_id: "123")
@@ -305,6 +333,23 @@ describe SocialConnectVerification do
       expect do
         described_class.record_from_instagram!(user, profile.except("user_id"))
       end.not_to change { described_class.count }
+    end
+
+    it "stores the app-scoped id the login returns alongside the account id" do
+      verification = described_class.record_from_instagram!(
+        user, profile.merge("app_scoped_uid" => "17841400000000000"),
+      )
+
+      expect(verification.reload).to have_attributes(
+        uid: "17841400000000000",
+        app_scoped_uid: "17841400000000000",
+      )
+    end
+
+    it "stores no app-scoped id when the login did not return one" do
+      verification = described_class.record_from_instagram!(user, profile.merge("app_scoped_uid" => ""))
+
+      expect(verification.reload.app_scoped_uid).to be_nil
     end
   end
 
