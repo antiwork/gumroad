@@ -380,7 +380,7 @@ describe Follower::CreateService do
   end
 
   describe "confirm-rate gate" do
-    before { allow(Follower::ConfirmRateGate).to receive(:closed_for?).with(user).and_return(true) }
+    before { allow_any_instance_of(Follower::ConfirmRateGate).to receive(:status).and_return(:closed) }
 
     it "refuses a follow that would need a confirmation email and queues the harvester check once" do
       expect(FlagFollowHarvesterJob).to receive(:perform_async).with(user.id).once
@@ -399,6 +399,22 @@ describe Follower::CreateService do
                                        follower_attributes: { source: Follower::From::CSV_IMPORT })
 
       expect(result).to be_confirmed
+    end
+  end
+
+  describe "confirm-rate warning" do
+    before { allow_any_instance_of(Follower::ConfirmRateGate).to receive(:status).and_return(:warning) }
+
+    it "takes the follow and queues the pause warning once" do
+      expect(FollowFormPauseWarningJob).to receive(:perform_async).with(user.id).once
+      expect(FlagFollowHarvesterJob).not_to receive(:perform_async)
+
+      first = described_class.perform(followed_user: user, follower_email: "a@example.com")
+      second = described_class.perform(followed_user: user, follower_email: "b@example.com")
+
+      expect(first).to be_persisted
+      expect(second).to be_persisted
+      expect(first.errors).to be_empty
     end
   end
 end

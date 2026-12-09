@@ -29,6 +29,28 @@ describe Follower::ConfirmRateGate do
     expect(described_class.closed_for?(seller)).to be(false)
   end
 
+  it "warns, and keeps the form open, between the closing and the warning rate" do
+    add_requests(70, confirmed: false)
+    add_requests(30, confirmed: true)
+
+    gate = described_class.new(seller)
+    expect(gate.status).to eq(:warning)
+    expect(gate).to be_warning
+    expect(gate).not_to be_closed
+  end
+
+  it "neither warns nor closes at or above the warning rate, or below the minimum sample" do
+    add_requests(60, confirmed: false)
+    add_requests(40, confirmed: true)
+    expect(described_class.new(seller).status).to eq(:open)
+
+    other = create(:user)
+    Follower.insert_all!(Array.new(described_class::MIN_REQUESTS - 1) do
+      { followed_id: other.id, email: "f#{SecureRandom.hex(6)}@example.com", confirmed_at: nil, created_at: 2.days.ago, updated_at: Time.current }
+    end)
+    expect(described_class.new(other).status).to eq(:open)
+  end
+
   it "keeps the form open below the minimum sample" do
     add_requests(described_class::MIN_REQUESTS - 1, confirmed: false)
 

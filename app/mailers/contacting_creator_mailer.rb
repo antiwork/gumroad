@@ -680,6 +680,14 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "New follows on your Gumroad profile are paused"
   end
 
+  # Sent by FollowFormPauseWarningJob once per window, before Follower::ConfirmRateGate closes the form
+  # of a seller it would not flag. No thresholds and no counts, for the same reason as above.
+  def follow_form_pause_warning(user_id)
+    @seller = User.find(user_id)
+    return do_not_send unless @seller.account_active?
+    @subject = "New follows on your Gumroad profile may be paused soon"
+  end
+
   def payout_setup_retry_exhausted(user_id, marker_type)
     @seller = User.find(user_id)
     return do_not_send unless @seller.account_active?

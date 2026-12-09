@@ -22,6 +22,10 @@ class Follower::ConfirmRateGate
   # Fewer requests than this cannot produce a meaningful rate.
   MIN_REQUESTS = 100
   MIN_CONFIRM_RATE = 0.25
+  # Below this, but still at or above MIN_CONFIRM_RATE, the form stays open and a seller we do not
+  # review is warned that it may pause (FollowFormPauseWarningJob), so the seller hears it from us
+  # before a reader tells them the form is shut. Ring accounts sat far below both lines.
+  WARN_CONFIRM_RATE = 0.40
   CACHE_TTL = 10.minutes
   # The aggregate reads one seller's whole follow history filtered to a window, inside a public,
   # unauthenticated request. Bounded the way AffiliateEarningsCache is: the database aborts it
@@ -44,8 +48,20 @@ class Follower::ConfirmRateGate
   end
 
   def closed?
+    status == :closed
+  end
+
+  def warning?
+    status == :warning
+  end
+
+  # One read of the stats for both questions: :closed, :warning or :open.
+  def status
     s = stats
-    s.requests >= MIN_REQUESTS && s.rate < MIN_CONFIRM_RATE
+    return :open if s.requests < MIN_REQUESTS
+    return :closed if s.rate < MIN_CONFIRM_RATE
+    return :warning if s.rate < WARN_CONFIRM_RATE
+    :open
   end
 
   # Follows a seller imports from a CSV are confirmed on import and never mailed, so they

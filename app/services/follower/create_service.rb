@@ -36,7 +36,11 @@ class Follower::CreateService
     # on its behalf either.
     return unless followed_user.account_active?
     # A seller whose follow requests almost nobody confirms may not make us send more.
-    return confirm_rate_gated_follower if confirmation_mail_needed? && Follower::ConfirmRateGate.closed_for?(followed_user)
+    if confirmation_mail_needed?
+      gate_status = Follower::ConfirmRateGate.new(followed_user).status
+      return confirm_rate_gated_follower if gate_status == :closed
+      queue_pause_warning if gate_status == :warning
+    end
     # A retired newsletter takes no new or revived subscribers; callers show the error to the visitor.
     return retired_newsletter_follower if FeatureAnnouncementNewsletterCutover.retired_for?(followed_user.id)
 
@@ -94,6 +98,13 @@ class Follower::CreateService
         FlagFollowHarvesterJob.perform_async(followed_user.id)
       end
       Follower.new(user: followed_user, email: follower_email).tap { _1.errors.add(:base, CONFIRM_RATE_GATED_MESSAGE) }
+    end
+
+    # The form stays open; the seller may be told it could pause, checked at most once an hour.
+    def queue_pause_warning
+      if Rails.cache.write("follow_form_pause_warning_queued:#{followed_user.id}", true, expires_in: 1.hour, unless_exist: true)
+        FollowFormPauseWarningJob.perform_async(followed_user.id)
+      end
     end
 
     def retired_newsletter_follower
