@@ -250,22 +250,30 @@ describe LowBalanceProbationRecovery, versioning: true do
         expect(evaluate.reason).to eq(:probation_history_ambiguous)
       end
 
+      # A plain `touch` is the row this guard exists for: PaperTrail writes no change set, but still
+      # stores the pre-image it read, so the state at that moment is readable.
       it "ignores a later version whose pre-image still reads on_probation" do
         probate!
         fund!
-        PaperTrail::Version.create!(item_type: "User", item_id: seller.id, event: "update",
-                                    object: seller.reload.attributes.to_json, object_changes: nil)
+        seller.reload.touch
+        touch_version = seller.versions.where(object_changes: nil).order(:id).last
 
+        expect(touch_version.event).to eq("update")
+        expect(PaperTrail.serializer.load(touch_version.object)["user_risk_state"]).to eq("on_probation")
         expect(evaluate).to be_eligible
       end
 
+      # A later null-diff version whose pre-image names another state is a move this history cannot
+      # account for, so it stays excluded even once the row reads on_probation again.
       it "excludes a later version whose pre-image names another risk state" do
         probate!
         fund!
-        snapshot = seller.reload.attributes.merge("user_risk_state" => "compliant").to_json
-        PaperTrail::Version.create!(item_type: "User", item_id: seller.id, event: "update",
-                                    object: snapshot, object_changes: nil)
+        User.where(id: seller.id).update_all(user_risk_state: "compliant")
+        User.find(seller.id).touch
+        User.where(id: seller.id).update_all(user_risk_state: "on_probation")
+        touch_version = seller.versions.where(object_changes: nil).order(:id).last
 
+        expect(PaperTrail.serializer.load(touch_version.object)["user_risk_state"]).to eq("compliant")
         expect(evaluate.reason).to eq(:probation_history_ambiguous)
       end
 
