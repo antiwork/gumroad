@@ -285,6 +285,27 @@ describe ProductDuplicatorService do
     end
   end
 
+  context "duplicating a product whose source carries row-specific flags" do
+    it "does not carry community_chat_enabled onto the copy, because the copy gets no Community" do
+      product.update!(community_chat_enabled: true)
+      create(:community, resource: product, seller:)
+
+      duplicate_product = ProductDuplicatorService.new(product.id).duplicate
+
+      expect(duplicate_product.reload.community_chat_enabled?).to eq false
+      expect(duplicate_product.communities.count).to eq 0
+    end
+
+    it "keeps is_unpublished_by_admin on the copy, so duplicating cannot launder a takedown" do
+      product.update!(is_unpublished_by_admin: true)
+
+      duplicate_product = ProductDuplicatorService.new(product.id).duplicate
+
+      expect(duplicate_product.reload.is_unpublished_by_admin?).to eq true
+      expect { duplicate_product.publish! }.to raise_error(Link::LinkInvalid, Link::UNPUBLISHED_BY_ADMIN_MESSAGE)
+    end
+  end
+
   context "duplicating a coffee product" do
     let(:coffee_seller) { create(:user, :eligible_for_service_products) }
     let(:coffee_product) { create(:product, user: coffee_seller, native_type: Link::NATIVE_TYPE_COFFEE) }

@@ -1851,11 +1851,16 @@ class Link < ApplicationRecord
 
   def toggle_community_chat!(enable)
     if enable
-      return if community_chat_enabled?
+      # The flag alone does not mean chat works: a row written by product duplication carries it
+      # with no Community row (the copy never got one), so a bare `community_chat_enabled?`
+      # early return made the seller's next save a no-op and left the row unrepairable except by
+      # toggling off and on again. Treat "flag on but no live community" as not enabled.
+      return if community_chat_enabled? && active_community.present?
 
       transaction do
         update!(community_chat_enabled: true)
-        return if active_community.present?
+        # Read the rows, not `active_community`: the guard above may have loaded it as nil.
+        return if communities.alive.exists?
         community = communities.deleted.order(deleted_at: :asc).last
         if community.present?
           community.mark_undeleted!

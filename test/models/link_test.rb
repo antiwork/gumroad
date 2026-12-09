@@ -4045,6 +4045,21 @@ class LinkTest < ActiveSupport::TestCase
     assert_equal community, product.active_community
   end
 
+  test "toggle_community_chat! repairs a row whose flag is on with no live community" do
+    # Product duplication used to copy the flag without creating a Community, so these rows
+    # exist in production; re-saving with the switch on must give them a working chat.
+    product = create_product
+    product.update!(community_chat_enabled: true)
+    assert_nil product.active_community
+
+    assert_difference -> { product.reload.communities.alive.count }, 1 do
+      product.toggle_community_chat!(true)
+    end
+
+    assert_equal true, product.reload.community_chat_enabled
+    assert_equal product.communities.alive.last, product.active_community
+  end
+
   test "toggle_community_chat! does nothing when already enabled" do
     product = create_product
     product.update!(community_chat_enabled: true)
