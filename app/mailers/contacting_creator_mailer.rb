@@ -672,6 +672,14 @@ class ContactingCreatorMailer < ApplicationMailer
     @complete_account_url = @seller.stripe_account.present? ? remediation_settings_payments_url : settings_payments_url
   end
 
+  # Sent by FlagFollowHarvesterJob once per closure of Follower::ConfirmRateGate on a seller it does
+  # not flag. No thresholds and no counts: the mail must not tell a ring how to keep the form open.
+  def follow_form_paused(user_id)
+    @seller = User.find(user_id)
+    return do_not_send unless @seller.account_active?
+    @subject = "New follows on your Gumroad profile are paused"
+  end
+
   def payout_setup_retry_exhausted(user_id, marker_type)
     @seller = User.find(user_id)
     return do_not_send unless @seller.account_active?
