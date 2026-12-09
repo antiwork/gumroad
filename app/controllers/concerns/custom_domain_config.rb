@@ -19,6 +19,9 @@ module CustomDomainConfig
       if (content = facebook_domain_verification_content(@user))
         set_meta_tag(name: "facebook-domain-verification", content:)
       end
+      if (content = google_domain_verification_content(@user))
+        set_meta_tag(name: "google-site-verification", content:)
+      end
 
       @body_class = "custom-domain"
     end
@@ -27,14 +30,28 @@ module CustomDomainConfig
   end
 
   # The custom-HTML wrapper builds its own <head>, so it can't rely on
-  # set_meta_tag — both render sites read this to stay in sync.
+  # set_meta_tag — both render sites read these to stay in sync.
   def facebook_domain_verification_content(user)
-    return unless user&.enable_verify_domain_third_party_services? && user.facebook_meta_tag.present?
-    # facebook_meta_tag_is_valid (app/modules/user/validations.rb) accepts either quote style, so both must be extracted here.
-    user.facebook_meta_tag[/content=(["'])([^"']+)\1/, 2]
+    return unless user&.enable_verify_domain_third_party_services?
+
+    verification_content(user.facebook_meta_tag)
+  end
+
+  def google_domain_verification_content(user)
+    return unless user&.enable_verify_domain_third_party_services?
+
+    verification_content(user.google_meta_tag)
   end
 
   private
+    # Both meta tag validations (app/modules/user/validations.rb) accept either quote style
+    # and nothing but the one tag, so the content attribute is the only quoted pair left to read.
+    def verification_content(tag)
+      return if tag.blank?
+
+      tag[/content=(["'])([^"']+)\1/, 2]
+    end
+
     def user_by_subdomain(host)
       @_user_by_subdomain ||= Subdomain.find_seller_by_hostname(host)
     end

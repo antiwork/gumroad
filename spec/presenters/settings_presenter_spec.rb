@@ -348,6 +348,7 @@ describe SettingsPresenter do
         tiktok_pixel_id: "",
         skip_free_sale_analytics: false,
         facebook_meta_tag: "",
+        google_meta_tag: "",
         enable_verify_domain_third_party_services: false,
         snippets: [{
           id: third_party_analytic.external_id,
@@ -368,6 +369,7 @@ describe SettingsPresenter do
           tiktok_pixel_id: "CFH83AJC77UUUGLE2TJG",
           skip_free_sale_analytics: true,
           facebook_meta_tag: '<meta name="facebook-domain-verification" content="y5fgkbh7x91y5tnt6yt3sttk" />',
+          google_meta_tag: '<meta name="google-site-verification" content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx" />',
           enable_verify_domain_third_party_services: true,
         }
       end

@@ -9,6 +9,7 @@ export type ThirdPartyAnalytics = {
   skip_free_sale_analytics: boolean;
   enable_verify_domain_third_party_services: boolean;
   facebook_meta_tag: string;
+  google_meta_tag: string;
   snippets: Snippet[];
 };
 

@@ -384,6 +384,40 @@ describe UsersController do
           expect(response.body).not_to include('name="facebook-domain-verification"')
         end
       end
+
+      describe "google-site-verification meta tag" do
+        before do
+          @user = create(:user, username: "googleverify")
+          create(:product, user: @user)
+          CustomDomain.create(domain: "google-verify.example.com", user: @user)
+          @request.host = "google-verify.example.com"
+        end
+
+        it "renders the meta tag next to the Facebook one" do
+          @user.update!(
+            enable_verify_domain_third_party_services: true,
+            facebook_meta_tag: '<meta name="facebook-domain-verification" content="abc123verifycode" />',
+            google_meta_tag: '<meta name="google-site-verification" content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx" />'
+          )
+
+          get :show
+
+          expect(response.body).to include('name="google-site-verification"')
+          expect(response.body).to include('content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx"')
+          expect(response.body).to include('name="facebook-domain-verification"')
+        end
+
+        it "does not render the meta tag when domain verification is disabled" do
+          @user.update!(
+            enable_verify_domain_third_party_services: false,
+            google_meta_tag: '<meta name="google-site-verification" content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx" />'
+          )
+
+          get :show
+
+          expect(response.body).not_to include('name="google-site-verification"')
+        end
+      end
     end
 
     context "with user signed in as admin for seller", inertia: true do
