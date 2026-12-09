@@ -15,6 +15,8 @@ description: >
 
 Read-only Rails runner against the production read replica via bastion SSH.
 
+Queries run in the production console containers: the allocations of gumroad-private's `console` Nomad job, one 6,000 MiB container per generic host, which exist only for these queries. They never run on the blue/green hosts that serve shoppers, so a heavy query can only exhaust its own console's memory. Every production deploy replaces these containers with the new image, one at a time; a query in flight in the one being replaced is cut off (usually `rc 255`) and should be rerun.
+
 ## Execution
 
 ```bash
@@ -27,9 +29,9 @@ Multi-line queries: write a temp `.rb` file, pass its path. Bash tool timeout is
 
 Follow-up queries are cheap — start scoped (one record, one field), then drill in as the investigation clarifies. Avoid the urge to return everything in a single large query.
 
-Warm hops: `prod_query.sh` multiplexes SSH to the bastion (`ControlPersist`) and reuses the last-good instance IP for 10 minutes (`PROD_IP_CACHE_TTL`). A second query should skip EC2 discovery. Pin with `PROD_INSTANCE_IP` to skip it entirely. Tracked in gumroad-private#2197.
+Warm hops: `prod_query.sh` multiplexes SSH to the bastion (`ControlPersist`) and reuses the last-good console allocation for 10 minutes (`PROD_IP_CACHE_TTL`). A second query should skip Nomad discovery. Otherwise it forwards the Nomad API through the bastion, lists the job's running allocations in random order, and takes the first whose container answers. `PROD_INSTANCE_IP` narrows that choice to the allocation on one host; it never selects a host the console job is not on. Tracked in gumroad-private#2197.
 
-Persistent runner: the first replica-default query on a host boots a long-lived `rails runner` loop (`scripts/prod_runner_loop.rb`) inside the puma container; later queries are spooled to it and skip Rails boot entirely (~1s warm vs ~14s one-shot). The loop forks per query, keeps stdout/stderr separate, idles out after 30 minutes without work, and is replaced automatically when the local `prod_runner_loop.rb` changes. Non-default `PROD_DB_HOST_VAR` sessions (primary writes) always take the one-shot path; `PROD_NO_RUNNER_LOOP=1` opts out.
+Persistent runner: the first replica-default query on a host boots a long-lived `rails runner` loop (`scripts/prod_runner_loop.rb`) inside the console container; later queries are spooled to it and skip Rails boot entirely (~1s warm vs ~14s one-shot). The loop forks per query, keeps stdout/stderr separate, idles out after 30 minutes without work, and is replaced automatically when the local `prod_runner_loop.rb` changes. Non-default `PROD_DB_HOST_VAR` sessions (primary writes) always take the one-shot path; `PROD_NO_RUNNER_LOOP=1` opts out.
 
 ## Safety
 
@@ -83,14 +85,14 @@ EC2 recycles private IPs, so the **bastion's** `known_hosts` accumulates stale k
 
 `prod_query.sh` catches them without touching the pin: a candidate is recorded as stale-keyed when a changed-key complaint names its address — including on a probe that looked healthy, since the forced command exits 0 after its own hop refused — and the run reports those addresses with the one-hop `ssh-keygen -R` command to run by hand.
 
-- **The pin is never removed automatically.** Every textbook trigger for a removal is something a pin exists to defend against: EC2 membership says the address is a pool member, not that the key it serves is the instance's, and a changed-key complaint is an alarm rather than proof of a recycle — deleting the entry and reconnecting pins whatever answered. Clearing is an explicit operator action, printed as a one-hop command.
+- **The pin is never removed automatically.** Every textbook trigger for a removal is something a pin exists to defend against: Nomad placement says the address hosts a console, not that the key it serves is the instance's, and a changed-key complaint is an alarm rather than proof of a recycle — deleting the entry and reconnecting pins whatever answered. Clearing is an explicit operator action, printed as a one-hop command.
 - **Only genuinely outdated keys are reported.** A plain timeout, a container that is still starting, or a network blip leaves the recorded key alone — only SSH naming that address counts. The onward hop usually just *warns* about a changed key and connects anyway (recycled IPs make that the steady state), so a warn-and-proceed failure stays on the patient-retry list too. Only an outright `Host key verification failed` refusal drops a candidate from the retry.
 - **A pool rejected entirely for stale keys says so**, with that same command, instead of the generic health-probe error.
 
 - **`LC_PAPER=127.0.0.1` means the bastion itself.** The forced command jumps to whatever `LC_PAPER` names, and omitting the variable — or the `-o SendEnv=LC_PAPER` that ships it — fails with `ssh: Could not resolve hostname`; instance IPs run the command on that instance. Anything aimed at the bastion's own files goes through `127.0.0.1`.
 - **The warning text is often noise.** A run can print the whole man-in-the-middle banner for a *previous* hop and still succeed. Judge by exit code and `MARK` output, not the banner. `rc 255` is the transport dropping mid-flight, so the outcome is unknown — do not read it as a failed query. Any *other* nonzero rc whose only output is the banner means the query failed: look for `Query process killed by SIGKILL` or the query's own output.
 
-### "No instance passed the health probe" usually means slow, not down
+### "No console allocation passed the health probe" usually means slow, not down
 
 The candidate probe is deliberately impatient (20s) so one hung host cannot eat the caller's budget, but that also rejects hosts which are merely slow under load. When *every* candidate fails, a fleet-wide outage is the less likely reading.
 
@@ -131,20 +133,9 @@ The DB is fast; `Stripe::Transfer.list` / `Charge.retrieve` per record is what b
 
 ## Requirements
 
-- An AWS profile with `ec2:DescribeInstances` on the prod account. The script defaults to the profile `gumroad-prod` (created by `scripts/setup.sh`). Override by exporting `AWS_PROFILE` or setting `PROD_AWS_PROFILE` in your config file.
-- SSH access to your production bastion (defaults to `bastion-production.gumroad.net`)
-
-### Gumroad team one-time setup
-
-If you previously ran this script via `GUMROAD_DEPLOYMENT_DIR` and `.env.aws`, run the helper from the repo root to migrate those creds into an AWS CLI profile:
-
-```bash
-.claude/skills/gumroad-prod-console/scripts/setup.sh
-# or pass an explicit path:
-.claude/skills/gumroad-prod-console/scripts/setup.sh ~/path/to/.env.aws
-```
-
-The helper will also offer to append `export AWS_PROFILE=gumroad-prod` to your shell profile — say yes and reload the shell. After this, `gumroad-private` is no longer required to run the skill.
+- SSH access to the production bastion (`bastion-production.gumroad.net`), including port forwarding: allocation discovery forwards the Nomad API through it. No AWS credentials are needed.
+- `curl` and `python3` on the machine running the script.
+- A running `console` job. Every production deploy submits it; if it is missing, `prod_query.sh` says so and stops rather than using a shopper host.
 
 ## Configuration (self-hosters)
 
@@ -152,10 +143,10 @@ Defaults target Gumroad's prod infra. If you're running your own Gumroad fork, o
 
 ```bash
 PROD_BASTION=bastion.mycompany.com
-PROD_SECURITY_GROUP=my-web-sg
-PROD_CONTAINER_FILTER=app-*
+PROD_NOMAD_ADDR=nomad.service.consul:4646   # as resolved by the bastion
+PROD_CONSOLE_JOB=my_console_job
+PROD_CONSOLE_TASK=app                         # Nomad names containers <task>-<alloc id>
 PROD_DB_HOST_VAR=MY_READ_REPLICA_HOST
-PROD_AWS_PROFILE=my-aws-profile
 ```
 
 Or export the same variables before invoking the script.
