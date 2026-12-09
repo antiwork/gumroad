@@ -22,15 +22,26 @@ module Marketing::Eligibility
   end
 
   # Auto-marketing assigns the seller on first read, because the tool is open to everyone and the
-  # coin only decides whether this seller gets it. Relaunch only reads: the cohort is decided by the
-  # nightly lifecycle pass, so a seller with no relaunch row is not held out by this gate - whether
-  # Relaunch reaches them at all is the cohort's call, not this one's.
+  # coin only decides whether this seller gets it. Relaunch only reads, and a seller outside the
+  # cohort is excluded rather than assigned: the cohort is decided by the nightly lifecycle pass, and
+  # only a seller the pass reached has a frozen arm to be measured in.
   def self.holdout?(seller, program)
-    return Marketing::HoldoutAssignment.relaunch_holdout?(seller) if program == Marketing::HoldoutAssignment::RELAUNCH_V1
+    return relaunch_excluded?(seller) if program == Marketing::HoldoutAssignment::RELAUNCH_V1
 
     Marketing::HoldoutAssignment.for_seller!(seller, program:).marketing_holdout?
   end
   private_class_method :holdout?
+
+  # Relaunch reaches only the sellers the nightly pass froze a coin for. A seller the pass has not
+  # reached has no arm, so reaching them would put sellers in the treated population with nothing to
+  # compare against and shrink the intent-to-treat denominator the 30/90/180-day readout needs
+  # (gp#5125). The flag alone cannot say this: a global :relaunch would otherwise reach everyone.
+  def self.relaunch_excluded?(seller)
+    return true unless Marketing::HoldoutAssignment.relaunch_cohort?(seller)
+
+    Marketing::HoldoutAssignment.relaunch_holdout?(seller)
+  end
+  private_class_method :relaunch_excluded?
 
   def self.flag_enabled?(seller, flag)
     Flipper.enabled?(flag, seller)
