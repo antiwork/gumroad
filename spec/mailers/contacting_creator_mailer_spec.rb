@@ -4092,7 +4092,7 @@ describe ContactingCreatorMailer do
 
       expect(mail.to).to eq([seller.email])
       expect(mail.subject).to eq("New follows on your Gumroad profile may be paused soon")
-      expect(mail.body.encoded).to include("never confirmed", "Your form is still open", "we will email you when that happens")
+      expect(mail.body.encoded).to include("is still open, but it may be paused soon", "never confirmed their follow", "email you when we do", "spam folder")
       text = Nokogiri::HTML(mail.body.encoded).at("body").text
       expect(text).not_to match(/\d+(\.\d+)?%|\d+ of \d+/)
     end
