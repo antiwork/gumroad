@@ -161,7 +161,7 @@ export const BundleEditLayout = ({
       ) : null}
       <PageHeader
         ref={headerRef}
-        sticky
+        className="sticky top-0 z-10 bg-body"
         title={name || "Untitled"}
         actions={
           isPublished ? (

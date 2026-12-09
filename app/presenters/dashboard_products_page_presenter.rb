@@ -2,7 +2,7 @@
 
 class DashboardProductsPagePresenter
   include Product::Caching
-  include ProductPagination
+  include ProductsHelper
   include ActionView::Helpers::NumberHelper
   include ActionView::Helpers::TextHelper
   include Rails.application.routes.url_helpers

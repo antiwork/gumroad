@@ -130,7 +130,7 @@ export default function AffiliatesEdit() {
   return (
     <div>
       <PageHeader
-        sticky
+        className="sticky top-0 z-10 bg-body"
         title="Edit Affiliate"
         actions={
           <>

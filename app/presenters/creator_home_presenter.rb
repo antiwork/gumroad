@@ -20,12 +20,7 @@ class CreatorHomePresenter
   def creator_home_props
     has_sale = seller.sales.not_is_bundle_product_purchase.successful_or_preorder_authorization_successful.exists?
 
-    # The trial offers product creation once, even if the seller deletes their first product.
-    first_product = if Feature.active?(:dashboard_omnibar, pundit_user.user)
-      seller.links.exists?
-    else
-      seller.links.visible.exists?
-    end
+    first_product = seller.links.visible.exists?
     getting_started_dismissed = seller.has_dismissed_getting_started_checklist?
 
     getting_started_stats = if getting_started_dismissed
@@ -105,11 +100,6 @@ class CreatorHomePresenter
       tax_center_enabled:,
       **social_connection_props,
     }
-  end
-
-  def activity_items
-    items = followers_activity_items + sales_activity_items
-    items.sort_by { |item| item["timestamp"] }.last(ACTIVITY_ITEMS_LIMIT).reverse
   end
 
   private
@@ -207,6 +197,11 @@ class CreatorHomePresenter
         connections << { name: "TikTok", connected: seller.tiktok_identity.present? }
       end
       { social_connections: connections }
+    end
+
+    def activity_items
+      items = followers_activity_items + sales_activity_items
+      items.sort_by { |item| item["timestamp"] }.last(ACTIVITY_ITEMS_LIMIT).reverse
     end
 
     def sales_activity_items

@@ -183,7 +183,6 @@ const IncomingCollaboratorsPage = () => {
   return (
     <Layout
       title="Collaborators"
-      inNav
       selectedTab="collaborations"
       showTabs
       headerActions={

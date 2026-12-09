@@ -288,7 +288,7 @@ const NewProductPage = () => {
   return (
     <>
       <PageHeader
-        sticky
+        className="sticky top-0 z-10 bg-body"
         title={show_orientation_text ? "Publish your first product" : "What are you creating?"}
         actions={
           <>

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class FollowersController < ApplicationController
-  share_omnibar_navigation only: :index
-
   layout "inertia"
   include CustomDomainConfig
   include Pagy::Backend

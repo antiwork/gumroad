@@ -5,7 +5,7 @@ require "test_helper"
 class DashboardPolicyTest < ActiveSupport::TestCase
   include PolicyAssertions
 
-  ACTIONS = %i[index? activity?].freeze
+  ACTIONS = %i[index?].freeze
 
   test "grants access to owner" do
     assert_policy_permits DashboardPolicy, :dashboard, :named_seller, *ACTIONS
