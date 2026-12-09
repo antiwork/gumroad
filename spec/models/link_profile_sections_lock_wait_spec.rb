@@ -60,7 +60,7 @@ describe Link, "the profile row lock the after_create section write takes" do
       expect(product).to be_persisted
       # MySQL's default is 50s, so an unbounded wait blows past this by an order of magnitude.
       expect(elapsed).to be < 10
-      # The add is what is dropped when the wait runs out, and nothing re-adds it later.
+      # The add is what the create drops when the wait runs out; the queued job below is what re-adds it.
       expect(section.reload.shown_products).to be_empty
 
       lock_reports = reported.select { |exception, _| exception.is_a?(ActiveRecord::LockWaitTimeout) }

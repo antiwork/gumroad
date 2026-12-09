@@ -15,8 +15,10 @@
 class AddProductToProfileSectionsJob
   include Sidekiq::Job
 
-  # One retry per product at a time: a re-run of the create cannot pile up jobs for the same id.
-  sidekiq_options queue: :low, retry: 10, lock: :until_executed
+  # No uniqueness lock on purpose: the add is idempotent under the profile row lock, so a
+  # duplicate run costs one no-op, while an until_executed lock left behind by a killed worker
+  # would drop every later enqueue for that product and make the drop final again.
+  sidekiq_options queue: :low, retry: 10
 
   sidekiq_retries_exhausted do |message, error|
     product_id = message.fetch("args").first
