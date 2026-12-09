@@ -441,6 +441,27 @@ describe("dashboard sidebar", () => {
     expect(screen.getAllByRole("listbox")).toHaveLength(1);
   });
 
+  it("puts the wordmark first in the phone bar, then search, create and the drawer", () => {
+    renderNav({
+      withUser: (user) => {
+        user.dashboardOmnibar = true;
+      },
+    });
+    const home = screen.getByRole("link", { name: "Gumroad home" });
+    const bar = home.parentElement;
+    if (!bar) throw new Error("Expected the phone navigation bar");
+
+    expect(home.textContent).toBe("Gumroad");
+    expect(home.querySelector("img")).toBeNull();
+    expect(
+      within(bar)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Search", "Create", "Toggle navigation"]);
+    // Search is a button like its neighbours, not a field that takes the bar's width.
+    expect(within(bar).getByRole("button", { name: "Search" }).textContent).toBe("");
+  });
+
   it("opens the phone search dialog on the tap", () => {
     renderNav({
       withUser: (user) => {
@@ -618,7 +639,7 @@ describe("dashboard phone menu footer", () => {
 });
 
 describe("dashboard nav search", () => {
-  // The phone bar's field renders here; the desktop field needs a host from the layout.
+  // The phone bar's search button renders here; the desktop field needs a host from the layout.
   const openSearch = () => {
     const [trigger] = screen.getAllByRole("button", { name: "Search" });
     if (!trigger) throw new Error("Expected a search trigger in the nav");

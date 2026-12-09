@@ -432,16 +432,24 @@ describe "Dashboard sidebar search", type: :system, js: true do
     end
 
     context "on a phone", :mobile_view do
-      it "has search, the + menu and the drawer in its bar" do
+      it "has the wordmark in its bar, then search, the + menu and the drawer, each a button" do
         visit products_path
 
         within(sidebar) do
-          field = find_button("Search")
-          expect(field.rect.width).to be > 150
-          expect(field).to have_text("Search")
-          expect(page).to have_button("Toggle navigation")
-          click_on "Create"
+          wordmark = find_link("Gumroad home")
+          expect(wordmark).to have_text("Gumroad")
+          controls = %w[Search Create].map { find_button(_1) } << find_button("Toggle navigation")
+          # Left to right: the wordmark, then the three buttons, each big enough to tap.
+          expect(([wordmark] + controls).map { _1.rect.x }).to eq(([wordmark] + controls).map { _1.rect.x }.sort)
+          expect(controls.map { _1.rect.width }).to all(be >= 40)
+
+          click_on "Search"
         end
+        search = find("[role=dialog]", text: "Search")
+        expect(search).to have_selector("input[role=combobox]:focus")
+        send_keys(:escape)
+
+        within(sidebar) { click_on "Create" }
         within("[role=menu][aria-label=Create]") { click_on "New product" }
         expect(page).to have_current_path(new_product_path)
       end

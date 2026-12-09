@@ -504,14 +504,13 @@ export const Nav = ({ navigation, searchHost = null, ...props }: Props) => {
         headerAction={
           dashboardOmnibar ? (
             <>
-              {/* On a phone the field shows at all times, so search is not behind an icon. */}
               <OmnibarTrigger
-                variant="field"
+                variant="icon"
                 onOpen={omnibar.show}
                 canAsk={agents.length > 0}
-                className="flex h-10 min-w-0 flex-1"
+                className="m-0 grid size-11 place-items-center p-0"
               />
-              <CreateMenu onDark className="ml-1" />
+              <CreateMenu onDark />
             </>
           ) : (
             <OmnibarTrigger variant="icon" onOpen={omnibar.show} canAsk={agents.length > 0} />

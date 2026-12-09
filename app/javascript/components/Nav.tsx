@@ -185,9 +185,7 @@ export const Nav = ({ title, children, footer, headerAction, search, dashboardOm
               aria-label="Gumroad home"
               className="flex min-h-11 shrink-0 items-center rounded no-underline focus-visible:outline-2 focus-visible:outline-offset-2"
             >
-              {/* A phone shows the mark, so the search field has room. */}
-              <img src={logo} className="size-6 sm:hidden" alt="" />
-              <Logo className="hidden h-5 sm:block" />
+              <Logo className="h-6" />
             </a>
           ) : (
             <>
@@ -198,9 +196,7 @@ export const Nav = ({ title, children, footer, headerAction, search, dashboardOm
               <h1 className="w-full truncate text-center text-base">{title}</h1>
             </>
           )}
-          <div
-            className={classNames("flex items-center", dashboardOmnibar ? "min-w-0 flex-1 justify-end gap-1" : "gap-4")}
-          >
+          <div className={classNames("flex items-center", dashboardOmnibar ? "shrink-0 gap-1" : "gap-4")}>
             {headerAction}
             <button
               type="button"
