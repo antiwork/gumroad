@@ -9,7 +9,9 @@ module WithCdnUrl
     def has_cdn_url(*attributes)
       attributes.each do |attribute|
         define_method attribute do
-          replace_s3_urls_with_cdn_urls(self.attributes[attribute.to_s])
+          # Reading all attributes materializes unrelated serialized columns, which can
+          # mark legacy JSON dirty solely because its stored formatting differs.
+          replace_s3_urls_with_cdn_urls(self[attribute])
         end
       end
     end
