@@ -43,10 +43,12 @@ module Purchase::Reviews
     return self if is_gift_receiver_purchase?
 
     original = true_original_purchase
+    return original unless original&.is_gift_sender_purchase?
+
     # A renewal charge of a gifted membership is an ordinary row on a subscription whose original
     # purchase is the SENDER's, which can never be reviewed, so the recipient's leg owns the review
     # and every renewal shares it.
-    original.is_gift_sender_purchase? ? original.gift_given&.giftee_purchase || original : original
+    original.gift_given&.giftee_purchase || original
   end
 
   def alive_original_product_review
