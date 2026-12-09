@@ -215,6 +215,7 @@ describe WishlistPresenter do
             ),
             purchasable: true,
             giftable: true,
+            variant_unavailable: false,
             option: nil,
             quantity: 5,
             recurrence: nil,
@@ -228,6 +229,7 @@ describe WishlistPresenter do
             ),
             purchasable: true,
             giftable: true,
+            variant_unavailable: false,
             option: wishlist.wishlist_products.second.variant.to_option,
             quantity: 1,
             recurrence: "monthly",
@@ -341,6 +343,42 @@ describe WishlistPresenter do
     end
   end
 
+  describe "#public_props for a deleted version" do
+    let(:product) { create(:product_with_digital_versions) }
+    let(:wishlist) { create(:wishlist) }
+    let!(:wishlist_product) do
+      create(:wishlist_product, wishlist:, product:, variant: product.alive_variants.first)
+    end
+    let(:other_variant) { product.alive_variants.second }
+
+    it "is not purchasable or giftable once the seller deletes the version" do
+      wishlist_product.variant.mark_deleted!
+
+      item = described_class.new(wishlist:).public_props(request: nil, pundit_user: nil)[:items].sole
+
+      expect(item).to include(purchasable: false, giftable: false, variant_unavailable: true)
+      expect(item[:option]).to include(wishlist_product.variant.to_option)
+    end
+
+    it "is purchasable and giftable again when the seller restores the version" do
+      wishlist_product.variant.mark_deleted!
+      wishlist_product.variant.mark_undeleted!
+
+      expect(described_class.new(wishlist:).public_props(request: nil, pundit_user: nil)[:items].sole)
+        .to include(purchasable: true, giftable: true, variant_unavailable: false)
+    end
+
+    it "leaves the other versions of the same product buyable" do
+      wishlist_product.variant.mark_deleted!
+      create(:wishlist_product, wishlist:, product:, variant: other_variant)
+
+      items = described_class.new(wishlist:).public_props(request: nil, pundit_user: nil)[:items]
+
+      expect(items.map { _1[:variant_unavailable] }).to contain_exactly(true, false)
+      expect(items.map { _1[:purchasable] }).to contain_exactly(false, true)
+    end
+  end
+
   describe "#public_items" do
     let(:wishlist) { create(:wishlist, name: "My Wishlist", user: create(:user, name: "Wishlister")) }
     let(:pundit_user) { SellerContext.logged_out }
@@ -354,7 +392,7 @@ describe WishlistPresenter do
 
       expect(result[:items].length).to eq(2)
       expect(result[:items].first).to include(
-        :id, :product, :option, :recurrence, :quantity, :rent, :created_at, :purchasable, :giftable
+        :id, :product, :option, :recurrence, :quantity, :rent, :created_at, :purchasable, :giftable, :variant_unavailable
       )
       expect(result[:pagination]).to include(
         count: 2,

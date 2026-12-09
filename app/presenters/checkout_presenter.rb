@@ -433,7 +433,7 @@ class CheckoutPresenter
       affiliate_id = wishlist.user.global_affiliate&.external_id_numeric&.to_s
 
       {
-        add_products: products.map do |wishlist_product|
+        add_products: products.filter_map do |wishlist_product|
           checkout_wishlist_product(wishlist_product, params.reverse_merge(affiliate_id:))
         end
       }
@@ -450,7 +450,12 @@ class CheckoutPresenter
       }
     end
 
+    # A row whose version the seller deleted is skipped, not substituted: `cart_item` would fall
+    # back to the first option still in stock, so the buyer would be charged for a version the
+    # wishlist owner never chose and would never see the swap.
     def checkout_wishlist_product(wishlist_product, params)
+      return unless wishlist_product.variant_available?
+
       cart_item = wishlist_product.product.cart_item(
         option: wishlist_product.variant&.external_id,
         rent: wishlist_product.rent,
@@ -503,7 +508,13 @@ class CheckoutPresenter
 
     def gift_wishlist_product(params)
       wishlist_product = WishlistProduct.alive.find_by_external_id(params[:gift_wishlist_product]) if params[:gift_wishlist_product].present?
-      wishlist_product unless wishlist_product&.wishlist&.user == logged_in_user
+      return if wishlist_product.nil?
+      # You gift someone else's wishlist, never your own.
+      return if wishlist_product.wishlist&.user == logged_in_user
+      # A deleted version cannot be gifted: `cart_item` would swap in the first option in stock.
+      return unless wishlist_product.variant_available?
+
+      wishlist_product
     end
 
     def checkout_common
