@@ -2,6 +2,8 @@
 
 class Api::Mobile::AnalyticsController < Api::Mobile::BaseController
   MAX_BY_REFERRAL_DATE_RANGE_DAYS = 365
+  # The rolling ranges the mobile app asks for, in days back from today.
+  DATE_RANGE_OFFSETS = { "1d" => 0, "1w" => 6, "1m" => 29, "1y" => 364 }.freeze
 
   before_action -> { doorkeeper_authorize! :creator_api }
   before_action :set_date_range, only: [:by_date, :by_state, :by_referral]
@@ -98,18 +100,26 @@ class Api::Mobile::AnalyticsController < Api::Mobile::BaseController
       end
     end
 
+    # `Date.parse` on a seller-supplied param raises `Date::Error` for a malformed string and
+    # `TypeError` for a nested param (`start_date[x]=1`), and an unknown `date_range` raised a
+    # `KeyError` out of the `fetch` below. Each of those answered a 500 on the caller's own token;
+    # they are the caller's mistake, so answer 400 and stop before the three actions run.
     def set_date_range
       if params[:date_range]
         @end_date = ActiveSupport::TimeZone[current_resource_owner.timezone].today
         if params[:date_range] == "all"
           @start_date = GUMROAD_STARTED_DATE
         else
-          offset = { "1d" => 0, "1w" => 6, "1m" => 29, "1y" => 364 }.fetch(params[:date_range])
+          offset = DATE_RANGE_OFFSETS[params[:date_range]]
+          return fetch_error("Invalid date range.", status: :bad_request) if offset.nil?
+
           @start_date = @end_date - offset
         end
       elsif params[:start_date] && params[:end_date]
-        @end_date = Date.parse(params[:end_date])
-        @start_date = Date.parse(params[:start_date])
+        @end_date = DateParamParsing.parse(params[:end_date])
+        @start_date = DateParamParsing.parse(params[:start_date])
+        # Rendering in a before_action halts the chain, so the three actions never run.
+        fetch_error("Invalid start_date or end_date.", status: :bad_request) if @start_date.nil? || @end_date.nil?
       else
         @end_date = ActiveSupport::TimeZone[current_resource_owner.timezone].today.to_date
         @start_date = @end_date - 29

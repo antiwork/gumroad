@@ -959,10 +959,21 @@ class LinksController < ApplicationController
     new_price = price_cents_from_units(params.require(:amount))
     return render json: { success: false, error: "Invalid amount" }, status: :unprocessable_entity if new_price.nil?
 
+    # The date picker sends one, but a hand-made request can send `effective_date=garbage` or a
+    # nested `effective_date[x]=1`, which `Date.parse` answers with an `ArgumentError` or a
+    # `TypeError` and a 500 for a seller who is only previewing an email to themselves.
+    effective_date = if params[:effective_date].present?
+      DateParamParsing.parse(params[:effective_date])
+    else
+      tier.subscription_price_change_effective_date
+    end
+    invalid_date = params[:effective_date].present? && effective_date.nil?
+    return render json: { success: false, error: "Invalid effective date" }, status: :unprocessable_entity if invalid_date
+
     CustomerLowPriorityMailer.sample_subscription_price_change_notification(
       user: logged_in_user,
       tier:,
-      effective_date: params[:effective_date].present? ? Date.parse(params[:effective_date]) : tier.subscription_price_change_effective_date,
+      effective_date:,
       recurrence: params.require(:recurrence),
       new_price:,
       custom_message: strip_tags(params[:custom_message]).present? ? params[:custom_message] : nil,

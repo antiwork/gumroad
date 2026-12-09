@@ -120,10 +120,15 @@ class Exports::PurchaseExportService
     # chart buckets by the seller's own clock, and the CSV it promises has to cover the same
     # sales the chart failed to draw.
     time_zone = (ActiveSupport::TimeZone[seller.timezone] if in_seller_time_zone) || ActiveSupport::TimeZone["UTC"]
-    start_time = Date.parse(filters[:start_time]).in_time_zone(time_zone).beginning_of_day if filters[:start_time].present?
+    # The controllers reject an unparseable date with a 400 before this point, so a value that will
+    # not parse here is a bug, never a caller mistake: raise rather than answer a request for one
+    # date range with a CSV of every sale ever.
+    start_date = DateParamParsing.parse!(filters[:start_time])
+    start_time = start_date.in_time_zone(time_zone).beginning_of_day if start_date
     # `created_before` is exclusive and serialized to whole seconds. Resolve the
     # next date's midnight to include the final second, including across DST gaps.
-    end_time = (Date.parse(filters[:end_time]) + 1).in_time_zone(time_zone) if filters[:end_time].present?
+    end_date = DateParamParsing.parse!(filters[:end_time])
+    end_time = (end_date + 1).in_time_zone(time_zone) if end_date
 
     search_service = PurchaseSearchService.new(
       seller:,

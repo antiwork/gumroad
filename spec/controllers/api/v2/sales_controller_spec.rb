@@ -984,6 +984,31 @@ describe Api::V2::SalesController do
         expect(Exports::PurchaseExportService).not_to have_received(:export)
       end
 
+      # A nested param arrives as `ActionController::Parameters`, which `Date.strptime` answers with
+      # a `TypeError` rather than the `Date::Error` the rescue above catches, so it used to answer a
+      # 500 on the caller's own token instead of the same 400 a malformed string gets.
+      it "returns a 400 error if from is a nested param" do
+        post :export, params: @params.merge(from: { a: "1" })
+
+        expect(response.code).to eq "400"
+        expect(response.parsed_body).to eq({
+          status: 400,
+          error: "Invalid date format provided in field 'from'. Dates must be in the format YYYY-MM-DD."
+        }.as_json)
+        expect(Exports::PurchaseExportService).not_to have_received(:export)
+      end
+
+      it "returns a 400 error if to is a repeated param" do
+        post :export, params: @params.merge(to: ["2026-05-21"])
+
+        expect(response.code).to eq "400"
+        expect(response.parsed_body).to eq({
+          status: 400,
+          error: "Invalid date format provided in field 'to'. Dates must be in the format YYYY-MM-DD."
+        }.as_json)
+        expect(Exports::PurchaseExportService).not_to have_received(:export)
+      end
+
       it "returns a 400 error if product ID is invalid" do
         post :export, params: @params.merge(product_id: "invalid base64")
 
@@ -1079,6 +1104,17 @@ describe Api::V2::SalesController do
 
       it "returns a 400 error if from date format is incorrect" do
         get :summary, params: @params.merge(from: "394293")
+
+        expect(response.code).to eq "400"
+        expect(response.parsed_body).to eq({
+          status: 400,
+          error: "Invalid date format provided in field 'from'. Dates must be in the format YYYY-MM-DD."
+        }.as_json)
+        expect(Api::V2::SalesSummary).not_to have_received(:new)
+      end
+
+      it "returns a 400 error if from is a nested param" do
+        get :summary, params: @params.merge(from: { a: "1" })
 
         expect(response.code).to eq "400"
         expect(response.parsed_body).to eq({

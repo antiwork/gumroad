@@ -184,6 +184,36 @@ describe Api::Mobile::AnalyticsController do
         expect(assigns(:end_date)).to eq(Date.new(2021, 6, 15))
       end
     end
+
+    # Each of these used to answer a 500 on the caller's own token: an unknown `date_range` raised
+    # a `KeyError` out of the `fetch`, and a malformed or nested date raised out of `Date.parse`.
+    it "answers 400 for an unknown date_range" do
+      get action_name, params: @params.merge(date_range: "bogus")
+
+      expect(response).to have_http_status(:bad_request)
+      expect(response.parsed_body).to eq("success" => false, "message" => "Invalid date range.")
+    end
+
+    it "answers 400 for a date_range that is not a string" do
+      get action_name, params: @params.merge(date_range: { a: "1" })
+
+      expect(response).to have_http_status(:bad_request)
+      expect(response.parsed_body).to eq("success" => false, "message" => "Invalid date range.")
+    end
+
+    it "answers 400 for a start_date that is not a date" do
+      get action_name, params: @params.merge(start_date: "garbage", end_date: "2021-06-16")
+
+      expect(response).to have_http_status(:bad_request)
+      expect(response.parsed_body).to eq("success" => false, "message" => "Invalid start_date or end_date.")
+    end
+
+    it "answers 400 for a nested start_date instead of raising TypeError" do
+      get action_name, params: @params.merge(start_date: { a: "1" }, end_date: "2021-06-16")
+
+      expect(response).to have_http_status(:bad_request)
+      expect(response.parsed_body).to eq("success" => false, "message" => "Invalid start_date or end_date.")
+    end
   end
 
   describe "GET by_date" do
