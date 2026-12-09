@@ -34,6 +34,12 @@ class ProductDuplicatorService
         duplicated_product.price_cents = product.price_cents
         duplicated_product.rental_price_cents = product.rental_price_cents if product.rental_price_cents.present?
         duplicated_product.is_collab = false
+        # `product.dup` copies the whole flags column, but this one describes a row the copy does
+        # not get: no Community is created for the copy, so carrying it left the copy advertising a
+        # chat with no starter, and `Link#toggle_community_chat!` would not repair it on re-save.
+        # `is_unpublished_by_admin` deliberately still rides along: it is what stops a seller
+        # laundering a Gumroad takedown by duplicating the product.
+        duplicated_product.community_chat_enabled = false
         mark_duplicate_product_as_draft
         duplicated_product.is_duplicating = false
         enforce_one_coffee_per_user!
