@@ -66,23 +66,58 @@ describe FlagFollowHarvesterJob do
     expect { described_class.new.perform(seller.id) }.not_to change { seller.reload.comments.count }
   end
 
-  it "leaves a seller with a paid sale alone" do
-    harvest!(seller)
+  def paid_sale!(seller)
     MerchantAccount.find_or_create_by!(user_id: nil, charge_processor_id: StripeChargeProcessor.charge_processor_id) { _1.charge_processor_alive_at = Time.current }
     create(:purchase, link: create(:product, user: seller, price_cents: 500), seller:)
     expect(Purchase.where(seller_id: seller.id).successful.where("price_cents > 0")).to exist
+  end
 
-    described_class.new.perform(seller.id)
+  it "does not flag a seller with a paid sale, and tells it once that the form is paused" do
+    harvest!(seller)
+    paid_sale!(seller)
+
+    expect do
+      described_class.new.perform(seller.id)
+      described_class.new.perform(seller.id)
+    end.to have_enqueued_mail(ContactingCreatorMailer, :follow_form_paused).with(seller.id).once
 
     expect(seller.reload).not_to be_flagged_for_fraud
     expect(seller).not_to be_suspended
+    notes = seller.comments.where(author_name: described_class::NOTICE_AUTHOR_NAME)
+    expect(notes.count).to eq(1)
+    expect(notes.first.content).to include("0 of 120 follow requests", "the seller was emailed")
   end
 
-  it "leaves a seller a human marked compliant alone" do
+  it "tells a seller with a paid sale again once the last notice is older than the window" do
+    harvest!(seller)
+    paid_sale!(seller)
+    seller.comments.create!(author_name: described_class::NOTICE_AUTHOR_NAME, comment_type: Comment::COMMENT_TYPE_NOTE,
+                            content: "old closure", created_at: Follower::ConfirmRateGate::WINDOW.ago - 1.day)
+
+    expect { described_class.new.perform(seller.id) }.to have_enqueued_mail(ContactingCreatorMailer, :follow_form_paused).with(seller.id)
+  end
+
+  it "does not email a seller with a paid sale whose form is open" do
+    paid_sale!(seller)
+    create(:active_follower, user: seller)
+
+    expect { described_class.new.perform(seller.id) }.not_to have_enqueued_mail(ContactingCreatorMailer, :follow_form_paused)
+    expect(seller.comments.where(author_name: described_class::NOTICE_AUTHOR_NAME)).not_to exist
+  end
+
+  it "does not email a suspended seller with a paid sale" do
+    harvest!(seller)
+    paid_sale!(seller)
+    seller.suspend_for_fraud!(author_name: "admin")
+
+    expect { described_class.new.perform(seller.id) }.not_to have_enqueued_mail(ContactingCreatorMailer, :follow_form_paused)
+  end
+
+  it "does not flag a seller a human marked compliant, and tells it the form is paused" do
     harvest!(seller)
     seller.mark_compliant!(author_name: "admin")
 
-    described_class.new.perform(seller.id)
+    expect { described_class.new.perform(seller.id) }.to have_enqueued_mail(ContactingCreatorMailer, :follow_form_paused).with(seller.id)
 
     expect(seller.reload).to be_compliant
   end
