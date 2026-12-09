@@ -73,7 +73,7 @@ export type Section =
   | WishlistsSection;
 
 const PostCard = ({ post, locale }: { post: Post; locale: string }) => (
-  <ProductCard>
+  <ProductCard className="h-full">
     <a
       href={Routes.custom_domain_view_post_path(post.slug)}
       className="flex h-full flex-col no-underline"
