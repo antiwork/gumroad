@@ -19,6 +19,7 @@ type LayoutProps = {
   hideNewButton?: boolean;
   actions?: React.ReactNode;
   empty?: boolean;
+  heading?: React.ReactNode;
 };
 
 export const EmailsLayout = ({
@@ -30,6 +31,7 @@ export const EmailsLayout = ({
   hideNewButton,
   actions,
   empty,
+  heading,
 }: LayoutProps) => {
   const title = selectedTab === "subscribers" ? "Subscribers" : "Emails";
   // The top bar's + menu creates emails from every page.
@@ -46,7 +48,13 @@ export const EmailsLayout = ({
 
   return (
     <div>
-      <PageHeader title={title} inNav actions={actions ?? defaultActions} empty={hasPosts === false || empty === true}>
+      <PageHeader
+        title={title}
+        heading={heading}
+        inNav
+        actions={actions ?? defaultActions}
+        empty={hasPosts === false || empty === true}
+      >
         <Tabs>
           <Tab asChild isSelected={selectedTab === "published"}>
             <Link href={Routes.published_emails_path()}>Published</Link>

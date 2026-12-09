@@ -19,6 +19,7 @@ import { assertResponseError } from "$app/utils/request";
 import { Button, NavigationButton } from "$app/components/Button";
 import { type EmailConfirmation, EmailConfirmationBanner } from "$app/components/EmailConfirmationBanner";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
+import { useHasPageSearchHost } from "$app/components/PageSearch";
 import { Preview } from "$app/components/Preview";
 import { PreviewChrome, PreviewSidebar, WithPreviewSidebar } from "$app/components/PreviewSidebar";
 import { Props as ProfileProps } from "$app/components/Profile";
@@ -35,6 +36,7 @@ import { AgentSupportFallbackNote } from "$app/components/Support/AgentSupportFa
 import { Alert } from "$app/components/ui/Alert";
 import { ColorPicker } from "$app/components/ui/ColorPicker";
 import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
+import { FormActions } from "$app/components/ui/FormActions";
 import { Input } from "$app/components/ui/Input";
 import { Label } from "$app/components/ui/Label";
 import { PageHeader } from "$app/components/ui/PageHeader";
@@ -184,6 +186,13 @@ export default function SettingsPage() {
     !isEqual(editableProfile.sections, lastSavedProfile.current.sections) ||
     !isEqual(editableProfile.tabs, lastSavedProfile.current.tabs);
   const canSave = canUpdate && isDirty;
+  // With the dashboard search bar a wide screen's header has no title, so the button ends the form.
+  const saveEndsForm = useHasPageSearchHost();
+  const saveButton = (
+    <Button color="accent" onClick={() => void save()} disabled={!canSave}>
+      Update profile
+    </Button>
+  );
 
   const isDirtyRef = React.useRef(isDirty);
   isDirtyRef.current = isDirty;
@@ -432,17 +441,7 @@ export default function SettingsPage() {
       {isMobileAppWebView ? (
         <div className="border-b border-border p-4 md:p-8">{tabBar}</div>
       ) : (
-        <PageHeader
-          ref={headerRef}
-          sticky
-          inNav
-          title="Profile settings"
-          actions={
-            <Button color="accent" onClick={() => void save()} disabled={!canSave}>
-              Update profile
-            </Button>
-          }
-        >
+        <PageHeader ref={headerRef} sticky inNav title="Profile settings" actions={saveEndsForm ? null : saveButton}>
           {tabBar}
         </PageHeader>
       )}
@@ -720,6 +719,10 @@ export default function SettingsPage() {
               />
             </section>
           )}
+          {/* Below lg the Edit/Preview switch floats over the bottom of the page, so the row is not pinned there. */}
+          {saveEndsForm && !isMobileAppWebView ? (
+            <FormActions className="max-lg:static">{saveButton}</FormActions>
+          ) : null}
         </div>
         {previewSidebar}
       </WithPreviewSidebar>

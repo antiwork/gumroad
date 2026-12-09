@@ -78,6 +78,42 @@ describe("PageHeader", () => {
       expect(titleHiddenOnWideScreens()).toBe(false);
       expect(tabsHiddenOnWideScreens()).toBe(false);
     });
+
+    it("titles the page with what it lists on wide screens in the omnibar trial, and nowhere else", () => {
+      const renderList = (enabled: boolean, props: { inNav?: boolean | "tabs"; empty?: boolean } = {}) =>
+        render(
+          <PageSearchProvider enabled={enabled}>
+            <PageHeader
+              title="Sales"
+              heading="All sales (7)"
+              inNav
+              actions={<button type="button">Export</button>}
+              {...props}
+            />
+          </PageSearchProvider>,
+        );
+
+      renderList(true);
+      const heading = screen.getByRole("heading", { level: 1 });
+      expect(heading.classList.contains("lg:sr-only")).toBe(false);
+      expect(screen.getByText("Sales").classList.contains("lg:hidden")).toBe(true);
+      expect(screen.getByText("All sales (7)").classList.contains("max-lg:hidden")).toBe(true);
+      // The list's name takes the left of the row, so the actions are not pulled to the right on their own.
+      expect(heading.parentElement?.classList.contains("lg:justify-end")).toBe(false);
+      expect(heading.nextElementSibling?.contains(screen.getByRole("button", { name: "Export" }))).toBe(true);
+      cleanup();
+
+      for (const [enabled, props] of [
+        [false, {}],
+        [true, { inNav: "tabs" }],
+        [true, { empty: true }],
+      ] as const) {
+        renderList(enabled, props);
+        expect(screen.getByRole("heading", { level: 1, name: "Sales" })).toBeTruthy();
+        expect(screen.queryByText("All sales (7)")).toBeNull();
+        cleanup();
+      }
+    });
   });
 
   it("sticks to the top of the page on request, on the page's own surface in the omnibar trial", () => {

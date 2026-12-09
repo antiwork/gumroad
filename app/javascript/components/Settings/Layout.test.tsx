@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { PageSearchProvider } from "$app/components/PageSearch";
 import { Layout } from "$app/components/Settings/Layout";
 
 vi.mock("@inertiajs/react", () => ({
@@ -63,5 +64,34 @@ describe("Settings layout navigation", () => {
 
     const hrefs = screen.getAllByRole("tab").map((tab) => tab.getAttribute("href"));
     expect(hrefs).toEqual(["/settings", "/settings/authorized_applications", "/mcp", "/settings/password"]);
+  });
+});
+
+describe("Settings layout save button", () => {
+  const renderLayout = (dashboardOmnibar: boolean, onSave: () => void) =>
+    render(
+      <PageSearchProvider enabled={dashboardOmnibar}>
+        <Layout pages={["main", "password"]} currentPage="main" onSave={onSave} canUpdate>
+          <input aria-label="Email" />
+        </Layout>
+      </PageSearchProvider>,
+    );
+  const header = () => screen.getByRole("heading", { name: "Settings" }).closest("header");
+
+  it("ends the form in the omnibar trial, and stays in the header outside it", () => {
+    const onSave = vi.fn();
+    renderLayout(false, onSave);
+    expect(header()?.contains(screen.getByRole("button", { name: "Update settings" }))).toBe(true);
+    cleanup();
+
+    renderLayout(true, onSave);
+    const button = screen.getByRole("button", { name: "Update settings" });
+    expect(header()?.contains(button)).toBe(false);
+    // After the fields in the document, so it follows them in reading and tab order.
+    expect(
+      screen.getByLabelText("Email").compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.click(button);
+    expect(onSave).toHaveBeenCalledTimes(1);
   });
 });

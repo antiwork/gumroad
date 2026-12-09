@@ -10,10 +10,12 @@ import { CopyToClipboard } from "$app/components/CopyToClipboard";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { NavigationButtonInertia } from "$app/components/NavigationButton";
 import { NumberInput } from "$app/components/NumberInput";
+import { useHasPageSearchHost } from "$app/components/PageSearch";
 import { showAlert } from "$app/components/server-components/Alert";
 import { ToggleSettingRow } from "$app/components/SettingRow";
 import { Alert } from "$app/components/ui/Alert";
 import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
+import { FormActions } from "$app/components/ui/FormActions";
 import { FormSection } from "$app/components/ui/FormSection";
 import { Input } from "$app/components/ui/Input";
 import { InputGroup } from "$app/components/ui/InputGroup";
@@ -103,6 +105,18 @@ export default function AffiliatesOnboarding() {
     );
   };
 
+  // With the dashboard search bar a wide screen's header has no title, so the button ends the form.
+  const saveEndsForm = useHasPageSearchHost();
+  const saveButton = (
+    <Button
+      onClick={handleSaveChanges}
+      disabled={processing || !loggedInUser?.policies.affiliate_requests_onboarding_form.update}
+      color="accent"
+    >
+      {processing ? "Saving..." : "Save changes"}
+    </Button>
+  );
+
   return (
     <div>
       <PageHeader
@@ -118,13 +132,7 @@ export default function AffiliatesOnboarding() {
                 Add affiliate
               </NavigationButtonInertia>
             </WithTooltip>
-            <Button
-              onClick={handleSaveChanges}
-              disabled={processing || !loggedInUser?.policies.affiliate_requests_onboarding_form.update}
-              color="accent"
-            >
-              {processing ? "Saving..." : "Save changes"}
-            </Button>
+            {saveEndsForm ? null : saveButton}
           </>
         }
       >
@@ -241,6 +249,7 @@ export default function AffiliatesOnboarding() {
               />
             </Fieldset>
           </FormSection>
+          {saveEndsForm ? <FormActions inFieldColumn>{saveButton}</FormActions> : null}
         </form>
       )}
     </div>

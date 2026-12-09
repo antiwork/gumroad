@@ -334,13 +334,60 @@ describe "Dashboard sidebar search", type: :system, js: true do
       page.current_window.resize_to(*original_size)
     end
 
-    it "keeps a sticky page header right under the bar" do
-      visit settings_main_path
-      bar_bottom = top_bar.rect.y + top_bar.rect.height
-      page.execute_script("document.querySelector('main').scrollTop = 400")
+    describe "a form's save button" do
+      def bottom(element)
+        element.rect.y + element.rect.height
+      end
 
-      within("main > header") { expect(page).to have_button("Update settings") }
-      expect(find("main > header").rect.y).to be_within(1).of(bar_bottom)
+      def main_bottom
+        page.evaluate_script("document.querySelector('main').getBoundingClientRect().bottom")
+      end
+
+      it "ends the settings form, and stays in view above the page's bottom edge as the form scrolls" do
+        visit settings_main_path
+
+        expect(page).to have_button("Update settings", count: 1)
+        expect(page).not_to have_css("main > header button")
+        button = find_button("Update settings")
+        row = button.find(:xpath, "../..")
+        # The form runs past the window, and the row holds the bottom of it.
+        expect(page.evaluate_script("(main => main.scrollHeight - main.clientHeight)(document.querySelector('main'))")).to be > 200
+        expect(bottom(row)).to be_within(1).of(main_bottom)
+        # It lines up with the fields rather than the section titles.
+        expect(button.rect.x).to be_within(1).of(find_field("Username").rect.x)
+
+        # Focus brings a field into view above the row, not underneath it.
+        field = find_field("Time zone")
+        expect(field.rect.y).to be > main_bottom
+        page.execute_script("arguments[0].focus()", field)
+        expect(bottom(field)).to be <= row.rect.y
+
+        page.execute_script("const main = document.querySelector('main'); main.scrollTop = main.scrollHeight")
+        expect(bottom(row)).to be_within(1).of(main_bottom)
+        expect(row.rect.y).to be >= bottom(find_field("Prevent others from adding me as an affiliate", visible: :all).find(:xpath, "ancestor::section[1]")) - 1
+
+        check "Show adult content in recommendations and search results"
+        click_on "Update settings"
+        expect(page).to have_alert(text: "Your account has been updated!")
+        expect(seller.reload.show_nsfw_products?).to be(true)
+      end
+
+      it "ends the profile, checkout form and affiliate signup forms too, each with one button below its fields" do
+        {
+          profile_path => ["Update profile", "Bio"],
+          checkout_form_path => ["Save changes", "Allow customers to add tips to their orders"],
+          onboarding_affiliates_path => ["Save changes", "Opt out of the Gumroad Affiliate Program"],
+        }.each do |path, (label, last_field)|
+          visit path
+
+          expect(page).to have_button(label, count: 1, disabled: :all)
+          expect(page).not_to have_css("main header button", text: label)
+          page.execute_script("const main = document.querySelector('main'); main.scrollTop = main.scrollHeight")
+          button = find_button(label, disabled: :all)
+          expect(button.rect.y).to be >= bottom(find_field(last_field, visible: :all))
+          expect(bottom(button)).to be <= main_bottom
+        end
+      end
     end
 
     it "links to the dashboard from Saved on a seller subdomain" do
@@ -410,6 +457,32 @@ describe "Dashboard sidebar search", type: :system, js: true do
 
       click_on "Clear search for widg"
       expect(page).to have_link("Plain gadget")
+    end
+
+    it "titles a list with its own caption on the row its actions are on, and only on a wide screen" do
+      create(:free_purchase, link: product, email: "ada@example.com")
+      index_model_records(Purchase)
+      create(:active_follower, user: seller, email: "grace@example.com")
+      original_size = page.current_window.size
+
+      { customers_path => ["All sales (1)", "Sales"], followers_path => ["All subscribers (1)", "Subscribers"] }.each do |path, (caption, section)|
+        visit path
+
+        title = find("main header h1", text: caption)
+        export = find_button("Export")
+        expect(title.rect.x).to be < export.rect.x
+        expect(title.rect.y + title.rect.height / 2).to be_within(2).of(export.rect.y + export.rect.height / 2)
+        expect(page.evaluate_script("parseFloat(getComputedStyle(arguments[0]).fontSize)", title)).to eq(24.0)
+        # The table keeps its name for assistive technology without repeating it on screen.
+        expect(find("main caption", text: caption).rect.width).to be <= 1
+
+        page.current_window.resize_to(900, 900)
+        expect(page).to have_selector("main header h1", exact_text: section)
+        expect(find("main caption", text: caption).rect.width).to be > 100
+        page.current_window.resize_to(*original_size)
+      end
+    ensure
+      page.current_window.resize_to(*original_size)
     end
 
     it "leaves an empty page's actions to its placeholder" do
@@ -484,6 +557,41 @@ describe "Dashboard sidebar search", type: :system, js: true do
           click_on "Affiliated"
         end
         expect(page).to have_current_path(products_affiliated_index_path)
+      end
+
+      it "keeps a settings page's title and tabs under the bar, and its save button at the bottom of the screen" do
+        original_size = page.current_window.size
+        page.current_window.resize_to(390, 844)
+        visit settings_main_path
+
+        header = find("main > header")
+        expect(header).to have_selector("h1", text: "Settings")
+        expect(header).to have_selector("[role=tab]", text: "Payments")
+        expect(header).not_to have_button("Update settings")
+        button = find_button("Update settings")
+        main = page.evaluate_script("(({ top, bottom }) => [top, bottom])(document.querySelector('main').getBoundingClientRect())")
+        expect(button.rect.y + button.rect.height).to be_between(main[1] - 24, main[1])
+        expect(button.rect.width).to be > 300
+
+        page.execute_script("document.querySelector('main').scrollTop = 400")
+        expect(header.rect.y).to be_within(1).of(main[0])
+        expect(button.rect.y + button.rect.height).to be_between(main[1] - 24, main[1])
+      ensure
+        page.current_window.resize_to(*original_size)
+      end
+
+      it "leaves the profile's save button below its form, clear of the Edit and Preview switch" do
+        original_size = page.current_window.size
+        page.current_window.resize_to(390, 844)
+        visit profile_path
+
+        expect(find("main > header")).not_to have_button("Update profile", disabled: :all)
+        page.execute_script("const main = document.querySelector('main'); main.scrollTop = main.scrollHeight")
+        button = find_button("Update profile", disabled: :all)
+        switch = find("[role=tablist][aria-label='Edit or preview']")
+        expect(button.rect.y + button.rect.height).to be <= switch.rect.y
+      ensure
+        page.current_window.resize_to(*original_size)
       end
     end
   end

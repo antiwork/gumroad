@@ -244,12 +244,16 @@ const CustomersPage = ({
   if (!currentSeller) return null;
   const timeZoneAbbreviation = format(new Date(), "z", { timeZone: currentSeller.timeZone.name });
   const showNameColumn = customers.some((customer) => customer.name);
+  const caption = failurePendingOnly
+    ? `Failure pending (${count.toLocaleString()})`
+    : `All sales (${count.toLocaleString()})`;
 
   return (
     <div className="h-full">
       <PageHeader
         inNav
         title="Sales"
+        heading={customers.length > 0 ? caption : null}
         empty={customers.length === 0 && searchQuery === null && !hasActiveFilters && !failurePendingOnly}
         actions={
           <div className="flex flex-wrap gap-2">
@@ -478,11 +482,7 @@ const CustomersPage = ({
         {customers.length > 0 ? (
           <section className="flex flex-col gap-4">
             <Table aria-live="polite" className={cx(isLoading && "pointer-events-none opacity-50")}>
-              <TableCaption>
-                {failurePendingOnly
-                  ? `Failure pending (${count.toLocaleString()})`
-                  : `All sales (${count.toLocaleString()})`}
-              </TableCaption>
+              <TableCaption className="dashboard-omnibar:lg:sr-only">{caption}</TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead>Email</TableHead>

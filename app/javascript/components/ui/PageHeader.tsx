@@ -11,6 +11,9 @@ export const PageHeader = React.forwardRef<
   HTMLDivElement,
   {
     title: React.ReactNode;
+    // What the page lists, such as "All sales (7)". Where the sidebar names the section, a wide
+    // screen shows it in the title's place, and the list hides its own caption there.
+    heading?: React.ReactNode;
     actions?: React.ReactNode;
     children?: React.ReactNode;
     className?: string;
@@ -22,10 +25,22 @@ export const PageHeader = React.forwardRef<
     // so the header shows neither. "tabs" keeps a title that names something the sidebar does not.
     inNav?: boolean | "tabs";
   }
->(({ title, actions, children, className, showTitleOnMobile = false, empty = false, sticky = false, inNav }, ref) => {
+>((props, ref) => {
+  const {
+    title,
+    heading,
+    actions,
+    children,
+    className,
+    showTitleOnMobile = false,
+    empty = false,
+    sticky = false,
+    inNav,
+  } = props;
   const enhanced = useHasPageSearchHost();
   const titleInSidebar = enhanced && inNav === true;
   const tabsInSidebar = enhanced && !!inNav;
+  const listHeading = titleInSidebar && !empty ? heading : null;
   return (
     <header
       className={classNames(
@@ -38,7 +53,9 @@ export const PageHeader = React.forwardRef<
         // keeps its rule, since the page scrolls under it.
         titleInSidebar && (sticky ? "lg:py-3" : "lg:border-b-0 lg:pt-6 lg:pb-0"),
         // No actions either: nothing to show, though the heading stays for assistive technology.
-        titleInSidebar && "lg:has-[[data-page-actions]:empty]:border-b-0 lg:has-[[data-page-actions]:empty]:p-0",
+        titleInSidebar &&
+          !listHeading &&
+          "lg:has-[[data-page-actions]:empty]:border-b-0 lg:has-[[data-page-actions]:empty]:p-0",
       )}
       ref={ref}
     >
@@ -48,20 +65,27 @@ export const PageHeader = React.forwardRef<
           // As tall as a default control with or without actions, so the tabs hold their place.
           // On a phone the actions take a full row below the title, so a long title cannot squeeze them.
           enhanced && "max-md:min-h-12 max-sm:flex-col max-sm:items-stretch lg:min-h-12 lg:gap-6",
-          titleInSidebar && "lg:min-h-0 lg:justify-end",
+          titleInSidebar && !listHeading && "lg:min-h-0 lg:justify-end",
         )}
       >
         <h1
-          title={typeof title === "string" ? title : undefined}
+          title={typeof title === "string" && !listHeading ? title : undefined}
           className={classNames(
             "line-clamp-2 text-2xl",
             // `max-sm:hidden!` rather than `sm:block!`, which would undo the two-line clamp.
             !showTitleOnMobile && !enhanced && "max-sm:hidden!",
             enhanced && "lg:min-w-0 lg:text-[2rem] lg:leading-10 lg:font-medium lg:wrap-anywhere",
-            titleInSidebar && "lg:sr-only",
+            titleInSidebar && (listHeading ? "lg:text-2xl lg:leading-8" : "lg:sr-only"),
           )}
         >
-          {title}
+          {listHeading ? (
+            <>
+              <span className="lg:hidden">{title}</span>
+              <span className="max-lg:hidden">{listHeading}</span>
+            </>
+          ) : (
+            title
+          )}
         </h1>
         <div
           data-page-actions=""

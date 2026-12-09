@@ -14,6 +14,7 @@ import { Layout, Page } from "$app/components/CheckoutDashboard/Layout";
 import PayPalConnectSection, { PayPalConnect } from "$app/components/CheckoutDashboard/PayPalConnectSection";
 import { type FeeInfo } from "$app/components/FeeInfo";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
+import { useHasPageSearchHost } from "$app/components/PageSearch";
 import { WithPreviewSidebar } from "$app/components/PreviewSidebar";
 import { Select } from "$app/components/Select";
 import { showAlert } from "$app/components/server-components/Alert";
@@ -21,6 +22,7 @@ import { TypeSafeOptionSelect } from "$app/components/TypeSafeOptionSelect";
 import { Card, CardContent } from "$app/components/ui/Card";
 import { Checkbox } from "$app/components/ui/Checkbox";
 import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
+import { FormActions } from "$app/components/ui/FormActions";
 import { Input } from "$app/components/ui/Input";
 import { Label } from "$app/components/ui/Label";
 import { Radio } from "$app/components/ui/Radio";
@@ -191,20 +193,20 @@ const FormPage = ({
     [products],
   );
 
-  return (
-    <Layout
-      currentPage="form"
-      pages={pages}
-      actions={
-        <Button
-          color="accent"
-          onClick={submitForm}
-          disabled={!loggedInUser?.policies.checkout_form.update || form.processing}
-        >
-          {form.processing ? "Saving changes..." : "Save changes"}
-        </Button>
-      }
+  // With the dashboard search bar a wide screen's header has no title, so the button ends the form.
+  const saveEndsForm = useHasPageSearchHost();
+  const saveButton = (
+    <Button
+      color="accent"
+      onClick={submitForm}
+      disabled={!loggedInUser?.policies.checkout_form.update || form.processing}
     >
+      {form.processing ? "Saving changes..." : "Save changes"}
+    </Button>
+  );
+
+  return (
+    <Layout currentPage="form" pages={pages} actions={saveEndsForm ? null : saveButton}>
       <WithPreviewSidebar className="flex-1">
         <div>
           <section className="space-y-4 border-b border-border p-4 md:p-8">
@@ -488,6 +490,8 @@ const FormPage = ({
           {paypal_connect.show_paypal_connect ? (
             <PayPalConnectSection paypalConnect={paypal_connect} connectAccountFeeInfo={connect_account_fee_info} />
           ) : null}
+          {/* Below lg the Edit/Preview switch floats over the bottom of the page, so the row is not pinned there. */}
+          {saveEndsForm ? <FormActions className="-mt-px max-lg:static">{saveButton}</FormActions> : null}
         </div>
         <CheckoutPreview
           cartItem={{

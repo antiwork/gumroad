@@ -88,11 +88,13 @@ export default function FollowersPage() {
   };
 
   const currentSeller = useCurrentSeller();
+  const caption = `All subscribers (${total_count.toLocaleString(userAgentInfo.locale)})`;
 
   return (
     <EmailsLayout
       selectedTab="subscribers"
       empty={!hasSearchableContent}
+      heading={followers.length > 0 ? caption : null}
       actions={
         <div className="flex flex-wrap gap-2">
           {isSearchVisible.current ? (
@@ -130,7 +132,7 @@ export default function FollowersPage() {
         {followers.length > 0 ? (
           <div>
             <Table>
-              <TableCaption>All subscribers ({total_count.toLocaleString(userAgentInfo.locale)})</TableCaption>
+              <TableCaption className="dashboard-omnibar:lg:sr-only">{caption}</TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead>Email</TableHead>

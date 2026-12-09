@@ -4,6 +4,8 @@ import * as React from "react";
 import { settingPaths, settingTitles, type SettingPage as Page } from "$app/parsers/settings";
 
 import { Button } from "$app/components/Button";
+import { useHasPageSearchHost } from "$app/components/PageSearch";
+import { FormActions } from "$app/components/ui/FormActions";
 import { PageHeader } from "$app/components/ui/PageHeader";
 import { Tabs, Tab } from "$app/components/ui/Tabs";
 import { useReactNativeMessage } from "$app/components/useReactNativeMessage";
@@ -57,23 +59,21 @@ export const Layout = ({ onSave, pages, currentPage, children, canUpdate }: Prop
     };
   }, []);
 
+  // With the dashboard search bar a wide screen's header has no title, so the button ends the form
+  // rather than floating alone above it.
+  const saveEndsForm = useHasPageSearchHost();
+
   if (isMobileAppWebView) return <div>{children}</div>;
+
+  const saveButton = onSave ? (
+    <Button color="accent" onClick={onSave} disabled={!canUpdate}>
+      Update settings
+    </Button>
+  ) : null;
 
   return (
     <>
-      <PageHeader
-        ref={headerRef}
-        sticky
-        inNav
-        title="Settings"
-        actions={
-          onSave ? (
-            <Button color="accent" onClick={onSave} disabled={!canUpdate}>
-              Update settings
-            </Button>
-          ) : null
-        }
-      >
+      <PageHeader ref={headerRef} sticky inNav title="Settings" actions={saveEndsForm ? null : saveButton}>
         <Tabs>
           {pages.map((page) => (
             <React.Fragment key={page}>
@@ -87,6 +87,7 @@ export const Layout = ({ onSave, pages, currentPage, children, canUpdate }: Prop
         </Tabs>
       </PageHeader>
       <div>{children}</div>
+      {saveEndsForm && saveButton ? <FormActions inFieldColumn>{saveButton}</FormActions> : null}
     </>
   );
 };
