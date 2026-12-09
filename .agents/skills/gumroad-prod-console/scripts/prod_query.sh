@@ -1,5 +1,7 @@
 #!/bin/bash
-# Execute read-only Ruby code via rails runner on a production web host.
+# Execute read-only Ruby code via rails runner in a production console
+# container: an allocation of the web_server_generic Nomad job, never a
+# blue/green host serving shoppers.
 # Usage:
 #   ./prod_query.sh 'puts User.count'
 #   ./prod_query.sh path/to/script.rb
@@ -11,18 +13,22 @@ set -e
 
 # Gumroad defaults — override via env or ~/.config/gumroad-prod-console.env.
 : "${PROD_BASTION:=bastion-production.gumroad.net}"
-: "${PROD_SECURITY_GROUP:=production-web_cluster_green}"
-: "${PROD_CONTAINER_FILTER:=puma-*}"
+# Resolved by the bastion, which forwards the Nomad API to this script.
+: "${PROD_NOMAD_ADDR:=rpc.nomad.service.consul:4646}"
+: "${PROD_CONSOLE_JOB:=web_server_generic}"
+: "${PROD_CONSOLE_TASK:=puma}"
 : "${PROD_DB_HOST_VAR:=DATABASE_WORKER_REPLICA1_HOST}"
-: "${PROD_AWS_PROFILE:=gumroad-prod}"
 : "${PROD_SSH_CONTROL_PATH:=$HOME/.ssh/cm-gr-%C}"
-# Key the cache file by discovery scope. A cached IP only means something for
-# the bastion/security-group/container combination that selected it; a shared
-# file would let a config change reuse a host outside the new scope (the
-# docker probe alone cannot catch that when the bastion stays the same).
-cache_scope=$(printf '%s' "$PROD_BASTION|$PROD_SECURITY_GROUP|$PROD_CONTAINER_FILTER" | cksum | cut -d' ' -f1)
+# Key the cache file by discovery scope. A cached allocation only means
+# something for the bastion/Nomad/job combination that selected it; a shared
+# file would let a config change reuse an allocation outside the new scope.
+cache_scope=$(printf '%s' "$PROD_BASTION|$PROD_NOMAD_ADDR|$PROD_CONSOLE_JOB|$PROD_CONSOLE_TASK" | cksum | cut -d' ' -f1)
 : "${PROD_IP_CACHE:=$HOME/.cache/gumroad-prod-console/last_ip.$cache_scope}"
 : "${PROD_IP_CACHE_TTL:=600}"
+if [[ ! "$PROD_CONSOLE_TASK" =~ ^[A-Za-z0-9_-]+$ ]]; then
+  echo "Error: PROD_CONSOLE_TASK must be a Nomad task name." >&2
+  exit 1
+fi
 
 # Extra ssh flags. Must stay flags on the `ssh` binary — `timeout` cannot
 # execute a shell function (it would 127 every probe).
@@ -71,14 +77,93 @@ file_mtime() {
   fi
 }
 
-# No-op docker exec on an instance, through the bastion — the same operation the real query
-# uses. The caller classifies failures from $3.
+# Nomad names each allocation's container <task>-<alloc id>, so this finds that
+# allocation's console container and nothing else on the host.
+container_lookup() {
+  printf '$(sudo docker ps -qf "name=%s-%s" -f "status=running" | head -n1)' "$PROD_CONSOLE_TASK" "$1"
+}
+
+# No-op docker exec in a candidate's container, through the bastion — the same operation the
+# real query uses. The caller classifies failures from $3.
 probe_instance() {
-  local ip="$1" timeout_s="$2" err="${3:-/dev/null}"
-  LC_PAPER="$ip" probe_timeout "$timeout_s" ssh -o SendEnv=LC_PAPER -o StrictHostKeyChecking=accept-new "${SSH_MUX_OPTS[@]}" \
-    -o ConnectTimeout=10 "admin@$PROD_BASTION" \
-    'sudo docker exec $(sudo docker ps -qf "name='"$PROD_CONTAINER_FILTER"'" -f "status=running" | head -n1) true' \
+  local candidate="$1" timeout_s="$2" err="${3:-/dev/null}" connect_timeout="${4:-10}"
+  LC_PAPER="${candidate%%/*}" probe_timeout "$timeout_s" ssh -o SendEnv=LC_PAPER -o StrictHostKeyChecking=accept-new "${SSH_MUX_OPTS[@]}" \
+    -o ConnectTimeout="$connect_timeout" "admin@$PROD_BASTION" \
+    "sudo docker exec $(container_lookup "${candidate#*/}") true" \
     >/dev/null 2>"$err"
+}
+
+# Candidates ("ip/alloc-id") are interpolated into remote shell commands, so only accept an IPv4
+# address and a Nomad allocation UUID.
+is_candidate() {
+  [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
+}
+
+# PROD_INSTANCE_IP narrows the choice to the console on that host; it never adds a host.
+matches_pin() {
+  [ -z "${PROD_INSTANCE_IP:-}" ] || [ "${1%%/*}" = "$PROD_INSTANCE_IP" ]
+}
+
+nomad_get() {
+  local sock="$1" path="$2"
+  curl -sfk --max-time 10 --unix-socket "$sock" "https://nomad$path"
+}
+
+# Running allocations of the console job as "ip/alloc-id" lines, shuffled so concurrent callers
+# spread across hosts. The Nomad API is only reachable inside the VPC, so it rides a short-lived
+# forward through the bastion; TLS is not verified, matching the deploy scripts' Nomad client.
+# Call it in $(...): the EXIT trap must belong to that subshell, not to this script.
+discover_console_allocations() {
+  local dir sock pid allocs node_id alloc_id ip found=""
+  dir=$(mktemp -d /tmp/gumroad-nomad.XXXXXX) || return 1
+  sock="$dir/nomad.sock"
+  ssh -o ExitOnForwardFailure=yes -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=10 \
+    -o StrictHostKeyChecking=accept-new -N -L "$sock:$PROD_NOMAD_ADDR" "admin@$PROD_BASTION" \
+    </dev/null >/dev/null 2>"$dir/ssh.err" &
+  pid=$!
+  # The forward ignores SIGINT (started in the background), so it is ours to stop on every exit.
+  # Expanded now on purpose: these locals are gone when the subshell's EXIT trap runs.
+  # shellcheck disable=SC2064
+  trap "kill $pid 2>/dev/null; rm -rf '$dir'" EXIT
+  trap 'exit 1' INT TERM HUP
+  for _ in $(seq 75); do
+    [ -S "$sock" ] && break
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.2
+  done
+  if [ ! -S "$sock" ]; then
+    >&2 echo "Error: could not forward the Nomad API ($PROD_NOMAD_ADDR) through $PROD_BASTION."
+    cat "$dir/ssh.err" >&2
+    return 1
+  fi
+  if ! allocs=$(nomad_get "$sock" "/v1/job/$PROD_CONSOLE_JOB/allocations" | python3 -c '
+import json, random, sys
+allocs = [a for a in json.load(sys.stdin) if a["ClientStatus"] == "running" and a["DesiredStatus"] == "run"]
+random.shuffle(allocs)
+for a in allocs:
+    print(a["NodeID"], a["ID"])
+' 2>/dev/null); then
+    >&2 echo "Error: could not list $PROD_CONSOLE_JOB allocations from the Nomad API ($PROD_NOMAD_ADDR). Is the job registered?"
+    cat "$dir/ssh.err" >&2
+    return 1
+  fi
+  while read -r node_id alloc_id; do
+    [ -n "$alloc_id" ] || continue
+    if ip=$(nomad_get "$sock" "/v1/node/$node_id" \
+         | python3 -c 'import json, sys; print(json.load(sys.stdin)["Attributes"]["unique.network.ip-address"])' 2>/dev/null) \
+       && is_candidate "$ip/$alloc_id"; then
+      found="$found$ip/$alloc_id"$'\n'
+    else
+      >&2 echo "Skipping allocation $alloc_id: could not read its host address from Nomad."
+    fi
+  done <<<"$allocs"
+  # Clean up before printing: a caller that has gone away kills this subshell with SIGPIPE,
+  # which skips the EXIT trap.
+  kill "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  rm -rf "$dir"
+  trap - EXIT
+  printf '%s' "$found"
 }
 
 # A changed-key complaint naming this address means the bastion's recorded key for it is wrong;
@@ -99,24 +184,17 @@ report_stale_key_recovery() {
   >&2 echo "  clear with: LC_PAPER=127.0.0.1 ssh -o SendEnv=LC_PAPER admin@$PROD_BASTION \"$keygen_cmd\""
 }
 
-# Last-good private IP. Skip EC2 discovery when that host still answers.
+# Last-good allocation. Skip Nomad discovery when its container still answers.
 try_cached_instance() {
   [ -f "$PROD_IP_CACHE" ] || return 1
-  local age ip remaining
+  local age candidate
   age=$(( $(date +%s) - $(file_mtime "$PROD_IP_CACHE") ))
   [ "$age" -ge "$PROD_IP_CACHE_TTL" ] && return 1
-  ip=$(tr -d '[:space:]' < "$PROD_IP_CACHE")
-  case "$ip" in
-    [0-9]*.[0-9]*.[0-9]*.[0-9]*) ;;
-    *) return 1 ;;
-  esac
-  remaining=8
-  if LC_PAPER="$ip" probe_timeout "$remaining" ssh -o SendEnv=LC_PAPER -o StrictHostKeyChecking=accept-new "${SSH_MUX_OPTS[@]}" -o ConnectTimeout=5 \
-      "admin@$PROD_BASTION" \
-      'sudo docker exec $(sudo docker ps -qf "name='"$PROD_CONTAINER_FILTER"'" -f "status=running" | head -n1) true' \
-      >/dev/null 2>&1; then
-    instance_ip="$ip"
-    >&2 echo "Using cached instance $instance_ip (${age}s old)"
+  candidate=$(tr -d '[:space:]' < "$PROD_IP_CACHE")
+  is_candidate "$candidate" && matches_pin "$candidate" || return 1
+  if probe_instance "$candidate" 8 /dev/null 5; then
+    selected="$candidate"
+    >&2 echo "Using cached allocation ${selected#*/} on ${selected%%/*} (${age}s old)"
     return 0
   fi
   return 1
@@ -126,13 +204,6 @@ write_instance_cache() {
   mkdir -p "$(dirname "$PROD_IP_CACHE")"
   printf '%s\n' "$1" > "$PROD_IP_CACHE"
 }
-
-# Non-interactive shells (e.g. Claude Code's Bash tool) don't source .zshrc,
-# so an AWS_PROFILE export there won't reach this script. Fall back to the
-# configured profile if the caller hasn't set explicit credentials.
-if [ -z "$AWS_ACCESS_KEY_ID" ] && [ -z "$AWS_PROFILE" ]; then
-  export AWS_PROFILE="$PROD_AWS_PROFILE"
-fi
 
 # Read Ruby code from argument (string or file) or stdin.
 if [ -n "$1" ]; then
@@ -150,50 +221,45 @@ else
   exit 1
 fi
 
-# Preflight only when we still need EC2 discovery. A warm cache or an explicit
-# pin can hop without AWS.
-need_discovery=1
 if [ -n "${PROD_INSTANCE_IP:-}" ]; then
-  instance_ip="$PROD_INSTANCE_IP"
-  need_discovery=
-  >&2 echo "Using PROD_INSTANCE_IP override: $instance_ip"
-elif try_cached_instance; then
+  >&2 echo "Using PROD_INSTANCE_IP override: $PROD_INSTANCE_IP"
+fi
+selected=""
+need_discovery=1
+if try_cached_instance; then
   need_discovery=
 fi
 
 if [ -n "$need_discovery" ]; then
-  if ! aws sts get-caller-identity >/dev/null 2>&1; then
-    echo "Error: AWS credentials not configured." >&2
-    echo "Run 'aws configure', set AWS_PROFILE, or export AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY." >&2
-    echo "You also need SSH access to $PROD_BASTION." >&2
-    exit 1
-  fi
+  for tool in curl python3; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      echo "Error: $tool is required to find console allocations through Nomad." >&2
+      exit 1
+    fi
+  done
 
-  # List all running instances, oldest first (oldest is warmest, but any works).
-  # Only running instances: stopped or terminating ones have no private IP
-  # (the CLI prints "None"), and probing those would waste 20 seconds each.
-  candidate_ips=$(aws ec2 describe-instances \
-    --filters "Name=instance.group-name,Values=$PROD_SECURITY_GROUP" \
-              "Name=instance-state-name,Values=running" \
-    --query "Reservations[].Instances[].[LaunchTime,PrivateIpAddress] | sort_by(@, &[0])" \
-    --output text | awk '{print $2}')
-
-  if [ -z "$candidate_ips" ]; then
-    echo "Error: No running instance found in security group $PROD_SECURITY_GROUP" >&2
-    exit 1
-  fi
-
-  # Probe each candidate with a cheap 20s check and take the first one that
-  # responds. The probe runs a no-op docker exec inside the puma container —
-  # the same operation the real query uses — because the hangs that motivated
-  # this failover happened at the docker exec step (SSH connected fine, but
-  # exec never returned). A hung/recycling instance previously burned the full
-  # outer timeout; now it costs <=20s and we fail over to the next-oldest.
-  # Callers get a couple of minutes of wall clock for the WHOLE run, so picking an instance
-  # cannot spend all of it — a large pool would time the caller out before the query they
-  # actually asked for ever starts. Both passes below draw down one shared deadline.
+  # Callers get a couple of minutes of wall clock for the WHOLE run, so discovery and picking a
+  # console share one deadline: a slow pool must not time the caller out before the query starts.
   : "${PROD_SELECT_BUDGET:=90}"
   select_deadline=$(( $(date +%s) + PROD_SELECT_BUDGET ))
+
+  discovered=$(discover_console_allocations) || exit 1
+  if [ -z "$discovered" ]; then
+    echo "Error: No running $PROD_CONSOLE_JOB allocation. Production deploys roll it; to provision it by hand, run gumroad-private's deployment/nomad/production/start_generic_web.sh. There is no fallback to a shopper host." >&2
+    exit 1
+  fi
+  candidates=""
+  for candidate in $discovered; do
+    matches_pin "$candidate" && candidates="$candidates $candidate"
+  done
+  if [ -z "$candidates" ]; then
+    echo "Error: No $PROD_CONSOLE_JOB allocation runs on PROD_INSTANCE_IP=$PROD_INSTANCE_IP. Consoles run on:$(for c in $discovered; do printf ' %s' "${c%%/*}"; done)" >&2
+    exit 1
+  fi
+
+  # Probe each candidate with a cheap 20s check and take the first that responds. The probe is a
+  # no-op docker exec in the console container, because that step is where a hung host stalls
+  # even when SSH connects fine.
   # Hold back a third of the budget for the patient pass: five 20s timeouts would
   # otherwise drain all of it in the fast pass and the retry below would never run —
   # exactly the many-slow-hosts case it exists for.
@@ -201,21 +267,21 @@ if [ -n "$need_discovery" ]; then
   [ "$patient_reserve" -gt 60 ] && patient_reserve=60 || true
   fast_deadline=$(( select_deadline - patient_reserve ))
 
-  instance_ip=""
   stale_key_ips=""
   unexplained_ips=""
-  slow_ips=""
+  slow_candidates=""
   budget_exhausted=""
   probe_err=$(mktemp)
-  for ip in $candidate_ips; do
+  for candidate in $candidates; do
+    ip="${candidate%%/*}"
     remaining=$(( fast_deadline - $(date +%s) ))
     if [ "$remaining" -le 5 ]; then
       budget_exhausted=1
       break
     fi
     [ "$remaining" -gt 20 ] && remaining=20 || true
-    if probe_instance "$ip" "$remaining" "$probe_err"; then
-      instance_ip="$ip"
+    if probe_instance "$candidate" "$remaining" "$probe_err"; then
+      selected="$candidate"
       # The forced command exits 0 even when its own hop refused, so a probe can "pass" on an
       # instance whose key the bastion still has wrong. Record it either way — a probe that
       # printed the changed-key banner is not evidence the bastion's record is right.
@@ -234,14 +300,14 @@ if [ -n "$need_discovery" ]; then
       if grep -qF "Host key verification failed" "$probe_err"; then
         >&2 echo "Instance $ip refused: bastion holds an outdated host key, trying next..."
       else
-        slow_ips="$slow_ips $ip"
+        slow_candidates="$slow_candidates $candidate"
         >&2 echo "Instance $ip failed health probe (outdated host key noted), trying next..."
       fi
     else
       # Impatience, not a key problem: a merely slow host is still a usable hop, and clearing a
       # key would not change this candidate's failure.
       unexplained_ips="$unexplained_ips $ip"
-      slow_ips="$slow_ips $ip"
+      slow_candidates="$slow_candidates $candidate"
       >&2 echo "Instance $ip failed health probe, trying next..."
     fi
   done
@@ -259,13 +325,14 @@ if [ -n "$need_discovery" ]; then
   # This runs only on the all-rejected path, so the common case pays nothing for it — and it
   # only gets whatever is left of the shared selection budget, so a large pool cannot turn the
   # retry into a longer stall than the failure it replaces.
-  if [ -z "$instance_ip" ] && [ -n "${slow_ips// /}" ]; then
+  if [ -z "$selected" ] && [ -n "${slow_candidates// /}" ]; then
     if [ $(( select_deadline - $(date +%s) )) -le 5 ]; then
       # No time left for even one patient probe — don't announce a retry that won't happen.
       budget_exhausted=1
     else
-      >&2 echo "No candidate answered within 20s; retrying${slow_ips} with a patient probe..."
-      for ip in $slow_ips; do
+      >&2 echo "No candidate answered within 20s; retrying${slow_candidates} with a patient probe..."
+      for candidate in $slow_candidates; do
+        ip="${candidate%%/*}"
         remaining=$(( select_deadline - $(date +%s) ))
         if [ "$remaining" -le 5 ]; then
           budget_exhausted=1
@@ -274,11 +341,8 @@ if [ -n "$need_discovery" ]; then
         [ "$remaining" -gt 60 ] && remaining=60 || true
         connect_timeout=$(( remaining / 3 ))
         [ "$connect_timeout" -lt 5 ] && connect_timeout=5 || true
-        if LC_PAPER="$ip" probe_timeout "$remaining" ssh -o SendEnv=LC_PAPER -o StrictHostKeyChecking=accept-new "${SSH_MUX_OPTS[@]}" \
-            -o ConnectTimeout="$connect_timeout" "admin@$PROD_BASTION" \
-            'sudo docker exec $(sudo docker ps -qf "name='"$PROD_CONTAINER_FILTER"'" -f "status=running" | head -n1) true' \
-            >/dev/null 2>&1; then
-          instance_ip="$ip"
+        if probe_instance "$candidate" "$remaining" /dev/null "$connect_timeout"; then
+          selected="$candidate"
           >&2 echo "Instance $ip answered on the patient retry (slow, not unhealthy)."
           break
         fi
@@ -289,15 +353,15 @@ if [ -n "$need_discovery" ]; then
   # A stale entry means the bastion's record for that address is wrong; it is an alarm, not proof of
   # a recycle, and re-learning would trust whatever answered. The pin is not ours to drop without
   # independent key provenance, so report it and let an operator clear it.
-  if [ -n "$instance_ip" ] && [ -n "${stale_key_ips// /}" ]; then
+  if [ -n "$selected" ] && [ -n "${stale_key_ips// /}" ]; then
     >&2 echo "WARNING: the bastion's host key is outdated for:$stale_key_ips (the hop continues past the mismatch, so this run is fine)."
     report_stale_key_recovery "$stale_key_ips"
   fi
 
-  if [ -z "$instance_ip" ]; then
+  if [ -z "$selected" ]; then
     # Report what each bucket actually was. A stale key is one reason a candidate fails; saying
     # "every candidate refused because of it" would point at a cause that cannot fix the others.
-    >&2 echo "Error: No instance in $PROD_SECURITY_GROUP passed the health probe."
+    >&2 echo "Error: No $PROD_CONSOLE_JOB allocation passed the health probe."
     if [ -n "${stale_key_ips// /}" ]; then
       >&2 echo "       The bastion's host key is outdated for:$stale_key_ips"
       report_stale_key_recovery "$stale_key_ips"
@@ -308,12 +372,14 @@ if [ -n "$need_discovery" ]; then
     if [ -n "$budget_exhausted" ]; then
       >&2 echo "       Ran out of the ${PROD_SELECT_BUDGET}s instance-selection budget before any candidate answered."
     fi
-    >&2 echo "       Not necessarily an outage — the pool may just be slow. Set PROD_INSTANCE_IP to pin a host, or raise PROD_SELECT_BUDGET."
+    >&2 echo "       Not necessarily an outage — the consoles may just be slow. Set PROD_INSTANCE_IP to pin one console's host, or raise PROD_SELECT_BUDGET."
     exit 1
   fi
 fi
 
->&2 echo "Connecting to $instance_ip via $PROD_BASTION..."
+instance_ip="${selected%%/*}"
+alloc_id="${selected#*/}"
+>&2 echo "Connecting to $PROD_CONSOLE_JOB allocation $alloc_id on $instance_ip via $PROD_BASTION..."
 
 # The guard rides inside the query itself so both the runner loop and the
 # one-shot path get it, and a stale loop.rb on the host cannot skip it.
@@ -328,15 +394,11 @@ $ruby_code"
 encoded=$(printf '%s\n' "$ruby_code" | base64 | tr -d '\n')
 
 record_success() {
-  # Remember last-good only after the query succeeded, and only for
-  # auto-selected hosts. A PROD_INSTANCE_IP pin is per-invocation — caching it
-  # would stick later unpinned calls on that box. The cache is an
-  # optimization: a failed write must not turn the successful query into a
-  # nonzero exit.
-  if [ -z "${PROD_INSTANCE_IP:-}" ]; then
-    write_instance_cache "$instance_ip" \
-      || >&2 echo "Warning: could not write $PROD_IP_CACHE (continuing)."
-  fi
+  # Remember last-good only after the query succeeded. Every entry is a console Nomad placed,
+  # so a pinned run may seed it too. The cache is an optimization: a failed write must not turn
+  # the successful query into a nonzero exit.
+  write_instance_cache "$selected" \
+    || >&2 echo "Warning: could not write $PROD_IP_CACHE (continuing)."
 }
 
 record_failure() {
@@ -344,9 +406,7 @@ record_failure() {
   # host that fails Rails boot/DB from a healthy one that ran a bad query, so
   # keeping the entry would re-select a broken host on every call until the
   # TTL expires. Worst case of dropping is one extra discovery after a typo.
-  if [ -z "${PROD_INSTANCE_IP:-}" ]; then
-    rm -f "$PROD_IP_CACHE"
-  fi
+  rm -f "$PROD_IP_CACHE"
 }
 
 # Warm path: a persistent `rails runner` loop on the host serves spooled
@@ -361,7 +421,7 @@ runner_loop_ok=1
 
 if [ -n "$runner_loop_ok" ]; then
   loop_b64=$(base64 < "$script_dir/prod_runner_loop.rb" | tr -d '\n')
-  # Runs INSIDE the puma container. Quoted heredoc, placeholders substituted
+  # Runs INSIDE the console container. Quoted heredoc, placeholders substituted
   # below — remote $vars here must not expand on this machine.
   remote_script=$(cat <<'REMOTE'
 set -u
@@ -531,7 +591,7 @@ REMOTE
   loop_err=$(mktemp)
   set +e
   LC_PAPER="$instance_ip" ssh -o SendEnv=LC_PAPER -o StrictHostKeyChecking=accept-new "${SSH_MUX_OPTS[@]}" "admin@$PROD_BASTION" \
-    'sudo docker exec -i $(sudo docker ps -aqf "name='"$PROD_CONTAINER_FILTER"'" -f "status=running" | head -n1) bash -c "echo '"$remote_b64"' | base64 --decode | bash"' \
+    "sudo docker exec -i $(container_lookup "$alloc_id") bash -c \"echo '$remote_b64' | base64 --decode | bash\"" \
     2>"$loop_err"
   loop_rc=$?
   set -e
@@ -556,7 +616,7 @@ fi
 
 query_rc=0
 LC_PAPER="$instance_ip" ssh -o SendEnv=LC_PAPER -o StrictHostKeyChecking=accept-new "${SSH_MUX_OPTS[@]}" "admin@$PROD_BASTION" \
-  'sudo docker exec -i $(sudo docker ps -aqf "name='"$PROD_CONTAINER_FILTER"'" -f "status=running") bash -c "echo '"$encoded"' | base64 --decode | DATABASE_HOST=\$'"$PROD_DB_HOST_VAR"' bundle exec rails runner -"' \
+  "sudo docker exec -i $(container_lookup "$alloc_id") bash -c \"echo '$encoded' | base64 --decode | DATABASE_HOST=\\\$$PROD_DB_HOST_VAR bundle exec rails runner -\"" \
   || query_rc=$?
 
 if [ "$query_rc" -ne 0 ]; then
