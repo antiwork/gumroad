@@ -388,19 +388,21 @@ describe("Library Scenario", type: :system, js: true) do
   end
 
   describe "tab strip overflow" do
-    # Which edges carry a mark, whether a tap on each mark reaches what is under it, and which tabs
-    # are fully inside the strip.
+    # Which edges carry a mark, whether a tap on a mark reaches the mark itself, and which tabs are
+    # fully inside the strip. The marks are buttons drawn over the row's own edge, named for the side
+    # they scroll to, so the side comes from that name and not from where the mark sits.
     def strip_state
       page.evaluate_script(<<~JS)
         (() => {
           const list = document.querySelector('header [role="tablist"]');
           const listRect = list.getBoundingClientRect();
           return {
-            marks: Array.from(list.parentElement.querySelectorAll(":scope > svg")).map((mark) => {
+            scrollLeft: list.scrollLeft,
+            marks: Array.from(list.parentElement.querySelectorAll('button[aria-label^="Scroll tabs"]')).map((mark) => {
               const rect = mark.getBoundingClientRect();
               const tapped = document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
-              const side = rect.left >= listRect.right ? "end" : rect.right <= listRect.left ? "start" : "over the tabs";
-              return { side, onScreen: rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth, tapsThrough: !mark.contains(tapped) };
+              const side = mark.getAttribute("aria-label") === "Scroll tabs left" ? "start" : "end";
+              return { side, onScreen: rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth, acceptsTap: mark.contains(tapped) };
             }),
             shown: Array.from(list.querySelectorAll('[role="tab"]'))
               .filter((tab) => {
@@ -418,7 +420,7 @@ describe("Library Scenario", type: :system, js: true) do
         marks = strip_state["marks"]
         raise Capybara::ExpectationNotMet, "edge marks #{marks.inspect}, expected #{sides.inspect}" unless marks.map { _1["side"] } == sides
       end
-      expect(strip_state["marks"]).to all(include("onScreen" => true, "tapsThrough" => true))
+      expect(strip_state["marks"]).to all(include("onScreen" => true, "acceptsTap" => true))
     end
 
     it "marks the edge that still has tabs past it as a phone scrolls through to Following and Reviews", :mobile_view do
@@ -453,6 +455,11 @@ describe("Library Scenario", type: :system, js: true) do
 
       page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride", width: 375, height: 812, deviceScaleFactor: 1, mobile: false)
       expect_edge_marks("end")
+
+      # The mark is the control, not decoration: a press moves the row towards that edge. The scroll
+      # is smooth, so wait for it to land rather than reading the offset on the same tick.
+      find("button[aria-label='Scroll tabs right']").click
+      page.document.synchronize { raise Capybara::ExpectationNotMet, "row did not move" unless strip_state["scrollLeft"] > 0 }
     ensure
       page.driver.browser.execute_cdp("Emulation.clearDeviceMetricsOverride")
     end
