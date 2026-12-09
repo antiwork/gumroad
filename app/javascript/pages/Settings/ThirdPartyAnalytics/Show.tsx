@@ -290,8 +290,9 @@ export default function ThirdPartyAnalyticsPage() {
                   onChange={(evt) => updateThirdPartyAnalytics({ google_meta_tag: evt.target.value })}
                 />
                 <FieldsetDescription>
-                  Enter the HTML tag Google Search Console gives you for the "HTML tag" verification method. It is only
-                  added to a custom domain; on a {`{username}.gumroad.com`} subdomain use the DNS record instead.
+                  Enter the HTML tag Google Search Console gives you for the "HTML tag" verification method. It is added
+                  to a custom domain's home page, and to a custom HTML profile page on your {`{username}.gumroad.com`}{" "}
+                  address too.
                 </FieldsetDescription>
               </Fieldset>
             </Dropdown>
