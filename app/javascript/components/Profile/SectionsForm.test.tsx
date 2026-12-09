@@ -414,6 +414,7 @@ describe("ProfileSectionsForm", () => {
       type: "SellerProfilePostsSection",
       shown_posts: ["post-a", "post-b"],
       add_new_posts: true,
+      layout: "list",
     });
   });
 
@@ -440,6 +441,15 @@ describe("ProfileSectionsForm", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Add new posts by default" }));
 
     expect(tracked.latest().sections[0]).toMatchObject({ add_new_posts: true });
+  });
+
+  it("switches a posts section between the list and the grid of cards", () => {
+    const tracked = trackState();
+    render(<ProfileSectionsForm {...props()} onChange={tracked.onChange} />);
+
+    // A section saved before the layout existed starts as the list.
+    fireEvent.click(screen.getByRole("switch", { name: "Show posts as a grid of cards", checked: false }));
+    expect(tracked.latest().sections[0]).toMatchObject({ layout: "grid" });
   });
 
   it("lets a products section load more on scroll instead of the Load more button", () => {

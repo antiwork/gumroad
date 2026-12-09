@@ -44,7 +44,7 @@ describe ProfileSectionsPresenter do
         },
         show_filters: false,
       },
-      common_props(posts_section),
+      { **common_props(posts_section), layout: "list" },
       {
         **common_props(featured_product_section),
         featured_product_id: products.first.external_id
@@ -135,19 +135,21 @@ describe ProfileSectionsPresenter do
       sections
     end
 
-    def post_data(post)
-      {
+    def post_data(post, with_previews: false)
+      data = {
         id: post.external_id,
         name: post.name,
         slug: post.slug,
         published_at: post.published_at,
       }
+      data.merge!(featured_image_url: post.featured_image_url, message_snippet: post.message_snippet) if with_previews
+      data
     end
 
     it "returns the correct props for the seller" do
       sections = common_sections_props
       sections[0].merge!({ hide_header: false, shown_products: products.map(&:external_id), add_new_products: true })
-      sections[1].merge!({ shown_posts: posts.map(&:external_id), hide_header: false, add_new_posts: false })
+      sections[1].merge!({ shown_posts: posts.map(&:external_id), hide_header: false, add_new_posts: false, layout: "list" })
       sections[2].merge!({ hide_header: false })
       sections[3].merge!({ hide_header: false })
       sections[4].merge!({ hide_header: true, header: subscribe_section.header })
@@ -158,7 +160,7 @@ describe ProfileSectionsPresenter do
                                                                                                                  show_ratings_filter: true,
                                                                                                                  creator_profile: ProfilePresenter.new(seller:, pundit_user: pundit_user_seller).creator_profile,
                                                                                                                  products: products.map { { id: ObfuscateIds.encrypt(_1.id), name: _1.name } },
-                                                                                                                 posts: posts.map(&method(:post_data)),
+                                                                                                                 posts: posts.map { post_data(_1, with_previews: true) },
                                                                                                                  wishlist_options: wishlists.map { { id: _1.external_id, name: _1.name } },
                                                                                                                  sections:,
                                                                                                                })
@@ -176,6 +178,28 @@ describe ProfileSectionsPresenter do
                                                                                               creator_profile: ProfilePresenter.new(seller:, pundit_user:).creator_profile,
                                                                                               sections:
                                                                                             })
+    end
+
+    it "sends a grid section's posts with their cover image and excerpt" do
+      with_image = posts.first
+      with_image.update!(message: %(<figure><img src="https://example.com/cover.jpg"></figure><p>Opening line</p>))
+      posts.second.update!(message: "<p>First paragraph</p><p>Second paragraph</p>")
+      posts_section.update!(layout: "grid")
+
+      section = subject.props(request:, pundit_user:, seller_custom_domain_url: nil)[:sections].find { _1[:id] == posts_section.external_id }
+
+      expect(section[:layout]).to eq("grid")
+      expect(section[:posts]).to contain_exactly(
+        a_hash_including(id: with_image.external_id, featured_image_url: "https://example.com/cover.jpg"),
+        a_hash_including(id: posts.second.external_id, featured_image_url: nil, message_snippet: "First paragraph Second paragraph"),
+      )
+    end
+
+    it "keeps a list section's posts to the row fields" do
+      section = subject.props(request:, pundit_user:, seller_custom_domain_url: nil)[:sections].find { _1[:id] == posts_section.external_id }
+
+      expect(section[:layout]).to eq("list")
+      expect(section[:posts].first.keys).to contain_exactly(:id, :name, :slug, :published_at)
     end
 
     it "clears featured_product_id from the section when the product is deleted via Link#delete!" do

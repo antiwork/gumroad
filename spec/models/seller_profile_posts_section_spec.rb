@@ -28,4 +28,29 @@ describe SellerProfilePostsSection do
       expect(section.reload.add_new_posts).to be(false)
     end
   end
+
+  describe "#layout" do
+    it "reads list for a section written before the layout existed" do
+      section = create(:seller_profile_posts_section)
+      section.json_data = { "shown_posts" => [] }
+
+      expect(section.layout).to eq("list")
+      expect(section.save).to be(true)
+    end
+
+    it "keeps grid once the seller picks it" do
+      section = create(:seller_profile_posts_section)
+      section.update!(layout: "grid")
+
+      expect(section.reload.layout).to eq("grid")
+      expect(section).to be_grid
+    end
+
+    it "refuses a layout it does not render" do
+      section = build(:seller_profile_posts_section, shown_posts: [])
+      section.layout = "masonry"
+
+      expect(section).not_to be_valid
+    end
+  end
 end

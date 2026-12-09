@@ -32,6 +32,8 @@ export type PostsSection = Section & {
   type: "SellerProfilePostsSection";
   shown_posts: string[];
   add_new_posts: boolean;
+  // Absent on sections saved before the grid existed; they render as the list.
+  layout?: "list" | "grid";
 };
 
 export type RichTextSection = Section & {

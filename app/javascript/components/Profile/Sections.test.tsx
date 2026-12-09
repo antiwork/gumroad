@@ -7,6 +7,7 @@ import type { CardProduct } from "$app/parsers/product";
 import type { CreatorProfile } from "$app/parsers/profile";
 
 import { Section } from "$app/components/Profile/Sections";
+import { UserAgentProvider } from "$app/components/UserAgent";
 
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 // The card body reaches for the logged-in user (lazy image loading), which this test does not
@@ -121,5 +122,57 @@ describe("Section", () => {
 
     expect(screen.queryByText("Load more")).toBeNull();
     expect(screen.getByText("More from this creator")).toBeTruthy();
+  });
+});
+
+describe("Posts section", () => {
+  const posts = [
+    {
+      id: "p1",
+      slug: "with-cover",
+      name: "With a cover",
+      published_at: "2026-12-01T00:00:00Z",
+      featured_image_url: "https://example.com/cover.jpg",
+      message_snippet: "Opening line",
+    },
+    {
+      id: "p2",
+      slug: "text-only",
+      name: "Text only",
+      published_at: "2026-11-01T00:00:00Z",
+      featured_image_url: null,
+      message_snippet: "First paragraph",
+    },
+  ];
+  const renderPosts = (layout?: "list" | "grid") => {
+    vi.stubGlobal("Routes", { custom_domain_view_post_path: (slug: string) => `/p/${slug}` });
+    const section = {
+      id: "s",
+      header: null,
+      type: "SellerProfilePostsSection" as const,
+      posts,
+      ...(layout ? { layout } : {}),
+    };
+    return render(
+      <UserAgentProvider value={{ isMobile: false, locale: "en-US" }}>
+        <Section section={section} sections={[section]} creator_profile={creator_profile} currency_code="usd" />
+      </UserAgentProvider>,
+    );
+  };
+
+  it("keeps the one-column list for a section saved before the layout existed", () => {
+    renderPosts();
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByText("First paragraph")).toBeNull();
+  });
+
+  it("shows cards with the cover image, and the excerpt where a post has no image", () => {
+    const { container } = renderPosts("grid");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("https://example.com/cover.jpg");
+    expect(screen.queryByText("Opening line")).toBeNull();
+    expect(screen.getByText("First paragraph")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Text only" }).getAttribute("href")).toBe("/p/text-only");
   });
 });

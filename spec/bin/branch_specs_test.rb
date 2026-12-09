@@ -416,6 +416,16 @@ check(
 )
 
 check(
+  "json schema maps to the spec of the model that validates against it",
+  base_files: {
+    "lib/json_schemas/seller_profile_posts_section.json" => "{}",
+    "spec/models/seller_profile_posts_section_spec.rb" => SPEC_STUB,
+  },
+  head_files: { "lib/json_schemas/seller_profile_posts_section.json" => "{ }" },
+  expect_specs: %w[spec/models/seller_profile_posts_section_spec.rb],
+)
+
+check(
   "rake task without a spec escalates as a mapping gap",
   base_files: { "lib/tasks/taxonomy.rake" => "old" },
   head_files: { "lib/tasks/taxonomy.rake" => "new" },

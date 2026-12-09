@@ -73,7 +73,8 @@ class ProfileSectionsPresenter
     end
     if editing
       props[:products] = seller.products.alive.not_archived.select(:id, :name).map { { id: ObfuscateIds.encrypt(_1.id), name: _1.name } }
-      props[:posts] = visible_posts
+      # The editor previews a section as a grid the moment its switch flips, so it needs the card data up front.
+      props[:posts] = visible_posts(with_previews: true)
       props[:wishlist_options] = seller.wishlists.alive.map { { id: _1.external_id, name: _1.name } }
     end
     props
@@ -106,6 +107,8 @@ class ProfileSectionsPresenter
           data.merge!({ text: section.text })
         when SellerProfileSubscribeSection
           data.merge!({ button_label: section.button_label })
+        when SellerProfilePostsSection
+          data.merge!({ layout: section.layout })
         when SellerProfileWishlistsSection
           data.merge!({ shown_wishlists: section.shown_wishlists.map { ObfuscateIds.encrypt(_1) } })
         end
@@ -274,9 +277,10 @@ class ProfileSectionsPresenter
         end
       when "SellerProfilePostsSection"
         if editing
-          cached_props.merge!({ shown_posts: visible_posts(section:).pluck(:id), add_new_posts: section.add_new_posts })
+          cached_props.merge!({ shown_posts: visible_posts(section:).pluck(:id), add_new_posts: section.add_new_posts, layout: section.layout })
         else
-          cached_props[:posts] = visible_posts(section:)
+          cached_props[:layout] = section.layout
+          cached_props[:posts] = visible_posts(section:, with_previews: section.grid?)
         end
       when "SellerProfileFeaturedProductSection"
         unless editing
@@ -339,7 +343,7 @@ class ProfileSectionsPresenter
       search_results
     end
 
-    def visible_posts(section: nil)
+    def visible_posts(section: nil, with_previews: false)
       # Posts published on the same day (bulk imports, or anything that sets
       # published_at to a date rather than a timestamp) tie on published_at, and
       # a bare ORDER BY published_at leaves MySQL free to break that tie however
@@ -355,12 +359,15 @@ class ProfileSectionsPresenter
       query = query.where(id: section.shown_posts) if section
 
       query.map do |post|
-        {
+        props = {
           id: post.external_id,
           name: post.name,
           slug: post.slug,
           published_at: post.published_at,
         }
+        # A grid card shows the post's cover image, or its excerpt when it has none.
+        props.merge!(featured_image_url: post.featured_image_url, message_snippet: post.message_snippet) if with_previews
+        props
       end
     end
 end

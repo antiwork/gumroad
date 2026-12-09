@@ -528,7 +528,7 @@ const PostsSectionView = ({ section, controls = true }: { section: PostsSection;
 
   return (
     <SectionLayout section={section} controls={controls}>
-      <PostsView posts={state.posts.filter((post) => section.shown_posts.includes(post.id))} />
+      <PostsView posts={state.posts.filter((post) => section.shown_posts.includes(post.id))} layout={section.layout} />
     </SectionLayout>
   );
 };
@@ -715,7 +715,13 @@ export const AddSectionButton = ({ side, index }: { index: number; side?: "top" 
                 },
               };
             case "SellerProfilePostsSection":
-              return { ...commonProps, type, shown_posts: state.posts.map((post) => post.id), add_new_posts: true };
+              return {
+                ...commonProps,
+                type,
+                shown_posts: state.posts.map((post) => post.id),
+                add_new_posts: true,
+                layout: "list" as const,
+              };
             case "SellerProfileRichTextSection":
               return { ...commonProps, type, text: {} };
             case "SellerProfileSubscribeSection":

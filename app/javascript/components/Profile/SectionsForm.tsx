@@ -509,6 +509,11 @@ const PostsSectionFields = ({
         onChange={() => update({ ...section, add_new_posts: !section.add_new_posts })}
         label="Add new posts by default"
       />
+      <Switch
+        checked={section.layout === "grid"}
+        onChange={() => update({ ...section, layout: section.layout === "grid" ? "list" : "grid" })}
+        label="Show posts as a grid of cards"
+      />
       <Fieldset>
         <FieldsetTitle>
           Posts
@@ -806,6 +811,7 @@ export const ProfileSectionsForm = ({ onChange, disabled = false, ...props }: Pr
           type,
           shown_posts: props.posts.map((post) => post.id),
           add_new_posts: true,
+          layout: "list" as const,
         };
       case "SellerProfileRichTextSection":
         return {
