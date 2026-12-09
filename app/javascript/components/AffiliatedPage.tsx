@@ -16,12 +16,12 @@ import { CopyToClipboard } from "$app/components/CopyToClipboard";
 import { GlobalAffiliates } from "$app/components/GlobalAffiliates";
 import { Modal } from "$app/components/Modal";
 import { Pagination, PaginationProps } from "$app/components/Pagination";
-import { ProductsLayout } from "$app/components/ProductsLayout";
+import { ProductsLayout, useTableCaption } from "$app/components/ProductsLayout";
 import { Search } from "$app/components/Search";
 import { showAlert } from "$app/components/server-components/Alert";
 import { Stats as StatsComponent } from "$app/components/Stats";
 import { Placeholder, PlaceholderImage } from "$app/components/ui/Placeholder";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "$app/components/ui/Table";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "$app/components/ui/Table";
 import { useDebouncedCallback } from "$app/components/useDebouncedCallback";
 import { useGlobalEventListener } from "$app/components/useGlobalEventListener";
 import { useOriginalLocation } from "$app/components/useOriginalLocation";
@@ -121,6 +121,7 @@ const AffiliatedProductsTable = ({
   dropStaleAffiliation,
   isLoading,
 }: AffiliatedProductsTableProps) => {
+  const caption = useTableCaption("affiliated", "products");
   const [sort, setSort] = React.useState<Sort<SortKey> | null>(null);
   const thProps = useSortingTableDriver<SortKey>(sort, setSort);
   const userAgentInfo = useUserAgentInfo();
@@ -166,6 +167,7 @@ const AffiliatedProductsTable = ({
   return (
     <section className="flex flex-col gap-4">
       <Table aria-live="polite" className={classNames(isLoading && "pointer-events-none opacity-50")}>
+        {caption === "Products" ? null : <TableCaption>{caption}</TableCaption>}
         <TableHeader>
           <TableRow>
             <TableHead {...thProps("product_name")} title="Sort by Product">

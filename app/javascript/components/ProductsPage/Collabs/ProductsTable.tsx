@@ -6,6 +6,7 @@ import { classNames } from "$app/utils/classNames";
 import { formatPriceCentsWithCurrencySymbol } from "$app/utils/currency";
 
 import { Pagination, PaginationProps } from "$app/components/Pagination";
+import { useTableCaption } from "$app/components/ProductsLayout";
 import { ProductIconCell } from "$app/components/ProductsPage/ProductIconCell";
 import { StretchedLink } from "$app/components/ui/StretchedLink";
 import {
@@ -22,6 +23,7 @@ import { useUserAgentInfo } from "$app/components/UserAgent";
 import { useClientSortingTableDriver } from "$app/components/useSortingTableDriver";
 
 export const CollabsProductsTable = (props: { entries: Product[]; pagination: PaginationProps }) => {
+  const caption = useTableCaption("collabs", "products");
   const [isLoading, setIsLoading] = React.useState(false);
   const tableRef = React.useRef<HTMLTableElement>(null);
   const userAgentInfo = useUserAgentInfo();
@@ -42,7 +44,7 @@ export const CollabsProductsTable = (props: { entries: Product[]; pagination: Pa
   return (
     <div className="flex flex-col gap-4">
       <Table ref={tableRef} aria-live="polite" className={classNames(isLoading && "pointer-events-none opacity-50")}>
-        <TableCaption>Products</TableCaption>
+        <TableCaption>{caption}</TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead />
