@@ -38,6 +38,8 @@ module WithProductFiles
   end
 
   def has_files?
+    return product_files.any?(&:alive?) if association(:product_files).loaded?
+
     product_files.alive.exists?
   end
 
