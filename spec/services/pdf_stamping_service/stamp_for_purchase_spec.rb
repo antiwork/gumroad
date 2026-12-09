@@ -75,6 +75,45 @@ describe PdfStampingService::StampForPurchase do
       end
     end
 
+    # A file the stamping check flagged unstampable is never stamped and never gets a copy.
+    # Counting it as a failure raised ActiveRecord::RecordInvalid, which no rescue covers: the job
+    # burned its retries, is_done_pdf_stamping stayed clear and the buyer waited for good.
+    context "when the only stamp-enabled file is already flagged unstampable" do
+      let!(:unstampable_file) { create(:readable_document, pdf_stamp_enabled: true, stampable_pdf: false) }
+
+      before { product.product_files << unstampable_file }
+
+      it "finishes the purchase without stamping it" do
+        url_redirect = purchase.url_redirect
+
+        expect do
+          expect(described_class.perform!(purchase)).to be(true)
+        end.not_to change { url_redirect.reload.stamped_pdfs.count }
+
+        expect(url_redirect.reload.is_done_pdf_stamping?).to be(true)
+      end
+    end
+
+    # The check runs while a stamp is in flight, so the file can be flagged after it was selected.
+    context "when the check flags a file after it was selected" do
+      let!(:flag_later_file) { create(:readable_document, pdf_stamp_enabled: true) }
+
+      before do
+        product.product_files << flag_later_file
+        allow_any_instance_of(ProductFile).to receive(:cannot_be_stamped?).and_return(true)
+      end
+
+      it "records no copy for it and still finishes" do
+        url_redirect = purchase.url_redirect
+
+        expect do
+          expect(described_class.perform!(purchase)).to be(true)
+        end.not_to change { url_redirect.reload.stamped_pdfs.count }
+
+        expect(url_redirect.reload.is_done_pdf_stamping?).to be(true)
+      end
+    end
+
     context "when the product doesn't have stampable PDFs" do
       it "does nothing" do
         expect(described_class.perform!(purchase)).to eq(nil)
