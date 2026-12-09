@@ -49,6 +49,9 @@ type Provider = {
   writePermissionMissing?: boolean;
   connectHref: string;
   disconnect: () => void;
+  // What the seller needs before the provider's own dialog can be completed. Instagram is the
+  // only provider whose dialog asks for something Gumroad cannot set up for them.
+  needs?: React.ReactNode;
 };
 
 const formatHandle = (handle: string | null) => {
@@ -141,6 +144,16 @@ export default function SocialConnectionsPage() {
             handle: instagram_handle,
             connectHref: Routes.user_instagram_omniauth_authorize_path({ social_connect_return }),
             disconnect: disconnect(unlinkInstagram),
+            // Meta's Unified Login dialog makes the seller pick a business portfolio, and a creator
+            // without one lands on a screen they cannot get past with no hint why.
+            needs: instagram_connected ? null : (
+              <>
+                Needs a professional Instagram account and a Meta business portfolio.{" "}
+                <a href="https://www.facebook.com/business/help/1710077379203657" target="_blank" rel="noreferrer">
+                  Create a business portfolio
+                </a>
+              </>
+            ),
           },
         ]
       : []),
@@ -188,6 +201,7 @@ export default function SocialConnectionsPage() {
               writePermissionMissing,
               connectHref,
               disconnect,
+              needs,
             } = provider;
             const displayHandle = formatHandle(handle);
             const displayLegacyHandle = formatHandle(legacyHandle ?? null);
@@ -225,6 +239,7 @@ export default function SocialConnectionsPage() {
                         This connection can't post launch posts. Reconnect to fix it.
                       </FieldsetDescription>
                     ) : null}
+                    {needs ? <FieldsetDescription>{needs}</FieldsetDescription> : null}
                   </div>
                 </RowContent>
                 <RowActions>
