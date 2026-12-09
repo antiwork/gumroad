@@ -401,6 +401,20 @@ describe("dashboard nav progressive disclosure", () => {
   });
 });
 
+describe("dashboard nav on a seller's subdomain", () => {
+  it("links to the app domain with plain anchors, and keeps Inertia for the page's own origin", () => {
+    vi.stubGlobal("Routes", { ...Routes, products_url: () => "https://app.example.com/products" });
+    renderNav();
+
+    expect(screen.getByRole("link", { name: "Products" }).getAttribute("href")).toBe(
+      "https://app.example.com/products",
+    );
+    // Only Inertia's Link records its props, so a row missing here was rendered as a plain anchor.
+    expect(linkPropsByText.has("Products")).toBe(false);
+    expect(linkPropsByText.has("Home")).toBe(true);
+  });
+});
+
 describe("dashboard header nav", () => {
   const navs = () => screen.getAllByRole("navigation", { name: "Main" });
   // The destinations: the links that carry a key, in the order they are laid out.

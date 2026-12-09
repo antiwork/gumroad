@@ -70,6 +70,9 @@ export const matchesCurrentPath = ({
   });
 };
 
+// Saved renders this nav on the seller's subdomain, and Inertia cannot visit the app domain from there.
+const isSameOrigin = (href: string) => new URL(href, window.location.href).origin === window.location.origin;
+
 export const ClientNavLink = ({
   text,
   icon,
@@ -91,18 +94,18 @@ export const ClientNavLink = ({
 }) => {
   const ariaCurrent = matchesCurrentPath({ href, additionalPatterns, exactHrefMatch }) ? "page" : undefined;
 
-  return (
-    <Link
-      aria-current={ariaCurrent}
-      href={href}
-      prefetch={prefetch}
-      title={text}
-      {...(onClick && { onClick })}
-      className={classNames(
-        "flex items-center truncate border-y border-white/50 border-b-transparent px-6 py-4 no-underline last:border-b-white/50 hover:text-accent dark:border-foreground/50 dark:border-b-transparent dark:last:border-b-foreground/50",
-        { "text-accent": !!ariaCurrent },
-      )}
-    >
+  const linkProps = {
+    "aria-current": ariaCurrent,
+    href,
+    title: text,
+    ...(onClick && { onClick }),
+    className: classNames(
+      "flex items-center truncate border-y border-white/50 border-b-transparent px-6 py-4 no-underline last:border-b-white/50 hover:text-accent dark:border-foreground/50 dark:border-b-transparent dark:last:border-b-foreground/50",
+      { "text-accent": !!ariaCurrent },
+    ),
+  } as const;
+  const content = (
+    <>
       {icon}
       <span className="ml-4">{text}</span>
       {badge ? (
@@ -111,7 +114,15 @@ export const ClientNavLink = ({
           {badge}
         </>
       ) : null}
+    </>
+  );
+
+  return isSameOrigin(href) ? (
+    <Link {...linkProps} prefetch={prefetch}>
+      {content}
     </Link>
+  ) : (
+    <a {...linkProps}>{content}</a>
   );
 };
 
