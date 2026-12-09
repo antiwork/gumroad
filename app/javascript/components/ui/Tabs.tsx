@@ -195,9 +195,13 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
     // Only the pill row scrolls sideways; the buttons variant is a grid and the menu is a vertical list.
     const scrollsSideways = (variant ?? "pills") === "pills" && textTabs !== "menu";
     const edges = useScrollEdges(listRef, scrollsSideways);
+    const boxRef = React.useRef<HTMLDivElement>(null);
+    // The side whose button the reader pressed, so the focus can be handed on when that button goes.
+    const pressedSide = React.useRef<"start" | "end" | null>(null);
     const scrollByPage = (side: "start" | "end") => {
       const list = listRef.current;
       if (!list) return;
+      pressedSide.current = side;
       const reducedMotion =
         typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       list.scrollBy({
@@ -205,6 +209,20 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
         behavior: reducedMotion ? "auto" : "smooth",
       });
     };
+    // Reaching that side takes its own button away, and a removed button hands the focus back to the
+    // page body: a reader on the keyboard would start again from the top. Hand it to whatever is left.
+    // The row scrolls in steps, so this waits until the pressed side has actually run out; a mid-scroll
+    // pass where that button still exists keeps the press recorded.
+    React.useEffect(() => {
+      const pressed = pressedSide.current;
+      if (!pressed || edges[pressed]) return;
+      pressedSide.current = null;
+      if (document.activeElement !== document.body) return;
+      const next =
+        boxRef.current?.querySelector<HTMLElement>('button[aria-label^="Scroll tabs"]') ??
+        boxRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      next?.focus();
+    }, [edges]);
 
     const mask = scrollsSideways ? edgeMask(edges) : undefined;
     const list = (
@@ -231,7 +249,7 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
         {scrollsSideways ? (
           // The wrapper takes the caller's layout box (and nothing else), so the chevrons can sit over
           // the row's own edge rather than take a tab's worth of room from it.
-          <div className="relative min-w-0" style={style}>
+          <div ref={boxRef} className="relative min-w-0" style={style}>
             {list}
             {edges.start ? <ScrollEdgeButton side="start" onClick={() => scrollByPage("start")} /> : null}
             {edges.end ? <ScrollEdgeButton side="end" onClick={() => scrollByPage("end")} /> : null}

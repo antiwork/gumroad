@@ -356,6 +356,22 @@ describe("Tabs scroll affordance", () => {
     expect(marks().end).toBeNull();
   });
 
+  it("hands the keyboard focus to the mark that is left when the pressed one goes", () => {
+    renderRow();
+    const list = screen.getByRole("tablist");
+    layOut(list, 300, 1100);
+    scrollTo(list, 200);
+
+    const right = screen.getByRole("button", { name: "Scroll tabs right" });
+    right.focus();
+    // The click takes the row to its end, so the right mark goes and the left one stays.
+    fireEvent.click(right);
+    scrollTo(list, 800);
+
+    expect(marks().end).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Scroll tabs left" }));
+  });
+
   it("keeps the caller's style on the box that holds the row, and the row's classes on the row", () => {
     const ref = React.createRef<HTMLDivElement>();
     render(
