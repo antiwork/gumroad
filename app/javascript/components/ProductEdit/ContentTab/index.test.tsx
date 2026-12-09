@@ -965,6 +965,10 @@ it("ignores a second toolbar pick while an over-budget upload still needs the in
   });
   expect(scheduledUploads).toHaveLength(1);
   expect(scheduledUploads[0]?.file).toBe(first);
+  // A dropped pick has to say so: silence is what made the seller report a broken editor (gp#5601).
+  expect(alerts).toEqual([
+    { message: "Wait for the files from your last pick to finish uploading, then pick this file again.", level: "warning" },
+  ]);
 
   await act(async () => {
     scheduledUploads[0]?.onComplete();
@@ -972,6 +976,36 @@ it("ignores a second toolbar pick while an over-budget upload still needs the in
   expect(valueWrites).toEqual([""]);
   expect(input.disabled).toBe(false);
 });
+
+it("tells the seller the toolbar picker is busy instead of doing nothing", async () => {
+  toolbarCustom.render = true;
+  toolbarCustom.openPopover = "Upload files";
+  try {
+    const { input } = await renderToolbarPicker();
+    const first = new File(["x"], "huge.mp4", { type: "video/mp4" });
+    Object.defineProperty(first, "size", { value: PICKED_FILE_SNAPSHOT_LIMIT_BYTES + 1 });
+    attachToolbarFile(input, first);
+
+    await act(async () => {
+      fireEvent.change(input);
+    });
+    expect(input.disabled).toBe(true);
+    expect(alerts).toEqual([]);
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Computer files" }));
+    // Nothing opens and the seller is told why, instead of a dead menu item (gp#5601).
+    expect(alerts).toEqual([
+      {
+        message: "Wait for the files from your last pick to finish uploading, then pick this file again.",
+        level: "warning",
+      },
+    ]);
+  } finally {
+    toolbarCustom.render = false;
+    toolbarCustom.openPopover = null;
+  }
+});
+
 it("ignores a second toolbar pick while a mixed pick is still snapshotting", async () => {
   const waiters: { file: File; resolve: (buffer: ArrayBuffer) => void }[] = [];
   const originalArrayBuffer = File.prototype.arrayBuffer;
