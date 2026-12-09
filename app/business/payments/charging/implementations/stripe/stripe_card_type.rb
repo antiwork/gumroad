@@ -26,6 +26,7 @@ class StripeCardType
     "upi" => CardType::UPI,
     "ideal" => CardType::IDEAL,
     "pix" => CardType::PIX,
+    "blik" => CardType::BLIK,
     "bancontact" => CardType::BANCONTACT,
     # Klarna reports itself the same way (payment_method_details.type == "klarna"). Every
     # non-card method launched through the Payment Element needs an entry here, otherwise

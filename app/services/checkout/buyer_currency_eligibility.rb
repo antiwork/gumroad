@@ -44,7 +44,7 @@ class Checkout::BuyerCurrencyEligibility
   SUBSCRIPTION_FEATURE_NAME = :buyer_currency_subscriptions
 
   # Some local payment methods force their own currency: iDEAL/Bancontact use EUR,
-  # UPI uses INR, and Pix uses BRL. The method, not buyer location, decides the
+  # UPI uses INR, Pix uses BRL, and BLIK uses PLN. The method, not buyer location, decides the
   # presentment currency.
   FORCED_CURRENCY_PAYMENT_METHODS = {
     "ideal" => Currency::EUR,
@@ -54,6 +54,9 @@ class Checkout::BuyerCurrencyEligibility
     # intents — creating one in any other currency is rejected outright ("Payments with pix
     # support the following currencies: brl", verified against our live platform account).
     "pix" => Currency::BRL,
+    # BLIK is Poland's bank-app payment scheme; Stripe accepts it on PLN payment intents only
+    # (docs.stripe.com/payments/blik: presentment currency PLN, Polish customers).
+    "blik" => Currency::PLN,
   }.freeze
 
   # Live-mode launch flags for forced-currency methods. Test mode keeps every
@@ -64,6 +67,7 @@ class Checkout::BuyerCurrencyEligibility
     "bancontact" => :checkout_local_method_bancontact,
     "upi" => :checkout_local_method_upi,
     "pix" => :checkout_local_method_pix,
+    "blik" => :checkout_local_method_blik,
   }.freeze
 
   # `direct_listed_amount` is set when every product is already priced in the charge
