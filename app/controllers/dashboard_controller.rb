@@ -27,6 +27,13 @@ class DashboardController < Sellers::BaseController
     end
   end
 
+  # The recent sales and followers the top bar's notifications list, on any dashboard page.
+  def activity
+    authorize :dashboard
+
+    render json: { items: CreatorHomePresenter.new(pundit_user).activity_items }
+  end
+
   def customers_count
     authorize :dashboard
 

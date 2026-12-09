@@ -248,6 +248,7 @@ const CustomersPage = ({
   return (
     <div className="h-full">
       <PageHeader
+        inNav
         title="Sales"
         empty={customers.length === 0 && searchQuery === null && !hasActiveFilters && !failurePendingOnly}
         actions={

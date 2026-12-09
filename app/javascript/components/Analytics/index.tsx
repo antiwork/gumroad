@@ -416,7 +416,8 @@ const Analytics = ({
   return (
     <AnalyticsLayout
       selectedTab="sales"
-      actions={
+      actions={hasContent ? <ExportSalesPopover /> : null}
+      filters={
         hasContent ? (
           <>
             <Select
@@ -437,7 +438,6 @@ const Analytics = ({
             <div className="col-span-2">
               <DateRangePicker {...dateRange} minDate={minDate} timeZone={seller_time_zone} />
             </div>
-            <ExportSalesPopover />
           </>
         ) : null
       }

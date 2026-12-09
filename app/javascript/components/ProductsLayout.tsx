@@ -1,10 +1,19 @@
 import { Link } from "@inertiajs/react";
 import * as React from "react";
 
+import { useHasPageSearchHost } from "$app/components/PageSearch";
 import { PageHeader } from "$app/components/ui/PageHeader";
 import { Tab, Tabs } from "$app/components/ui/Tabs";
 
 export type Tab = "products" | "discover" | "affiliated" | "collabs" | "archived" | "piracy_reports";
+
+const LIST_NAMES: Partial<Record<Tab, string>> = { affiliated: "Affiliated", collabs: "Collab", archived: "Archived" };
+
+// With the dashboard search bar a wide screen shows no title or tabs, so the table says which list it is.
+export const useTableCaption = (tab: Tab, noun: "products" | "memberships") => {
+  const list = useHasPageSearchHost() ? LIST_NAMES[tab] : undefined;
+  return list ? `${list} ${noun}` : noun === "products" ? "Products" : "Memberships";
+};
 
 export const ProductsLayout = ({
   selectedTab,
@@ -23,8 +32,13 @@ export const ProductsLayout = ({
   archivedTabVisible: boolean;
   piracyReportsTabVisible?: boolean;
 }) => (
-  <div>
-    <PageHeader title={title || "Products"} actions={ctaButton} {...(empty && { empty })}>
+  <div className="dashboard-omnibar:dashboard-weights">
+    <PageHeader
+      title={title || "Products"}
+      inNav={!title || title === "Products" ? true : "tabs"}
+      actions={ctaButton}
+      {...(empty && { empty })}
+    >
       <Tabs>
         <Tab isSelected={selectedTab === "products"} asChild>
           <Link href={Routes.products_path()} className="no-underline">

@@ -11,6 +11,8 @@ type LayoutProps = {
   selectedTab?: "collaborators" | "collaborations";
   showTabs?: boolean;
   empty?: boolean;
+  // The two list pages, which the sidebar names. The form keeps its own title.
+  inNav?: boolean;
 };
 
 export const Layout = ({
@@ -20,9 +22,10 @@ export const Layout = ({
   selectedTab = "collaborators",
   showTabs = false,
   empty,
+  inNav,
 }: LayoutProps) => (
   <div>
-    <PageHeader title={title} actions={headerActions} {...(empty && { empty })}>
+    <PageHeader title={title} actions={headerActions} {...(empty && { empty })} {...(inNav && { inNav })}>
       {showTabs ? (
         <Tabs>
           <Tab asChild isSelected={selectedTab === "collaborators"}>

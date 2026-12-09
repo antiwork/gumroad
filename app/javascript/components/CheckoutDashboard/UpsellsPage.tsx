@@ -696,7 +696,7 @@ const Form = ({
   return (
     <>
       <PageHeader
-        className="sticky top-0 z-10 bg-body"
+        sticky
         title={title}
         actions={
           <>

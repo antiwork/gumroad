@@ -32,6 +32,7 @@ export const PopoverContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> & {
     matchTriggerWidth?: boolean;
     arrowClassName?: string;
+    showArrow?: boolean;
     usePortal?: boolean;
   }
 >(
@@ -43,6 +44,7 @@ export const PopoverContent = React.forwardRef<
       align = "start",
       collisionPadding = 16,
       matchTriggerWidth = false,
+      showArrow = true,
       usePortal = false,
       ...props
     },
@@ -61,11 +63,13 @@ export const PopoverContent = React.forwardRef<
         {...props}
       >
         {children}
-        <PopoverPrimitive.Arrow
-          width={16}
-          height={8}
-          className={classNames("fill-black dark:fill-foreground/35", arrowClassName)}
-        />
+        {showArrow ? (
+          <PopoverPrimitive.Arrow
+            width={16}
+            height={8}
+            className={classNames("fill-black dark:fill-foreground/35", arrowClassName)}
+          />
+        ) : null}
       </PopoverPrimitive.Content>
     );
 

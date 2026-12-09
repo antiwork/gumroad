@@ -55,7 +55,7 @@ const CollabsPage = ({
       <section className="p-4 md:p-8">
         {memberships.length === 0 && products.length === 0 ? (
           <Placeholder>
-            <PlaceholderImage src={placeholder} />
+            <PlaceholderImage src={placeholder} className="dashboard-omnibar:aspect-[2024/560]" />
             <h2>Create your first collab!</h2>
             Offer a product in collaboration with another Gumroad creator to grow your audience.
             <WithTooltip position="top" tip={collaboratorsDisabledReason}>

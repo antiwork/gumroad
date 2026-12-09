@@ -4,6 +4,7 @@ import * as React from "react";
 import { assertDefined } from "$app/utils/assert";
 
 import { useLoggedInUser } from "$app/components/LoggedInUser";
+import { useHasPageSearchHost } from "$app/components/PageSearch";
 import { PageHeader } from "$app/components/ui/PageHeader";
 import { Tabs, Tab } from "$app/components/ui/Tabs";
 
@@ -11,6 +12,7 @@ export const AnalyticsLayout = ({
   selectedTab,
   children,
   actions,
+  filters,
   title = "Analytics",
   showTabs = true,
   empty,
@@ -19,14 +21,29 @@ export const AnalyticsLayout = ({
   selectedTab: "following" | "sales" | "churn" | "utm_links";
   children: React.ReactNode;
   actions?: React.ReactNode;
+  // Controls that change what the page shows. With the dashboard search bar they sit under the tabs,
+  // where they can wrap without moving the tabs.
+  filters?: React.ReactNode;
   title?: string;
   showTabs?: boolean;
 }) => {
   const user = assertDefined(useLoggedInUser());
+  // With the dashboard search bar a tabbed page's header keeps only the title and tabs, and its
+  // controls share one row under it: filters at the start, where they can wrap, and actions at the end.
+  const controlsBelowHeader = useHasPageSearchHost() && showTabs;
+  const headerActions = controlsBelowHeader ? undefined : filters ? (
+    <>
+      {filters}
+      {actions}
+    </>
+  ) : (
+    actions
+  );
+  const rowActions = controlsBelowHeader && !empty ? actions : null;
 
   return (
     <div>
-      <PageHeader title={title} actions={actions} {...(empty && { empty })}>
+      <PageHeader title={title} inNav={showTabs} actions={headerActions} {...(empty && { empty })}>
         {showTabs ? (
           <Tabs>
             <Tab asChild isSelected={selectedTab === "following"}>
@@ -48,6 +65,16 @@ export const AnalyticsLayout = ({
           </Tabs>
         ) : null}
       </PageHeader>
+      {controlsBelowHeader && (filters || rowActions) ? (
+        <div className="flex flex-wrap items-start gap-2 px-4 pt-4 md:px-8 md:pt-8">
+          {filters ? (
+            <div role="group" aria-label="Filters" className="flex flex-wrap gap-2">
+              {filters}
+            </div>
+          ) : null}
+          {rowActions ? <div className="ml-auto flex flex-wrap gap-2">{rowActions}</div> : null}
+        </div>
+      ) : null}
       {children}
     </div>
   );

@@ -217,6 +217,34 @@ describe DashboardController, type: :controller, inertia: true do
     end
   end
 
+  describe "GET activity" do
+    it_behaves_like "authorize called for action", :get, :activity do
+      let(:record) { :dashboard }
+    end
+
+    it "lists the seller's recent sales, newest first" do
+      product = create(:product, user: seller, name: "Figma UI kit")
+      create(:free_purchase, link: product, email: "ada@example.com", created_at: 2.hours.ago)
+      create(:free_purchase, link: product, email: "grace@example.com", created_at: 1.hour.ago)
+      create(:free_purchase, email: "someone@example.com")
+
+      get :activity
+
+      expect(response).to be_successful
+      items = response.parsed_body["items"]
+      expect(items.pluck("type")).to eq(%w[new_sale new_sale])
+      expect(items.map { _1.dig("details", "email") }).to eq(%w[grace@example.com ada@example.com])
+      expect(items.first["details"]).to include("product_name" => "Figma UI kit", "product_unique_permalink" => product.unique_permalink)
+    end
+
+    it "returns an empty list for a seller with no activity" do
+      get :activity
+
+      expect(response).to be_successful
+      expect(response.parsed_body).to eq("items" => [])
+    end
+  end
+
   describe "GET customers_count" do
     it_behaves_like "authorize called for action", :get, :customers_count do
       let(:record) { :dashboard }

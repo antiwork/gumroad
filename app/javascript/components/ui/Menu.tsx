@@ -3,6 +3,28 @@ import * as React from "react";
 
 import { classNames } from "$app/utils/classNames";
 
+const menuItemSelector = '[role="menuitem"], [role="menuitemradio"]';
+
+export const focusFirstMenuItem = (event: Event) => {
+  if (!(event.currentTarget instanceof HTMLElement)) return;
+  const first = event.currentTarget.querySelector<HTMLElement>(menuItemSelector);
+  if (first) {
+    event.preventDefault();
+    first.focus();
+  }
+};
+
+export const moveMenuFocus = (event: React.KeyboardEvent<HTMLElement>) => {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(menuItemSelector));
+  const index = items.findIndex((item) => item === document.activeElement);
+  if (!items.length) return;
+  event.preventDefault();
+  if (event.key === "Home") items[0]?.focus();
+  else if (event.key === "End") items.at(-1)?.focus();
+  else items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+};
+
 export const Menu = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...rest }, ref) => (
     <div

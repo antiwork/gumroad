@@ -19,12 +19,17 @@ vi.stubGlobal(
 // usePage reads from a store so router.reload can hand the page fresh server props, as Inertia does.
 const page = vi.hoisted(() => {
   const listeners = new Set<() => void>();
-  const state: { props: Record<string, unknown>; reloadProps: Record<string, unknown> | null } = {
+  const state: { url: string; props: Record<string, unknown>; reloadProps: Record<string, unknown> | null } = {
     props: {},
+    url: "/profile",
     reloadProps: null,
   };
   return {
     state,
+    setUrl: (url: string) => {
+      state.url = url;
+      listeners.forEach((listener) => listener());
+    },
     set: (props: Record<string, unknown>) => {
       state.props = props;
       listeners.forEach((listener) => listener());
@@ -36,8 +41,12 @@ const page = vi.hoisted(() => {
   };
 });
 vi.mock("@inertiajs/react", () => ({
-  usePage: () => ({ props: React.useSyncExternalStore(page.subscribe, () => page.state.props) }),
+  usePage: () => ({
+    url: React.useSyncExternalStore(page.subscribe, () => page.state.url),
+    props: React.useSyncExternalStore(page.subscribe, () => page.state.props),
+  }),
   router: {
+    replace: ({ url }: { url: string }) => page.setUrl(url),
     on: () => () => {},
     reload: ({ onFinish }: { onFinish: () => void }) => {
       if (page.state.reloadProps) page.set(page.state.reloadProps);
@@ -47,8 +56,12 @@ vi.mock("@inertiajs/react", () => ({
   Link: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
 }));
 const canUpdate = vi.hoisted(() => ({ current: true }));
+const dashboardOmnibar = vi.hoisted(() => ({ current: false }));
 vi.mock("$app/components/LoggedInUser", () => ({
-  useLoggedInUser: () => ({ policies: { settings_profile: { update: canUpdate.current } } }),
+  useLoggedInUser: () => ({
+    dashboardOmnibar: dashboardOmnibar.current,
+    policies: { settings_profile: { update: canUpdate.current } },
+  }),
 }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 // The storefront inside the preview needs app-wide providers; these tests read the theme variables
@@ -151,6 +164,7 @@ const previewStyle = () => {
 beforeEach(() => {
   // happy-dom has no stylesheet, so without this the page settles below lg and hides the preview.
   document.documentElement.style.setProperty("--breakpoint-lg", `${window.innerWidth}px`);
+  page.state.url = "/profile";
   canUpdate.current = true;
   page.state.reloadProps = null;
   request.mockResolvedValue(new Response(JSON.stringify({ success: true })));
@@ -158,10 +172,17 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  dashboardOmnibar.current = false;
   vi.clearAllMocks();
 });
 
 describe("Profile settings design tab", () => {
+  it.each([false, true])("only writes the selected tab to the URL during the omnibar trial (%s)", (trial) => {
+    dashboardOmnibar.current = trial;
+    renderDesignTab();
+    expect(new URL(page.state.url, "http://localhost").searchParams.get("tab")).toBe(trial ? "design" : null);
+  });
+
   it("selects the matching color preset when the stored colors are uppercase", () => {
     renderDesignTab(settings({ background_color: "#FFFFFF", highlight_color: "#000000" }));
 

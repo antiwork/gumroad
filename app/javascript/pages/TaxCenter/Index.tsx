@@ -156,6 +156,7 @@ const TaxCenterIndex = () => {
   return (
     <>
       <PageHeader
+        inNav
         title="Payouts"
         actions={settingsAction ? <div className="flex gap-2">{settingsAction}</div> : undefined}
       >

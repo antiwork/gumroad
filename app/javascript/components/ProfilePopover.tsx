@@ -5,18 +5,24 @@ import { classNames } from "$app/utils/classNames";
 
 import { Popover, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { Avatar } from "$app/components/ui/Avatar";
+import { focusFirstMenuItem, moveMenuFocus } from "$app/components/ui/Menu";
 
 type User = { name: string | null; email: string | null; avatarUrl: string };
 
-/** "sidebar" opens upward from the foot of the sidebar; "header" opens downward from the header's right end. */
+const enhancedFocusRing =
+  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current focus-visible:outline-solid";
+
 export const DashboardNavProfilePopover = ({
   children,
   user,
-  placement = "sidebar",
+  enhanced = false,
+  inBar = false,
 }: {
   children: React.ReactNode;
   user: User | null;
-  placement?: "sidebar" | "header";
+  enhanced?: boolean;
+  // In the top bar the trigger is the avatar alone, and the menu opens below it.
+  inBar?: boolean;
 }) => {
   // The nav outlives a visit, so the menu closes itself once a row is chosen. Not for an account
   // row: switching reloads the page, and until then the menu stays to show what was chosen.
@@ -29,47 +35,59 @@ export const DashboardNavProfilePopover = ({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        // The header shows the name only where there is room, so the trigger is named here.
-        {...(placement === "header" && { "aria-label": `${user?.name || user?.email || "Your"} account` })}
+        aria-label={enhanced ? `${user?.name || user?.email || "Your"} account` : undefined}
         className={classNames(
-          "group flex items-center justify-between overflow-hidden all-unset hover:text-accent",
-          placement === "sidebar"
-            ? "border-t border-white/50 px-6 py-4 dark:border-foreground/50"
-            : // outline-solid replaces the trigger's own outline-none, which would otherwise hide the ring.
-              "max-w-56 shrink-0 gap-2 rounded px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current focus-visible:outline-solid",
+          "group flex min-w-0 items-center all-unset",
+          !enhanced &&
+            "justify-between overflow-hidden border-t border-white/50 px-6 py-4 hover:text-accent dark:border-foreground/50",
+          enhanced && enhancedFocusRing,
+          enhanced && !inBar && "box-border h-11 w-full gap-1 overflow-hidden rounded px-3 hover:bg-white/15",
+          inBar && "size-10 shrink-0 justify-center rounded-full hover:bg-active-bg",
         )}
       >
-        <div className="flex-1 truncate">
-          <Avatar
-            className={classNames(
-              "border-white! dark:border-foreground/35!",
-              placement === "sidebar" ? "mr-3" : "min-[1800px]:mr-3",
-            )}
-            src={user?.avatarUrl}
-            alt={placement === "sidebar" ? "Your avatar" : ""}
-          />
-          <span className={placement === "header" ? "hidden min-[1800px]:inline" : undefined}>
-            {user?.name || user?.email}
-          </span>
-        </div>
-        <ChevronDown className="size-5 shrink-0 group-data-[state=open]:rotate-180" />
+        {inBar ? (
+          <Avatar className="w-8" src={user?.avatarUrl} alt="" />
+        ) : (
+          <>
+            <div className={enhanced ? "flex min-w-0 flex-1 items-center gap-3" : "flex-1 truncate"}>
+              <Avatar
+                className={classNames("shrink-0 border-white! dark:border-foreground/35!", enhanced ? "w-6" : "mr-3")}
+                src={user?.avatarUrl}
+                alt={enhanced ? "" : "Your avatar"}
+              />
+              <span className="truncate">{user?.name || user?.email}</span>
+            </div>
+            <ChevronDown
+              aria-hidden
+              className={classNames("shrink-0 group-data-[state=open]:rotate-180", enhanced ? "size-4" : "size-5")}
+            />
+          </>
+        )}
       </PopoverTrigger>
-      {placement === "sidebar" ? (
-        <PopoverContent
-          side="top"
-          className="border-0 px-2 py-1 shadow-none"
-          arrowClassName="fill-white"
-          collisionPadding={0}
-          matchTriggerWidth
-          onClick={closeOnChoice}
-        >
-          {children}
-        </PopoverContent>
-      ) : (
-        <PopoverContent side="bottom" align="end" className="min-w-56 px-2 py-1" onClick={closeOnChoice}>
-          {children}
-        </PopoverContent>
-      )}
+      <PopoverContent
+        side={inBar ? "bottom" : "top"}
+        align={inBar ? "end" : "start"}
+        aria-label={enhanced ? "Account" : undefined}
+        className={
+          enhanced
+            ? classNames(
+                "max-h-(--radix-popover-content-available-height) overflow-y-auto p-0 shadow-none",
+                inBar ? "w-64" : "w-(--radix-popover-trigger-width) max-w-64",
+              )
+            : "border-0 px-2 py-1 shadow-none"
+        }
+        showArrow={!enhanced}
+        arrowClassName="fill-white"
+        collisionPadding={enhanced ? 8 : 0}
+        sideOffset={enhanced ? 4 : 0}
+        matchTriggerWidth={!enhanced}
+        usePortal={enhanced}
+        onOpenAutoFocus={enhanced ? focusFirstMenuItem : undefined}
+        onKeyDown={enhanced ? moveMenuFocus : undefined}
+        onClick={closeOnChoice}
+      >
+        {children}
+      </PopoverContent>
     </Popover>
   );
 };

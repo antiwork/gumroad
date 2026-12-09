@@ -11,7 +11,7 @@ const Harness = () => {
 
   return (
     <div className="scroller" data-testid="scroller">
-      <PageHeader ref={headerRef} className="sticky top-0 z-10 bg-body" title="Untitled">
+      <PageHeader ref={headerRef} sticky title="Untitled">
         <span>Product</span>
       </PageHeader>
       <div role="toolbar" style={{ top: "var(--page-header-height, 0px)" }}>
@@ -101,7 +101,7 @@ describe("usePageHeaderOffset", () => {
 
       return (
         <div data-testid="scroller">
-          {showHeader ? <PageHeader ref={headerRef} className="sticky top-0 z-10 bg-body" title="Untitled" /> : null}
+          {showHeader ? <PageHeader ref={headerRef} sticky title="Untitled" /> : null}
           <button onClick={() => setShowHeader(true)}>show the header</button>
         </div>
       );

@@ -548,6 +548,7 @@ export default function PayoutsIndex() {
   return (
     <div>
       <PageHeader
+        inNav
         title="Payouts"
         // What PeriodEmpty is shown for: nothing paid, nothing on its way, nothing to pay.
         empty={

@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class CollabProductsPagePresenter
-  include ProductsHelper
+  include ProductPagination
   include Rails.application.routes.url_helpers
 
   PER_PAGE = 50

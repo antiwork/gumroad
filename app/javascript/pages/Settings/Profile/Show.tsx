@@ -88,6 +88,7 @@ type ProfilePageProps = {
 } & ProfileProps;
 
 export default function SettingsPage() {
+  const page = usePage();
   const {
     creator_profile,
     profile_settings,
@@ -100,7 +101,7 @@ export default function SettingsPage() {
     theme_options,
     username,
     email_confirmation,
-  } = cast<ProfilePageProps>(usePage().props);
+  } = cast<ProfilePageProps>(page.props);
   const loggedInUser = useLoggedInUser();
   const [creatorProfile, setCreatorProfile] = React.useState(creator_profile);
   React.useEffect(() => setCreatorProfile(creator_profile), [creator_profile]);
@@ -154,7 +155,24 @@ export default function SettingsPage() {
   );
 
   const uid = React.useId();
-  const [tab, setTab] = React.useState<ProfileSettingsTab>("about");
+  const [localTab, setLocalTab] = React.useState<ProfileSettingsTab>("about");
+  const url = new URL(page.url, "http://localhost");
+  const requestedTab = url.searchParams.get("tab");
+  const customLandingPageActive = custom_html_pages_enabled && has_custom_landing_page;
+  const linkedTab =
+    requestedTab === "design" || requestedTab === "share" || (requestedTab === "pages" && !customLandingPageActive)
+      ? requestedTab
+      : "about";
+  const tab = loggedInUser?.dashboardOmnibar ? linkedTab : localTab;
+  const setTab = (next: ProfileSettingsTab) => {
+    if (!loggedInUser?.dashboardOmnibar) {
+      setLocalTab(next);
+      return;
+    }
+    if (next === "about") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    router.replace({ url: url.pathname + url.search + url.hash, preserveScroll: true, preserveState: true });
+  };
   const profileUrl = creatorProfile.subdomain ? Routes.root_url({ host: creatorProfile.subdomain }) : Routes.root_url();
 
   const [isSaving, setIsSaving] = React.useState(false);
@@ -291,7 +309,6 @@ export default function SettingsPage() {
   // the group's tab stop.
   const hasChosenFont = FONT_CHOICES.includes(profileSettings.font);
 
-  const customLandingPageActive = custom_html_pages_enabled && has_custom_landing_page;
   const showPagesTab = !customLandingPageActive;
   const showCustomLandingPagePreview = customLandingPageActive && tab !== "design";
   const showThemeWithoutPublicUrl = customLandingPageActive && tab === "design";
@@ -299,6 +316,7 @@ export default function SettingsPage() {
   const renderTab = (key: ProfileSettingsTab, label: string) => (
     <Tab
       isSelected={tab === key}
+      {...(loggedInUser?.dashboardOmnibar && { id: `${uid}-tab-${key}`, "aria-controls": `${uid}-panel` })}
       className="cursor-pointer"
       onClick={() => setTab(key)}
       onKeyDown={(e) => {
@@ -416,7 +434,8 @@ export default function SettingsPage() {
       ) : (
         <PageHeader
           ref={headerRef}
-          className="sticky top-0 z-10 bg-body"
+          sticky
+          inNav
           title="Profile settings"
           actions={
             <Button color="accent" onClick={() => void save()} disabled={!canSave}>
@@ -428,7 +447,13 @@ export default function SettingsPage() {
         </PageHeader>
       )}
       <WithPreviewSidebar>
-        <div>
+        <div
+          {...(loggedInUser?.dashboardOmnibar && {
+            id: `${uid}-panel`,
+            role: "tabpanel",
+            "aria-labelledby": `${uid}-tab-${tab}`,
+          })}
+        >
           {email_confirmation ? (
             <div className="p-4 pb-0 md:p-8 md:pb-0">
               <EmailConfirmationBanner {...email_confirmation}>

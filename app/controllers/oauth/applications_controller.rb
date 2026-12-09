@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Oauth::ApplicationsController < Doorkeeper::ApplicationsController
+  share_omnibar_navigation only: :edit
+
   RESERVED_AGENT_APP_NAME_ERROR = "That application name is reserved."
   INVALID_SIGNED_BLOB_ERROR = "The attached file is invalid or has expired."
 

@@ -66,6 +66,17 @@ describe "Help Center contact form", type: :request do
       expect(response.parsed_body["error"]).to eq("Please enter a valid email address.")
     end
 
+    it "files the dashboard's feedback under its own category" do
+      expect do
+        post help_center_contact_path, params: valid_params.merge(category: "feedback", referrer_path: "/products")
+      end.to have_enqueued_mail(SupportContactMailer, :contact_form).with(
+        hash_including(category: "feedback", referrer_path: "/products")
+      )
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["success"]).to be(true)
+    end
+
     it "rejects an unknown category" do
       expect do
         post help_center_contact_path, params: valid_params.merge(category: "spam")

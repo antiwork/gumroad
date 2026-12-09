@@ -6,7 +6,7 @@ import { classNames } from "$app/utils/classNames";
 import { formatPriceCentsWithCurrencySymbol } from "$app/utils/currency";
 
 import { Pagination, PaginationProps } from "$app/components/Pagination";
-import { Tab } from "$app/components/ProductsLayout";
+import { Tab, useTableCaption } from "$app/components/ProductsLayout";
 import ActionsPopover from "$app/components/ProductsPage/ActionsPopover";
 import { ProductIconCell } from "$app/components/ProductsPage/ProductIconCell";
 import { StretchedLink } from "$app/components/ui/StretchedLink";
@@ -31,6 +31,7 @@ export const ProductsPageMembershipsTable = (props: {
   sort?: Sort<SortKey> | null | undefined;
   setEnableArchiveTab: ((enable: boolean) => void) | undefined;
 }) => {
+  const caption = useTableCaption(props.selectedTab, "memberships");
   const [isLoading, setIsLoading] = React.useState(false);
   const tableRef = React.useRef<HTMLTableElement>(null);
   const userAgentInfo = useUserAgentInfo();
@@ -78,7 +79,7 @@ export const ProductsPageMembershipsTable = (props: {
   return (
     <section className="flex flex-col gap-4">
       <Table ref={tableRef} aria-live="polite" className={classNames(isLoading && "pointer-events-none opacity-50")}>
-        <TableCaption>Memberships</TableCaption>
+        <TableCaption>{caption}</TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead />
