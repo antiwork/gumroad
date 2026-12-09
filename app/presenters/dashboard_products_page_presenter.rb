@@ -183,7 +183,7 @@ class DashboardProductsPagePresenter
         "permalink" => product.unique_permalink,
         "price_formatted" => product.price_formatted_including_rental_verbose,
         "revenue" => product.total_usd_cents,
-        "status" => product_status(product),
+        "status" => product.publication_status,
         "thumbnail" => product.thumbnail&.alive&.as_json,
         "display_price_cents" => product.display_price_cents,
         "url" => product.long_url,
@@ -196,15 +196,5 @@ class DashboardProductsPagePresenter
         "can_unarchive" => Pundit.policy!(pundit_user, [:products, :archived, product]).destroy?,
         "can_report_piracy" => Pundit.policy!(pundit_user, PiracyReport).new?,
       }
-    end
-
-    def product_status(product)
-      if product.draft? || product.purchase_disabled_at?
-        "unpublished"
-      elsif product.is_in_preorder_state?
-        "preorder"
-      else
-        "published"
-      end
     end
 end

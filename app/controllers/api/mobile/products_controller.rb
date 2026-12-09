@@ -16,10 +16,10 @@ class Api::Mobile::ProductsController < Api::Mobile::BaseController
     pagination, records = pagy(products, page:, limit: PRODUCTS_PER_PAGE)
     ActiveRecord::Associations::Preloader.new(records:, associations: DashboardProductsPagePresenter::THUMBNAIL_INCLUDES).call
 
-    presenter = DashboardProductsPagePresenter.new(pundit_user: seller_context)
+    presenter = Api::Mobile::ProductsPresenter.new(records, pundit_user: seller_context)
     render json: {
       success: true,
-      products: records.map { product_json(_1, presenter) },
+      products: presenter.props,
       pagination: {
         count: pagination.count,
         page: pagination.page,
@@ -43,21 +43,5 @@ class Api::Mobile::ProductsController < Api::Mobile::BaseController
   private
     def seller_context
       SellerContext.new(user: current_resource_owner, seller: current_resource_owner)
-    end
-
-    def product_json(product, presenter)
-      props = presenter.product_props(product)
-      {
-        id: product.unique_permalink,
-        name: props["name"],
-        permalink: props["permalink"],
-        price_formatted: props["price_formatted"],
-        status: props["status"],
-        # `Thumbnail#as_json` returns symbol keys, unlike the string-keyed hash around it, so
-        # digging with "url" here silently returned nil for every product.
-        thumbnail_url: props["thumbnail"]&.dig(:url),
-        can_edit: props["can_edit"],
-        can_destroy: props["can_destroy"],
-      }
     end
 end
