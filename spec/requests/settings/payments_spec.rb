@@ -7255,7 +7255,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         visit settings_payments_path
 
         expect(page).to have_status(text: "You have paused your payouts.")
-        expect(page).to have_status(text: "Your account is under review and payouts are on hold until it's resolved.")
+        expect(page).to have_status(text: "Your account is under review and payouts are on hold until it's resolved. We're reviewing it because our team is looking at activity on your account before releasing your payouts.")
         expect(page).not_to have_text("Use the pause payouts toggle below to resume.")
       end
     end

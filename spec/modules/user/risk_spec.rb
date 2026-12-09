@@ -454,4 +454,90 @@ describe User::Risk do
       end
     end
   end
+  describe "#risk_review_reason" do
+    it "returns nil for an account that is not under review" do
+      expect(create(:user).risk_review_reason).to be_nil
+    end
+
+    it "returns nil for a compliant account even when an old probation comment is still on the record" do
+      seller = create(:user, user_risk_state: "on_probation")
+      seller.comments.create!(
+        author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate],
+        content: "Payouts automatically paused due to chargeback rate (5%) exceeding 3% volume.",
+        comment_type: Comment::COMMENT_TYPE_ON_PROBATION
+      )
+      seller.mark_compliant!(author_name: "test")
+
+      expect(seller.reload.risk_review_reason).to be_nil
+    end
+
+    it "names a policy violation in product terms" do
+      seller = create(:user, user_risk_state: "flagged_for_tos_violation")
+
+      expect(seller.risk_review_reason).to eq("a listing or activity on your account may break Gumroad's terms or our payment partners' rules")
+    end
+
+    it "names a fraud flag without naming the check that fired" do
+      seller = create(:user, user_risk_state: "flagged_for_fraud")
+
+      expect(seller.risk_review_reason).to eq("activity on your account matched a pattern we check before releasing payouts")
+    end
+
+    it "names a chargeback-rate hold without quoting the rate in the comment" do
+      seller = create(:user, user_risk_state: "on_probation")
+      seller.comments.create!(
+        author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate],
+        content: "Payouts automatically paused due to chargeback rate (5%) exceeding 3% volume.",
+        comment_type: Comment::COMMENT_TYPE_ON_PROBATION
+      )
+      seller.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+
+      expect(seller.reload.risk_review_reason).to eq("your chargeback rate is higher than we can accept")
+      expect(seller.risk_review_reason).not_to include("5%")
+    end
+
+    it "names a low-balance probation as the refunds and chargebacks it came from" do
+      seller = create(:user, user_risk_state: "on_probation")
+      seller.comments.create!(
+        author_name: LowBalanceProbationRecovery::PROBATION_AUTHOR_NAME,
+        content: "Probated (payouts suspended) automatically on January 1, 2026 because of suspicious refund activity",
+        comment_type: Comment::COMMENT_TYPE_ON_PROBATION
+      )
+
+      expect(seller.reload.risk_review_reason).to eq("refunds and chargebacks on your account took your balance below zero")
+    end
+
+    it "names an automatic payout pause as a pattern check" do
+      seller = create(:user, user_risk_state: "on_probation")
+      seller.comments.create!(
+        author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:repeated_failed_payouts],
+        content: "Payouts automatically paused after 3 failed payouts.",
+        comment_type: Comment::COMMENT_TYPE_ON_PROBATION
+      )
+
+      expect(seller.reload.risk_review_reason).to eq("activity on your account matched a pattern we check before releasing payouts")
+    end
+
+    it "falls back to a plain description when no check can be named" do
+      seller = create(:user, user_risk_state: "on_probation")
+
+      expect(seller.risk_review_reason).to eq("our team is looking at activity on your account before releasing your payouts")
+    end
+
+    it "reads the newest probation comment, not the oldest" do
+      seller = create(:user, user_risk_state: "on_probation")
+      seller.comments.create!(
+        author_name: LowBalanceProbationRecovery::PROBATION_AUTHOR_NAME,
+        content: "Probated (payouts suspended) automatically on January 1, 2026 because of suspicious refund activity",
+        comment_type: Comment::COMMENT_TYPE_ON_PROBATION
+      )
+      seller.comments.create!(
+        author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:repeated_failed_payouts],
+        content: "Payouts automatically paused after 3 failed payouts.",
+        comment_type: Comment::COMMENT_TYPE_ON_PROBATION
+      )
+
+      expect(seller.reload.risk_review_reason).to eq("activity on your account matched a pattern we check before releasing payouts")
+    end
+  end
 end

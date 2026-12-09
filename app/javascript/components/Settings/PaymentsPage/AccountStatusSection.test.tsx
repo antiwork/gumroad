@@ -37,8 +37,8 @@ afterEach(() => {
 describe("optional review connections", () => {
   it("keeps the ordinary review and verification paths without requiring a connection", () => {
     render(<AccountStatusSection accountStatus={status} payoutsPausedBy={null} />);
-    expect(screen.getByText("Connect a social account (optional)")).toBeTruthy();
-    expect(screen.getByText(/a connected social account gives us more to go on/u)).toBeTruthy();
+    expect(screen.getByText("While you wait: connect your largest social account")).toBeTruthy();
+    expect(screen.getByText(/a connected social account gives the review more to go on/u)).toBeTruthy();
     expect(screen.getByText(/does not guarantee approval or a payout date/u)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Complete verification" }).getAttribute("href")).toBe(
       "/settings/payments/remediation",
@@ -83,7 +83,7 @@ describe("optional review connections", () => {
     render(<AccountStatusSection accountStatus={status} payoutsPausedBy="system" />);
     expect(screen.getByText(/Your payouts have been paused for a security review/u)).toBeTruthy();
     expect(screen.queryByText(status.gumroad_status ?? "")).toBeNull();
-    expect(screen.queryByText("Connect a social account (optional)")).toBeNull();
+    expect(screen.queryByText("While you wait: connect your largest social account")).toBeNull();
   });
 
   it("explains a failed-payouts system pause without calling it a security review", () => {
@@ -102,7 +102,7 @@ describe("optional review connections", () => {
         payoutsPausedBy="stripe"
       />,
     );
-    expect(screen.queryByText("Connect a social account (optional)")).toBeNull();
+    expect(screen.queryByText("While you wait: connect your largest social account")).toBeNull();
     expect(screen.queryByRole("link", { name: "Connect an account" })).toBeNull();
     expect(screen.getByRole("link", { name: "Complete verification" })).toBeTruthy();
   });

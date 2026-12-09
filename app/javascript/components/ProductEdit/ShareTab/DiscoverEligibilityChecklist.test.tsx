@@ -41,6 +41,14 @@ describe("DiscoverEligibilityChecklist", () => {
     expect(screen.queryByText(/in the Product tab/u)).toBeNull();
   });
 
+  it("names the next step a seller can take while their account is under risk review", () => {
+    render(<DiscoverEligibilityChecklist reasons={{ user_compliant: false, sale_made: true }} />);
+
+    expect(screen.getByText(/Your account is still under risk review/u)).not.toBeNull();
+    expect(screen.getByText(/Discover stays off until the review finishes/u)).not.toBeNull();
+    expect(screen.getByText(/Connecting your largest social account in payouts settings/u)).not.toBeNull();
+  });
+
   it("still reports a gate the client has no copy for", () => {
     render(<DiscoverEligibilityChecklist reasons={{ user_tax_address_filled: false, sale_made: true }} />);
 
