@@ -512,8 +512,7 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   // A held input used to swallow the pick with no request, no row and no message, so the
   // seller had no way to learn why their file never appeared (gp#5601). Say it instead.
-  const fileInputHeldNotice =
-    "Wait for the files from your last pick to finish uploading, then pick this file again.";
+  const fileInputHeldNotice = "Wait for the files from your last pick to finish uploading, then pick this file again.";
   const openToolbarFileInput = () => {
     if (fileInputHeldRef.current || pendingFileInputResetRef.current) {
       showAlert(fileInputHeldNotice, "warning");

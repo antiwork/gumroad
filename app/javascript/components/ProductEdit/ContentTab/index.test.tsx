@@ -967,7 +967,10 @@ it("ignores a second toolbar pick while an over-budget upload still needs the in
   expect(scheduledUploads[0]?.file).toBe(first);
   // A dropped pick has to say so: silence is what made the seller report a broken editor (gp#5601).
   expect(alerts).toEqual([
-    { message: "Wait for the files from your last pick to finish uploading, then pick this file again.", level: "warning" },
+    {
+      message: "Wait for the files from your last pick to finish uploading, then pick this file again.",
+      level: "warning",
+    },
   ]);
 
   await act(async () => {
