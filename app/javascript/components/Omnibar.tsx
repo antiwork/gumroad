@@ -204,7 +204,8 @@ const OmnibarPanel = ({ inline, ...props }: PanelProps & { inline?: InlineSearch
                 "h-10 w-full gap-1.5 rounded border border-foreground/50 px-3 focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-foreground",
                 expanded ? "bg-background" : "bg-body",
               )
-            : "h-12 border-b-2 border-transparent has-[input:focus-visible]:border-foreground lg:border-b-0",
+            : // On a phone the sheet covers the top bar, so the field is as tall as the bar and nothing below jumps.
+              "h-12 border-b-2 border-transparent has-[input:focus-visible]:border-foreground max-sm:h-16 lg:border-b-0",
         )}
       >
         <InputGroup

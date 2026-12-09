@@ -447,11 +447,17 @@ describe "Dashboard sidebar search", type: :system, js: true do
         end
         search = find("[role=dialog]", text: "Search")
         expect(search).to have_selector("input[role=combobox]:focus")
+        # The field takes the bar's place at the bar's height, so the results start where the page did.
+        bar_bottom = page.evaluate_script("document.querySelector(\"nav[aria-label='Main']\").firstElementChild.getBoundingClientRect().bottom")
+        results_top = page.evaluate_script("document.querySelector('[role=dialog] [role=listbox]').parentElement.getBoundingClientRect().top")
+        expect(results_top).to be_within(1).of(bar_bottom)
         send_keys(:escape)
 
         within(sidebar) { click_on "Create" }
         within("[role=menu][aria-label=Create]") { click_on "New product" }
         expect(page).to have_current_path(new_product_path)
+      ensure
+        page.current_window.resize_to(*original_size)
       end
 
       it "keeps the page's title and tabs with the page, and lists them in the drawer too" do
