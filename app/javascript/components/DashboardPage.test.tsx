@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -246,16 +246,67 @@ describe("DashboardPage New product button", () => {
     expect(screen.getByRole("link", { name: "New product" })).toBeTruthy();
   });
 
-  it("keeps the first-product action in its original checklist position", () => {
-    renderDashboard(
-      minor,
-      { getting_started_dismissed: false, getting_started_stats: { first_product: false } },
-      { ...creator, dashboardOmnibar: true },
-    );
-    const card = screen.getByRole("link", { name: /Create your first product/u });
-    expect(card.parentElement?.children[2]).toBe(card);
-    expect(card.getAttribute("data-status")).toBe("pending");
-    expect(screen.queryByRole("link", { name: "New product" })).toBeNull();
+  const onboarding: Partial<DashboardPageProps> = {
+    getting_started_dismissed: false,
+    getting_started_stats: { first_product: false },
+    new_seller_path: {
+      steps: [
+        {
+          key: "thank_buyers",
+          title: "Thank your first buyers",
+          description: "Send a short thank-you email.",
+          link: "/emails/new",
+          done: false,
+          locked: false,
+        },
+      ],
+    },
+    social_connections: [{ name: "X", connected: false }],
+    setup_guide: {
+      steps: [
+        {
+          key: "first_product",
+          title: "Create your first product",
+          description: "Start with a draft.",
+          link: "/products/new",
+          cta: "New product",
+          done: false,
+          locked: false,
+          optional: false,
+        },
+        {
+          key: "social",
+          title: "Connect a social account",
+          description: "If we ever review your account, it gives us more to go on.",
+          link: "/settings/social_connections",
+          cta: "Connect an account",
+          done: false,
+          locked: false,
+          optional: true,
+        },
+      ],
+    },
+  };
+
+  it("gives the trial one guide in place of the path after a first sale, the checklist and the social card", () => {
+    renderDashboard(minor, onboarding, { ...creator, dashboardOmnibar: true });
+
+    const guide = within(screen.getByRole("region", { name: "Getting started" }));
+    expect(guide.getAllByRole("listitem")).toHaveLength(1);
+    expect(guide.getByRole("link", { name: "New product" }).getAttribute("href")).toBe("/products/new");
+    expect(screen.queryByText("Your next steps after the first sale")).toBeNull();
+    expect(screen.queryByText("Welcome aboard")).toBeNull();
+    expect(screen.queryByText("Connect a social account (optional)")).toBeNull();
+    // The guide's first step is the one way to start a product, so the placeholder stays away.
+    expect(screen.getAllByRole("link", { name: /^(New product|Create your first product)$/u })).toHaveLength(1);
+
+    // The same props without the trial keep all three blocks and never the guide.
+    cleanup();
+    renderDashboard(minor, onboarding, creator);
+    expect(screen.getByText("Your next steps after the first sale")).toBeTruthy();
+    expect(screen.getByText("Welcome aboard")).toBeTruthy();
+    expect(screen.getByText("Connect a social account (optional)")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
   });
 
   it("keeps one first-product link when the checklist is dismissed and removes it after creation", () => {
