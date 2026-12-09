@@ -12,8 +12,12 @@ class TextScrubber
   # query or a model prompt reaches the reader literally as `&#39;` — a seller's apostrophe became
   # five characters in an AI prompt. Decode those two references and nothing else: `&lt;`, `&gt;`
   # and `&amp;` stay encoded, so this is safe for a value that is later interpolated into HTML.
+  #
+  # Returns an html_safe buffer, because strip_tags before 8.1.4.1 returned one: callers that
+  # escape the result again (`ERB::Util.html_escape` in the blog noscript fallback is one) skip a
+  # safe buffer, and a plain String here turns a post's `Tom & Jerry` into `Tom &amp;amp; Jerry`.
   def self.plain_text(text)
-    html_strip_tags(text).gsub("&quot;", '"').gsub("&#39;", "'")
+    html_strip_tags(text).gsub("&quot;", '"').gsub("&#39;", "'").html_safe
   end
 
   def self.html_strip_tags(text)

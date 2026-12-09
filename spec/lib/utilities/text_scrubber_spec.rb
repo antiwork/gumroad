@@ -31,5 +31,12 @@ describe TextScrubber do
     it "returns an empty string for nil" do
       expect(TextScrubber.plain_text(nil)).to eq ""
     end
+
+    # strip_tags returned an html_safe buffer before 8.1.4.1 as well, so a caller that escapes the
+    # result again (the blog noscript fallback escapes it before simple_format) must see no change.
+    it "stays html_safe, so escaping it again does not turn an ampersand into &amp;amp;" do
+      expect(TextScrubber.plain_text("Tom & Jerry")).to be_html_safe
+      expect(ERB::Util.html_escape(TextScrubber.plain_text("Tom & Jerry"))).to eq "Tom &amp; Jerry"
+    end
   end
 end
