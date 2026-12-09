@@ -24,7 +24,7 @@ describe Checkout::PaymentMethodResolver do
 
       it "resolves the full inline dynamic method set as eligible" do
         expect(resolve.eligible_payment_method_types)
-          .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix cashapp us_bank_account alipay])
+          .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik cashapp us_bank_account alipay])
       end
 
       it "enables the launched methods on Stripe for a US buyer, gating the rest behind later units" do
@@ -112,7 +112,7 @@ describe Checkout::PaymentMethodResolver do
 
         it "keeps the eligible policy set unchanged — the flag only widens the launched set" do
           expect(resolve(buyer_country: "US", cart_total_usd_cents: 10_00).eligible_payment_method_types)
-            .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix cashapp us_bank_account alipay])
+            .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik cashapp us_bank_account alipay])
         end
 
         it "drops Klarna for a non-US buyer — v1 offers it on the USD lane to US buyers only" do
@@ -237,7 +237,7 @@ describe Checkout::PaymentMethodResolver do
 
         it "keeps the eligible policy set unchanged — the flag only widens the launched set" do
           expect(resolve(buyer_country: "US").eligible_payment_method_types)
-            .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix cashapp us_bank_account alipay])
+            .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik cashapp us_bank_account alipay])
         end
 
         it "offers Alipay to a non-US buyer — unlike Klarna it carries no buyer-country lock, and most of the target cohort buys from outside mainland China" do
@@ -525,6 +525,29 @@ describe Checkout::PaymentMethodResolver do
           Feature.activate_user(:checkout_local_method_pix, seller)
 
           expect(resolve(buyer_country: "US", cart_product_currency: "brl").payment_method_types).not_to include("pix")
+        end
+
+        it "launches BLIK in live mode when its per-method launch flag is on for a Polish buyer on a PLN cart" do
+          allow(Checkout::BuyerCurrencyEligibility).to receive(:stripe_test_mode?).and_return(false)
+          Feature.activate_user(:checkout_local_method_blik, seller)
+
+          methods = resolve(buyer_country: "PL", cart_product_currency: "pln").payment_method_types
+          expect(methods).to include("blik")
+          expect(methods).not_to include("ideal", "bancontact", "upi", "pix")
+        end
+
+        it "keeps launched BLIK off non-Polish buyers and off carts not priced in PLN" do
+          allow(Checkout::BuyerCurrencyEligibility).to receive(:stripe_test_mode?).and_return(false)
+          Feature.activate_user(:checkout_local_method_blik, seller)
+
+          expect(resolve(buyer_country: "US", cart_product_currency: "pln").payment_method_types).not_to include("blik")
+          expect(resolve(buyer_country: "PL", cart_product_currency: "usd").payment_method_types).not_to include("blik")
+        end
+
+        it "keeps BLIK off when the launch flag is off" do
+          allow(Checkout::BuyerCurrencyEligibility).to receive(:stripe_test_mode?).and_return(false)
+
+          expect(resolve(buyer_country: "PL", cart_product_currency: "pln").payment_method_types).not_to include("blik")
         end
 
         it "keeps launched Pix off a Brazilian buyer whose cart is not priced in BRL — Stripe only accepts Pix on BRL intents" do

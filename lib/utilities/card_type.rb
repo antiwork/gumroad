@@ -24,6 +24,9 @@ class CardType
   # purchase's real payment method queryable (and stops receipts from promising a credit-card
   # statement line that will never appear).
   PIX = "pix"
+  # BLIK, Poland's bank-app scheme: the buyer types a six-digit code from their banking app and
+  # approves the charge there. No card brand exists on Gumroad's side.
+  BLIK = "blik"
   # Bancontact, the debit-card scheme almost every Belgian bank issues. The buyer approves the
   # payment in their own banking app, so — like iDEAL above — no card network is involved from
   # Gumroad's side and nothing about it shows up as a card brand. Recording "bancontact" here is

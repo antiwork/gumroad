@@ -214,6 +214,16 @@ describe Purchase::FinalizeConfirmedChargeService do
         expect(purchase).to be_in_progress
       end
 
+      it "keeps a BLIK purchase pending while the buyer approves it in their banking app" do
+        charge_intent = stripe_charge_intent(next_action_type: "blik_authorize", payment_method_types: ["blik"])
+
+        result = described_class.new(purchase:, charge_intent:).perform
+
+        expect(result).to eq(:pending)
+        expect(purchase.reload.stripe_status).to eq(StripeIntentStatus::REQUIRES_ACTION)
+        expect(purchase).to be_in_progress
+      end
+
       it "keeps a UPI purchase pending while the buyer can still approve payment" do
         charge_intent = stripe_charge_intent(next_action_type: "upi_handle_redirect_or_display_qr_code", payment_method_types: ["upi"])
 
