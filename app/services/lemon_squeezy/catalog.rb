@@ -78,7 +78,7 @@ class LemonSqueezy::Catalog
           variants: variants.each_with_index.map do |variant, index|
             {
               name: variant.dig("attributes", "name"),
-              description: ActionController::Base.helpers.strip_tags(variant.dig("attributes", "description").to_s).squish.truncate(PartnerMigration::MAX_VARIANT_DESCRIPTION_LENGTH).presence,
+              description: TextScrubber.plain_text(variant.dig("attributes", "description").to_s).squish.truncate(PartnerMigration::MAX_VARIANT_DESCRIPTION_LENGTH).presence,
               price_difference_cents: prices[index] - base_price,
               # Without files on any variant, the importer gives every variant the same content.
               files: variant_files.all?(&:empty?) ? nil : variant_files[index],

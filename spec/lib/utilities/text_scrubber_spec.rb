@@ -10,4 +10,26 @@ describe TextScrubber do
       expect(TextScrubber.format(text).squish).to eq "Hello world! I'm a text. More text!"
     end
   end
+
+  describe ".plain_text" do
+    # strip_tags has always encoded &, < and >. What 8.1.4.1 added is " and ', which an AI prompt
+    # or a search query shows literally, so those two are what this undoes.
+    it "undoes only the two references Rails 8.1.4.1 started encoding" do
+      expect(TextScrubber.plain_text(%(<p>Their -> they're "quoted"</p>)))
+        .to eq(%(Their -&gt; they're "quoted"))
+    end
+
+    it "drops the tags a seller typed into a plain text field" do
+      expect(TextScrubber.plain_text("All sales final<br>no refunds")).to eq "All sales finalno refunds"
+    end
+
+    it "leaves the markup-significant references encoded so a caller can still interpolate it into HTML" do
+      expect(TextScrubber.plain_text("&lt;script&gt;alert(1)&lt;/script&gt;"))
+        .to eq "&lt;script&gt;alert(1)&lt;/script&gt;"
+    end
+
+    it "returns an empty string for nil" do
+      expect(TextScrubber.plain_text(nil)).to eq ""
+    end
+  end
 end

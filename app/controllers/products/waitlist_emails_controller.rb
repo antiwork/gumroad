@@ -13,6 +13,6 @@ class Products::WaitlistEmailsController < Sellers::BaseController
     render json: { success: true, edit_url: edit_email_path(installment.external_id) }
   rescue ActiveRecord::RecordInvalid => e
     # The sending limit still applies to accounts the eligibility check lets through, such as team accounts.
-    render json: { success: false, error: helpers.strip_tags(e.record.errors.full_messages.to_sentence) }, status: :unprocessable_entity
+    render json: { success: false, error: TextScrubber.plain_text(e.record.errors.full_messages.to_sentence) }, status: :unprocessable_entity
   end
 end

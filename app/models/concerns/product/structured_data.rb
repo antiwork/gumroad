@@ -172,7 +172,7 @@ module Product::StructuredData
       # Same cut as the product page meta description, so the head tag and the JSON-LD
       # snippet cannot disagree.
       SnippetText.truncate(
-        (custom_summary.presence || strip_tags(html_safe_description).presence)
+        (custom_summary.presence || TextScrubber.plain_text(html_safe_description).presence)
           .to_s
           .squish
       ).presence

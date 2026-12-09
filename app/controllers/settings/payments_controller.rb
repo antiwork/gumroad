@@ -609,9 +609,9 @@ class Settings::PaymentsController < Settings::BaseController
                       when :check_card_information_prompt
                         "Please check your card information, we couldn't verify it."
                       when :credit_card_error
-                        strip_tags(result[:data])
+                        TextScrubber.plain_text(result[:data])
                       when :bank_account_error
-                        strip_tags(result[:data])
+                        TextScrubber.plain_text(result[:data])
                       when :account_number_does_not_match
                         "The account numbers do not match."
                       when :provide_valid_email_prompt

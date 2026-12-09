@@ -172,7 +172,7 @@ class Api::Internal::Admin::PiracyReportsController < Api::Internal::Admin::Base
       {
         name: product.name,
         url: product.long_url,
-        description: ActionController::Base.helpers.strip_tags(product.description.to_s).squish.truncate(MAX_DESCRIPTION_LENGTH),
+        description: TextScrubber.plain_text(product.description.to_s).squish.truncate(MAX_DESCRIPTION_LENGTH),
         created_at: product.created_at.as_json,
         files: product.product_files.alive.limit(MAX_PRODUCT_FILES).map do |file|
           { name: file.name_displayable, filetype: file.filetype, size: file.size }

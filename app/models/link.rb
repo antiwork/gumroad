@@ -671,7 +671,7 @@ class Link < ApplicationRecord
     enforce_publish_gates!
     nil
   rescue LinkInvalid => e
-    ActionController::Base.helpers.strip_tags(e.message)
+    TextScrubber.plain_text(e.message)
   ensure
     errors.clear
   end

@@ -227,7 +227,7 @@ class PriceCheckerService
 
     def relevance_query
       @relevance_query ||= [effective_name.to_s, effective_description.to_s.first(1_000)]
-        .map { |s| ActionController::Base.helpers.strip_tags(s).strip }
+        .map { |s| TextScrubber.plain_text(s).strip }
         .reject(&:blank?)
         .join(" ")
         .presence
