@@ -192,14 +192,176 @@ class PostEmailBlast < ApplicationRecord
     delivery_count / (last_email_delivered_at - first_email_delivered_at) * 60.0
   end
 
+  # The delivery counters are buffered in Redis and folded into one UPDATE per blast per flush
+  # (FlushBlastDeliveryDeltasJob, every minute), the shape Installment#increment_total_delivered
+  # already uses. A provider call carries at most 100 (Resend) or 1,000 (SendGrid) recipients, so
+  # a 488k-recipient blast wrote this one row about 4,900 times, each a row lock and a binlog
+  # fsync; on 2026-12-09 that held the primary at 14,867 of its 16,000 provisioned ReadIOPS for
+  # the length of the send (gumroad-private#5607).
+  #
+  # A blast's FIRST delivery still writes through at once. `first_email_delivered_at` gates the
+  # daily blast quota, the behavior-filter floor, the stalled-blast resume decision and the staff
+  # quota override, so a minute of lag there changes a decision rather than only a number. Every
+  # delivery after it is buffered, and the sender flushes once more when the blast ends.
   def self.acknowledge_email_delivery(blast_id, by: 1)
-    timestamp = Time.current.iso8601(6)
-    where(id: blast_id).update_all(
-      first_email_delivered_at: Arel.sql("COALESCE(first_email_delivered_at, ?)", timestamp),
-      last_email_delivered_at: timestamp,
-      delivery_count: Arel.sql("delivery_count + ?", by)
+    by = by.to_i
+    return if by <= 0
+
+    now = Time.current
+    started_key = RedisKey.blast_delivery_started(blast_id)
+    begin
+      first_delivery = $redis.set(started_key, "1", nx: true, ex: DELIVERY_DELTA_TTL)
+      buffer_delivery_delta(blast_id, by:, at: now) unless first_delivery
+      return unless first_delivery
+    rescue Redis::BaseError, RedisClient::Error => e
+      ErrorNotifier.notify(e, blast_id:)
+    end
+
+    begin
+      write_delivery_delta!(blast_id, count: by, first_at: now, last_at: now)
+    rescue StandardError
+      # The write-through did not land, so let the next attempt make it rather than leave this
+      # delivery buffered behind an "already started" flag the row does not agree with.
+      $redis.del(started_key)
+      raise
+    end
+  end
+
+  # Microseconds since the epoch, zero-padded to a fixed width, so a plain Redis string compare is
+  # a time compare. A UTC ISO8601 string is not: this app writes the offset form, and MySQL does
+  # not read the trailing `Z` a `.utc.iso8601` would add.
+  DELIVERY_STAMP_WIDTH = 20
+
+  def self.delivery_stamp(time) = format("%0#{DELIVERY_STAMP_WIDTH}d", (time.to_r * 1_000_000).to_i)
+  def self.time_from_delivery_stamp(stamp) = Time.zone.at(stamp.to_i / 1_000_000.0)
+
+  # Merges one delivery into the blast's buffer in one script: `f` the earliest delivery since the
+  # last flush, `l` the latest, `c` the count. One script rather than MULTI, so the count and the
+  # set membership that makes it discoverable cannot come apart and strand deliveries no flush
+  # ever sees.
+  BUFFER_DELIVERY_DELTA = <<~LUA
+    local at = ARGV[1]
+    local first = redis.call('HGET', KEYS[1], 'f')
+    if first == false or at < first then redis.call('HSET', KEYS[1], 'f', at) end
+    local last = redis.call('HGET', KEYS[1], 'l')
+    if last == false or last < at then redis.call('HSET', KEYS[1], 'l', at) end
+    redis.call('HINCRBY', KEYS[1], 'c', ARGV[2])
+    redis.call('SADD', KEYS[2], ARGV[3])
+    redis.call('EXPIRE', KEYS[1], ARGV[4])
+    return 1
+  LUA
+
+  # Claims the whole hash at once. A delivery that lands during the UPDATE starts a new hash and
+  # keeps the id in the set, so the next flush finds it; the drain check below then leaves that id.
+  CLAIM_DELIVERY_DELTA = <<~LUA
+    local values = redis.call('HGETALL', KEYS[1])
+    if #values == 0 then return {} end
+    redis.call('DEL', KEYS[1])
+    return values
+  LUA
+
+  REMOVE_DELIVERY_DELTA_IF_DRAINED = <<~LUA
+    if redis.call('HLEN', KEYS[1]) == 0 then
+      redis.call('SREM', KEYS[2], ARGV[1])
+      return 1
+    end
+    return 0
+  LUA
+
+  # Puts a claimed delta back after a failed UPDATE, so the next flush is not short.
+  RESTORE_DELIVERY_DELTA = <<~LUA
+    local first, last = ARGV[1], ARGV[2]
+    if first ~= '' then
+      local held = redis.call('HGET', KEYS[1], 'f')
+      if held == false or first < held then redis.call('HSET', KEYS[1], 'f', first) end
+    end
+    if last ~= '' then
+      local held = redis.call('HGET', KEYS[1], 'l')
+      if held == false or held < last then redis.call('HSET', KEYS[1], 'l', last) end
+    end
+    redis.call('HINCRBY', KEYS[1], 'c', ARGV[3])
+    redis.call('SADD', KEYS[2], ARGV[4])
+    redis.call('EXPIRE', KEYS[1], ARGV[5])
+    return 1
+  LUA
+
+  # Two days covers the stalled-blast scan window (AlertOnStalledPostEmailBlastsJob::LOOKBACK).
+  DELIVERY_DELTA_TTL = 2.days.to_i
+
+  def self.buffer_delivery_delta(blast_id, by:, at:)
+    $redis.eval(
+      BUFFER_DELIVERY_DELTA,
+      keys: [RedisKey.blast_delivery_delta(blast_id), RedisKey.blast_delivery_delta_ids],
+      argv: [delivery_stamp(at), by, blast_id, DELIVERY_DELTA_TTL]
     )
   end
+
+  # Folds every buffered blast into one UPDATE each. Redis trouble leaves the buffer for the next
+  # run, so a cron flush never raises.
+  def self.flush_delivery_deltas!
+    ids = $redis.smembers(RedisKey.blast_delivery_delta_ids)
+    return if ids.blank?
+
+    ids.each { |blast_id| flush_delivery_delta!(blast_id) }
+  rescue Redis::BaseError, RedisClient::Error => e
+    ErrorNotifier.notify(e)
+    nil
+  end
+
+  # The sender calls this as its blast ends, so the counters settle at the same moment the row is
+  # marked complete rather than up to a minute later.
+  def self.flush_delivery_delta!(blast_id)
+    key = RedisKey.blast_delivery_delta(blast_id)
+    values = $redis.eval(CLAIM_DELIVERY_DELTA, keys: [key]).to_a
+    return if values.empty?
+
+    fields = values.each_slice(2).to_h
+    begin
+      write_delivery_delta!(
+        blast_id,
+        count: fields["c"].to_i,
+        first_at: fields["f"] && time_from_delivery_stamp(fields["f"]),
+        last_at: fields["l"] && time_from_delivery_stamp(fields["l"])
+      )
+    rescue StandardError
+      restore_delivery_delta!(blast_id, fields)
+      raise
+    end
+
+    $redis.eval(REMOVE_DELIVERY_DELTA_IF_DRAINED,
+                keys: [key, RedisKey.blast_delivery_delta_ids], argv: [blast_id])
+  rescue Redis::BaseError, RedisClient::Error => e
+    ErrorNotifier.notify(e, blast_id:)
+    nil
+  end
+
+  def self.write_delivery_delta!(blast_id, count:, first_at:, last_at:)
+    updates = {}
+    updates[:delivery_count] = Arel.sql("delivery_count + ?", count.to_i) if count.to_i.positive?
+    updates[:first_email_delivered_at] = Arel.sql("COALESCE(first_email_delivered_at, ?)", first_at) if first_at
+    # GREATEST, not a plain overwrite: a delivery recorded after the last flush's claim began can
+    # be older than the one that flush wrote, and a blast's last delivery must not move backwards.
+    if last_at
+      updates[:last_email_delivered_at] = Arel.sql("GREATEST(COALESCE(last_email_delivered_at, ?), ?)", last_at, last_at)
+    end
+    return if updates.empty?
+
+    where(id: blast_id).update_all(updates)
+  end
+  private_class_method :write_delivery_delta!
+
+  def self.restore_delivery_delta!(blast_id, fields)
+    $redis.eval(
+      RESTORE_DELIVERY_DELTA,
+      keys: [RedisKey.blast_delivery_delta(blast_id), RedisKey.blast_delivery_delta_ids],
+      argv: [fields["f"].to_s, fields["l"].to_s, fields["c"].to_i, blast_id, DELIVERY_DELTA_TTL]
+    )
+  rescue Redis::BaseError, RedisClient::Error => e
+    # The claimed count is already short a row; do not lose its replacement too.
+    ErrorNotifier.notify(e, blast_id:)
+    nil
+  end
+  private_class_method :restore_delivery_delta!
 
   def self.format_datetime(time_with_zone)
     return if time_with_zone.nil?
