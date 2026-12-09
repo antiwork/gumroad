@@ -148,6 +148,9 @@ FANOUT = {
   # storefront pages exercised by the user/profile request specs.
   %r{\Aapp/javascript/components/Profile/} => PROFILE_FLOW_SPECS,
   %r{\Aapp/javascript/pages/Profile/} => PROFILE_FLOW_SPECS,
+  # Imported by Profile/ProfileTabs and Library/Layout, its only consumers; the hook has no
+  # spec of its own, so a diff touching it escalated.
+  %r{\Aapp/javascript/components/useOverflowEdges\.ts\z} => PROFILE_FLOW_SPECS + %w[spec/requests/library_spec.rb],
   # Help-center article partials render through the help_center request specs;
   # the per-article view glob finds nothing because specs aren't per-article.
   %r{\Aapp/views/help_center/} => HELP_CENTER_SPECS,
