@@ -1537,7 +1537,7 @@ describe SettingsPresenter do
                                                                          show_section: true,
                                                                          compliance_actions: [{ message: "Complete pending verification requirements via Stripe", href: "/settings/payments/remediation" }],
                                                                          needs_id_upload: true,
-                                                                         gumroad_status: "Your account is under review and payouts are on hold until it's resolved.",
+                                                                         gumroad_status: "Your account is under review and payouts are on hold until it's resolved. We're reviewing it because our team is looking at activity on your account before releasing your payouts.",
                                                                          social_connections_for_review: [{ provider: "twitter", connected: false }],
                                                                        ),
                                                                      }))
@@ -1574,7 +1574,7 @@ describe SettingsPresenter do
                                                                          show_section: true,
                                                                          compliance_actions: [{ message: "Complete pending verification requirements via Stripe", href: "/settings/payments/remediation" }],
                                                                          needs_id_upload: true,
-                                                                         gumroad_status: "Your account is under review and payouts are on hold until it's resolved.",
+                                                                         gumroad_status: "Your account is under review and payouts are on hold until it's resolved. We're reviewing it because our team is looking at activity on your account before releasing your payouts.",
                                                                          social_connections_for_review: [{ provider: "twitter", connected: false }],
                                                                        ),
                                                                      }))

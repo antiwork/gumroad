@@ -15,7 +15,7 @@ describe "Optional social connections during account review", type: :system, js:
   it "offers a link to Social connections and leaves normal review available" do
     visit settings_payments_path
 
-    expect(page).to have_text("Connect a social account (optional)")
+    expect(page).to have_text("While you wait: connect your largest social account")
     expect(page).to have_link("Connect an account", href: settings_social_connections_path)
     expect(page).not_to have_text("Connected:")
     expect(page).not_to have_button("Connect to X")
@@ -42,6 +42,6 @@ describe "Optional social connections during account review", type: :system, js:
 
     seller.mark_compliant!(author_name: "test")
     visit settings_payments_path
-    expect(page).not_to have_text("Connect a social account (optional)")
+    expect(page).not_to have_text("While you wait: connect your largest social account")
   end
 end

@@ -587,8 +587,14 @@ class SettingsPresenter
         compliance_actions << { message: bank_message, href: nil } if bank_message.present?
       end
 
+      # Name the reason the review is open. "Under review" alone left sellers with nothing to
+      # read and nothing to do, which is the complaint in gumroad-private#5640: the reason is a
+      # category, never the rule or comment that fired (User#risk_review_reason), and the next
+      # step is the social-connection block rendered right below this status.
+      risk_review_reason = seller.risk_review_reason if is_under_review && !is_suspended
       gumroad_status = if is_under_review && !is_suspended
-        "Your account is under review and payouts are on hold until it's resolved."
+        ["Your account is under review and payouts are on hold until it's resolved.",
+         ("We're reviewing it because #{risk_review_reason}." if risk_review_reason.present?)].compact.join(" ")
       end
 
       show_section = is_suspended || is_under_review || payouts_paused_not_by_user || payouts_paused_by_user || compliance_actions.any? || stripe_rejected
