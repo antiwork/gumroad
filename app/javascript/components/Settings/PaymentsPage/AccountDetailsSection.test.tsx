@@ -262,14 +262,16 @@ describe("AccountDetailsSection foreign representative tax ID", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("keeps the mapped Canadian field unchanged", () => {
+  it("maps the Canadian field to a Social Insurance Number with no character cap", () => {
     renderSection(makeUser({ individual_tax_id_entered: false }), {
       is_business: true,
       business_country: "US",
       country: "CA",
     });
     const input = screen.getByLabelText<HTMLInputElement>("Social Insurance Number");
-    expect([input.placeholder, input.minLength, input.maxLength]).toEqual(["•••••••••", 9, 9]);
+    // The placeholder is the printed 3-3-3 shape, and there is no maxLength: a 9-character cap cut
+    // a grouped SIN to 7 digits and saved a value Stripe rejects on every retry.
+    expect([input.placeholder, input.minLength, input.hasAttribute("maxlength")]).toEqual(["123-456-789", 9, false]);
     expect(screen.queryByLabelText("Personal tax ID")).toBeNull();
   });
 
@@ -498,6 +500,54 @@ describe("AccountDetailsSection UAE Emirates ID field", () => {
     expect(saved.value).toBe("•••-••••-•••••••-•");
     fireEvent.click(screen.getByRole("button", { name: "Show last 4 digits" }));
     expect(saved.value).toBe("•••-••••-••••567-1");
+  });
+});
+
+describe("AccountDetailsSection Canada SIN field", () => {
+  const canadaSeller = (overrides: Partial<User> = {}) =>
+    makeUser({
+      country_code: "CA",
+      payout_currency: "cad",
+      individual_tax_id_needed_countries: ["CA"],
+      individual_tax_id_entered: false,
+      ...overrides,
+    });
+
+  it("does not cap the field, so a SIN typed with its printed grouping is not cut to 7 digits", () => {
+    renderSection(canadaSeller(), { country: "CA" });
+
+    const input = screen.getByLabelText<HTMLInputElement>("Social Insurance Number");
+    expect(input.hasAttribute("maxlength")).toBe(false);
+    expect(input.placeholder).toBe("123-456-789");
+    const help = screen.getByText("9 digits, spaces and dashes optional");
+    expect(help.classList.contains("text-foreground")).toBe(true);
+    for (const value of ["571-118-000", "571 118 000", "571118000", " 571-118-000\u00a0"]) {
+      fireEvent.change(input, { target: { value } });
+      expect(input.value).toBe(value);
+      expect(screen.queryByRole("alert")).toBeNull();
+    }
+  });
+
+  it("flags the 7-digit value the old cap cut a grouped SIN to", () => {
+    renderSection(canadaSeller(), { country: "CA" });
+
+    const input = screen.getByLabelText("Social Insurance Number");
+    for (const value of ["571 118 0", "5711180", "57111800", "5711180000", "571-118-0001"]) {
+      fireEvent.change(input, { target: { value } });
+      expect(screen.getByRole("alert").textContent).toMatch(/must be exactly 9 digits/u);
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+    }
+  });
+
+  it("reveals only the saved last four in the SIN's 3-3-3 grouping", () => {
+    renderSection(canadaSeller({ individual_tax_id_entered: true, individual_tax_id_last_four: "8000" }), {
+      country: "CA",
+    });
+
+    const saved = screen.getByLabelText<HTMLInputElement>("Social Insurance Number");
+    expect(saved.value).toBe("•••-•••-•••");
+    fireEvent.click(screen.getByRole("button", { name: "Show last 4 digits" }));
+    expect(saved.value).toBe("•••-••8-000");
   });
 });
 

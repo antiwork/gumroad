@@ -1,4 +1,10 @@
 import type { ComplianceInfo, User } from "$app/types/payments";
+import {
+  CANADA_SIN_DIGITS,
+  CANADA_SIN_ERROR_MESSAGE,
+  CANADA_SIN_HELP_TEXT,
+  isValidCanadaSin,
+} from "$app/utils/canadaSin";
 import { COLOMBIA_ID_MAX_INPUT_LENGTH, COLOMBIA_ID_MIN_DIGITS } from "$app/utils/colombiaIdNumbers";
 import {
   isValidPakistanCnic,
@@ -73,10 +79,17 @@ export const usesUaeEmiratesId = (complianceInfo: ComplianceInfo): boolean => {
   return accountCountry === "AE" && complianceInfo.country === "AE";
 };
 
+// Same representative/account rule as usesPakistanCnic, mirroring the server's CA guard.
+export const usesCanadaSin = (complianceInfo: ComplianceInfo): boolean => {
+  const accountCountry = complianceInfo.is_business ? complianceInfo.business_country : complianceInfo.country;
+  return accountCountry === "CA" && complianceInfo.country === "CA";
+};
+
 export const personalTaxIdError = (complianceInfo: ComplianceInfo, user: User, value: string): string | null => {
   if (!value) return null;
   if (usesPakistanCnic(complianceInfo)) return isValidPakistanCnic(value) ? null : PAKISTAN_CNIC_ERROR_MESSAGE;
   if (usesUaeEmiratesId(complianceInfo)) return isValidUaeEmiratesId(value) ? null : UAE_EMIRATES_ID_ERROR_MESSAGE;
+  if (usesCanadaSin(complianceInfo)) return isValidCanadaSin(value) ? null : CANADA_SIN_ERROR_MESSAGE;
   if (!usesUsTaxId(complianceInfo, user)) return null;
   const lastFourAllowed =
     complianceInfo.country === "US" && !user.need_full_ssn && !user.has_outstanding_full_ssn_requirement;
@@ -119,9 +132,11 @@ export const getIndividualTaxIdConfig = (complianceInfo: ComplianceInfo, user: U
   const configs: Record<string, TaxIdConfig> = {
     CA: {
       label: "Social Insurance Number",
-      placeholder: "•••••••••",
-      minLength: 9,
-      maxLength: 9,
+      placeholder: "123-456-789",
+      minLength: CANADA_SIN_DIGITS,
+      // No maxLength on purpose: a SIN is printed 123-456-789, so a 9-character cap cuts a grouped
+      // value to 7 digits and saves a number Stripe rejects for good.
+      helpText: CANADA_SIN_HELP_TEXT,
       idSuffix: "social-insurance-number",
     },
     CO: {
