@@ -258,4 +258,24 @@ describe SellerLifecycleDailyRefreshService do
 
     expect(Marketing::HoldoutAssignment.where(program: Marketing::HoldoutAssignment::RELAUNCH_V1).count).to eq(0)
   end
+
+  # gp#5447: a batch of exactly BATCH_SIZE sellers is where the GMV read timed out in production.
+  # MySQL skips index dives at `eq_range_index_dive_limit` IN-list values (200 there), lost the
+  # composite range on purchases, and then filtered a year of rows one by one. FORCE INDEX is the
+  # fix, so the SQL that the job really runs has to carry it.
+  it "reads the batch GMV through the composite seller index" do
+    sql = []
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      sql << payload[:sql] if payload[:sql].to_s.include?("price_cents")
+    end
+    begin
+      refresh!
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    gmv_reads = sql.grep(/FROM purchases/i)
+    expect(gmv_reads).not_to be_empty
+    expect(gmv_reads).to all(include("FORCE INDEX (#{described_class::GMV_INDEX})"))
+  end
 end
