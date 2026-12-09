@@ -21,7 +21,10 @@ class StripeIntentStatus
   # copy-paste key, the buyer pays in their own banking app, and the intent sits in
   # requires_action until they do (or until the key expires), so a buyer who reopens the return
   # page mid-flow is a normal state rather than a misconfiguration.
-  CLIENT_HANDLED_ACTION_TYPES = ["cashapp_handle_redirect_or_display_qr_code", "alipay_handle_redirect", "pix_display_qr_code", "upi_handle_redirect_or_display_qr_code"].freeze
+  # BLIK's blik_authorize is the same shape on a 60-second clock: the buyer typed the six-digit code
+  # into the Payment Element and approves the charge in their banking app, and the intent sits in
+  # requires_action until the bank answers (verified on a test-mode PLN intent, gp#5521).
+  CLIENT_HANDLED_ACTION_TYPES = ["cashapp_handle_redirect_or_display_qr_code", "alipay_handle_redirect", "pix_display_qr_code", "upi_handle_redirect_or_display_qr_code", "blik_authorize"].freeze
   # The generic browser-redirect action. Unlike the Cash App action type above it is not
   # method-specific: many payment methods can surface it, including ones a server-confirmed
   # (off-session) intent might carry by misconfiguration, where no Stripe.js client exists to
@@ -43,8 +46,10 @@ class StripeIntentStatus
   # Alipay is included because Stripe can surface either the generic redirect_to_url action or
   # its own alipay_handle_redirect type above, depending on the confirm; both are client-owned.
   CLIENT_REDIRECT_PAYMENT_METHOD_TYPES = %w[ideal bancontact klarna cashapp afterpay_clearpay affirm alipay].freeze
-  # Pix and UPI buyers can still pay after the browser returns from confirmation.
-  ASYNCHRONOUS_CUSTOMER_INITIATED_ACTION_TYPES = ["pix_display_qr_code", "upi_handle_redirect_or_display_qr_code"].freeze
+  # Pix, UPI and BLIK buyers can still pay after the browser returns from confirmation. BLIK carries
+  # no expires_at, so FailAbandonedPurchaseWorker treats an unapproved one like any other abandoned
+  # intent; its own approval window (60 seconds) ends long before that worker runs.
+  ASYNCHRONOUS_CUSTOMER_INITIATED_ACTION_TYPES = ["pix_display_qr_code", "upi_handle_redirect_or_display_qr_code", "blik_authorize"].freeze
 
   # Sentinel returned by attempted_payment_method_type when a payment method IS attached but
   # the lookup failed (Stripe error after retries). It is deliberately distinct from nil ("no
