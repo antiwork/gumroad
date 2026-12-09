@@ -182,10 +182,28 @@ describe "Sales analytics", :js, :sidekiq_inline, :elasticsearch_wait_for_refres
       end
       find("body").click # Blur the date field to trigger the update
 
-      expect(page).to have_current_path(sales_dashboard_path(from: "2023-12-16", to: "2023-12-17"))
+      expect(page).to have_current_path("#{sales_dashboard_path(from: "2023-12-16", to: "2023-12-17")}&products=#{product2.unique_permalink}")
       within_section("Sales") { expect(page).to have_text("1") }
       within_section("Views") { expect(page).to have_text("3") }
       within_section("Total") { expect(page).to have_text("$5") }
+    end
+
+    it "keeps the product selection in the URL so a reload or a bookmark restores it" do
+      visit sales_dashboard_path(from: "2023-12-01", to: "2023-12-31")
+      select_disclosure "Select products..." do
+        uncheck "Product 1"
+      end
+      expect(page).to have_current_path("#{sales_dashboard_path(from: "2023-12-01", to: "2023-12-31")}&products=#{product2.unique_permalink}")
+
+      visit current_url
+      within_section("Sales") { expect(page).to have_text("2") }
+      within_section("Total") { expect(page).to have_text("$10") }
+
+      select_disclosure "Select products..." do
+        expect(page).to have_unchecked_field("Product 1")
+        check "Product 1"
+      end
+      expect(page).to have_current_path(sales_dashboard_path(from: "2023-12-01", to: "2023-12-31"))
     end
 
     it "shows the sales chart" do
