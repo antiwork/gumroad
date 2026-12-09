@@ -243,8 +243,9 @@ class LowBalanceProbationRecovery
         .order(id: :desc)
         .first
       return [:missing_probation_history] if version.nil?
-      return [:probation_history_ambiguous, version] unless risk_state_change(version).last == "on_probation"
-      return [:probation_history_ambiguous, version] if user_versions.where("id > ?", version.id).where(object_changes: nil).exists?
+      probation_state = risk_state_change(version).last
+      return [:probation_history_ambiguous, version] unless probation_state == "on_probation"
+      return [:probation_history_ambiguous, version] if later_history_unreadable?(user_versions, version, probation_state)
 
       failure = nil
       chain.each do |comment|
@@ -292,6 +293,24 @@ class LowBalanceProbationRecovery
       return false if candidates.empty?
 
       (candidates - PaperTrail::Version.where(item_type: "Comment", item_id: candidates, event: "create").distinct.pluck(:item_id)).any?
+    end
+
+    # A later version with no change set usually carries no information, but PaperTrail still writes
+    # the row it left behind in `object`. That snapshot settles the only question that matters here:
+    # whether the risk state moved after the probation. A version whose snapshot is missing or shows a
+    # different state is genuinely unreadable, and the history is excluded rather than guessed.
+    def later_history_unreadable?(user_versions, version, probation_state)
+      user_versions.where("id > ?", version.id).where(object_changes: nil)
+        .pluck(:object).any? { |snapshot| snapshot_risk_state(snapshot) != probation_state }
+    end
+
+    def snapshot_risk_state(snapshot)
+      return nil if snapshot.nil?
+
+      parsed = JSON.parse(snapshot)
+      parsed.is_a?(Hash) ? parsed["user_risk_state"] : nil
+    rescue JSON::ParserError
+      nil
     end
 
     def risk_state_change(version)

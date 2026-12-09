@@ -250,6 +250,25 @@ describe LowBalanceProbationRecovery, versioning: true do
         expect(evaluate.reason).to eq(:probation_history_ambiguous)
       end
 
+      it "ignores a later version whose snapshot still reads on_probation" do
+        probate!
+        fund!
+        PaperTrail::Version.create!(item_type: "User", item_id: seller.id, event: "update",
+                                    object: seller.reload.attributes.to_json, object_changes: nil)
+
+        expect(evaluate).to be_eligible
+      end
+
+      it "excludes a later version whose snapshot shows the risk state moved" do
+        probate!
+        fund!
+        snapshot = seller.reload.attributes.merge("user_risk_state" => "compliant").to_json
+        PaperTrail::Version.create!(item_type: "User", item_id: seller.id, event: "update",
+                                    object: snapshot, object_changes: nil)
+
+        expect(evaluate.reason).to eq(:probation_history_ambiguous)
+      end
+
       it "excludes a pair written further apart than one transition" do
         probate!
         fund!
