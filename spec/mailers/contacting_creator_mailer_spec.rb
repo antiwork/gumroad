@@ -4084,6 +4084,26 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "#follow_form_pause_warning" do
+    let(:seller) { create(:user) }
+
+    it "tells the seller the form may pause and is still open, without the gate's numbers" do
+      mail = ContactingCreatorMailer.follow_form_pause_warning(seller.id)
+
+      expect(mail.to).to eq([seller.email])
+      expect(mail.subject).to eq("New follows on your Gumroad profile may be paused soon")
+      expect(mail.body.encoded).to include("never confirmed", "Your form is still open", "we will email you when that happens")
+      text = Nokogiri::HTML(mail.body.encoded).at("body").text
+      expect(text).not_to match(/\d+(\.\d+)?%|\d+ of \d+/)
+    end
+
+    it "does not send to a suspended seller" do
+      seller.update!(user_risk_state: "suspended_for_fraud")
+
+      expect(ContactingCreatorMailer.follow_form_pause_warning(seller.id).message).to be_a(ActionMailer::Base::NullMail)
+    end
+  end
+
   describe "#payout_setup_retry_exhausted" do
     let(:seller) { create(:user) }
 
