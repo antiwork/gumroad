@@ -284,10 +284,10 @@ describe SocialConnectVerification do
       )
     end
 
-    it "prefers the app-scoped token user id so deauthorize callbacks can match" do
+    it "keys the record on the Instagram account, not on the token's system user" do
       verification = described_class.record_from_instagram!(user, profile.merge("token_user_id" => "998877"))
 
-      expect(verification.reload.uid).to eq("998877")
+      expect(verification.reload.uid).to eq("17841400000000000")
     end
 
     it "supersedes the previous account when a different one is connected" do

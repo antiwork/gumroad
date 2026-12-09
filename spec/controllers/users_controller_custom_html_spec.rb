@@ -138,6 +138,35 @@ describe UsersController, :vcr, type: :controller do
       end
     end
 
+    describe "google-site-verification meta tag" do
+      before do
+        seller.update!(
+          enable_verify_domain_third_party_services: true,
+          google_meta_tag: "<meta name='google-site-verification' content='Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx' />"
+        )
+        CustomDomain.create(domain: "google-verify-wrapper.example.com", user: seller)
+        @request.host = "google-verify-wrapper.example.com"
+      end
+
+      it "renders the tag in the hand-built wrapper head on a custom domain" do
+        get :show
+
+        expect(response.body).to include(%(src="/landing/embed"))
+        expect(response.body).to include(
+          %(<meta name="google-site-verification" content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx">)
+        )
+      end
+
+      it "does not render the tag when domain verification is disabled" do
+        seller.update!(enable_verify_domain_third_party_services: false)
+
+        get :show
+
+        expect(response.body).to include(%(src="/landing/embed"))
+        expect(response.body).not_to include(%(name="google-site-verification"))
+      end
+    end
+
     it "embeds the trusted products-wrapper listener with the landing products endpoint" do
       get :show
       expect(response.body).to include("data-gumroad-products-wrapper")

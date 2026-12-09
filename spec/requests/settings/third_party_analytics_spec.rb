@@ -81,6 +81,25 @@ describe("Third-party Analytics Settings Scenario", type: :system, js: true) do
       expect(seller.reload.facebook_meta_tag).to eq(facebook_meta_tag)
     end
 
+    it "saves the Google Search Console meta tag" do
+      google_meta_tag = '<meta name="google-site-verification" content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx" />'
+      visit settings_third_party_analytics_path
+      check "Verify domain in third-party services"
+      fill_in "Google Search Console", with: google_meta_tag
+      click_on "Update settings"
+      expect(page).to have_alert(text: "Changes saved!")
+      expect(seller.reload.google_meta_tag).to eq(google_meta_tag)
+    end
+
+    it "rejects a Google Search Console field that is not the verification tag" do
+      visit settings_third_party_analytics_path
+      check "Verify domain in third-party services"
+      fill_in "Google Search Console", with: '<meta name="facebook-domain-verification" content="dkd8382hfdjs" />'
+      click_on "Update settings"
+      expect(page).to have_alert(text: "Please enter a valid meta tag")
+      expect(seller.reload.google_meta_tag).to be_nil
+    end
+
     it "deletes snippets" do
       visit settings_third_party_analytics_path
       within find_snippet_row(name: snippet.name) do

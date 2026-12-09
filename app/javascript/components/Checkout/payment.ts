@@ -123,6 +123,7 @@ const FORCED_CURRENCY_PAYMENT_METHODS: Record<string, string> = {
   bancontact: "eur",
   upi: "inr",
   pix: "brl",
+  blik: "pln",
 };
 
 export function paymentMethodTypesForMountCurrency(

@@ -5,33 +5,28 @@ require "spec_helper"
 describe InstagramProfileFetcher do
   let(:token) { "instagram-test-token" }
 
-  def stub_profile(body: profile_body, status: 200)
-    WebMock.stub_request(:get, %r{graph\.instagram\.com/v25\.0/me\?})
+  def stub_accounts(body: accounts_body, status: 200)
+    WebMock.stub_request(:get, %r{graph\.facebook\.com/v25\.0/me/assigned_instagram_accounts\?})
            .to_return(status:, body: body.to_json, headers: { "Content-Type" => "application/json" })
   end
 
-  def stub_media(body: media_body, status: 200)
-    WebMock.stub_request(:get, %r{graph\.instagram\.com/v25\.0/17841400000000000/media\?})
-           .to_return(status:, body: body.to_json, headers: { "Content-Type" => "application/json" })
+  def stub_media(body: media_body)
+    WebMock.stub_request(:get, %r{graph\.facebook\.com/v25\.0/17841400000000000/media\?})
+           .to_return(status: 200, body: body.to_json, headers: { "Content-Type" => "application/json" })
   end
 
-  def profile_body
-    {
-      data: [{
-        user_id: "17841400000000000",
-        username: "gumroad",
-        followers_count: 250_000,
-        media_count: 1_200,
-      }],
-    }
+  def account(id: "17841400000000000", username: "gumroad")
+    { id:, username:, followers_count: 250_000, media_count: 1_200 }
   end
+
+  def accounts_body = { data: [account] }
 
   def media_body
     { data: [{ id: "18000000000000000", timestamp: "2026-09-01T12:00:00+0000" }] }
   end
 
-  it "returns verified profile data and the latest post time" do
-    stub_profile
+  it "returns the shared Instagram account's profile and latest post time" do
+    stub_accounts
     stub_media
 
     result = described_class.new(token).fetch
@@ -43,34 +38,25 @@ describe InstagramProfileFetcher do
       "media_count" => 1_200,
       "last_posted_at" => "2026-09-01T12:00:00+0000",
     )
+    expect(WebMock).to have_requested(:get, %r{/me/assigned_instagram_accounts\?})
+      .with(headers: { "Authorization" => "Bearer #{token}" })
   end
 
-  it "accepts the flat /me response shape" do
-    stub_profile(body: profile_body[:data].first)
+  it "links the first account when the seller shared several" do
+    stub_accounts(body: { data: [account, account(id: "17841400000000999", username: "other")] })
     stub_media
 
-    result = described_class.new(token).fetch
-
-    expect(result).to include(
-      "user_id" => "17841400000000000",
-      "last_posted_at" => "2026-09-01T12:00:00+0000",
-    )
+    expect(described_class.new(token).fetch).to include("user_id" => "17841400000000000", "username" => "gumroad")
   end
 
-  it "falls back to the id field when user_id is absent" do
-    stub_profile(body: { id: "17841400000000000", username: "gumroad" })
-    stub_media
+  it "returns nil when no Instagram account was shared" do
+    stub_accounts(body: { data: [] })
 
-    result = described_class.new(token).fetch
-
-    expect(result).to include(
-      "id" => "17841400000000000",
-      "last_posted_at" => "2026-09-01T12:00:00+0000",
-    )
+    expect(described_class.new(token).fetch).to be_nil
   end
 
-  it "returns nil when the profile has no user identifier" do
-    stub_profile(body: { data: [{ username: "gumroad" }] })
+  it "returns nil when the account has no id" do
+    stub_accounts(body: { data: [{ username: "gumroad" }] })
 
     expect(described_class.new(token).fetch).to be_nil
   end
@@ -79,14 +65,14 @@ describe InstagramProfileFetcher do
     expect(described_class.new(nil).fetch).to be_nil
   end
 
-  it "returns nil when the /me body is not a Hash" do
-    stub_profile(body: ["not", "a", "profile"])
+  it "returns nil when the body is not a Hash" do
+    stub_accounts(body: ["not", "a", "profile"])
 
     expect(described_class.new(token).fetch).to be_nil
   end
 
   it "does not log the response body or token on an HTTP error" do
-    stub_profile(body: { error: { message: "private failure" } }, status: 403)
+    stub_accounts(body: { error: { message: "private failure" } }, status: 403)
     logged = []
     allow(Rails.logger).to receive(:error) { |message| logged << message.to_s }
 

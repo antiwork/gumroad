@@ -818,63 +818,60 @@ describe User::OmniauthCallbacksController do
     end
 
     describe "the publishing token" do
-      let(:exchange_url) { "#{Marketing::InstagramApi::GRAPH_URL}/access_token" }
-
       before do
+        stub_const("INSTAGRAM_LOGIN_CONFIG_ID", "login-config")
+        stub_const("INSTAGRAM_PUBLISH_CONFIG_ID", "publish-config")
         Feature.activate_user(:instagram_connect, user)
         allow(controller).to receive(:logged_in_user).and_return(user)
         allow(InstagramProfileFetcher).to receive(:new).and_return(instance_double(InstagramProfileFetcher, fetch: profile))
       end
 
-      def grant(permissions)
+      def connect_through(config_id)
         request.env["omniauth.auth"] = OmniAuth::AuthHash.new(
-          provider: "instagram", uid: profile["user_id"], credentials: { token: "instagram-token" },
-          extra: { raw_info: { permissions: } },
+          provider: "instagram", uid: "system-user-1", credentials: { token: "instagram-token" },
+          extra: { config_id: },
         )
       end
 
-      it "keeps a long-lived token when the seller granted publishing" do
+      it "keeps the token, which never expires, when the seller connected through the publishing configuration" do
         Feature.activate_user(:marketing_instagram_posting, user)
-        grant("instagram_business_basic,instagram_business_content_publish")
-        WebMock.stub_request(:get, exchange_url)
-               .with(query: hash_including(grant_type: "ig_exchange_token", access_token: "instagram-token"))
-               .to_return(status: 200, body: { access_token: "long-lived", expires_in: 60.days.to_i }.to_json,
-                          headers: { "Content-Type" => "application/json" })
+        connect_through("publish-config")
 
         post :instagram
 
         identity = user.reload.instagram_identity
-        expect(identity.access_token).to eq("long-lived")
+        expect(identity.access_token).to eq("instagram-token")
+        expect(identity.access_token_expires_at).to be_nil
         expect(identity.can_publish?).to eq(true)
       end
 
-      it "keeps no token when the seller declined publishing" do
+      it "keeps no token when the seller connected through the profile-only configuration" do
         Feature.activate_user(:marketing_instagram_posting, user)
-        grant("instagram_business_basic")
+        connect_through("login-config")
 
         post :instagram
 
         expect(user.reload.instagram_identity.can_publish?).to eq(false)
-        expect(WebMock).not_to have_requested(:get, exchange_url)
       end
 
       it "keeps no token while posting is not enabled for the seller" do
-        grant("instagram_business_basic,instagram_business_content_publish")
+        connect_through("publish-config")
 
         post :instagram
 
         expect(user.reload.instagram_identity.encrypted_access_token).to be_nil
-        expect(WebMock).not_to have_requested(:get, exchange_url)
       end
 
       it "drops an earlier token when a reconnect comes back without publishing" do
         create(:user_instagram_identity, user:, access_token: "old", access_token_expires_at: 30.days.from_now)
         Feature.activate_user(:marketing_instagram_posting, user)
-        grant("instagram_business_basic")
+        connect_through("login-config")
 
         post :instagram
 
-        expect(user.reload.instagram_identity.encrypted_access_token).to be_nil
+        identity = user.reload.instagram_identity
+        expect(identity.encrypted_access_token).to be_nil
+        expect(identity.access_token_expires_at).to be_nil
       end
     end
 

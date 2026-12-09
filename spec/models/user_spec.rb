@@ -2272,6 +2272,43 @@ describe User, :vcr do
       end
     end
 
+    describe "google_meta_tag" do
+      it "allows google_meta_tag to be nil" do
+        @user.google_meta_tag = nil
+        expect(@user).to be_valid
+      end
+
+      it "accepts the tag Google Search Console hands out" do
+        @user.google_meta_tag = '<meta name="google-site-verification" content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx" />'
+        expect(@user.google_meta_tag.length).to be <= 100
+        expect(@user).to be_valid
+      end
+
+      it "accepts a single-quoted tag" do
+        @user.google_meta_tag = "<meta name='google-site-verification' content='Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx' />"
+        expect(@user).to be_valid
+      end
+
+      it "fails the validation when the name is not google-site-verification" do
+        @user.google_meta_tag = '<meta name="facebook-domain-verification" content="y5fgkbh7x91y5tnt6yt3sttk" />'
+        expect(@user).not_to be_valid
+        expect(@user.errors[:base]).to eq ["Please enter a valid meta tag"]
+      end
+
+      it "fails the validation when markup is smuggled around the tag" do
+        @user.google_meta_tag = '<script>var x = 1</script><meta name="google-site-verification" content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx" />'
+        expect(@user).not_to be_valid
+        expect(@user.errors[:base]).to eq ["Please enter a valid meta tag"]
+      end
+
+      it "validates google_meta_tag length is less than or equal to 100" do
+        @user.google_meta_tag = %(<meta name="google-site-verification" content="#{"A" * 60}" />)
+        expect(@user.google_meta_tag.length).to be > 100
+        expect(@user).not_to be_valid
+        expect(@user.errors[:google_meta_tag]).to eq ["is too long (maximum is 100 characters)"]
+      end
+    end
+
     describe "reserved domain validation for support_email" do
       it "allows support_email to be nil" do
         @user.support_email = nil
@@ -3299,6 +3336,11 @@ describe User, :vcr do
     it "strips facebook_meta_tag" do
       user = create(:user, facebook_meta_tag: '  <meta name="facebook-domain-verification" content="d7h0sdcqc7pkv613s1zc6j0oel" />  ')
       expect(user.facebook_meta_tag).to eq '<meta name="facebook-domain-verification" content="d7h0sdcqc7pkv613s1zc6j0oel" />'
+    end
+
+    it "strips google_meta_tag" do
+      user = create(:user, google_meta_tag: '  <meta name="google-site-verification" content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx" />  ')
+      expect(user.google_meta_tag).to eq '<meta name="google-site-verification" content="Kz9kR2q1Vw7t3YpLm8nB4sXc6Df0Gh5JjUaEiOx" />'
     end
 
     it "strips google_analytics_id" do

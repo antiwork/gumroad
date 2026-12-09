@@ -49,6 +49,9 @@ class User < ApplicationRecord
   # Max length for facebook_meta_tag
   MAX_LENGTH_FACEBOOK_META_TAG = 100
 
+  # Max length for google_meta_tag. Google's token is 43 characters, so the whole tag is 94.
+  MAX_LENGTH_GOOGLE_META_TAG = 100
+
   MAX_LENGTH_NAME = 100
 
   # Length of the random password set on accounts that have no password of their own.
@@ -267,6 +270,9 @@ class User < ApplicationRecord
   attr_json_data_accessor :payouts_paused_by
   attr_json_data_accessor :daily_product_creation_limit
   attr_json_data_accessor :tiktok_pixel_id
+  # Google Search Console's HTML-tag verification lives in json_data, not a `users` column:
+  # docs/migrations.md freezes `users` against ALTER.
+  attr_json_data_accessor :google_meta_tag
 
   def disable_buyer_local_currency
     ActiveModel::Type::Boolean.new.cast(json_data_for_attr("disable_buyer_local_currency", default: false))
@@ -424,6 +430,7 @@ class User < ApplicationRecord
                    format: { without: INVALID_NAME_FOR_EMAIL_DELIVERY_REGEX, message: "cannot contain colons (:) as it causes email delivery problems. Please remove any colons from your name and try again.", if: :name_changed? }
   validate :name_does_not_impersonate_gumroad, if: :name_changed?
   validates :facebook_meta_tag, length: { maximum: MAX_LENGTH_FACEBOOK_META_TAG }
+  validates :google_meta_tag, length: { maximum: MAX_LENGTH_GOOGLE_META_TAG }
   validates :purchasing_power_parity_limit, allow_nil: true, numericality: { greater_than_or_equal_to: 1, less_than_or_equal_to: 100 }
 
   validates_presence_of :email, if: :email_required?
@@ -454,10 +461,13 @@ class User < ApplicationRecord
   validate :account_created_ip_is_not_blocked, on: :create
   validate :email_not_from_suspended_gmail_variant, on: :create
   validate :facebook_meta_tag_is_valid
+  validate :google_meta_tag_is_valid
   validates :payment_address, email_format: true, allow_blank: true
 
   before_validation { self.facebook_pixel_id = facebook_pixel_id.strip if will_save_change_to_facebook_pixel_id? && facebook_pixel_id.present? }
   before_validation { self.tiktok_pixel_id = tiktok_pixel_id.strip if tiktok_pixel_id.present? }
+  # google_meta_tag lives in json_data, so stripped_fields (read_attribute) cannot reach it.
+  before_validation { self.google_meta_tag = google_meta_tag.strip if google_meta_tag.present? }
 
   before_save :append_http
   before_save :save_external_id

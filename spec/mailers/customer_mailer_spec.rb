@@ -1657,6 +1657,54 @@ describe CustomerMailer do
         end
       end
 
+      # `Workflow#mark_deleted!` leaves `published_at` set, so a workflow deleted after the scheduling
+      # run queued this mail still matched the published scope with every email soft deleted.
+      # `alive_installments.sole` then raised on zero rows inside the `filter_map`, which dropped the
+      # whole cart's mail — including the reminders of every other seller on it (gumroad-private#5594).
+      context "when a workflow in the hash was deleted after the mail was queued" do
+        before do
+          create(:cart_product, cart: cart, product: seller2.products.first)
+          cart.update_columns(updated_at: 25.hours.ago)
+          seller1_workflow.mark_deleted!
+        end
+
+        it "still sends the other sellers' reminders for the cart" do
+          expect do
+            mail = CustomerMailer.abandoned_cart(
+              cart.id,
+              { seller1_workflow.id => [seller1.products.first.id], seller2_workflow.id => [seller2.products.first.id] }.stringify_keys
+            )
+            expect(mail).to have_attributes(to: [cart.user.email], subject: "You left something in your cart")
+            expect(mail.html_body.sanitized).to have_text("S2 Product 1")
+            expect(mail.html_body.sanitized).to_not have_text("S1 Product 1")
+          end.to change { SentAbandonedCartEmail.count }.by(1)
+        end
+
+        it "sends nothing when every workflow in the hash was deleted" do
+          mail = CustomerMailer.abandoned_cart(cart.id, { seller1_workflow.id => [seller1.products.first.id] }.stringify_keys)
+          expect(mail.message).to be_a(ActionMailer::Base::NullMail)
+        end
+      end
+
+      # `.sole` also raises on two rows, which the scheduling query cannot rule out, so the reader has
+      # to drop the workflow rather than abort the cart (gumroad-private#5594).
+      context "when the workflow has more than one alive email" do
+        before do
+          create(:workflow_installment, workflow: seller1_workflow, seller: seller1, published_at: 1.day.ago)
+          create(:cart_product, cart: cart, product: seller2.products.first)
+          cart.update_columns(updated_at: 25.hours.ago)
+        end
+
+        it "drops that workflow and keeps the other sellers' reminders" do
+          mail = CustomerMailer.abandoned_cart(
+            cart.id,
+            { seller1_workflow.id => [seller1.products.first.id], seller2_workflow.id => [seller2.products.first.id] }.stringify_keys
+          )
+          expect(mail.html_body.sanitized).to have_text("S2 Product 1")
+          expect(mail.html_body.sanitized).to_not have_text("S1 Product 1")
+        end
+      end
+
       context "when another delivery already recorded the send" do
         before do
           SentAbandonedCartEmail.create!(cart_id: cart.id, installment_id: seller1_workflow_installment.id)

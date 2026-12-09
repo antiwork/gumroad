@@ -172,7 +172,7 @@ class ReceiptPresenter::PaymentInfo
       # Non-card methods: PayPal/Link/Alipay wallets, local bank methods (UPI, iDEAL, Bancontact,
       # Pix) and buy-now-pay-later (Klarna). None of them produce a credit card statement line,
       # so the note would be wrong.
-      return if orderable.card_type.in?([CardType::PAYPAL, CardType::LINK, CardType::UPI, CardType::IDEAL, CardType::BANCONTACT, CardType::PIX, CardType::KLARNA, CardType::ALIPAY])
+      return if orderable.card_type.in?([CardType::PAYPAL, CardType::LINK, CardType::UPI, CardType::IDEAL, CardType::BANCONTACT, CardType::PIX, CardType::BLIK, CardType::KLARNA, CardType::ALIPAY])
 
       # TODO: Update when multiple charges per receipt are supported
       "The charge will be listed as GUMRD.COM* on your credit card statement."

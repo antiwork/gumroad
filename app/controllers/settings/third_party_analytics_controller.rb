@@ -40,6 +40,7 @@ class Settings::ThirdPartyAnalyticsController < Settings::BaseController
         :skip_free_sale_analytics,
         :enable_verify_domain_third_party_services,
         :facebook_meta_tag,
+        :google_meta_tag,
         snippets: [[:id, :code, :location, :name, :product]],
       )
     end

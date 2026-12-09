@@ -148,6 +148,9 @@ FANOUT = {
   # storefront pages exercised by the user/profile request specs.
   %r{\Aapp/javascript/components/Profile/} => PROFILE_FLOW_SPECS,
   %r{\Aapp/javascript/pages/Profile/} => PROFILE_FLOW_SPECS,
+  # Imported by Profile/ProfileTabs and Library/Layout, its only consumers; the hook has no
+  # spec of its own, so a diff touching it escalated.
+  %r{\Aapp/javascript/components/useOverflowEdges\.ts\z} => PROFILE_FLOW_SPECS + %w[spec/requests/library_spec.rb],
   # Help-center article partials render through the help_center request specs;
   # the per-article view glob finds nothing because specs aren't per-article.
   %r{\Aapp/views/help_center/} => HELP_CENTER_SPECS,
@@ -170,6 +173,8 @@ FANOUT = {
   %r{\Aapp/javascript/components/ApiDocumentation} => API_DOCS_SPECS,
   %r{\Aapp/javascript/components/Analytics/} => ANALYTICS_FLOW_SPECS,
   %r{\Aapp/javascript/pages/Analytics/} => ANALYTICS_FLOW_SPECS,
+  # The churn tab lives outside pages/Analytics/.
+  %r{\Aapp/javascript/pages/Churn/} => %w[spec/requests/analytics/churn_spec.rb],
   %r{\Aapp/javascript/components/Audience/} => AUDIENCE_FLOW_SPECS,
   %r{\Aapp/javascript/pages/Bundles/} => BUNDLE_FLOW_SPECS,
   %r{\Aapp/javascript/components/BundleEdit/} => BUNDLE_FLOW_SPECS,
@@ -573,6 +578,31 @@ def spec_candidates(path)
       Dir.glob("spec/#{$1}/#{$2}#{$3}/**/*_spec.rb")
     e2e = Dir.glob("spec/requests/**/#{$3}*_spec.rb")
     unit + e2e
+  when %r{\Aapp/business/(.*)\.rb\z}
+    # app/business/ mirrors spec/business/ by path, but only 59 of its 107
+    # files have an exact `_spec.rb`: the error classes, the Stripe/Braintree
+    # helpers and the merchant-registration managers are covered by their
+    # sibling specs in the directory above (or further up), never by a spec of
+    # their own. Without this fallback every diff touching one of those files
+    # selects nothing and escalates the whole suite, which is how gp#5521's
+    # `stripe_card_type.rb` change went red on all 12 Test Relevant shards.
+    # Nearest spec directory wins, so an errors/ file pulls its errors specs
+    # and a charging/ file pulls charging's, not all of spec/business.
+    unit = ["spec/business/#{$1}_spec.rb"] +
+      Dir.glob("spec/business/#{$1}_*_spec.rb") +
+      Dir.glob("spec/business/#{$1}/**/*_spec.rb")
+    if unit.any? { |s| File.exist?(s) }
+      unit.select { |s| File.exist?(s) }
+    else
+      spec_dir = "spec/business/#{File.dirname($1)}"
+      nearest = Dir.glob("#{spec_dir}/**/*_spec.rb")
+      # File.dirname returns "." for a file at the root of app/business/.
+      while nearest.empty? && spec_dir.include?("/")
+        spec_dir = File.dirname(spec_dir)
+        nearest = Dir.glob("#{spec_dir}/*_spec.rb") + Dir.glob("#{spec_dir}/**/*_spec.rb")
+      end
+      nearest.uniq
+    end
   when "app/views/layouts/custom_styles/styles.scss.erb"
     # Read only by SellerProfile#custom_styles (File.read), which every themed
     # surface calls. Specs that name custom_styles cover the compiled output.

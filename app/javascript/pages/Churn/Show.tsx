@@ -3,8 +3,9 @@ import { format, lightFormat, parseISO } from "date-fns";
 import * as React from "react";
 
 import { AnalyticsLayout } from "$app/components/Analytics/AnalyticsLayout";
-import { ProductsPopover, type ProductOption } from "$app/components/Analytics/ProductsPopover";
+import { ProductsPopover } from "$app/components/Analytics/ProductsPopover";
 import { useAnalyticsDateRange } from "$app/components/Analytics/useAnalyticsDateRange";
+import { useProductSelection } from "$app/components/Analytics/useProductSelection";
 import { ChurnChart, type DataPoint as ChurnChartDataPoint } from "$app/components/Churn/ChurnChart";
 import ChurnQuickStats, { type ChurnSummary } from "$app/components/Churn/ChurnQuickStats";
 import { DateRangePicker } from "$app/components/DateRangePicker";
@@ -145,13 +146,12 @@ export default function Churn() {
 
   const allPermalinks = React.useMemo(() => churn.metadata.products.map((product) => product.permalink), [churn]);
 
-  const [products, setProducts] = React.useState<ProductOption[]>(
+  const [products, setProducts] = useProductSelection(
     churn.metadata.products.map((product) => ({
       id: product.external_id,
       name: product.name,
       unique_permalink: product.permalink,
       alive: true,
-      selected: true,
     })),
   );
 

@@ -7,13 +7,14 @@ import GuidGenerator from "$app/utils/guid_generator";
 import AutoLink from "$app/components/AutoLink";
 import { FollowUserFormBlock } from "$app/components/Profile/FollowUserForm";
 import { Layout } from "$app/components/Profile/Layout";
+import { ProfileTabs } from "$app/components/Profile/ProfileTabs";
 import {
   PageProps as SectionsProps,
   Section,
   SectionLayout,
   warmRichTextSection,
 } from "$app/components/Profile/Sections";
-import { Tabs as UITabs, Tab as UITab } from "$app/components/ui/Tabs";
+import { Tab as UITab } from "$app/components/ui/Tabs";
 import { useOriginalLocation } from "$app/components/useOriginalLocation";
 import { useRefToLatest } from "$app/components/useRefToLatest";
 
@@ -136,13 +137,13 @@ const PublicProfile = (props: Props) => {
               </p>
             ) : null}
             {props.tabs.length > 1 ? (
-              <UITabs aria-label="Profile Tabs">
+              <ProfileTabs>
                 {tabs.map((tab) => (
                   <UITab key={tab.id} isSelected={tab === selectedTab} onClick={() => setSelectedTab(tab)}>
                     {tab.name}
                   </UITab>
                 ))}
-              </UITabs>
+              </ProfileTabs>
             ) : null}
           </div>
         </header>

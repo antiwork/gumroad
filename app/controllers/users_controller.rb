@@ -361,11 +361,11 @@ class UsersController < ApplicationController
         banner_url = ERB::Util.h(ActionController::Base.helpers.image_url("opengraph_image.png"))
         %(<meta property="og:image" content="#{banner_url}">\n<meta property="og:image:alt" content="Gumroad">)
       end
-      fb_verification_content = facebook_domain_verification_content(user)
-      fb_verification_tag = if fb_verification_content
-        %(<meta name="facebook-domain-verification" content="#{ERB::Util.h(fb_verification_content)}">)
-      else
-        ""
+      verification_tags = [
+        ["facebook-domain-verification", facebook_domain_verification_content(user)],
+        ["google-site-verification", google_domain_verification_content(user)],
+      ].filter_map do |name, content|
+        %(<meta name="#{name}" content="#{ERB::Util.h(content)}">) if content
       end
       live_reload = if current_seller_owns_profile?
         custom_html_live_reload_script(version_src: profile_landing_src(user, "version"), nonce:)
@@ -387,7 +387,7 @@ class UsersController < ApplicationController
             <meta name="description" content="#{description}">
             <meta property="og:description" content="#{description}">
             #{share_image_tags}
-            #{fb_verification_tag}
+            #{verification_tags.join("\n")}
             #{profile_custom_html_analytics_head(user)}
             <meta name="csrf-token" content="#{CsrfTokenInjector::TOKEN_PLACEHOLDER}">
             <style>html,body{margin:0;padding:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}#{custom_html_wrapper_theme_background_css(user)}#{CUSTOM_HTML_FLASH_BANNER_CSS}</style>
