@@ -9,6 +9,13 @@ class SellerLifecycleDailyRefreshService
   # Every grouped read is bounded by the rows of one batch: the session budget is 5 minutes per
   # statement, and 1,000 sellers with heavy histories did not fit (gp#5447).
   BATCH_SIZE = 200
+  # The index the grouped 365-day GMV read dives into. MySQL skips index dives at
+  # `eq_range_index_dive_limit` (200 on production) IN-list values and, for this read, then picks
+  # the seller-only index and filters a year of purchases row by row: 200 sellers timed out at
+  # 280s on the replica while 199 sellers took 0.14s (gp#5447, 2026-12-09). FORCE INDEX keeps the
+  # composite (seller_id, purchase_state, created_at) range that made the same 200 finish in
+  # 0.15s, and 1,000 sellers in 0.92s.
+  GMV_INDEX = "index_purchases_on_seller_id_and_purchase_state_and_created_at"
   ACTIVE_WINDOW = 60.days
   LAPSED_WINDOW = 180.days
   DEMAND_WINDOW = 24.hours
@@ -135,7 +142,8 @@ class SellerLifecycleDailyRefreshService
 
     # trailing 30 / 90 / 365-day net GMV, plus the 90 days before the trailing 90 for the drop signal.
     def gmv_windows(ids)
-      recent = earned.where(seller_id: ids).where("created_at >= ?", now - 365.days)
+      recent = earned.from("purchases FORCE INDEX (#{GMV_INDEX})")
+                     .where(seller_id: ids).where("created_at >= ?", now - 365.days)
 
       recent.group(:seller_id).pluck(
         :seller_id,
