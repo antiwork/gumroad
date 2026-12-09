@@ -27,7 +27,12 @@ describe Api::Internal::RelaunchesController do
     end
 
     context "when the relaunch feature is on for the seller" do
-      before { Feature.activate_user(RelaunchDraftService::FEATURE, seller) }
+      before do
+        # Relaunch reaches only sellers the nightly pass froze a coin for, so the seller is in the
+        # cohort as treatment before the flag is on for them.
+        create(:marketing_holdout_assignment, user: seller, program: Marketing::HoldoutAssignment::RELAUNCH_V1, marketing_holdout: false)
+        Feature.activate_user(RelaunchDraftService::FEATURE, seller)
+      end
 
       it "responds with 404 when signed out" do
         sign_out :user
