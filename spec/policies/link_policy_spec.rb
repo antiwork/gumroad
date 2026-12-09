@@ -96,6 +96,24 @@ describe LinkPolicy do
         expect(subject).to permit(seller_context, product)
       end
 
+      it "answers the owner without the per-product collaborator query" do
+        seller_context = SellerContext.new(user: seller, seller:)
+        collaborator_queries = []
+        counter = lambda do |*, payload|
+          sql = payload[:sql].to_s
+          collaborator_queries << sql if sql.start_with?("SELECT") && sql.include?("`affiliates_links`")
+        end
+
+        permitted = nil
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+          permitted = described_class.new(seller_context, product).update?
+        end
+
+        expect(permitted).to eq(true)
+        expect(collaborator_queries).to be_empty,
+                                        "Expected the owner's update? to skip the collaborator query, got:\n#{collaborator_queries.join("\n")}"
+      end
+
       it "denies accountant to support" do
         seller_context = SellerContext.new(user: accountant_for_seller, seller:)
         expect(subject).not_to permit(seller_context, product)
