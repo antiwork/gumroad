@@ -70,7 +70,7 @@ class DefaultAlwaysOnWorkflowsGeneratorService
             )
             installment.create_installment_rule!(time_period: InstallmentRule::DAY, delayed_delivery_time: email[:days].days.to_i)
           end
-          workflow.publish! if publishable
+          workflow.publish!(skip_content_moderation: true) if publishable
         end
       end
     end
@@ -88,7 +88,7 @@ class DefaultAlwaysOnWorkflowsGeneratorService
       seller.workflows.alive.always_on_template_set
             .where(published_at: nil, first_published_at: nil)
             .find_each do |workflow|
-        workflow.publish! if TEMPLATES.key?(workflow.always_on_template)
+        workflow.publish!(skip_content_moderation: true) if TEMPLATES.key?(workflow.always_on_template)
       end
     end
 end

@@ -77,6 +77,31 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     expect(seller.workflows.published.map(&:name)).to eq(["Post-purchase cross-sell"])
   end
 
+  it "publishes the templates even when moderation blocks the copy the platform wrote" do
+    # The template text carries the seller's display name and storefront URL, so a seller
+    # whose brand reads as adult makes the model flag Gumroad's own copy. Blocking it rolled
+    # the whole generation back on every payout, so the seller never got the workflows and
+    # the same failure repeated at each payout (GUMROAD-2E1, 2026-12-10).
+    allow(ContentModeration::ModerateRecordService).to receive(:check).and_return(
+      Struct.new(:passed, :reasons, :empty_storefront).new(false, ["adult_content: flagged"], false)
+    )
+
+    expect { described_class.new(seller:).generate }.to change { seller.workflows.published.count }.from(0).to(2)
+    expect(seller.workflows.flat_map { |workflow| workflow.installments.pluck(:published_at) }).to all(be_present)
+  end
+
+  it "still moderates the seller's own edit of a generated template" do
+    described_class.new(seller:).generate
+    installment = seller.workflows.find_by(name: "Win-back").installments.first
+    allow(ContentModeration::ModerateRecordService).to receive(:check).and_return(
+      Struct.new(:passed, :reasons, :empty_storefront).new(false, ["adult_content: flagged"], false)
+    )
+
+    installment.message = "<p>now the seller's own words</p>"
+    expect(installment.save).to be(false)
+    expect(installment.errors.full_messages.to_sentence).to include("looks like it contains adult content")
+  end
+
   it "does nothing for a suspended seller" do
     allow(seller).to receive(:suspended?).and_return(true)
     expect { described_class.new(seller:).generate }.not_to change { Workflow.count }

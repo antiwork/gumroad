@@ -98,7 +98,9 @@ class Workflow < ApplicationRecord
     end
   end
 
-  def publish!
+  # `skip_content_moderation` reaches the installments this publish fans out to, for copy the
+  # platform wrote itself (the always-on templates). See Installment#publish!.
+  def publish!(skip_content_moderation: false)
     with_transition_lock do
       next true if published_at.present?
 
@@ -119,7 +121,7 @@ class Workflow < ApplicationRecord
       installments.alive.find_each do |installment|
         rule = installment.installment_rule
         rule&.advance_version!
-        installment.publish!(published_at:)
+        installment.publish!(published_at:, skip_content_moderation:)
         installments_to_schedule << [installment, rule.version] if rule.present? && !installment.abandoned_cart_type?
       end
       save!
