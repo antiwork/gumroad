@@ -490,6 +490,49 @@ describe ProductPresenter do
     end
   end
 
+  describe "#edit_props user_under_review and risk_review_reason" do
+    let(:seller) { create(:named_seller) }
+    let(:product) { create(:product, user: seller) }
+    let(:props) { described_class.new(product:, pundit_user: SellerContext.new(user: seller, seller:)).edit_props }
+
+    it "says no review is open on an account nobody has reviewed" do
+      expect(seller).to be_not_reviewed
+
+      expect(props[:discover_reasons][:user_compliant]).to be(false)
+      expect(props[:user_under_review]).to be(false)
+      expect(props[:risk_review_reason]).to be_nil
+    end
+
+    it "says a review is open, with its category, on an account on probation" do
+      seller.put_on_probation!(author_name: "reviewer")
+
+      props = described_class.new(product:, pundit_user: SellerContext.new(user: seller, seller:)).edit_props
+
+      expect(props[:discover_reasons][:user_compliant]).to be(false)
+      expect(props[:user_under_review]).to be(true)
+      expect(props[:risk_review_reason]).to be_present
+    end
+
+    it "says a review is open on a flagged account" do
+      seller.flag_for_fraud!(author_name: "reviewer")
+
+      props = described_class.new(product:, pundit_user: SellerContext.new(user: seller, seller:)).edit_props
+
+      expect(props[:user_under_review]).to be(true)
+      expect(props[:risk_review_reason]).to be_present
+    end
+
+    it "says no review is open once the account is compliant" do
+      seller.mark_compliant!(author_name: "test")
+
+      props = described_class.new(product:, pundit_user: SellerContext.new(user: seller, seller:)).edit_props
+
+      expect(props[:discover_reasons][:user_compliant]).to be(true)
+      expect(props[:user_under_review]).to be(false)
+      expect(props[:risk_review_reason]).to be_nil
+    end
+  end
+
   describe "#edit_props inventory caps on a SKU-backed product" do
     let(:request) { instance_double(ActionDispatch::Request, host: "test.gumroad.com", host_with_port: "test.gumroad.com:1234", protocol: "http", remote_ip: "0.0.0.0", params: {}, cookie_jar: {}) }
     let(:seller) { create(:named_seller) }
@@ -596,7 +639,7 @@ describe ProductPresenter do
     end
 
     it "returns the properties for the product edit page", :freeze_time do
-      expect(presenter.edit_props.except(:discover_reasons)).to eq(
+      expect(presenter.edit_props.except(:discover_reasons, :user_under_review, :risk_review_reason)).to eq(
         {
           product: {
             name: "Product",
@@ -1105,7 +1148,7 @@ describe ProductPresenter do
       end
 
       it "returns the properties for the product edit page", :freeze_time do
-        expect(presenter.edit_props.except(:discover_reasons)).to eq(
+        expect(presenter.edit_props.except(:discover_reasons, :user_under_review, :risk_review_reason)).to eq(
           {
             product: {
               name: "Membership",
@@ -1438,7 +1481,7 @@ describe ProductPresenter do
       let(:presenter) { described_class.new(product: new_product, request:) }
 
       it "returns the properties for the product edit page", :freeze_time do
-        expect(presenter.edit_props.except(:discover_reasons)).to eq(
+        expect(presenter.edit_props.except(:discover_reasons, :user_under_review, :risk_review_reason)).to eq(
           {
             product: {
               name: "Product",

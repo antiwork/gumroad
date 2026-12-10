@@ -100,6 +100,11 @@ type Props = {
   can_close_membership_tiers: boolean;
   is_listed_on_discover: boolean;
   discover_reasons: Record<string, boolean>;
+  // Whether a risk review is open on the seller's account, and its category if so. The Discover
+  // checklist's `user_compliant` line branches on these to tell "review is open" from "never
+  // reviewed", which `discover_reasons[:user_compliant]` alone cannot (gumroad-private#5705).
+  user_under_review: boolean;
+  risk_review_reason: string | null;
   is_physical: boolean;
   profile_sections: ProfileSection[];
   taxonomies: Taxonomy[];
@@ -149,6 +154,8 @@ const createContextValue = (props: Props) => ({
   canCloseMembershipTiers: props.can_close_membership_tiers,
   isListedOnDiscover: props.is_listed_on_discover,
   discoverReasons: props.discover_reasons,
+  accountUnderReview: props.user_under_review,
+  riskReviewReason: props.risk_review_reason,
   setDiscoverEligibility: () => {},
   isPhysical: props.is_physical,
   profileSections: props.profile_sections,
