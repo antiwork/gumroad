@@ -70,11 +70,13 @@ class ResendEventInfo < EmailEventInfo
     @type = TRACKED_EVENTS[MailerInfo::EMAIL_PROVIDER_RESEND].invert[event_json["type"]]
     @created_at = Time.zone.parse(event_json["data"]["created_at"])
     @installment_id = parse_header_value(:post_id)
-    @relaunch_recipient_id = parse_header_value(:relaunch_recipient_id) if @installment_id
+    tags = event_json["data"]["tags"]
+    @relaunch_recipient_id = tags[RelaunchBlastRecipient::RESEND_TAG] if tags.is_a?(Hash)
     @type = :failed if @relaunch_recipient_id && %w[email.failed email.suppressed].include?(event_json["type"])
   end
 
   def invalid?
+    return false if relaunch_recipient_id.present? && RelaunchBlastRecipient::OUTCOME_COLUMNS.key?(type)
     type.blank? || mailer_class.blank? || mailer_method.blank?
   end
 

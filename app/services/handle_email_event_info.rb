@@ -6,6 +6,7 @@
 #
 class HandleEmailEventInfo
   def self.perform(email_event_info)
+    RelaunchBlastRecipient.record(email_event_info) if email_event_info.relaunch_recipient_id.present?
     if email_event_info.for_installment_email?
       HandleEmailEventInfo::ForInstallmentEmail.perform(email_event_info)
     elsif email_event_info.for_receipt_email?

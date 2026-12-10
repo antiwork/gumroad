@@ -18,11 +18,12 @@ describe SendRelaunchWaveJob do
     SendPostBlastEmailsJob.new.perform(blast.id)
   end
 
-  def resend_event(type, email, mail)
+  def resend_event(type, email, mail, with_headers: true)
     HandleResendEventJob.new.perform(
       "type" => "email.#{type}",
       "data" => { "to" => [email], "created_at" => Time.current.iso8601,
-                  "headers" => mail.fetch(:headers).map { |name, value| { "name" => name, "value" => value } } }
+                  "tags" => mail.fetch(:tags).to_h { |tag| [tag.fetch(:name), tag.fetch(:value)] },
+                  "headers" => with_headers ? mail.fetch(:headers).map { |name, value| { "name" => name, "value" => value } } : nil }
     )
   end
 
@@ -69,7 +70,7 @@ describe SendRelaunchWaveJob do
     start_wave
     described_class.drain
     PostResendApi.mails.each_with_index do |(email, mail), index|
-      resend_event(%w[failed suppressed delivered].fetch(index), email, mail)
+      resend_event(%w[failed suppressed delivered].fetch(index), email, mail, with_headers: false)
     end
     expect(gate.report).to have_attributes(failed: 2, bounced: 0, delivered: 1, decision: :stop)
   end

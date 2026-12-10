@@ -12,7 +12,6 @@ class HandleEmailEventInfo::ForInstallmentEmail
   end
 
   def perform
-    RelaunchBlastRecipient.record(email_event_info)
     case email_event_info.type
     when EmailEventInfo::EVENT_BOUNCED
       handle_bounce_event!

@@ -3,6 +3,11 @@
 require "spec_helper"
 
 describe RelaunchBlastGate do
+  it "fits Resend tag limits for a full-length email address and bigint IDs" do
+    token = RelaunchBlastRecipient.event_token(2**63 - 1, post_id: 2**63 - 1, email: "a" * 254)
+    expect(token).to match(/\A[A-Za-z0-9_-]{1,256}\z/)
+  end
+
   it "counts an authenticated receipt only for the addressed recipient and post" do
     blast = create(:blast)
     gate = described_class.create!(post_email_blast: blast, audience_size: 200, state: :awaiting)
