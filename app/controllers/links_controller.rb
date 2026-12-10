@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class LinksController < ApplicationController
-  share_omnibar_navigation only: %i[index new edit]
-
   include ProductsHelper, SearchProducts, PreorderHelper, ActionView::Helpers::TextHelper,
           ActionView::Helpers::AssetUrlHelper, CustomDomainConfig, AffiliateCookie,
           CreateDiscoverSearch, DiscoverCuratedProducts, FetchProductByUniquePermalink
@@ -283,7 +281,12 @@ class LinksController < ApplicationController
     return head :not_found unless custom_html_visible?
 
     apply_custom_html_response_headers
-    interpolated = Pages::Interpolator.interpolate(@product.custom_html, product: @product)
+    # The prices below depend on the visitor's ?code=, so one link's discount must never be
+    # replayed to the next visitor from any cache. Rails' default `private` already says so; state
+    # it explicitly because nothing else here would catch an edge cache rule from turning this
+    # response shared.
+    response.cache_control.replace(private: true, no_store: true)
+    interpolated = Pages::Interpolator.interpolate(@product.custom_html, product: @product, offer_code: custom_html_offer_code)
     render html: custom_html_document(interpolated).html_safe, layout: false
   end
 
@@ -1547,6 +1550,13 @@ class LinksController < ApplicationController
 
     def custom_html_visible?
       product_custom_html_visible?(@product)
+    end
+
+    # ?code= is the documented product-link parameter; ?offer_code= is the checkout one. Both mean
+    # the same code to the native page (show's own discount lookup reads them in this order), so the
+    # custom page prices with the same one instead of ignoring it.
+    def custom_html_offer_code
+      params[:offer_code].presence || params[:code].presence
     end
 
     def custom_html_removal_update?

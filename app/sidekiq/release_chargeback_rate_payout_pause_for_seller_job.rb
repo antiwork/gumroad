@@ -33,6 +33,14 @@ class ReleaseChargebackRatePayoutPauseForSellerJob
     # The lock also serializes against the two automatic pause writers: each sets the flag and
     # writes its identifying comment in one transaction, so this SELECT ... FOR UPDATE waits for
     # that transaction to commit and can never observe a hold whose comment has not landed yet.
+    #
+    # reload first: with_lock/lock! refuse a record carrying unpersisted changes, and the guard
+    # read above (releasable? -> payouts_paused_for_chargeback_rate? -> payouts_paused_by_source,
+    # which goes through the payouts_paused_by json_data accessor) can leave the instance unsaved.
+    # Without this the release raised RuntimeError for the seller it meant to free and the hold
+    # stayed on: the job exhausted its retries, went to the dead set, and the seller kept a hold
+    # their recovered rate no longer justified.
+    user.reload
     user.with_lock do
       next unless releasable?(user)
 

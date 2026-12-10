@@ -1108,9 +1108,9 @@ describe SendPostBlastEmailsJob, :freeze_time do
       expect(blast.reload.completed_at).to be_present
     end
 
-    describe "non-opener checkpoint" do
+    describe "resend checkpoint" do
       let(:blast) { create(:blast, :just_requested, post:, recipient_filter: "unopened") }
-      let(:checkpoint_key) { RedisKey.blast_non_opener_emails(blast.id) }
+      let(:checkpoint_key) { RedisKey.blast_resend_emails(blast.id) }
 
       after { $redis.del(checkpoint_key, "#{checkpoint_key}:tmp") }
 
@@ -1205,6 +1205,49 @@ describe SendPostBlastEmailsJob, :freeze_time do
       expect(PostSendgridApi.mails.keys).to contain_exactly(unopened_sale.email, unopened_follower.email)
       expect(blast.reload.completed_at).to be_present
       expect(SentPostEmail.where(post:).count).to eq(5)
+    end
+  end
+
+  describe "the last-day note to openers who did not click" do
+    let(:product) { create(:product, user: @seller) }
+    let(:post) { create(:audience_post, :published, seller: @seller) }
+    let!(:clicker_sale) { create(:purchase, link: product, seller: @seller) }
+    let!(:opener_sale) { create(:purchase, link: product, seller: @seller) }
+    let!(:unopened_sale) { create(:purchase, link: product, seller: @seller) }
+
+    before do
+      [clicker_sale, opener_sale, unopened_sale].each { create(:sent_post_email, post:, email: _1.email) }
+      # Only the opener who never clicked is the last-day note's audience: the clicker acted, and
+      # the person who never opened the email has already had the non-opener resend.
+      allow(EmailEngagementDynamoStore).to receive(:opened_recipient_ids_without_click).with(post.id, deadline: nil)
+        .and_return({ purchase_ids: [opener_sale.id], follower_ids: [], affiliate_ids: [] })
+    end
+
+    it "re-sends the seller's own email to the openers who did not click, and nobody else" do
+      blast = create(:blast, :just_requested, post:, recipient_filter: PostEmailBlast::RECIPIENT_FILTER_OPENED_NO_CLICK)
+
+      described_class.new.perform(blast.id)
+
+      expect(PostSendgridApi.mails.keys).to contain_exactly(opener_sale.email)
+      expect(blast.reload.completed_at).to be_present
+    end
+
+    it "leaves the buyer who clicked out of it" do
+      expect(EmailEngagementDynamoStore).not_to receive(:opened_recipient_ids)
+
+      blast = create(:blast, :just_requested, post:, recipient_filter: PostEmailBlast::RECIPIENT_FILTER_OPENED_NO_CLICK)
+      described_class.new.perform(blast.id)
+
+      expect(PostSendgridApi.mails[clicker_sale.email]).to be_blank
+      expect(PostSendgridApi.mails[unopened_sale.email]).to be_blank
+    end
+
+    it "does not withhold the delivery count, which is the original send's own audience" do
+      post.update!(not_purchased_since: 1.year.ago)
+      blast = create(:blast, :just_requested, post:, recipient_filter: PostEmailBlast::RECIPIENT_FILTER_OPENED_NO_CLICK)
+
+      expect { described_class.new.perform(blast.id) }.not_to change { post.reload.delivery_counts_withheld? }.from(false)
+      expect(blast.reload.completed_at).to be_present
     end
   end
 

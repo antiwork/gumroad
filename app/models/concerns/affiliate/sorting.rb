@@ -30,12 +30,18 @@ module Affiliate::Sorting
           .group(:id)
           .order("MIN(affiliates_links.affiliate_basis_points) #{direction}")
       when VOLUME_CENTS
-        left_outer_joins(:purchases_that_count_towards_volume)
-          .group(:id)
-          .order("SUM(purchases.price_cents) #{direction}")
+        order(Arel.sql("(#{volume_cents_sql}) #{direction}"))
       else
         all
       end
     end
+
+    private
+      def volume_cents_sql
+        Purchase.counts_towards_volume
+                .where("purchases.affiliate_id = affiliates.id")
+                .select("COALESCE(SUM(purchases.price_cents), 0)")
+                .to_sql
+      end
   end
 end

@@ -102,6 +102,74 @@ describe Pages::Interpolator do
       end
     end
 
+    describe "a visitor's discount code" do
+      let(:offer_code) { create(:percentage_offer_code, user: product.user, products: [product], amount_percentage: 50) }
+      let(:html) { %(<span data-gumroad-field="price">$0</span><s data-gumroad-field="original-price"></s>) }
+
+      it "prices the page with the link's code, the way the native page does" do
+        result = described_class.interpolate(html, product: product, offer_code: offer_code.code)
+
+        expect(result).to include(%(<span data-gumroad-field="price">$7.50</span>))
+      end
+
+      it "writes the pre-discount amount beside a discounted price" do
+        result = described_class.interpolate(html, product: product, offer_code: offer_code.code)
+
+        expect(result).to include(%(<s data-gumroad-field="original-price">$15</s>))
+      end
+
+      it "leaves the original-price element empty when no code takes anything off" do
+        result = described_class.interpolate(html, product: product)
+
+        expect(result).to include(%(<s data-gumroad-field="original-price"></s>))
+        expect(result).to include(%(<span data-gumroad-field="price">$15</span>))
+      end
+
+      it "ignores a code that does not apply to this product" do
+        other = create(:percentage_offer_code, user: product.user, products: [create(:product, user: product.user, price_cents: 2000)])
+        result = described_class.interpolate(html, product: product, offer_code: other.code)
+
+        expect(result).to include(%(<span data-gumroad-field="price">$15</span>))
+        expect(result).to include(%(<s data-gumroad-field="original-price"></s>))
+      end
+
+      # The native page weighs the link's code against the product's own default and charges the
+      # better one, so a code worth less than the sale it already has must not raise the price.
+      it "keeps the better of the link's code and the product's default code" do
+        better = product.user.offer_codes.create!(code: "better", amount_percentage: 80, products: [product])
+        product.update!(default_offer_code: better)
+
+        result = described_class.interpolate(html, product: product.reload, offer_code: offer_code.code)
+
+        expect(result).to include(%(<span data-gumroad-field="price">$3</span>))
+        expect(result).to include(%(<s data-gumroad-field="original-price">$15</s>))
+      end
+
+      it "prices a once-per-cart fixed code off the quoted amount" do
+        fixed = product.user.offer_codes.create!(code: "fiveoff", amount_cents: 500, currency_type: "usd", products: [product])
+
+        result = described_class.interpolate(html, product: product, offer_code: fixed.code)
+
+        expect(result).to include(%(<span data-gumroad-field="price">$10</span>))
+        expect(result).to include(%(<s data-gumroad-field="original-price">$15</s>))
+      end
+
+      it "prices the option the marker names with the link's code applied" do
+        category = create(:variant_category, link: product)
+        create(:variant, variant_category: category, name: "Basic")
+        pro = create(:variant, variant_category: category, name: "Pro", price_difference_cents: 1000)
+        scoped = product.user.offer_codes.create!(code: "prohalf", amount_percentage: 50, products: [product], variants: [pro])
+
+        result = described_class.interpolate(
+          %(<span data-gumroad-field="price" data-gumroad-option="Pro">$0</span>),
+          product: product.reload,
+          offer_code: scoped.code
+        )
+
+        expect(result).to include(%(data-gumroad-option="Pro">$12.50</span>))
+      end
+    end
+
     # The native /l/ page this markup replaces auto-applies the default offer code
     # (BestOfferCodeService), so the undiscounted set price would sit next to a checkout that
     # charges less.

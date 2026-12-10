@@ -808,6 +808,62 @@ describe EmailEngagementDynamoStore do
     end
   end
 
+  describe ".opened_recipient_ids_without_click" do
+    let(:opened_purchase) { { "sk" => "OPEN#aaa", "mailer_method" => "CreatorContactingCustomersMailer.purchase_installment", "mailer_args" => "[456, 123]" } }
+
+    # OPEN# and CLICKER# items share one digest space, so a clicker's own open carries the same
+    # digest the clicker item does.
+    def clicker_for(open_item)
+      open_item.merge("sk" => open_item["sk"].sub("OPEN#", "CLICKER#"))
+    end
+
+    it "returns the openers who never clicked, grouped by the record the send addressed them as" do
+      follower_open = { "sk" => "OPEN#bbb", "mailer_method" => "CreatorContactingCustomersMailer.follower_installment", "mailer_args" => "[12, 123]" }
+      affiliate_open = { "sk" => "OPEN#ccc", "mailer_method" => "CreatorContactingCustomersMailer.direct_affiliate_installment", "mailer_args" => "[34, 123]" }
+      client.stub_responses(
+        :query,
+        lambda do |context|
+          prefix = context.params[:expression_attribute_values][":prefix"][:s]
+          prefix == "OPEN#" ? { items: [opened_purchase, follower_open, affiliate_open] } : { items: [clicker_for(follower_open)] }
+        end
+      )
+
+      expect(described_class.opened_recipient_ids_without_click(123)).to eq(purchase_ids: [456], follower_ids: [], affiliate_ids: [34])
+    end
+
+    it "leaves out an opener who did click, whatever else they did" do
+      client.stub_responses(
+        :query,
+        lambda do |context|
+          prefix = context.params[:expression_attribute_values][":prefix"][:s]
+          prefix == "OPEN#" ? { items: [opened_purchase] } : { items: [clicker_for(opened_purchase)] }
+        end
+      )
+
+      expect(described_class.opened_recipient_ids_without_click(123)).to eq(purchase_ids: [], follower_ids: [], affiliate_ids: [])
+    end
+
+    it "returns a recipient once, however many times they opened" do
+      client.stub_responses(:query, { items: [opened_purchase, opened_purchase.merge("sk" => "OPEN#zzz")] })
+
+      expect(described_class.opened_recipient_ids_without_click(123)).to eq(purchase_ids: [456], follower_ids: [], affiliate_ids: [])
+    end
+
+    it "ignores an item whose args carry no id" do
+      client.stub_responses(:query, { items: [{ "sk" => "OPEN#aaa", "mailer_method" => "CreatorContactingCustomersMailer.purchase_installment" }] })
+
+      expect(described_class.opened_recipient_ids_without_click(123)).to eq(purchase_ids: [], follower_ids: [], affiliate_ids: [])
+    end
+
+    it "stops the walk when the caller's deadline has already passed" do
+      client.stub_responses(:query, { items: [opened_purchase] })
+
+      expect do
+        described_class.opened_recipient_ids_without_click(123, deadline: Process.clock_gettime(Process::CLOCK_MONOTONIC) - 1)
+      end.to raise_error(EmailEngagementDynamoStore::ScanBudgetExceeded)
+    end
+  end
+
   describe ".opened_recipient_purchase_ids" do
     it "returns the buyer behind each purchase installment open, once, from the OPEN items only" do
       open_item = { "mailer_method" => "CreatorContactingCustomersMailer.purchase_installment", "mailer_args" => "[456, 123]" }

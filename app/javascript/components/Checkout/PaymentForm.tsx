@@ -97,6 +97,7 @@ import { Radio } from "$app/components/ui/Radio";
 import { Select } from "$app/components/ui/Select";
 import { useOnChangeSync } from "$app/components/useOnChange";
 import {
+  RECAPTCHA_CANCELLED_MESSAGE,
   RECAPTCHA_UNAVAILABLE_MESSAGE,
   RecaptchaCancelledError,
   RecaptchaDisclosure,
@@ -2205,7 +2206,12 @@ export const PaymentForm = ({
             // strands them with no way to complete checkout (see gumroad-private#927).
             if (e instanceof RecaptchaUnavailableError) {
               showAlert(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
-            } else if (!(e instanceof RecaptchaCancelledError)) {
+            } else if (e instanceof RecaptchaCancelledError) {
+              // The buyer closed the image challenge. By now a new card may already be saved
+              // (the setup step runs before the check), so a silent reset looks like the payment
+              // went through or was declined, when nothing was sent (gumroad-private#5742).
+              showAlert(RECAPTCHA_CANCELLED_MESSAGE, "warning");
+            } else {
               // A provider exception must not strand checkout after the wallet sheet closes.
               showAlert("We couldn't complete the security check. Please try again to finish your purchase.", "error");
             }

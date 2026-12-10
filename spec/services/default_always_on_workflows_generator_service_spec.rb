@@ -58,6 +58,19 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     expect(seller.workflows.published.count).to eq(2)
   end
 
+  it "generates for a seller whose json_data column is NULL, even when a payout read already loaded it" do
+    seller.update_column(:json_data, nil)
+
+    # The payout batch reads the seller's minimum off the very instance it is about to pay, and
+    # the json_data reader fills a NULL column with {} as it reads, leaving that instance
+    # unsaved. Payment.create!(user:) then caches it, so it reaches this service as payment.user.
+    reloaded = User.find(seller.id)
+    reloaded.minimum_payout_amount_cents
+    expect(reloaded.changed?).to be(true)
+
+    expect { described_class.new(seller: reloaded).generate }.to change { Workflow.count }.by(2)
+  end
+
   it "does not republish a template the seller unpublished" do
     described_class.new(seller:).generate
     seller.workflows.each(&:unpublish!)
@@ -100,6 +113,20 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     installment.message = "<p>now the seller's own words</p>"
     expect(installment.save).to be(false)
     expect(installment.errors.full_messages.to_sentence).to include("looks like it contains adult content")
+  end
+
+  it "waits for the seller to confirm their email before it publishes, then publishes at a later payout" do
+    # An unconfirmed seller can pass the email-eligibility gate on completed payouts alone, and
+    # Installment#publish! refuses to publish for them. The raise rolled the whole generation back
+    # on every payout, so the seller never got the workflows (GUMROAD-2E5, 2026-12-10).
+    seller.update_columns(confirmed_at: nil)
+
+    expect { described_class.new(seller:).generate }.to change { seller.workflows.count }.by(2)
+    expect(seller.workflows.reload.published).to be_empty
+
+    seller.update_columns(confirmed_at: Time.current)
+    expect { described_class.new(seller:).generate }.not_to change { Workflow.count }
+    expect(seller.workflows.published.count).to eq(2)
   end
 
   it "does nothing for a suspended seller" do

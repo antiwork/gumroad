@@ -55,7 +55,7 @@ export const CrossSellModal = ({
               />
             </ProductCardHeader>
             <ProductCardFooter className="lg:divide-x-0">
-              {crossSell.ratings ? (
+              {crossSell.ratings?.count ? (
                 <div className="flex flex-[1_0_max-content] items-center gap-1 p-4 lg:p-0">
                   <span className="rating-average">{crossSell.ratings.average.toFixed(1)}</span>
                   <span>{`(${formatOrderOfMagnitude(crossSell.ratings.count, 1)})`}</span>

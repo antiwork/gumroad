@@ -66,8 +66,8 @@ class SendPostBlastEmailsJob
       @audience_size = @members.size
       @delivery_counts_withheld = delivery_counts_withheld_at_send
 
-      if @blast.to_non_openers?
-        keep_emails = load_non_opener_emails
+      if @blast.resend?
+        keep_emails = load_resend_emails
         @members.select! { keep_emails.include?(_1.email.downcase) }
         remove_members_already_sent_in_this_blast
       else
@@ -154,7 +154,7 @@ class SendPostBlastEmailsJob
     # audiences are counted by the query that loaded the recipients: a lagging Elasticsearch count
     # would be kept for good. A failed count withholds.
     def delivery_counts_withheld_at_send
-      return if @blast.to_non_openers? || @blast.first_email_delivered_at.present? || !@post.behavior_filtered?
+      return if @blast.resend? || @blast.first_email_delivered_at.present? || !@post.behavior_filtered?
 
       WithMaxExecutionTime.timeout_queries(seconds: behavior_decision_timeout_seconds) do
         @post.behavior_count_withheld?(@audience_size, @filters) do |wider_params|
@@ -179,7 +179,7 @@ class SendPostBlastEmailsJob
     # The audience can shrink between publishing or scheduling and the send. Once someone may have
     # got the email, finishing the send reveals nothing the started one has not.
     def below_behavior_floor?
-      !@blast.to_non_openers? && @blast.first_email_delivered_at.nil? && @post.behavior_filtered? &&
+      !@blast.resend? && @blast.first_email_delivered_at.nil? && @post.behavior_filtered? &&
         @audience_size < Installment::MINIMUM_BEHAVIOR_SEGMENT_SIZE &&
         !$redis.exists?(RedisKey.blast_pending_recipients(@blast.id))
     end
@@ -349,7 +349,7 @@ class SendPostBlastEmailsJob
 
         if stale_resume?(pending)
           # The per-blast sent set is a resend's only dedupe; SentPostEmail rows belong to the original send.
-          if @blast.to_non_openers? && !$redis.exists?(RedisKey.blast_sent_emails(@blast.id))
+          if @blast.resend? && !$redis.exists?(RedisKey.blast_sent_emails(@blast.id))
             raise "missing audience snapshot and sent set for non-opener resend #{@blast.id}; refusing to rebuild"
           end
           if @filters.values_at(*UNREBUILDABLE_FILTER_KEYS).any?(&:present?)
@@ -416,15 +416,15 @@ class SendPostBlastEmailsJob
       $redis.rename(tmp_key, snapshot_key)
     end
 
-    # Non-opener emails for a "resend to non-openers" blast. Checkpointed in Redis
-    # by blast id — the open-tracking walk is too slow to redo after a kill.
-    # Point-in-time: someone who opens after the checkpoint may still get the resend.
-    def load_non_opener_emails
-      checkpoint_key = RedisKey.blast_non_opener_emails(@blast.id)
+    # Recipient emails for a resend blast. Checkpointed in Redis by blast id — the open-tracking
+    # walk is too slow to redo after a kill. Point-in-time: someone who opens (or clicks) after the
+    # checkpoint may still get the resend.
+    def load_resend_emails
+      checkpoint_key = RedisKey.blast_resend_emails(@blast.id)
       if $redis.exists?(checkpoint_key)
         emails = $redis.smembers(checkpoint_key).to_set
         $redis.expire(checkpoint_key, AUDIENCE_SNAPSHOT_TTL.to_i) if emails.present?
-        Rails.logger.info("[#{self.class.name}] blast_id=#{@blast.id} resuming from non-opener checkpoint (#{emails.size} emails)")
+        Rails.logger.info("[#{self.class.name}] blast_id=#{@blast.id} resuming from resend checkpoint (#{@blast.recipient_filter}, #{emails.size} emails)")
         return emails
       end
 
@@ -433,17 +433,17 @@ class SendPostBlastEmailsJob
       # audience-filter query inside the same phase and any single batch that is slower
       # than expected on a heavily loaded replica.
       emails = WithMaxExecutionTime.timeout_queries(seconds: audience_load_timeout_seconds) do
-        @post.unopened_recipient_emails.to_set
+        (@blast.to_opened_non_clickers? ? @post.opened_non_clicker_emails : @post.unopened_recipient_emails).to_set
       end
-      write_non_opener_checkpoint(checkpoint_key, emails)
+      write_resend_checkpoint(checkpoint_key, emails)
       emails
     end
 
     # Same atomic write as the audience snapshot: build the set under a temporary key and
     # rename it into place, so an attempt killed partway through the write can never
     # leave a partial set that a later attempt would mistake for the complete answer and
-    # send to a fraction of the non-openers.
-    def write_non_opener_checkpoint(checkpoint_key, emails)
+    # send to a fraction of the resend's recipients.
+    def write_resend_checkpoint(checkpoint_key, emails)
       return if emails.empty?
 
       tmp_key = "#{checkpoint_key}:tmp"

@@ -18,6 +18,11 @@ export class RecaptchaUnavailableError extends Error {}
 export const RECAPTCHA_UNAVAILABLE_MESSAGE =
   "We couldn't load the security check. This is often caused by an ad blocker or privacy extension — try disabling it for this page, using a private/incognito window, or switching networks, then try again.";
 
+// Shown when the buyer closes the image challenge on a payment form. Nothing was submitted, and
+// the form looks the same as before the click, so without it the attempt reads as a failure.
+export const RECAPTCHA_CANCELLED_MESSAGE =
+  "The security check was closed before it finished, so you were not charged. Please try again and complete the check.";
+
 const SCRIPT_BASE_URL = "https://www.google.com/recaptcha/enterprise.js";
 const CHALLENGE_SCRIPT_URL = `${SCRIPT_BASE_URL}?render=explicit`;
 const scoreScriptUrl = (siteKey: string) => `${SCRIPT_BASE_URL}?render=${encodeURIComponent(siteKey)}`;

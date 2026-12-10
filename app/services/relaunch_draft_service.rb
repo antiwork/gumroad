@@ -24,9 +24,13 @@ class RelaunchDraftService
   # zone, which would mail the seller's audience hours from the moment they picked.
   ABSOLUTE_TIME = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})\z/
   MAX_LINKED_PRODUCTS = 3
+  # A send scheduled this soon after a payout-account change is refused: a taken-over account
+  # changes where the money goes first and mails the audience second.
+  PAYOUT_CHANGE_HOLD = 30.days
   OFFER_CODE_NAME = "Comeback sale"
 
   INELIGIBLE_MESSAGES = {
+    payout_recently_changed: "Your payout account changed in the last #{PAYOUT_CHANGE_HOLD.in_days.to_i} days, so we can't schedule a send yet. You can still save a draft.",
     send_gate: "You need at least $#{Installment::MINIMUM_SALES_CENTS_VALUE / 100} in sales and a completed payout before you can email your audience.",
     no_published_product: "Publish a product before you relaunch.",
     no_audience: "You don't have any customers or followers to email yet.",
@@ -94,9 +98,16 @@ class RelaunchDraftService
         :no_published_product
       elsif !seller.audience_members.exists?
         :no_audience
+      elsif @scheduled_send_at && payout_recently_changed?
+        :payout_recently_changed
       end
 
       failure(code, INELIGIBLE_MESSAGES.fetch(code)) if code
+    end
+
+    # Any bank account added in the window counts, live or since replaced.
+    def payout_recently_changed?
+      seller.bank_accounts.where(created_at: (now - PAYOUT_CHANGE_HOLD)..).exists?
     end
 
     def create_offer_code_and_draft
@@ -128,13 +139,16 @@ class RelaunchDraftService
       )
       return failure(:draft_invalid, service.error) unless service.process
 
-      # This is the one email the service writes, and it is the staged send: it leaves from the
-      # relaunch subdomain and goes out in two waves (gp#5672). Written here rather than through
-      # SaveInstallmentService's permitted params, so no request body can flag another post's send.
-      service.installment.relaunch_send = true
-      return failure(:draft_invalid, service.installment.errors.full_messages.first) unless service.installment.save
+      service.installment.update!(relaunch_send: true)
+      schedule_followups(service.installment) if service.installment.installment_rule&.to_be_published_at.present?
 
       Result.new(installment: service.installment, offer_code:, suggested_send_at:, scheduled_send_at: schedule_time)
+    end
+
+    def schedule_followups(installment)
+      RelaunchFollowupScheduleService.schedule_for(installment, sale_ends_at:)
+    rescue => e
+      ErrorNotifier.notify(e, installment_id: installment.id)
     end
 
     # A plain shop-wide code, valid from now so an early send still works. Not auto_apply: that

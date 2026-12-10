@@ -28,16 +28,18 @@ class Pages::Interpolator
 
   FIELDS = {
     "name" => ->(product) { product.name.to_s },
-    # The price a first-time buyer is charged: default offer code applied and, for memberships,
-    # amount and wording from the default recurrence — the native /l/ page auto-applies both
-    # (BestOfferCodeService, ProductPresenter::Card), so the plain set price here would disagree
-    # with the page this markup replaces.
-    "price" => ->(product) { product.price_formatted_verbose(for_default_duration: true, discounted: true).to_s },
     # full_sanitizer strips every tag with no inserted breaks, collapsing a multi-paragraph
     # description into one run-on sentence — sanitize with an allowlist instead so paragraph/
     # heading/list structure survives.
     "description" => ->(product) { ActionController::Base.helpers.sanitize(product.description.to_s, **DESCRIPTION_SANITIZE_OPTIONS) },
   }.freeze
+
+  # The price a first-time buyer is charged. Both are answered from one Pages::ProductPriceQuote, so
+  # the amount carries the discount the visitor's URL code earns and the native /l/ page auto-applies
+  # (BestOfferCodeService, ProductPresenter::Card); the plain set price here would disagree with the
+  # page this markup replaces. "original-price" is the pre-discount amount, present only while
+  # something comes off — write nothing inside that element and it stays empty at full price.
+  PRICE_FIELDS = %w[price original-price].freeze
 
   # Both fields read the summary that interpolate computes at most once per render.
   REVIEW_FIELDS = {
@@ -81,6 +83,18 @@ class Pages::Interpolator
     node["data-gumroad-option"].presence
   end
 
+  # The price quote one marker reads. nil means "leave the author's own text alone": the marker
+  # names an option this product does not have, and quoting the plain product price there would
+  # misquote a price the page's own buy button cannot reach.
+  def self.quote_for(node, product:, offer_code:, option_prices:)
+    entry = nil
+    if (option = option_name(node))
+      entry = option_prices.call.find { |candidate| candidate[:name] == option }
+      return if entry.nil?
+    end
+    Pages::ProductPriceQuote.for(product, offer_code:, option: entry)
+  end
+
   # Profiles have no buy affordance, so profile interpolation only fills in
   # display fields — no buy-button validation or ?wanted=true href rewriting.
   #
@@ -119,7 +133,7 @@ class Pages::Interpolator
     fragment.to_html
   end
 
-  def self.interpolate(html, product:)
+  def self.interpolate(html, product:, offer_code: nil)
     return html if html.blank?
 
     fragment = Loofah.fragment(html)
@@ -128,14 +142,20 @@ class Pages::Interpolator
     # must be memoized too.
     summary = :unloaded
     option_prices = nil
+    # Price markers are answered from one quote per option, so a page repeating the price, or
+    # asking for both the price and the pre-discount original, prices each product once.
+    quotes = {}
 
     fragment.css("[data-gumroad-field]").each do |node|
       field = node["data-gumroad-field"]
-      if field == "price" && (option = option_name(node))
+      if PRICE_FIELDS.include?(field)
+        option = option_name(node)
+        quote = quotes.fetch(option.to_s) do
+          quotes[option.to_s] = quote_for(node, product:, offer_code:, option_prices: -> { option_prices ||= product.option_prices })
+        end
         # An option the product lacks (a typo, a deleted version) keeps the element's own text
         # rather than falling back to the product price, which would misquote that option.
-        option_prices ||= product.option_prices
-        value = option_prices.find { |candidate| candidate[:name] == option }&.fetch(:price)
+        value = quote && quote[field == "price" ? :price : :original_price]
       elsif (handler = FIELDS[field])
         value = handler.call(product)
       elsif (handler = REVIEW_FIELDS[field])

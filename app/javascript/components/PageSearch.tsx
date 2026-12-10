@@ -10,10 +10,10 @@ export type PageSearch = { label: string; value: string; onSearch: (query: strin
 const RegisterContext = React.createContext<((search: PageSearch | null) => void) | null>(null);
 const ValueContext = React.createContext<PageSearch | null>(null);
 
-export const PageSearchProvider = ({ enabled = true, children }: { enabled?: boolean; children: React.ReactNode }) => {
+export const PageSearchProvider = ({ children }: { children: React.ReactNode }) => {
   const [search, setSearch] = React.useState<PageSearch | null>(null);
   return (
-    <RegisterContext.Provider value={enabled ? setSearch : null}>
+    <RegisterContext.Provider value={setSearch}>
       <ValueContext.Provider value={search}>{children}</ValueContext.Provider>
     </RegisterContext.Provider>
   );
@@ -25,14 +25,14 @@ export const usePageSearch = () => React.useContext(ValueContext);
 /** True where a search bar is there to take the registration. */
 export const useHasPageSearchHost = () => React.useContext(RegisterContext) !== null;
 
-export const useRegisterPageSearch = ({ label, value, onSearch }: PageSearch) => {
+export const useRegisterPageSearch = ({ label, value, onSearch }: PageSearch, enabled: boolean) => {
   const register = React.useContext(RegisterContext);
   const handler = React.useRef(onSearch);
   handler.current = onSearch;
 
   React.useEffect(() => {
-    if (!register) return;
+    if (!register || !enabled) return;
     register({ label, value, onSearch: (query) => handler.current(query) });
     return () => register(null);
-  }, [register, label, value]);
+  }, [register, enabled, label, value]);
 };

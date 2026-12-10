@@ -8,7 +8,7 @@ import { formatPriceCentsWithCurrencySymbol } from "$app/utils/currency";
 import { humanizedDuration } from "$app/utils/duration";
 
 import { Pagination, PaginationProps } from "$app/components/Pagination";
-import { Tab, useTableCaption } from "$app/components/ProductsLayout";
+import { Tab } from "$app/components/ProductsLayout";
 import ActionsPopover from "$app/components/ProductsPage/ActionsPopover";
 import { ProductIconCell } from "$app/components/ProductsPage/ProductIconCell";
 import { StretchedLink } from "$app/components/ui/StretchedLink";
@@ -56,7 +56,6 @@ export const ProductsPageProductsTable = (props: {
   sort?: Sort<SortKey> | null | undefined;
   setEnableArchiveTab: ((enable: boolean) => void) | undefined;
 }) => {
-  const caption = useTableCaption(props.selectedTab, "products");
   const [isLoading, setIsLoading] = React.useState(false);
   const tableRef = React.useRef<HTMLTableElement>(null);
   const { locale } = useUserAgentInfo();
@@ -104,7 +103,7 @@ export const ProductsPageProductsTable = (props: {
   return (
     <div className="flex flex-col gap-4">
       <Table ref={tableRef} aria-live="polite" className={classNames(isLoading && "pointer-events-none opacity-50")}>
-        <TableCaption>{caption}</TableCaption>
+        <TableCaption>Products</TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead />

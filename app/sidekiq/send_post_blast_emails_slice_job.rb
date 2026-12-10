@@ -30,7 +30,7 @@ class SendPostBlastEmailsSliceJob
       renew_chunk_claim!
       # A retried slice re-runs its own chunk and must not double-decrement pending for
       # recipients its first attempt already handed off.
-      @blast.to_non_openers? ? remove_members_already_sent_in_this_blast : remove_already_emailed_members
+      @blast.resend? ? remove_members_already_sent_in_this_blast : remove_already_emailed_members
 
       send_members(@members)
       mark_chunk_completed(partition_key, chunk_index, total_chunks) unless @stopped_for_retired_newsletter

@@ -98,8 +98,13 @@ export type LoggedInUser = {
    * It should be removed once lazy loading is fully rolled out.
    */
   lazyLoadOffscreenDiscoverImages: boolean;
-  /** Enables the enhanced dashboard search for this user. */
-  dashboardOmnibar: boolean;
+  /** The dashboard's horizontal header, on trial beside the sidebar (the dashboard_header_nav flag). */
+  headerNav: boolean;
+  /**
+   * What is kept of the top bar trial (the dashboard_omnibar flag): the phone bar with the wordmark
+   * and a create menu, and the one-step "Getting started" guide on Home.
+   */
+  dashboardTrial?: boolean;
   /** AI assistants the user has connected to Gumroad that the search bar can hand a question to. */
   askAgents?: AskAgent[];
 };
@@ -122,7 +127,8 @@ export const parseLoggedInUser = (data: unknown): LoggedInUser | null => {
     promoted_nav_items: string[];
     confirmed: boolean;
     lazy_load_offscreen_discover_images: boolean;
-    dashboard_omnibar: boolean;
+    header_nav: boolean;
+    dashboard_trial?: boolean;
     ask_agents?: AskAgent[];
   } | null>(data);
   if (parsed == null) return null;
@@ -140,10 +146,14 @@ export const parseLoggedInUser = (data: unknown): LoggedInUser | null => {
     policies: parsed.policies,
     promotedNavItems: parsed.promoted_nav_items,
     lazyLoadOffscreenDiscoverImages: parsed.lazy_load_offscreen_discover_images,
-    dashboardOmnibar: parsed.dashboard_omnibar,
+    headerNav: parsed.header_nav,
+    dashboardTrial: parsed.dashboard_trial ?? false,
     askAgents: parsed.ask_agents ?? [],
   };
 };
+
+// For a component that also renders with no provider around it (a page header in a test or an embed).
+export const useDashboardTrial = (): boolean => !!React.useContext(Context)?.dashboardTrial;
 
 export const useLoggedInUser = (): LoggedInUser | null => {
   const value = React.useContext(Context);
