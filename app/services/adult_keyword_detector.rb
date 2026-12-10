@@ -38,6 +38,11 @@ class AdultKeywordDetector
   NOT_LETTER_OR_SPACE_REGEX = /[^\p{Lu}\p{Lt}\p{Ll}\p{Lm}\p{Lo} ]/
 
   def self.adult?(text)
+    matched_keyword(text).present?
+  end
+
+  # Returns the first adult keyword found in the text, or nil.
+  def self.matched_keyword(text)
     tokens = if text.present?
       # 1. Change all non-letters characters to a blank space
       # 2. Split the text into words
@@ -49,6 +54,6 @@ class AdultKeywordDetector
 
     tokens_as_string = tokens.join(" ")
 
-    ADULT_KEYWORD_REGEX.match?(tokens_as_string)
+    ADULT_KEYWORD_REGEX.match(tokens_as_string)&.[](1)
   end
 end

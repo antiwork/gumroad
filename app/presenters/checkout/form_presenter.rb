@@ -70,6 +70,7 @@ class Checkout::FormPresenter
         # account option; everyone else sets a PayPal payout email. This mirrors what payout
         # settings will actually offer them (User#can_setup_bank_payouts? / #can_setup_paypal_payouts?).
         payout_setup_method: seller.can_setup_bank_payouts? && !seller.can_setup_paypal_payouts? ? "bank_account" : "paypal_email",
+        adult_content_paypal_block: seller.store_adult_paypal_block,
       }
     end
 

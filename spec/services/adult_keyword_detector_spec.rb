@@ -26,4 +26,15 @@ describe AdultKeywordDetector do
       expect(described_class.adult?(text)).to eq(false)
     end
   end
+
+  describe ".matched_keyword" do
+    it "returns the keyword that matched" do
+      expect(described_class.matched_keyword("Graphic design, Lingerie Manufacturer/sales, printing")).to eq("lingerie")
+    end
+
+    it "returns nil when nothing matches or the text is blank" do
+      expect(described_class.matched_keyword("Yuri Gagarin was a great astronaut")).to be_nil
+      expect(described_class.matched_keyword(nil)).to be_nil
+    end
+  end
 end

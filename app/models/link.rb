@@ -1564,9 +1564,7 @@ class Link < ApplicationRecord
   end
 
   def has_adult_keywords?
-    [name, description, user.name, user.username, user.bio].any? do |text|
-      AdultKeywordDetector.adult?(text)
-    end
+    AdultKeywordDetector.adult?(name) || AdultKeywordDetector.adult?(description) || user.adult_keyword_profile_match.present?
   end
   alias_method :has_adult_keywords, :has_adult_keywords?
 

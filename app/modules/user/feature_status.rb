@@ -167,6 +167,28 @@ class User
       merchant_accounts.alive.charge_processor_alive.paypal.exists?
     end
 
+    # The first profile field that holds an adult keyword, with the keyword, or nil. One match
+    # rates every product of the seller as adult (Link#has_adult_keywords?).
+    def adult_keyword_profile_match
+      { name:, username:, bio: }.each do |field, text|
+        keyword = AdultKeywordDetector.matched_keyword(text)
+        return { field:, keyword: } if keyword
+      end
+      nil
+    end
+
+    # Why checkout hides PayPal on every product of this seller because the store is rated as
+    # adult content, or nil. CheckoutPresenter#supports_paypal hides PayPal on a product rated as
+    # adult while disable_nsfw_paypal_connect_sales is active, and these seller-level reasons rate
+    # every product as adult.
+    def store_adult_paypal_block
+      return unless Feature.active?(:disable_nsfw_paypal_connect_sales)
+      return if Feature.active?(:disable_paypal_sales)
+      return { field: :all_adult_products, keyword: nil } if all_adult_products?
+
+      adult_keyword_profile_match
+    end
+
     def pay_with_card_enabled?
       return true unless check_merchant_account_is_linked?
 

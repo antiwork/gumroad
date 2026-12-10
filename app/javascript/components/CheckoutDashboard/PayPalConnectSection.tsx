@@ -26,7 +26,38 @@ export type PayPalConnect = {
   paypal_disconnect_removes_payout_rail: boolean;
   paypal_disconnect_blocks_publishing: boolean;
   payout_setup_method: "bank_account" | "paypal_email";
+  adult_content_paypal_block: AdultContentPayPalBlock | null;
 };
+
+// Set when checkout hides PayPal on every product because the store is rated as adult content.
+export type AdultContentPayPalBlock =
+  | { field: "all_adult_products"; keyword: null }
+  | { field: "name" | "username" | "bio"; keyword: string };
+
+const PROFILE_FIELD_LABELS = { name: "profile name", username: "username", bio: "profile bio" } as const;
+
+export const AdultContentAlert = ({ block }: { block: AdultContentPayPalBlock }) => (
+  <Alert variant="warning">
+    {block.field === "all_adult_products" ? (
+      <>
+        Customers can't pay with PayPal on any of your products. Gumroad has rated your whole store as adult content,
+        and PayPal is not offered for adult content. If this is wrong, contact Gumroad support.
+      </>
+    ) : (
+      <>
+        Customers can't pay with PayPal on any of your products. Your {PROFILE_FIELD_LABELS[block.field]} contains the
+        word "{block.keyword}", so every product in your store is rated as adult content, and PayPal is not offered for
+        adult content. If your store is not adult content, change your {PROFILE_FIELD_LABELS[block.field]} in your{" "}
+        {block.field === "username" ? (
+          <a href={Routes.settings_main_path()}>settings</a>
+        ) : (
+          <a href={Routes.settings_profile_path()}>profile settings</a>
+        )}
+        .
+      </>
+    )}
+  </Alert>
+);
 
 const ConnectWithPayPalButton = ({ disabled }: { disabled: boolean }) => (
   <Button asChild color="paypal" disabled={disabled}>
@@ -96,6 +127,9 @@ const PayPalConnectSection = ({
         — payouts are configured in your <a href={Routes.settings_payments_path()}>payout settings</a>. Payments via
         PayPal are supported in every country except {paypalConnect.unsupported_countries.join(", ")}.
       </p>
+      {paypalConnect.adult_content_paypal_block ? (
+        <AdultContentAlert block={paypalConnect.adult_content_paypal_block} />
+      ) : null}
       {!paypalConnect.charge_processor_merchant_id ? (
         <>
           <FeeInfoDetails feeInfo={connectAccountFeeInfo} />
