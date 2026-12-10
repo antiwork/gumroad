@@ -35,19 +35,26 @@ module User::Followers
   # `unconfirmed_email.presence || email`, and the change-email field writes `unconfirmed_email`
   # before anyone proves they own that address, so matching it would show one person the follows of
   # another. An account that has not confirmed its address proves nothing about it either.
+  #
+  # The two shapes are read as two separate queries, never one `OR`: `follower_user_id IS NULL` holds
+  # most of the table, so MySQL answers a combined `OR` with a `ref_or_null` plan that reads tens of
+  # millions of rows per page view (2026-12-09: 31 M rows examined, 90-300 s each, and the latch storm
+  # behind the 20:34 outage). Each query below stays on its own index and reads only this account's
+  # rows; the merge and the ordering happen here, over a handful of rows.
   def followed_creators
-    email_follows = if confirmed?
-      Follower.active.where(follower_user_id: nil, email:)
-    else
-      Follower.active.none
+    follows_by_creator = {}
+    follow_scopes = [Follower.active.where(follower_user_id: id)]
+    follow_scopes << Follower.active.where(follower_user_id: nil, email:) if confirmed?
+    follow_scopes.each do |scope|
+      scope.where.not(followed_id: id).pluck(:followed_id, :confirmed_at).each do |followed_id, confirmed_at|
+        latest = follows_by_creator[followed_id]
+        follows_by_creator[followed_id] = confirmed_at if latest.nil? || confirmed_at > latest
+      end
     end
-    followed_ids = Follower.active
-                            .where(follower_user_id: id)
-                            .or(email_follows)
-                            .where.not(followed_id: id)
-                            .group(:followed_id)
-                            .order(Arel.sql("MAX(followers.confirmed_at) DESC"), :followed_id)
-                            .pluck(:followed_id)
+    # Same order the SQL had: the most recently confirmed follow first, then by creator id.
+    followed_ids = follows_by_creator
+                     .sort { |(left_id, left_at), (right_id, right_at)| (right_at <=> left_at).nonzero? || (left_id <=> right_id) }
+                     .map(&:first)
     # `with_attached_avatar` loads the attachment and its blob once for the whole list: every
     # caller of this list renders an avatar, and `User#avatar_url` opens with `avatar.attached?`,
     # which is one `active_storage_attachments` query per creator without it.
