@@ -6,8 +6,12 @@
 # not mail from us, so the plan's cap on lifecycle mail ("one per 30 days, three per dormancy
 # cycle", gp#5125 section 4) has nowhere to read from until we record our own sends.
 class CreateLifecycleEmailDeliveries < ActiveRecord::Migration[7.1]
+  # Renumbered from 20261231000003 to keep this version above the highest one main had when the
+  # branch merged, and staging had already applied it under the old version. The renumbered version
+  # reads as pending against that database, so without the guard db:migrate re-runs create_table on a
+  # table that is already there and aborts every later migration in the same run.
   def change
-    create_table :lifecycle_email_deliveries do |t|
+    create_table :lifecycle_email_deliveries, if_not_exists: true do |t|
       t.bigint :user_id, null: false
       t.string :kind, limit: 32, null: false
       # The day we sent it: the unique index below is the last line of defence against two runs
