@@ -470,7 +470,7 @@ export const DashboardPage = ({
               <h2>Your audience is still here</h2>
               <p>
                 {relaunch_card.audience_count > 0
-                  ? `${relaunch_card.audience_count.toLocaleString()} ${relaunch_card.audience_count === 1 ? "person has" : "people have"} bought from you or follow you.`
+                  ? `${relaunch_card.audience_count.toLocaleString()} ${relaunch_card.audience_count === 1 ? "person has bought from you or follows you." : "people have bought from you or follow you."}`
                   : "Your customers and followers are on your list."}
                 {relaunch_card.last_sale_at
                   ? ` Your last sale was ${new Date(relaunch_card.last_sale_at).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}.`

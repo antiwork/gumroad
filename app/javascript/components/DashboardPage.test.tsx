@@ -323,6 +323,11 @@ describe("DashboardPage New product button", () => {
     expect(region.getByRole("link", { name: "Write your relaunch email" }).getAttribute("href")).toBe("/emails/new");
 
     cleanup();
+    renderDashboard(minor, { relaunch_card: { ...card, audience_count: 1 } }, creator);
+    const one = within(screen.getByTestId("relaunch-card"));
+    expect(one.getByText(/1 person has bought from you or follows you/u)).toBeTruthy();
+
+    cleanup();
     renderDashboard(minor, { relaunch_card: null }, creator);
     expect(screen.queryByTestId("relaunch-card")).toBeNull();
   });
