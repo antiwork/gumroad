@@ -304,6 +304,13 @@ alert_on_stalled_post_email_blasts:
   class: AlertOnStalledPostEmailBlastsJob
   queue: low
   description: Reports email blasts that started sending hours ago and never completed and, behind a flag, auto-resumes the safe ones (gumroad-private#2106)
+resume_stalled_post_email_blasts_quickly:
+  cron: "5,20,35,50 * * * *" # every 15 min, off the full scan's minute; with the 30-minute silence threshold a mid-send kill is resumed within ~45 minutes instead of 4-10 hours
+  class: AlertOnStalledPostEmailBlastsJob
+  args:
+    - quick
+  queue: low
+  description: Behind :auto_resume_stalled_post_blasts, resumes a blast that started delivering and then went silent with no visible sender; silent, leaves everything else to the six-hourly scan
 sweep_closed_seller_connect_accounts:
   cron: "15 13 * * *" # UTC 13:15
   class: SweepClosedSellerConnectAccountsJob
