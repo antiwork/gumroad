@@ -75,7 +75,7 @@ class UrlRedirect < ApplicationRecord
   def with_product_files
     return installment if installment.present? && installment.has_files?
 
-    return purchase.variant_attributes.order(deleted_at: :asc).first if has_purchased_variants_from_categories_with_files? || has_purchased_variants_from_categories_with_rich_content?
+    return first_purchased_variant if has_purchased_variants_from_categories_with_files? || has_purchased_variants_from_categories_with_rich_content?
 
     referenced_link
   end
@@ -139,6 +139,10 @@ class UrlRedirect < ApplicationRecord
     enqueue_missing_folder_archive_rebuild(folder_id) if archive.nil?
     archive
   end
+
+  # Set by .preload_alive_product_files! so that serializing many url redirects in one
+  # request (mobile purchases list/search) does not run the file queries once per row.
+  attr_writer :cached_alive_product_files
 
   def alive_product_files
     return @cached_alive_product_files if @cached_alive_product_files
@@ -293,7 +297,12 @@ class UrlRedirect < ApplicationRecord
   end
 
   def product_file(product_file_external_id)
-    alive_product_files.find_by_external_id(product_file_external_id) if product_file_external_id.present?
+    return if product_file_external_id.blank?
+
+    files = alive_product_files
+    return files.find { _1.external_id == product_file_external_id } if files.is_a?(Array)
+
+    files.find_by_external_id(product_file_external_id)
   end
 
   def missing_stamped_pdf?(product_file)
@@ -492,6 +501,42 @@ class UrlRedirect < ApplicationRecord
     eligible.each do |url_redirect|
       locations = by_purchase[url_redirect.purchase_id] || []
       url_redirect.cached_latest_media_locations_by_product_file_id = locations.index_by(&:product_file_id)
+    end
+  end
+
+  # Batch-loads the alive product files for all the given url redirects in a bounded
+  # number of queries and caches them on each instance, so serializing a page of the
+  # mobile library does not run the file queries (plain, rich content, variant and
+  # product fallback branches of #alive_product_files) once per row. Redirects of
+  # installments are left to the per-instance path.
+  def self.preload_alive_product_files!(url_redirects)
+    eligible = url_redirects.select { |ur| ur.installment_id.nil? && ur.purchase.present? }
+    return if eligible.empty?
+
+    purchases = eligible.map(&:purchase).uniq
+    ActiveRecord::Associations::Preloader.new(
+      records: purchases,
+      associations: {
+        link: [:ordered_alive_product_files, :alive_rich_contents, :alive_variants],
+        variant_attributes: [:product_files, :alive_rich_contents],
+      }
+    ).call
+
+    # Only a Variant reaches its product through variant_category; a Sku stores it on
+    # link_id and has no such association, so the category branch is preloaded over the
+    # picked Variants alone. Loading it for every variant_attribute raises
+    # AssociationNotFoundError for any purchase that carries a Sku — which the default
+    # SKU of a physical product puts there — and fails the whole library page.
+    variants = purchases.flat_map(&:variant_attributes).select { _1.is_a?(Variant) }.uniq
+    if variants.any?
+      ActiveRecord::Associations::Preloader.new(
+        records: variants,
+        associations: [{ variant_category: [:link, { variants: [:product_files, :alive_rich_contents] }] }]
+      ).call
+    end
+
+    eligible.each do |url_redirect|
+      url_redirect.cached_alive_product_files = url_redirect.send(:alive_product_files_from_preloaded)
     end
   end
 
@@ -708,11 +753,47 @@ class UrlRedirect < ApplicationRecord
       @_rich_content_provider
     end
 
+    # Same branches as #alive_product_files, read from associations that
+    # .preload_alive_product_files! loaded. Returns an Array of alive files in order.
+    def alive_product_files_from_preloaded
+      if (provider = rich_content_provider).present?
+        embedded_ids = provider.alive_rich_contents.flat_map(&:embedded_product_file_ids_in_order).uniq
+        files = preloaded_alive_files_of(provider)
+        return files.select { embedded_ids.include?(_1.id) }.sort_by { embedded_ids.index(_1.id) } if embedded_ids.any?
+
+        files
+      elsif has_purchased_variants_from_categories_with_files?
+        purchase.variant_attributes.flat_map { preloaded_alive_files_of(_1) }.uniq(&:id).sort_by { _1.position || -Float::INFINITY }
+      else
+        referenced_link ? preloaded_alive_files_of(referenced_link) : []
+      end
+    end
+
+    def preloaded_alive_files_of(entity)
+      return entity.ordered_alive_product_files.to_a if entity.is_a?(Link)
+
+      entity.product_files.select(&:alive?).sort_by { _1.position || -Float::INFINITY }
+    end
+
     def has_purchased_variants_from_categories_with_files?
       return false unless purchase
       purchase.variant_attributes.any? do |variant|
-        variant.is_a?(Variant) && (variant.has_files? || (variant.variant_category && variant.variant_category.variants.alive.any?(&:has_files?)))
+        variant.is_a?(Variant) && (variant.has_files? || (variant.variant_category && alive_variants_of(variant.variant_category).any?(&:has_files?)))
       end
+    end
+
+    # Reads the category's variants from memory when .preload_alive_product_files! loaded them.
+    def alive_variants_of(variant_category)
+      variants = variant_category.variants
+      variants.loaded? ? variants.select(&:alive?) : variants.alive
+    end
+
+    # The purchased variant that holds the content: alive ones first (deleted_at NULL sorts first in MySQL).
+    def first_purchased_variant
+      variants = purchase.variant_attributes
+      return variants.order(deleted_at: :asc).first unless variants.loaded?
+
+      variants.min_by { [_1.deleted_at.nil? ? 0 : 1, _1.deleted_at.to_f] }
     end
 
     def has_purchased_variants_from_categories_with_rich_content?

@@ -172,7 +172,8 @@ describe Api::Internal::Admin::UsersController do
       info = response.parsed_body["user"]
       expect(info).to include(
         "id" => user.external_id,
-        "email" => user.form_email,
+        "email" => user.email,
+        "unconfirmed_email" => nil,
         "name" => "Seller One",
         "username" => "sellerone",
         "deleted_at" => nil,
@@ -215,6 +216,24 @@ describe Api::Internal::Admin::UsersController do
         "unpaid_balance_formatted" => "$0.00",
         "comments_count" => 0
       )
+    end
+
+    it "reports the confirmed email and, separately, a pending unconfirmed one" do
+      user = create(:compliant_user, email: "confirmed@example.com", unconfirmed_email: "pending@example.com")
+
+      get :info, params: { user_id: user.external_id }
+
+      info = response.parsed_body["user"]
+      expect(info["email"]).to eq("confirmed@example.com")
+      expect(info["unconfirmed_email"]).to eq("pending@example.com")
+    end
+
+    it "reports the confirmed email when the account looks itself up by that address" do
+      user = create(:compliant_user, email: "confirmed@example.com", unconfirmed_email: "pending@example.com")
+
+      get :info, params: { email: user.email }
+
+      expect(response.parsed_body["user"]["email"]).to eq("confirmed@example.com")
     end
 
     it "includes populated social handles and OAuth provider" do

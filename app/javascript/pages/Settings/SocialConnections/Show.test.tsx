@@ -155,6 +155,29 @@ describe("SocialConnectionsPage", () => {
     expect(screen.getByRole("button", { name: "Reconnect @gumroad from X" })).toBeTruthy();
   });
 
+  // Meta's dialog asks the seller to pick a business portfolio; without one there is no way past
+  // that screen, so the row says so before the click.
+  it("says the Instagram dialog needs a professional account and a business portfolio", () => {
+    renderPage({ instagram_connect_enabled: true });
+
+    expect(screen.getByText(/Needs a professional Instagram account and a Meta business portfolio\./u)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Create a business portfolio" }).getAttribute("href")).toBe(
+      "https://www.facebook.com/business/help/1710077379203657",
+    );
+  });
+
+  it("drops the Instagram note once the account is connected", () => {
+    renderPage({ instagram_connect_enabled: true, instagram_connected: true, instagram_handle: "gumroad" });
+
+    expect(screen.queryByText(/Meta business portfolio/u)).toBeNull();
+  });
+
+  it("shows no Instagram row, and no note, while the feature flag is off", () => {
+    renderPage();
+
+    expect(screen.queryByText(/Meta business portfolio/u)).toBeNull();
+  });
+
   it("points the Reconnect button at the same write-enabled connect flow", () => {
     renderPage({ twitter_connected: true, twitter_handle: "gumroad" });
 

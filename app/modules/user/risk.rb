@@ -283,6 +283,36 @@ module User::Risk
     flagged_for_tos_violation? || flagged_for_fraud?
   end
 
+  # Why this account is in a risk review, in words a seller may read. Category only: never the
+  # rule, threshold, detector or comment text that fired, so the copy cannot teach a seller (or a
+  # ring reading over their shoulder) how to sit under a check. The seller is told why in plain
+  # product terms and the caller pairs it with a next step — an account review that says only
+  # "under review, nothing to do" is the complaint in gumroad-private#5640.
+  def risk_review_reason
+    return nil unless on_probation? || flagged?
+
+    if flagged_for_tos_violation?
+      "a listing or activity on your account may break Gumroad's terms or our payment partners' rules"
+    elsif flagged_for_fraud?
+      "activity on your account matched a pattern we check before releasing payouts"
+    elsif payouts_paused_for_chargeback_rate?
+      "your chargeback rate is higher than we can accept"
+    elsif last_probation_comment_author == LowBalanceProbationRecovery::PROBATION_AUTHOR_NAME
+      "refunds and chargebacks on your account took your balance below zero"
+    elsif last_probation_comment_author.in?(SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS.values)
+      "activity on your account matched a pattern we check before releasing payouts"
+    else
+      "our team is looking at activity on your account before releasing your payouts"
+    end
+  end
+
+  # The author of the most recent risk comment, which is what identifies the check behind the
+  # current review. Soft-deleted comments count, for the same reason the payout-hold readers
+  # count them: a deleted comment must not turn an older check into the apparent current one.
+  def last_probation_comment_author
+    comments.with_type_on_probation.order(:created_at, :id).last&.author_name
+  end
+
   def suspended_by_admin?
     return false unless suspended?
 

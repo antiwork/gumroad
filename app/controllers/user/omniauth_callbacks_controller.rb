@@ -181,6 +181,9 @@ class User::OmniauthCallbacksController < Devise::OmniauthCallbacksController
       flash[:alert] = "Couldn't read an Instagram professional account."
       return redirect_to social_connect_destination
     end
+    # OmniAuth's uid is the id `/me` returns (app-scoped under Unified Login); the profile
+    # carries the Instagram account id. Meta's callbacks may send either, so keep both.
+    profile = profile.merge("app_scoped_uid" => request.env.dig("omniauth.auth", "uid"))
 
     verification = SocialConnectVerification.record_from_instagram!(logged_in_user, profile)
     if verification.blank?
@@ -190,6 +193,7 @@ class User::OmniauthCallbacksController < Devise::OmniauthCallbacksController
     end
     identity = logged_in_user.instagram_identity || logged_in_user.build_instagram_identity
     identity.update!(instagram_user_id: verification.uid, handle: verification.handle,
+                     app_scoped_user_id: verification.app_scoped_uid,
                      **instagram_publishing_token(token))
     redirect_to social_connect_destination
   rescue StandardError => e

@@ -222,11 +222,18 @@ describe RelaunchDraftService do
 
   describe ".enabled_for?" do
     it "is off until the flag is turned on for the seller" do
+      create(:marketing_holdout_assignment, user: seller, program: Marketing::HoldoutAssignment::RELAUNCH_V1, marketing_holdout: false)
       expect(described_class.enabled_for?(seller)).to eq(false)
 
       Feature.activate_user(described_class::FEATURE, seller)
 
       expect(described_class.enabled_for?(seller)).to eq(true)
+    end
+
+    it "stays off for a seller the Relaunch cohort has not reached, even with the flag on for everyone" do
+      Feature.activate(described_class::FEATURE)
+
+      expect(described_class.enabled_for?(seller)).to eq(false)
     end
   end
 end

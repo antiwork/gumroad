@@ -1,6 +1,7 @@
 <%= header_section("Your payouts are temporarily paused") %>
 <div>
-  <p>Our payments processor has temporarily paused payouts on your account while it completes a review. There's nothing you need to do right now.</p>
+  <p>Our payments processor has temporarily paused payouts on your account because it is re-checking some information about you before releasing them. You don't need to send us anything right now: in most cases this finishes on its own and your payouts resume.</p>
+  <p>While you wait, the one thing you can do to help is connect your largest social account (the one with the most followers) on your <%= link_to "social connections settings page", settings_social_connections_url %>. A connected account gives the review more to go on. It is not identity verification, and it does not guarantee approval or a payout date.</p>
   <p>We'll let you know as soon as the review is complete and your payouts resume. If we need anything from you, we'll reach out.</p>
   <p>You can check your current status anytime on your <%= link_to "payments settings page", settings_payments_url %>.</p>
   <p>If you have questions, reply to this email or contact <%= mail_to ApplicationMailer::SUPPORT_EMAIL %>.</p>

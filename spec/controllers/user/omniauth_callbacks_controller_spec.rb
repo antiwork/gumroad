@@ -817,6 +817,21 @@ describe User::OmniauthCallbacksController do
       )
     end
 
+    it "stores the id the login returned so Meta's callbacks can match it" do
+      Feature.activate_user(:instagram_connect, user)
+      allow(controller).to receive(:logged_in_user).and_return(user)
+      allow(InstagramProfileFetcher).to receive(:new).and_return(instance_double(InstagramProfileFetcher, fetch: profile))
+      request.env["omniauth.auth"] = OmniAuth::AuthHash.new(
+        provider: "instagram", uid: "app-scoped-1", credentials: { token: "instagram-token" },
+      )
+
+      post :instagram
+
+      identity = user.reload.instagram_identity
+      expect(identity).to have_attributes(instagram_user_id: "17841400000000000", app_scoped_user_id: "app-scoped-1")
+      expect(user.social_connect_verifications.find_by!(platform: "instagram").app_scoped_uid).to eq("app-scoped-1")
+    end
+
     describe "the publishing token" do
       before do
         stub_const("INSTAGRAM_LOGIN_CONFIG_ID", "login-config")

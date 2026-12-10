@@ -102,7 +102,7 @@ describe MerchantRegistrationMailer do
   end
 
   describe "stripe_payouts_under_review" do
-    it "notifies the user that their payouts are paused while under review, with no action needed" do
+    it "tells the user why payouts are paused and names one next step they can take" do
       user = create(:user)
       mail = described_class.stripe_payouts_under_review(user.id)
 
@@ -110,8 +110,11 @@ describe MerchantRegistrationMailer do
       expect(mail.to).to include(user.email)
       expect(mail.from).to eq([ApplicationMailer::NOREPLY_EMAIL])
       expect(mail.reply_to).to eq([ApplicationMailer::SUPPORT_EMAIL])
-      expect(mail.body.encoded).to include("temporarily paused payouts on your account while it completes a review")
-      expect(mail.body.encoded).to include("There's nothing you need to do right now.")
+      expect(mail.body.encoded).to include("temporarily paused payouts on your account because it is re-checking some information about you before releasing them")
+      expect(mail.body.encoded).to include("in most cases this finishes on its own and your payouts resume")
+      expect(mail.body.encoded).to include("connect your largest social account")
+      expect(mail.body.encoded).to include(settings_social_connections_url)
+      expect(mail.body.encoded).not_to include("There's nothing you need to do right now.")
       expect(mail.body.encoded).to include("reply to this email")
       expect(mail.body.encoded).to include(ApplicationMailer::SUPPORT_EMAIL)
       expect(mail.body.encoded).to include("Thank you for your patience and understanding.")

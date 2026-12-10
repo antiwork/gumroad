@@ -1529,6 +1529,130 @@ describe UpdateUserComplianceInfo do
         expect(stored_individual_tax_id(user)).to eq("AB-123456")
       end
     end
+    context "with a Canadian individual" do
+      def create_canada_individual_user(individual_tax_id:)
+        create(:user).tap { |u| create(:user_compliance_info_canada, user: u, individual_tax_id:) }
+      end
+
+      def process_with(user, **params)
+        described_class.new(compliance_params: ActionController::Parameters.new(is_business: false, **params), user:).process
+      end
+
+      def stored_individual_tax_id(user)
+        user.reload.alive_user_compliance_info.individual_tax_id
+      end
+
+      def expect_stripe_to_receive_id_number(id_number)
+        expect(StripeMerchantAccountManager).to receive(:handle_new_user_compliance_info) do |info|
+          expect(StripeMerchantAccountManager.send(:person_hash, info)).to include(id_number:)
+        end
+      end
+
+      def expect_rejected_before_save(user, **params)
+        original = user.alive_user_compliance_info
+        expect(StripeMerchantAccountManager).not_to receive(:handle_new_user_compliance_info)
+
+        result = nil
+        expect { result = process_with(user, **params) }.not_to change { UserComplianceInfo.count }
+
+        expect(result[:success]).to be false
+        expect(result[:error_message]).to eq(Compliance::CanadaSin::ERROR_MESSAGE)
+        expect(user.reload.alive_user_compliance_info.id).to eq(original.id)
+      end
+
+      ["571-118-000", "571 118 000", "571118000", " 571-118-000\u00a0", "\uFEFF571-118-000\u0085"].each do |value|
+        it "stores #{value.inspect} as its 9 digits and sends Stripe all 9" do
+          user = create_canada_individual_user(individual_tax_id: nil)
+
+          expect_stripe_to_receive_id_number("571118000")
+
+          expect(process_with(user, individual_tax_id: value)[:success]).to be true
+          expect(stored_individual_tax_id(user)).to eq("571118000")
+        end
+      end
+
+      it "rejects the 9-character value a grouped SIN is truncated to" do
+        user = create_canada_individual_user(individual_tax_id: "571118000")
+
+        # "571 118 0" fills the old 9-character cap while holding only 7 digits, so it used to save
+        # and reach Stripe short, failing on every retry with nothing the seller could act on.
+        expect_rejected_before_save(user, individual_tax_id: "571 118 0")
+        expect_rejected_before_save(user, individual_tax_id: "5711180")
+        expect("571 118 0".length).to eq(Compliance::CanadaSin::DIGIT_COUNT)
+      end
+
+      %w[57111800 5711180000 571-118-0001 571-118-0000-1 AB1118000 57111800A 571_118_000 571.118.000
+         5711-18-000 571--118-000 571-118-00011 n/a].push("５７１１１８０００", "571\u200B-118-000")
+        .each do |value|
+        it "rejects #{value.inspect} rather than keeping only its digits" do
+          user = create_canada_individual_user(individual_tax_id: nil)
+
+          expect_rejected_before_save(user, individual_tax_id: value)
+        end
+      end
+
+      it "checks a SIN submitted as ssn_last_four, which is stored in the same field" do
+        user = create_canada_individual_user(individual_tax_id: "571118000")
+
+        expect_rejected_before_save(user, ssn_last_four: "571 118 0")
+        expect(stored_individual_tax_id(user)).to eq("571118000")
+      end
+
+      it "treats the grouped form of the stored SIN as unchanged" do
+        user = create_canada_individual_user(individual_tax_id: "571118000")
+        original = user.alive_user_compliance_info
+
+        expect(process_with(user, individual_tax_id: "571-118-000")[:success]).to be true
+        expect(user.reload.alive_user_compliance_info.id).to eq(original.id)
+      end
+
+      it "leaves a stored SIN alone when the save omits it or sends it blank" do
+        user = create_canada_individual_user(individual_tax_id: "571118000")
+
+        expect(StripeMerchantAccountManager).to receive(:handle_new_user_compliance_info).twice
+
+        expect(process_with(user, phone: "+14165550101")[:success]).to be true
+        expect(process_with(user, phone: "+14165550102", individual_tax_id: "")[:success]).to be true
+        expect(stored_individual_tax_id(user)).to eq("571118000")
+      end
+
+      it "still saves other fields for a seller whose stored SIN was truncated, and replaces it once re-entered" do
+        user = create_canada_individual_user(individual_tax_id: "5711180")
+
+        allow(StripeMerchantAccountManager).to receive(:handle_new_user_compliance_info)
+
+        expect(process_with(user, phone: "+14165550101")[:success]).to be true
+        expect(stored_individual_tax_id(user)).to eq("5711180")
+
+        expect_stripe_to_receive_id_number("571118000")
+        expect(process_with(user, individual_tax_id: "571-118-000")[:success]).to be true
+        expect(stored_individual_tax_id(user)).to eq("571118000")
+      end
+
+      it "keeps the browser's bounds and message identical to this guard's" do
+        helper = Rails.root.join("app/javascript/utils/canadaSin.ts").read
+
+        expect(helper).to include("CANADA_SIN_DIGITS = #{Compliance::CanadaSin::DIGIT_COUNT}")
+        browser_pattern = helper[%r{CANADA_SIN_PATTERN = /(.+)/u;}, 1]
+        expect(browser_pattern).to eq(Compliance::CanadaSin::PATTERN.source.sub('\A', "^").sub('\z', "$"))
+        expect(helper).to include('CANADA_SIN_WHITESPACE = /[\s\u0085]/gu;')
+        expect(Compliance::CanadaSin::WHITESPACE.source).to eq('[[:space:]\uFEFF]')
+        expect(helper).to include("must be exactly ${CANADA_SIN_DIGITS} digits (for example, 123-456-789)")
+        expect(Compliance::CanadaSin::ERROR_MESSAGE).to include("must be exactly 9 digits (for example, 123-456-789)")
+      end
+
+      it "does not apply to a company whose representative lives in Canada but is registered elsewhere" do
+        user = create(:user).tap do |u|
+          create(:user_compliance_info_business, user: u, country: "Canada", business_country: "United States")
+        end
+
+        expect(StripeMerchantAccountManager).to receive(:handle_new_user_compliance_info)
+
+        params = ActionController::Parameters.new(is_business: true, individual_tax_id: "AB-123456")
+        expect(described_class.new(compliance_params: params, user:).process[:success]).to be true
+        expect(stored_individual_tax_id(user)).to eq("AB-123456")
+      end
+    end
 
     context "with a Guatemalan individual" do
       let!(:user) do

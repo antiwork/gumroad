@@ -71,11 +71,18 @@ RSpec.describe Marketing::Eligibility do
       expect(described_class.enabled_for?(seller, flag: :relaunch)).to eq(true)
     end
 
-    it "assigns nobody: a seller outside the cohort is not in the trial" do
+    it "excludes a seller outside the cohort, even with the flag on for everyone" do
+      Feature.activate(:relaunch)
+
+      expect(described_class.enabled_for?(seller, flag: :relaunch)).to eq(false)
+      expect(Marketing::HoldoutAssignment.where(user_id: seller.id).count).to eq(0)
+    end
+
+    it "reaches a cohort treatment seller under a global flag" do
+      create(:marketing_holdout_assignment, user: seller, program:, marketing_holdout: false)
       Feature.activate(:relaunch)
 
       expect(described_class.enabled_for?(seller, flag: :relaunch)).to eq(true)
-      expect(Marketing::HoldoutAssignment.where(user_id: seller.id).count).to eq(0)
     end
 
     it "still fails closed when the flag read stalls" do

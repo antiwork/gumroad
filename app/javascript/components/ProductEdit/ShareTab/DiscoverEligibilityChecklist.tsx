@@ -54,7 +54,7 @@ const CRITERIA: { key: string; label: string; fix: string }[] = [
   {
     key: "user_compliant",
     label: "Your account is still under risk review.",
-    fix: "Discover stays off until the review finishes.",
+    fix: "Discover stays off until the review finishes. Connecting your largest social account in payouts settings gives the review more to go on.",
   },
 ];
 

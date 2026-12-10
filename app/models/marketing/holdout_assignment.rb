@@ -95,6 +95,12 @@ class Marketing::HoldoutAssignment < ApplicationRecord
     Digest::SHA256.hexdigest("#{RELAUNCH_V1}:v1:#{gmv_band}:#{dormancy_band}:#{seller_id}").to_i(16) % 100
   end
 
+  # Whether the nightly pass has frozen a Relaunch coin for this seller at all: the cohort is the set
+  # of sellers the pass reached, so this says "in the trial" without reading the arm.
+  def self.relaunch_cohort?(seller)
+    exists?(user_id: seller.id, program: RELAUNCH_V1)
+  end
+
   # Treatment/holdout for a seller the Relaunch cohort has not reached reads as no assignment rather
   # than as treatment: the cohort is decided by SellerLifecycleDaily, and this only reports the coin.
   def self.relaunch_holdout?(seller)
