@@ -73,6 +73,8 @@ module StripeBeneficialOwnersManager
     validate_colombia_id_number!(params, user)
     validate_dominican_republic_cie!(params, user)
     validate_pakistan_cnic!(params, user)
+    validate_canada_sin!(params, user)
+    validate_uae_emirates_id!(params, user)
     person_params = build_person_params(params, user, action: :create)
     person = Stripe::Account.create_person(stripe_account.charge_processor_merchant_id, person_params)
     serialize(person)
@@ -90,6 +92,8 @@ module StripeBeneficialOwnersManager
       validate_colombia_id_number!(params, user)
       validate_dominican_republic_cie!(params, user)
       validate_pakistan_cnic!(params, user)
+      validate_canada_sin!(params, user)
+      validate_uae_emirates_id!(params, user)
       person_params = build_person_params(params, user, action: :update)
     end
 
@@ -258,14 +262,38 @@ module StripeBeneficialOwnersManager
   end
   private_class_method :validate_pakistan_cnic!
 
-  # A foreign owner of a PK business supplies their own document, not a CNIC.
+  def self.validate_canada_sin!(params, user)
+    return unless domestic_owner?(params, user, Compliance::Countries::CAN.alpha2)
+    id_number = params[:id_number].to_s
+    return if id_number.strip.blank?
+    return if Compliance::CanadaSin.valid?(id_number)
+    raise InvalidFieldError, Compliance::CanadaSin::ERROR_MESSAGE
+  end
+  private_class_method :validate_canada_sin!
+
+  def self.validate_uae_emirates_id!(params, user)
+    return unless domestic_owner?(params, user, Compliance::Countries::ARE.alpha2)
+    id_number = params[:id_number].to_s
+    return if id_number.strip.blank?
+    return if Compliance::UaeEmiratesId.valid?(id_number)
+    raise InvalidFieldError, Compliance::UaeEmiratesId::ERROR_MESSAGE
+  end
+  private_class_method :validate_uae_emirates_id!
+
+  # A foreign owner of a business in one of these countries supplies their own document (a passport
+  # number, say), not the local tax ID, so the local shape check does not apply to them.
   def self.cnic_owner?(params, user)
-    return false unless user.alive_user_compliance_info&.legal_entity_country_code == Compliance::Countries::PAK.alpha2
-    address = params[:address]
-    owner_country = (address[:country].to_s.strip.presence if address.is_a?(Hash) || address.is_a?(ActionController::Parameters))
-    owner_country.nil? || owner_country == Compliance::Countries::PAK.alpha2
+    domestic_owner?(params, user, Compliance::Countries::PAK.alpha2)
   end
   private_class_method :cnic_owner?
+
+  def self.domestic_owner?(params, user, country_alpha2)
+    return false unless user.alive_user_compliance_info&.legal_entity_country_code == country_alpha2
+    address = params[:address]
+    owner_country = (address[:country].to_s.strip.presence if address.is_a?(Hash) || address.is_a?(ActionController::Parameters))
+    owner_country.nil? || owner_country == country_alpha2
+  end
+  private_class_method :domestic_owner?
 
   def self.representative?(person)
     relationship = person.is_a?(Hash) ? person[:relationship] || person["relationship"] : person[:relationship]
@@ -413,6 +441,13 @@ module StripeBeneficialOwnersManager
     # Send the digits the guard counted; Stripe refuses a CO id_number that is not digits-only.
     id_number = Compliance::ColombiaIdNumber.normalize(id_number) if country_code == Compliance::Countries::COL.alpha2
     id_number = Compliance::PakistanCnic.normalize(id_number) if cnic_owner?(params, user)
+    # Same shape of exception for a SIN (3-3-3) and an Emirates ID (3-4-7-1): both are printed with
+    # separators and Stripe's id_number takes the digits only.
+    if domestic_owner?(params, user, Compliance::Countries::CAN.alpha2)
+      id_number = Compliance::CanadaSin.normalize(id_number)
+    elsif domestic_owner?(params, user, Compliance::Countries::ARE.alpha2)
+      id_number = Compliance::UaeEmiratesId.normalize(id_number)
+    end
     if id_number.present?
       if country_code == Compliance::Countries::USA.alpha2 && id_number.length == 4
         hash[:ssn_last_4] = id_number

@@ -1,0 +1,23 @@
+<%= header_section("Your audience is still here.") %>
+<%# Real numbers only, no guilt (gp#5125, section 4). Every figure here is read off the nightly
+    lifecycle row, so a seller who reads the mail sees the same counts their dashboard shows. %>
+<div>
+  <p>
+    <% if @audience_count.positive? %>
+      <%= number_with_delimiter(@audience_count) %>
+      <%= @audience_count == 1 ? "person has bought from you or follows you." : "people have bought from you or follow you." %>
+    <% else %>
+      Your customers and followers are on your list.
+    <% end %>
+    <% if @last_sale_at.present? %>
+      It has been <%= distance_of_time_in_words(@last_sale_at, @now) %> since your last sale.
+    <% end %>
+  </p>
+  <p>
+    A relaunch is one email to the people who already know your work. Nothing goes out until
+    you press send.
+  </p>
+  <p class="actions">
+    <a class="button primary" href="<%= @composer_link %>">Write your relaunch email</a>
+  </p>
+</div>

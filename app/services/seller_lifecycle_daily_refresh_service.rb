@@ -19,6 +19,12 @@ class SellerLifecycleDailyRefreshService
   ACTIVE_WINDOW = 60.days
   LAPSED_WINDOW = 180.days
   DEMAND_WINDOW = 24.hours
+  # The plan's demand signal is more than 50 page views on a dormant product (gp#5125 section 4).
+  # The read below is per seller over their whole catalogue, and the signal is only raised for a
+  # seller this pass did not call active: an active seller has a sale to prove demand already, and
+  # skipping them keeps the query off the sellers with the longest view history.
+  PAGE_VIEW_SIGNAL_THRESHOLD = 50
+  PAGE_VIEW_WINDOW = 30.days
   # A trailing-90-day "drop" below this is one cheap sale moving, not a seller going quiet.
   AT_RISK_FLOOR_CENTS = 10_000
   NET_GMV = "price_cents - fee_cents"
@@ -99,26 +105,35 @@ class SellerLifecycleDailyRefreshService
       last_sales = last_sales_for(ids, windows)
       audience = Follower.active.where(followed_id: ids).group(:followed_id).count
       installments = Installment.where(seller_id: ids).group(:seller_id).maximum(:published_at)
+      lapsed_buyers = lapsed_buyer_counts(ids)
       demand = demand_signals(ids)
       accounts = User.where(id: ids)
                      .pluck(:id, :last_sign_in_at, :confirmed_at, :deleted_at, :user_risk_state, :banned_at)
                      .index_by(&:first)
+      states = ids.index_with do |id|
+        _30d, gmv_90d, _365d, gmv_prior_90d, = windows.fetch(id, [0, 0, 0, 0])
+        state_for(last_sales[id], gmv_90d, gmv_prior_90d)
+      end
+      busy_products = page_view_sellers(ids.reject { |id| states[id] == "active" })
 
       ids.map do |id|
         last_sale_at = last_sales[id]
         gmv_30d, gmv_90d, gmv_365d, gmv_prior_90d, = windows.fetch(id, [0, 0, 0, 0])
         account = accounts[id]
-        signals = demand[id]
+        state = states[id]
+        signals = demand.fetch(id, [])
+        signals += ["page_views"] if busy_products.include?(id)
 
         {
           user_id: id,
-          state: state_for(last_sale_at, gmv_90d, gmv_prior_90d),
+          state:,
           last_sale_at: last_sale_at,
           net_gmv_30d_cents: gmv_30d.to_i,
           net_gmv_90d_cents: gmv_90d.to_i,
           net_gmv_365d_cents: gmv_365d.to_i,
           net_gmv_prior_90d_cents: gmv_prior_90d.to_i,
           reachable_audience_count: audience.fetch(id, 0),
+          lapsed_buyer_count: lapsed_buyers.fetch(id, 0),
           last_installment_sent_at: installments[id],
           last_sign_in_at: account&.second,
           send_eligible: send_eligible?(account),
@@ -191,6 +206,43 @@ class SellerLifecycleDailyRefreshService
                      .distinct.pluck("links.user_id").each { |id| signals[id] << "wishlist_add" }
 
       signals
+    end
+
+    # The count the lifecycle email quotes ("1,840 customers can still hear from you", gp#5125
+    # section 4): the seller's own buyers whose last purchase is older than LAPSED_WINDOW. It is read
+    # off audience_members, one row per (seller, email), so it counts people and not order rows, and
+    # `max_purchase_created_at` is a column on that row: no purchase history is walked here.
+    # Members with no purchase at all are followers, and already counted in reachable_audience_count.
+    def lapsed_buyer_counts(ids)
+      AudienceMember.where(seller_id: ids)
+                    .where("max_purchase_created_at < ?", now - LAPSED_WINDOW)
+                    .group(:seller_id)
+                    .count
+    end
+
+    # Sellers with more than PAGE_VIEW_SIGNAL_THRESHOLD page views on their products in the window.
+    # Views live in Elasticsearch (ProductPageView), never in MySQL, so this is one bucketed count
+    # per batch rather than a join into a frozen table.
+    #
+    # A failed read answers "no seller", not an error: the pass still has to write the row, and a
+    # missing signal on one night must not abort the whole night's table. The failure goes to Sentry
+    # so a broken or missing index is visible instead of silently reading as "no traffic".
+    def page_view_sellers(ids)
+      return Set.new if ids.empty?
+
+      body = {
+        size: 0,
+        query: { bool: { filter: [
+          { terms: { seller_id: ids } },
+          { range: { timestamp: { gte: (now - PAGE_VIEW_WINDOW).iso8601 } } },
+        ] } },
+        aggs: { by_seller: { terms: { field: "seller_id", size: ids.size, min_doc_count: PAGE_VIEW_SIGNAL_THRESHOLD + 1 } } },
+      }
+      buckets = EsClient.search(index: ProductPageView.index_name, body:)["aggregations"]["by_seller"]["buckets"]
+      buckets.map { |bucket| bucket["key"] }.to_set
+    rescue Elasticsearch::Transport::Transport::Error, Faraday::ConnectionFailed, Faraday::TimeoutError => e
+      ErrorNotifier.notify(e, service: self.class.name, read: "product_page_views", sellers: ids.size)
+      Set.new
     end
 
     def state_for(last_sale_at, gmv_90d, gmv_prior_90d)

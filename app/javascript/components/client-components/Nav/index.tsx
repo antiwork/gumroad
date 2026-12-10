@@ -388,7 +388,7 @@ export const Nav = (props: Props) => {
   // On trial: a horizontal header on wide screens. Phones keep the drawer either way.
   const headerNav = !!loggedInUser?.headerNav;
   // Kept from the top bar trial, for its sellers: on a phone, the wordmark and a create menu in the black bar.
-  const phoneCreateBar = !!loggedInUser?.phoneCreateBar && !headerNav;
+  const phoneBar = !!loggedInUser?.dashboardTrial && !headerNav;
   // The header drops links from the end when it runs out of room, so the core ones go first.
   const isCore = (item: NavItem) => CORE_ITEMS.includes(item.key);
   const headerLinks = [...pinned.filter(isCore), ...pinned.filter((item) => !isCore(item))];
@@ -420,7 +420,7 @@ export const Nav = (props: Props) => {
       <NavFramework
         footer={<NavbarFooter />}
         headerAction={
-          phoneCreateBar ? (
+          phoneBar ? (
             <>
               <OmnibarTrigger
                 variant="icon"
@@ -433,7 +433,7 @@ export const Nav = (props: Props) => {
             <OmnibarTrigger variant="icon" onOpen={omnibar.show} />
           )
         }
-        wordmark={phoneCreateBar}
+        wordmark={phoneBar}
         search={
           // The sidebar is too narrow for "Search", the shortcut and a microphone: the label was cut to "S…".
           // The open bar has the microphone and says it takes questions.

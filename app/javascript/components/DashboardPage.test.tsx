@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -80,6 +80,7 @@ const loggedInUser: LoggedInUser = {
   promotedNavItems: [],
   lazyLoadOffscreenDiscoverImages: false,
   headerNav: false,
+  dashboardTrial: false,
 };
 
 const minor: CurrentSeller = {
@@ -238,7 +239,7 @@ describe("DashboardPage getting started", () => {
 describe("DashboardPage New product button", () => {
   const creator: LoggedInUser = {
     ...loggedInUser,
-    policies: { ...loggedInUser.policies, product: { create: true } },
+    policies: { ...loggedInUser.policies, product: { create: true }, settings_payments_user: { show: true } },
   };
   it("shows beside the sidebar", () => {
     renderDashboard(minor, {}, creator);
@@ -252,5 +253,99 @@ describe("DashboardPage New product button", () => {
 
     const wrapper = screen.getByRole("link", { name: "New product" }).parentElement;
     expect(wrapper?.className.split(" ")).toContain("lg:hidden");
+  });
+
+  const onboarding: Partial<DashboardPageProps> = {
+    getting_started_dismissed: false,
+    getting_started_stats: { first_product: false },
+    new_seller_path: {
+      steps: [
+        {
+          key: "thank_buyers",
+          title: "Thank your first buyers",
+          description: "Send a short thank-you email.",
+          link: "/emails/new",
+          done: false,
+          locked: false,
+        },
+      ],
+    },
+    social_connections: [{ name: "X", connected: false }],
+    setup_guide: {
+      steps: [
+        {
+          key: "first_product",
+          title: "Create your first product",
+          description: "Start with a draft.",
+          link: "/products/new",
+          cta: "New product",
+          done: false,
+          locked: false,
+          optional: false,
+        },
+        {
+          key: "social",
+          title: "Connect a social account",
+          description: "If we ever review your account, it gives us more to go on.",
+          link: "/settings/social_connections",
+          cta: "Connect an account",
+          done: false,
+          locked: false,
+          optional: true,
+        },
+      ],
+    },
+  };
+
+  it("gives the trial one guide in place of the path after a first sale, the checklist and the social card", () => {
+    renderDashboard(minor, onboarding, { ...creator, dashboardTrial: true });
+
+    const guide = within(screen.getByRole("region", { name: "Getting started" }));
+    expect(guide.getAllByRole("listitem")).toHaveLength(1);
+    expect(guide.getByRole("link", { name: "New product" }).getAttribute("href")).toBe("/products/new");
+    expect(screen.queryByText("Your next steps after the first sale")).toBeNull();
+    expect(screen.queryByText("Welcome aboard")).toBeNull();
+    expect(screen.queryByText("Connect a social account (optional)")).toBeNull();
+    // The guide's first step starts a product, so the placeholder stays away.
+    expect(screen.queryByRole("link", { name: "Create your first product" })).toBeNull();
+
+    // The same props without the trial keep all three blocks and never the guide.
+    cleanup();
+    renderDashboard(minor, onboarding, creator);
+    expect(screen.getByText("Your next steps after the first sale")).toBeTruthy();
+    expect(screen.getByText("Welcome aboard")).toBeTruthy();
+    expect(screen.getByText("Connect a social account (optional)")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
+  });
+
+  it("shows a dormant seller the audience they still have, and hides the card for everyone else", () => {
+    const card = {
+      audience_count: 1840,
+      last_sale_at: "2025-11-02T12:00:00Z",
+      composer_path: "/emails/new",
+    };
+
+    renderDashboard(minor, { relaunch_card: card }, creator);
+
+    const region = within(screen.getByTestId("relaunch-card"));
+    expect(region.getByText(/1,840 people have bought from you or follow you/u)).toBeTruthy();
+    expect(region.getByRole("link", { name: "Write your relaunch email" }).getAttribute("href")).toBe("/emails/new");
+
+    cleanup();
+    renderDashboard(minor, { relaunch_card: { ...card, audience_count: 1 } }, creator);
+    const one = within(screen.getByTestId("relaunch-card"));
+    expect(one.getByText(/1 person has bought from you or follows you/u)).toBeTruthy();
+
+    cleanup();
+    renderDashboard(minor, { relaunch_card: null }, creator);
+    expect(screen.queryByTestId("relaunch-card")).toBeNull();
+  });
+
+  it("keeps the first-product placeholder when the trial's guide is dismissed and removes it after creation", () => {
+    renderDashboard(minor, { getting_started_stats: { first_product: false } }, { ...creator, dashboardTrial: true });
+    expect(screen.getByRole("link", { name: "Create your first product" })).toBeTruthy();
+    cleanup();
+    renderDashboard(minor, { getting_started_stats: { first_product: true } }, { ...creator, dashboardTrial: true });
+    expect(screen.queryByRole("link", { name: "Create your first product" })).toBeNull();
   });
 });
