@@ -2,7 +2,7 @@ ARG WEB_BASE_DOCKERFILE_FROM
 FROM ${WEB_BASE_DOCKERFILE_FROM}
 
 # Keep in step with .node-version and docker/base/Dockerfile.
-ARG NODE_VERSION=22.23.4
+ARG NODE_VERSION=22.24.0
 
 # Customizations copied from:
 # https://github.com/circleci/circleci-images/blob/master/shared/images/Dockerfile-basic.template

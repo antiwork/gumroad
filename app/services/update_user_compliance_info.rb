@@ -160,6 +160,9 @@ class UpdateUserComplianceInfo
         emirates_id_error = uae_emirates_id_error(old_compliance_info)
         return { success: false, error_message: emirates_id_error } if emirates_id_error
 
+        canada_id_error = canada_sin_error(old_compliance_info)
+        return { success: false, error_message: canada_id_error } if canada_id_error
+
         dominican_republic_cie_error = dominican_republic_individual_cie_error(old_compliance_info)
         return { success: false, error_message: dominican_republic_cie_error } if dominican_republic_cie_error
 
@@ -416,6 +419,8 @@ class UpdateUserComplianceInfo
       # are printed with dashes, and Stripe's id_number takes the digits only.
       return Compliance::PakistanCnic.normalize(stripped) if country_code == Compliance::Countries::PAK.alpha2
       return Compliance::UaeEmiratesId.normalize(stripped) if country_code == Compliance::Countries::ARE.alpha2
+      # A SIN is printed 3-3-3, so it arrives with spaces or dashes; Stripe takes the digits only.
+      return Compliance::CanadaSin.normalize(stripped) if country_code == Compliance::Countries::CAN.alpha2
       stripped
     end
 
@@ -470,6 +475,17 @@ class UpdateUserComplianceInfo
       return unless individual_id_country_matches?(old_compliance_info, Compliance::Countries::ARE.alpha2)
       return if Compliance::UaeEmiratesId.valid?(submitted)
       Compliance::UaeEmiratesId::ERROR_MESSAGE
+    end
+
+    # A SIN is 9 digits. Without this guard a clipped value (a grouped 123-456-789 cut to
+    # 123-456-7 by an old 9-character cap, then stripped to 7 digits) saves clean and fails at
+    # Stripe on every retry, with only a generic Tax ID message for the seller.
+    def canada_sin_error(old_compliance_info)
+      submitted = submitted_tax_id_for(:individual_tax_id).presence || submitted_tax_id_for(:ssn_last_four).presence
+      return if submitted.blank?
+      return unless individual_id_country_matches?(old_compliance_info, Compliance::Countries::CAN.alpha2)
+      return if Compliance::CanadaSin.valid?(submitted)
+      Compliance::CanadaSin::ERROR_MESSAGE
     end
 
     def dominican_republic_individual_cie_error(old_compliance_info)
