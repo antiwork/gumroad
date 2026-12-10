@@ -10,6 +10,7 @@ class SendgridEventInfo < EmailEventInfo
     @email = event_json["email"]
     @click_url = event_json["url"]
     @installment_id = event_json["installment_id"]
+    @relaunch_recipient_id = event_json["relaunch_recipient_id"]
     @type = TRACKED_EVENTS[MailerInfo::EMAIL_PROVIDER_SENDGRID].invert[event_json["event"]]
     @created_at = Time.zone.at(event_json["timestamp"]) if event_json.key?("timestamp")
     if event_json["type"].present? && event_json["identifier"].present?

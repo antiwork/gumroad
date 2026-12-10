@@ -52,16 +52,6 @@ class RedisKey
     def blast_slice_partition_chunks(blast_id, partition_key) = "blast:#{blast_id}:slice_partition:#{partition_key}:chunks"
     def blast_slice_claim(blast_id, partition_key, chunk_index) = "blast:#{blast_id}:slice_claim:#{partition_key}:#{chunk_index}"
     def blast_slice_partition_mutation_lock(blast_id) = "blast:#{blast_id}:slice_partition_mutation_lock"
-    # The staged Relaunch gate: "<state> <read-at ISO8601>" per blast, and the member ids of the wave
-    # already handed over, so a retry reaches only that wave.
-    def blast_relaunch_wave(blast_id) = "blast:#{blast_id}:relaunch_wave"
-    def blast_relaunch_wave_members(blast_id) = "blast:#{blast_id}:relaunch_wave_members"
-    # The slice partition the first wave cut, so the released send drops that one and not its own.
-    def blast_relaunch_wave_partition(blast_id) = "blast:#{blast_id}:relaunch_wave_partition"
-    # Spam complaints for one post, counted from the provider's callback: the gate's complaint rate
-    # has no column to read, and a complaint is not stored on the sent row.
-    def installment_email_complaints(installment_id) = "installment:#{installment_id}:email_complaints"
-    def installment_email_complaints_seen(installment_id) = "installment:#{installment_id}:email_complaints_seen"
 
     def blast_done_slices(blast_id, partition_key = nil)
       key = "blast:#{blast_id}:done_slices"

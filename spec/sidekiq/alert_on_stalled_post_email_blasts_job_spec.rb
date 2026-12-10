@@ -3,6 +3,13 @@
 require "spec_helper"
 
 describe AlertOnStalledPostEmailBlastsJob do
+  it "continues scanning when a blast has lost its post" do
+    orphan = create(:blast, :just_requested, requested_at: 1.day.ago)
+    orphan.post.delete
+    scan = described_class.new.send(:scan_for_stalled_blasts)
+    expect(scan[:stalled].pluck(:blast)).to include(orphan)
+  end
+
   let(:post) { create(:installment, :published) }
 
   def stalled_blast(requested_hours_ago: 6, post: self.post, delivery_count: 0, started: true)

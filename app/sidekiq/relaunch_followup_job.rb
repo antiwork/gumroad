@@ -45,6 +45,7 @@ class RelaunchFollowupJob
       # there is nobody who opened or did not open, and nothing to follow up.
       regular = post.latest_regular_blast
       return if regular.nil? || regular.first_email_delivered_at.nil?
+      return if post.relaunch? && !regular.completed_at?
       # One resend of a kind is the plan. The seller can already have resent to the non-openers by
       # hand, and a second copy of the same email on the same day reads as a bug to the audience.
       return if post.blasts.resends.where(recipient_filter: @kind).where(requested_at: regular.requested_at..).exists?

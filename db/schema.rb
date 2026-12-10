@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_01_000002) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_01_000003) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -2653,6 +2653,29 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.index ["processor_refund_id"], name: "index_refunds_on_processor_refund_id"
     t.index ["purchase_id"], name: "index_refunds_on_purchase_id"
     t.index ["seller_id", "created_at"], name: "index_refunds_on_seller_id_and_created_at"
+  end
+
+  create_table "relaunch_blast_gates", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "post_email_blast_id", null: false
+    t.string "state", null: false
+    t.datetime "check_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["check_at"], name: "index_relaunch_blast_gates_on_check_at"
+    t.index ["post_email_blast_id"], name: "index_relaunch_blast_gates_on_post_email_blast_id", unique: true
+  end
+
+  create_table "relaunch_blast_recipients", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "relaunch_blast_gate_id", null: false
+    t.bigint "audience_member_id", null: false
+    t.integer "batch_number", null: false
+    t.boolean "processed", default: false, null: false
+    t.boolean "accepted", default: false, null: false
+    t.boolean "delivered", default: false, null: false
+    t.boolean "bounced", default: false, null: false
+    t.boolean "complained", default: false, null: false
+    t.index ["relaunch_blast_gate_id", "audience_member_id"], name: "index_relaunch_wave_members", unique: true
+    t.index ["relaunch_blast_gate_id", "processed", "batch_number"], name: "index_relaunch_pending_batches"
   end
 
   create_table "resource_subscriptions", id: :integer, charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|

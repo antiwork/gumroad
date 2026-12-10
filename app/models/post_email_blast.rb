@@ -166,9 +166,12 @@ class PostEmailBlast < ApplicationRecord
     # Ahead of the pending count: a chunk mid-call when the newsletter retired can still settle into it.
     return "stopped" if expired_at.present? && expiry_reason == EXPIRY_NEWSLETTER_RETIRED
     return "paused" if expired_at.present? && expiry_reason == EXPIRY_RELAUNCH_GATE
-    # The staged Relaunch gate holds the rest of the list after its first wave. The pending count is
-    # zero once the wave is out, which would otherwise read as a finished send.
-    return "awaiting_release" if post.relaunch? && RelaunchBlastGate.awaiting_gate?(self)
+    if !expired_at? && post&.relaunch?
+      case RelaunchBlastGate.where(post_email_blast_id: id).pick(:state)
+      when "sending" then return "sending"
+      when "awaiting", "held" then return "awaiting_release"
+      end
+    end
     return "sent" if remaining_recipient_count&.<=(0)
     return "too_few_recipients" if expired_at.present? && expiry_reason == EXPIRY_TOO_FEW_RECIPIENTS
     return (expiry_reason == EXPIRY_ABANDONED ? "abandoned" : "expired") if expired_at.present?

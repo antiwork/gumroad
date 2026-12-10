@@ -1,3 +1,8 @@
+check_relaunch_blast_gates:
+  cron: "*/5 * * * *"
+  class: RelaunchBlastGateJob
+  description: Dispatches due first waves and evaluates their delivery outcomes
+
 recover_pending_refund_fee_retention:
   cron: "0 * * * *"
   class: RecoverPendingRefundFeeRetentionJob

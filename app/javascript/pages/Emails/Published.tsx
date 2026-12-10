@@ -152,9 +152,9 @@ export default function EmailsPublished() {
       case "stopped":
         return `This newsletter was retired, so we stopped sending this email.${delivery.delivered_count === null ? "" : ` ${people(delivery.delivered_count)} got it.`}`;
       case "paused":
-        return `We sent this email to a small part of your audience first, and its bounce and complaint rates were too high to send the rest.${delivery.delivered_count === null ? "" : ` ${people(delivery.delivered_count)} got it.`}`;
+        return "We stopped this email after checking the first group. We won’t send the rest.";
       case "awaiting_release":
-        return `We sent this email to a small part of your audience first and are watching how it does before sending the rest.${delivery.delivered_count === null ? "" : ` ${people(delivery.delivered_count)} have it so far.`}`;
+        return "We’re checking delivery to the first group before sending the rest.";
       case "incomplete": {
         // Emailed shows the post's total, which can differ from this send's own count after a
         // resend; repeat the count only when it adds something.

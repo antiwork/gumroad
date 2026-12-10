@@ -54,7 +54,7 @@ class EmailEventInfo
   PIRACY_REPORT_MAILER = "PiracyReportMailer"
   PIRACY_NOTICE_MAILER_METHOD = "notice"
 
-  attr_reader :mailer_method, :mailer_class, :installment_id, :click_url
+  attr_reader :mailer_method, :mailer_class, :installment_id, :click_url, :relaunch_recipient_id
 
   def click_url_as_engagement_key
     @_click_url_as_engagement_key ||= begin

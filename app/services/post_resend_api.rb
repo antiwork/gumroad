@@ -96,6 +96,10 @@ class PostResendApi
         email_provider: MailerInfo::EMAIL_PROVIDER_RESEND,
       )
 
+      if recipient[:relaunch_recipient_id]
+        headers[MailerInfo.header_name(:relaunch_recipient_id)] = MailerInfo.encrypt(recipient[:relaunch_recipient_id])
+      end
+
       email = {
         from: from_address_with_name(@post.seller.name, from_email_address),
         reply_to: @post.reply_to_email,

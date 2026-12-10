@@ -456,8 +456,8 @@ describe("ShareYourLaunchCard", () => {
       "Not sent",
       "Your launch email about Gumstein Letters wasn't sent because fewer than 5 customers matched its filters.",
     ],
-    ["paused", "Paused", "its bounce and complaint rates were too high to send the rest"],
-    ["awaiting_release", "Awaiting release", "are watching how it does before sending the rest"],
+    ["paused", "Paused", "We won’t send the rest"],
+    ["awaiting_release", "Awaiting release", "first group before sending the rest"],
   ] as const)("shows truthful %s email state", async (state, label, summary) => {
     await renderCard([
       emailChannel({ draft: { id: "draft1", subject: "Gumstein Letters", state, edit_url: "/emails/draft1/edit" } }),

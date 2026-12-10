@@ -21,7 +21,8 @@ module MailerHelper
   # A Relaunch send leaves from the relaunch subdomain instead, so a poor audience spends that
   # domain's reputation rather than the one that carries receipts (gp#5672).
   def relaunch_from_email_address(username = nil)
-    "#{username.presence || "creators"}@#{RELAUNCH_MAIL_DOMAIN}"
+    domain = RELAUNCH_MAIL_DOMAIN.presence || raise("Configure the isolated Relaunch mail domain")
+    "#{username.presence || "creators"}@#{domain}"
   end
 
   # Resend parses the From header itself, so a display name containing an RFC 5322

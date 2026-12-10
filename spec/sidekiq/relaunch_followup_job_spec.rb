@@ -34,6 +34,13 @@ describe RelaunchFollowupJob do
     )
   end
 
+  it "waits for a staged original send to finish before booking a follow-up" do
+    post.update!(relaunch_send: true)
+    expect { perform }.not_to change(PostEmailBlast.resends, :count)
+    post.latest_regular_blast.update!(completed_at: Time.current)
+    expect { perform }.to change(PostEmailBlast.resends, :count).by(1)
+  end
+
   it "books one resend of the seller's own email, and hands it to the normal send path" do
     expect { perform }.to change { PostEmailBlast.count }.by(1)
 

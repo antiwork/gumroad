@@ -1,0 +1,128 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+describe SendRelaunchWaveJob do
+  let(:seller) { create(:named_user) }
+  let(:post) { create(:audience_post, :published, seller:, relaunch_send: true) }
+  let(:blast) { create(:blast, :just_requested, post:) }
+  let(:gate) { RelaunchBlastGate.find_by!(post_email_blast: blast) }
+
+  before do
+    PostResendApi.mails.clear
+    PostSendgridApi.mails.clear
+    stub_const("RelaunchBlastGate::MIN_STAGED_AUDIENCE", 20)
+  end
+
+  def start_wave
+    SendPostBlastEmailsJob.new.perform(blast.id)
+  end
+
+  def resend_event(type, email, mail)
+    HandleResendEventJob.new.perform(
+      "type" => "email.#{type}",
+      "data" => { "to" => [email], "created_at" => Time.current.iso8601,
+                  "headers" => mail.fetch(:headers).map { |name, value| { "name" => name, "value" => value } } }
+    )
+  end
+
+  def evaluate_wave
+    travel_to(gate.reload.check_at + 1.second) { RelaunchBlastGateJob.new.perform(gate.id) }
+  end
+
+  it "stops after every follower in the first wave bounces" do
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    described_class.drain
+    expect(PostResendApi.mails.size).to eq(3)
+    PostResendApi.mails.each { |email, mail| resend_event("bounced", email, mail) }
+    expect(gate.report.to_h).to eq(accepted: 3, delivered: 0, bounced: 3, complained: 0)
+
+    evaluate_wave
+    start_wave
+
+    expect(blast.reload.delivery_status).to eq("paused")
+    expect(PostResendApi.mails.size).to eq(3)
+  end
+
+  it "keeps the hold after an unsubscribe and ignores first-wave jobs after release" do
+    followers = create_list(:active_follower, 20, user: seller)
+    start_wave
+    described_class.drain
+    followers.find { |follower| !PostResendApi.mails.key?(follower.email) }.mark_deleted!
+    start_wave
+    expect(PostResendApi.mails.size).to eq(3)
+
+    PostResendApi.mails.each { |email, mail| resend_event("delivered", email, mail) }
+    expect(gate.report.delivered).to eq(3)
+    expect(blast.reload.delivery_status).to eq("awaiting_release")
+    evaluate_wave
+    described_class.new.perform(gate.id, 0)
+    expect(blast.reload.completed_at).to be_nil
+    start_wave
+    expect(PostResendApi.mails.size).to eq(19)
+    expect(blast.reload.completed_at).to be_present
+  end
+
+  it "sends no queued first-wave batches after a stop" do
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    RelaunchBlastGate.stop!(blast.id)
+    described_class.drain
+    expect(PostResendApi.mails).to be_empty
+    expect(blast.reload.delivery_status).to eq("paused")
+  end
+
+  it "holds an accepted wave with missing callbacks and ignores events for a different blast" do
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    described_class.drain
+    other = RelaunchBlastGate.create!(post_email_blast: create(:blast, post:), state: :awaiting)
+    other.recipients.create!(audience_member_id: 100, batch_number: 0, accepted: true, bounced: true)
+    evaluate_wave
+    expect(gate.reload).to be_held
+    expect(gate.report.bounced).to eq(0)
+    expect(blast.reload.completed_at).to be_nil
+  end
+
+  it "records SendGrid complaints once and uses the configured Relaunch domain and pool" do
+    stub_const("RelaunchBlastGate::MIN_STAGED_AUDIENCE", 1)
+    follower = create(:active_follower, email: "person@gmx.de", user: seller)
+    start_wave
+    expect_any_instance_of(PostSendgridApi).to receive(:build_mail).and_wrap_original do |method|
+      method.call.tap { |payload| expect(payload.fetch("ip_pool_name")).to eq("relaunch-test") }
+    end
+    described_class.drain
+    mail = PostSendgridApi.mails.fetch(follower.email)
+    expect(mail.fetch(:from)).to eq("#{seller.username}@#{RELAUNCH_MAIL_DOMAIN}")
+    event = mail.fetch(:custom_args).stringify_keys.merge("event" => "spamreport", "email" => follower.email)
+    2.times { HandleSendgridEventJob.new.perform("_json" => [event]) }
+    expect(gate.report.complained).to eq(1)
+    evaluate_wave
+    expect(blast.reload.delivery_status).to eq("paused")
+  end
+
+  it "does not stage a small audience or a quota-deferred blast" do
+    create_list(:active_follower, 2, user: seller)
+    allow(SellerLargeBlastQuota).to receive(:allow?).and_return(false)
+    start_wave
+    expect(PostResendApi.mails).to be_empty
+    expect(RelaunchBlastGate.count).to eq(0)
+    allow(SellerLargeBlastQuota).to receive(:allow?).and_return(true)
+    start_wave
+    expect(PostResendApi.mails.size).to eq(2)
+    expect(RelaunchBlastGate.count).to eq(0)
+  end
+
+  it "retries a failed callback write and counts duplicate Resend complaints once" do
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    described_class.drain
+    email, mail = PostResendApi.mails.first
+    allow(RelaunchBlastRecipient).to receive(:record).and_raise(ActiveRecord::ConnectionNotEstablished)
+    expect { resend_event("complained", email, mail) }.to raise_error(ActiveRecord::ConnectionNotEstablished)
+    allow(RelaunchBlastRecipient).to receive(:record).and_call_original
+    2.times { resend_event("complained", email, mail) }
+    expect(gate.report.complained).to eq(1)
+  end
+end

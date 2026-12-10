@@ -963,6 +963,8 @@ class Installment < ApplicationRecord
   # Whether a "resend to non-openers" blast is applicable to this post. A post whose send
   # expired and never reached anyone has no non-openers.
   def resendable_to_non_openers?
+    return false if relaunch? && !latest_regular_blast&.completed_at?
+
     published? && send_emails? && (seller_or_product_or_variant_type? || audience_type?) && !never_reached_anyone?
   end
 

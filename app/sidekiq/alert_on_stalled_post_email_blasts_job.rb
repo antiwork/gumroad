@@ -135,14 +135,12 @@ class AlertOnStalledPostEmailBlastsJob
         .includes(:post)
         .where(completed_at: nil, expired_at: nil)
         .where(requested_at: LOOKBACK.ago..STALL_THRESHOLD.ago)
+        .where.not(id: RelaunchBlastGate.holding_remainder.select(:post_email_blast_id))
         .order(requested_at: :desc)
         .limit(MAX_CANDIDATES_SCANNED + 1)
         .to_a
       truncated = candidates.size > MAX_CANDIDATES_SCANNED
       candidates = candidates.first(MAX_CANDIDATES_SCANNED)
-      # A staged Relaunch send is incomplete on purpose: its first wave is out and the gate holds the
-      # rest, so a resume here could only re-send the wave it already sent. The gate's own job owns it.
-      candidates = candidates.reject { |blast| blast.post.relaunch? && RelaunchBlastGate.awaiting_gate?(blast) }
       return { stalled: [], truncated: } if candidates.empty?
 
       @dead_entries = dead_blast_entries

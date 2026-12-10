@@ -66,9 +66,9 @@ const EMAIL_DRAFT_SUMMARY: Record<NonNullable<MarketingChannel["draft"]>["state"
   too_few_recipients: (subject) =>
     `Your launch email about ${subject} wasn't sent because fewer than ${MINIMUM_BEHAVIOR_SEGMENT_SIZE} customers matched its filters. Check delivery details in Emails.`,
   paused: (subject) =>
-    `We sent your launch email about ${subject} to a small part of your audience first, and its bounce and complaint rates were too high to send the rest. Check delivery details in Emails.`,
+    `We stopped your launch email about ${subject} after checking the first group. We won’t send the rest. Check delivery details in Emails.`,
   awaiting_release: (subject) =>
-    `We sent your launch email about ${subject} to a small part of your audience first and are watching how it does before sending the rest. Check delivery details in Emails.`,
+    `We’re checking delivery of your launch email about ${subject} to the first group before sending the rest. Check delivery details in Emails.`,
   sent: (subject) => `Email processing is complete for ${subject}. Check delivery details in Emails.`,
 };
 

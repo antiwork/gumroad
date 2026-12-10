@@ -10,7 +10,7 @@ module MailerInfo
   SENDGRID_X_SMTPAPI_HEADER = "X-SMTPAPI"
 
   FIELD_NAMES = %i[
-    email_provider environment category mailer_class mailer_method mailer_args purchase_id charge_id workflow_ids post_id follower_id affiliate_id
+    email_provider environment category mailer_class mailer_method mailer_args purchase_id charge_id workflow_ids post_id follower_id affiliate_id relaunch_recipient_id
   ].freeze
 
   FIELD_EMAIL_PROVIDER = :email_provider

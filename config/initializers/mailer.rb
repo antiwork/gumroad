@@ -13,10 +13,8 @@ else
   CUSTOMERS_MAIL_DOMAIN = GlobalConfig.get("CUSTOMERS_MAIL_DOMAIN_DEV", "staging.customers.gumroad.com")
 end
 
-# Relaunch mail leaves from its own subdomain, so a poor audience costs that domain's reputation and
-# not the one that carries receipts and other creator mail (gp#5672). Same Resend account, different
-# sending domain, and therefore a separate IP pool and bounce history.
-RELAUNCH_MAIL_DOMAIN = GlobalConfig.get("RELAUNCH_MAIL_DOMAIN", "relaunch.gumroad.com")
+# Set this after both providers authenticate the domain and Resend assigns the dedicated IP.
+RELAUNCH_MAIL_DOMAIN = GlobalConfig.get("RELAUNCH_MAIL_DOMAIN")
 
 SENDGRID_SMTP_ADDRESS = GlobalConfig.get("SENDGRID_SMTP_ADDRESS", "smtp.sendgrid.net")
 RESEND_SMTP_ADDRESS = GlobalConfig.get("RESEND_SMTP_ADDRESS", "smtp.resend.com")

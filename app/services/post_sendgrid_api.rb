@@ -82,12 +82,15 @@ class PostSendgridApi
     fetch_rendered_template
 
     from = SendGrid::Email.new(
-      email: creators_from_email_address(@post.seller.username),
+      email: @post.relaunch? ? relaunch_from_email_address(@post.seller.username) : creators_from_email_address(@post.seller.username),
       name: from_email_address_name(@post.seller.name)
     )
     reply_to = SendGrid::Email.new(email: @post.reply_to_email)
 
     mail = SendGrid::Mail.new
+    if @post.relaunch?
+      mail.ip_pool_name = GlobalConfig.get("RELAUNCH_SENDGRID_IP_POOL").presence || raise("Configure the Relaunch SendGrid IP pool")
+    end
     mail.from = from
     mail.subject = @post.subject
     mail.reply_to = reply_to
@@ -173,6 +176,9 @@ class PostSendgridApi
         personalization.add_substitution SendGrid::Substitution.new(key:, value:)
       end
 
+      if recipient[:relaunch_recipient_id]
+        personalization.add_custom_arg SendGrid::CustomArg.new(key: "relaunch_recipient_id", value: recipient[:relaunch_recipient_id].to_s)
+      end
       %i[purchase subscription follower affiliate].each do |record_name|
         personalization.add_custom_arg(SendGrid::CustomArg.new(key: "#{record_name}_id", value: recipient[record_name].id)) if recipient[record_name]
       end
