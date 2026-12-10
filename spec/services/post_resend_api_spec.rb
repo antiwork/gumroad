@@ -552,7 +552,7 @@ describe PostResendApi, :freeze_time do
       @post.save!
       response = double(success?: true)
       expect(Resend::Emails).to receive(:send).with(
-        a_hash_including(from: %("#{@seller.name}" <#{@seller.username}@#{RELAUNCH_MAIL_DOMAIN}>))
+        a_hash_including(from: "#{@seller.name} <#{@seller.username}@#{RELAUNCH_MAIL_DOMAIN}>")
       ).and_return(response)
 
       send_emails(recipients: [{ email: "c1@example.com" }])
@@ -560,7 +560,7 @@ describe PostResendApi, :freeze_time do
 
     it "sends an ordinary post from the creator contacting customers domain" do
       expect(Resend::Emails).to receive(:send).with(
-        a_hash_including(from: %("#{@seller.name}" <#{@seller.username}@#{CREATOR_CONTACTING_CUSTOMERS_MAIL_DOMAIN}>))
+        a_hash_including(from: "#{@seller.name} <#{@seller.username}@#{CREATOR_CONTACTING_CUSTOMERS_MAIL_DOMAIN}>")
       ).and_return(double(success?: true))
 
       send_emails(recipients: [{ email: "c1@example.com" }])
