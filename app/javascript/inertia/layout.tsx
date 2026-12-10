@@ -5,7 +5,7 @@ import MetaTags, { type MetaTag } from "$app/layouts/components/MetaTags";
 
 import { Nav } from "$app/components/client-components/Nav";
 import { CurrentSellerProvider, parseCurrentSeller } from "$app/components/CurrentSeller";
-import { HeaderNavContext } from "$app/components/HeaderNavContext";
+import { HeaderNavContext, PhoneBarContext } from "$app/components/HeaderNavContext";
 import { type LoggedInUser, LoggedInUserProvider, parseLoggedInUser } from "$app/components/LoggedInUser";
 import { PageSearchProvider } from "$app/components/PageSearch";
 import { PageSlotsProvider, usePageSlotRefs } from "$app/components/PageSlots";
@@ -77,7 +77,17 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 <HeaderNavContext.Provider
                   value={!!loggedInUser?.headerNav && !!logged_in_user && !is_mobile_app_web_view}
                 >
-                  {children}
+                  {/* The phone bar kept from the top bar trial: the page shows its own title. */}
+                  <PhoneBarContext.Provider
+                    value={
+                      !!loggedInUser?.dashboardTrial &&
+                      !loggedInUser.headerNav &&
+                      !!logged_in_user &&
+                      !is_mobile_app_web_view
+                    }
+                  >
+                    {children}
+                  </PhoneBarContext.Provider>
                 </HeaderNavContext.Provider>
                 <PageFooterSlot />
               </main>

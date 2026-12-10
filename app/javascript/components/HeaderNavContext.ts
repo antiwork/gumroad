@@ -4,6 +4,11 @@ import * as React from "react";
 // A context, not the logged-in user: shared UI components also render on pages with no user.
 export const HeaderNavContext = React.createContext(false);
 
+// True where a phone's bar shows the wordmark instead of the page's title (the phone bar kept from
+// the top bar trial), so the page shows its own title. A context like HeaderNavContext: the page
+// header renders in tests and embeds with no logged-in user around it.
+export const PhoneBarContext = React.createContext(false);
+
 // Inside a page header under the horizontal header, tabs are plain text with an underline, like
 // the header's own links, in place of pills: on the actions' "row", or "stacked" under a title.
 // On a phone they leave the page for the nav's "menu".
