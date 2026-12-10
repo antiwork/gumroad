@@ -65,6 +65,7 @@ class InstallmentPresenter
         non_opener_resends: non_opener_resend_props,
         delivery: delivery_props,
         never_reached_anyone: installment.never_reached_anyone?,
+        can_resend_to_non_openers: installment.resendable_to_non_openers?,
         delivery_counts_withheld: delivery_counts_withheld?,
       )
 

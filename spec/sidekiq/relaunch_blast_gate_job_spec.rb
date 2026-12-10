@@ -28,6 +28,24 @@ describe RelaunchBlastGateJob do
     expect(SendPostBlastEmailsJob.jobs).to be_empty
   end
 
+  it "uses a shortened discount window and disables manual resends after expiry" do
+    promised = 5.days.from_now.change(usec: 0)
+    offer = create(:universal_offer_code, user: blast.post.seller, valid_at: 1.day.ago, expires_at: promised)
+    blast.post.update!(relaunch_offer_code_id: offer.id, relaunch_offer_ends_at: promised.to_i)
+    offer.update!(expires_at: promised + 1.day)
+    expect(blast.post.relaunch_offer_deadline).to eq(promised)
+    offer.update!(expires_at: 1.hour.ago)
+    gate.update!(state: :held)
+    RelaunchBlastGate.release!(blast.id)
+    expect(blast.reload.delivery_status).to eq("sale_ended")
+    expect(SendPostBlastEmailsJob.jobs).to be_empty
+
+    create(:blast, post: blast.post, requested_at: Time.current, completed_at: Time.current, first_email_delivered_at: 1.hour.ago)
+    post = blast.post.reload
+    expect(post).not_to be_resendable_to_non_openers
+    expect(InstallmentPresenter.new(seller: post.seller, installment: post).list_props[:can_resend_to_non_openers]).to be(false)
+  end
+
   it "checks the sale deadline before the usual six-hour wait" do
     deadline = 1.hour.from_now.change(usec: 0)
     blast.post.update!(relaunch_offer_ends_at: deadline.to_i)

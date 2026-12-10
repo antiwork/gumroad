@@ -50,6 +50,7 @@ describe RelaunchDraftService do
       expect(result.installment).to be_relaunch
       expect(Installment.find(result.installment.id)).to be_relaunch
       expect(result.installment.relaunch_offer_ends_at).to eq(result.offer_code.expires_at.to_i)
+      expect(result.installment.relaunch_offer_code_id).to eq(result.offer_code.id)
     end
 
     it "leaves the draft unsent and unscheduled" do

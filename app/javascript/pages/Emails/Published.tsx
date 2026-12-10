@@ -402,7 +402,7 @@ export default function EmailsPublished() {
                 </Card>
                 <EmailSheetActions
                   installment={selectedInstallment}
-                  allowResend={!selectedInstallment.never_reached_anyone}
+                  allowResend={selectedInstallment.can_resend_to_non_openers}
                   remainingSend={remainingSendFor(selectedInstallment.delivery)}
                   onDelete={() =>
                     setDeletingInstallment({

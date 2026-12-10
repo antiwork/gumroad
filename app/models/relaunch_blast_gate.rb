@@ -119,8 +119,7 @@ class RelaunchBlastGate < ApplicationRecord
     end
 
     def next_check(time)
-      deadline = post_email_blast.post&.relaunch_offer_ends_at
-      [time, deadline && Time.zone.at(deadline)].compact.min
+      [time, post_email_blast.post&.relaunch_offer_deadline].compact.min
     end
 
     def hold!(reason, outcomes = report)

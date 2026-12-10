@@ -277,6 +277,7 @@ describe InstallmentPresenter do
         non_opener_resends: [],
         delivery: nil,
         never_reached_anyone: false,
+        can_resend_to_non_openers: true,
         delivery_counts_withheld: false,
         shown_in_profile_sections: [section.external_id]
       ))

@@ -139,7 +139,7 @@ class RelaunchDraftService
       )
       return failure(:draft_invalid, service.error) unless service.process
 
-      service.installment.update!(relaunch_send: true, relaunch_offer_ends_at: offer_code&.expires_at&.to_i)
+      service.installment.update!(relaunch_send: true, relaunch_offer_code_id: offer_code&.id, relaunch_offer_ends_at: offer_code&.expires_at&.to_i)
       schedule_followups(service.installment) if service.installment.installment_rule&.to_be_published_at.present?
 
       Result.new(installment: service.installment, offer_code:, suggested_send_at:, scheduled_send_at: schedule_time)

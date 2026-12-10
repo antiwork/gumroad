@@ -34,6 +34,7 @@ class RelaunchFollowupJob
       post = Installment.find_by(id: installment_id)
       return if post.nil?
       return unless post.alive? && post.published? && post.send_emails?
+      return if post.relaunch_offer_ended?
       return unless RelaunchDraftService.enabled_for?(post.seller)
 
       rule = post.installment_rule

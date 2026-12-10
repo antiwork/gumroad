@@ -66,6 +66,7 @@ class Installment < ApplicationRecord
   # goes out under the staged gate (gp#5672). Written once, at creation.
   attr_json_data_writer :relaunch_send
   attr_json_data_accessor :relaunch_offer_ends_at
+  attr_json_data_accessor :relaunch_offer_code_id
 
   belongs_to :link, optional: true
   belongs_to :base_variant, optional: true
@@ -964,7 +965,7 @@ class Installment < ApplicationRecord
   # Whether a "resend to non-openers" blast is applicable to this post. A post whose send
   # expired and never reached anyone has no non-openers.
   def resendable_to_non_openers?
-    return false if relaunch? && !latest_regular_blast&.completed_at?
+    return false if relaunch? && (!latest_regular_blast&.completed_at? || relaunch_offer_ended?)
 
     published? && send_emails? && (seller_or_product_or_variant_type? || audience_type?) && !never_reached_anyone?
   end
@@ -1287,7 +1288,21 @@ class Installment < ApplicationRecord
   # flag: everything else the seller mails keeps the domains and the pacing it had.
   def relaunch? = json_data["relaunch_send"] == true
 
-  def relaunch_offer_ended? = relaunch_offer_ends_at.present? && Time.current.to_i >= relaunch_offer_ends_at
+  def relaunch_offer_deadline
+    promised = relaunch_offer_ends_at
+    return unless promised
+    deadline = Time.zone.at(promised)
+    return deadline unless relaunch_offer_code_id
+
+    # The seller can shorten the offer. An extension cannot change the date printed in this email.
+    offer = OfferCode.where(id: relaunch_offer_code_id, user_id: seller_id).pick(:deleted_at, :expires_at)
+    offer ? [deadline, *offer].compact.min : Time.current
+  end
+
+  def relaunch_offer_ended?
+    deadline = relaunch_offer_deadline
+    deadline && deadline <= Time.current
+  end
 
   # The send whose state the seller sees; resends to non-openers have their own rows.
   def latest_regular_blast = blasts.reject(&:resend?).max_by(&:requested_at)
