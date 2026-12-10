@@ -72,6 +72,14 @@ describe "Devise auth path redirects", type: :request do
       expect(response).to redirect_to(expected_redirect)
       expect(flash[:alert]).to be_nil
     end
+
+    it "returns to a product on the seller's subdomain when next carries that host" do
+      stub_const("ROOT_DOMAIN", "test.gumroad.com")
+
+      get "/login", params: { next: "https://seller.test.gumroad.com/l/growth" }
+
+      expect(response).to redirect_to("https://seller.test.gumroad.com/l/growth")
+    end
   end
 
   describe "/signup when already signed in" do

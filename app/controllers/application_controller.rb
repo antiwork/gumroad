@@ -190,7 +190,7 @@ class ApplicationController < ActionController::Base
 
     # Returns to redirect after successful login
     def after_sign_in_path_for(_resource_or_scope)
-      request.env["omniauth.origin"] || safe_redirect_path(helpers.signed_in_user_home(logged_in_user, next_url: params[:next]), allow_subdomain_host: false)
+      request.env["omniauth.origin"] || safe_redirect_path(helpers.signed_in_user_home(logged_in_user, next_url: params[:next]))
     end
 
     def merge_guest_cart_with_user_cart

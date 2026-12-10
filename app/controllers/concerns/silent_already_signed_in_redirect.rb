@@ -17,7 +17,9 @@ module SilentAlreadySignedInRedirect
       end
 
       if authenticated && resource = warden.user(resource_name)
-        redirect_to after_sign_in_path_for(resource)
+        # The return path can be an absolute URL on a Gumroad-owned host (a seller
+        # subdomain), which SafeRedirectPathService has already vetted.
+        redirect_to after_sign_in_path_for(resource), allow_other_host: true
       end
     end
 end

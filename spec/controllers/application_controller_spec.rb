@@ -312,7 +312,7 @@ describe ApplicationController do
   describe "after_sign_in_path_for" do
     controller do
       def index
-        redirect_to after_sign_in_path_for(logged_in_user)
+        redirect_to after_sign_in_path_for(logged_in_user), allow_other_host: true
       end
     end
 
@@ -338,9 +338,15 @@ describe ApplicationController do
           expect(response).to redirect_to "/evil.org"
         end
 
-        it "redirects to relative path if next is a subdomain URL" do
+        it "returns the subdomain URL when next is on a Gumroad subdomain, so a custom permalink still resolves" do
           stub_const("ROOT_DOMAIN", "test.gumroad.com")
           get :index, params: { next: "https://username.test.gumroad.com/l/sample" }
+          expect(response).to redirect_to "https://username.test.gumroad.com/l/sample"
+        end
+
+        it "redirects to the relative path when next is on a host Gumroad does not control" do
+          stub_const("ROOT_DOMAIN", "test.gumroad.com")
+          get :index, params: { next: "https://username.example.com/l/sample" }
           expect(response).to redirect_to "/l/sample"
         end
       end
