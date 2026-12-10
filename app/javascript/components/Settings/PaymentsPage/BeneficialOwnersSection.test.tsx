@@ -410,6 +410,20 @@ describe("BeneficialOwnersSection Social Insurance Number", () => {
       expect(submittedWrites()).toHaveLength(0);
     },
   );
+
+  it("lets an owner who lives outside Canada give their own document number", async () => {
+    renderSection([], "CA");
+    fireEvent.click(await screen.findByRole("button", { name: "Add beneficial owner" }));
+    fireEvent.change(screen.getByLabelText("Country"), { target: { value: "GB" } });
+    const input = await screen.findByLabelText<HTMLInputElement>(sinLabel);
+    fireEvent.change(input, { target: { value: "AB1234567" } });
+    const form = input.closest("form");
+    if (!form) throw new Error("The ID number input is not inside a form");
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(submittedWrites()).toHaveLength(1));
+    expect(screen.queryByText(formatError)).toBeNull();
+  });
 });
 
 describe("BeneficialOwnersSection Emirates ID", () => {
@@ -449,4 +463,18 @@ describe("BeneficialOwnersSection Emirates ID", () => {
       expect(submittedWrites()).toHaveLength(0);
     },
   );
+
+  it("lets an owner who lives outside the United Arab Emirates give their own document number", async () => {
+    renderSection([], "AE");
+    fireEvent.click(await screen.findByRole("button", { name: "Add beneficial owner" }));
+    fireEvent.change(screen.getByLabelText("Country"), { target: { value: "GB" } });
+    const input = await screen.findByLabelText<HTMLInputElement>(emiratesIdLabel);
+    fireEvent.change(input, { target: { value: "AB1234567890123" } });
+    const form = input.closest("form");
+    if (!form) throw new Error("The ID number input is not inside a form");
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(submittedWrites()).toHaveLength(1));
+    expect(screen.queryByText(formatError)).toBeNull();
+  });
 });

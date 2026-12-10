@@ -577,6 +577,7 @@ const BeneficialOwnersSection = ({
 
   const validateCanadaSin = (): string | null => {
     if (defaultCountry !== "CA") return null;
+    if (formState.address_country !== "" && formState.address_country !== "CA") return null;
     if (editState?.mode === "edit" && editState.owner.relationship.representative) return null;
     if (!formState.id_number.trim()) return null;
     return isValidCanadaSin(formState.id_number) ? null : CANADA_SIN_ERROR_MESSAGE;
@@ -584,6 +585,7 @@ const BeneficialOwnersSection = ({
 
   const validateUaeEmiratesId = (): string | null => {
     if (defaultCountry !== "AE") return null;
+    if (formState.address_country !== "" && formState.address_country !== "AE") return null;
     if (editState?.mode === "edit" && editState.owner.relationship.representative) return null;
     if (!formState.id_number.trim()) return null;
     return isValidUaeEmiratesId(formState.id_number) ? null : UAE_EMIRATES_ID_ERROR_MESSAGE;
