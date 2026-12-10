@@ -34,26 +34,24 @@ export type AdultContentPayPalBlock =
   | { field: "all_adult_products"; keyword: null }
   | { field: "name" | "username" | "bio"; keyword: string };
 
-const PROFILE_FIELD_LABELS = { name: "profile name", username: "username", bio: "profile bio" } as const;
+const PROFILE_FIELD_LABELS = { name: "name", username: "username", bio: "bio" } as const;
 
 export const AdultContentAlert = ({ block }: { block: AdultContentPayPalBlock }) => (
   <Alert variant="warning">
     {block.field === "all_adult_products" ? (
       <>
-        Customers can't pay with PayPal on any of your products. Gumroad has rated your whole store as adult content,
-        and PayPal is not offered for adult content. If this is wrong, contact Gumroad support.
+        PayPal is hidden at checkout. Your store is marked as adult content.{" "}
+        <a href={Routes.help_center_root_path()}>Contact support</a> if this is wrong.
       </>
     ) : (
       <>
-        Customers can't pay with PayPal on any of your products. Your {PROFILE_FIELD_LABELS[block.field]} contains the
-        word "{block.keyword}", so every product in your store is rated as adult content, and PayPal is not offered for
-        adult content. If your store is not adult content, change your {PROFILE_FIELD_LABELS[block.field]} in your{" "}
+        PayPal is hidden at checkout. Your {PROFILE_FIELD_LABELS[block.field]} contains "{block.keyword}", which we
+        treat as adult content.{" "}
         {block.field === "username" ? (
-          <a href={Routes.settings_main_path()}>settings</a>
+          <a href={Routes.settings_main_path()}>Change your username</a>
         ) : (
-          <a href={Routes.settings_profile_path()}>profile settings</a>
+          <a href={Routes.settings_profile_path()}>Edit your profile</a>
         )}
-        .
       </>
     )}
   </Alert>
