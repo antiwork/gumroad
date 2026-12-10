@@ -921,7 +921,14 @@ class Api::Internal::Admin::UsersController < Api::Internal::Admin::BaseControll
 
       {
         id: user.external_id,
-        email: user.form_email,
+        # The confirmed address, which is the one every admin mutation's
+        # expected_email guard checks. Reporting form_email here made the
+        # payload's own email fail that guard whenever a pending change existed,
+        # so `users info` and `users suspend --expected-email <its own email>`
+        # disagreed. The pending address is reported separately instead.
+        # See antiwork/gumroad-private#5663.
+        email: user.email,
+        unconfirmed_email: user.unconfirmed_email,
         name: user.name,
         username: user.username,
         profile_url: user.subdomain_with_protocol,
