@@ -71,6 +71,7 @@ class ResendEventInfo < EmailEventInfo
     @created_at = Time.zone.parse(event_json["data"]["created_at"])
     @installment_id = parse_header_value(:post_id)
     @relaunch_recipient_id = parse_header_value(:relaunch_recipient_id) if @installment_id
+    @type = :failed if @relaunch_recipient_id && %w[email.failed email.suppressed].include?(event_json["type"])
   end
 
   def invalid?

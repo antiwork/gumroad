@@ -158,6 +158,7 @@ module PostBlastSending
     args = { post: @post, recipients:, cache:, blast: @blast, on_withheld: }
     admission = FeatureAnnouncementNewsletterCutover.handoff_admission_for(@post)
     args[:handoff_admission] = admission if admission
+    args[:on_provider_status] = @on_provider_status if @on_provider_status
     case provider
     when MailerInfo::EMAIL_PROVIDER_RESEND
       PostResendApi.process(**args)

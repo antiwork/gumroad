@@ -15,7 +15,7 @@ class PostSendgridApi
   # `recipients` keys:
   # required => :email (string)
   # optional => :purchase, :subscription, :follower, :affiliate, :url_redirect (records)
-  def initialize(post:, recipients:, cache: {}, blast: nil, preview: false, after_provider_delivery: nil, handoff_admission: nil, on_withheld: nil)
+  def initialize(post:, recipients:, cache: {}, blast: nil, preview: false, after_provider_delivery: nil, handoff_admission: nil, on_withheld: nil, on_provider_status: nil)
     @post = post
     @recipients = recipients
     @cache = cache
@@ -24,6 +24,7 @@ class PostSendgridApi
     @after_provider_delivery = after_provider_delivery
     @handoff_admission = handoff_admission
     @on_withheld = on_withheld
+    @on_provider_status = on_provider_status
 
     @cache[@post] ||= {}
   end
@@ -40,6 +41,7 @@ class PostSendgridApi
       mail_json = built_mail_json.merge("personalizations" => recipients.map { personalization_by_recipient.fetch(_1) })
       if Rails.application.config.action_mailer.perform_deliveries != false && !Rails.env.test?
         sendgrid = SendGrid::API.new(api_key: GlobalConfig.get("SENDGRID_GR_CREATORS_API_KEY"))
+        @on_provider_status&.call(:started)
         result = nil
         duration = Benchmark.realtime do
           result = TransientDeliveryRetry.call(context: "PostSendgridApi post_id=#{@post.id}") do
@@ -49,12 +51,16 @@ class PostSendgridApi
         Rails.logger.info(
           "[#{self.class.name}] Sent post #{@post.id} to #{recipients.size} recipients" \
           " (duration: #{duration.round(3)}s, status: #{result.status_code})")
-        raise SendGridApiResponseError.new(result.body) unless (200..299).include?(result.status_code.to_i)
+        unless (200..299).include?(result.status_code.to_i)
+          @on_provider_status&.call(:rejected) if (400..499).cover?(result.status_code.to_i)
+          raise SendGridApiResponseError.new(result.body)
+        end
       else
         Rails.logger.info(
           "[#{self.class.name}] Would have sent post #{@post.id} to #{recipients.size} recipients" \
           " (perform_deliveries = false)")
       end
+      @on_provider_status&.call(:accepted)
     end
     return true if @recipients.empty?
 

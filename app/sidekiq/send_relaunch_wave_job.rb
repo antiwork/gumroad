@@ -39,6 +39,9 @@ class SendRelaunchWaveJob
 
   private
     class ClosedWave < StandardError; end
+    PRE_ACCEPT_ERRORS = [
+      *TransientDeliveryRetry::RETRIABLE_ERRORS, Resend::Error::InvalidRequestError, Resend::Error::RateLimitExceededError
+    ].freeze
 
     def prepare_recipients(members)
       recipients = super
@@ -61,6 +64,8 @@ class SendRelaunchWaveJob
       members = members.select { claimed_ids.include?(_1.id) }
       return [] if members.empty?
 
+      provider_status = :preparing
+      @on_provider_status = ->(status) { provider_status = status }
       ApplicationRecord.transaction do
         require_open_wave!
         withheld = super(provider:, members:, cache:)
@@ -70,6 +75,18 @@ class SendRelaunchWaveJob
         rows.where(audience_member_id: withheld.map(&:id)).update_all(handoff_pending: false) if withheld.any?
         withheld
       end
+    rescue StandardError => e
+      if claimed_ids.present? && safe_to_retry?(provider_status, e)
+        rows.where(audience_member_id: claimed_ids.to_a, accepted: false).update_all(handoff_pending: false)
+      end
+      raise
+    ensure
+      @on_provider_status = nil
+    end
+
+    def safe_to_retry?(provider_status, error)
+      return true if provider_status.in?([:preparing, :rejected])
+      provider_status == :started && PRE_ACCEPT_ERRORS.any? { error.is_a?(_1) }
     end
 
     def require_open_wave!

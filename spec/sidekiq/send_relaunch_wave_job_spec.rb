@@ -36,13 +36,42 @@ describe SendRelaunchWaveJob do
     described_class.drain
     expect(PostResendApi.mails.size).to eq(3)
     PostResendApi.mails.each { |email, mail| resend_event("bounced", email, mail) }
-    expect(gate.report.to_h).to eq(audience_size: 20, planned: 3, accepted: 3, delivered: 0, bounced: 3, complained: 0)
+    expect(gate.report.to_h).to eq(audience_size: 20, planned: 3, accepted: 3, delivered: 0, bounced: 3, failed: 0, complained: 0)
 
     evaluate_wave
     start_wave
 
     expect(blast.reload.delivery_status).to eq("paused")
     expect(PostResendApi.mails.size).to eq(3)
+  end
+
+  it "retries the first wave after a rendering error or a provider rejection" do
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    allow_any_instance_of(PostResendApi).to receive(:fetch_rendered_template).and_raise("Cannot render this post")
+    expect { described_class.new.perform(gate.id, 0) }.to raise_error("Cannot render this post")
+    expect(gate.recipients.where(handoff_pending: true)).to be_empty
+    allow_any_instance_of(PostResendApi).to receive(:fetch_rendered_template).and_call_original
+    allow(Rails.env).to receive(:test?).and_return(false)
+    allow(GlobalConfig).to receive(:get).and_call_original
+    allow(GlobalConfig).to receive(:get).with("RESEND_CREATORS_API_KEY").and_return("test-key")
+    allow(Resend::Batch).to receive(:send).and_raise(Resend::Error::InvalidRequestError, "request rejected")
+    expect { described_class.new.perform(gate.id, 0) }.to raise_error(Resend::Error::InvalidRequestError)
+    expect(gate.recipients.where(handoff_pending: true)).to be_empty
+    allow(Rails.env).to receive(:test?).and_call_original
+    described_class.new.perform(gate.id, 0)
+    expect(gate.reload).to be_awaiting
+    expect(gate.report.accepted).to eq(3)
+  end
+
+  it "counts terminal provider failures without converting them to bounces" do
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    described_class.drain
+    PostResendApi.mails.each_with_index do |(email, mail), index|
+      resend_event(%w[failed suppressed delivered].fetch(index), email, mail)
+    end
+    expect(gate.report).to have_attributes(failed: 2, bounced: 0, delivered: 1, decision: :stop)
   end
 
   it "keeps the quota slot and avoids a second handoff after an uncertain provider acceptance" do
@@ -153,6 +182,8 @@ describe SendRelaunchWaveJob do
     expect(gate.report.complained).to eq(0)
     2.times { HandleSendgridEventJob.new.perform({ "_json" => [event] }, true) }
     expect(gate.report.complained).to eq(1)
+    HandleSendgridEventJob.new.perform({ "_json" => [event.merge("event" => "dropped")] }, true)
+    expect(gate.report.failed).to eq(1)
     evaluate_wave
     expect(blast.reload.delivery_status).to eq("paused")
   end

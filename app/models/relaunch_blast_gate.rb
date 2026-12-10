@@ -11,8 +11,8 @@ class RelaunchBlastGate < ApplicationRecord
   GATE_DELAY = 6.hours
   RECHECK_DELAY = 1.hour
   MAX_HANDOFF_TIME = 12.hours
-  RELEASE_BOUNCE_RATE = 0.02
-  STOP_BOUNCE_RATE = 0.03
+  RELEASE_UNDELIVERED_RATE = 0.02
+  STOP_UNDELIVERED_RATE = 0.03
   COMPLAINT_RATE = 0.001
 
   enum :state, %w[sending awaiting held released stopped].index_by(&:itself), prefix: false
@@ -91,15 +91,16 @@ class RelaunchBlastGate < ApplicationRecord
     with_lock { await_callbacks! if sending? && !recipients.where(processed: false).exists? }
   end
 
-  Report = Struct.new(:audience_size, :planned, :accepted, :delivered, :bounced, :complained, keyword_init: true) do
+  Report = Struct.new(:audience_size, :planned, :accepted, :delivered, :bounced, :failed, :complained, keyword_init: true) do
     def decision
       return :hold if accepted.zero?
-      return :stop if bounced.fdiv(accepted) > STOP_BOUNCE_RATE
+      undelivered = bounced + failed
+      return :stop if undelivered.fdiv(accepted) > STOP_UNDELIVERED_RATE
       return :stop if complained.positive? && (delivered.zero? || complained.fdiv(delivered) > COMPLAINT_RATE)
       # The wave targets 15% of the original audience. Live opt-outs can reduce it to 10%.
       return :hold if accepted * 100 < audience_size * MINIMUM_WAVE_PERCENT
-      return :hold if delivered.zero? || delivered + bounced != accepted
-      return :release if bounced.fdiv(accepted) < RELEASE_BOUNCE_RATE && complained.fdiv(delivered) < COMPLAINT_RATE
+      return :hold if delivered.zero? || delivered + undelivered != accepted
+      return :release if undelivered.fdiv(accepted) < RELEASE_UNDELIVERED_RATE && complained.fdiv(delivered) < COMPLAINT_RATE
 
       :hold
     end
@@ -108,10 +109,11 @@ class RelaunchBlastGate < ApplicationRecord
   def report
     # A later bounce supersedes a delivery. A callback also proves provider acceptance.
     counts = recipients.pick(
-      Arel.sql("COUNT(*)"), Arel.sql("SUM(accepted OR delivered OR bounced OR complained)"),
-      Arel.sql("SUM(delivered AND NOT bounced)"), Arel.sql("SUM(bounced)"), Arel.sql("SUM(complained)")
+      Arel.sql("COUNT(*)"), Arel.sql("SUM(accepted OR delivered OR bounced OR failed OR complained)"),
+      Arel.sql("SUM(delivered AND NOT bounced AND NOT failed)"), Arel.sql("SUM(bounced)"),
+      Arel.sql("SUM(failed AND NOT bounced)"), Arel.sql("SUM(complained)")
     ).map(&:to_i)
-    Report.new(audience_size:, **%i[planned accepted delivered bounced complained].zip(counts).to_h)
+    Report.new(audience_size:, **%i[planned accepted delivered bounced failed complained].zip(counts).to_h)
   end
 
   private

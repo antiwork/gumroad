@@ -3,7 +3,7 @@
 class RelaunchBlastRecipient < ApplicationRecord
   belongs_to :relaunch_blast_gate
 
-  OUTCOME_COLUMNS = { delivered: :delivered, bounced: :bounced, complained: :complained }.freeze
+  OUTCOME_COLUMNS = { delivered: :delivered, bounced: :bounced, failed: :failed, complained: :complained }.freeze
 
   def self.event_token(id, post_id:, email:)
     verifier.generate(id, purpose: [post_id.to_s, email.downcase])

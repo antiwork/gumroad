@@ -2675,6 +2675,7 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.boolean "accepted", default: false, null: false
     t.boolean "delivered", default: false, null: false
     t.boolean "bounced", default: false, null: false
+    t.boolean "failed", default: false, null: false
     t.boolean "complained", default: false, null: false
     t.index ["relaunch_blast_gate_id", "audience_member_id"], name: "index_relaunch_wave_members", unique: true
     t.index ["relaunch_blast_gate_id", "processed", "batch_number"], name: "index_relaunch_pending_batches"

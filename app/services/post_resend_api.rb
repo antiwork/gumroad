@@ -9,7 +9,7 @@ class PostResendApi
 
   def self.process(**args) = new(**args).send_emails
 
-  def initialize(post:, recipients:, cache: {}, blast: nil, preview: false, after_provider_delivery: nil, handoff_admission: nil, on_withheld: nil)
+  def initialize(post:, recipients:, cache: {}, blast: nil, preview: false, after_provider_delivery: nil, handoff_admission: nil, on_withheld: nil, on_provider_status: nil)
     @post = post
     @recipients = recipients
     @cache = cache
@@ -18,6 +18,7 @@ class PostResendApi
     @after_provider_delivery = after_provider_delivery
     @handoff_admission = handoff_admission
     @on_withheld = on_withheld
+    @on_provider_status = on_provider_status
 
     @cache[@post] ||= {}
   end
@@ -37,6 +38,8 @@ class PostResendApi
       emails = recipients.map { email_by_recipient.fetch(_1) }
       if Rails.application.config.action_mailer.perform_deliveries != false && !Rails.env.test?
         Resend.api_key = GlobalConfig.get("RESEND_CREATORS_API_KEY")
+        raise "Configure the Relaunch Resend API key" if @on_provider_status && Resend.api_key.blank?
+        @on_provider_status&.call(:started)
         duration = Benchmark.realtime do
           response = TransientDeliveryRetry.call(context: "PostResendApi post_id=#{@post.id}") do
             if emails.size == 1
@@ -46,6 +49,7 @@ class PostResendApi
             end
           end
           unless response.success?
+            @on_provider_status&.call(:rejected) if @on_provider_status && (400..499).cover?(response.code.to_i)
             raise ResendApiResponseError.new(response.body)
           end
         end
@@ -58,6 +62,7 @@ class PostResendApi
           "[#{self.class.name}] Would have sent post #{@post.id} to #{recipients.size} recipients" \
           " (perform_deliveries = false)")
       end
+      @on_provider_status&.call(:accepted)
     end
     return true if @recipients.empty?
 

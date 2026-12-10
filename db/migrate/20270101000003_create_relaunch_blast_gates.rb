@@ -19,6 +19,7 @@ class CreateRelaunchBlastGates < ActiveRecord::Migration[8.1]
       t.boolean :accepted, null: false, default: false
       t.boolean :delivered, null: false, default: false
       t.boolean :bounced, null: false, default: false
+      t.boolean :failed, null: false, default: false
       t.boolean :complained, null: false, default: false
       t.index [:relaunch_blast_gate_id, :processed, :batch_number], name: :index_relaunch_pending_batches
       t.index [:relaunch_blast_gate_id, :audience_member_id], unique: true, name: :index_relaunch_wave_members

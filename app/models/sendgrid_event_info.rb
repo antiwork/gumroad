@@ -12,6 +12,7 @@ class SendgridEventInfo < EmailEventInfo
     @installment_id = event_json["installment_id"]
     @relaunch_recipient_id = event_json["relaunch_recipient_id"] if signature_verified
     @type = TRACKED_EVENTS[MailerInfo::EMAIL_PROVIDER_SENDGRID].invert[event_json["event"]]
+    @type = :failed if @relaunch_recipient_id && event_json["event"] == "dropped"
     @created_at = Time.zone.at(event_json["timestamp"]) if event_json.key?("timestamp")
     if event_json["type"].present? && event_json["identifier"].present?
       initialize_from_type_and_identifier_unique_args(event_json)

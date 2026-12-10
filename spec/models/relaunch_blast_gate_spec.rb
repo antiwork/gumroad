@@ -21,7 +21,7 @@ describe RelaunchBlastGate do
 
   describe "the release thresholds" do
     it "uses the original audience size when the first-wave size rounds up" do
-      result = described_class::Report.new(audience_size: 209, planned: 32, accepted: 21, delivered: 21, bounced: 0, complained: 0)
+      result = described_class::Report.new(audience_size: 209, planned: 32, accepted: 21, delivered: 21, bounced: 0, failed: 0, complained: 0)
       expect(result.decision).to eq(:release)
       result.accepted = result.delivered = 20
       expect(result.decision).to eq(:hold)
@@ -39,7 +39,7 @@ describe RelaunchBlastGate do
       [0, 0, 0, 0, :hold],
     ].each do |accepted, delivered, bounced, complained, decision|
       it "returns #{decision} for #{accepted} accepted, #{delivered} delivered, #{bounced} bounced and #{complained} complaints" do
-        report = described_class::Report.new(audience_size: accepted * 6, planned: accepted, accepted:, delivered:, bounced:, complained:)
+        report = described_class::Report.new(audience_size: accepted * 6, planned: accepted, accepted:, delivered:, bounced:, failed: 0, complained:)
         expect(report.decision).to eq(decision)
       end
     end
