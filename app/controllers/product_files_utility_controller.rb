@@ -97,6 +97,7 @@ class ProductFilesUtilityController < ApplicationController
     else
       e404 if archive.nil?
       redirect_to(signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.s3_filename), allow_other_host: true)
+      archive.record_download!
     end
   end
 

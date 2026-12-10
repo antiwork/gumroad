@@ -68,6 +68,16 @@ class ProductFilesArchive < ApplicationRecord
     link || installment || variant
   end
 
+  # DeleteUnusedProductFilesArchivesJob reads this against a 30-day window, so one write a day is enough.
+  # update_columns skips the PaperTrail version. Bookkeeping, so it never fails the download.
+  def record_download!
+    return if last_downloaded_at&.after?(1.day.ago)
+
+    update_columns(last_downloaded_at: Time.current)
+  rescue StandardError => e
+    ErrorNotifier.notify(e, product_files_archive_id: id)
+  end
+
   def generate_zip_archive!
     # Folder ZIPs are built only when someone asks, so that person is waiting on this one.
     worker = folder_archive? ? UpdateProductFilesArchiveWorker.set(queue: :default) : UpdateProductFilesArchiveWorker

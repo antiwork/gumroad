@@ -438,6 +438,33 @@ describe ProductFilesArchive do
     expect(UpdateProductFilesArchiveWorker).to have_enqueued_sidekiq_job(product_files_archive.id)
   end
 
+  describe "#record_download!" do
+    let(:archive) { create(:product_files_archive) }
+
+    it "stamps the download time, at most once a day" do
+      archive.record_download!
+      first = archive.reload.last_downloaded_at
+      expect(first).to be_within(1.minute).of(Time.current)
+
+      travel_to(23.hours.from_now) { archive.record_download! }
+      expect(archive.reload.last_downloaded_at).to eq(first)
+
+      travel_to(25.hours.from_now) { archive.record_download! }
+      expect(archive.reload.last_downloaded_at).to be > first
+    end
+
+    it "does not create a PaperTrail version" do
+      expect { archive.record_download! }.not_to change { archive.versions.count }
+    end
+
+    it "reports a failed write instead of raising, so the download still goes through" do
+      allow(archive).to receive(:update_columns).and_raise(ActiveRecord::ConnectionNotEstablished)
+      expect(ErrorNotifier).to receive(:notify).with(instance_of(ActiveRecord::ConnectionNotEstablished), product_files_archive_id: archive.id)
+
+      expect { archive.record_download! }.not_to raise_error
+    end
+  end
+
   describe "#has_cdn_url?" do
     it "returns a truthy value when the CDN URL is in a specific format" do
       product_files_archive = create(:product_files_archive)

@@ -175,6 +175,7 @@ class UrlRedirectsController < ApplicationController
         )
         event_type = params[:folder_id].present? ? ConsumptionEvent::EVENT_TYPE_FOLDER_DOWNLOAD : ConsumptionEvent::EVENT_TYPE_DOWNLOAD_ALL
         create_consumption_event!(event_type)
+        archive.record_download!
       rescue Aws::S3::Errors::NotFound
         archive.mark_in_progress!
         archive.generate_zip_archive!

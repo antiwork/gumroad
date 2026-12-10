@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_01_000002) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_01_000003) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -2122,6 +2122,7 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.bigint "variant_id"
     t.string "digest"
     t.string "folder_id"
+    t.datetime "last_downloaded_at"
     t.index ["deleted_at"], name: "index_product_files_archives_on_deleted_at"
     t.index ["deleted_from_cdn_at"], name: "index_product_files_archives_on_deleted_from_cdn_at"
     t.index ["folder_id"], name: "index_product_files_archives_on_folder_id"

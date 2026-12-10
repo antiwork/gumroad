@@ -1858,6 +1858,7 @@ describe UrlRedirectsController, inertia: true do
       folder_events = ConsumptionEvent.where(event_type: ConsumptionEvent::EVENT_TYPE_FOLDER_DOWNLOAD)
       expect(folder_events.count).to eq(1)
       expect(folder_events.first.folder_id).to eq(folder_id)
+      expect(folder_archive.reload.last_downloaded_at).to be_within(1.minute).of(Time.current)
     end
 
     it "triggers archive regeneration and redirects to download page when the S3 object is missing" do
