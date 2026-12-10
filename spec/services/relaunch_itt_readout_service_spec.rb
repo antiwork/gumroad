@@ -31,6 +31,14 @@ describe RelaunchIttReadoutService do
 
   def read(**kwargs) = described_class.new(now:, **kwargs)
 
+  # The purchase factory needs a live Stripe merchant account to charge through; the lifecycle spec
+  # creates the same global one, so a test database left without it fails the same way here.
+  before do
+    MerchantAccount.find_or_create_by!(
+      user_id: nil, charge_processor_id: StripeChargeProcessor.charge_processor_id
+    ) { _1.charge_processor_alive_at = Time.current }
+  end
+
   describe "the intent-to-treat denominator" do
     it "counts a seller who never sold again as a zero rather than dropping them from the arm" do
       treated = assign!(holdout: false)
@@ -164,6 +172,25 @@ describe RelaunchIttReadoutService do
       expect(strata_read[:strata].first[:read][:treatment_n]).to eq(described_class::MIN_STRATUM_N)
       expect(strata_read[:strata].first[:read][:holdout_n]).to eq(described_class::MIN_STRATUM_N)
       expect(described_class.new(now:).to_text).to include("1 strata not printed")
+    end
+  end
+
+  describe "the arm gates" do
+    it "says nothing about a gate until both arms hold #{described_class::MIN_STRATUM_N} sellers" do
+      Array.new(3) { assign!(holdout: false, dormancy_band: "prevention", gmv_band: "under_1k") }
+      Array.new(3) { assign!(holdout: true, dormancy_band: "prevention", gmv_band: "under_1k") }
+
+      expect(read.to_text).not_to include("/seller/month gate")
+    end
+
+    it "reads the gate over the longest readable window once both arms are that large" do
+      treated = Array.new(described_class::MIN_STRATUM_N) { assign!(holdout: false, dormancy_band: "prevention", gmv_band: "under_1k") }
+      held = Array.new(described_class::MIN_STRATUM_N) { assign!(holdout: true, dormancy_band: "prevention", gmv_band: "under_1k") }
+      treated.each { |seller| sell!(seller, price_cents: 10_000, days_after: 5) }
+      held.each { |seller| sell!(seller, price_cents: 1_000, days_after: 5) }
+
+      expect(read.to_text).to include("Arm D (prevention) (#{described_class::MIN_STRATUM_N}/" \
+                                      "#{described_class::MIN_STRATUM_N}):").and include("/seller/month gate")
     end
   end
 

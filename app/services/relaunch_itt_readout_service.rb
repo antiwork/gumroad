@@ -36,6 +36,8 @@ class RelaunchIttReadoutService
   NET_GMV = "price_cents - fee_cents"
   # Plan section 6, day 60: intent-to-treat lift per seller per month, treatment minus holdout.
   ARM_THRESHOLDS = { arm_b: 60_00, arm_d: 40_00 }.freeze
+  # Arm B is the high-value lapsed arm, arm D the prevention arm: named in the plan, not derived here.
+  ARM_NAMES = { arm_b: "Arm B (lapsed 12m+, 1k+)", arm_d: "Arm D (prevention)" }.freeze
 
   # treatment_live_from: when the Relaunch flow became reachable by the cohort. The days before it
   # dilute every window that contains them, so the read says how many it holds instead of leaving the
@@ -75,6 +77,8 @@ class RelaunchIttReadoutService
 
     readable.each { |days, read| lines << horizon_line(days, read) }
     readable.each { |days, read| lines.concat(stratum_lines(days, read)) }
+    omitted = omitted_strata
+    lines << "  #{omitted} strata not printed: fewer than #{MIN_STRATUM_N} sellers in an arm." if omitted.positive?
     lines.concat(gate_lines(readable))
     lines << pull_forward_line(data[:pull_forward]) if data[:pull_forward][:readable]
     lines << exposure_line
@@ -260,25 +264,36 @@ class RelaunchIttReadoutService
           "#{money(overall[:treatment_per_seller_cents])} vs #{money(overall[:holdout_per_seller_cents])} " \
           "(n=#{number(overall[:treatment_n])}/#{number(overall[:holdout_n])})"
       end
-      omitted = assignments.group_by { |row| [row[:gmv_band], row[:dormancy_band]] }.size - read[:strata].size
-      lines << "  #{omitted} strata not printed: fewer than #{MIN_STRATUM_N} sellers in an arm." if omitted.positive?
       lines
+    end
+
+    # Strata that exist in the coin but print nowhere: the same number at every horizon, so it is said once.
+    def omitted_strata
+      assignments.group_by { |row| [row[:gmv_band], row[:dormancy_band]] }.count do |_stratum, rows|
+        treated = rows.count { |row| !row[:holdout] }
+        held = rows.count { |row| row[:holdout] }
+        treated < MIN_STRATUM_N || held < MIN_STRATUM_N
+      end
     end
 
     # The plan's day-60 bar, once the longest readable window can answer it: arm B is the high-value
     # lapsed sellers and arm D the prevention arm, each with its own threshold.
     def gate_lines(readable)
+      return [] if readable.empty?
+
       days, = readable.max_by { |horizon, _read| horizon }
       ARM_THRESHOLDS.filter_map do |arm, threshold|
         treated, held = arm_ids(arm)
-        next if treated.empty? || held.empty?
+        # The floor the strata use: a gate read over a handful of sellers is not a gate result.
+        next if treated.size < MIN_STRATUM_N || held.size < MIN_STRATUM_N
 
         overall = arm_read(treated, held, from: 0, to: days)
         next unless overall[:lift_percent]
 
         per_month = (overall[:lift_per_seller_cents] * 30.0 / days).round
-        "  #{arm.to_s.tr('_', ' ').capitalize}: #{per_month >= threshold ? 'meets' : 'under'} its " \
-          "#{money(threshold)}/seller/month gate (#{signed_money(per_month)}/seller/month at #{days}d)."
+        "  #{ARM_NAMES[arm]} (#{number(overall[:treatment_n])}/#{number(overall[:holdout_n])}): " \
+          "#{per_month >= threshold ? 'meets' : 'under'} its #{money(threshold)}/seller/month gate " \
+          "(#{signed_money(per_month)}/seller/month at #{days}d)."
       end
     end
 
@@ -316,7 +331,8 @@ class RelaunchIttReadoutService
     end
 
     def number(value) = ActiveSupport::NumberHelper.number_to_delimited(value.to_i)
-    def money(cents) = "$#{ActiveSupport::NumberHelper.number_to_delimited(cents.to_i / 100.0, precision: 2)}"
-    def signed_money(cents) = "#{cents.negative? ? '-' : '+'}" \
-                              "$#{ActiveSupport::NumberHelper.number_to_delimited(cents.abs / 100.0, precision: 2)}"
+    def money(cents) = "$#{dollars(cents)}"
+    def signed_money(cents) = "#{cents.negative? ? '-' : '+'}$#{dollars(cents.abs)}"
+    # number_to_delimited takes a delimiter, not a precision: cents -> a dollars string with two places.
+    def dollars(cents) = format("%.2f", cents.to_f / 100).then { |text| ActiveSupport::NumberHelper.number_to_delimited(text) }
 end
