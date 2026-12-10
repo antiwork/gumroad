@@ -155,8 +155,9 @@ describe "RenderingExtension" do
                 },
                 promoted_nav_items: [],
                 lazy_load_offscreen_discover_images: false,
-                dashboard_omnibar: false,
+                header_nav: false,
                 ask_agents: [],
+                dashboard_trial: false,
               },
               current_seller: UserPresenter.new(user: seller).as_current_seller,
               csp_nonce: SecureHeaders.content_security_policy_script_nonce(stubbed_view_context.request),
@@ -169,7 +170,7 @@ describe "RenderingExtension" do
         end
       end
 
-      describe "dashboard_omnibar" do
+      describe "header_nav" do
         let(:seller) { create(:named_seller) }
         let(:user) { create(:user) }
         let(:pundit_user) { SellerContext.new(user:, seller:) }
@@ -177,11 +178,11 @@ describe "RenderingExtension" do
         before { create(:team_membership, user:, seller:, role: TeamMembership::ROLE_ADMIN) }
 
         it "follows the flag for the logged-in user, not the seller being managed" do
-          Feature.activate_user(:dashboard_omnibar, seller)
-          expect(RenderingExtension.custom_context(stubbed_view_context)[:logged_in_user][:dashboard_omnibar]).to eq(false)
+          Feature.activate_user(:dashboard_header_nav, seller)
+          expect(RenderingExtension.custom_context(stubbed_view_context)[:logged_in_user][:header_nav]).to eq(false)
 
-          Feature.activate_user(:dashboard_omnibar, user)
-          expect(RenderingExtension.custom_context(stubbed_view_context)[:logged_in_user][:dashboard_omnibar]).to eq(true)
+          Feature.activate_user(:dashboard_header_nav, user)
+          expect(RenderingExtension.custom_context(stubbed_view_context)[:logged_in_user][:header_nav]).to eq(true)
         end
       end
 
@@ -196,7 +197,7 @@ describe "RenderingExtension" do
           create("doorkeeper/access_token", application:, resource_owner_id: user.id, scopes: "view_sales", revoked_at:)
         end
 
-        before { Feature.activate_user(:dashboard_omnibar, user) }
+        before { Feature.activate_user(:dashboard_header_nav, user) }
 
         it "lists the assistants the user has connected through MCP" do
           connect("Claude")
@@ -215,9 +216,9 @@ describe "RenderingExtension" do
           expect(ask_agents).to eq([])
         end
 
-        it "is empty without the omnibar flag" do
+        it "is empty without the header nav flag" do
           connect("Claude")
-          Feature.deactivate_user(:dashboard_omnibar, user)
+          Feature.deactivate_user(:dashboard_header_nav, user)
 
           expect(ask_agents).to eq([])
         end

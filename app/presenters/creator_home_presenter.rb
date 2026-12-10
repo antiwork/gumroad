@@ -20,9 +20,9 @@ class CreatorHomePresenter
   def creator_home_props
     has_sale = seller.sales.not_is_bundle_product_purchase.successful_or_preorder_authorization_successful.exists?
 
-    omnibar_trial = Feature.active?(:dashboard_omnibar, pundit_user.user)
+    dashboard_trial = Feature.active?(:dashboard_omnibar, pundit_user.user)
     # The trial offers product creation once, even if the seller deletes their first product.
-    first_product = if omnibar_trial
+    first_product = if dashboard_trial
       seller.links.exists?
     else
       seller.links.visible.exists?
@@ -108,13 +108,8 @@ class CreatorHomePresenter
       tax_center_enabled:,
       relaunch_card:,
       **social_connections,
-      **(omnibar_trial ? { setup_guide: setup_guide(stats: getting_started_stats, has_sale:, social_connections: social_connections[:social_connections]) } : {}),
+      **(dashboard_trial ? { setup_guide: setup_guide(stats: getting_started_stats, has_sale:, social_connections: social_connections[:social_connections]) } : {}),
     }
-  end
-
-  def activity_items
-    items = followers_activity_items + sales_activity_items
-    items.sort_by { |item| item["timestamp"] }.last(ACTIVITY_ITEMS_LIMIT).reverse
   end
 
   private
@@ -282,6 +277,11 @@ class CreatorHomePresenter
         connections << { name: "TikTok", connected: seller.tiktok_identity.present? }
       end
       { social_connections: connections }
+    end
+
+    def activity_items
+      items = followers_activity_items + sales_activity_items
+      items.sort_by { |item| item["timestamp"] }.last(ACTIVITY_ITEMS_LIMIT).reverse
     end
 
     def sales_activity_items

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class LinksController < ApplicationController
-  share_omnibar_navigation only: %i[index new edit]
-
   include ProductsHelper, SearchProducts, PreorderHelper, ActionView::Helpers::TextHelper,
           ActionView::Helpers::AssetUrlHelper, CustomDomainConfig, AffiliateCookie,
           CreateDiscoverSearch, DiscoverCuratedProducts, FetchProductByUniquePermalink

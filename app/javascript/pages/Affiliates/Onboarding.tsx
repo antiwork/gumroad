@@ -106,7 +106,6 @@ export default function AffiliatesOnboarding() {
   return (
     <div>
       <PageHeader
-        inNav
         title="Affiliates"
         actions={
           <>

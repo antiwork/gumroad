@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class SecureRedirectController < ApplicationController
-  share_omnibar_navigation only: :new
-
   layout "inertia"
 
   before_action :validate_params, only: [:new, :create]

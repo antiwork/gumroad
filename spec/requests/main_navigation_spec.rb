@@ -13,6 +13,16 @@ describe "Main Navigation", type: :system, js: true do
       DashboardNav::PROMOTABLE_ITEMS.each { |item| user.promote_nav_item!(item) }
     end
 
+    # Saved renders the dashboard sidebar on the seller's subdomain, where Inertia cannot visit the app domain.
+    it "opens a sidebar link from Saved on the seller's subdomain" do
+      visit wishlists_url(host: user.subdomain_with_protocol)
+
+      within("nav[aria-label='Main']") { click_on "Products" }
+
+      expect(page).to have_current_path(products_url(host: DOMAIN), url: true)
+      expect(page).to have_selector("h1", text: "Products")
+    end
+
     it "renders all menu links" do
       visit library_path
 
