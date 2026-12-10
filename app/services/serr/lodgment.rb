@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
-# Writes one SERR reporting period to a zip: the platform document, one document per seller, and
-# a CSV of sellers left out for missing mandatory fields. Run it from a production console; the
-# zip holds seller PII and bank details, so move it straight to the lodging machine and delete it.
-# The ARN is Gumroad's ATO reference number from Online services for non-residents.
+# Packages one SERR reporting period as the ATO accepts it: a single bulk message holding the
+# platform document and one document per seller, plus a CSV of the sellers left out for missing
+# mandatory fields. Run it from a production console; the output holds seller PII and bank
+# details, so move it straight to the lodging machine and delete it. The ARN is Gumroad's ATO
+# reference number from Online services for non-residents.
 #
 #   Serr::Lodgment.new(
 #     period_start: Date.new(2024, 7, 1),
@@ -13,6 +14,7 @@
 #   ).write(Rails.root.join("tmp"))
 class Serr::Lodgment
   GUMROAD_NAME = "Gumroad, Inc."
+  REJECTED_CSV_NAME = "rejected_sellers.csv"
   GUMROAD_ADDRESS = Serr::ReportBuilder::Address.new(
     line1: "548 Market St, PMB 41309",
     line2: nil,
@@ -34,32 +36,46 @@ class Serr::Lodgment
     )
   end
 
-  def initialize(period_start:, aud_per_usd_by_quarter:, platform:)
+  # sender: the electronic data provider named in the bulk message header. A platform lodging for
+  # itself is its own provider, so the default names Gumroad and uses the ARN as the identifier;
+  # pass one in when the ATO expects another name or id.
+  def initialize(period_start:, aud_per_usd_by_quarter:, platform:, sender: nil, generated_at: Time.current,
+                 unique_id: -> { SecureRandom.hex(8) })
     @period_start = period_start
+    @period_end = period_start.advance(months: 6) - 1.day
+    @platform = platform
+    @generated_at = generated_at
     @records = Serr::SellerRecords.new(period_start:, aud_per_usd_by_quarter:)
-    @builder = Serr::ReportBuilder.new(platform:, period_start:, period_end: period_start.advance(months: 6) - 1.day)
+    @builder = Serr::ReportBuilder.new(platform:, period_start:, period_end: @period_end, generated_at:)
+    @sender = sender || Serr::BulkMessage::Sender.new(name: GUMROAD_NAME, identifier: platform.arn)
+    @unique_id = unique_id
   end
 
-  # Returns the zip path and a summary of what went in and what was left out.
+  # Writes the period as one ATO bulk message: one BulkBusinessDocumentMessage holding the platform
+  # document and one document per complete seller, each behind its Record_Delimiter, plus the CSV of
+  # sellers left out. Returns the file path and a summary of what went in and what was left out.
   def write(directory)
-    path = File.join(directory, "serr-#{@period_start.strftime("%Y-%m")}.zip")
-    included = 0
-    gross_aud = 0.to_d
+    children = @builder.child_documents(@records.each)
+    message = Serr::BulkMessage.new(message_identifier: message_identifier, sender: @sender,
+                                    generated_at: @generated_at)
 
-    Zip::File.open(path, Zip::File::CREATE) do |zip|
-      zip.get_output_stream("SHRNGECONTXBLPMT.xml") { |file| file.write(@builder.parent_document) }
-      @builder.child_documents(@records.each).each do |seller, xml|
-        included += 1
-        gross_aud += seller.transactions.sum(&:gross_aud)
-        zip.get_output_stream(format("SHRNGECONTXBLPMTPYE/%06d.xml", included)) { |file| file.write(xml) }
-      end
-      zip.get_output_stream("rejected_sellers.csv") { |file| file.write(rejections_csv) }
-    end
+    path = File.join(directory, "#{Serr::BulkMessage::PARENT_DOCUMENT_NAME}.xml")
+    File.write(path, message.build(@builder.parent_document, children.map(&:last)))
+    rejected_path = File.join(directory, REJECTED_CSV_NAME)
+    File.write(rejected_path, rejections_csv)
 
-    { path:, included:, rejected: @builder.rejections.size, gross_aud: gross_aud.round(2), rejection_reasons: rejection_reason_counts }
+    { path:, rejected_csv_path: rejected_path, included: children.size, rejected: @builder.rejections.size,
+      gross_aud: children.sum { |seller, _| seller.transactions.sum(&:gross_aud) }.round(2),
+      rejection_reasons: rejection_reason_counts }
   end
 
   private
+    # Every generated id starts with "AU", the year of the period, then the platform's ARN, and each
+    # is used once, ever. The ATO checks that shape.
+    def message_identifier
+      "AU#{@period_end.year}#{@platform.arn}#{@unique_id.call}"
+    end
+
     def rejections_csv
       CSV.generate do |csv|
         csv << ["Seller ID", "Missing"]
