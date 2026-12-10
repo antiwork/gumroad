@@ -1,0 +1,6 @@
+app/helpers/products_helper.rb
+app/presenters/collab_products_page_presenter.rb
+app/presenters/concerns/product_pagination.rb
+app/presenters/dashboard_products_page_presenter.rb
+test/helpers/products_helper_test.rb
+test/presenters/product_pagination_test.rb

@@ -1,0 +1,7 @@
+it "asks for one next step in place of the checklist, and lists the rest on request"
+it "does not ask for a first product again after it is deleted"
+it "gives the next step a button as wide as its row, and controls big enough to tap"
+it "hides for good once the seller confirms"
+it "keeps the checklist for a seller who is not on the trial"
+it "moves on to the steps a first sale opens, in the same list"
+it "opens the editor from the first step of Getting started"

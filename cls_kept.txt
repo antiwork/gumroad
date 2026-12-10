@@ -1,0 +1,15 @@
+app/controllers/public_controller.rb
+app/javascript/components/DashboardPage.test.tsx
+app/javascript/components/DashboardPage.tsx
+app/javascript/components/HeaderNavContext.ts
+app/javascript/components/LoggedInUser.ts
+app/javascript/components/Nav.tsx
+app/javascript/components/client-components/Nav/header.tsx
+app/javascript/components/client-components/Nav/index.test.tsx
+app/javascript/components/client-components/Nav/index.tsx
+app/javascript/components/ui/PageHeader.test.tsx
+app/javascript/components/ui/PageHeader.tsx
+app/javascript/inertia/layout.tsx
+app/presenters/creator_home_presenter.rb
+app/presenters/rendering_extension.rb
+spec/presenters/rendering_extension_spec.rb

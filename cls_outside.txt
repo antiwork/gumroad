@@ -1,0 +1,3 @@
+app/javascript/components/Nav.test.tsx
+spec/requests/dashboard_getting_started_spec.rb
+spec/requests/main_navigation_spec.rb
