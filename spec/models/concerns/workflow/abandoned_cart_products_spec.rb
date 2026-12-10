@@ -58,6 +58,32 @@ describe Workflow::AbandonedCartProducts do
           expect(workflow.abandoned_cart_products(only_product_and_variant_ids: true)).to match_array([[product1.id, []], [product2.id, [variant1.id, variant2.id]]])
         end
 
+        # An unpublished listing keeps `deleted_at` nil, so it survived the old
+        # `visible_and_not_archived` filter and the abandoned-cart reminder pointed the buyer at a
+        # product checkout refuses with `not_for_sale` (gumroad-private#5746).
+        context "when a product is no longer for sale" do
+          let(:workflow) { create(:abandoned_cart_workflow, seller:) }
+
+          it "leaves out a product that was unpublished" do
+            product1.unpublish!
+
+            expect(workflow.abandoned_cart_products.map { _1[:unique_permalink] }).to match_array([product2.unique_permalink])
+            expect(workflow.abandoned_cart_products(only_product_and_variant_ids: true).map(&:first)).to match_array([product2.id])
+          end
+
+          it "leaves out a product that was banned" do
+            product1.update!(banned_at: Time.current)
+
+            expect(workflow.abandoned_cart_products.map { _1[:unique_permalink] }).to match_array([product2.unique_permalink])
+          end
+
+          it "leaves out a product that was deleted" do
+            product1.mark_deleted!
+
+            expect(workflow.abandoned_cart_products.map { _1[:unique_permalink] }).to match_array([product2.unique_permalink])
+          end
+        end
+
         it "includes the product if at least one of its variant is selected" do
           workflow = create(:abandoned_cart_workflow, seller:, bought_variants: [variant1.external_id])
           expect(workflow.abandoned_cart_products).to match_array([{
