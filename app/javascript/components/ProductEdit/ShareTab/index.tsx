@@ -36,6 +36,8 @@ export const ShareTab = () => {
     taxonomyAttributes,
     isListedOnDiscover,
     discoverReasons,
+    accountUnderReview,
+    riskReviewReason,
     autoMarketingEnabled,
     waitlist,
   } = useProductEditContext();
@@ -127,7 +129,12 @@ export const ShareTab = () => {
                 </div>
               </Alert>
             ) : null}
-            <DiscoverEligibilityChecklist reasons={discoverReasons} isPublished={product.is_published} />
+            <DiscoverEligibilityChecklist
+              reasons={discoverReasons}
+              isPublished={product.is_published}
+              accountUnderReview={accountUnderReview}
+              riskReviewReason={riskReviewReason}
+            />
             <div className="flex flex-col gap-4">
               <p>
                 Gumroad Discover recommends your products to prospective customers for a flat 30% fee on each sale,
