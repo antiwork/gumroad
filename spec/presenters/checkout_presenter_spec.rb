@@ -882,6 +882,29 @@ describe CheckoutPresenter do
           expect(@instance.checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product][:supports_paypal]).to be_nil
         end
       end
+
+      context "when only the seller's bio holds an adult keyword" do
+        let(:seller) { create(:user, bio: "Graphic design, Lingerie Manufacturer/sales, printing") }
+        let(:product) { create(:product, user: seller, name: "Logo pack", description: "Vector logos") }
+
+        before { create(:merchant_account_paypal, user: seller) }
+
+        it "keeps PayPal at checkout" do
+          expect(product.rated_as_adult?).to eq(true)
+          expect(@instance.checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product][:supports_paypal]).to eq("native")
+        end
+      end
+
+      context "when the seller's name holds an adult keyword" do
+        let(:seller) { create(:user, name: "Boudoir Studio") }
+        let(:product) { create(:product, user: seller, name: "Logo pack", description: "Vector logos") }
+
+        before { create(:merchant_account_paypal, user: seller) }
+
+        it "returns nil for supports_paypal" do
+          expect(@instance.checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product][:supports_paypal]).to be_nil
+        end
+      end
     end
 
     context "when Braintree sales are disabled" do

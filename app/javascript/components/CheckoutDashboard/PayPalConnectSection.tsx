@@ -32,9 +32,9 @@ export type PayPalConnect = {
 // Set when checkout hides PayPal on every product because the store is rated as adult content.
 export type AdultContentPayPalBlock =
   | { field: "all_adult_products"; keyword: null }
-  | { field: "name" | "username" | "bio"; keyword: string };
+  | { field: "name" | "username"; keyword: string };
 
-const PROFILE_FIELD_LABELS = { name: "name", username: "username", bio: "bio" } as const;
+const PROFILE_FIELD_LABELS = { name: "name", username: "username" } as const;
 
 export const AdultContentAlert = ({ block }: { block: AdultContentPayPalBlock }) => (
   <Alert variant="warning">
