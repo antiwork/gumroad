@@ -21,6 +21,8 @@ const EMAIL_SUMMARY: Record<Exclude<EmailDeliveryState, "draft">, string> = {
   abandoned: "Your email to your waitlist wasn't sent. You can send it now from Emails.",
   stopped: "Your email to your waitlist was stopped. Check delivery details in Emails.",
   too_few_recipients: `Your email to your waitlist wasn't sent because fewer than ${MINIMUM_BEHAVIOR_SEGMENT_SIZE} customers matched its filters. Check delivery details in Emails.`,
+  paused: "Your email to your waitlist was stopped before it reached everyone. Check delivery details in Emails.",
+  awaiting_release: "Your email to your waitlist is going out in stages. Check delivery details in Emails.",
 };
 
 export const WaitlistCard = ({
