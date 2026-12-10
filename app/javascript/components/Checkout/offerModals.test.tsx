@@ -312,6 +312,51 @@ describe("checkout offer modals", () => {
     expect(view.getAllByText("$19").length).toBeGreaterThan(0);
   });
 
+  it("shows the rating of an offered product only when it has reviews", () => {
+    const offeredProduct = product();
+    const crossSell = (ratings: CrossSell["ratings"]): CrossSell => ({
+      id: "cross-sell-id",
+      replace_selected_products: true,
+      text: "Upgrade",
+      description: "Upgrade",
+      offered_product: {
+        product: offeredProduct,
+        recurrence: null,
+        price: 2_000,
+        option_id: null,
+        rent: false,
+        quantity: 1,
+        affiliate_id: null,
+        recommended_by: null,
+        call_start_time: null,
+        accepted_offer: null,
+        pay_in_installments: false,
+        force_new_subscription: false,
+      },
+      discount: null,
+      ratings,
+    });
+    const cart: CartState = { items: [], discountCodes: [] };
+
+    const unrated = render(
+      <CrossSellModal crossSell={crossSell({ count: 0, average: 0 })} accept={vi.fn()} decline={vi.fn()} cart={cart} />,
+    );
+    expect(unrated.queryByText("0.0")).toBeNull();
+    expect(unrated.queryByText("(0)")).toBeNull();
+    unrated.unmount();
+
+    const rated = render(
+      <CrossSellModal
+        crossSell={crossSell({ count: 12, average: 4.5 })}
+        accept={vi.fn()}
+        decline={vi.fn()}
+        cart={cart}
+      />,
+    );
+    expect(rated.getByText("4.5")).toBeTruthy();
+    expect(rated.getByText("(12)")).toBeTruthy();
+  });
+
   it("uses the accepted cross-sell discount instead of PPP", () => {
     const itemProduct = product({ ppp_details: { country: "LV", factor: 0.49, minimum_price: 0 } });
     const item = cartItem(itemProduct, { accepted_offer: { id: "cross-sell-id", discount } });
