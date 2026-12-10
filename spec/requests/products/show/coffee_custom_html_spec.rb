@@ -33,6 +33,14 @@ describe "Coffee product custom landing page", type: :request do
     expect(response.body).to include("gumroad-landing-frame")
   end
 
+  # /coffee is the product's canonical URL, so a discounted link arrives here after the short
+  # link redirects; the frame has to price the page with that code too.
+  it "carries a discount code from /coffee into the landing frame" do
+    get "/coffee", params: { code: "COFFEE5" }
+
+    expect(response.body).to include(%(src="/l/#{coffee.unique_permalink}/landing/embed?code=COFFEE5"))
+  end
+
   it "serves the landing iframe the wrapper embeds" do
     get "/l/#{coffee.unique_permalink}/landing/embed"
 

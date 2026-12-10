@@ -182,10 +182,15 @@ gumroad products page publish <permalink> ./landing.html`}
       <li>
         <code>data-gumroad-field="name|price|description|rating|review-count"</code> — the element's contents are
         replaced with the product's current value (HTML-escaped). <code>price</code> is the amount a first-time buyer
-        pays: your default offer code is applied, and a membership is quoted at its default recurrence — matching the
-        native product page this HTML replaces. <code>rating</code> and <code>review-count</code> leave the element's
-        existing contents alone when reviews are hidden on the product or it has none yet, so write your own fallback
-        text inside them.
+        pays: a discount code in the visitor's link is applied, otherwise your default offer code is, and a membership
+        is quoted at its default recurrence — matching the native product page this HTML replaces. <code>rating</code>{" "}
+        and <code>review-count</code> leave the element's existing contents alone when reviews are hidden on the product
+        or it has none yet, so write your own fallback text inside them.
+      </li>
+      <li>
+        <code>data-gumroad-field="original-price"</code> — the amount before the discount that <code>price</code> shows,
+        so the two can be paired for a strikethrough. It is written only while something comes off, so leave the element
+        empty and it stays empty at full price.
       </li>
       <li>
         <code>data-gumroad-field="price"</code> together with <code>data-gumroad-option="&lt;variant name&gt;"</code> —

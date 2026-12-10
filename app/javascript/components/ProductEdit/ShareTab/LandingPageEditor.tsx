@@ -29,7 +29,8 @@ Design a unique, conversion-focused page tailored to this product — fully resp
 IMPORTANT: a custom landing page REPLACES the entire product page, including the native price and "I want this!" button. Your HTML must include at least one buy element (see below) or the product becomes unpurchasable. Always end by loading the live page and clicking through to checkout to confirm the buy flow works.
 
 Mark live values and buy buttons with data attributes that Gumroad fills in server-side:
-- data-gumroad-field="name|price|description|rating|review-count" — interpolated with the product's current values. rating and review-count are left as you wrote them when reviews are hidden or the product has none, so put a fallback like "Be the first to review" inside those elements.
+- data-gumroad-field="name|price|description|rating|review-count" — interpolated with the product's current values. price is the amount a first-time buyer pays here, with any discount code in the visitor's link applied the way the native page applies it. rating and review-count are left as you wrote them when reviews are hidden or the product has none, so put a fallback like "Be the first to review" inside those elements.
+- data-gumroad-field="original-price" — the pre-discount amount, written only while something comes off the price. Leave the element empty and it stays empty at full price; pair it with price for a strikethrough.
 - data-gumroad-field="price" plus data-gumroad-option="<variant name>" — that variant/version/tier's current price instead of the product's, so never hand-type a tier price. An unknown name keeps your own text.
 - data-gumroad-action="buy" — wired up to launch the Gumroad checkout. Use on any element (<a>, <button>, <div>).
 
