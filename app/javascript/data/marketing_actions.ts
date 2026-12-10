@@ -59,6 +59,8 @@ export type MarketingEmailDraft = {
     | "abandoned"
     | "stopped"
     | "too_few_recipients"
+    | "paused"
+    | "awaiting_release"
     | "sent";
   edit_url: string;
 };

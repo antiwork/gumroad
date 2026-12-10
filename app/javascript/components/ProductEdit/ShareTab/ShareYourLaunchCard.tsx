@@ -42,6 +42,8 @@ const EMAIL_DRAFT_STATE_LABELS: Record<NonNullable<MarketingChannel["draft"]>["s
   abandoned: "Not sent",
   stopped: "Stopped",
   too_few_recipients: "Not sent",
+  paused: "Paused",
+  awaiting_release: "Awaiting release",
   sent: "Send complete",
 };
 
@@ -63,6 +65,10 @@ const EMAIL_DRAFT_SUMMARY: Record<NonNullable<MarketingChannel["draft"]>["state"
     `Your launch email about ${subject} was stopped because this newsletter was retired. Check delivery details in Emails.`,
   too_few_recipients: (subject) =>
     `Your launch email about ${subject} wasn't sent because fewer than ${MINIMUM_BEHAVIOR_SEGMENT_SIZE} customers matched its filters. Check delivery details in Emails.`,
+  paused: (subject) =>
+    `We sent your launch email about ${subject} to a small part of your audience first, and its bounce and complaint rates were too high to send the rest. Check delivery details in Emails.`,
+  awaiting_release: (subject) =>
+    `We sent your launch email about ${subject} to a small part of your audience first and are watching how it does before sending the rest. Check delivery details in Emails.`,
   sent: (subject) => `Email processing is complete for ${subject}. Check delivery details in Emails.`,
 };
 

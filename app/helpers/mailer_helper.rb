@@ -18,6 +18,12 @@ module MailerHelper
     "#{username.presence || "creators"}@#{CREATOR_CONTACTING_CUSTOMERS_MAIL_DOMAIN}"
   end
 
+  # A Relaunch send leaves from the relaunch subdomain instead, so a poor audience spends that
+  # domain's reputation rather than the one that carries receipts (gp#5672).
+  def relaunch_from_email_address(username = nil)
+    "#{username.presence || "creators"}@#{RELAUNCH_MAIL_DOMAIN}"
+  end
+
   # Resend parses the From header itself, so a display name containing an RFC 5322
   # special ("Smith, John") must be quoted or the send is rejected.
   def from_address_with_name(name, email)

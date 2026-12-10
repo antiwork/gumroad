@@ -309,6 +309,51 @@ describe HandleEmailEventInfo::ForInstallmentEmail do
               HandleResendEventJob.new.perform(params)
             end.not_to change { [@purchase.reload.can_contact, another_purchase.reload.can_contact, follower.reload.alive?] }
           end
+
+          describe "the complaint count the Relaunch gate reads" do
+            def complaint_params(email:, post_id: @installment.id)
+              {
+                "data" => {
+                  "created_at" => "2025-01-02 00:14:11.140106+00",
+                  "to" => [email],
+                  "headers" => [
+                    { "name" => MailerInfo.header_name(:mailer_class), "value" => MailerInfo.encrypt("CreatorContactingCustomersMailer") },
+                    { "name" => MailerInfo.header_name(:mailer_method), "value" => MailerInfo.encrypt("purchase_installment") },
+                    { "name" => MailerInfo.header_name(:mailer_args), "value" => MailerInfo.encrypt("[#{@purchase.id}, #{post_id}]") },
+                    { "name" => MailerInfo.header_name(:purchase_id), "value" => MailerInfo.encrypt(@purchase.id.to_s) },
+                    { "name" => MailerInfo.header_name(:post_id), "value" => MailerInfo.encrypt(post_id.to_s) }
+                  ],
+                },
+                "type" => EmailEventInfo::EVENTS[:complained][MailerInfo::EMAIL_PROVIDER_RESEND]
+              }
+            end
+
+            def complaint_count_for(post_id) = ($redis.get(RedisKey.installment_email_complaints(post_id)) || 0).to_i
+
+            it "counts one complaint per address, however often the provider sends it" do
+              HandleResendEventJob.new.perform(complaint_params(email: @purchase.email))
+              HandleResendEventJob.new.perform(complaint_params(email: @purchase.email))
+
+              expect(complaint_count_for(@installment.id)).to eq(1)
+            end
+
+            it "counts a second address on the same post" do
+              HandleResendEventJob.new.perform(complaint_params(email: "one@example.com"))
+              HandleResendEventJob.new.perform(complaint_params(email: "two@example.com"))
+
+              expect(complaint_count_for(@installment.id)).to eq(2)
+            end
+
+            it "keeps each post's count apart" do
+              other_post = create(:installment)
+
+              HandleResendEventJob.new.perform(complaint_params(email: "one@example.com"))
+              HandleResendEventJob.new.perform(complaint_params(email: "one@example.com", post_id: other_post.id))
+
+              expect(complaint_count_for(@installment.id)).to eq(1)
+              expect(complaint_count_for(other_post.id)).to eq(1)
+            end
+          end
         end
 
         describe "creating new email info" do

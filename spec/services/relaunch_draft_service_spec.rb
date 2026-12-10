@@ -46,6 +46,11 @@ describe RelaunchDraftService do
       expect(result.installment.message).to include("comeback25", product.long_url(code: "comeback25"), "Field notes")
     end
 
+    it "marks the draft as the staged relaunch send" do
+      expect(result.installment).to be_relaunch
+      expect(Installment.find(result.installment.id)).to be_relaunch
+    end
+
     it "leaves the draft unsent and unscheduled" do
       result
 

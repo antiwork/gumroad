@@ -140,6 +140,9 @@ class AlertOnStalledPostEmailBlastsJob
         .to_a
       truncated = candidates.size > MAX_CANDIDATES_SCANNED
       candidates = candidates.first(MAX_CANDIDATES_SCANNED)
+      # A staged Relaunch send is incomplete on purpose: its first wave is out and the gate holds the
+      # rest, so a resume here could only re-send the wave it already sent. The gate's own job owns it.
+      candidates = candidates.reject { |blast| blast.post.relaunch? && RelaunchBlastGate.awaiting_gate?(blast) }
       return { stalled: [], truncated: } if candidates.empty?
 
       @dead_entries = dead_blast_entries

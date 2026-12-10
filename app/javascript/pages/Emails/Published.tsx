@@ -85,6 +85,8 @@ export default function EmailsPublished() {
       abandoned: "Not sent",
       stopped: "Stopped",
       too_few_recipients: "Not sent",
+      paused: "Paused",
+      awaiting_release: "Awaiting release",
     }[installment.delivery.status];
   };
   // On mobile every row is a card, so a finished send keeps the lines it has today and only an
@@ -149,6 +151,10 @@ export default function EmailsPublished() {
         return `Fewer than ${MINIMUM_BEHAVIOR_SEGMENT_SIZE} customers matched this email's filters when it was time to send, so it didn't go out.`;
       case "stopped":
         return `This newsletter was retired, so we stopped sending this email.${delivery.delivered_count === null ? "" : ` ${people(delivery.delivered_count)} got it.`}`;
+      case "paused":
+        return `We sent this email to a small part of your audience first, and its bounce and complaint rates were too high to send the rest.${delivery.delivered_count === null ? "" : ` ${people(delivery.delivered_count)} got it.`}`;
+      case "awaiting_release":
+        return `We sent this email to a small part of your audience first and are watching how it does before sending the rest.${delivery.delivered_count === null ? "" : ` ${people(delivery.delivered_count)} have it so far.`}`;
       case "incomplete": {
         // Emailed shows the post's total, which can differ from this send's own count after a
         // resend; repeat the count only when it adds something.

@@ -128,6 +128,12 @@ class RelaunchDraftService
       )
       return failure(:draft_invalid, service.error) unless service.process
 
+      # This is the one email the service writes, and it is the staged send: it leaves from the
+      # relaunch subdomain and goes out in two waves (gp#5672). Written here rather than through
+      # SaveInstallmentService's permitted params, so no request body can flag another post's send.
+      service.installment.relaunch_send = true
+      return failure(:draft_invalid, service.installment.errors.full_messages.first) unless service.installment.save
+
       Result.new(installment: service.installment, offer_code:, suggested_send_at:, scheduled_send_at: schedule_time)
     end
 

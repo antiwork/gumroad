@@ -897,6 +897,75 @@ describe SendPostBlastEmailsJob, :freeze_time do
     end
   end
 
+  describe "a staged Relaunch send" do
+    let(:post) { create(:follower_post, :published, seller: @seller, relaunch_send: true) }
+    let(:blast) { create(:blast, :just_requested, post:) }
+    let!(:followers) { create_list(:active_follower, 20, user: @seller) }
+
+    def perform = described_class.new.perform(blast.id)
+    def resend_emails = PostResendApi.mails.keys
+    def wave_size = RelaunchBlastGate.first_wave_size(followers.size)
+
+    before do
+      PostResendApi.mails.clear
+      stub_const("RelaunchBlastGate::MIN_STAGED_AUDIENCE", 10)
+    end
+
+    it "sends the first wave and holds the rest for the gate" do
+      perform
+
+      expect(resend_emails.size).to eq(wave_size)
+      expect(RelaunchBlastGate.awaiting_gate?(blast.reload)).to eq(true)
+      expect(blast.completed_at).to be_nil
+      expect(blast.delivery_status).to eq("awaiting_release")
+    end
+
+    it "books the gate before the wave is handed to the provider" do
+      allow(PostResendApi).to receive(:process).and_wrap_original do |method, **args|
+        expect(RelaunchBlastGate.awaiting_gate?(blast.reload)).to eq(true)
+        expect(PostResendApi.mails.size).to be < wave_size
+        method.call(**args)
+      end
+
+      perform
+    end
+
+    it "keeps the blast open after the wave instead of completing it" do
+      perform
+      perform
+
+      expect(blast.reload.completed_at).to be_nil
+      expect(resend_emails.size).to eq(wave_size)
+    end
+
+    it "sends the whole list once the gate released the remainder" do
+      perform
+      RelaunchBlastGate.release!(blast)
+      perform
+
+      expect(resend_emails.size).to eq(followers.size)
+      expect(blast.reload.completed_at).to be_present
+    end
+
+    it "sends everything at once, with no gate, when the audience is too small to stage" do
+      stub_const("RelaunchBlastGate::MIN_STAGED_AUDIENCE", 100)
+
+      perform
+
+      expect(resend_emails.size).to eq(followers.size)
+      expect(RelaunchBlastGate.awaiting_gate?(blast.reload)).to eq(false)
+      expect(blast.completed_at).to be_present
+    end
+
+    it "leaves an ordinary post on the existing sender" do
+      post.update!(relaunch_send: false)
+      perform
+
+      expect(PostResendApi.mails).to be_empty
+      expect(PostSendgridApi.mails.size).to eq(followers.size)
+    end
+  end
+
   describe "resending to non-openers" do
     let(:product) { create(:product, user: @seller, name: "Product one") }
     let(:post) { create(:product_post, :published, seller: @seller, link: product, bought_products: [product.unique_permalink]) }

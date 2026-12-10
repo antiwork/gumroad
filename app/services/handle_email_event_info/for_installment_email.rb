@@ -22,7 +22,11 @@ class HandleEmailEventInfo::ForInstallmentEmail
     when EmailEventInfo::EVENT_CLICKED
       handle_click_event!
     when EmailEventInfo::EVENT_COMPLAINED
-      unless email_event_info.email_provider == MailerInfo::EMAIL_PROVIDER_RESEND
+      if email_event_info.email_provider == MailerInfo::EMAIL_PROVIDER_RESEND
+        # A Resend complaint is not stored on the sent row, and the staged Relaunch gate reads the
+        # complaint rate of a send still in flight (gp#5672), so it is counted here in Redis.
+        count_complaint!
+      else
         handle_spamreport_event!
       end
     end
@@ -113,6 +117,27 @@ class HandleEmailEventInfo::ForInstallmentEmail
       end
 
       { purchase_id:, installment_id:, email_name: }
+    end
+
+    # Complaints for one post, for the Relaunch gate's complaint rate. One count per address: the
+    # provider can deliver the same complaint twice, and the gate reads a rate, not a log.
+    def count_complaint!
+      installment_id = email_event_info.installment_id
+      email = email_event_info.email.to_s.downcase
+      return if installment_id.blank? || email.blank?
+
+      ttl = AlertOnStalledPostEmailBlastsJob::LOOKBACK.to_i
+      # A complaint is rare, so the set stays small; it is what makes the count a count of people.
+      return unless $redis.sadd(RedisKey.installment_email_complaints_seen(installment_id), email) == 1
+
+      key = RedisKey.installment_email_complaints(installment_id)
+      $redis.multi do |tx|
+        tx.incr(key)
+        tx.expire(key, ttl)
+        tx.expire(RedisKey.installment_email_complaints_seen(installment_id), ttl)
+      end
+    rescue Redis::BaseError, RedisClient::Error => e
+      ErrorNotifier.notify(e, installment_id: email_event_info.installment_id)
     end
 
     def update_installment_cache(installment_id, key)

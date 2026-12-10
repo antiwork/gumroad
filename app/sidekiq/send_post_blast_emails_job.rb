@@ -44,8 +44,12 @@ class SendPostBlastEmailsJob
     if partition_key.present?
       chunks = load_slice_partition(partition_key)
       if chunks.present?
-        enqueue_partition(partition_key, chunks)
-        return
+        # A released Relaunch send must cut a fresh partition over the whole list; resuming the
+        # wave's own would only revisit recipients the wave already reached (gp#5672).
+        unless discard_staged_wave_partition(partition_key)
+          enqueue_partition(partition_key, chunks)
+          return
+        end
       end
     end
 
@@ -88,6 +92,7 @@ class SendPostBlastEmailsJob
     @members = drop_members_already_skipped_from_audience(@members)
     return mark_blast_as_completed if @members.empty?
     return if expire_stale_quota_deferral
+    return unless stage_relaunch_send
 
     unless admitted?
       requeue_for_daily_blast_limit(run_at: @recheck_at)
@@ -198,6 +203,32 @@ class SendPostBlastEmailsJob
       Rails.logger.info("[#{self.class.name}] blast_id=#{@blast.id} expired: the post can no longer send")
     end
 
+    # A Relaunch send goes out in two stages, because its audience is the coldest one we mail and it
+    # leaves from its own domain (gp#5672). The first run picks the wave and books the gate before
+    # anything goes out; a retry while the gate holds sends to the wave's own recipients and nobody
+    # else; a released gate sends the remainder. False means this run may send nothing, which is a
+    # wave whose member set is gone: sending would reach people the gate has not approved.
+    def stage_relaunch_send
+      return true unless @post.relaunch?
+      return true if @audience_size < RelaunchBlastGate::MIN_STAGED_AUDIENCE
+
+      if RelaunchBlastGate.initial?(@blast)
+        @members = RelaunchBlastGate.first_wave(@members)
+        RelaunchBlastGate.hold_for_gate!(@blast, members: @members)
+        Rails.logger.info("[#{self.class.name}] blast_id=#{@blast.id} staged the first wave (#{@members.size} of #{@audience_size})")
+        return true
+      end
+
+      return true if RelaunchBlastGate.released?(@blast)
+      return false unless RelaunchBlastGate.awaiting_gate?(@blast)
+
+      wave_ids = RelaunchBlastGate.first_wave_member_ids(@blast)
+      return false if wave_ids.nil?
+
+      @members = @members.select { wave_ids.include?(_1.id.to_s) }
+      true
+    end
+
     def send_inline
       start_pending_recipients
       send_members(@members)
@@ -229,6 +260,10 @@ class SendPostBlastEmailsJob
           else
             write_slice_partition(partition_key, chunks)
             $redis.set(RedisKey.blast_active_slice_partition(@blast.id), partition_key, ex: SLICE_DONE_TTL.to_i)
+            # Named, so the released send can tell this wave's partition from its own and drop only this one.
+            if @post.relaunch? && RelaunchBlastGate.awaiting_gate?(@blast)
+              $redis.set(RedisKey.blast_relaunch_wave_partition(@blast.id), partition_key, ex: SLICE_DONE_TTL.to_i)
+            end
             start_pending_recipients
             partition_to_enqueue = partition_key
             chunks_to_enqueue = chunks
@@ -250,6 +285,21 @@ class SendPostBlastEmailsJob
 
     def active_slice_partition_key
       $redis.get(RedisKey.blast_active_slice_partition(@blast.id))
+    end
+
+    # True when the stored partition is the first wave's and the gate has released the rest. The
+    # wave is over by the time a gate releases, so its partition, chunk list and record all go; the
+    # caller falls through and partitions the full list instead. A released send's own partition is
+    # never recorded as the wave's, so its retries resume it normally.
+    def discard_staged_wave_partition(partition_key)
+      return false unless @post.relaunch? && RelaunchBlastGate.released?(@blast)
+      return false unless $redis.get(RedisKey.blast_relaunch_wave_partition(@blast.id)) == partition_key
+
+      $redis.del(RedisKey.blast_slice_partition_chunks(@blast.id, partition_key))
+      $redis.del(RedisKey.blast_active_slice_partition(@blast.id))
+      $redis.del(RedisKey.blast_relaunch_wave_partition(@blast.id))
+      Rails.logger.info("[#{self.class.name}] blast_id=#{@blast.id} dropping the first wave's partition; the gate released the rest")
+      true
     end
 
     def load_slice_partition(partition_key)

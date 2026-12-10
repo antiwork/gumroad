@@ -288,6 +288,30 @@ describe PostEmailApi do
         end
       end
     end
+
+    context "when the post is a staged Relaunch send" do
+      let(:post) { create(:audience_installment, seller: seller, relaunch_send: true) }
+
+      before do
+        allow(Feature).to receive(:inactive?).with(:use_resend_for_post_emails, seller).and_return(true)
+        allow(MailerInfo::Router).to receive(:determine_email_provider).and_return(MailerInfo::EMAIL_PROVIDER_SENDGRID)
+      end
+
+      it "sends through Resend whatever the provider flags say, since the relaunch domain lives there" do
+        expect(PostResendApi).to receive(:process).with(args)
+        expect(PostSendgridApi).not_to receive(:process)
+
+        PostEmailApi.process(**args)
+      end
+
+      it "still sends recipients Resend cannot reach through SendGrid" do
+        blocked = [{ email: "buyer@web.de" }]
+        expect(PostResendApi).to receive(:process).with(args.merge(recipients: recipients))
+        expect(PostSendgridApi).to receive(:process).with(args.merge(recipients: blocked))
+
+        PostEmailApi.process(post: post, recipients: recipients + blocked)
+      end
+    end
   end
 
   describe ".max_recipients" do

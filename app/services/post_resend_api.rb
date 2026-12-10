@@ -97,7 +97,7 @@ class PostResendApi
       )
 
       email = {
-        from: from_address_with_name(@post.seller.name, creators_from_email_address(@post.seller.username)),
+        from: from_address_with_name(@post.seller.name, from_email_address),
         reply_to: @post.reply_to_email,
         to: [recipient[:email]],
         subject: @post.subject,
@@ -107,6 +107,15 @@ class PostResendApi
       }
 
       email
+    end
+
+    # A Relaunch send leaves from its own subdomain (gp#5672): its audience is the coldest one we
+    # mail, so a poor reaction to it must not spend the reputation of the domain that also carries
+    # the seller's normal updates.
+    def from_email_address
+      return relaunch_from_email_address(@post.seller.username) if @post.relaunch?
+
+      creators_from_email_address(@post.seller.username)
     end
 
     def determine_mailer_method(recipient)

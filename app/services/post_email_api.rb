@@ -8,6 +8,16 @@ class PostEmailApi
     post = args[:post]
     recipients = args[:recipients]
 
+    if relaunch_send?(post)
+      # The relaunch domain exists only at Resend, and its own IP pool is the point of the flag.
+      blocked, resendable = recipients.partition do |recipient|
+        MailerInfo.force_sendgrid_for_recipients?(recipient[:email])
+      end
+      PostResendApi.process(**args.merge(recipients: resendable)) if resendable.any?
+      PostSendgridApi.process(**args.merge(recipients: blocked)) if blocked.any?
+      return
+    end
+
     if Feature.inactive?(:use_resend_for_post_emails, post&.seller)
       return PostSendgridApi.process(**args)
     end
@@ -35,7 +45,19 @@ class PostEmailApi
     PostSendgridApi.process(**args.merge(recipients: sendgrid_recipients)) if sendgrid_recipients.any?
   end
 
+  # A Relaunch send goes out from its own Resend sending domain (gp#5672), so it does not take the
+  # random provider split: only the recipients Resend cannot reach fall back to SendGrid.
+  def self.relaunch_send?(post)
+    post.present? && post.relaunch?
+  end
+
   def self.provider_for(post:, email:)
+    if relaunch_send?(post)
+      return MailerInfo::EMAIL_PROVIDER_SENDGRID if MailerInfo.force_sendgrid_for_recipients?(email)
+
+      return MailerInfo::EMAIL_PROVIDER_RESEND
+    end
+
     if Feature.inactive?(:use_resend_for_post_emails, post&.seller)
       MailerInfo::EMAIL_PROVIDER_SENDGRID
     elsif Feature.active?(:force_resend_for_post_emails, post&.seller)

@@ -64,7 +64,17 @@ export type PublishedInstallment = SavedInstallment & {
     open_rate: number | null;
   }[];
   delivery: {
-    status: "sent" | "sending" | "waiting" | "incomplete" | "expired" | "abandoned" | "stopped" | "too_few_recipients";
+    status:
+      | "sent"
+      | "sending"
+      | "waiting"
+      | "incomplete"
+      | "expired"
+      | "abandoned"
+      | "stopped"
+      | "too_few_recipients"
+      | "paused"
+      | "awaiting_release";
     delivered_count: number | null;
     remaining_count: number | null;
     scheduled_for: string | null;

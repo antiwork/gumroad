@@ -547,6 +547,25 @@ describe PostResendApi, :freeze_time do
       send_emails(recipients: [{ email: "c1@example.com" }])
     end
 
+    it "sends a Relaunch post from the relaunch subdomain" do
+      @post.relaunch_send = true
+      @post.save!
+      response = double(success?: true)
+      expect(Resend::Emails).to receive(:send).with(
+        a_hash_including(from: %("#{@seller.name}" <#{@seller.username}@#{RELAUNCH_MAIL_DOMAIN}>))
+      ).and_return(response)
+
+      send_emails(recipients: [{ email: "c1@example.com" }])
+    end
+
+    it "sends an ordinary post from the creator contacting customers domain" do
+      expect(Resend::Emails).to receive(:send).with(
+        a_hash_including(from: %("#{@seller.name}" <#{@seller.username}@#{CREATOR_CONTACTING_CUSTOMERS_MAIL_DOMAIN}>))
+      ).and_return(double(success?: true))
+
+      send_emails(recipients: [{ email: "c1@example.com" }])
+    end
+
     it "uses Resend::Batch.send for multiple recipients" do
       response = double(success?: true)
       expect(Resend::Batch).to receive(:send).with(an_instance_of(Array)).and_return(response)

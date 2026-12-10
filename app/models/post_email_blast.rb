@@ -36,6 +36,7 @@ class PostEmailBlast < ApplicationRecord
   EXPIRY_NEWSLETTER_RETIRED = "newsletter_retired"
   EXPIRY_TOO_FEW_RECIPIENTS = "too_few_recipients"
   EXPIRY_POST_REMOVED = "post_removed"
+  EXPIRY_RELAUNCH_GATE = "relaunch_gate"
 
   scope :to_non_openers, -> { where(recipient_filter: RECIPIENT_FILTER_UNOPENED) }
 
@@ -83,6 +84,26 @@ class PostEmailBlast < ApplicationRecord
 
   def self.stop_for_retired_newsletter(id) = stop(id, EXPIRY_NEWSLETTER_RETIRED)
 
+  # The Relaunch gate read unhealthy numbers on the first wave and stopped the rest (gp#5672).
+  # A wave always precedes this stop, so the day's large-send slot is normally spent; it is given
+  # back only when nothing was handed over, which is what a wave that was entirely withheld leaves.
+  def self.stop_for_relaunch_gate(id)
+    blast = find_by(id:)
+    return 0 if blast.nil?
+
+    stopped = stop(id, EXPIRY_RELAUNCH_GATE)
+    return stopped unless stopped.positive?
+
+    blast.reload
+    if blast.first_email_delivered_at.nil? && blast.delivery_count.to_i.zero? && !handoff_may_be_in_flight?(id)
+      SellerLargeBlastQuota.release(seller_id: blast.seller_id, blast_id: id, kind: "post_blast")
+    end
+    stopped
+  rescue Redis::BaseError, RedisClient::Error => e
+    ErrorNotifier.notify(e, blast_id: id)
+    stopped
+  end
+
   # Its post was deleted, unpublished, or had its emails turned off before the send finished, from
   # whichever copy of the job noticed first. A blast that never delivered gives back the day's
   # large-send slot it claimed; one that did, or may have, keeps it, because the slot was spent on real sends.
@@ -129,6 +150,10 @@ class PostEmailBlast < ApplicationRecord
     return "sent" if completed_at.present?
     # Ahead of the pending count: a chunk mid-call when the newsletter retired can still settle into it.
     return "stopped" if expired_at.present? && expiry_reason == EXPIRY_NEWSLETTER_RETIRED
+    return "paused" if expired_at.present? && expiry_reason == EXPIRY_RELAUNCH_GATE
+    # The staged Relaunch gate holds the rest of the list after its first wave. The pending count is
+    # zero once the wave is out, which would otherwise read as a finished send.
+    return "awaiting_release" if post.relaunch? && RelaunchBlastGate.awaiting_gate?(self)
     return "sent" if remaining_recipient_count&.<=(0)
     return "too_few_recipients" if expired_at.present? && expiry_reason == EXPIRY_TOO_FEW_RECIPIENTS
     return (expiry_reason == EXPIRY_ABANDONED ? "abandoned" : "expired") if expired_at.present?
