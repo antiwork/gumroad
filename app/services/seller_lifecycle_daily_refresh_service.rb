@@ -174,12 +174,22 @@ class SellerLifecycleDailyRefreshService
 
     # The 365-day read already holds the newest sale of every seller who sold in that window. Only
     # the rest need the all-time read, which is the one that walks a seller's whole history.
+    #
+    # That read needs the same FORCE INDEX as gmv_windows and for the same reason: at 200 IN-list
+    # values MySQL stops diving indexes and walks the whole purchase history of each seller instead
+    # of the (seller_id, purchase_state, created_at) range. Measured on the production replica
+    # 2026-12-10 over the ~180 sellers of a batch with no sale in 365 days: 21.1s and 48.7s plain
+    # against 0.41s and 0.91s forced, same 48 ids and the same timestamps. Ungrouped, this read put
+    # the pass back on a ~4 minute pace per batch after gp#5447 fixed the GMV read (gp#5671).
     def last_sales_for(ids, windows)
       last_sales = windows.transform_values(&:last)
       older_ids = ids - last_sales.keys
       return last_sales if older_ids.empty?
 
-      last_sales.merge(earned.where(seller_id: older_ids).group(:seller_id).maximum(:created_at))
+      last_sales.merge(
+        earned.from("purchases FORCE INDEX (#{GMV_INDEX})")
+              .where(seller_id: older_ids).group(:seller_id).maximum(:created_at)
+      )
     end
 
     def arel_sum_since(time)

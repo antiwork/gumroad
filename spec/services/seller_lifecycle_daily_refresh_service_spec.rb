@@ -388,4 +388,28 @@ describe SellerLifecycleDailyRefreshService do
     expect(gmv_reads).not_to be_empty
     expect(gmv_reads).to all(include("FORCE INDEX (#{described_class::GMV_INDEX})"))
   end
+
+  # gp#5671: the all-time last-sale read is the same shape as the GMV read and had lost the same
+  # index. A seller whose last sale is older than the 365-day window takes the second path in
+  # last_sales_for, which walked that seller's whole purchase history: 21.1s and 48.7s for one
+  # batch plain against 0.41s and 0.91s forced on the production replica (2026-12-10). Both reads
+  # of purchases in one rows_for now carry the forced index.
+  it "reads the all-time last sale through the composite seller index too" do
+    buy!(days_ago: 400)
+    other = create(:user)
+    create(:product, user: other)
+
+    sql = []
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      sql << payload[:sql] if payload[:sql].to_s.match?(/FROM purchases/i)
+    end
+    begin
+      refresh!(seller_ids: [seller.id, other.id])
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    expect(sql.size).to eq(2)
+    expect(sql).to all(include("FORCE INDEX (#{described_class::GMV_INDEX})"))
+  end
 end
