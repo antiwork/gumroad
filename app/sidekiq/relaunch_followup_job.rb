@@ -24,7 +24,7 @@ class RelaunchFollowupJob
   # replayed by Sidekiq well after its time cannot fire a second follow-up.
   FIRED_MARKER_TTL = 30.days
 
-  def perform(installment_id, kind, rule_version = nil)
+  def perform(installment_id, kind, rule_version = nil, sale_ends_at = nil)
     @installment_id = installment_id
     @kind = kind.to_s
 
@@ -44,8 +44,15 @@ class RelaunchFollowupJob
       # A follow-up repeats an email that was actually sent. If the original send never delivered,
       # there is nobody who opened or did not open, and nothing to follow up.
       regular = post.latest_regular_blast
-      return if regular.nil? || regular.first_email_delivered_at.nil?
-      return if post.relaunch? && !regular.completed_at?
+      return if regular.nil? || regular.expired_at? || (sale_ends_at && Time.current.to_i >= sale_ends_at)
+      if post.relaunch? && !regular.completed_at?
+        recheck_at = 15.minutes.from_now
+        if sale_ends_at && recheck_at.to_i < sale_ends_at
+          self.class.perform_at(recheck_at, installment_id, kind, rule_version, sale_ends_at) || raise("Could not rebook Relaunch follow-up")
+        end
+        return
+      end
+      return unless regular.first_email_delivered_at?
       # One resend of a kind is the plan. The seller can already have resent to the non-openers by
       # hand, and a second copy of the same email on the same day reads as a bug to the audience.
       return if post.blasts.resends.where(recipient_filter: @kind).where(requested_at: regular.requested_at..).exists?

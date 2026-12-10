@@ -58,7 +58,7 @@ describe RelaunchFollowupScheduleService do
       booked = RelaunchFollowupJob.jobs.to_h { [_1["args"][1], Time.at(_1["at"])] }
       expect(booked[PostEmailBlast::RECIPIENT_FILTER_UNOPENED]).to be_within(1.second).of(send_at + 24.hours)
       expect(booked[PostEmailBlast::RECIPIENT_FILTER_OPENED_NO_CLICK]).to be_within(1.second).of(sale_ends_at - 1.day)
-      expect(RelaunchFollowupJob.jobs.map { _1["args"][2] }.uniq).to eq([post.installment_rule.version])
+      expect(RelaunchFollowupJob.jobs.map { _1["args"].last(2) }.uniq).to eq([[post.installment_rule.version, sale_ends_at.to_i]])
     end
 
     it "books a fresh set of jobs when the seller reschedules, carrying the new rule version" do

@@ -115,6 +115,21 @@ class PostEmailBlast < ApplicationRecord
     blast = find_by(id:)
     return 0 if blast.nil?
 
+    # Stage creation locks the blast. Once a gate exists, its lock admits provider handoffs.
+    gate = blast.with_lock do
+      existing = RelaunchBlastGate.find_by(post_email_blast_id: id)
+      return stop_removed_blast(blast) unless existing
+      existing
+    end
+    gate.with_lock do
+      stopped = stop_removed_blast(blast)
+      gate.update!(state: :stopped, check_at: nil) if stopped.positive?
+      stopped
+    end
+  end
+
+  def self.stop_removed_blast(blast)
+    id = blast.id
     stopped = stop(id, EXPIRY_POST_REMOVED)
     return stopped unless stopped.positive?
 
@@ -133,6 +148,8 @@ class PostEmailBlast < ApplicationRecord
     end
     stopped
   end
+
+  private_class_method :stop_removed_blast
 
   # An unreadable count counts as in flight, keeping the slot until the day ends, which is what a
   # failed `SellerLargeBlastQuota.release` leaves too. Releasing after a handoff would allow a second large send.
@@ -169,7 +186,8 @@ class PostEmailBlast < ApplicationRecord
     if !expired_at? && post&.relaunch?
       case RelaunchBlastGate.where(post_email_blast_id: id).pick(:state)
       when "sending" then return "sending"
-      when "awaiting", "held" then return "awaiting_release"
+      when "awaiting" then return "awaiting_release"
+      when "held" then return "on_hold"
       end
     end
     return "sent" if remaining_recipient_count&.<=(0)

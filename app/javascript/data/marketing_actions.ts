@@ -59,6 +59,7 @@ export type MarketingEmailDraft = {
     | "abandoned"
     | "stopped"
     | "too_few_recipients"
+    | "on_hold"
     | "paused"
     | "awaiting_release"
     | "sent";

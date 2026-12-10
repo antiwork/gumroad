@@ -42,7 +42,7 @@ class RelaunchFollowupScheduleService
 
     rule_version = installment.installment_rule.version
     times.each do |kind, run_at|
-      job_id = RelaunchFollowupJob.perform_at(run_at, installment.id, kind, rule_version)
+      job_id = RelaunchFollowupJob.perform_at(run_at, installment.id, kind, rule_version, sale_ends_at.to_i)
       raise "Sidekiq did not book the #{kind} follow-up for post #{installment.id}" if job_id.blank?
     end
     times

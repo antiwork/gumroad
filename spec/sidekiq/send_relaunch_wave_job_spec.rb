@@ -73,6 +73,17 @@ describe SendRelaunchWaveJob do
     expect(blast.reload.delivery_status).to eq("paused")
   end
 
+  it "closes the gate on removal before it releases an unused quota slot" do
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    post.mark_deleted!
+    expect(SellerLargeBlastQuota).to receive(:release).with(seller_id: seller.id, blast_id: blast.id, kind: "post_blast")
+    described_class.drain
+    expect(gate.reload).to be_stopped
+    expect(blast.reload.expiry_reason).to eq(PostEmailBlast::EXPIRY_POST_REMOVED)
+    expect(PostResendApi.mails).to be_empty
+  end
+
   it "holds an accepted wave with missing callbacks and ignores events for a different blast" do
     create_list(:active_follower, 20, user: seller)
     start_wave
@@ -81,6 +92,7 @@ describe SendRelaunchWaveJob do
     other.recipients.create!(audience_member_id: 100, batch_number: 0, accepted: true, bounced: true)
     evaluate_wave
     expect(gate.reload).to be_held
+    expect(blast.reload.delivery_status).to eq("on_hold")
     expect(gate.report.bounced).to eq(0)
     expect(blast.reload.completed_at).to be_nil
   end

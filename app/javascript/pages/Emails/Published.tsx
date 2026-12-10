@@ -85,6 +85,7 @@ export default function EmailsPublished() {
       abandoned: "Not sent",
       stopped: "Stopped",
       too_few_recipients: "Not sent",
+      on_hold: "On hold",
       paused: "Paused",
       awaiting_release: "Awaiting release",
     }[installment.delivery.status];
@@ -151,6 +152,8 @@ export default function EmailsPublished() {
         return `Fewer than ${MINIMUM_BEHAVIOR_SEGMENT_SIZE} customers matched this email's filters when it was time to send, so it didn't go out.`;
       case "stopped":
         return `This newsletter was retired, so we stopped sending this email.${delivery.delivered_count === null ? "" : ` ${people(delivery.delivered_count)} got it.`}`;
+      case "on_hold":
+        return "The rest of this email is on hold until our team reviews delivery to the first group.";
       case "paused":
         return "We stopped this email after checking the first group. We won’t send the rest.";
       case "awaiting_release":

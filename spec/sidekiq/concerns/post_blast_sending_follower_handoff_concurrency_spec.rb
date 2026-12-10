@@ -29,6 +29,9 @@ describe PostBlastSending, "ordering a follower's handoff against an unfollow on
   after do
     post_ids = Installment.where(seller_id: @seller.id).pluck(:id)
     SentPostEmail.where(post_id: post_ids).delete_all
+    gates = RelaunchBlastGate.where(post_email_blast_id: PostEmailBlast.where(post_id: post_ids).select(:id))
+    RelaunchBlastRecipient.where(relaunch_blast_gate_id: gates.select(:id)).delete_all
+    gates.delete_all
     PostEmailBlast.where(post_id: post_ids).delete_all
     Installment.where(id: post_ids).delete_all
     AudienceMember.where(seller_id: @seller.id).delete_all
@@ -46,17 +49,17 @@ describe PostBlastSending, "ordering a follower's handoff against an unfollow on
 
   def connection_id(connection = ActiveRecord::Base.connection) = connection.select_value("SELECT CONNECTION_ID()").to_i
 
-  # True once connection `waiter` is blocked by connection `holder` on this follow's row. performance_schema's lock
+  # True once connection `waiter` is blocked by connection `holder` on this row. performance_schema's lock
   # waits are live, so a wait elsewhere on the server, or one that already ended, doesn't count.
-  def row_lock_wait_observed?(waiter:, holder:, follower_id:, via: ActiveRecord::Base.connection, within: 5)
+  def row_lock_wait_observed?(waiter:, holder:, row_id:, table: "followers", via: ActiveRecord::Base.connection, within: 5)
     sql = <<~SQL
       SELECT COUNT(*) FROM performance_schema.data_lock_waits waits
       JOIN performance_schema.threads requesting ON requesting.THREAD_ID = waits.REQUESTING_THREAD_ID
       JOIN performance_schema.threads blocking ON blocking.THREAD_ID = waits.BLOCKING_THREAD_ID
       JOIN performance_schema.data_locks requested ON requested.ENGINE_LOCK_ID = waits.REQUESTING_ENGINE_LOCK_ID
       WHERE requesting.PROCESSLIST_ID = #{waiter.to_i} AND blocking.PROCESSLIST_ID = #{holder.to_i}
-        AND requested.OBJECT_SCHEMA = DATABASE() AND requested.OBJECT_NAME = 'followers'
-        AND requested.INDEX_NAME = 'PRIMARY' AND requested.LOCK_DATA = '#{follower_id.to_i}'
+        AND requested.OBJECT_SCHEMA = DATABASE() AND requested.OBJECT_NAME = #{via.quote(table)}
+        AND requested.INDEX_NAME = 'PRIMARY' AND requested.LOCK_DATA = '#{row_id.to_i}'
     SQL
     Timeout.timeout(within) do
       sleep 0.05 until via.select_value(sql).to_i > 0
@@ -82,7 +85,7 @@ describe PostBlastSending, "ordering a follower's handoff against an unfollow on
       connection.transaction do
         Follower.find(@leaver.id).mark_deleted!
         unfollowing << true
-        waited = row_lock_wait_observed?(waiter: sender_id, holder: connection_id(connection), follower_id: @leaver.id, via: connection)
+        waited = row_lock_wait_observed?(waiter: sender_id, holder: connection_id(connection), row_id: @leaver.id, via: connection)
       end
     end
     Timeout.timeout(10) { unfollowing.pop }
@@ -114,7 +117,7 @@ describe PostBlastSending, "ordering a follower's handoff against an unfollow on
       events << :unfollow_committed
     end
     unfollow_id = Timeout.timeout(10) { connection_ids.pop }
-    waited = row_lock_wait_observed?(waiter: unfollow_id, holder: sender_id, follower_id: @leaver.id)
+    waited = row_lock_wait_observed?(waiter: unfollow_id, holder: sender_id, row_id: @leaver.id)
     still_following = Follower.find(@leaver.id).alive?
     events << :provider_released
     @release_provider << true
@@ -130,6 +133,40 @@ describe PostBlastSending, "ordering a follower's handoff against an unfollow on
     @release_provider << true
     sender&.join(10)
     unfollow&.join(10)
+  end
+
+  it "keeps the quota slot when removal races with a Relaunch provider handoff" do
+    @post.update!(relaunch_send: true)
+    stub_const("RelaunchBlastGate::MIN_STAGED_AUDIENCE", 2)
+    send_blast
+    gate = RelaunchBlastGate.find_by!(post_email_blast_id: @blast.id)
+    allow(SellerLargeBlastQuota).to receive(:release).and_call_original
+    @release_provider = Queue.new
+    connection_ids = Queue.new
+    sender = in_thread do |connection|
+      connection_ids << connection_id(connection)
+      SendRelaunchWaveJob.new.perform(gate.id, 0)
+    end
+    sender_id = Timeout.timeout(10) { connection_ids.pop }
+    Timeout.timeout(10) { @in_provider.pop }
+    remover = in_thread do |connection|
+      connection_ids << connection_id(connection)
+      PostEmailBlast.stop_for_removed_post(@blast.id)
+    end
+    remover_id = Timeout.timeout(10) { connection_ids.pop }
+    waited = row_lock_wait_observed?(waiter: remover_id, holder: sender_id, row_id: gate.id, table: "relaunch_blast_gates")
+    @release_provider << true
+    sender.value
+    remover.value
+
+    expect(waited).to be(true)
+    expect(gate.reload).to be_stopped
+    expect(@blast.reload.first_email_delivered_at).to be_present
+    expect(SellerLargeBlastQuota).not_to have_received(:release)
+  ensure
+    @release_provider << true if @release_provider
+    sender&.join(10)
+    remover&.join(10)
   end
 
   it "stops waiting for a locked follow after the bound, before anything reaches the provider" do
@@ -175,7 +212,7 @@ describe PostBlastSending, "ordering a follower's handoff against an unfollow on
       connection.transaction do
         Follower.lock("FOR UPDATE").find(@leaver.id)
         follow_locked << true
-        waited = row_lock_wait_observed?(waiter: sender_id, holder: connection_id(connection), follower_id: @leaver.id, via: connection)
+        waited = row_lock_wait_observed?(waiter: sender_id, holder: connection_id(connection), row_id: @leaver.id, via: connection)
         FeatureAnnouncementNewsletterCutover.where(seller_id: @seller.id).lock.pick(:id)
       end
       :committed

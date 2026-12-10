@@ -73,6 +73,7 @@ export type PublishedInstallment = SavedInstallment & {
       | "abandoned"
       | "stopped"
       | "too_few_recipients"
+      | "on_hold"
       | "paused"
       | "awaiting_release";
     delivered_count: number | null;

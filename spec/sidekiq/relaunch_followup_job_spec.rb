@@ -30,15 +30,30 @@ describe RelaunchFollowupJob do
     described_class.new.perform(
       overrides.fetch(:installment_id, post.id),
       overrides.fetch(:kind, kind),
-      overrides.fetch(:rule_version, rule_version)
+      overrides.fetch(:rule_version, rule_version),
+      overrides[:sale_ends_at]
     )
   end
 
   it "waits for a staged original send to finish before booking a follow-up" do
     post.update!(relaunch_send: true)
-    expect { perform }.not_to change(PostEmailBlast.resends, :count)
+    deadline = 1.day.from_now.to_i
+    expect { perform(sale_ends_at: deadline) }.not_to change(PostEmailBlast.resends, :count)
+    recheck = described_class.jobs.fetch(0)
+    expect(recheck.fetch("args")).to eq([post.id, kind, rule_version, deadline])
     post.latest_regular_blast.update!(completed_at: Time.current)
-    expect { perform }.to change(PostEmailBlast.resends, :count).by(1)
+    travel_to(Time.zone.at(recheck.fetch("at"))) do
+      expect { described_class.new.perform(*recheck.fetch("args")) }.to change(PostEmailBlast.resends, :count).by(1)
+    end
+  end
+
+  it "drops a delayed follow-up when the sale ends or the original stops" do
+    post.update!(relaunch_send: true)
+    perform(sale_ends_at: 5.minutes.ago.to_i)
+    post.latest_regular_blast.update!(expired_at: Time.current)
+    perform(sale_ends_at: 1.day.from_now.to_i)
+    expect(described_class.jobs).to be_empty
+    expect(PostEmailBlast.resends).to be_empty
   end
 
   it "books one resend of the seller's own email, and hands it to the normal send path" do
