@@ -92,9 +92,6 @@ describe "Product Edit Covers", type: :system, js: true do
   end
 
   it("does not allow more than 15 images to be uploaded simultaneously") do
-    # Seven covers already on the product, then nine more in one batch: the first
-    # eight fill the gallery to Link::MAX_PREVIEW_COUNT and the ninth is rejected.
-    7.times { create(:asset_preview, link: product) }
     allow_any_instance_of(ActiveStorage::Blob).to receive(:purge).and_return(nil)
     visit edit_link_path(product.unique_permalink)
     upload_image([
@@ -106,7 +103,14 @@ describe "Product Edit Covers", type: :system, js: true do
                    "test-small.jpg",
                    "test-small.png",
                    "test-squashed.png",
-                   "Austin's Mojo.png"
+                   "Austin's Mojo.png",
+                   "test.jpeg",
+                   "smaller.png",
+                   "success.png",
+                   "kFDzu.png",
+                   "lemons-640x362.png",
+                   "subscribe_preview.png",
+                   "test-small.jpeg"
                  ])
     wait_for_ajax
     expect(page).to have_alert(text: "Sorry, we have a limit of 15 previews. Please delete an existing one before adding another.")
