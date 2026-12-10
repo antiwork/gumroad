@@ -39,13 +39,11 @@ class PostResendApi
       if Rails.application.config.action_mailer.perform_deliveries != false && !Rails.env.test?
         Resend.api_key = GlobalConfig.get("RESEND_CREATORS_API_KEY")
         raise "Configure the Relaunch Resend API key" if @on_provider_status && Resend.api_key.blank?
-        @on_provider_status&.call(:started)
         duration = Benchmark.realtime do
           response = TransientDeliveryRetry.call(context: "PostResendApi post_id=#{@post.id}") do
-            if emails.size == 1
-              Resend::Emails.send(emails.first)
-            else
-              Resend::Batch.send(emails)
+            PostEmailApi.with_current_offer(@post, @blast) do
+              @on_provider_status&.call(:started)
+              emails.one? ? Resend::Emails.send(emails.first) : Resend::Batch.send(emails)
             end
           end
           unless response.success?
@@ -58,9 +56,9 @@ class PostResendApi
           "[#{self.class.name}] Sent post #{@post.id} to #{recipients.size} recipients" \
           " (duration: #{duration.round(3)}s)")
       else
-        Rails.logger.info(
-          "[#{self.class.name}] Would have sent post #{@post.id} to #{recipients.size} recipients" \
-          " (perform_deliveries = false)")
+        PostEmailApi.with_current_offer(@post, @blast) do
+          Rails.logger.info("[#{self.class.name}] Would have sent post #{@post.id} to #{recipients.size} recipients (perform_deliveries = false)")
+        end
       end
       @on_provider_status&.call(:accepted)
     end

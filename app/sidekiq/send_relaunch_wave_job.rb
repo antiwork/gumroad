@@ -85,7 +85,7 @@ class SendRelaunchWaveJob
     end
 
     def safe_to_retry?(provider_status, error)
-      return true if provider_status.in?([:preparing, :rejected])
+      return true if provider_status.in?([:preparing, :rejected]) || error.is_a?(PostEmailApi::RelaunchOfferEnded)
       provider_status == :started && PRE_ACCEPT_ERRORS.any? { error.is_a?(_1) }
     end
 

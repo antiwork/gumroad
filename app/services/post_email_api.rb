@@ -4,6 +4,19 @@ class PostEmailApi
   RESEND_EXCLUDED_DOMAINS = ["example.com", "example.org", "example.net", "test.com"]
   private_constant :RESEND_EXCLUDED_DOMAINS
 
+  class RelaunchOfferEnded < StandardError; end
+
+  def self.with_current_offer(post, blast)
+    return yield unless blast && post.relaunch_offer_ends_at
+
+    ApplicationRecord.connected_to(role: :writing) do
+      ApplicationRecord.transaction do
+        raise RelaunchOfferEnded if post.relaunch_offer_ended?(lock: true)
+        yield
+      end
+    end
+  end
+
   def self.process(**args)
     post = args[:post]
     recipients = args[:recipients]

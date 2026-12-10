@@ -67,6 +67,8 @@ module PostBlastSending
         end
       end
     end
+  rescue PostEmailApi::RelaunchOfferEnded
+    stop_for_ended_offer!
   end
 
   # Checked before every provider slice, so chunks queued or mid-send when the newsletter retires stop at
@@ -75,16 +77,18 @@ module PostBlastSending
   # blast's Redis state goes with it, so the stalled-blast monitor and the seller's page don't treat it as
   # owed. Callers must not record a stopped send as done.
   def stop_if_send_ended?
-    if @post.relaunch_offer_ended?
-      PostEmailBlast.stop_for_ended_offer(@blast.id)
-      clear_blast_state
-      return @send_stopped = true
-    end
+    return stop_for_ended_offer! if @post.relaunch_offer_ended?
 
     return false unless @post.audience_type? || @post.follower_type?
     return false unless FeatureAnnouncementNewsletterCutover.retired_for?(@post.seller_id)
 
     stop_for_retired_newsletter!
+  end
+
+  def stop_for_ended_offer!
+    PostEmailBlast.stop_for_ended_offer(@blast.id)
+    clear_blast_state
+    @send_stopped = true
   end
 
   def stop_for_retired_newsletter!

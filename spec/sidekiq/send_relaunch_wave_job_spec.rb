@@ -199,6 +199,44 @@ describe SendRelaunchWaveJob do
     expect(RelaunchBlastGate.count).to be_zero
   end
 
+  it "stops a first wave if the offer expires while Resend renders the batch" do
+    deadline = 1.hour.from_now
+    post.update!(relaunch_offer_ends_at: deadline.to_i)
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    allow_any_instance_of(PostResendApi).to receive(:build_emails).and_wrap_original do |render|
+      render.call.tap { travel_to(deadline + 1.second) }
+    end
+    allow(Rails.env).to receive(:test?).and_return(false)
+    allow(GlobalConfig).to receive(:get).and_call_original
+    allow(GlobalConfig).to receive(:get).with("RESEND_CREATORS_API_KEY").and_return("test-key")
+    expect(Resend::Batch).not_to receive(:send)
+    described_class.drain
+    expect(blast.reload.delivery_status).to eq("sale_ended")
+    expect(gate.recipients.where(handoff_pending: true)).to be_empty
+  ensure
+    travel_back
+  end
+
+  it "stops a released remainder if the offer expires while SendGrid builds the mail" do
+    deadline = 1.hour.from_now
+    post.update!(relaunch_offer_ends_at: deadline.to_i)
+    create(:active_follower, user: seller, email: "subscriber@gmx.de")
+    RelaunchBlastGate.create!(post_email_blast: blast, audience_size: 200, state: :released)
+    allow_any_instance_of(PostSendgridApi).to receive(:build_mail).and_wrap_original do |render|
+      render.call.tap { travel_to(deadline + 1.second) }
+    end
+    allow(Rails.env).to receive(:test?).and_return(false)
+    endpoint = double("SendGrid mail send")
+    allow(SendGrid::API).to receive(:new).and_return(double(client: double(mail: double(_: endpoint))))
+    expect(endpoint).not_to receive(:post)
+    start_wave
+    expect(blast.reload.delivery_status).to eq("sale_ended")
+    expect(blast.completed_at).to be_nil
+  ensure
+    travel_back
+  end
+
   it "stops queued first-wave mail when the discount expires" do
     post.update!(relaunch_offer_ends_at: 1.hour.from_now.to_i)
     create_list(:active_follower, 20, user: seller)

@@ -41,11 +41,13 @@ class PostSendgridApi
       mail_json = built_mail_json.merge("personalizations" => recipients.map { personalization_by_recipient.fetch(_1) })
       if Rails.application.config.action_mailer.perform_deliveries != false && !Rails.env.test?
         sendgrid = SendGrid::API.new(api_key: GlobalConfig.get("SENDGRID_GR_CREATORS_API_KEY"))
-        @on_provider_status&.call(:started)
         result = nil
         duration = Benchmark.realtime do
           result = TransientDeliveryRetry.call(context: "PostSendgridApi post_id=#{@post.id}") do
-            sendgrid.client.mail._("send").post(request_body: mail_json)
+            PostEmailApi.with_current_offer(@post, @blast) do
+              @on_provider_status&.call(:started)
+              sendgrid.client.mail._("send").post(request_body: mail_json)
+            end
           end
         end
         Rails.logger.info(
@@ -56,9 +58,9 @@ class PostSendgridApi
           raise SendGridApiResponseError.new(result.body)
         end
       else
-        Rails.logger.info(
-          "[#{self.class.name}] Would have sent post #{@post.id} to #{recipients.size} recipients" \
-          " (perform_deliveries = false)")
+        PostEmailApi.with_current_offer(@post, @blast) do
+          Rails.logger.info("[#{self.class.name}] Would have sent post #{@post.id} to #{recipients.size} recipients (perform_deliveries = false)")
+        end
       end
       @on_provider_status&.call(:accepted)
     end

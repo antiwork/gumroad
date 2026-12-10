@@ -1288,19 +1288,21 @@ class Installment < ApplicationRecord
   # flag: everything else the seller mails keeps the domains and the pacing it had.
   def relaunch? = json_data["relaunch_send"] == true
 
-  def relaunch_offer_deadline
+  def relaunch_offer_deadline(lock: false)
     promised = relaunch_offer_ends_at
     return unless promised
     deadline = Time.zone.at(promised)
     return deadline unless relaunch_offer_code_id
 
     # The seller can shorten the offer. An extension cannot change the date printed in this email.
-    offer = OfferCode.where(id: relaunch_offer_code_id, user_id: seller_id).pick(:deleted_at, :expires_at)
+    offer_scope = OfferCode.where(id: relaunch_offer_code_id, user_id: seller_id)
+    offer_scope = offer_scope.lock("FOR SHARE") if lock
+    offer = offer_scope.pick(:deleted_at, :expires_at)
     offer ? [deadline, *offer].compact.min : Time.current
   end
 
-  def relaunch_offer_ended?
-    deadline = relaunch_offer_deadline
+  def relaunch_offer_ended?(lock: false)
+    deadline = relaunch_offer_deadline(lock:)
     deadline && deadline <= Time.current
   end
 
