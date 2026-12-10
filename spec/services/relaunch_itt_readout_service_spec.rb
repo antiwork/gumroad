@@ -57,6 +57,7 @@ describe RelaunchIttReadoutService do
       early = assign!(holdout: false)
       late_at = assigned_at + 20.days
       late = assign!(holdout: false, at: late_at)
+      assign!(holdout: true)
       early_sale = sell!(early, price_cents: 9_000, days_after: 25)
       # 25 days after the EARLY assignment, but 35 after this seller's own: outside its 30-day window.
       late_purchase = create(:purchase, link: create(:product, user: late, price_cents: 9_000))
@@ -72,11 +73,46 @@ describe RelaunchIttReadoutService do
 
     it "leaves a fully refunded sale out of net GMV" do
       seller = assign!(holdout: false)
+      assign!(holdout: true)
       keep = sell!(seller, price_cents: 4_000, days_after: 5)
       refunded = sell!(seller, price_cents: 4_000, days_after: 6)
       refunded.update_columns(stripe_refunded: true)
 
       expect(read.to_h[:horizons][30][:overall][:treatment_per_seller_cents]).to eq(net_of(keep))
+    end
+
+    # The nightly lifecycle pass enrolls new sellers every night, so the newest assignment is always
+    # recent. A read that waited for it would never land, which is what this pins.
+    it "reads the sellers whose own window has closed and says how many are still short of it" do
+      assign!(holdout: false)
+      assign!(holdout: true)
+      assign!(holdout: false, at: assigned_at + 4.days)
+
+      horizons = described_class.new(now: assigned_at + 31.days).to_h[:horizons]
+
+      expect(horizons[30][:readable]).to eq(true)
+      expect(horizons[30][:matured]).to eq(2)
+      expect(horizons[30][:waiting]).to eq(1)
+      expect(horizons[30][:overall][:treatment_n]).to eq(1)
+      expect(horizons[30][:overall][:holdout_n]).to eq(1)
+      expect(described_class.new(now: assigned_at + 31.days).to_text).to include(
+        "1 of 3 assigned sellers have not reached 30 days and are not in this read"
+      )
+    end
+
+    it "keeps reading while a seller enrolled last night is still short of the horizon" do
+      treated = Array.new(described_class::MIN_STRATUM_N) { assign!(holdout: false) }
+      Array.new(described_class::MIN_STRATUM_N) { assign!(holdout: true) }
+      treated.each { |seller| sell!(seller, price_cents: 2_000, days_after: 5) }
+      assign!(holdout: true, at: now - 1.day)
+
+      overall = read.to_h[:horizons][30]
+
+      expect(overall[:readable]).to eq(true)
+      expect(overall[:overall][:treatment_n]).to eq(described_class::MIN_STRATUM_N)
+      expect(overall[:overall][:holdout_n]).to eq(described_class::MIN_STRATUM_N)
+      expect(overall[:overall][:treatment_sold]).to eq(described_class::MIN_STRATUM_N)
+      expect(overall[:waiting]).to eq(1)
     end
   end
 
@@ -93,17 +129,6 @@ describe RelaunchIttReadoutService do
       expect(text).to include("have not reached 30 days yet")
       expect(text).to include((assigned_at + 30.days).to_date.iso8601)
       expect(text).not_to include("per assigned seller in treatment vs")
-    end
-
-    it "reads nothing at the 30-day horizon until the NEWEST seller has had 30 days" do
-      assign!(holdout: false)
-      assign!(holdout: true, at: assigned_at + 4.days)
-
-      # 31 days after the first assignment, the second one is still 3 days short.
-      horizons = described_class.new(now: assigned_at + 31.days).to_h[:horizons]
-
-      expect(horizons[30][:readable]).to eq(false)
-      expect(horizons[30][:waits_on]).to eq(1)
     end
   end
 
@@ -136,16 +161,49 @@ describe RelaunchIttReadoutService do
       expect(overall[:winsorised_at_cents]).to be < net_of(whale_sale)
       expect(overall[:treatment_per_seller_cents]).to be < (net_of(whale_sale) / 100.0)
     end
+
+    # A lapsed window is mostly zeros: fewer than one seller in a hundred sells. A cap read over the
+    # zeros lands on 0 and wipes out every sale in both arms, so the cap is read off the earners.
+    it "keeps the money when almost no seller in the window sold" do
+      treated = Array.new(200) { assign!(holdout: false) }
+      Array.new(50) { assign!(holdout: true) }
+      first = sell!(treated.first, price_cents: 3_000, days_after: 5)
+
+      overall = read.to_h[:horizons][30][:overall]
+
+      expect(overall[:winsorised_at_cents]).to eq(net_of(first))
+      expect(overall[:treatment_per_seller_cents]).to be_positive
+      expect(overall[:treatment_sold]).to eq(1)
+      expect(overall[:holdout_sold]).to eq(0)
+    end
+
+    it "calls the read off a sale even when the cap trims the seller" do
+      Array.new(99) { assign!(holdout: false) }.each { |seller| sell!(seller, price_cents: 1_000, days_after: 5) }
+      Array.new(25) { assign!(holdout: true) }.each { |seller| sell!(seller, price_cents: 1_000, days_after: 5) }
+      whale = assign!(holdout: false)
+      whale_sale = sell!(whale, price_cents: 400_000, days_after: 5)
+
+      overall = read.to_h[:horizons][30][:overall]
+
+      # The cap trims the whale's dollars but must not hide that they sold.
+      expect(overall[:winsorised_at_cents]).to be < net_of(whale_sale)
+      expect(overall[:treatment_sold]).to eq(100)
+    end
   end
 
   describe "the pull-forward check" do
-    it "waits until the newest assignment has 120 days" do
+    it "needs a seller in each arm to reach 120 days" do
+      # Only treatment has matured at 120 days: a pull-forward gap needs both arms.
       assign!(holdout: false)
+      assign!(holdout: true, at: assigned_at + 30.days)
 
-      pull_forward = described_class.new(now: assigned_at + 100.days).to_h[:pull_forward]
+      pull_forward = described_class.new(now: assigned_at + 120.days).to_h[:pull_forward]
 
       expect(pull_forward[:readable]).to eq(false)
-      expect(pull_forward[:waits_until]).to eq((assigned_at + 120.days).to_date.iso8601)
+      expect(pull_forward[:waiting]).to eq(1)
+      expect(pull_forward[:waits_until]).to eq((assigned_at + 150.days).to_date.iso8601)
+      # Once the holdout seller has had their 120 days, the check reads.
+      expect(read.to_h[:pull_forward][:readable]).to eq(true)
     end
 
     it "reads days 31 to 120 once they have passed" do
@@ -195,15 +253,29 @@ describe RelaunchIttReadoutService do
   end
 
   describe "the exposure line" do
-    it "says how much of the oldest window ran before the flow went live" do
+    it "says how much of each window ran before the flow went live" do
       assign!(holdout: false)
       assign!(holdout: true)
       live_from = assigned_at + 10.days
 
       text = described_class.new(now:, treatment_live_from: live_from).to_text
 
-      expect(text).to include("20.0 of the first 30 days after the oldest assignment came after the " \
-                              "Relaunch flow went live")
+      expect(text).to include("20.0 of the first 30 days after each assignment came after the Relaunch " \
+                              "flow went live, averaged over the 2 sellers in the 30-day read")
+    end
+
+    it "averages the window over the sellers in the read, not just the oldest one" do
+      assign!(holdout: false)
+      assign!(holdout: true)
+      # Assigned 20 days later, so every one of this seller's first 30 days is after the flow went live.
+      assign!(holdout: false, at: assigned_at + 20.days)
+      live_from = assigned_at + 20.days
+
+      text = described_class.new(now: assigned_at + 60.days, treatment_live_from: live_from).to_text
+
+      # 10 live days for the two oldest sellers, 30 for the newest: (10 + 10 + 30) / 3.
+      expect(text).to include("16.7 of the first 30 days after each assignment came after the Relaunch " \
+                              "flow went live, averaged over the 3 sellers in the 30-day read")
     end
 
     it "is left out when the caller does not know when the flow went live" do

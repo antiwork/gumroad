@@ -9,14 +9,17 @@
 # rather than the sends.
 #
 # Each horizon is measured from the seller's OWN assignment, not from a calendar date: the coin is
-# frozen seller by seller, so every assignment gets a full window of its own, and a horizon is read
-# only once the newest assignment has had it.
+# frozen seller by seller, so every assignment gets a full window of its own. A horizon counts the
+# sellers whose own window has closed and says how many are still short of it. Waiting for the newest
+# assignment instead would hold every read off forever: the nightly pass keeps enrolling sellers, so
+# the newest assignment is always recent, and a read that never lands reports nothing.
 #
 # Net GMV is price_cents - fee_cents on purchases that still count as money earned
 # (Purchase.counts_towards_volume drops fully refunded and charged-back sales), the same definition
 # SellerLifecycleDailyRefreshService writes into seller_lifecycle_daily, so a seller's number here
 # agrees with the table the cohort was built from. Per-seller totals are winsorised at the pooled p99
-# of the same horizon, so one very large seller cannot decide the read.
+# of the sellers who earned something in the same window, so one very large seller cannot decide the
+# read.
 class RelaunchIttReadoutService
   PROGRAM = Marketing::HoldoutAssignment::RELAUNCH_V1
   HORIZONS = [30, 90, 180].freeze
@@ -77,7 +80,7 @@ class RelaunchIttReadoutService
 
     readable.each { |days, read| lines << horizon_line(days, read) }
     readable.each { |days, read| lines.concat(stratum_lines(days, read)) }
-    omitted = omitted_strata
+    omitted = readable.values.last[:unprinted_strata]
     lines << "  #{omitted} strata not printed: fewer than #{MIN_STRATUM_N} sellers in an arm." if omitted.positive?
     lines.concat(gate_lines(readable))
     lines << pull_forward_line(data[:pull_forward]) if data[:pull_forward][:readable]
@@ -140,25 +143,45 @@ class RelaunchIttReadoutService
       end
     end
 
-    def horizon_read(days)
-      lands_on = latest_assigned_at + days.days
-      if lands_on > now
-        return { readable: false, days:,
-                 days_elapsed: ((now - earliest_assigned_at) / 1.day).floor,
-                 waits_on: assignments.count { |row| row[:assigned_at] + days.days > now },
-                 lands_on: lands_on.utc.to_date.iso8601 }
-      end
-
-      { readable: true, days:,
-        overall: arm_read(treatment_ids, holdout_ids, from: 0, to: days),
-        strata: strata_reads(from: 0, to: days) }
+    # The sellers whose own window has closed. The rest keep counting nothing yet: a seller assigned
+    # last night has not had 30 days, and neither does the night after that, so a read that waits for
+    # the newest assignment waits forever while the nightly pass keeps enrolling.
+    def matured_rows(days)
+      @_matured ||= {}
+      @_matured[days] ||= assignments.select { |row| row[:assigned_at] + days.days <= now }
     end
 
-    def strata_reads(from:, to:)
-      assignments.group_by { |row| [row[:gmv_band], row[:dormancy_band]] }
-                 .filter_map do |(gmv_band, dormancy_band), rows|
-        treated = rows.filter_map { |row| row[:user_id] unless row[:holdout] }
-        held = rows.filter_map { |row| row[:user_id] if row[:holdout] }
+    def matured_ids(rows) = [rows.filter_map { |row| row[:user_id] unless row[:holdout] },
+                             rows.filter_map { |row| row[:user_id] if row[:holdout] }]
+
+    # When the earliest assignment in an arm that is still short of the horizon will have had it.
+    def lands_on(days)
+      pending = assignments.reject { |row| row[:assigned_at] + days.days <= now }
+      return nil if pending.empty?
+
+      (pending.map { |row| row[:assigned_at] }.min + days.days).utc.to_date.iso8601
+    end
+
+    def horizon_read(days)
+      matured = matured_rows(days)
+      treated, held = matured_ids(matured)
+      if treated.empty? || held.empty?
+        return { readable: false, days:,
+                 days_elapsed: ((now - earliest_assigned_at) / 1.day).floor,
+                 waits_on: assignments.size - matured.size,
+                 lands_on: lands_on(days) }
+      end
+
+      { readable: true, days:, matured: matured.size, waiting: assignments.size - matured.size,
+        overall: arm_read(treated, held, from: 0, to: days),
+        strata: strata_reads(matured, from: 0, to: days),
+        unprinted_strata: unprinted_strata(matured) }
+    end
+
+    def strata_reads(rows, from:, to:)
+      rows.group_by { |row| [row[:gmv_band], row[:dormancy_band]] }
+          .filter_map do |(gmv_band, dormancy_band), group|
+        treated, held = matured_ids(group)
         next if treated.size < MIN_STRATUM_N || held.size < MIN_STRATUM_N
 
         { gmv_band:, dormancy_band:, read: arm_read(treated, held, from:, to:) }
@@ -172,9 +195,13 @@ class RelaunchIttReadoutService
     def arm_read(treated, held, from:, to:)
       raw_treatment = per_seller_net_cents(treated, from:, to:)
       raw_holdout = per_seller_net_cents(held, from:, to:)
-      cap = winsor_cap_cents(raw_treatment + raw_holdout)
-      t = raw_treatment.map { |cents| [cents, cap].min }
-      h = raw_holdout.map { |cents| [cents, cap].min }
+      # The cap is read off the sellers who earned something. Pooling the zeros in with them puts the
+      # p99 below the smallest real sale as soon as fewer than one seller in a hundred sells, which is
+      # the normal case in a lapsed window: the cap lands on 0 and every arm reads $0.00, sold counts
+      # included. No earner means no cap to apply.
+      cap = winsor_cap_cents((raw_treatment + raw_holdout).select(&:positive?))
+      t = cap.zero? ? raw_treatment : raw_treatment.map { |cents| [cents, cap].min }
+      h = cap.zero? ? raw_holdout : raw_holdout.map { |cents| [cents, cap].min }
       treatment_mean = mean(t)
       holdout_mean = mean(h)
       { treatment_n: t.size, holdout_n: h.size,
@@ -186,17 +213,35 @@ class RelaunchIttReadoutService
         lift_percent: holdout_mean.positive? ? (100.0 * (treatment_mean / holdout_mean - 1)).round(1) : nil,
         p_value: welch_p(t, h)&.round(3),
         winsorised_at_cents: cap,
-        treatment_sold: t.count(&:positive?), holdout_sold: h.count(&:positive?) }
+        # Counted on the raw totals: a capped seller still sold, and the cap must not turn a sale into
+        # a zero in the sold line.
+        treatment_sold: raw_treatment.count(&:positive?), holdout_sold: raw_holdout.count(&:positive?) }
     end
 
     def pull_forward_read
       to = PULL_FORWARD_DAYS.last
-      unless latest_assigned_at + to.days <= now
-        return { readable: false, waits_until: (latest_assigned_at + to.days).utc.to_date.iso8601 }
+      matured = matured_rows(to)
+      treated, held = matured_ids(matured)
+      if treated.empty? || held.empty?
+        return { readable: false, waiting: assignments.size - matured.size,
+                 waits_until: pull_forward_waits_until(to) }
       end
 
       { readable: true, window: "#{PULL_FORWARD_DAYS.first}-#{to}",
-        overall: arm_read(treatment_ids, holdout_ids, from: PULL_FORWARD_DAYS.first, to:) }
+        matured: matured.size, waiting: assignments.size - matured.size,
+        overall: arm_read(treated, held, from: PULL_FORWARD_DAYS.first, to:) }
+    end
+
+    # The day both arms first hold a seller who has had the window: the check is a gap between them,
+    # and one arm alone cannot show one.
+    def pull_forward_waits_until(to)
+      first_assigned = { false => nil, true => nil }
+      assignments.each do |row|
+        key = row[:holdout]
+        first_assigned[key] = [first_assigned[key], row[:assigned_at]].compact.min
+      end
+      lands = first_assigned.values.compact.map { |assigned_at| assigned_at + to.days }.max
+      lands&.utc&.to_date&.iso8601
     end
 
     # Nearest rank, no interpolation: the cap is a number one assigned seller actually earned. Under a
@@ -244,35 +289,41 @@ class RelaunchIttReadoutService
         line += " (#{signed_money(overall[:lift_per_seller_cents])}, #{format('%+.1f', overall[:lift_percent])}%)"
       end
       line += ", p=#{format('%.2f', overall[:p_value])}" if overall[:p_value]
-      "#{line}; #{number(overall[:treatment_sold])} of #{number(overall[:treatment_n])} treatment sellers " \
-        "sold vs #{number(overall[:holdout_sold])} of #{number(overall[:holdout_n])} holdout, winsorised at " \
-        "#{money(overall[:winsorised_at_cents])}."
+      line = "#{line}; #{number(overall[:treatment_sold])} of #{number(overall[:treatment_n])} treatment sellers " \
+             "sold vs #{number(overall[:holdout_sold])} of #{number(overall[:holdout_n])} holdout, winsorised at " \
+             "#{money(overall[:winsorised_at_cents])}."
+      # A read over part of the coin says so: the sellers still inside their window are not a zero in it.
+      if read[:waiting].positive?
+        line += " #{number(read[:waiting])} of #{number(assignments.size)} assigned sellers have not reached " \
+                "#{days} days and are not in this read."
+      end
+      line
     end
 
     # A window too young for any horizon is one line, not a block of empty cells.
     def not_yet_line(young)
-      first = young.values.min_by { |read| read[:lands_on] }
+      first = young.values.select { |read| read[:lands_on] }.min_by { |read| read[:lands_on] }
+      return "#{number(assignments.size)} assigned sellers are short of 30 days." if first.nil?
+
       "#{number(first[:waits_on])} of #{number(assignments.size)} assigned sellers have not reached 30 " \
         "days yet; the first read with data lands #{first[:lands_on]}, #{first[:days_elapsed]} days in for " \
         "the oldest assignment."
     end
 
     def stratum_lines(days, read)
-      lines = read[:strata].map do |stratum|
+      read[:strata].map do |stratum|
         overall = stratum[:read]
         "  #{days}d #{stratum[:gmv_band]} x #{stratum[:dormancy_band]}: " \
           "#{money(overall[:treatment_per_seller_cents])} vs #{money(overall[:holdout_per_seller_cents])} " \
           "(n=#{number(overall[:treatment_n])}/#{number(overall[:holdout_n])})"
       end
-      lines
     end
 
     # Strata that exist in the coin but print nowhere: the same number at every horizon, so it is said once.
-    def omitted_strata
-      assignments.group_by { |row| [row[:gmv_band], row[:dormancy_band]] }.count do |_stratum, rows|
-        treated = rows.count { |row| !row[:holdout] }
-        held = rows.count { |row| row[:holdout] }
-        treated < MIN_STRATUM_N || held < MIN_STRATUM_N
+    def unprinted_strata(rows)
+      rows.group_by { |row| [row[:gmv_band], row[:dormancy_band]] }.count do |_stratum, group|
+        treated, held = matured_ids(group)
+        treated.size < MIN_STRATUM_N || held.size < MIN_STRATUM_N
       end
     end
 
@@ -282,8 +333,9 @@ class RelaunchIttReadoutService
       return [] if readable.empty?
 
       days, = readable.max_by { |horizon, _read| horizon }
+      matured = matured_rows(days)
       ARM_THRESHOLDS.filter_map do |arm, threshold|
-        treated, held = arm_ids(arm)
+        treated, held = arm_ids(matured, arm)
         # The floor the strata use: a gate read over a handful of sellers is not a gate result.
         next if treated.size < MIN_STRATUM_N || held.size < MIN_STRATUM_N
 
@@ -297,8 +349,8 @@ class RelaunchIttReadoutService
       end
     end
 
-    def arm_ids(arm)
-      rows = assignments.select do |row|
+    def arm_ids(rows, arm)
+      rows = rows.select do |row|
         case arm
         when :arm_b
           row[:dormancy_band] == "lapsed_12m_plus" && %w[1k_10k at_least_10k].include?(row[:gmv_band])
@@ -321,13 +373,21 @@ class RelaunchIttReadoutService
     def exposure_line
       return nil if treatment_live_from.nil?
 
-      # How many of the oldest assignment's first 30 days ran after the flow went live: days before it
-      # are pre-launch, and a window that holds them reads lower than the program can.
-      window_end = earliest_assigned_at + HORIZONS.min.days
-      live_from = [treatment_live_from, earliest_assigned_at].max
-      live_days = [(([now, window_end].min - live_from) / 1.day), 0].max.round(1)
-      "#{live_days} of the first #{HORIZONS.min} days after the oldest assignment came after the " \
-        "Relaunch flow went live; the rest are pre-launch and are not lift."
+      # A seller's window only carries the program from the day the flow went live: what came before it
+      # is pre-launch, and a window that holds those days reads lower than the program can. Each
+      # assignment has its own window, so this is the mean over the sellers in the 30-day read.
+      matured = matured_rows(HORIZONS.min)
+      return nil if matured.empty?
+
+      days = matured.sum do |row|
+        assigned_at = row[:assigned_at]
+        window_end = assigned_at + HORIZONS.min.days
+        live_from = [treatment_live_from, assigned_at].max
+        [(([now, window_end].min - live_from) / 1.day), 0].max
+      end / matured.size
+      "#{days.round(1)} of the first #{HORIZONS.min} days after each assignment came after the Relaunch " \
+        "flow went live, averaged over the #{number(matured.size)} sellers in the #{HORIZONS.min}-day read; " \
+        "the rest are pre-launch and are not lift."
     end
 
     def number(value) = ActiveSupport::NumberHelper.number_to_delimited(value.to_i)
