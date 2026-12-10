@@ -106,6 +106,7 @@ vi.mock("$app/components/useRecaptcha", () => ({
   useRecaptcha: () => ({ execute: executeRecaptcha, container: null }),
   RecaptchaDisclosure: () => null,
   RECAPTCHA_UNAVAILABLE_MESSAGE: "unavailable",
+  RECAPTCHA_CANCELLED_MESSAGE: "cancelled",
   RecaptchaUnavailableError: class extends Error {},
   RecaptchaCancelledError: class extends Error {},
 }));
@@ -302,6 +303,27 @@ describe("PaymentForm validation-failure feedback", () => {
       "We couldn't complete the security check. Please try again to finish your purchase.",
       "error",
     );
+    expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "set-recaptcha-response" }));
+  });
+
+  it("tells the buyer they were not charged when they close the security challenge", async () => {
+    const { RecaptchaCancelledError } = await import("$app/components/useRecaptcha");
+    executeRecaptcha.mockRejectedValueOnce(new RecaptchaCancelledError());
+    const dispatch = vi.fn();
+    const initial = state({
+      recaptchaKey: "test-key",
+      status: { type: "captcha", paymentMethod: { type: "saved" } },
+    });
+    render(
+      <LoggedInUserProvider value={null}>
+        <StateContext.Provider value={[initial, dispatch]}>
+          <PaymentForm />
+        </StateContext.Provider>
+      </LoggedInUserProvider>,
+    );
+
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ type: "cancel" }));
+    expect(showAlert).toHaveBeenCalledWith("cancelled", "warning");
     expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "set-recaptcha-response" }));
   });
 
