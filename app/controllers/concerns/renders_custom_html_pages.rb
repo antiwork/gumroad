@@ -1052,7 +1052,15 @@ module RendersCustomHtmlPages
                   if (current === known) return;
                   if (current === "absent") { window.location.reload(); return; }
                   known = current;
-                  if (frame) frame.src = frame.src.split("#")[0].split("?")[0] + "?" + encodeURIComponent(current);
+                  // Rebuild from the frame's own URL instead of its path alone: the src also
+                  // carries the visitor's discount code, and dropping it would silently raise the
+                  // prices the page shows back to full price on a reload. version= is our own
+                  // cache-buster and is replaced, not appended, so reloads do not pile up.
+                  if (frame) {
+                    var url = new URL(frame.src, window.location.origin);
+                    url.searchParams.set("version", current);
+                    frame.src = url.toString();
+                  }
                 })
                 .catch(function () {});
             }
@@ -1112,9 +1120,14 @@ module RendersCustomHtmlPages
     # products could only work as `target="_blank"` — anything same-tab was
     # blocked by the sandbox and the visitor landed on an error page.
     def product_custom_html_wrapper_document(product, nonce:, offer_code: nil, canonical_url: nil)
-      iframe_src = ERB::Util.h("/l/#{product.unique_permalink}/landing/embed")
       checkout_params = { wanted: true }
       checkout_params[:code] = offer_code if offer_code.present?
+      # The sandboxed document prices its own markers, so it needs the visitor's code too: the
+      # wrapper's checkout link alone would leave the page showing the undiscounted amount beside a
+      # discounted checkout. Rack::Utils.build_query escapes it for the query string.
+      iframe_src = "/l/#{product.unique_permalink}/landing/embed"
+      iframe_src = "#{iframe_src}?#{Rack::Utils.build_query(code: offer_code)}" if offer_code.present?
+      iframe_src = ERB::Util.h(iframe_src)
       checkout_url_js = ERB::Util.json_escape("/l/#{product.unique_permalink}?#{Rack::Utils.build_query(checkout_params)}".to_json)
       store_hostnames_js = ERB::Util.json_escape(product_custom_html_store_hostnames(product).to_json)
       title = ERB::Util.h(product.name.to_s)
