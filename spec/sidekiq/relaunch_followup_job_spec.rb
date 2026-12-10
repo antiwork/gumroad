@@ -70,6 +70,22 @@ describe RelaunchFollowupJob do
     expect($redis.get(RedisKey.relaunch_followup_fired(post.id, kind))).to be_present
   end
 
+  it "does not send a second copy when the seller already resent to non-openers by hand" do
+    create(:post_email_blast, post:, requested_at: 5.minutes.ago, recipient_filter: PostEmailBlast::RECIPIENT_FILTER_UNOPENED)
+
+    expect { perform }.not_to change { PostEmailBlast.resends.count }
+  end
+
+  it "releases the once-only marker when the blast cannot be created, so a retry still books it" do
+    allow(PostEmailBlast).to receive(:create!).and_raise(ActiveRecord::RecordInvalid.new(PostEmailBlast.new))
+
+    expect { perform }.to raise_error(ActiveRecord::RecordInvalid)
+    expect($redis.get(RedisKey.relaunch_followup_fired(post.id, kind))).to be_nil
+
+    allow(PostEmailBlast).to receive(:create!).and_call_original
+    expect { perform }.to change { PostEmailBlast.resends.count }.by(1)
+  end
+
   it "does nothing for an unknown kind" do
     expect { perform(kind: "everything") }.not_to change { PostEmailBlast.count }
   end

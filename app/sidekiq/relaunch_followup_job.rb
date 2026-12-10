@@ -9,7 +9,8 @@
 # - the post is still alive, published and still asks to email,
 # - the stored schedule is the one this job was booked for (a reschedule books its own),
 # - the original send actually happened (a follow-up to a send that never went out is meaningless),
-# - and this follow-up has not already fired.
+# - the seller has not already resent to those recipients since that send, and
+# - this follow-up has not already fired.
 #
 # The last check is a Redis marker set with SET NX, so two workers racing on one booked job cannot
 # both create a blast. The blast itself is an ordinary resend row, so the existing send path, its
@@ -42,16 +43,29 @@ class RelaunchFollowupJob
       return if rule_version.present? && rule.version != rule_version
       # A follow-up repeats an email that was actually sent. If the original send never delivered,
       # there is nobody who opened or did not open, and nothing to follow up.
-      return if post.latest_regular_blast.nil? || post.latest_regular_blast.first_email_delivered_at.nil?
+      regular = post.latest_regular_blast
+      return if regular.nil? || regular.first_email_delivered_at.nil?
+      # One resend of a kind is the plan. The seller can already have resent to the non-openers by
+      # hand, and a second copy of the same email on the same day reads as a bug to the audience.
+      return if post.blasts.resends.where(recipient_filter: @kind).where(requested_at: regular.requested_at..).exists?
 
       return unless claim(@kind)
 
-      blast = PostEmailBlast.create!(post:, requested_at: Time.current, recipient_filter: @kind)
-      SendPostBlastEmailsJob.perform_async(blast.id)
+      book(post, @kind)
     end
   end
 
   private
+    def book(post, kind)
+      blast = PostEmailBlast.create!(post:, requested_at: Time.current, recipient_filter: kind)
+      SendPostBlastEmailsJob.perform_async(blast.id)
+    rescue => e
+      # The marker was claimed for a blast that does not exist. Release it so a retry can book the
+      # follow-up rather than losing it for a month.
+      $redis.del(RedisKey.relaunch_followup_fired(post.id, kind))
+      raise e
+    end
+
     # SET NX, so a duplicate or replayed job cannot book a second blast for the same follow-up.
     def claim(kind)
       $redis.set(RedisKey.relaunch_followup_fired(@installment_id, kind), Time.current.to_i, nx: true, ex: FIRED_MARKER_TTL.to_i)
