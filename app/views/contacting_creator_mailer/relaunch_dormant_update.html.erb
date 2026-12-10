@@ -5,9 +5,9 @@
   <p>
     <% if @audience_count.positive? %>
       <%= number_with_delimiter(@audience_count) %>
-      <%= "person".pluralize(@audience_count) %> who bought from you or follow you can still hear from you.
+      <%= "person".pluralize(@audience_count) %> who bought from you or follow you.
     <% else %>
-      Your customers and followers can still hear from you.
+      Your customers and followers are on your list.
     <% end %>
     <% if @last_sale_at.present? %>
       It has been <%= distance_of_time_in_words(@last_sale_at, @now) %> since your last sale.

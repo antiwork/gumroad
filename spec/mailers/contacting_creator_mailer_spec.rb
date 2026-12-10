@@ -1203,7 +1203,7 @@ describe ContactingCreatorMailer do
       mail = ContactingCreatorMailer.relaunch_dormant_update(seller.id, now:)
 
       expect(mail.to).to eq [seller.email]
-      expect(mail.body.encoded).to include "can still hear from you"
+      expect(mail.body.encoded).to include "Your customers and followers are on your list."
       expect(mail.body.encoded).not_to include "since your last sale"
     end
   end
