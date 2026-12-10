@@ -36,13 +36,27 @@ describe SendRelaunchWaveJob do
     described_class.drain
     expect(PostResendApi.mails.size).to eq(3)
     PostResendApi.mails.each { |email, mail| resend_event("bounced", email, mail) }
-    expect(gate.report.to_h).to eq(accepted: 3, delivered: 0, bounced: 3, complained: 0)
+    expect(gate.report.to_h).to eq(planned: 3, accepted: 3, delivered: 0, bounced: 3, complained: 0)
 
     evaluate_wave
     start_wave
 
     expect(blast.reload.delivery_status).to eq("paused")
     expect(PostResendApi.mails.size).to eq(3)
+  end
+
+  it "holds when most first-wave recipients leave before the handoff" do
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    first_wave = AudienceMember.where(id: gate.recipients.select(:audience_member_id))
+    Follower.where(email: first_wave.order(:id).limit(2).pluck(:email), followed_id: seller.id).each(&:mark_deleted!)
+    described_class.drain
+    expect(PostResendApi.mails.size).to eq(1)
+    PostResendApi.mails.each { |email, mail| resend_event("delivered", email, mail) }
+    evaluate_wave
+    expect(gate.reload).to be_held
+    expect(gate.report).to have_attributes(planned: 3, accepted: 1, delivered: 1)
+    expect(SendPostBlastEmailsJob.jobs).to be_empty
   end
 
   it "keeps the hold after an unsubscribe and ignores first-wave jobs after release" do

@@ -92,12 +92,12 @@ class RelaunchBlastGate < ApplicationRecord
     with_lock { await_callbacks! if sending? && !recipients.where(processed: false).exists? }
   end
 
-  Report = Struct.new(:accepted, :delivered, :bounced, :complained, keyword_init: true) do
+  Report = Struct.new(:planned, :accepted, :delivered, :bounced, :complained, keyword_init: true) do
     def decision
       return :hold if accepted.zero?
       return :stop if bounced.fdiv(accepted) > STOP_BOUNCE_RATE
       return :stop if complained.positive? && (delivered.zero? || complained.fdiv(delivered) > COMPLAINT_RATE)
-      return :hold if delivered.zero? || delivered + bounced != accepted
+      return :hold if accepted < planned || delivered.zero? || delivered + bounced != accepted
       return :release if bounced.fdiv(accepted) < RELEASE_BOUNCE_RATE && complained.fdiv(delivered) < COMPLAINT_RATE
 
       :hold
@@ -107,10 +107,10 @@ class RelaunchBlastGate < ApplicationRecord
   def report
     # A later bounce supersedes a delivery. A callback also proves provider acceptance.
     counts = recipients.pick(
-      Arel.sql("SUM(accepted OR delivered OR bounced OR complained)"),
+      Arel.sql("COUNT(*)"), Arel.sql("SUM(accepted OR delivered OR bounced OR complained)"),
       Arel.sql("SUM(delivered AND NOT bounced)"), Arel.sql("SUM(bounced)"), Arel.sql("SUM(complained)")
     ).map(&:to_i)
-    Report.new(**%i[accepted delivered bounced complained].zip(counts).to_h)
+    Report.new(**%i[planned accepted delivered bounced complained].zip(counts).to_h)
   end
 
   private

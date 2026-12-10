@@ -16,7 +16,7 @@ describe RelaunchBlastGate do
       [0, 0, 0, 0, :hold],
     ].each do |accepted, delivered, bounced, complained, decision|
       it "returns #{decision} for #{accepted} accepted, #{delivered} delivered, #{bounced} bounced and #{complained} complaints" do
-        report = described_class::Report.new(accepted:, delivered:, bounced:, complained:)
+        report = described_class::Report.new(planned: accepted, accepted:, delivered:, bounced:, complained:)
         expect(report.decision).to eq(decision)
       end
     end
