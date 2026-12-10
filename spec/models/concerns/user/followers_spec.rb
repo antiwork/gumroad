@@ -86,6 +86,41 @@ describe User::Followers do
       expect(count_queries(matching: row_queries) { User.find(buyer.id).followed_creators.map(&:avatar_url) }).to eq(one_creator)
     end
 
+    it "ranks a creator followed both signed in and at checkout by the later confirmation" do
+      creator = create(:user)
+      create(:active_follower, user: creator, email: buyer.email, follower_user_id: nil, confirmed_at: 3.days.ago)
+      create(:active_follower, user: creator, email: "another@example.com", follower_user_id: buyer.id, confirmed_at: 1.hour.ago)
+      older_creator = create(:user)
+      create(:active_follower, user: older_creator, email: buyer.email, follower_user_id: buyer.id, confirmed_at: 2.days.ago)
+
+      expect(buyer.followed_creators).to eq([creator, older_creator])
+    end
+
+    it "breaks a tie on the same confirmation time by creator id, oldest id first" do
+      confirmed_at = 1.hour.ago.change(usec: 0)
+      newer_creator = create(:user)
+      older_creator = create(:user)
+      create(:active_follower, user: newer_creator, email: buyer.email, follower_user_id: buyer.id, confirmed_at:)
+      create(:active_follower, user: older_creator, email: buyer.email, follower_user_id: buyer.id, confirmed_at:)
+
+      expect(buyer.followed_creators).to eq([older_creator, newer_creator].sort_by(&:id))
+    end
+
+    it "reads each follow shape with its own indexed query, never one OR across both" do
+      create(:active_follower, user: create(:user), email: buyer.email, follower_user_id: buyer.id)
+      follower_sql = []
+      counter = lambda do |*, payload|
+        next if %w[SCHEMA TRANSACTION].include?(payload[:name]) || payload[:cached]
+        follower_sql << payload[:sql] if payload[:sql].include?("FROM `followers`")
+      end
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { buyer.followed_creators }
+
+      expect(follower_sql.size).to eq(2)
+      expect(follower_sql).to include(match(/`followers`.`follower_user_id` = \d+/))
+      expect(follower_sql).to include(match(/`followers`.`follower_user_id` IS NULL AND `followers`.`email` = /))
+      expect(follower_sql.join(" ")).not_to include(" OR ")
+    end
+
     it "leaves out suspended and deleted creators" do
       suspended_creator = create(:user, user_risk_state: "suspended_for_tos_violation")
       deleted_creator = create(:user, deleted_at: Time.current)
