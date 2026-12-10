@@ -188,9 +188,12 @@ class ApplicationController < ActionController::Base
       end
     end
 
-    # Returns to redirect after successful login
+    # Returns to redirect after successful login. A `next` naming one of the seller's own hosts (a
+    # subdomain of ROOT_DOMAIN) keeps that host: a custom permalink only resolves under the seller's
+    # host, so the apex would answer 404 for it. Any other host still becomes a relative path, and
+    # the caller may therefore pass allow_other_host.
     def after_sign_in_path_for(_resource_or_scope)
-      request.env["omniauth.origin"] || safe_redirect_path(helpers.signed_in_user_home(logged_in_user, next_url: params[:next]), allow_subdomain_host: false)
+      safe_redirect_path(request.env["omniauth.origin"].presence || helpers.signed_in_user_home(logged_in_user, next_url: params[:next]))
     end
 
     def merge_guest_cart_with_user_cart
