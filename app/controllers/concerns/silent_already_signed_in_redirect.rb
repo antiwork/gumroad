@@ -17,9 +17,7 @@ module SilentAlreadySignedInRedirect
       end
 
       if authenticated && resource = warden.user(resource_name)
-        # The return path can be one of the seller's own hosts, kept absolute above, so the redirect
-        # has to be allowed to leave this host.
-        redirect_to after_sign_in_path_for(resource), allow_other_host: true
+        redirect_to after_sign_in_path_for(resource)
       end
     end
 end
