@@ -92,6 +92,22 @@ describe("CoverEditor cover removal on touch devices", () => {
     expect(sortableProps.current?.preventOnFilter).toBe(false);
   });
 
+  // The cap a 3D-model seller hit: 8 covers was too few to show every angle of a listing.
+  // The editor's own constant has to move with `Link::MAX_PREVIEW_COUNT`, or the button
+  // goes dead before the server would refuse the cover (or lets the seller upload past it).
+  it("allows a fifteenth cover and stops the add button at fifteen", () => {
+    const covers = (n: number) => Array.from({ length: n }, (_, i) => cover({ id: `cover-${i + 1}` }));
+
+    // The popover is stubbed, so the reachable half of `canAddPreview` in this test is the
+    // tooltip: it is set exactly when the cap is reached.
+    const { unmount } = renderEditor(covers(14));
+    expect(screen.queryByText("Maximum number of previews uploaded")).toBeNull();
+    unmount();
+
+    renderEditor(covers(15));
+    expect(screen.getByText("Maximum number of previews uploaded")).not.toBeNull();
+  });
+
   // The filter selector has to actually match the button, or both options above are inert.
   it("marks the remove button with the attribute the filter selects on", () => {
     renderEditor([cover()]);
