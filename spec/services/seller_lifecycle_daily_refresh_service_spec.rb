@@ -33,6 +33,16 @@ describe SellerLifecycleDailyRefreshService do
     SellerLifecycleDaily.find_by(user_id: user.id)
   end
 
+  # One audience_members row per (seller, email): the shape the lapsed-buyer count reads.
+  def audience_member!(last_purchase_days_ago:, email: nil)
+    create(
+      :audience_member,
+      seller:,
+      email: email || generate(:email),
+      purchases: [{ created_at: (now - last_purchase_days_ago.days).iso8601 }],
+    )
+  end
+
   it "marks a seller with a recent sale active and records trailing net GMV" do
     purchase = buy!(days_ago: 10, price_cents: 2_000)
 
@@ -112,6 +122,106 @@ describe SellerLifecycleDailyRefreshService do
     expect(row.reachable_audience_count).to eq(1)
     expect(row.demand_signals).to match_array(%w[new_follower wishlist_add])
     expect(row.demand_signal_at).to be_within(1.second).of(now)
+  end
+
+  describe "the lapsed-buyer count" do
+    it "counts the buyers whose last purchase is older than the lapsed window" do
+      buy!(days_ago: 400)
+      audience_member!(last_purchase_days_ago: 200)
+      audience_member!(last_purchase_days_ago: 201)
+      audience_member!(last_purchase_days_ago: 30)
+
+      refresh!
+
+      expect(lifecycle_for(seller).lapsed_buyer_count).to eq(2)
+    end
+
+    # A follower never bought anything, so they are in reachable_audience_count and not here: this
+    # count is of the people who can be told "you used to buy from me".
+    it "does not count a member with no purchase, or one at exactly the window edge" do
+      create(:audience_member, seller:, follower: {})
+      audience_member!(last_purchase_days_ago: described_class::LAPSED_WINDOW.in_days.to_i)
+
+      refresh!
+
+      expect(lifecycle_for(seller).lapsed_buyer_count).to eq(0)
+    end
+
+    it "counts only the seller's own buyers across a batch of several sellers" do
+      other = create(:user)
+      create(:product, user: other)
+      audience_member!(last_purchase_days_ago: 200)
+      create(:audience_member, seller: other, purchases: [{ created_at: (now - 300.days).iso8601 }])
+
+      described_class.call(now:, seller_ids: [seller.id, other.id])
+
+      expect(lifecycle_for(seller).lapsed_buyer_count).to eq(1)
+      expect(lifecycle_for(other).lapsed_buyer_count).to eq(1)
+    end
+  end
+
+  describe "the page-view signal", :elasticsearch_wait_for_refresh do
+    def add_page_views!(count:, days_ago: 1)
+      count.times { add_page_view(product, (now - days_ago.days).iso8601) }
+    end
+
+    it "raises page_views for a quiet seller with more than 50 views in the window" do
+      buy!(days_ago: 100)
+      add_page_views!(count: described_class::PAGE_VIEW_SIGNAL_THRESHOLD + 1)
+
+      refresh!
+
+      row = lifecycle_for(seller)
+      expect(row.state).to eq("dormant")
+      expect(row.demand_signals).to include("page_views")
+      expect(row.demand_signal_at).to be_within(1.second).of(now)
+    end
+
+    it "does not raise page_views at exactly 50 views" do
+      buy!(days_ago: 100)
+      add_page_views!(count: described_class::PAGE_VIEW_SIGNAL_THRESHOLD)
+
+      refresh!
+
+      expect(lifecycle_for(seller).demand_signals).to be_blank
+    end
+
+    it "ignores views older than the window" do
+      buy!(days_ago: 100)
+      add_page_views!(count: described_class::PAGE_VIEW_SIGNAL_THRESHOLD + 1, days_ago: 40)
+
+      refresh!
+
+      expect(lifecycle_for(seller).demand_signals).to be_blank
+    end
+
+    # A seller with a sale already has proof of demand, and this signal is meant to surface the
+    # sellers who have interest and nothing to show for it.
+    it "does not raise page_views for an active seller" do
+      buy!(days_ago: 10)
+      add_page_views!(count: described_class::PAGE_VIEW_SIGNAL_THRESHOLD + 10)
+
+      refresh!
+
+      row = lifecycle_for(seller)
+      expect(row.state).to eq("active")
+      expect(row.demand_signals).to be_blank
+    end
+
+    # One bad night of the view index must not cost the whole night's table.
+    it "still writes the row when the view read fails" do
+      buy!(days_ago: 100)
+      allow(EsClient).to receive(:search).and_raise(Faraday::ConnectionFailed.new("connection refused"))
+      allow(ErrorNotifier).to receive(:notify)
+
+      expect(refresh!).to eq(1)
+
+      row = lifecycle_for(seller)
+      expect(row.state).to eq("dormant")
+      expect(row.demand_signals).to be_blank
+      expect(ErrorNotifier).to have_received(:notify)
+        .with(instance_of(Faraday::ConnectionFailed), hash_including(read: "product_page_views"))
+    end
   end
 
   # The enumeration used to be `User.where(id: Link.select(:user_id)).in_batches`, which MySQL ran as a
