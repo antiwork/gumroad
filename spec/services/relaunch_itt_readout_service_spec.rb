@@ -42,7 +42,7 @@ describe RelaunchIttReadoutService do
   describe "the intent-to-treat denominator" do
     it "counts a seller who never sold again as a zero rather than dropping them from the arm" do
       treated = assign!(holdout: false)
-      holdout = assign!(holdout: true)
+      assign!(holdout: true)
       treated_sale = sell!(treated, price_cents: 5_000, days_after: 10)
 
       overall = read.to_h[:horizons][30][:overall]

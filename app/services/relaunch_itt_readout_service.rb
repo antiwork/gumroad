@@ -22,7 +22,7 @@ class RelaunchIttReadoutService
   HORIZONS = [30, 90, 180].freeze
   # The pull-forward check (plan section 4): if the holdout catches up inside this window, the
   # 30-day gap was full-price sales pulled into the discount, not new money.
-  PULL_FORWARD_DAYS = (31..120).freeze
+  PULL_FORWARD_DAYS = (31..120)
   # One very large seller must not decide the read: a per-seller total is capped at the pooled p99 of
   # the sellers being compared, so the cap is never arm-specific.
   WINSOR_PERCENTILE = 0.99
@@ -105,8 +105,8 @@ class RelaunchIttReadoutService
     end
 
     def by_id = @_by_id ||= assignments.index_by { |row| row[:user_id] }
-    def treatment_ids = @_treatment_ids ||= assignments.reject { |row| row[:holdout] }.map { |row| row[:user_id] }
-    def holdout_ids = @_holdout_ids ||= assignments.select { |row| row[:holdout] }.map { |row| row[:user_id] }
+    def treatment_ids = @_treatment_ids ||= assignments.filter_map { |row| row[:user_id] unless row[:holdout] }
+    def holdout_ids = @_holdout_ids ||= assignments.filter_map { |row| row[:user_id] if row[:holdout] }
     def earliest_assigned_at = @_earliest_assigned_at ||= assignments.filter_map { |row| row[:assigned_at] }.min
     def latest_assigned_at = @_latest_assigned_at ||= assignments.filter_map { |row| row[:assigned_at] }.max
 
@@ -157,8 +157,8 @@ class RelaunchIttReadoutService
     def strata_reads(from:, to:)
       assignments.group_by { |row| [row[:gmv_band], row[:dormancy_band]] }
                  .filter_map do |(gmv_band, dormancy_band), rows|
-        treated = rows.reject { |row| row[:holdout] }.map { |row| row[:user_id] }
-        held = rows.select { |row| row[:holdout] }.map { |row| row[:user_id] }
+        treated = rows.filter_map { |row| row[:user_id] unless row[:holdout] }
+        held = rows.filter_map { |row| row[:user_id] if row[:holdout] }
         next if treated.size < MIN_STRATUM_N || held.size < MIN_STRATUM_N
 
         { gmv_band:, dormancy_band:, read: arm_read(treated, held, from:, to:) }
@@ -306,8 +306,8 @@ class RelaunchIttReadoutService
           row[:dormancy_band] == "prevention"
         end
       end
-      [rows.reject { |row| row[:holdout] }.map { |row| row[:user_id] },
-       rows.select { |row| row[:holdout] }.map { |row| row[:user_id] }]
+      [rows.filter_map { |row| row[:user_id] unless row[:holdout] },
+       rows.filter_map { |row| row[:user_id] if row[:holdout] }]
     end
 
     def pull_forward_line(read)
