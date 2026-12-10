@@ -93,6 +93,44 @@ describe Serr::DryRun do
     end
   end
 
+  it "refuses a rejection CSV it did not start, and one that lost the rows of a finished chunk" do
+    Dir.mktmpdir do |directory|
+      csv_path = File.join(directory, "rejected_sellers.csv")
+      File.write(csv_path, "Seller ID,Missing\nfrom-a-lodgment,phone\n")
+      expect { dry_run.run(directory, max_sellers: 100) }.to raise_error(ArgumentError, /without a state.json/)
+      expect(File.read(csv_path)).to include("from-a-lodgment")
+    end
+
+    Dir.mktmpdir do |directory|
+      dry_run.run(directory, max_sellers: 100)
+      File.write(File.join(directory, "rejected_sellers.csv"), "")
+      expect { dry_run.run(directory, max_sellers: 100) }.to raise_error(ArgumentError, /shorter/)
+    end
+  end
+
+  it "refuses to run while another job holds the directory" do
+    Dir.mktmpdir do |directory|
+      File.open(File.join(directory, "lock"), File::RDWR | File::CREAT) do |lock|
+        lock.flock(File::LOCK_EX)
+        expect { dry_run.run(directory, max_sellers: 100) }.to raise_error(ArgumentError, /Another dry run/)
+      end
+      expect(dry_run.run(directory, max_sellers: 100)).to include(done: true)
+    end
+  end
+
+  it "stops loading compliance records once it reaches the count" do
+    stub_const("Serr::SellerRecords::BATCH_SIZE", 1)
+    Dir.mktmpdir do |directory|
+      # One grouped lookup per batch of candidates: a chunk of one seller reads one batch, not all.
+      lookups = 0
+      counter = ->(*, payload) { lookups += 1 if payload[:sql].include?("MAX(`user_compliance_info`.`id`)") }
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+        dry_run.run(directory, max_sellers: 1)
+      end
+      expect(lookups).to eq(1)
+    end
+  end
+
   it "refuses a directory that holds another period's dry run" do
     Dir.mktmpdir do |directory|
       dry_run.run(directory, max_sellers: 1)

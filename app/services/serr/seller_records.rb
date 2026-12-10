@@ -69,7 +69,8 @@ class Serr::SellerRecords
       candidates = candidates.where(user_id: (after_user_id + 1)..) if after_user_id
       candidate_user_ids = candidates.order(:user_id).pluck(:user_id)
 
-      candidate_user_ids.each_slice(BATCH_SIZE).flat_map do |user_ids|
+      # Lazy, so a caller that stops at a count does not load the records of every seller after it.
+      candidate_user_ids.each_slice(BATCH_SIZE).lazy.flat_map do |user_ids|
         latest_ids = UserComplianceInfo.alive.where(user_id: user_ids).group(:user_id).maximum(:id).values
         # Sorted back into user_id order: a row's own id says nothing about its seller, and the
         # caller's cursor relies on the walk never going backwards.
