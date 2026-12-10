@@ -25,20 +25,31 @@ class Serr::SellerRecords
     raise ArgumentError, "Missing AUD-per-USD rate for quarters starting #{missing.join(", ")}" if missing.any?
   end
 
-  def each
-    return enum_for(:each) unless block_given?
+  # Walks the reportable sellers in user_id order, optionally starting after a cursor and
+  # stopping at a count, so a pass that costs hours can be run in chunks. Each chunk resumes
+  # after `last_user_id`, the last CANDIDATE id it examined rather than the last seller it
+  # yielded: a window of candidates with no sales in the period yields nothing and would
+  # otherwise be walked again for ever. Returns false when it stopped at `max_sellers`.
+  attr_reader :last_user_id
 
-    australian_compliance_infos.each_slice(BATCH_SIZE) do |infos|
+  def each(after_user_id: nil, max_sellers: nil)
+    return enum_for(:each, after_user_id:, max_sellers:) unless block_given?
+
+    yielded = 0
+    australian_compliance_infos(after_user_id:).each_slice(BATCH_SIZE) do |infos|
       totals = quarterly_totals(infos.map(&:user_id))
-      next if totals.empty?
+      users = totals.empty? ? {} : User.where(id: totals.keys).index_by(&:id)
 
-      users = User.where(id: totals.keys).index_by(&:id)
       infos.each do |info|
+        @last_user_id = info.user_id
         next unless totals.key?(info.user_id)
 
         yield seller(users.fetch(info.user_id), info, totals[info.user_id])
+        yielded += 1
+        return false if max_sellers && yielded >= max_sellers
       end
     end
+    true
   end
 
   def quarters
@@ -51,15 +62,20 @@ class Serr::SellerRecords
   private
     # The latest live compliance record per seller, kept only if it is Australian, so a seller who
     # has since moved abroad is not reported off an old record.
-    def australian_compliance_infos
-      candidate_user_ids = UserComplianceInfo.alive
+    def australian_compliance_infos(after_user_id: nil)
+      candidates = UserComplianceInfo.alive
         .where("country = :au OR (is_business = TRUE AND business_country = :au)", au: AUSTRALIA)
         .distinct
-        .pluck(:user_id)
+      candidates = candidates.where(user_id: (after_user_id + 1)..) if after_user_id
+      candidate_user_ids = candidates.order(:user_id).pluck(:user_id)
 
-      candidate_user_ids.each_slice(BATCH_SIZE).flat_map do |user_ids|
+      # Lazy, so a caller that stops at a count does not load the records of every seller after it.
+      candidate_user_ids.each_slice(BATCH_SIZE).lazy.flat_map do |user_ids|
         latest_ids = UserComplianceInfo.alive.where(user_id: user_ids).group(:user_id).maximum(:id).values
-        UserComplianceInfo.where(id: latest_ids).select { |info| info.legal_entity_country_code&.downcase == AUSTRALIA_CODE }
+        # Sorted back into user_id order: a row's own id says nothing about its seller, and the
+        # caller's cursor relies on the walk never going backwards.
+        UserComplianceInfo.where(id: latest_ids).sort_by(&:user_id)
+          .select { |info| info.legal_entity_country_code&.downcase == AUSTRALIA_CODE }
       end
     end
 
