@@ -77,7 +77,7 @@ class AlertOnStalledPostEmailBlastsJob
   # scan in reserve because a resume marker holds a blast for one stall window.
   def self.auto_resume_eligible?(blast)
     return false unless Feature.active?(:auto_resume_stalled_post_blasts)
-    return false if blast.completed_at.present? || blast.expired_at.present? || blast.requested_at.nil? || blast.to_non_openers?
+    return false if blast.completed_at.present? || blast.expired_at.present? || blast.requested_at.nil? || blast.resend?
     return false unless blast.requested_at > (LOOKBACK - 2 * SCAN_INTERVAL).ago
 
     blast.requested_at > (AUTO_RESUME_WINDOW - SCAN_INTERVAL).ago || recipients_still_owed?(blast)
@@ -205,7 +205,7 @@ class AlertOnStalledPostEmailBlastsJob
 
       # A DEAD entry proves its attempt chain ended; UNACCOUNTED can hide a live sender, and a
       # concurrent duplicate double-delivers a non-opener resend.
-      return :held_non_opener if entry[:disposition] == :unaccounted && blast.to_non_openers?
+      return :held_non_opener if entry[:disposition] == :unaccounted && blast.resend?
       # Recipients still owed cannot double-send (SentPostEmail unique / per-blast sent set),
       # so a late resume is the remaining delivery, not a time-boxed surprise.
       # A deferral whose time has passed means the scheduled job is late or lost. The quota

@@ -75,6 +75,27 @@ describe RelaunchDraftService do
         expect(ActionMailer::Base.deliveries).to be_empty
       end
 
+      it "books the two Relaunch follow-ups off the stored schedule, without sending them" do
+        result
+
+        expect(RelaunchFollowupJob.jobs.size).to eq(2)
+        booked = RelaunchFollowupJob.jobs.to_h { [_1["args"][1], Time.at(_1["at"])] }
+        sale_ends_at = send_at + 72.hours
+        expect(booked[PostEmailBlast::RECIPIENT_FILTER_UNOPENED]).to be_within(1.second).of(send_at + 24.hours)
+        expect(booked[PostEmailBlast::RECIPIENT_FILTER_OPENED_NO_CLICK]).to be_within(1.second).of(sale_ends_at - 1.day)
+        expect(PostEmailBlast.count).to eq(0)
+        expect(ActionMailer::Base.deliveries).to be_empty
+      end
+
+      it "still saves the draft when the follow-ups cannot be booked" do
+        allow(RelaunchFollowupScheduleService).to receive(:schedule_for).and_raise(StandardError.new("queue down"))
+        allow(ErrorNotifier).to receive(:notify)
+
+        expect(result).to be_success
+        expect(result.installment).to be_persisted
+        expect(ErrorNotifier).to have_received(:notify)
+      end
+
       it "runs the sale from the chosen send rather than the suggestion" do
         sale_end = send_at + 72.hours
 

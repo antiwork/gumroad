@@ -921,6 +921,16 @@ class Installment < ApplicationRecord
       .merge(affiliate_emails_for(ids[:affiliate_ids]))
   end
 
+  # Emails of the people who opened this post's email and never clicked it. A last-day note goes to
+  # them: they read the message, so it reached them and interested them, and they did not act on it.
+  # Read from the same Dynamo digests as the opens, so buyers, followers and affiliates all count.
+  def opened_non_clicker_emails(deadline: nil)
+    ids = EmailEngagementDynamoStore.opened_recipient_ids_without_click(id, deadline:)
+    emails_for(Purchase, ids[:purchase_ids])
+      .merge(emails_for(Follower, ids[:follower_ids]))
+      .merge(affiliate_emails_for(ids[:affiliate_ids]))
+  end
+
   # Accepts a precomputed `candidates` list so callers that already have the unopened
   # recipient emails (e.g. the resend preview endpoint) don't pay for the expensive
   # email-diffing pipeline a second time.
@@ -1254,14 +1264,14 @@ class Installment < ApplicationRecord
   end
 
   def never_reached_anyone?
-    regular = blasts.reject(&:to_non_openers?)
+    regular = blasts.reject(&:resend?)
     regular.any? { _1.expired_at.present? } && regular.none? { _1.completed_at.present? || _1.first_email_delivered_at.present? }
   end
 
   def has_been_blasted? = blasts.loaded? ? blasts.any? : blasts.exists?
 
   # The send whose state the seller sees; resends to non-openers have their own rows.
-  def latest_regular_blast = blasts.reject(&:to_non_openers?).max_by(&:requested_at)
+  def latest_regular_blast = blasts.reject(&:resend?).max_by(&:requested_at)
 
   # "draft", "scheduled", "published" (live without an email), or the latest blast's delivery status.
   def delivery_state
