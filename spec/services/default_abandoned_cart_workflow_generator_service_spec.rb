@@ -29,6 +29,17 @@ describe DefaultAbandonedCartWorkflowGeneratorService do
       end
     end
 
+    context "when the seller has not confirmed their email address" do
+      before { seller.update_columns(confirmed_at: nil) }
+
+      it "creates nothing, then creates and publishes the workflow at a later payout" do
+        expect { described_class.new(seller:).generate }.not_to change { Workflow.count }
+
+        seller.update_columns(confirmed_at: Time.current)
+        expect { described_class.new(seller:).generate }.to change { seller.workflows.abandoned_cart_type.published.count }.from(0).to(1)
+      end
+    end
+
     context "when seller already has an abandoned cart workflow" do
       before do
         create(:workflow, seller:, workflow_type: Workflow::ABANDONED_CART_TYPE, deleted_at: 1.hour.ago)

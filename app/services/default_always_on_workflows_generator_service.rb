@@ -43,7 +43,7 @@ class DefaultAlwaysOnWorkflowsGeneratorService
         return
       end
 
-      publishable = seller.eligible_to_send_emails?
+      publishable = can_publish?
       # requires_new: a failure here rolls back only the workflow rows, so the marker is not left
       # behind and the next completed payout retries instead of skipping the seller forever.
       ActiveRecord::Base.transaction(requires_new: true) do
@@ -83,12 +83,21 @@ class DefaultAlwaysOnWorkflowsGeneratorService
     # keeps the promise at the top of this file: a seller who unpublished or deleted them does not
     # get them back, and both of those leave first_published_at set.
     def publish_withheld_templates
-      return unless seller.eligible_to_send_emails?
+      return unless can_publish?
 
       seller.workflows.alive.always_on_template_set
             .where(published_at: nil, first_published_at: nil)
             .find_each do |workflow|
         workflow.publish!(skip_content_moderation: true) if TEMPLATES.key?(workflow.always_on_template)
       end
+    end
+
+    # A seller who has not confirmed their email address cannot send email: Installment#publish!
+    # raises for them, and that raise rolls the whole generation back at every payout. The
+    # eligibility gate alone lets them through, because completed payouts satisfy it, so the
+    # confirmation is checked here and the drafts wait, like any other withheld template, until a
+    # later payout after the seller confirms (GUMROAD-2E5).
+    def can_publish?
+      seller.confirmed? && seller.eligible_to_send_emails?
     end
 end
