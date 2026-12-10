@@ -311,8 +311,10 @@ describe ApplicationController do
 
   describe "after_sign_in_path_for" do
     controller do
+      # Both real callers (the signed-in bounce and PublicController#home) pass allow_other_host,
+      # which an absolute seller URL needs.
       def index
-        redirect_to after_sign_in_path_for(logged_in_user)
+        redirect_to after_sign_in_path_for(logged_in_user), allow_other_host: true
       end
     end
 
@@ -338,9 +340,21 @@ describe ApplicationController do
           expect(response).to redirect_to "/evil.org"
         end
 
-        it "redirects to relative path if next is a subdomain URL" do
+        it "keeps the seller subdomain URL, so a custom permalink still resolves there" do
           stub_const("ROOT_DOMAIN", "test.gumroad.com")
-          get :index, params: { next: "https://username.test.gumroad.com/l/sample" }
+          get :index, params: { next: "https://username.test.gumroad.com/l/custom-permalink" }
+          expect(response).to redirect_to "https://username.test.gumroad.com/l/custom-permalink"
+        end
+
+        it "keeps the path when next is a host we do not control" do
+          stub_const("ROOT_DOMAIN", "test.gumroad.com")
+          get :index, params: { next: "https://evil.example.com/l/sample" }
+          expect(response).to redirect_to "/l/sample"
+        end
+
+        it "keeps the path when next is a seller's own custom domain" do
+          stub_const("ROOT_DOMAIN", "test.gumroad.com")
+          get :index, params: { next: "https://shop.example.com/l/sample" }
           expect(response).to redirect_to "/l/sample"
         end
       end
