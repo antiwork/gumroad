@@ -450,10 +450,13 @@ jobs:
           GITLEAKS_VERSION: 8.30.1
           GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
         run: |
-          curl -sSfL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
-          tar -xzf gitleaks.tar.gz -C /usr/local/bin gitleaks
-          rm gitleaks.tar.gz
+          # Steps run as a non-root user, so the binary goes to a temp dir on PATH.
+          BIN_DIR="$RUNNER_TEMP/gitleaks-bin"
+          mkdir -p "$BIN_DIR"
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$BIN_DIR" gitleaks
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
       # Only the new commits: a key in history is already public, and a scan of
       # all history would fail every PR for one old commit. Rules and allowlist
       # are in .gitleaks.toml.
