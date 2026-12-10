@@ -7,8 +7,8 @@ import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "$app/comp
 import { Menu, MenuItemRadio } from "$app/components/ui/Menu";
 
 const LAYOUTS = [
-  { layout: "list", Icon: ListUl, name: "List view", label: "Show files as a list" },
-  { layout: "grid", Icon: Grid, name: "Grid view", label: "Show files as a grid" },
+  { layout: "list", Icon: ListUl, name: "Buyers see: List", label: "Show files as a list" },
+  { layout: "grid", Icon: Grid, name: "Buyers see: Grid", label: "Show files as a grid" },
 ] as const;
 
 // Lives in the toolbar, not the page tab's menu: a product with one untitled page shows no tabs.
@@ -22,10 +22,7 @@ export const PageLayoutMenu = ({
   const current = LAYOUTS.find((option) => option.layout === layout) ?? LAYOUTS[0];
   return (
     <Popover>
-      <PopoverTrigger
-        aria-label={`File layout for buyers: ${current.name}`}
-        className="rounded px-2 py-1 all-unset hover:bg-active-bg"
-      >
+      <PopoverTrigger className="rounded px-2 py-1 all-unset hover:bg-active-bg">
         <current.Icon className="size-5" /> {current.name} <ChevronDown className="size-5" />
       </PopoverTrigger>
       <PopoverContent sideOffset={4} className="border-0 p-0 shadow-none">

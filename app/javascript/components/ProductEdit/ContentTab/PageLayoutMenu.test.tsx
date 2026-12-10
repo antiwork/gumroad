@@ -10,7 +10,7 @@ afterEach(cleanup);
 const openMenu = async (layout?: "list" | "grid") => {
   const onChange = vi.fn();
   render(<PageLayoutMenu layout={layout} onChange={onChange} />);
-  fireEvent.click(screen.getByRole("button", { name: /^File layout for buyers/u }));
+  fireEvent.click(screen.getByRole("button", { name: /^Buyers see:/u }));
   await screen.findByRole("menu");
   return onChange;
 };
@@ -20,7 +20,7 @@ describe("PageLayoutMenu", () => {
   it("reads a page without a layout as the list", async () => {
     await openMenu();
 
-    expect(screen.getByRole("button", { name: /^File layout for buyers/u }).textContent).toContain("List view");
+    expect(screen.getByRole("button", { name: /^Buyers see:/u }).textContent).toContain("Buyers see: List");
     expect(option("Show files as a list").getAttribute("aria-checked")).toBe("true");
     expect(option("Show files as a grid").getAttribute("aria-checked")).toBe("false");
   });
@@ -35,7 +35,7 @@ describe("PageLayoutMenu", () => {
 
   it("sets the list back from a grid page", async () => {
     const onChange = await openMenu("grid");
-    expect(screen.getByRole("button", { name: /^File layout for buyers/u }).textContent).toContain("Grid view");
+    expect(screen.getByRole("button", { name: /^Buyers see:/u }).textContent).toContain("Buyers see: Grid");
     expect(option("Show files as a grid").getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(option("Show files as a list"));
