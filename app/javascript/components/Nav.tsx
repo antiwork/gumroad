@@ -128,6 +128,9 @@ type Props = {
   // The header nav's phone bar: the wordmark, a search field, the menu button.
   // `searchExpanded` gives the field the whole bar while search is opening or open.
   phoneBar?: { search: React.ReactNode; searchExpanded: boolean };
+  // The phone bar kept from the top bar trial: the wordmark in place of the logo and the page's title,
+  // which the page then shows itself.
+  wordmark?: boolean;
 };
 
 // A part of the phone bar that slides shut and fades as the search field takes the bar.
@@ -137,7 +140,7 @@ const collapsible = (collapsed: boolean, collapsedMargin: string) =>
     collapsed ? ["max-w-0 opacity-0", collapsedMargin] : "max-w-40",
   );
 
-export const Nav = ({ title, children, footer, headerAction, search, className, phoneBar }: Props) => {
+export const Nav = ({ title, children, footer, headerAction, search, className, phoneBar, wordmark }: Props) => {
   const slotRefs = usePageSlotRefs();
   const [open, setOpen] = React.useState(false);
   const [showScrollFade, setShowScrollFade] = React.useState(false);
@@ -201,6 +204,28 @@ export const Nav = ({ title, children, footer, headerAction, search, className, 
             >
               <button className="all-unset" aria-label="Toggle navigation" aria-expanded={open} onClick={toggle}>
                 {open ? <X className="size-5" /> : <Menu className="size-5" />}
+              </button>
+            </div>
+          </div>
+        ) : wordmark ? (
+          <div className="override flex h-16 items-center justify-between gap-3 pr-2 pl-4 lg:hidden">
+            <a
+              href={Routes.root_url()}
+              aria-label="Gumroad home"
+              className="flex min-h-11 shrink-0 items-center rounded no-underline focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              <Logo className="h-6" />
+            </a>
+            <div className="flex shrink-0 items-center gap-1">
+              {headerAction}
+              <button
+                type="button"
+                className="grid size-11 cursor-pointer place-items-center rounded all-unset focus-visible:outline-2 focus-visible:outline-offset-2"
+                aria-label="Toggle navigation"
+                aria-expanded={open}
+                onClick={toggle}
+              >
+                {open ? <X className="size-5" aria-hidden /> : <Menu className="size-5" aria-hidden />}
               </button>
             </div>
           </div>

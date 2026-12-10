@@ -1,4 +1,4 @@
-import { ChevronDown } from "@boxicons/react";
+import { ChevronDown, Plus } from "@boxicons/react";
 import { Link } from "@inertiajs/react";
 import * as React from "react";
 
@@ -95,6 +95,34 @@ const MoreMenu = ({ items, pull }: { items: NavItem[]; pull: number }) => {
                 }}
               >
                 {item.text}
+              </Link>
+            </MenuItem>
+          ))}
+        </Menu>
+      </PopoverContent>
+    </Popover>
+  );
+};
+
+// The create menu of the phone bar: a + in the black bar that lists what the user may create.
+export const PhoneCreateMenu = ({ actions }: { actions: OmnibarShortcut[] }) => {
+  const [open, setOpen] = React.useState(false);
+  if (actions.length === 0) return null;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        aria-label="Create"
+        className="grid size-11 cursor-pointer place-items-center rounded text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid dark:text-foreground"
+      >
+        <Plus className="size-5" aria-hidden />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="p-0" aria-label="Create">
+        <Menu className="border-0 shadow-none">
+          {actions.map((action) => (
+            <MenuItem key={action.id} asChild>
+              <Link href={action.href} className="no-underline" onClick={() => setOpen(false)}>
+                {action.title}
               </Link>
             </MenuItem>
           ))}

@@ -69,6 +69,8 @@ module RenderingExtension
         # The dashboard's horizontal header, on trial beside the sidebar.
         header_nav: Feature.active?(:dashboard_header_nav, user),
         ask_agents: Feature.active?(:dashboard_header_nav, user) ? ask_agents(user) : [],
+        # The phone bar kept from the top bar trial: the wordmark, search, a create menu and the menu button.
+        phone_create_bar: Feature.active?(:dashboard_omnibar, user),
       }
     end
 

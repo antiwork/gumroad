@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { classNames } from "$app/utils/classNames";
 
 import { HeaderNavContext, isSectionTitle, TextTabsContext } from "$app/components/HeaderNavContext";
+import { usePhoneCreateBar } from "$app/components/LoggedInUser";
 import { usePageSlots } from "$app/components/PageSlots";
 
 /**
@@ -44,6 +45,8 @@ export const PageHeader = React.forwardRef<
   }
 >(({ title, actions: allActions, children, className, showTitleOnMobile = false, empty = false }, ref) => {
   const headerNav = React.useContext(HeaderNavContext);
+  // The phone bar kept from the top bar trial shows the wordmark, not the page's title, so the page shows it.
+  const titleOnPhone = usePhoneCreateBar();
   // On a wide screen the header already names the section. The heading stays for screen readers,
   // and the tabs take its place on the row, opposite the actions.
   const titleInHeader = headerNav && isSectionTitle(title);
@@ -73,7 +76,7 @@ export const PageHeader = React.forwardRef<
           className={classNames(
             "line-clamp-2 text-2xl",
             // Under the header nav a phone's bar carries no title, so the page shows its own.
-            !showTitleOnMobile && !headerNav && "max-sm:hidden!",
+            !showTitleOnMobile && !headerNav && !titleOnPhone && "max-sm:hidden!",
             titleInHeader && "lg:sr-only!",
           )}
         >

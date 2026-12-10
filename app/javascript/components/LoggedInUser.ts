@@ -100,6 +100,8 @@ export type LoggedInUser = {
   lazyLoadOffscreenDiscoverImages: boolean;
   /** The dashboard's horizontal header, on trial beside the sidebar (the dashboard_header_nav flag). */
   headerNav: boolean;
+  /** The phone bar kept from the top bar trial (the dashboard_omnibar flag): the wordmark and a create menu. */
+  phoneCreateBar?: boolean;
   /** AI assistants the user has connected to Gumroad that the search bar can hand a question to. */
   askAgents?: AskAgent[];
 };
@@ -123,6 +125,7 @@ export const parseLoggedInUser = (data: unknown): LoggedInUser | null => {
     confirmed: boolean;
     lazy_load_offscreen_discover_images: boolean;
     header_nav: boolean;
+    phone_create_bar?: boolean;
     ask_agents?: AskAgent[];
   } | null>(data);
   if (parsed == null) return null;
@@ -141,9 +144,13 @@ export const parseLoggedInUser = (data: unknown): LoggedInUser | null => {
     promotedNavItems: parsed.promoted_nav_items,
     lazyLoadOffscreenDiscoverImages: parsed.lazy_load_offscreen_discover_images,
     headerNav: parsed.header_nav,
+    phoneCreateBar: parsed.phone_create_bar ?? false,
     askAgents: parsed.ask_agents ?? [],
   };
 };
+
+// For a component that also renders with no provider around it (a page header in a test or an embed).
+export const usePhoneCreateBar = (): boolean => !!React.useContext(Context)?.phoneCreateBar;
 
 export const useLoggedInUser = (): LoggedInUser | null => {
   const value = React.useContext(Context);

@@ -74,6 +74,25 @@ describe("Nav", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("shows the wordmark, the actions and the menu button on the phone bar kept from the top bar trial", () => {
+    render(
+      <Nav title="Dashboard" footer={null} wordmark headerAction={<button aria-label="Create" />}>
+        <NavSection>
+          <a href="/products">Products</a>
+        </NavSection>
+      </Nav>,
+    );
+
+    expect(screen.getByRole("link", { name: "Gumroad home" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Create" })).not.toBeNull();
+    // The page shows its own title under this bar, so the bar has no heading.
+    expect(screen.queryByRole("heading", { name: "Dashboard" })).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Toggle navigation" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("does not scroll the nav as a whole", () => {
     renderNav();
 

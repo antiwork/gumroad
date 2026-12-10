@@ -157,6 +157,7 @@ describe "RenderingExtension" do
                 lazy_load_offscreen_discover_images: false,
                 header_nav: false,
                 ask_agents: [],
+                phone_create_bar: false,
               },
               current_seller: UserPresenter.new(user: seller).as_current_seller,
               csp_nonce: SecureHeaders.content_security_policy_script_nonce(stubbed_view_context.request),
