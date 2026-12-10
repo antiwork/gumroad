@@ -86,6 +86,12 @@ class Serr::ReportBuilder
     end
   end
 
+  # The reasons a seller would be left out of the lodgment, empty when the seller is reportable.
+  # Public so a dry run can count them without building a document nobody reads.
+  def missing_fields(seller)
+    missing_field_reasons(seller)
+  end
+
   private
     # Every SETP1, SETP30 and SETPP1 is used once, ever. The ATO checks SETPP1 starts with "AU",
     # a four-digit year, then the platform's ARN.
@@ -210,7 +216,7 @@ class Serr::ReportBuilder
       [line[0...cut].strip, line[cut..].strip]
     end
 
-    def missing_fields(seller)
+    def missing_field_reasons(seller)
       reasons = []
       if seller.individual
         reasons << "first name" if clean(seller.first_name, PERSON_NAME_DISALLOWED, 40).blank?
