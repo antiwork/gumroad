@@ -359,8 +359,9 @@ describe "Dashboard sidebar search", type: :system, js: true do
           expect(page).to have_selector("[role=listitem]", text: "Thank your first buyers")
           expect(page).to have_link("Write the email", href: new_email_path)
 
-          click_on "4 of 8 done"
-          expect(page).to have_selector("[role=listitem]", count: 10)
+          # The guide leaves out the follow form, so the sale opens three more steps, not four.
+          click_on "4 of 7 done"
+          expect(page).to have_selector("[role=listitem]", count: 9)
           # The broadcast is locked below $100 in sales, so it gives its reason in place of an action.
           expect(page).to have_selector("[role=listitem]", text: "Unlocks once you have $100 in sales")
           expect(page).not_to have_link("Write the broadcast")

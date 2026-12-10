@@ -194,11 +194,11 @@ describe CreatorHomePresenter do
           make_sale
           props = presenter.creator_home_props
           steps = props[:setup_guide][:steps]
-          expect(steps.map { _1["key"] }).to eq(%w[first_product profile payouts first_sale thank_buyers follow_form new_purchase_workflow first_broadcast social ai])
+          expect(steps.map { _1["key"] }).to eq(%w[first_product profile payouts first_sale thank_buyers new_purchase_workflow first_broadcast social ai])
           expect(steps.first(4).map { _1["done"] }).to eq([true, false, true, true])
-          expect(steps[4, 4].map { _1["cta"] }).to eq(["Write the email", "Get the form", "Create workflow", "Write the broadcast"])
-          expect(steps[4, 4].map { _1["optional"] }).to all(eq(false))
-          expect(steps[7]["locked"]).to eq(true)
+          expect(steps[4, 3].map { _1["cta"] }).to eq(["Write the email", "Create workflow", "Write the broadcast"])
+          expect(steps[4, 3].map { _1["optional"] }).to all(eq(false))
+          expect(steps[6]["locked"]).to eq(true)
           expect(props[:new_seller_path][:steps].map(&:keys).uniq).to eq([%w[key title description link done locked]])
         end
 

@@ -160,7 +160,6 @@ class CreatorHomePresenter
 
     SETUP_GUIDE_ACTIONS = {
       "thank_buyers" => "Write the email",
-      "follow_form" => "Get the form",
       "new_purchase_workflow" => "Create workflow",
       "first_broadcast" => "Write the broadcast",
     }.freeze
@@ -180,7 +179,13 @@ class CreatorHomePresenter
         setup_guide_step("first_sale", "Make your first sale", "Share your product's link with your audience. The steps for emailing your buyers come after it.", routes.products_path, "Go to products", done: has_sale),
       ]
       if has_sale
-        steps.concat(steps_after_first_sale.map { |step| step.merge("cta" => SETUP_GUIDE_ACTIONS.fetch(step["key"]), "optional" => false) })
+        # The guide keeps the steps that lead somewhere they can act on: the follow form stays in
+        # `new_seller_path`'s payload (that block is unchanged), but it is not one of the guide's.
+        steps.concat(steps_after_first_sale.filter_map do |step|
+          next if step["key"] == "follow_form"
+
+          step.merge("cta" => SETUP_GUIDE_ACTIONS.fetch(step["key"]), "optional" => false)
+        end)
       end
       return nil if steps.all? { |step| step["done"] }
 
