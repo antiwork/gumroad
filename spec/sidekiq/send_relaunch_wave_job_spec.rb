@@ -36,13 +36,28 @@ describe SendRelaunchWaveJob do
     described_class.drain
     expect(PostResendApi.mails.size).to eq(3)
     PostResendApi.mails.each { |email, mail| resend_event("bounced", email, mail) }
-    expect(gate.report.to_h).to eq(planned: 3, accepted: 3, delivered: 0, bounced: 3, complained: 0)
+    expect(gate.report.to_h).to eq(audience_size: 20, planned: 3, accepted: 3, delivered: 0, bounced: 3, complained: 0)
 
     evaluate_wave
     start_wave
 
     expect(blast.reload.delivery_status).to eq("paused")
     expect(PostResendApi.mails.size).to eq(3)
+  end
+
+  it "keeps the quota slot and avoids a second handoff after an uncertain provider acceptance" do
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    allow_any_instance_of(PostResendApi).to receive(:create_email_info_records).and_raise(IOError, "post-accept write failed")
+    expect { described_class.new.perform(gate.id, 0) }.to raise_error(IOError)
+    expect(gate.recipients.where(handoff_pending: true, processed: false).count).to eq(3)
+    expect(blast.reload.first_email_delivered_at).to be_nil
+    expect(PostResendApi).not_to receive(:process)
+    described_class.new.perform(gate.id, 0)
+    expect(gate.reload).to be_sending
+    expect(SellerLargeBlastQuota).not_to receive(:release)
+    PostEmailBlast.stop_for_removed_post(blast.id)
+    expect(gate.reload).to be_stopped
   end
 
   it "holds when most first-wave recipients leave before the handoff" do
@@ -114,7 +129,7 @@ describe SendRelaunchWaveJob do
     create_list(:active_follower, 20, user: seller)
     start_wave
     described_class.drain
-    other = RelaunchBlastGate.create!(post_email_blast: create(:blast, post:), state: :awaiting)
+    other = RelaunchBlastGate.create!(post_email_blast: create(:blast, post:), audience_size: 200, state: :awaiting)
     other.recipients.create!(audience_member_id: 100, batch_number: 0, accepted: true, bounced: true)
     evaluate_wave
     expect(gate.reload).to be_held

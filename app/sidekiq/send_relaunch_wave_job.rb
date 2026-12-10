@@ -30,7 +30,7 @@ class SendRelaunchWaveJob
       send_members(@members)
       return if @send_stopped
 
-      batch.update_all(processed: true)
+      batch.where(handoff_pending: false).update_all(processed: true)
       @gate.finish_wave!
     end
   rescue ClosedWave
@@ -49,20 +49,31 @@ class SendRelaunchWaveJob
     end
 
     def hand_off_members(provider:, members:, cache:)
-      ApplicationRecord.transaction do
-        # A stop waits for an admitted handoff. Duplicate jobs lock the same recipients in ID order.
-        raise ClosedWave unless RelaunchBlastGate.where(id: @gate.id).lock("FOR SHARE").pick(:state) == "sending"
-        rows = @gate.recipients.where(id: members.map { @recipient_ids.fetch(_1.id) }).order(:id)
-        eligible = rows.lock.pluck(:audience_member_id, :accepted).reject(&:last).map(&:first).to_set
-        members = members.select { eligible.include?(_1.id) }
-        next [] if members.empty?
+      rows = @gate.recipients.where(id: members.map { @recipient_ids.fetch(_1.id) })
+      # Commit the claim before the provider call. After a worker exit, only a receipt can confirm acceptance.
+      claimed_ids = ApplicationRecord.transaction do
+        require_open_wave!
+        available = rows.where(processed: false, handoff_pending: false, accepted: false)
+        ids = available.order(:id).lock.pluck(:audience_member_id)
+        available.where(audience_member_id: ids).update_all(handoff_pending: true) if ids.any?
+        ids.to_set
+      end
+      members = members.select { claimed_ids.include?(_1.id) }
+      return [] if members.empty?
 
+      ApplicationRecord.transaction do
+        require_open_wave!
         withheld = super(provider:, members:, cache:)
         next if withheld.nil?
         accepted = members - withheld
-        rows.where(audience_member_id: accepted.map(&:id)).update_all(accepted: true) if accepted.any?
+        rows.where(audience_member_id: accepted.map(&:id)).update_all(accepted: true, handoff_pending: false) if accepted.any?
+        rows.where(audience_member_id: withheld.map(&:id)).update_all(handoff_pending: false) if withheld.any?
         withheld
       end
+    end
+
+    def require_open_wave!
+      raise ClosedWave unless RelaunchBlastGate.where(id: @gate.id).lock("FOR SHARE").pick(:state) == "sending"
     end
 
     # Only the regular sender owns the remainder's Redis pending count.

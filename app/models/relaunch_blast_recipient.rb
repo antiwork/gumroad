@@ -14,7 +14,7 @@ class RelaunchBlastRecipient < ApplicationRecord
     return unless column && event.relaunch_recipient_id.present?
 
     id = verifier.verified(event.relaunch_recipient_id, purpose: [event.installment_id.to_s, event.email.to_s.downcase])
-    where(id:, column => false).update_all(column => true) if id
+    where(id:, column => false).update_all(column => true, accepted: true, processed: true, handoff_pending: false) if id
   end
 
   def self.verifier = Rails.application.message_verifier("relaunch-blast-recipient")

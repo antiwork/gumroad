@@ -24,7 +24,7 @@ class RelaunchBlastGate < ApplicationRecord
       existing = find_by(post_email_blast_id: blast.id)
       return existing if existing || members.size < MIN_STAGED_AUDIENCE
 
-      gate = create!(post_email_blast: blast, state: :sending, check_at: Time.current)
+      gate = create!(post_email_blast: blast, audience_size: members.size, state: :sending, check_at: Time.current)
       wave = members.min_by((members.size * FIRST_WAVE_PERCENT).fdiv(100).ceil) { |member| Zlib.crc32("#{member.id}:#{member.email}") }
       wave.each_slice(BATCH_SIZE).with_index do |batch, index|
         gate.recipients.insert_all!(batch.map { |member| { audience_member_id: member.id, batch_number: index } })
@@ -65,16 +65,14 @@ class RelaunchBlastGate < ApplicationRecord
       elsif blast.post&.relaunch_offer_ended?
         stop_send!(PostEmailBlast::EXPIRY_RELAUNCH_OFFER)
       elsif sending?
-        if created_at <= MAX_HANDOFF_TIME.ago
+        batches = recipients.where(processed: false).distinct.pluck(:batch_number)
+        if batches.empty?
+          await_callbacks!
+        elsif created_at <= MAX_HANDOFF_TIME.ago
           hold!("The first wave did not finish.")
         else
-          batches = recipients.where(processed: false).distinct.pluck(:batch_number)
-          if batches.empty?
-            await_callbacks!
-          else
-            batches.each { |batch| SendRelaunchWaveJob.perform_async(id, batch) || raise("Could not enqueue Relaunch wave") }
-            update!(check_at: next_check(RECHECK_DELAY.from_now))
-          end
+          batches.each { |batch| SendRelaunchWaveJob.perform_async(id, batch) || raise("Could not enqueue Relaunch wave") }
+          update!(check_at: next_check(RECHECK_DELAY.from_now))
         end
       elsif awaiting?
         outcomes = report
@@ -93,13 +91,13 @@ class RelaunchBlastGate < ApplicationRecord
     with_lock { await_callbacks! if sending? && !recipients.where(processed: false).exists? }
   end
 
-  Report = Struct.new(:planned, :accepted, :delivered, :bounced, :complained, keyword_init: true) do
+  Report = Struct.new(:audience_size, :planned, :accepted, :delivered, :bounced, :complained, keyword_init: true) do
     def decision
       return :hold if accepted.zero?
       return :stop if bounced.fdiv(accepted) > STOP_BOUNCE_RATE
       return :stop if complained.positive? && (delivered.zero? || complained.fdiv(delivered) > COMPLAINT_RATE)
       # The wave targets 15% of the original audience. Live opt-outs can reduce it to 10%.
-      return :hold if accepted * FIRST_WAVE_PERCENT < planned * MINIMUM_WAVE_PERCENT
+      return :hold if accepted * 100 < audience_size * MINIMUM_WAVE_PERCENT
       return :hold if delivered.zero? || delivered + bounced != accepted
       return :release if bounced.fdiv(accepted) < RELEASE_BOUNCE_RATE && complained.fdiv(delivered) < COMPLAINT_RATE
 
@@ -113,7 +111,7 @@ class RelaunchBlastGate < ApplicationRecord
       Arel.sql("COUNT(*)"), Arel.sql("SUM(accepted OR delivered OR bounced OR complained)"),
       Arel.sql("SUM(delivered AND NOT bounced)"), Arel.sql("SUM(bounced)"), Arel.sql("SUM(complained)")
     ).map(&:to_i)
-    Report.new(**%i[planned accepted delivered bounced complained].zip(counts).to_h)
+    Report.new(audience_size:, **%i[planned accepted delivered bounced complained].zip(counts).to_h)
   end
 
   private

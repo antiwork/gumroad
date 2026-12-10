@@ -4,7 +4,7 @@ require "spec_helper"
 
 describe RelaunchBlastGateJob do
   let(:blast) { create(:blast, :just_requested, post: create(:audience_post, :published, relaunch_send: true)) }
-  let(:gate) { RelaunchBlastGate.create!(post_email_blast: blast, state: :sending, check_at: Time.current) }
+  let(:gate) { RelaunchBlastGate.create!(post_email_blast: blast, audience_size: 200, state: :sending, check_at: Time.current) }
 
   it "recovers a first-wave enqueue failure from its stored deadline" do
     gate.recipients.create!(audience_member_id: 100, batch_number: 0)
@@ -62,6 +62,15 @@ describe RelaunchBlastGateJob do
     travel_to(deadline) { described_class.new.perform(gate.id) }
     expect(gate.reload).to be_stopped
     expect(blast.reload.delivery_status).to eq("sale_ended")
+  end
+
+  it "recovers a completed first wave after the handoff timeout" do
+    gate.recipients.create!(audience_member_id: 101, batch_number: 0, processed: true, accepted: true, delivered: true)
+    travel RelaunchBlastGate::MAX_HANDOFF_TIME + 1.minute do
+      described_class.new.perform(gate.id)
+      expect(gate.reload).to be_awaiting
+      expect(gate.check_at).to be_within(1.second).of(RelaunchBlastGate::GATE_DELAY.from_now)
+    end
   end
 
   it "holds a stalled wave and lets an operator release it by blast ID" do

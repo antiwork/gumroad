@@ -2657,6 +2657,7 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
 
   create_table "relaunch_blast_gates", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "post_email_blast_id", null: false
+    t.integer "audience_size", null: false
     t.string "state", null: false
     t.datetime "check_at"
     t.datetime "created_at", null: false
@@ -2670,6 +2671,7 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.bigint "audience_member_id", null: false
     t.integer "batch_number", null: false
     t.boolean "processed", default: false, null: false
+    t.boolean "handoff_pending", default: false, null: false
     t.boolean "accepted", default: false, null: false
     t.boolean "delivered", default: false, null: false
     t.boolean "bounced", default: false, null: false

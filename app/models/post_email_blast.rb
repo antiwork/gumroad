@@ -136,7 +136,10 @@ class PostEmailBlast < ApplicationRecord
   # An unreadable count counts as in flight, keeping the slot until the day ends, which is what a
   # failed `SellerLargeBlastQuota.release` leaves too. Releasing after a handoff would allow a second large send.
   def self.handoff_may_be_in_flight?(id)
-    $redis.exists?(RedisKey.blast_pending_recipients(id))
+    return true if $redis.exists?(RedisKey.blast_pending_recipients(id))
+
+    gate = RelaunchBlastGate.find_by(post_email_blast_id: id)
+    gate && gate.recipients.where("handoff_pending OR accepted").exists?
   rescue Redis::BaseError, RedisClient::Error => e
     ErrorNotifier.notify(e, blast_id: id)
     true

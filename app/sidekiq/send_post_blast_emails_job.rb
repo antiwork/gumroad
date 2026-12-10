@@ -92,8 +92,8 @@ class SendPostBlastEmailsJob
     # count includes people no later slice will decrement.
     @members = drop_members_already_skipped_from_audience(@members)
     if @gate
-      accepted_ids = with_primary_database { @gate.recipients.where(accepted: true).pluck(:audience_member_id).to_set }
-      @members.reject! { accepted_ids.include?(_1.id) }
+      first_wave_ids = with_primary_database { @gate.recipients.where("accepted OR handoff_pending").pluck(:audience_member_id).to_set }
+      @members.reject! { first_wave_ids.include?(_1.id) }
     end
     return mark_blast_as_completed if @members.empty?
     return if expire_stale_quota_deferral
