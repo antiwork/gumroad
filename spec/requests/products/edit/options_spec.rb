@@ -356,5 +356,30 @@ describe("ProductMoreOptionScenario", type: :system, js: true) do
         expect(refund_policy.fine_print).to eq(other_refund_policy.fine_print)
       end
     end
+
+    context "with a saved refund policy" do
+      let!(:refund_policy) { create(:product_refund_policy, product:) }
+
+      before do
+        product.update!(product_refund_policy_enabled: true)
+      end
+
+      it "saves the refund approval switch when it is the only change" do
+        visit_product_edit(product)
+
+        check "Ask me before support refunds a sale"
+        expect do
+          save_change
+        end.to change { refund_policy.reload.refund_approval_required }.from(false).to(true)
+
+        visit_product_edit(product)
+        expect(page).to have_checked_field("Ask me before support refunds a sale")
+
+        uncheck "Ask me before support refunds a sale"
+        expect do
+          save_change
+        end.to change { refund_policy.reload.refund_approval_required }.from(true).to(false)
+      end
+    end
   end
 end
