@@ -522,6 +522,21 @@ describe("saveProduct with a refund policy", () => {
     });
   });
 
+  it("sends an approval switch flipped on its own", async () => {
+    const saved = {
+      title: "No refunds allowed",
+      max_refund_period_in_days: 0,
+      fine_print: null,
+      refund_approval_required: false,
+    };
+    const data = await save(
+      { product_refund_policy_enabled: true, refund_policy: { ...saved, refund_approval_required: true } },
+      { lastSavedProductRefundPolicyEnabled: true, lastSavedRefundPolicy: saved },
+    );
+    expect(data).not.toHaveProperty("product_refund_policy_enabled");
+    expect(data).toMatchObject({ refund_policy: { refund_approval_required: true } });
+  });
+
   it("sends the price baseline as an amount and a currency, and the amount on a currency switch", async () => {
     const data = await save({}, { lastSavedPriceCents: 100, lastSavedCurrencyType: "eur" });
     expect(data).toMatchObject({ expected_price_cents: 100, expected_price_currency_type: "eur", price_cents: 100 });
@@ -828,6 +843,45 @@ describe("scalarSettingsForSave", () => {
         lastSaved({ product_refund_policy_enabled: true, refund_policy: saved }),
       ),
     ).toEqual({ refund_policy: edited });
+  });
+
+  it("sends the policy when this session flipped only the approval switch", () => {
+    // The terms are unchanged, so without the switch in the check the save omitted
+    // the policy and the server never wrote the switch.
+    const saved = {
+      title: "7-day money back guarantee",
+      max_refund_period_in_days: 7,
+      fine_print: null,
+      refund_approval_required: false,
+    };
+    const flipped = { ...saved, refund_approval_required: true };
+    expect(
+      scalarSettingsForSave(
+        product({ product_refund_policy_enabled: true, refund_policy: flipped }),
+        lastSaved({ product_refund_policy_enabled: true, refund_policy: saved }),
+      ),
+    ).toEqual({ refund_policy: flipped });
+    expect(
+      scalarSettingsForSave(
+        product({ product_refund_policy_enabled: true, refund_policy: saved }),
+        lastSaved({ product_refund_policy_enabled: true, refund_policy: flipped }),
+      ),
+    ).toEqual({ refund_policy: saved });
+  });
+
+  it("omits the policy when the approval switch is unchanged", () => {
+    const policy = {
+      title: "7-day money back guarantee",
+      max_refund_period_in_days: 7,
+      fine_print: null,
+      refund_approval_required: true,
+    };
+    expect(
+      scalarSettingsForSave(
+        product({ product_refund_policy_enabled: true, refund_policy: policy }),
+        lastSaved({ product_refund_policy_enabled: true, refund_policy: { ...policy } }),
+      ),
+    ).toEqual({});
   });
 
   it("sends the toggle-off this session made", () => {
