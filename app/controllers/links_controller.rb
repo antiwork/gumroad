@@ -682,6 +682,8 @@ class LinksController < ApplicationController
           rich_content = existing_rich_contents.find { |c| c.external_id === product_rich_content[:id] } || @product.alive_rich_contents.build
           product_rich_content[:description] = SaveContentUpsellsService.new(seller: @product.user, content: product_rich_content[:description], old_content: rich_content.description || []).from_rich_content
           rich_content.assign_attributes(title: product_rich_content[:title].presence, description: product_rich_content[:description].presence || [], position: index)
+          # An editor tab opened before the setting shipped sends no key; that must not reset the page.
+          rich_content.layout = product_rich_content[:layout] if product_rich_content.key?(:layout)
           legacy_source_id = product_rich_content[:source_id].presence || product_rich_content[:id]
           removed_file_embed_ids = rich_content.remove_stale_dead_cross_product_file_embeds(
             legacy_dead_file_ids: legacy_dead_file_embed_ids_by_rich_content_id[legacy_source_id]

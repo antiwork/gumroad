@@ -617,6 +617,18 @@ describe UrlRedirectPresenter do
       expect(instance.download_page_with_content_props).to eq(@props)
     end
 
+    it "tells the download page which content pages are grids" do
+      create(:rich_content, entity: @product, title: "Files", layout: "grid", position: 0)
+      create(:rich_content, entity: @product, title: "Notes", position: 1)
+      instance = described_class.new(url_redirect: @url_redirect, logged_in_user: @user)
+
+      grid_page, list_page = instance.download_page_with_content_props[:content][:rich_content_pages]
+
+      expect(grid_page).to include(title: "Files", layout: "grid")
+      expect(list_page).to include(title: "Notes")
+      expect(list_page).not_to have_key(:layout)
+    end
+
     describe "'posts' in props" do
       context "when rich content is present" do
         context "when rich content contains a 'posts' embed" do
