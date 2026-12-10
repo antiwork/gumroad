@@ -43,6 +43,8 @@ class RedisKey
     def blast_skipped_emails(blast_id) = "blast:#{blast_id}:skipped_emails"
     def blast_audience_snapshot(blast_id) = "blast:#{blast_id}:audience_snapshot"
     def blast_non_opener_emails(blast_id) = "blast:#{blast_id}:non_opener_emails"
+    def blast_resend_emails(blast_id) = "blast:#{blast_id}:resend_emails"
+    def relaunch_followup_fired(installment_id, kind) = "relaunch_followup:#{kind}:#{installment_id}"
     def blast_pending_recipients(blast_id) = "blast:#{blast_id}:pending_recipients"
     def blast_quota_deferred_until(blast_id) = "blast:#{blast_id}:quota_deferred_until"
     def blast_quota_admitted(blast_id) = "blast:#{blast_id}:quota_admitted"

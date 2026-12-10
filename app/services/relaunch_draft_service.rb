@@ -139,7 +139,18 @@ class RelaunchDraftService
       )
       return failure(:draft_invalid, service.error) unless service.process
 
+      # Only a post the seller actually scheduled gets follow-ups: with no stored schedule there is
+      # no send to follow up on. A failure here must not lose the draft the seller just saved, so
+      # it is reported rather than raised.
+      schedule_followups(service.installment) if service.installment.installment_rule&.to_be_published_at.present?
+
       Result.new(installment: service.installment, offer_code:, suggested_send_at:, scheduled_send_at: schedule_time)
+    end
+
+    def schedule_followups(installment)
+      RelaunchFollowupScheduleService.schedule_for(installment, sale_ends_at:)
+    rescue => e
+      ErrorNotifier.notify(e, installment_id: installment.id)
     end
 
     # A plain shop-wide code, valid from now so an early send still works. Not auto_apply: that
