@@ -518,13 +518,22 @@ class UrlRedirect < ApplicationRecord
       records: purchases,
       associations: {
         link: [:ordered_alive_product_files, :alive_rich_contents, :alive_variants],
-        variant_attributes: [
-          :product_files,
-          :alive_rich_contents,
-          { variant_category: [:link, { variants: [:product_files, :alive_rich_contents] }] }
-        ]
+        variant_attributes: [:product_files, :alive_rich_contents],
       }
     ).call
+
+    # Only a Variant reaches its product through variant_category; a Sku stores it on
+    # link_id and has no such association, so the category branch is preloaded over the
+    # picked Variants alone. Loading it for every variant_attribute raises
+    # AssociationNotFoundError for any purchase that carries a Sku — which the default
+    # SKU of a physical product puts there — and fails the whole library page.
+    variants = purchases.flat_map(&:variant_attributes).select { _1.is_a?(Variant) }.uniq
+    if variants.any?
+      ActiveRecord::Associations::Preloader.new(
+        records: variants,
+        associations: [{ variant_category: [:link, { variants: [:product_files, :alive_rich_contents] }] }]
+      ).call
+    end
 
     eligible.each do |url_redirect|
       url_redirect.cached_alive_product_files = url_redirect.send(:alive_product_files_from_preloaded)

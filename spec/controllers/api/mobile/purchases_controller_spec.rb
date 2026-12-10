@@ -663,6 +663,18 @@ describe Api::Mobile::PurchasesController do
       expect(response.parsed_body[:sellers]).to match_array([{ id: seller_1.external_id, name: seller_1.name, purchases_count: 2 }])
     end
 
+    it "returns a page that includes a purchase carrying a Sku" do
+      product = create(:product)
+      create(:product_file, link: product)
+      sku = create(:sku, link: product)
+      create(:url_redirect, link: product, purchase: create(:purchase, purchaser: @purchaser, link: product, variant_attributes: [sku]))
+
+      get :search, params: @params
+
+      expect(response).to be_successful
+      expect(response.parsed_body[:purchases].size).to eq(1)
+    end
+
     it "caps the page size at MAX_SEARCH_RESULTS_SIZE" do
       stub_const("Api::Mobile::PurchasesController::MAX_SEARCH_RESULTS_SIZE", 2)
       create_list(:purchase, 3, purchaser: @purchaser)

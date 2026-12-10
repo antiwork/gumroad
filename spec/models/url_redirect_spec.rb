@@ -1563,6 +1563,24 @@ describe UrlRedirect do
       expect(one_set).to be < 20
     end
 
+    # A physical product's purchase carries the product's default Sku in
+    # variant_attributes, and a Sku has no variant_category association. The preload
+    # has to survive that row: it used to raise AssociationNotFoundError and fail the
+    # whole mobile library page.
+    it "serializes a page whose purchase carries a Sku instead of a Variant" do
+      with_sku = create(:product)
+      create(:product_file, link: with_sku, position: 0)
+      sku = create(:sku, link: with_sku)
+      expect(sku).to be_a(Sku)
+      sku_redirect = redirect_for(create(:purchase, purchaser: buyer, link: with_sku, variant_attributes: [sku]))
+
+      expected = [UrlRedirect.find(sku_redirect.id)].first.product_file_json_data_for_mobile
+      preloaded = [UrlRedirect.find(sku_redirect.id)]
+
+      expect { described_class.preload_alive_product_files!(preloaded) }.not_to raise_error
+      expect(preloaded.first.product_file_json_data_for_mobile).to eq(expected)
+    end
+
     it "leaves redirects of installments to the per-instance path" do
       installment = create(:installment)
       redirect = create(:url_redirect, installment:, purchase: create(:purchase, purchaser: buyer))
