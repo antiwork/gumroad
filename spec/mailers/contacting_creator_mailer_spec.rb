@@ -1169,6 +1169,45 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "relaunch_dormant_update" do
+    let(:now) { Time.utc(2027, 1, 4, 17) }
+    let(:seller) { create(:user) }
+
+    before do
+      allow_any_instance_of(User).to receive(:secure_external_id).and_return("sample-secure-id")
+      SellerLifecycleDaily.create!(
+        user_id: seller.id, state: "dormant", send_eligible: true,
+        reachable_audience_count: 1_840, last_sale_at: now - 400.days, computed_at: now
+      )
+    end
+
+    it "reports the audience the seller still has and links into the composer" do
+      mail = ContactingCreatorMailer.relaunch_dormant_update(seller.id, now:)
+
+      expect(mail.subject).to eq "Your audience is still here."
+      expect(mail.to).to eq [seller.email]
+      expect(mail.body.encoded).to include "1,840"
+      expect(mail.body.encoded).to include "since your last sale"
+      expect(mail.body.encoded).to include new_email_url
+    end
+
+    it "unsubscribes from the same list as the weekly update it replaces" do
+      mail = ContactingCreatorMailer.relaunch_dormant_update(seller.id, now:)
+
+      expect(mail.body.encoded).to include user_unsubscribe_url(id: "sample-secure-id", email_type: :seller_update)
+    end
+
+    it "renders without a lifecycle row" do
+      SellerLifecycleDaily.where(user_id: seller.id).delete_all
+
+      mail = ContactingCreatorMailer.relaunch_dormant_update(seller.id, now:)
+
+      expect(mail.to).to eq [seller.email]
+      expect(mail.body.encoded).to include "can still hear from you"
+      expect(mail.body.encoded).not_to include "since your last sale"
+    end
+  end
+
   describe "credit_notification" do
     before do
       @user = create(:user)

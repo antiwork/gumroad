@@ -83,6 +83,13 @@ export type DashboardPageProps = {
   tax_forms: Record<number, string>;
   show_1099_download_notice: boolean;
   tax_center_enabled: boolean;
+  // Present only for a seller the nightly lifecycle pass calls dormant or lapsed, whose audience we
+  // can still reach, and whom the Relaunch flag (and its frozen holdout coin) reaches (gp#5666).
+  relaunch_card?: {
+    audience_count: number;
+    last_sale_at: string | null;
+    composer_path: string;
+  } | null;
 };
 type TableProps = { sales: ProductRow[] };
 
@@ -328,6 +335,7 @@ export const DashboardPage = ({
   tax_forms,
   show_1099_download_notice,
   tax_center_enabled,
+  relaunch_card,
 }: DashboardPageProps) => {
   const loggedInUser = useLoggedInUser();
   const currentSeller = useCurrentSeller();
@@ -452,6 +460,32 @@ export const DashboardPage = ({
               .
             </Alert>
           ) : null}
+        </div>
+      ) : null}
+
+      {relaunch_card ? (
+        <div className="p-4 md:p-8" data-testid="relaunch-card">
+          <Card>
+            <CardContent className="grid gap-3">
+              <h2>Your audience is still here</h2>
+              <p>
+                {relaunch_card.audience_count > 0
+                  ? `${relaunch_card.audience_count.toLocaleString()} ${relaunch_card.audience_count === 1 ? "person" : "people"} who bought from you or follow you can still hear from you.`
+                  : "Your customers and followers can still hear from you."}
+                {relaunch_card.last_sale_at
+                  ? ` Your last sale was ${new Date(relaunch_card.last_sale_at).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}.`
+                  : null}
+              </p>
+              <p>
+                A relaunch is one email to the people who already know your work. Nothing goes out until you press send.
+              </p>
+              <div>
+                <NavigationButton href={relaunch_card.composer_path} color="accent">
+                  Write your relaunch email
+                </NavigationButton>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       ) : null}
 

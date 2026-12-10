@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_31_000002) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_31_000003) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1371,6 +1371,17 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_31_000002) do
     t.index ["link_id"], name: "index_licenses_on_link_id"
     t.index ["purchase_id"], name: "index_licenses_on_purchase_id"
     t.index ["serial"], name: "index_licenses_on_serial", unique: true
+  end
+
+  create_table "lifecycle_email_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.string "kind", limit: 32, null: false
+    t.date "sent_on", null: false
+    t.datetime "cycle_anchor_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id", "kind", "created_at"], name: "index_lifecycle_email_deliveries_on_user_kind_created"
+    t.index ["user_id", "kind", "sent_on"], name: "index_lifecycle_email_deliveries_on_user_kind_day", unique: true
   end
 
   create_table "links", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|

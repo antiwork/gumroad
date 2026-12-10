@@ -106,6 +106,7 @@ class CreatorHomePresenter
       tax_forms:,
       show_1099_download_notice:,
       tax_center_enabled:,
+      relaunch_card:,
       **social_connections,
       **(omnibar_trial ? { setup_guide: setup_guide(stats: getting_started_stats, has_sale:, social_connections: social_connections[:social_connections]) } : {}),
     }
@@ -117,6 +118,23 @@ class CreatorHomePresenter
   end
 
   private
+    # The dashboard card the monthly dormant email points at (gp#5666): the same seller the nightly
+    # lifecycle row calls dormant or lapsed, with an audience we can still reach, and the Relaunch
+    # flag reaching them — which for this flag also means they are not the frozen 20% holdout.
+    # nil for everyone else, so no card is rendered and no extra query runs on their page.
+    def relaunch_card
+      return nil unless Feature.active?(RelaunchDormantUpdateService::FEATURE, seller)
+
+      row = RelaunchDormantUpdateService.reachable_row_for(seller)
+      return nil if row.nil?
+
+      {
+        audience_count: row.reachable_audience_count.to_i,
+        last_sale_at: row.last_sale_at&.iso8601,
+        composer_path: Rails.application.routes.url_helpers.new_email_path,
+      }
+    end
+
     # First sale -> thank-you email -> follow form -> "new purchase" workflow -> first broadcast.
     # The broadcast step opens when the seller can actually send at all — the same predicate the
     # send path uses (`User#eligible_to_send_emails?`: $100 in sales plus a payout, or verified), so
