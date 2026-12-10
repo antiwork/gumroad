@@ -40,6 +40,7 @@ class PostEmailBlast < ApplicationRecord
   EXPIRY_TOO_FEW_RECIPIENTS = "too_few_recipients"
   EXPIRY_POST_REMOVED = "post_removed"
   EXPIRY_RELAUNCH_GATE = "relaunch_gate"
+  EXPIRY_RELAUNCH_OFFER = "relaunch_offer_ended"
 
   scope :to_non_openers, -> { where(recipient_filter: RECIPIENT_FILTER_UNOPENED) }
   scope :resends, -> { where(recipient_filter: RESEND_RECIPIENT_FILTERS) }
@@ -88,55 +89,36 @@ class PostEmailBlast < ApplicationRecord
 
   def self.stop_for_retired_newsletter(id) = stop(id, EXPIRY_NEWSLETTER_RETIRED)
 
-  # The Relaunch gate read unhealthy numbers on the first wave and stopped the rest (gp#5672).
-  # A wave always precedes this stop, so the day's large-send slot is normally spent; it is given
-  # back only when nothing was handed over, which is what a wave that was entirely withheld leaves.
-  def self.stop_for_relaunch_gate(id)
-    blast = find_by(id:)
-    return 0 if blast.nil?
+  def self.stop_for_removed_post(id) = stop_with_gate(id, EXPIRY_POST_REMOVED)
 
-    stopped = stop(id, EXPIRY_RELAUNCH_GATE)
-    return stopped unless stopped.positive?
+  def self.stop_for_ended_offer(id) = stop_with_gate(id, EXPIRY_RELAUNCH_OFFER)
 
-    blast.reload
-    if blast.first_email_delivered_at.nil? && blast.delivery_count.to_i.zero? && !handoff_may_be_in_flight?(id)
-      SellerLargeBlastQuota.release(seller_id: blast.seller_id, blast_id: id, kind: "post_blast")
-    end
-    stopped
-  rescue Redis::BaseError, RedisClient::Error => e
-    ErrorNotifier.notify(e, blast_id: id)
-    stopped
-  end
-
-  # Its post was deleted, unpublished, or had its emails turned off before the send finished, from
-  # whichever copy of the job noticed first. A blast that never delivered gives back the day's
-  # large-send slot it claimed; one that did, or may have, keeps it, because the slot was spent on real sends.
-  def self.stop_for_removed_post(id)
+  def self.stop_with_gate(id, reason)
     blast = find_by(id:)
     return 0 if blast.nil?
 
     # Stage creation locks the blast. Once a gate exists, its lock admits provider handoffs.
     gate = blast.with_lock do
       existing = RelaunchBlastGate.find_by(post_email_blast_id: id)
-      return stop_removed_blast(blast) unless existing
+      return stop_and_release_unused_quota(blast, reason) unless existing
       existing
     end
     gate.with_lock do
-      stopped = stop_removed_blast(blast)
+      stopped = stop_and_release_unused_quota(blast, reason)
       gate.update!(state: :stopped, check_at: nil) if stopped.positive?
       stopped
     end
   end
 
-  def self.stop_removed_blast(blast)
+  def self.stop_and_release_unused_quota(blast, reason)
     id = blast.id
-    stopped = stop(id, EXPIRY_POST_REMOVED)
+    stopped = stop(id, reason)
     return stopped unless stopped.positive?
 
     # Re-read after the stop: a delivery that landed in between means the slot was spent. The pending
     # count is written before the first provider handoff, so its presence covers one still in flight.
     blast.reload
-    if blast.first_email_delivered_at.nil? && !handoff_may_be_in_flight?(id)
+    if blast.first_email_delivered_at.nil? && blast.delivery_count.to_i.zero? && !handoff_may_be_in_flight?(id)
       SellerLargeBlastQuota.release(seller_id: blast.seller_id, blast_id: id, kind: "post_blast")
     end
     # No later run revisits a stopped row, so nothing after the stop may raise: a raise would skip the
@@ -149,7 +131,7 @@ class PostEmailBlast < ApplicationRecord
     stopped
   end
 
-  private_class_method :stop_removed_blast
+  private_class_method :stop_with_gate
 
   # An unreadable count counts as in flight, keeping the slot until the day ends, which is what a
   # failed `SellerLargeBlastQuota.release` leaves too. Releasing after a handoff would allow a second large send.
@@ -182,6 +164,7 @@ class PostEmailBlast < ApplicationRecord
     return "sent" if completed_at.present?
     # Ahead of the pending count: a chunk mid-call when the newsletter retired can still settle into it.
     return "stopped" if expired_at.present? && expiry_reason == EXPIRY_NEWSLETTER_RETIRED
+    return "sale_ended" if expired_at.present? && expiry_reason == EXPIRY_RELAUNCH_OFFER
     return "paused" if expired_at.present? && expiry_reason == EXPIRY_RELAUNCH_GATE
     if !expired_at? && post&.relaunch?
       case RelaunchBlastGate.where(post_email_blast_id: id).pick(:state)

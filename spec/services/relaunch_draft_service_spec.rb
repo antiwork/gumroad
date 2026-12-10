@@ -49,6 +49,7 @@ describe RelaunchDraftService do
     it "marks the draft as the staged relaunch send" do
       expect(result.installment).to be_relaunch
       expect(Installment.find(result.installment.id)).to be_relaunch
+      expect(result.installment.relaunch_offer_ends_at).to eq(result.offer_code.expires_at.to_i)
     end
 
     it "leaves the draft unsent and unscheduled" do
@@ -191,6 +192,7 @@ describe RelaunchDraftService do
 
         expect(result).to be_success
         expect(result.offer_code).to be_nil
+        expect(result.installment.relaunch_offer_ends_at).to be_nil
         expect(seller.offer_codes.count).to eq(0)
         expect(result.installment.name).to eq("It's been a while")
         expect(result.installment.message).to include(product.long_url)

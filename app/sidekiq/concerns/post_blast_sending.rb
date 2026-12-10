@@ -62,7 +62,7 @@ module PostBlastSending
     members.each_slice(recipients_slice_size) do |members_slice|
       members_slice.group_by { PostEmailApi.provider_for(post: @post, email: _1.email) }.each do |provider, provider_members|
         provider_members.each_slice(PostEmailApi.max_recipients_for(provider)) do |provider_members_slice|
-          return if @stopped_for_retired_newsletter || stop_for_retired_newsletter?
+          return if @send_stopped || stop_if_send_ended?
           send_provider_slice(provider: provider, members: provider_members_slice, cache: cache)
         end
       end
@@ -74,7 +74,13 @@ module PostBlastSending
   # provider already accepted is not recalled. The stop is terminal even after delivery began, and the
   # blast's Redis state goes with it, so the stalled-blast monitor and the seller's page don't treat it as
   # owed. Callers must not record a stopped send as done.
-  def stop_for_retired_newsletter?
+  def stop_if_send_ended?
+    if @post.relaunch_offer_ended?
+      PostEmailBlast.stop_for_ended_offer(@blast.id)
+      clear_blast_state
+      return @send_stopped = true
+    end
+
     return false unless @post.audience_type? || @post.follower_type?
     return false unless FeatureAnnouncementNewsletterCutover.retired_for?(@post.seller_id)
 
@@ -86,7 +92,7 @@ module PostBlastSending
     PostEmailBlast.stop_for_retired_newsletter(@blast.id)
     clear_blast_state
     SellerLargeBlastQuota.release(seller_id: @post.seller_id, blast_id: @blast.id, kind: "post_blast")
-    @stopped_for_retired_newsletter = true
+    @send_stopped = true
   end
 
   # The provider slice — not the mixed slice — is the retry unit: an ESP that has already
@@ -298,7 +304,11 @@ module PostBlastSending
   end
 
   def mark_blast_as_completed
-    @blast.update!(completed_at: Time.current)
+    if @post.relaunch?
+      @blast.with_lock { @blast.update!(completed_at: Time.current) unless @blast.expired_at? || @blast.completed_at? }
+    else
+      @blast.update!(completed_at: Time.current)
+    end
     clear_blast_state
   end
 

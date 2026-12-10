@@ -49,8 +49,8 @@ class RelaunchBlastGate < ApplicationRecord
     end
   end
 
-  def stop_send!
-    PostEmailBlast.stop_for_relaunch_gate(post_email_blast_id)
+  def stop_send!(reason = PostEmailBlast::EXPIRY_RELAUNCH_GATE)
+    PostEmailBlast.stop_and_release_unused_quota(post_email_blast, reason)
     update!(state: :stopped, check_at: nil)
   end
 
@@ -61,6 +61,8 @@ class RelaunchBlastGate < ApplicationRecord
       blast = post_email_blast
       if blast.completed_at? || blast.expired_at?
         update!(check_at: nil)
+      elsif blast.post&.relaunch_offer_ended?
+        stop_send!(PostEmailBlast::EXPIRY_RELAUNCH_OFFER)
       elsif sending?
         if created_at <= MAX_HANDOFF_TIME.ago
           hold!("The first wave did not finish.")
@@ -70,7 +72,7 @@ class RelaunchBlastGate < ApplicationRecord
             await_callbacks!
           else
             batches.each { |batch| SendRelaunchWaveJob.perform_async(id, batch) || raise("Could not enqueue Relaunch wave") }
-            update!(check_at: RECHECK_DELAY.from_now)
+            update!(check_at: next_check(RECHECK_DELAY.from_now))
           end
         end
       elsif awaiting?
@@ -113,7 +115,12 @@ class RelaunchBlastGate < ApplicationRecord
 
   private
     def await_callbacks!
-      update!(state: :awaiting, check_at: GATE_DELAY.from_now)
+      update!(state: :awaiting, check_at: next_check(GATE_DELAY.from_now))
+    end
+
+    def next_check(time)
+      deadline = post_email_blast.post&.relaunch_offer_ends_at
+      [time, deadline && Time.zone.at(deadline)].compact.min
     end
 
     def hold!(reason, outcomes = report)
@@ -122,7 +129,7 @@ class RelaunchBlastGate < ApplicationRecord
         "Blast #{post_email_blast_id}: #{reason} #{outcomes.to_h}. " \
           "Release with RelaunchBlastGate.release!(#{post_email_blast_id}) or stop with RelaunchBlastGate.stop!(#{post_email_blast_id}).", "red"
       ) || raise("Could not enqueue Relaunch alert")
-      update!(state: :held, check_at: nil)
+      update!(state: :held, check_at: next_check(nil))
     end
 
     def dispatch_remainder!

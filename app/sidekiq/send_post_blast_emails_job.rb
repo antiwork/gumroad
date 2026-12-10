@@ -31,7 +31,7 @@ class SendPostBlastEmailsJob
     return unless @blast.completed_at.nil? && @blast.expired_at.nil?
     return end_if_post_unsendable unless @post.alive? && @post.published? && @post.send_emails?
     # A retired newsletter now sends through Feature announcements; product and customer posts are unaffected.
-    return if stop_for_retired_newsletter?
+    return if stop_if_send_ended?
 
     if @post.relaunch?
       @gate = with_primary_database { RelaunchBlastGate.where(post_email_blast_id: blast_id).lock("FOR SHARE").first }
@@ -103,7 +103,7 @@ class SendPostBlastEmailsJob
       return
     end
 
-    if @post.relaunch? && !@gate
+    if @post.relaunch? && !@blast.resend? && !@gate
       @gate = RelaunchBlastGate.stage(@blast, members: @members)
       if @gate && !@gate.released?
         @gate.advance!
@@ -219,7 +219,7 @@ class SendPostBlastEmailsJob
     def send_inline
       start_pending_recipients
       send_members(@members)
-      mark_blast_as_completed unless @stopped_for_retired_newsletter
+      mark_blast_as_completed unless @send_stopped
     end
 
     def split_blast?

@@ -114,6 +114,27 @@ describe SendRelaunchWaveJob do
     expect(blast.reload.delivery_status).to eq("paused")
   end
 
+  it "sends a follow-up to the original recipients without starting another first wave" do
+    followers = create_list(:active_follower, 20, user: seller)
+    followers.each { |follower| create(:sent_post_email, post:, email: follower.email) }
+    resend = create(:blast, :just_requested, post:, recipient_filter: PostEmailBlast::RECIPIENT_FILTER_UNOPENED)
+    SendPostBlastEmailsJob.new.perform(resend.id)
+    expect(PostResendApi.mails.keys).to match_array(followers.map(&:email))
+    expect(resend.reload.completed_at).to be_present
+    expect(RelaunchBlastGate.count).to be_zero
+  end
+
+  it "stops queued first-wave mail when the discount expires" do
+    post.update!(relaunch_offer_ends_at: 1.hour.from_now.to_i)
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    travel 2.hours do
+      described_class.drain
+      expect(PostResendApi.mails).to be_empty
+      expect(blast.reload.delivery_status).to eq("sale_ended")
+    end
+  end
+
   it "does not stage a small audience or a quota-deferred blast" do
     create_list(:active_follower, 2, user: seller)
     allow(SellerLargeBlastQuota).to receive(:allow?).and_return(false)

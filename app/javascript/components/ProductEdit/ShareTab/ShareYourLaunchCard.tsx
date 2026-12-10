@@ -42,6 +42,7 @@ const EMAIL_DRAFT_STATE_LABELS: Record<NonNullable<MarketingChannel["draft"]>["s
   abandoned: "Not sent",
   stopped: "Stopped",
   too_few_recipients: "Not sent",
+  sale_ended: "Sale ended",
   on_hold: "On hold",
   paused: "Paused",
   awaiting_release: "Awaiting release",
@@ -66,6 +67,7 @@ const EMAIL_DRAFT_SUMMARY: Record<NonNullable<MarketingChannel["draft"]>["state"
     `Your launch email about ${subject} was stopped because this newsletter was retired. Check delivery details in Emails.`,
   too_few_recipients: (subject) =>
     `Your launch email about ${subject} wasn't sent because fewer than ${MINIMUM_BEHAVIOR_SEGMENT_SIZE} customers matched its filters. Check delivery details in Emails.`,
+  sale_ended: (subject) => `The sale ended. We won’t send any more of your launch email about ${subject}.`,
   on_hold: (subject) =>
     `The rest of your launch email about ${subject} is on hold until our team reviews delivery to the first group.`,
   paused: (subject) =>

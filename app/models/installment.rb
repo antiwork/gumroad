@@ -65,6 +65,7 @@ class Installment < ApplicationRecord
   # Marks the one email RelaunchDraftService wrote, so its send leaves from the relaunch subdomain and
   # goes out under the staged gate (gp#5672). Written once, at creation.
   attr_json_data_writer :relaunch_send
+  attr_json_data_accessor :relaunch_offer_ends_at
 
   belongs_to :link, optional: true
   belongs_to :base_variant, optional: true
@@ -1285,6 +1286,8 @@ class Installment < ApplicationRecord
   # The email RelaunchDraftService wrote for a lapsed seller (gp#5125). Only that send carries the
   # flag: everything else the seller mails keeps the domains and the pacing it had.
   def relaunch? = json_data["relaunch_send"] == true
+
+  def relaunch_offer_ended? = relaunch_offer_ends_at.present? && Time.current.to_i >= relaunch_offer_ends_at
 
   # The send whose state the seller sees; resends to non-openers have their own rows.
   def latest_regular_blast = blasts.reject(&:resend?).max_by(&:requested_at)

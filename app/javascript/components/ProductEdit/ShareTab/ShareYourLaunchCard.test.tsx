@@ -456,6 +456,7 @@ describe("ShareYourLaunchCard", () => {
       "Not sent",
       "Your launch email about Gumstein Letters wasn't sent because fewer than 5 customers matched its filters.",
     ],
+    ["sale_ended", "Sale ended", "The sale ended"],
     ["on_hold", "On hold", "until our team reviews delivery"],
     ["paused", "Paused", "We won’t send the rest"],
     ["awaiting_release", "Awaiting release", "first group before sending the rest"],

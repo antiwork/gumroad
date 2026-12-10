@@ -85,6 +85,7 @@ export default function EmailsPublished() {
       abandoned: "Not sent",
       stopped: "Stopped",
       too_few_recipients: "Not sent",
+      sale_ended: "Sale ended",
       on_hold: "On hold",
       paused: "Paused",
       awaiting_release: "Awaiting release",
@@ -152,6 +153,8 @@ export default function EmailsPublished() {
         return `Fewer than ${MINIMUM_BEHAVIOR_SEGMENT_SIZE} customers matched this email's filters when it was time to send, so it didn't go out.`;
       case "stopped":
         return `This newsletter was retired, so we stopped sending this email.${delivery.delivered_count === null ? "" : ` ${people(delivery.delivered_count)} got it.`}`;
+      case "sale_ended":
+        return "The sale ended. We won’t send any more of this email.";
       case "on_hold":
         return "The rest of this email is on hold until our team reviews delivery to the first group.";
       case "paused":

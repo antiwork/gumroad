@@ -28,7 +28,7 @@ class SendRelaunchWaveJob
       @members = AudienceMember.filter(seller_id: @post.seller_id, params: @filters, with_ids: true, ids: @recipient_ids.keys)
         .select(:id, :email, :purchase_id, :follower_id, :affiliate_id).select { _1.email.present? }
       send_members(@members)
-      return if @stopped_for_retired_newsletter
+      return if @send_stopped
 
       batch.update_all(processed: true)
       @gate.finish_wave!
