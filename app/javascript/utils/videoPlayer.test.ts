@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { cast as castTo } from "$app/utils/cast";
+import { resetCastFramework } from "$app/utils/castSender";
 import { createPlayer, type VideoPlayer, type VideoPlayerItem, type VideoPlayerTrack } from "$app/utils/videoPlayer";
 
 const mocks = vi.hoisted(() => {
@@ -174,6 +176,7 @@ describe("createPlayer", () => {
     mocks.FakeHls.supported = true;
     mocks.FakeHls.failToStart = false;
     mocks.FakeHls.unavailable = false;
+    resetCastFramework();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -737,5 +740,279 @@ describe("createPlayer", () => {
 
     expect(onFile.defaultPrevented).toBe(true);
     expect(onStream.defaultPrevented).toBe(false);
+  });
+
+  describe("casting", () => {
+    const CAST_SOURCE_URL = "/r/purchase123/file456/cast_source";
+    const CAST_PLAYLIST = "https://gumroad.example/cast/token123/file456/index.m3u8";
+
+    const serveCastSource = (source: { url: string; content_type: string } | null) => {
+      const fetchMock = vi.fn(() =>
+        Promise.resolve(
+          source === null
+            ? new Response(null, { status: 404 })
+            : new Response(JSON.stringify(source), { headers: { "Content-Type": "application/json" } }),
+        ),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      return fetchMock;
+    };
+
+    // Google's sender framework as the gstatic script would leave it, with one device to cast to.
+    const installCastFramework = () => {
+      const sessionHandlers: ((event: { sessionState: string }) => void)[] = [];
+      const remoteHandlers: (() => void)[] = [];
+      class MediaInfo {
+        contentUrl = "";
+        metadata: unknown = null;
+        hlsSegmentFormat?: string;
+        constructor(
+          readonly contentId: string,
+          readonly contentType: string,
+        ) {}
+      }
+      class LoadRequest {
+        currentTime = 0;
+        autoplay = false;
+        constructor(readonly media: MediaInfo) {}
+      }
+      const remotePlayers: FakeRemotePlayer[] = [];
+      class FakeRemotePlayer {
+        isConnected = true;
+        isMediaLoaded = true;
+        isPaused = true;
+        currentTime = 0;
+        duration = 600;
+        constructor() {
+          remotePlayers.push(this);
+        }
+      }
+      const session = {
+        loadMedia: vi.fn((_request: LoadRequest) => Promise.resolve(undefined)),
+        getCastDevice: () => ({ friendlyName: "Living Room TV" }),
+      };
+      let currentSession: typeof session | null = null;
+      const context = {
+        setOptions: vi.fn(),
+        addEventListener: (_type: string, handler: (event: { sessionState: string }) => void) => {
+          sessionHandlers.push(handler);
+        },
+        removeEventListener: vi.fn(),
+        getCurrentSession: () => currentSession,
+        endCurrentSession: vi.fn(),
+      };
+      vi.stubGlobal("chrome", {
+        cast: {
+          AutoJoinPolicy: { ORIGIN_SCOPED: "origin_scoped" },
+          Image: class {
+            constructor(readonly url: string) {}
+          },
+          media: {
+            DEFAULT_MEDIA_RECEIVER_APP_ID: "CC1AD845",
+            MediaInfo,
+            GenericMediaMetadata: class {
+              title?: string;
+            },
+            LoadRequest,
+            HlsSegmentFormat: { TS: "ts" },
+            HlsVideoSegmentFormat: { MPEG2_TS: "mpeg2_ts" },
+          },
+        },
+      });
+      vi.stubGlobal("cast", {
+        framework: {
+          CastContext: { getInstance: () => context },
+          CastContextEventType: { SESSION_STATE_CHANGED: "sessionstatechanged" },
+          SessionState: {
+            SESSION_STARTED: "SESSION_STARTED",
+            SESSION_RESUMED: "SESSION_RESUMED",
+            SESSION_ENDED: "SESSION_ENDED",
+          },
+          RemotePlayer: FakeRemotePlayer,
+          RemotePlayerController: class {
+            addEventListener(_type: string, handler: () => void) {
+              remoteHandlers.push(handler);
+            }
+            removeEventListener() {}
+          },
+          RemotePlayerEventType: { ANY_CHANGE: "anyChanged" },
+        },
+      });
+      // The page asks for Google's script, which happy-dom will not run; it "loads" here instead.
+      const append = document.head.append.bind(document.head);
+      const loadedScripts: string[] = [];
+      vi.spyOn(document.head, "append").mockImplementation((...nodes) => {
+        const script = nodes.find((node) => node instanceof HTMLScriptElement && node.src.includes("cast_sender.js"));
+        if (!(script instanceof HTMLScriptElement)) return append(...nodes);
+        loadedScripts.push(script.src);
+        setTimeout(
+          () =>
+            castTo<{ __onGCastApiAvailable?: (isAvailable: boolean) => void }>(window).__onGCastApiAvailable?.(true),
+          0,
+        );
+      });
+      return {
+        context,
+        session,
+        loadedScripts,
+        startSession: () => {
+          currentSession = session;
+          sessionHandlers.forEach((handler) => handler({ sessionState: "SESSION_STARTED" }));
+        },
+        endSession: () => {
+          currentSession = null;
+          sessionHandlers.forEach((handler) => handler({ sessionState: "SESSION_ENDED" }));
+        },
+        changeRemote: (change: Partial<FakeRemotePlayer>) => {
+          Object.assign(remotePlayers[remotePlayers.length - 1] ?? {}, change);
+          remoteHandlers.forEach((handler) => handler());
+        },
+      };
+    };
+
+    it("keeps AirPlay off for an item that has no cast source", async () => {
+      vi.stubGlobal("WebKitPlaybackTargetAvailabilityEvent", vi.fn());
+      const { video } = await setUp([{ sources: [{ file: MP4 }] }]);
+      await tick();
+
+      expect(video.disableRemotePlayback).toBe(true);
+      expect(video.getAttribute("x-webkit-airplay")).toBe("deny");
+    });
+
+    it("turns AirPlay on in Safari for an item that has a cast source", async () => {
+      vi.stubGlobal("WebKitPlaybackTargetAvailabilityEvent", vi.fn());
+      const { video } = await setUp([{ sources: [{ file: MP4 }], castSourceUrl: CAST_SOURCE_URL }]);
+      await tick();
+
+      expect(video.disableRemotePlayback).toBe(false);
+      expect(video.getAttribute("x-webkit-airplay")).toBe("allow");
+      expect(video.getAttribute("controlslist")).toBe("nodownload");
+    });
+
+    it("moves a Safari stream to its cast source, from the same place, once AirPlay picks a device", async () => {
+      vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(SAFARI);
+      vi.stubGlobal("MediaSource", vi.fn());
+      vi.stubGlobal("WebKitPlaybackTargetAvailabilityEvent", vi.fn());
+      const fetchMock = serveCastSource({ url: CAST_PLAYLIST, content_type: "application/x-mpegurl" });
+      const { video } = await setUp([{ sources: [{ file: HLS }, { file: MP4 }], castSourceUrl: CAST_SOURCE_URL }]);
+      await settle();
+      expect(video.getAttribute("src")).toBe(HLS);
+      video.currentTime = 42;
+
+      Object.defineProperty(video, "webkitCurrentPlaybackTargetIsWireless", { configurable: true, value: true });
+      fire(video, "webkitcurrentplaybacktargetiswirelesschanged");
+      await settle();
+
+      expect(fetchMock).toHaveBeenCalledWith(CAST_SOURCE_URL, expect.anything());
+      expect(video.getAttribute("src")).toBe(CAST_PLAYLIST);
+    });
+
+    it("stays on its own stream when the cast source cannot be had", async () => {
+      vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(SAFARI);
+      vi.stubGlobal("MediaSource", vi.fn());
+      vi.stubGlobal("WebKitPlaybackTargetAvailabilityEvent", vi.fn());
+      serveCastSource(null);
+      const { video } = await setUp([{ sources: [{ file: HLS }], castSourceUrl: CAST_SOURCE_URL }]);
+      await settle();
+
+      Object.defineProperty(video, "webkitCurrentPlaybackTargetIsWireless", { configurable: true, value: true });
+      fire(video, "webkitcurrentplaybacktargetiswirelesschanged");
+      await settle();
+
+      expect(video.getAttribute("src")).toBe(HLS);
+    });
+
+    it("loads no cast framework for an item that has no cast source", async () => {
+      const cast = installCastFramework();
+      const { container } = await setUp([{ sources: [{ file: MP4 }] }]);
+      await settle();
+
+      expect(cast.loadedScripts).toEqual([]);
+      expect(container.querySelector("google-cast-launcher")).toBeNull();
+    });
+
+    it("plays the item on a Chromecast from where it is, and follows the device", async () => {
+      const cast = installCastFramework();
+      const fetchMock = serveCastSource({ url: CAST_PLAYLIST, content_type: "application/x-mpegurl" });
+      const { container, player, video, media } = await setUp([
+        { sources: [{ file: MP4 }], title: "Lesson 1", castSourceUrl: CAST_SOURCE_URL },
+      ]);
+      await settle();
+      media.readyState = 4;
+      video.currentTime = 30;
+      const plays = vi.fn();
+      const times = vi.fn();
+      player.on("play", plays);
+      player.on("time", times);
+
+      expect(cast.loadedScripts).toHaveLength(1);
+      const button = container.querySelector("google-cast-launcher");
+      expect(button).not.toBeNull();
+      expect(button?.hasAttribute("hidden")).toBe(false);
+      button?.dispatchEvent(new MouseEvent("click"));
+      cast.startSession();
+      await settle();
+
+      expect(fetchMock).toHaveBeenCalledWith(CAST_SOURCE_URL, expect.anything());
+      expect(cast.session.loadMedia).toHaveBeenCalledTimes(1);
+      const request = cast.session.loadMedia.mock.calls[0]?.[0];
+      if (!request) throw new Error("Nothing was loaded on the device");
+      expect(request.currentTime).toBe(30);
+      expect(request.autoplay).toBe(true);
+      expect(request.media.contentUrl).toBe(CAST_PLAYLIST);
+      expect(request.media.contentType).toBe("application/x-mpegurl");
+      expect(request.media.hlsSegmentFormat).toBe("ts");
+      expect(container.querySelector("[role='status']")?.textContent).toBe("Playing on Living Room TV");
+      expect(video.paused).toBe(true);
+
+      cast.changeRemote({ isPaused: false, currentTime: 31 });
+      expect(plays).toHaveBeenCalledTimes(1);
+      expect(times).toHaveBeenLastCalledWith({ position: 31, duration: 600 });
+      expect(player.getState()).toBe("playing");
+      expect(player.getPosition()).toBe(31);
+
+      cast.changeRemote({ currentTime: 95 });
+      cast.endSession();
+
+      expect(container.querySelector("[role='status']")).toBeNull();
+      expect(video.currentTime).toBe(95);
+    });
+
+    it("ends the session and plays on here when the cast source cannot be had", async () => {
+      const cast = installCastFramework();
+      serveCastSource(null);
+      const { container } = await setUp([{ sources: [{ file: MP4 }], castSourceUrl: CAST_SOURCE_URL }]);
+      await settle();
+
+      container.querySelector("google-cast-launcher")?.dispatchEvent(new MouseEvent("click"));
+      cast.startSession();
+      await settle();
+
+      expect(cast.session.loadMedia).not.toHaveBeenCalled();
+      expect(cast.context.endCurrentSession).toHaveBeenCalledWith(true);
+      expect(container.querySelector("[role='status']")).toBeNull();
+    });
+
+    it("casts only from the player whose button was pressed", async () => {
+      const cast = installCastFramework();
+      serveCastSource({ url: CAST_PLAYLIST, content_type: "application/x-mpegurl" });
+      const first = await setUp([{ sources: [{ file: MP4 }], castSourceUrl: CAST_SOURCE_URL }]);
+      const secondContainer = document.body.appendChild(Object.assign(document.createElement("div"), { id: "second" }));
+      const second = await createPlayer("second", {
+        playlist: [{ sources: [{ file: SECOND_MP4 }], castSourceUrl: "/r/purchase123/file789/cast_source" }],
+      });
+      created.push(second);
+      await settle();
+
+      secondContainer.querySelector("google-cast-launcher")?.dispatchEvent(new MouseEvent("click"));
+      cast.startSession();
+      await settle();
+
+      expect(cast.session.loadMedia).toHaveBeenCalledTimes(1);
+      expect(first.container.querySelector("[role='status']")).toBeNull();
+      expect(secondContainer.querySelector("[role='status']")).not.toBeNull();
+    });
   });
 });

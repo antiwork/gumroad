@@ -2,6 +2,7 @@
 
 class UrlRedirect < ApplicationRecord
   include ExternalId
+  include SecureExternalId
   include SignedUrlHelper
   include FlagShihTzu
 
@@ -435,6 +436,57 @@ class UrlRedirect < ApplicationRecord
   def hls_rendition_available?(product_file)
     product_file.is_transcoded_for_hls ||
       product_file.transcoded_videos.alive.is_hls.completed.exists?(original_video_key: product_file.s3_key)
+  end
+
+  # Casting (Chromecast, AirPlay) hands the stream to a device that fetches it itself, with none of
+  # the buyer's cookies, so it cannot use the playlist routes above, which check the buyer's session.
+  # This answers a URL such a device can fetch: for an HLS rendition, a playlist route that takes an
+  # encrypted, expiring token naming this url_redirect in place of the session; otherwise the signed
+  # file URL the player already falls back to. The token is handed out only by
+  # UrlRedirectsController#cast_source, behind the same checks as the page, and the playlist route
+  # re-checks that access has not ended on every fetch.
+  CAST_TOKEN_SCOPE = "video_cast"
+  CAST_TOKEN_VALID_FOR = 1.hour
+
+  def cast_source_for(product_file)
+    unless hls_rendition_available?(product_file)
+      url = signed_location_for_file(product_file)
+      return url.present? ? { url:, content_type: "video/mp4" } : nil
+    end
+
+    url = Rails.application.routes.url_helpers.video_cast_playlist_url(
+      cast_token,
+      product_file.external_id,
+      host: DOMAIN,
+      protocol: PROTOCOL,
+    )
+    { url:, content_type: "application/x-mpegurl" }
+  end
+
+  # Behind a flag on the seller while casting is new.
+  def video_casting_enabled?
+    seller = referenced_link&.user
+    seller.present? && Feature.active?(:video_casting, seller)
+  end
+
+  def cast_token
+    secure_external_id(scope: CAST_TOKEN_SCOPE, expires_at: CAST_TOKEN_VALID_FOR.from_now)
+  end
+
+  def self.find_by_cast_token(token)
+    find_by_secure_external_id(token, scope: CAST_TOKEN_SCOPE)
+  end
+
+  # Every way a buyer's access to this content ends after it was granted: a rental that ran out, a
+  # refund, an open chargeback, revoked access, or a membership that no longer grants the product.
+  def access_ended?
+    return true if rental_expired?
+    return false if purchase.nil?
+
+    purchase.stripe_refunded ||
+      (purchase.chargeback_date.present? && !purchase.chargeback_reversed) ||
+      purchase.is_access_revoked ||
+      (purchase.subscription.present? && !purchase.subscription.grant_access_to_product?)
   end
 
   def signed_video_url(s3_retrievable)

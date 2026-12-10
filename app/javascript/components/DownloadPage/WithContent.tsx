@@ -70,6 +70,8 @@ const PurchaseInfoContext = React.createContext<{
   purchaseId: string | null;
   redirectId: string;
   token: string;
+  // Lets a video be sent to a Chromecast or AirPlay device (flag `video_casting`, per seller).
+  videoCastingEnabled?: boolean;
 } | null>(null);
 export const PurchaseInfoProvider = PurchaseInfoContext.Provider;
 export const usePurchaseInfo = () =>
@@ -117,6 +119,7 @@ export const WithContent = ({
   seller_analytics,
   audio_durations,
   latest_media_locations,
+  video_casting_enabled,
   ...props
 }: LayoutProps & {
   content: ContentProps;
@@ -124,6 +127,7 @@ export const WithContent = ({
   seller_analytics: SellerAnalyticsProps | null;
   audio_durations?: Record<string, FileItem["duration"]> | undefined;
   latest_media_locations?: Record<string, FileItem["latest_media_location"]> | undefined;
+  video_casting_enabled?: boolean | undefined;
 }) => {
   const url = new URL(useOriginalLocation());
   const addThirdPartyAnalytics = useAddThirdPartyAnalytics();
@@ -275,7 +279,12 @@ export const WithContent = ({
     total: content.rich_content_pages ? content.posts.length : 0,
   };
 
-  const purchaseInfo = { purchaseId: props.purchase?.id ?? null, redirectId: props.redirect_id, token: props.token };
+  const purchaseInfo = {
+    purchaseId: props.purchase?.id ?? null,
+    redirectId: props.redirect_id,
+    token: props.token,
+    videoCastingEnabled: video_casting_enabled ?? false,
+  };
 
   return (
     <Layout

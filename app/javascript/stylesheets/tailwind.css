@@ -154,7 +154,8 @@
     object-fit: contain;
   }
 
-  > [role="alert"] {
+  > [role="alert"],
+  > [role="status"] {
     position: absolute;
     inset: 0;
     display: flex;
@@ -164,6 +165,24 @@
     background-color: black;
     color: white;
     text-align: center;
+  }
+
+  /* Google's cast button (utils/castSender.ts), which shows only while a cast device is near. */
+  > google-cast-launcher {
+    position: absolute;
+    top: 0.75rem;
+    right: 0.75rem;
+    /* Above the "Playing on" message, so the buyer can stop casting from here. */
+    z-index: 1;
+    width: 2rem;
+    height: 2rem;
+    cursor: pointer;
+    --disconnected-color: white;
+    --connected-color: white;
+
+    &[hidden] {
+      display: none;
+    }
   }
 }
 

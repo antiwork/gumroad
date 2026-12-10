@@ -1589,4 +1589,83 @@ describe UrlRedirect do
       expect(redirect.instance_variable_get(:@cached_alive_product_files)).to be_nil
     end
   end
+
+  describe "casting" do
+    let(:seller) { create(:named_seller) }
+    let(:product) { create(:product, user: seller) }
+    let(:video) { create(:streamable_video, link: product) }
+    let(:purchase) { create(:purchase, link: product) }
+    let(:url_redirect) { create(:url_redirect, link: product, purchase:) }
+
+    describe "#video_casting_enabled?" do
+      it "follows the flag on the seller" do
+        expect(url_redirect.video_casting_enabled?).to eq(false)
+
+        Feature.activate_user(:video_casting, seller)
+
+        expect(url_redirect.video_casting_enabled?).to eq(true)
+      end
+    end
+
+    describe ".find_by_cast_token" do
+      it "finds the url redirect until the token expires" do
+        token = url_redirect.cast_token
+
+        expect(described_class.find_by_cast_token(token)).to eq(url_redirect)
+        travel_to((UrlRedirect::CAST_TOKEN_VALID_FOR + 1.minute).from_now) do
+          expect(described_class.find_by_cast_token(token)).to be_nil
+        end
+      end
+
+      it "does not take the url redirect's own token or a token of another scope" do
+        expect(described_class.find_by_cast_token(url_redirect.token)).to be_nil
+        expect(described_class.find_by_cast_token(url_redirect.secure_external_id(scope: "other", expires_at: 1.hour.from_now))).to be_nil
+      end
+    end
+
+    describe "#cast_source_for" do
+      it "answers the cast playlist for a video with an HLS rendition" do
+        video.update!(is_transcoded_for_hls: true)
+
+        source = url_redirect.cast_source_for(video)
+
+        expect(source[:content_type]).to eq("application/x-mpegurl")
+        expect(source[:url]).to start_with("#{PROTOCOL}://#{DOMAIN}/cast/")
+        expect(source[:url]).to end_with("/#{video.external_id}/index.m3u8")
+      end
+
+      it "answers the signed file URL for a video with no HLS rendition" do
+        source = url_redirect.cast_source_for(video)
+
+        expect(source).to eq(url: url_redirect.signed_location_for_file(video), content_type: "video/mp4")
+      end
+    end
+
+    describe "#access_ended?" do
+      it "is false for a purchase in good standing" do
+        expect(url_redirect.access_ended?).to eq(false)
+      end
+
+      it "is true after a refund, an open chargeback, or revoked access" do
+        expect(url_redirect.tap { purchase.update!(stripe_refunded: true) }.access_ended?).to eq(true)
+        purchase.update!(stripe_refunded: false, chargeback_date: Time.current)
+        expect(url_redirect.access_ended?).to eq(true)
+        purchase.update!(chargeback_reversed: true)
+        expect(url_redirect.access_ended?).to eq(false)
+        purchase.update!(is_access_revoked: true)
+        expect(url_redirect.access_ended?).to eq(true)
+      end
+
+      it "is true for an expired rental" do
+        purchase.update!(is_rental: true)
+        purchase.update!(rental_expired: true)
+
+        expect(url_redirect.access_ended?).to eq(true)
+      end
+
+      it "is false with no purchase" do
+        expect(create(:url_redirect, link: product, purchase: nil).access_ended?).to eq(false)
+      end
+    end
+  end
 end

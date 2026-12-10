@@ -233,6 +233,7 @@ describe UrlRedirectPresenter do
         redirect_id: @url_redirect.external_id,
         product_has_third_party_analytics: false,
         seller_analytics: nil,
+        video_casting_enabled: false,
         purchase: {
           id: @purchase.external_id,
           receipt_purchase_id: @purchase.bundle_purchase.external_id,
@@ -1059,6 +1060,14 @@ describe UrlRedirectPresenter do
       expect(props[:purchase_id]).to eq(purchase.external_id)
       expect(props[:should_show_transcoding_notice]).to eq(false)
       expect(props[:transcode_on_first_sale]).to eq(false)
+    end
+
+    it "says whether the seller lets videos be cast, with the token the cast source route takes" do
+      presenter = described_class.new(url_redirect:, logged_in_user: nil)
+
+      expect(presenter.stream_page_props(product_file: video_file)).to include(video_casting_enabled: false, token: url_redirect.token)
+      Feature.activate_user(:video_casting, product.user)
+      expect(presenter.stream_page_props(product_file: video_file)[:video_casting_enabled]).to eq(true)
     end
 
     it "returns nil for purchase_id when purchase is not present" do
