@@ -103,7 +103,7 @@ describe Api::Internal::RelaunchesController do
         let(:send_at) { 2.days.from_now.change(usec: 0) }
 
         it "stores the schedule and enqueues the publish for that moment" do
-          post :create, params: { scheduled_send_at: send_at.iso8601 }, as: :json
+          post :create, params: { scheduled_send_at: send_at.iso8601, two_factor_token: User::DEFAULT_AUTH_TOKEN }, as: :json
 
           expect(response).to have_http_status(:created)
           installment = seller.installments.sole
@@ -116,9 +116,67 @@ describe Api::Internal::RelaunchesController do
         end
 
         it "ends the code after the chosen send, not the suggestion" do
-          post :create, params: { scheduled_send_at: send_at.iso8601 }, as: :json
+          post :create, params: { scheduled_send_at: send_at.iso8601, two_factor_token: User::DEFAULT_AUTH_TOKEN }, as: :json
 
           expect(seller.offer_codes.sole.expires_at).to eq(send_at + 72.hours)
+        end
+
+        context "re-authentication" do
+          it "asks for a code, emails one and creates nothing when none is given" do
+            expect do
+              post :create, params: { scheduled_send_at: send_at.iso8601 }, as: :json
+            end.to have_enqueued_mail(TwoFactorAuthenticationMailer, :authentication_token)
+
+            expect(response).to have_http_status(:forbidden)
+            expect(response.parsed_body).to include("error_code" => "reauth_required", "two_factor_method" => "email")
+            expect(seller.installments.count).to eq(0)
+            expect(seller.offer_codes.count).to eq(0)
+            expect(PublishScheduledPostJob.jobs.size).to eq(0)
+          end
+
+          it "refuses a wrong code and creates nothing" do
+            post :create, params: { scheduled_send_at: send_at.iso8601, two_factor_token: "123456" }, as: :json
+
+            expect(response).to have_http_status(:forbidden)
+            expect(response.parsed_body["error_code"]).to eq("reauth_invalid")
+            expect(seller.installments.count).to eq(0)
+            expect(PublishScheduledPostJob.jobs.size).to eq(0)
+          end
+
+          it "needs no code for a draft" do
+            post :create, as: :json
+
+            expect(response).to have_http_status(:created)
+          end
+        end
+
+        context "when the payout account changed recently" do
+          it "refuses the schedule and creates nothing" do
+            create(:ach_account, user: seller)
+
+            post :create, params: { scheduled_send_at: send_at.iso8601, two_factor_token: User::DEFAULT_AUTH_TOKEN }, as: :json
+
+            expect(response).to have_http_status(:unprocessable_entity)
+            expect(response.parsed_body["error_code"]).to eq("payout_recently_changed")
+            expect(seller.installments.count).to eq(0)
+            expect(seller.offer_codes.count).to eq(0)
+          end
+
+          it "still saves a draft" do
+            create(:ach_account, user: seller)
+
+            post :create, as: :json
+
+            expect(response).to have_http_status(:created)
+          end
+
+          it "allows the schedule once the change is older than the hold" do
+            create(:ach_account, user: seller, created_at: 31.days.ago)
+
+            post :create, params: { scheduled_send_at: send_at.iso8601, two_factor_token: User::DEFAULT_AUTH_TOKEN }, as: :json
+
+            expect(response).to have_http_status(:created)
+          end
         end
 
         bad_send_times = [
@@ -131,7 +189,7 @@ describe Api::Internal::RelaunchesController do
 
         bad_send_times.each do |bad|
           it "refuses a send time of #{bad} and creates nothing" do
-            post :create, params: { scheduled_send_at: bad.to_s }, as: :json
+            post :create, params: { scheduled_send_at: bad.to_s, two_factor_token: User::DEFAULT_AUTH_TOKEN }, as: :json
 
             expect(response).to have_http_status(:unprocessable_entity)
             expect(response.parsed_body["error_code"]).to eq("invalid_schedule")
