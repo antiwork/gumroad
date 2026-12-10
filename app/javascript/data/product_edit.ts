@@ -653,6 +653,15 @@ export const isBlankDescription = (description: string | null | undefined) => {
   );
 };
 
+// The refund policy fields a save compares and sends. The approval switch is optional
+// so a caller that does not track it compares as "off" on both sides.
+type RefundPolicyForSave = {
+  title: string;
+  max_refund_period_in_days: number;
+  fine_print: string | null;
+  refund_approval_required?: boolean;
+};
+
 // Only send a scalar when this session changed it or changed the input that
 // drives it. A blank custom URL is "not specified" unless the session is
 // clearing one it knows about; an unchanged blank can be a stale tab snapshot
@@ -678,7 +687,7 @@ export const scalarSettingsForSave = (
     free_trial_duration_amount: Product["free_trial_duration_amount"];
     free_trial_duration_unit: Product["free_trial_duration_unit"];
     product_refund_policy_enabled: boolean;
-    refund_policy: { title: string; max_refund_period_in_days: number; fine_print: string | null };
+    refund_policy: RefundPolicyForSave;
   },
   lastSaved: {
     custom_permalink: string | null;
@@ -693,7 +702,7 @@ export const scalarSettingsForSave = (
     free_trial_duration_amount: Product["free_trial_duration_amount"];
     free_trial_duration_unit: Product["free_trial_duration_unit"];
     product_refund_policy_enabled: boolean | null;
-    refund_policy: { title: string; max_refund_period_in_days: number; fine_print: string | null } | null;
+    refund_policy: RefundPolicyForSave | null;
   },
 ) => {
   const settings: Record<string, unknown> = {};
@@ -765,7 +774,11 @@ export const scalarSettingsForSave = (
   const refundPolicyTermsChanged =
     product.refund_policy.title !== lastSaved.refund_policy?.title ||
     product.refund_policy.max_refund_period_in_days !== lastSaved.refund_policy?.max_refund_period_in_days ||
-    product.refund_policy.fine_print !== lastSaved.refund_policy?.fine_print;
+    product.refund_policy.fine_print !== lastSaved.refund_policy?.fine_print ||
+    // "Ask me before support refunds a sale" lives on the same policy row: a save that
+    // flips only this switch must still send the row, or the server never writes it.
+    (product.refund_policy.refund_approval_required ?? false) !==
+      (lastSaved.refund_policy?.refund_approval_required ?? false);
   if (!refundPolicyBaselineKnown || refundPolicyToggled) {
     settings.product_refund_policy_enabled = product.product_refund_policy_enabled;
   }
@@ -808,7 +821,7 @@ export const saveProduct = async (
     lastSavedFreeTrialDurationAmount?: Product["free_trial_duration_amount"];
     lastSavedFreeTrialDurationUnit?: Product["free_trial_duration_unit"];
     lastSavedProductRefundPolicyEnabled?: boolean | null;
-    lastSavedRefundPolicy?: { title: string; max_refund_period_in_days: number; fine_print: string | null } | null;
+    lastSavedRefundPolicy?: RefundPolicyForSave | null;
   } = {},
 ): Promise<SaveProductResponse> => {
   // TODO remove this once we have a better content uploader
