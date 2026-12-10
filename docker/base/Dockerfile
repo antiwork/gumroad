@@ -21,7 +21,7 @@ ARG GOSU_VERSION=1.10
 ARG S6_OVERLAY_VERSION=v1.19.1.1
 # Keep in step with .node-version. Unpinned, the image ships whichever 22.x
 # NodeSource served when this layer last rebuilt.
-ARG NODE_VERSION=22.23.4
+ARG NODE_VERSION=22.24.0
 # Debian bookworm ships 3.2.1, whose pt-online-schema-change checks replica lag with
 # SHOW SLAVE STATUS and dies against MySQL 8.4. 3.7.0 is the first release that picks
 # SLAVE or REPLICA syntax per server version, so it works on 8.0 and 8.4.
