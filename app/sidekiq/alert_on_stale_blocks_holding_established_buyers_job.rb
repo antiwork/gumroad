@@ -32,10 +32,12 @@ class AlertOnStaleBlocksHoldingEstablishedBuyersJob
 
   # The bound on the work: how many blocks get their buyer's history counted per run. Everything past
   # it is unscanned in THIS run, and the report says so rather than presenting its count as the total.
-  # Measured 40,000+ candidate blocks, so a full pass is out of reach for one run — successive runs
-  # resume from a saved cursor and wrap, so the backlog is covered over ~8 weeks rather than the same
-  # page being re-reported forever.
-  MAX_CANDIDATES_SCANNED = 5_000
+  # The candidate backlog is far larger than one run can judge, so successive runs resume from a
+  # saved cursor and wrap rather than re-reporting the same page forever. The budget is sized so a
+  # full pass takes weeks rather than months.
+  MAX_CANDIDATES_SCANNED = 20_000
+
+  CURSOR_SEPARATOR = "|"
 
   # Blocks are counted in batches to keep each grouped query's IN list bounded.
   HISTORY_COUNT_BATCH = 500
@@ -68,17 +70,20 @@ class AlertOnStaleBlocksHoldingEstablishedBuyersJob
     # linked to a suspended account, and reports the rest. `truncated` means the candidate window was
     # cut short, so the counts are floors.
     def scan_for_stale_blocks
-      after_id = current_cursor
-      candidates = candidate_blocks(after_id)
+      cursor = current_cursor
+      candidates = candidate_blocks(cursor)
 
       # Exhausted the backlog: wrap to the beginning so the sweep is a loop rather than a dead end.
-      if candidates.empty? && after_id.positive?
-        save_cursor(0)
-        candidates = candidate_blocks(0)
+      if candidates.empty? && cursor
+        clear_cursor
+        candidates = candidate_blocks(nil)
       end
 
       truncated = candidates.size > MAX_CANDIDATES_SCANNED
       candidates = candidates.first(MAX_CANDIDATES_SCANNED)
+      # Read before judging: clearing a block nils its blocked_at, so the last row may no longer
+      # carry the position it was fetched at by the time the cursor is saved.
+      next_cursor = [candidates.last.blocked_at, candidates.last.id] if candidates.any?
 
       cleared = []
       held = []
@@ -128,7 +133,7 @@ class AlertOnStaleBlocksHoldingEstablishedBuyersJob
       # queries completed without raising — an exception mid-page propagates before this line, so
       # Sidekiq's retry re-reads the same unmoved cursor and re-scans the failed page instead of
       # skipping past it.
-      save_cursor(candidates.last.id) if candidates.any?
+      save_cursor(*next_cursor) if next_cursor
 
       { cleared: report_order(cleared), held: report_order(held), truncated: }
     end
@@ -136,38 +141,61 @@ class AlertOnStaleBlocksHoldingEstablishedBuyersJob
     # Active email blocks nobody is named on, one over the candidate budget so that exhausting it is
     # distinguishable from a table holding exactly that many.
     #
-    # Ordered by id, not age: id is the keyset the cursor resumes from, and `blocked_at` is not
-    # monotonic in id because PlatformBlock.add! reuses the row and rewrites blocked_at on re-block.
-    # Age-ranking happens per page in `report_order`, so a run reports its own page oldest-first
-    # rather than the backlog's oldest rows.
+    # Ordered by age, oldest `blocked_at` first, with id as the tiebreak (gumroad-private#5766). The
+    # oldest unattended block is the one least likely to still be justified, and a buyer who stopped
+    # retrying sends no other signal, so the sweep has to reach those rows first rather than after
+    # every newer row with a lower id. (`blocked_at, id`) is also the keyset the cursor resumes from.
+    # PlatformBlock.add! rewrites blocked_at on re-block, which can only move a row later in this
+    # order: a re-blocked row is fresh, so judging it later in the pass is correct, and no row can
+    # move back behind the cursor and be skipped.
     #
     # `blocked_by: nil` keeps this to unattended rows. A named block is a decision about this buyer,
     # not a rule that outlived itself. Not airtight — PlatformBlock.add! overwrites blocked_by on
     # every re-block, so a human's row a rule later re-triggered arrives here as unattended, which is
     # why the account-suspension veto below is a second, independent check rather than trusting this
     # column alone.
-    def candidate_blocks(after_id)
-      PlatformBlock.active
-                   .where(object_type: BLOCK_TYPE, blocked_by: nil)
-                   .where.not(object_value: nil)
-                   .where("platform_blocks.id > ?", after_id)
-                   .order(id: :asc)
-                   .limit(MAX_CANDIDATES_SCANNED + 1)
-                   .to_a
+    def candidate_blocks(cursor)
+      scope = PlatformBlock.active
+                           .where(object_type: BLOCK_TYPE, blocked_by: nil)
+                           .where.not(object_value: nil)
+      if cursor
+        blocked_at, id = cursor
+        scope = scope.where(
+          "platform_blocks.blocked_at > :blocked_at OR (platform_blocks.blocked_at = :blocked_at AND platform_blocks.id > :id)",
+          blocked_at:, id:
+        )
+      end
+      scope.order(blocked_at: :asc, id: :asc).limit(MAX_CANDIDATES_SCANNED + 1).to_a
     end
 
-    # Where this run starts: the id the last run stopped at. Ordering is by id rather than
-    # `blocked_at` so the stopping point is a keyset the next run resumes from exactly.
+    # Where this run starts: the (blocked_at, id) of the last block the previous run judged, or nil
+    # to start from the oldest block. A value that does not parse — including the bare id the cursor
+    # held while the sweep was ordered by id — starts from the oldest block, which is where a sweep
+    # ordered by age should begin anyway.
     def current_cursor
-      $redis.get(RedisKey.stale_block_sweep_cursor).to_i
+      raw = $redis.get(RedisKey.stale_block_sweep_cursor)
+      return if raw.blank?
+
+      blocked_at, id = raw.split(CURSOR_SEPARATOR, 2)
+      return if id.blank? || !id.match?(/\A\d+\z/)
+
+      [Time.iso8601(blocked_at), id.to_i]
+    rescue ArgumentError
+      nil
     rescue => e
       # A lost cursor re-reports the first page, which is noisy but not wrong. Losing the run is worse.
       ErrorNotifier.notify(e)
-      0
+      nil
     end
 
-    def save_cursor(cursor_id)
-      $redis.set(RedisKey.stale_block_sweep_cursor, cursor_id)
+    def save_cursor(blocked_at, id)
+      $redis.set(RedisKey.stale_block_sweep_cursor, [blocked_at.utc.iso8601(6), id].join(CURSOR_SEPARATOR))
+    rescue => e
+      ErrorNotifier.notify(e)
+    end
+
+    def clear_cursor
+      $redis.del(RedisKey.stale_block_sweep_cursor)
     rescue => e
       ErrorNotifier.notify(e)
     end
