@@ -30,14 +30,14 @@ describe "Download Page – content page file layout", type: :system, js: true d
 
     login_as seller
     visit "#{edit_link_path(product.unique_permalink)}/content"
-    click_on "Buyers see: List"
+    click_on "Files: List"
     find("[role=menuitemradio]", text: "Show files as a grid").click
-    expect(page).to have_button("Buyers see: Grid")
+    expect(page).to have_button("Files: Grid")
     save_change
     expect(content_page.reload.layout).to eq("grid")
 
     visit "#{edit_link_path(product.unique_permalink)}/content"
-    expect(page).to have_button("Buyers see: Grid")
+    expect(page).to have_button("Files: Grid")
 
     login_as buyer
     visit "/d/#{url_redirect.token}"
