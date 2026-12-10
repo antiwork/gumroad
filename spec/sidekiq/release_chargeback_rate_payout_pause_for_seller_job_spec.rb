@@ -43,6 +43,21 @@ describe ReleaseChargebackRatePayoutPauseForSellerJob do
       expect(seller.payouts_paused_by_source).to be_nil
     end
 
+    it "resumes payouts for a seller whose loaded record carries an unsaved json_data change" do
+      pause_for_chargeback_rate!
+      stub_rate(recovered_rate)
+
+      # with_lock/lock! refuse a record carrying unpersisted changes, and a json_data-filling read
+      # leaves the instance unsaved. Hand the job a dirty instance, as that path does.
+      dirty = User.find(seller.id)
+      dirty.json_data["unsaved_marker"] = "x"
+      expect(dirty.changed?).to be(true)
+
+      allow(User).to receive(:find_by).with(id: seller.id).and_return(dirty)
+      expect { described_class.new.perform(seller.id) }
+        .to change { seller.reload.payouts_paused_internally? }.from(true).to(false)
+    end
+
     it "leaves an audit comment naming the rate it released at" do
       described_class.new.perform(seller.id)
 
