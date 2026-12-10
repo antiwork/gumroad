@@ -299,8 +299,10 @@ module PostBlastSending
 
   def mark_blast_as_completed
     # A staged Relaunch send is not finished when its first wave is out: the gate still holds the
-    # rest of the list (gp#5672). The sender that runs after the gate released completes it.
-    return if @post.relaunch? && RelaunchBlastGate.awaiting_gate?(@blast)
+    # rest of the list (gp#5672). The sender that runs after the gate released completes it. This is
+    # a write path, so it reads the gate strictly: a state we cannot read raises and the job retries,
+    # rather than stamping the blast finished and dropping the recipients the gate still holds.
+    return if @post.relaunch? && RelaunchBlastGate.awaiting_gate!(@blast)
 
     @blast.update!(completed_at: Time.current)
     clear_blast_state

@@ -14,8 +14,10 @@ class RelaunchBlastGateJob
     blast = PostEmailBlast.find_by(id: blast_id)
     return if blast.nil?
     return unless blast.completed_at.nil? && blast.expired_at.nil?
-    # Released, stopped, or never staged: nothing for this job to decide.
-    return unless RelaunchBlastGate.awaiting_gate?(blast)
+    # Released, stopped, never staged — or held for a person: nothing for this job to decide. A
+    # held blast must not be decided here, or a job booked before the hold could release or stop a
+    # send waiting on a human's answer.
+    return unless RelaunchBlastGate.gate_due?(blast)
 
     # The wave is a send of its own and may be split into slices still handing off. Rates read now
     # would judge half of it, so look again once it owes nothing. A wave that never settles is our
@@ -27,8 +29,9 @@ class RelaunchBlastGateJob
       return
     end
 
-    decision = RelaunchBlastGate.decision_for(blast)
+    # One reading for both the decision and the message: two reads could disagree.
     report = RelaunchBlastGate.report_for(blast)
+    decision = RelaunchBlastGate.decision_for_report(report)
 
     case decision
     when :release

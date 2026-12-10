@@ -83,4 +83,27 @@ describe RelaunchBlastGateJob do
     expect(RelaunchBlastGate.released?(blast)).to be(false)
     expect(SendPostBlastEmailsJob).not_to have_enqueued_sidekiq_job(blast.id)
   end
+
+  it "leaves a held blast for the person who answered for it" do
+    stage!(report: RelaunchBlastGate::Report.new(delivered: 100, sent: 100, bounced: 2, complained: 0))
+    described_class.new.perform(blast.id)
+    expect(RelaunchBlastGate.held?(blast)).to be(true)
+
+    # A job booked before the hold fires on the held blast with a healthy reading.
+    allow(RelaunchBlastGate).to receive(:report_for).with(blast)
+      .and_return(RelaunchBlastGate::Report.new(delivered: 100, sent: 100, bounced: 0, complained: 0))
+    described_class.new.perform(blast.id)
+
+    expect(RelaunchBlastGate.held?(blast)).to be(true)
+    expect(RelaunchBlastGate.released?(blast)).to be(false)
+    expect(SendPostBlastEmailsJob).not_to have_enqueued_sidekiq_job(blast.id)
+  end
+
+  it "makes one reading of the wave and decides on it" do
+    stage!(report: RelaunchBlastGate::Report.new(delivered: 100, sent: 100, bounced: 0, complained: 0))
+
+    described_class.new.perform(blast.id)
+
+    expect(RelaunchBlastGate).to have_received(:report_for).with(blast).once
+  end
 end

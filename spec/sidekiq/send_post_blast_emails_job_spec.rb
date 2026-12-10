@@ -964,6 +964,34 @@ describe SendPostBlastEmailsJob, :freeze_time do
       expect(PostResendApi.mails).to be_empty
       expect(PostSendgridApi.mails.size).to eq(followers.size)
     end
+
+    it "writes no gate state when the daily quota defers the send" do
+      allow(SellerLargeBlastQuota).to receive(:allow?).and_return(false)
+      allow(SellerLargeBlastQuota).to receive(:deferred_run_at).and_return(1.hour.from_now)
+
+      perform
+
+      expect(resend_emails).to be_empty
+      expect(RelaunchBlastGate.state(blast.reload)).to be_nil
+      expect(RelaunchBlastGateJob).not_to have_enqueued_sidekiq_job(blast.id)
+      expect(blast.delivery_status).not_to eq("awaiting_release")
+    ensure
+      $redis.del(RedisKey.blast_quota_deferred_until(blast.id))
+    end
+
+    it "stages the wave once the deferred send is admitted" do
+      allow(SellerLargeBlastQuota).to receive(:allow?).and_return(false)
+      allow(SellerLargeBlastQuota).to receive(:deferred_run_at).and_return(1.hour.from_now)
+      perform
+
+      allow(SellerLargeBlastQuota).to receive(:allow?).and_return(true)
+      perform
+
+      expect(resend_emails.size).to eq(wave_size)
+      expect(RelaunchBlastGate.awaiting_gate?(blast.reload)).to eq(true)
+    ensure
+      $redis.del(RedisKey.blast_quota_deferred_until(blast.id))
+    end
   end
 
   describe "resending to non-openers" do

@@ -187,4 +187,45 @@ describe RelaunchBlastGate do
       expect(described_class.state(blast)).to be_nil
     end
   end
+
+  describe "a Redis failure" do
+    it "raises out of report_for instead of reporting a healthy wave" do
+      described_class.hold_for_gate!(blast, members: [member(1, "a@example.com")])
+      allow($redis).to receive(:get).with(RedisKey.installment_email_complaints(post.id)).and_raise(RedisClient::Error, "connection lost")
+
+      expect { described_class.report_for(blast) }.to raise_error(RedisClient::Error)
+    end
+
+    it "raises on a write path rather than reading the gate as absent" do
+      described_class.hold_for_gate!(blast, members: [member(1, "a@example.com")])
+      allow($redis).to receive(:get).with(wave_key).and_raise(RedisClient::Error, "connection lost")
+
+      expect { described_class.awaiting_gate!(blast) }.to raise_error(RedisClient::Error)
+    end
+
+    it "still answers the read path without raising" do
+      described_class.hold_for_gate!(blast, members: [member(1, "a@example.com")])
+      allow($redis).to receive(:get).with(wave_key).and_raise(RedisClient::Error, "connection lost")
+
+      expect(described_class.awaiting_gate?(blast)).to be(false)
+    end
+  end
+
+  describe "a held gate" do
+    it "is not due for another look" do
+      described_class.hold!(blast, report: described_class::Report.new(delivered: 10, sent: 10, bounced: 0, complained: 0), why: "Between the thresholds.")
+
+      expect(described_class.gate_due?(blast)).to be(false)
+      expect(described_class.awaiting_gate?(blast)).to be(true)
+    end
+
+    it "books no further look once a wave has been rechecked the most times allowed" do
+      described_class.hold_for_gate!(blast, members: [member(1, "a@example.com")])
+      described_class::MAX_WAVE_RECHECKS.times { described_class.rehold!(blast) }
+      booked = RelaunchBlastGateJob.jobs.count { _1["args"] == [blast.id] }
+
+      expect(described_class.rehold!(blast)).to eq(described_class::MAX_WAVE_RECHECKS + 1)
+      expect(RelaunchBlastGateJob.jobs.count { _1["args"] == [blast.id] }).to eq(booked)
+    end
+  end
 end

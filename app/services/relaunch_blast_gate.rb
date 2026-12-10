@@ -89,6 +89,20 @@ class RelaunchBlastGate
     nil
   end
 
+  # The same read, but a value it cannot read raises instead of answering nil. Callers that WRITE a
+  # blast's outcome use this: nil reads as "not staged", and on a write path that means finishing a
+  # blast whose remaining recipients the gate still holds, which drops them for good. A retry is
+  # the safe answer, so a Redis error or an unreadable value goes up to Sidekiq.
+  def self.state!(blast)
+    raw = $redis.get(RedisKey.blast_relaunch_wave(blast.id))
+    return nil if raw.blank?
+
+    parsed = JSON.parse(raw)
+    raise "unreadable relaunch gate state for blast #{blast.id}: #{raw.truncate(200)}" unless parsed.is_a?(Hash)
+
+    parsed.fetch("state", nil)
+  end
+
   # No state yet: this run is the first wave. A read that fails raises instead of answering yes: a
   # retry that re-picked a wave would send to people the gate has not approved.
   def self.initial?(blast)
@@ -106,6 +120,18 @@ class RelaunchBlastGate
   # blast as finished, stalled or resumable asks this first.
   def self.awaiting_gate?(blast)
     [STATE_AWAITING_GATE, STATE_HELD].include?(state(blast))
+  end
+
+  # `awaiting_gate?` on a write path: a state it cannot read raises, so a caller about to stamp the
+  # blast finished retries instead of treating the gate as absent.
+  def self.awaiting_gate!(blast)
+    [STATE_AWAITING_GATE, STATE_HELD].include?(state!(blast))
+  end
+
+  # The gate's own job runs only on a blast still awaiting its read. A held blast is waiting on a
+  # person: deciding it here would release or stop a send nobody has answered for.
+  def self.gate_due?(blast)
+    state!(blast) == STATE_AWAITING_GATE
   end
 
   # The gate read numbers it will not decide on. Only a person moves it from here.
@@ -164,7 +190,8 @@ class RelaunchBlastGate
   end
 
   # A wave still handing off when the gate ran: keep the hold and look again later. Returns the
-  # number of rechecks this gate has now made.
+  # number of rechecks this gate has now made. Past MAX_WAVE_RECHECKS it books nothing: the caller
+  # asks a person instead, and a job booked here would fire on that held blast an hour later.
   def self.rehold!(blast)
     record = self.record(blast)
     rechecks = record&.fetch("rechecks", 0).to_i + 1
@@ -174,7 +201,7 @@ class RelaunchBlastGate
       gate_json(state: STATE_AWAITING_GATE, read_at: at, rechecks:),
       ex: STATE_TTL.to_i
     )
-    RelaunchBlastGateJob.perform_at(at, blast.id)
+    RelaunchBlastGateJob.perform_at(at, blast.id) if rechecks <= MAX_WAVE_RECHECKS
     rechecks
   end
 
@@ -227,7 +254,9 @@ class RelaunchBlastGate
     stopped
   end
 
-  # Rates for the first wave, which is all that has gone out when the gate reads them.
+  # Rates for the first wave, which is all that has gone out when the gate reads them. A read that
+  # fails raises rather than reporting zeroed counts: `delivered > 0` with `bounced`/`complained` at
+  # zero reads as a perfect wave and releases the whole remainder, so the gate must retry instead.
   def self.report_for(blast)
     # The delivery count is buffered in Redis and folded in on completion, and a gated blast never
     # completes; without this flush it would read as zero sends.
@@ -243,14 +272,14 @@ class RelaunchBlastGate
       bounced: rows.where(state: "bounced").count,
       complained: ($redis.get(RedisKey.installment_email_complaints(blast.post_id)) || 0).to_i
     )
-  rescue Redis::BaseError, RedisClient::Error => e
-    ErrorNotifier.notify(e, blast_id: blast.id)
-    Report.new(delivered: blast.delivery_count.to_i, sent: 0, bounced: 0, complained: 0)
   end
 
   # :release sends the remainder, :pause stops the send, :hold keeps it held and asks a person.
   def self.decision_for(blast)
-    report = report_for(blast)
+    decision_for_report(report_for(blast))
+  end
+
+  def self.decision_for_report(report)
     # Nothing reached anyone (no callback yet, or every recipient was skipped): that is not evidence
     # of a healthy audience, so a person decides rather than the gate releasing the whole list.
     return :hold if report.delivered.zero?

@@ -92,12 +92,17 @@ class SendPostBlastEmailsJob
     @members = drop_members_already_skipped_from_audience(@members)
     return mark_blast_as_completed if @members.empty?
     return if expire_stale_quota_deferral
-    return unless stage_relaunch_send
 
+    # Admission first, and against the whole audience: accepting the slot then deferring would leave
+    # a staged blast whose first wave never went out, and `stage_relaunch_send` narrows `@members` to
+    # the wave, which would understate a large send's size to the quota. A deferred blast writes no
+    # gate state and books no gate job, so its next run stages from scratch.
     unless admitted?
       requeue_for_daily_blast_limit(run_at: @recheck_at)
       return
     end
+
+    return unless stage_relaunch_send
 
     split_blast? ? enqueue_slice_jobs : send_inline
   end
