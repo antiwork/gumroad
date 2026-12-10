@@ -19,9 +19,11 @@ class Serr::BulkMessage
   SOFTWARE_NAME = "Gumroad SERR lodgment"
   SOFTWARE_VERSION = "1.0"
 
-  # The electronic data provider named in the header: the party the ATO holds responsible for the
-  # message, which a platform lodging for itself answers with its own name and reference number.
-  Sender = Data.define(:name, :identifier)
+  # The electronic data provider the header names: the party the ATO holds responsible for the
+  # message. identifier_name is the kind of reference number given and identifier_value is the
+  # number, so a platform lodging for itself passes its own number and the kind it is.
+  Sender = Data.define(:identifier_name, :identifier_value)
+  IDENTIFIER_NAME_ARN = "ARN"
 
   attr_reader :message_identifier
 
@@ -39,8 +41,8 @@ class Serr::BulkMessage
           xml.send("Message.Type.Text", MESSAGE_TYPE)
           xml.send("Message.Timestamp.Generation.Datetime", @generated_at.utc.iso8601)
           xml.Sender do
-            xml.send("IdentificationDetails.IdentifierName.Text", @sender.name)
-            xml.send("IdentificationDetails.IdentifierValue.Text", @sender.identifier)
+            xml.send("IdentificationDetails.IdentifierName.Text", @sender.identifier_name)
+            xml.send("IdentificationDetails.IdentifierValue.Text", @sender.identifier_value)
             xml.send("Message.Identifier.Text", @message_identifier)
           end
           xml.SoftwareInformation do

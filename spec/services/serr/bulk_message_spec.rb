@@ -3,7 +3,7 @@
 require "spec_helper"
 
 describe Serr::BulkMessage do
-  let(:sender) { described_class::Sender.new(name: "Gumroad, Inc.", identifier: "30003814483") }
+  let(:sender) { described_class::Sender.new(identifier_name: "ARN", identifier_value: "30003814483") }
   let(:message) do
     described_class.new(message_identifier: "AU2026123456789012fixed-id", sender:,
                         generated_at: Time.utc(2026, 12, 4, 12))

@@ -49,8 +49,8 @@ describe Serr::Lodgment do
       sender = header.element_children.find { |node| node.name == "Sender" }
       fields = sender.element_children.to_h { |node| [node.name, node.text] }
       expect(fields["Message.Identifier.Text"]).to eq("AU2025123456789012fixed-id")
-      # Gumroad lodges for itself, so the sender it names is Gumroad at its own ARN.
-      expect(fields["IdentificationDetails.IdentifierName.Text"]).to eq(described_class::GUMROAD_NAME)
+      # Gumroad lodges for itself, so the sender is its own ARN: the kind of number, then the number.
+      expect(fields["IdentificationDetails.IdentifierName.Text"]).to eq("ARN")
       expect(fields["IdentificationDetails.IdentifierValue.Text"]).to eq("123456789012")
 
       # The documents carry their own default namespaces, so they are found by name, not XPath.

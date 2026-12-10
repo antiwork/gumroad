@@ -37,8 +37,8 @@ class Serr::Lodgment
   end
 
   # sender: the electronic data provider named in the bulk message header. A platform lodging for
-  # itself is its own provider, so the default names Gumroad and uses the ARN as the identifier;
-  # pass one in when the ATO expects another name or id.
+  # itself is its own provider, so the default is the ARN as the identifier value and ARN as the kind
+  # of number it is; pass one in when the ATO expects another number or kind.
   def initialize(period_start:, aud_per_usd_by_quarter:, platform:, sender: nil, generated_at: Time.current,
                  unique_id: -> { SecureRandom.hex(8) })
     @period_start = period_start
@@ -47,7 +47,10 @@ class Serr::Lodgment
     @generated_at = generated_at
     @records = Serr::SellerRecords.new(period_start:, aud_per_usd_by_quarter:)
     @builder = Serr::ReportBuilder.new(platform:, period_start:, period_end: @period_end, generated_at:)
-    @sender = sender || Serr::BulkMessage::Sender.new(name: GUMROAD_NAME, identifier: platform.arn)
+    @sender = sender || Serr::BulkMessage::Sender.new(
+      identifier_name: Serr::BulkMessage::IDENTIFIER_NAME_ARN,
+      identifier_value: platform.arn
+    )
     @unique_id = unique_id
   end
 
