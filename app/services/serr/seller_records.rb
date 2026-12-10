@@ -71,7 +71,10 @@ class Serr::SellerRecords
 
       candidate_user_ids.each_slice(BATCH_SIZE).flat_map do |user_ids|
         latest_ids = UserComplianceInfo.alive.where(user_id: user_ids).group(:user_id).maximum(:id).values
-        UserComplianceInfo.where(id: latest_ids).select { |info| info.legal_entity_country_code&.downcase == AUSTRALIA_CODE }
+        # Sorted back into user_id order: a row's own id says nothing about its seller, and the
+        # caller's cursor relies on the walk never going backwards.
+        UserComplianceInfo.where(id: latest_ids).sort_by(&:user_id)
+          .select { |info| info.legal_entity_country_code&.downcase == AUSTRALIA_CODE }
       end
     end
 

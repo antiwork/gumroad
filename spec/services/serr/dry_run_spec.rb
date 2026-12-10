@@ -48,6 +48,34 @@ describe Serr::DryRun do
     end
   end
 
+  it "walks the sellers in user_id order even when the newer compliance record belongs to a lower user_id" do
+    lower_id_seller = create(:user)
+    higher_id_seller = create(:user)
+    # The higher user_id seller's record is written FIRST, so its row id is the lower of the two:
+    # a walk that trusted row order would reach the higher user_id seller first and, stopping at a
+    # count there, move the cursor past the other one.
+    [higher_id_seller, lower_id_seller].each do |seller|
+      create(:user_compliance_info, user: seller, country: "Australia", state: "Victoria", city: "Melbourne",
+                                    zip_code: "3000", phone: nil)
+      create(:australian_bank_account, user: seller)
+      create(:purchase, link: create(:product, user: seller), seller:, price_cents: 2_000,
+                        purchase_state: "successful", created_at: Time.utc(2025, 2, 1))
+    end
+
+    Dir.mktmpdir do |whole_dir|
+      Dir.mktmpdir do |chunk_dir|
+        whole = dry_run.run(whole_dir, max_sellers: 1_000)
+        summary = dry_run.run(chunk_dir, max_sellers: 1)
+        summary = dry_run.run(chunk_dir, max_sellers: 1) until summary[:done]
+
+        expect(summary[:included] + summary[:rejected])
+          .to eq(whole[:included] + whole[:rejected]), "a chunked walk visited a different number of sellers"
+        ids = CSV.read(File.join(chunk_dir, "rejected_sellers.csv")).drop(1).map(&:first)
+        expect(ids.tally.values.uniq).to eq([1]), "a seller was written twice: #{ids.tally.select { |_, n| n > 1 }}"
+      end
+    end
+  end
+
   it "finishes rather than looping when a chunk of candidates has no sale in the period" do
     create(:purchase, link: create(:product, user: create(:user)), price_cents: 2_000, purchase_state: "successful",
                       created_at: Time.utc(2020, 2, 1))
