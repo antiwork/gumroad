@@ -13,6 +13,8 @@ describe Api::Internal::RelaunchesController do
     create(:payment_completed, user: seller)
     create(:audience_member, seller:)
     allow_any_instance_of(User).to receive(:sales_cents_total).and_return(Installment::MINIMUM_SALES_CENTS_VALUE)
+    # The endpoint's job is the code, the draft and the schedule; the drafted copy has its own specs.
+    allow_any_instance_of(Ai::RelaunchEmailCopyGeneratorService).to receive(:generate).and_return(nil)
   end
 
   describe "POST create" do
@@ -32,6 +34,25 @@ describe Api::Internal::RelaunchesController do
         # cohort as treatment before the flag is on for them.
         create(:marketing_holdout_assignment, user: seller, program: Marketing::HoldoutAssignment::RELAUNCH_V1, marketing_holdout: false)
         Feature.activate_user(RelaunchDraftService::FEATURE, seller)
+      end
+
+      # The coin is frozen at trigger and read here: a seller the pass held out is in the trial's
+      # control arm, so no draft, no code and no model call may reach them (gp#5664).
+      context "when the seller is in the relaunch holdout" do
+        before do
+          Marketing::HoldoutAssignment.where(user_id: seller.id, program: Marketing::HoldoutAssignment::RELAUNCH_V1).delete_all
+          create(:marketing_holdout_assignment, user: seller, program: Marketing::HoldoutAssignment::RELAUNCH_V1, marketing_holdout: true)
+        end
+
+        it "responds with 404, creates nothing and drafts no copy" do
+          expect(Ai::RelaunchEmailCopyGeneratorService).not_to receive(:new)
+
+          post :create, as: :json
+
+          expect(response).to have_http_status(:not_found)
+          expect(seller.installments.count).to eq(0)
+          expect(seller.offer_codes.count).to eq(0)
+        end
       end
 
       it "responds with 404 when signed out" do

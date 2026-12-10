@@ -13,6 +13,9 @@ describe RelaunchDraftService do
     create(:payment_completed, user: seller)
     create(:audience_member, seller:)
     allow(seller).to receive(:sales_cents_total).and_return(Installment::MINIMUM_SALES_CENTS_VALUE)
+    # No model in the default examples: every one of them asserts the draft this service composes
+    # itself, and a real call would make them depend on a key and a network.
+    allow_any_instance_of(Ai::RelaunchEmailCopyGeneratorService).to receive(:generate).and_return(nil)
   end
 
   around { |example| travel_to(now) { example.run } }
@@ -56,6 +59,57 @@ describe RelaunchDraftService do
 
     it "suggests the next morning in the seller's timezone without storing a schedule" do
       expect(result.suggested_send_at).to eq(ActiveSupport::TimeZone[seller.timezone].local(2027, 1, 5, 10))
+    end
+
+    describe "the drafted copy" do
+      it "puts the model's paragraphs in the body without touching the offer line or the links" do
+        allow(Ai::RelaunchEmailCopyGeneratorService).to receive(:new)
+          .and_return(instance_double(Ai::RelaunchEmailCopyGeneratorService, generate: ["Back at the desk again.", "There are new pages in the notebook."]))
+
+        expect(result.installment.message).to eq(
+          "<p>It's been a while. Until January 8, everything in my store is 25% off with the code <strong>comeback25</strong>.</p>" \
+          "<p>Back at the desk again.</p><p>There are new pages in the notebook.</p>" \
+          "<p><a href=\"#{ERB::Util.html_escape(product.long_url(code: "comeback25"))}\">Field notes</a></p>"
+        )
+      end
+
+      # The model gets the store, never the offer: a percentage or a code it writes must not reach the
+      # draft, which is why only its paragraphs are read.
+      it "passes the seller's published products and nothing about the offer" do
+        allow(Ai::RelaunchEmailCopyGeneratorService).to receive(:new).and_call_original
+        allow(GlobalConfig).to receive(:get).with("OPENAI_ACCESS_TOKEN").and_return(nil)
+
+        result
+
+        expect(Ai::RelaunchEmailCopyGeneratorService).to have_received(:new).with(
+          seller:, products: [product]
+        )
+      end
+
+      it "keeps the plain draft when the generator has nothing" do
+        allow(Ai::RelaunchEmailCopyGeneratorService).to receive(:new)
+          .and_return(instance_double(Ai::RelaunchEmailCopyGeneratorService, generate: nil))
+
+        expect(result.installment.message).to start_with("<p>It's been a while.")
+        expect(result.installment.message).to include("<strong>comeback25</strong>", product.long_url(code: "comeback25"))
+      end
+
+      it "escapes a paragraph rather than trusting it as HTML" do
+        allow(Ai::RelaunchEmailCopyGeneratorService).to receive(:new)
+          .and_return(instance_double(Ai::RelaunchEmailCopyGeneratorService, generate: ["<script>alert(1)</script> back soon"]))
+
+        expect(result.installment.message).to include("&lt;script&gt;alert(1)&lt;/script&gt; back soon")
+        expect(result.installment.message).not_to include("<script>")
+      end
+
+      it "drafts the copy once for a call, not once per render" do
+        generator = instance_double(Ai::RelaunchEmailCopyGeneratorService, generate: ["Once."])
+        allow(Ai::RelaunchEmailCopyGeneratorService).to receive(:new).and_return(generator)
+
+        result
+
+        expect(generator).to have_received(:generate).once
+      end
     end
 
     describe "a send time the seller names" do

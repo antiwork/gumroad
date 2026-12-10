@@ -3,6 +3,10 @@
 # Builds a lapsed seller's comeback in one call (gp#5125): an optional seller-funded discount code
 # and a DRAFT email to their audience, plus a suggested send time.
 #
+# The body's opening line (the real offer) and its product links are composed here, from the seller's
+# own records; Ai::RelaunchEmailCopyGeneratorService writes only the middle paragraphs, and when it
+# has nothing this service still produces the same draft it did before (gp#5664).
+#
 # It never publishes. It stores a send only when the seller names the time (`scheduled_send_at`);
 # with no time it leaves a draft and suggests one, so nothing is mailed while the seller has not
 # picked a moment. A schedule goes through SaveInstallmentService, the same path as the composer,
@@ -48,6 +52,10 @@ class RelaunchDraftService
   def process
     failure = invalid_params || ineligibility
     return failure if failure
+
+    # Before the transaction: a model round-trip must not hold one open, and a slow or failed call
+    # costs nothing but the caller's own copy.
+    drafted_paragraphs
 
     result = nil
     ActiveRecord::Base.transaction do
@@ -151,9 +159,13 @@ class RelaunchDraftService
       offer_code ? "#{discount_percent}% off everything until #{sale_ends_on}" : "It's been a while"
     end
 
+    # The offer line and the product links are ours, always: the discount, its code, the end date and
+    # every URL are ours to state and escape, so no model answer can change a percentage, invent a
+    # deadline or smuggle markup into the draft. The model writes only the middle paragraphs of the
+    # body (Ai::RelaunchEmailCopyGeneratorService), and when it has nothing the original copy stands.
     def message(offer_code)
       intro = if offer_code
-        "It's been a while. Until #{sale_ends_on}, everything in my store is #{discount_percent}% off with the code <strong>#{offer_code.code}</strong>."
+        "It's been a while. Until #{sale_ends_on}, everything in my store is #{discount_percent}% off with the code <strong>#{ERB::Util.html_escape(offer_code.code)}</strong>."
       else
         "It's been a while. Here's what's in my store."
       end
@@ -162,7 +174,11 @@ class RelaunchDraftService
         "<p><a href=\"#{ERB::Util.html_escape(url)}\">#{ERB::Util.html_escape(product.name)}</a></p>"
       end
 
-      "<p>#{intro}</p>#{links.join}"
+      ["<p>#{intro}</p>", *drafted_paragraphs.map { |paragraph| "<p>#{ERB::Util.html_escape(paragraph)}</p>" }, links.join].join
+    end
+
+    def drafted_paragraphs
+      @drafted_paragraphs ||= Ai::RelaunchEmailCopyGeneratorService.new(seller:, products: linked_products).generate || []
     end
 
     def published_products
