@@ -69,7 +69,9 @@ class ProductFilesArchive < ApplicationRecord
   end
 
   def generate_zip_archive!
-    UpdateProductFilesArchiveWorker.perform_in(5.seconds, id)
+    # Folder ZIPs are built only when someone asks, so that person is waiting on this one.
+    worker = folder_archive? ? UpdateProductFilesArchiveWorker.set(queue: :default) : UpdateProductFilesArchiveWorker
+    worker.perform_in(5.seconds, id)
   end
 
   # Overrides S3Retrievable s3_directory_uri

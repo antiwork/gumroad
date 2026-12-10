@@ -119,7 +119,6 @@ class Bundles::ProductController < Bundles::BaseController
                     status: :not_found
     end
 
-    enqueue_product_files_archives_generation
     render json: { success: true }
   rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotSaved => e
     render json: { success: false, error_message: e.message }, status: :unprocessable_entity
@@ -173,14 +172,6 @@ class Bundles::ProductController < Bundles::BaseController
       @bundle.product_files_archives.entity_archives.alive.where(product_files_archive_state: "queueing").each(&:generate_zip_archive!)
     rescue StandardError => e
       ErrorNotifier.notify(e, product_id: @bundle.id, seller_id: @bundle.user_id, entity_archive_enqueue_failed: true)
-    end
-
-    # Post-commit, like LinksController's: the file is already gone, so a queue failure must not
-    # answer the deletion as failed.
-    def enqueue_product_files_archives_generation
-      GenerateProductFilesArchivesJob.perform_async(@bundle.id)
-    rescue StandardError => e
-      ErrorNotifier.notify(e, product_id: @bundle.id, seller_id: @bundle.user_id, archive_generation_enqueue_failed: true)
     end
 
     # Mirrors LinksController#update_default_offer_code so bundles support the

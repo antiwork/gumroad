@@ -2,9 +2,8 @@
 
 require "spec_helper"
 
-# Archive rows are a derived cache, so the pass runs in a job after the save commits —
-# inside the save, the `links` row lock stayed held through a query-heavy pass that
-# concurrent saves were queued behind, and a failed pass reported a committed save as failed.
+# A save only drops stale archives inside its transaction; folder ZIPs are built when a buyer
+# or the seller asks for one, never as part of the save.
 describe LinksController, type: :controller do
   let(:seller) { create(:user) }
   let(:product) { create(:product, user: seller) }
@@ -48,59 +47,23 @@ describe LinksController, type: :controller do
     }
   end
 
-  it "enqueues archive generation after the save instead of running it inside the transaction" do
-    expect_any_instance_of(Link).not_to receive(:generate_product_files_archives!)
-
+  it "builds no folder archive and enqueues no build when the content is saved" do
     post :update, params: params, as: :json
 
     expect(response).to be_successful
-    expect(GenerateProductFilesArchivesJob).to have_enqueued_sidekiq_job(product.id)
+    expect(GenerateProductFilesArchivesJob.jobs.size).to eq(0)
     expect(product.reload.product_files_archives.folder_archives.alive.count).to eq(0)
   end
 
-  it "reports the committed save as successful even when archive generation would fail" do
-    allow_any_instance_of(Link).to receive(:generate_product_files_archives!).and_raise(ActiveRecord::RecordInvalid)
+  it "keeps a ready archive whose folder the save left unchanged" do
+    folder_id = pages.first.description.first["attrs"]["uid"]
+    archive = product.product_files_archives.create!(folder_id:, product_files: files[0, 2])
+    archive.mark_in_progress!
+    archive.mark_ready!
 
     post :update, params: params, as: :json
 
     expect(response).to be_successful
-    expect(product.reload.description).to eq("A description")
-  end
-
-  # The enqueue runs after the commit. If it raises, the write is already durable,
-  # so the response must still say so — the catch-all rescue in `update` would
-  # otherwise answer a saved product with "Something went wrong while saving".
-  it "reports an enqueue failure without turning the committed save into a failed response" do
-    allow(GenerateProductFilesArchivesJob).to receive(:perform_async).and_raise(Redis::CannotConnectError, "redis is down")
-    expect(ErrorNotifier).to receive(:notify).with(
-      instance_of(Redis::CannotConnectError),
-      hash_including(product_id: product.id, archive_generation_enqueue_failed: true)
-    )
-
-    post :update, params: params, as: :json
-
-    expect(response).to be_successful
-    expect(product.reload.description).to eq("A description")
-  end
-
-  # sidekiq-unique-jobs returns a nil jid when the until_executing lock is already
-  # held by a queued rebuild. That rebuild starts after this commit, so it covers
-  # this save: nil is dedup, not an error, and must not be reported as one.
-  it "treats a nil jid from the job's unique lock as an already-queued rebuild, not a failure" do
-    allow(GenerateProductFilesArchivesJob).to receive(:perform_async).and_return(nil)
-    expect(ErrorNotifier).not_to receive(:notify).with(anything, hash_including(archive_generation_enqueue_failed: true))
-
-    post :update, params: params, as: :json
-
-    expect(response).to be_successful
-    expect(product.reload.description).to eq("A description")
-  end
-
-  it "builds the folder archives and enqueues their zip builds when the job runs", :sidekiq_inline do
-    post :update, params: params, as: :json
-
-    expect(response).to be_successful
-    archive_ids = product.reload.product_files_archives.folder_archives.alive.pluck(:id)
-    expect(archive_ids.size).to eq(2)
+    expect(archive.reload).to be_alive
   end
 end

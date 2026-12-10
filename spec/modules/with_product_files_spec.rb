@@ -759,39 +759,45 @@ describe WithProductFiles do
     end
   end
 
-  describe "#generate_folder_archives!" do
-    it "generates folder archives for valid folders in the rich content" do
-      file1 = create(:product_file, display_name: "First file")
-      file2 = create(:product_file, display_name: "Second file")
-      file3 = create(:product_file, display_name: "Third file")
-      file4 = create(:product_file, display_name: "Fourth file")
-      file5 = create(:product_file, display_name: "Fifth file")
-      file6 = create(:product_file, display_name: "Sixth file")
-      product = create(:product)
-      product.product_files = [file1, file2, file3, file4, file5, file6]
-      product.save!
-      create(:rich_content, entity: product, title: "Page 1", description: [
-               { "type" => "fileEmbed", "attrs" => { "id" => file1.external_id, "uid" => SecureRandom.uuid } },
-             ])
-      create(:rich_content, entity: product, title: "Page 2", description: [
-               # This won't have a folder archive since it contains only one file embed
-               { "type" => "fileEmbedGroup", "attrs" => { "name" => "", "uid" => SecureRandom.uuid }, "content" => [
-                 { "type" => "fileEmbed", "attrs" => { "id" => file2.external_id, "uid" => SecureRandom.uuid } },
-               ] },
-               { "type" => "fileEmbedGroup", "attrs" => { "name" => "", "uid" => SecureRandom.uuid }, "content" => [
-                 { "type" => "fileEmbed", "attrs" => { "id" => file3.external_id, "uid" => SecureRandom.uuid } },
-                 { "type" => "fileEmbed", "attrs" => { "id" => file4.external_id, "uid" => SecureRandom.uuid } },
-               ] },
-               { "type" => "fileEmbedGroup", "attrs" => { "name" => "", "uid" => SecureRandom.uuid }, "content" => [
-                 { "type" => "fileEmbed", "attrs" => { "id" => file5.external_id, "uid" => SecureRandom.uuid } },
-                 { "type" => "fileEmbed", "attrs" => { "id" => file6.external_id, "uid" => SecureRandom.uuid } },
-               ] }
-             ])
+  describe "#generate_folder_archive!" do
+    let(:product) { create(:product) }
+    let(:folder_id) { SecureRandom.uuid }
 
-      expect { product.generate_folder_archives! }.to change { product.product_files_archives.folder_archives.alive.count }.from(0).to(2)
+    def folder_group(files, uid:)
+      { "type" => "fileEmbedGroup", "attrs" => { "name" => "", "uid" => uid },
+        "content" => files.map { |file| { "type" => "fileEmbed", "attrs" => { "id" => file.external_id, "uid" => SecureRandom.uuid } } } }
     end
 
-    it "regenerates file group archives containing the provided files" do
+    it "creates an archive for the requested folder only" do
+      files = create_list(:product_file, 2, link: product)
+      other_files = create_list(:product_file, 2, link: product)
+      create(:rich_content, entity: product, description: [folder_group(files, uid: folder_id), folder_group(other_files, uid: SecureRandom.uuid)])
+
+      expect { product.generate_folder_archive!(folder_id) }.to change { product.product_files_archives.folder_archives.alive.count }.from(0).to(1)
+      archive = product.product_files_archives.folder_archives.alive.last
+      expect(archive.folder_id).to eq(folder_id)
+      expect(archive.product_files).to match_array(files)
+    end
+
+    it "skips a folder with a single archivable file and a folder that is not in the content" do
+      file = create(:product_file, link: product)
+      create(:rich_content, entity: product, description: [folder_group([file], uid: folder_id)])
+
+      expect { product.generate_folder_archive!(folder_id) }.not_to change { product.product_files_archives.count }
+      expect { product.generate_folder_archive!(SecureRandom.uuid) }.not_to change { product.product_files_archives.count }
+    end
+
+    it "does nothing while an alive archive exists for the folder, including a failed one" do
+      files = create_list(:product_file, 2, link: product)
+      create(:rich_content, entity: product, description: [folder_group(files, uid: folder_id)])
+      product.product_files_archives.create!(folder_id:, product_files: files).mark_failed!
+
+      expect { product.generate_folder_archive!(folder_id) }.not_to change { product.product_files_archives.count }
+    end
+  end
+
+  describe "#invalidate_stale_folder_archives!" do
+    it "deletes archives holding the provided files and does not build replacements" do
       product = create(:product)
       file1 = create(:product_file, link: product)
       file2 = create(:product_file, link: product)
@@ -807,10 +813,9 @@ describe WithProductFiles do
       archive.mark_in_progress!
       archive.mark_ready!
 
-      expect { product.generate_folder_archives! }.to_not change { archive.reload.deleted? }
-      expect { product.generate_folder_archives!(for_files: [file1]) }.to change { archive.reload.deleted? }.from(false).to(true)
-      expect(product.product_files_archives.folder_archives.alive.size).to eq(1)
-      expect(product.product_files_archives.folder_archives.alive.first.folder_id).to eq(folder_id)
+      expect { product.invalidate_stale_folder_archives! }.to_not change { archive.reload.deleted? }
+      expect { product.invalidate_stale_folder_archives!(for_files: [file1]) }.to change { archive.reload.deleted? }.from(false).to(true)
+      expect(product.product_files_archives.folder_archives.alive).to be_empty
     end
   end
 

@@ -216,26 +216,32 @@ module WithProductFiles
     end
   end
 
-  def generate_folder_archives!(for_files: [])
-    archives = product_files_archives.folder_archives.alive
-    folder_to_files = folder_to_files_mapping
-    folders_need_updating, deleted_folders, new_folders = folder_archive_changes(archives, folder_to_files, for_files:)
-
-    archives.where(folder_id: (folders_need_updating + deleted_folders)).find_each(&:mark_deleted!)
-
-    (folders_need_updating + new_folders).each do |folder_id|
-      files_to_archive = alive_product_files.select { |file| folder_to_files[folder_id]&.include?(file.id) && file.archivable? }
-      next if files_to_archive.count <= 1
-
-      create_archive!(files_to_archive, folder_id)
-    end
+  # Only the level that holds the product's content (product or version) gets folder ZIPs.
+  def folder_archive_level?
+    false
   end
 
-  # Deletion half of generate_folder_archives!; runs inside the save transaction so no stale
-  # ready archive outlives the commit.
+  def archivable_files_in_folder(folder_id)
+    file_ids = folder_to_files_mapping[folder_id] || []
+    alive_product_files.select { |file| file_ids.include?(file.id) && file.archivable? }
+  end
+
+  def folder_archive_buildable?(folder_id)
+    folder_archive_level? && archivable_files_in_folder(folder_id).size > 1
+  end
+
+  # Any alive row for the folder (queued, building, ready, failed, too large) means there is nothing to do.
+  def generate_folder_archive!(folder_id)
+    return if product_files_archives.folder_archives.alive.where(folder_id:).exists?
+    return unless folder_archive_buildable?(folder_id)
+
+    create_archive!(archivable_files_in_folder(folder_id), folder_id)
+  end
+
+  # Runs inside the save transaction so no stale ready archive outlives the commit.
   def invalidate_stale_folder_archives!(for_files: [])
     archives = product_files_archives.folder_archives.alive
-    folders_need_updating, deleted_folders, _new_folders = folder_archive_changes(archives, folder_to_files_mapping, for_files:)
+    folders_need_updating, deleted_folders = stale_folder_archive_changes(archives, folder_to_files_mapping, for_files:)
 
     archives.where(folder_id: (folders_need_updating + deleted_folders)).find_each(&:mark_deleted!)
   end
@@ -307,18 +313,16 @@ module WithProductFiles
       product_files_archive.save!
     end
 
-    # Shared by the in-save invalidation and the job's rebuild so both agree on which archives are stale.
-    def folder_archive_changes(archives, folder_to_files, for_files:)
+    def stale_folder_archive_changes(archives, folder_to_files, for_files:)
       archived_folders = archives.pluck(:folder_id)
       rich_content_folders = folder_to_files.keys
       existing_folders = archived_folders & rich_content_folders
       deleted_folders = archived_folders - rich_content_folders
-      new_folders = rich_content_folders - archived_folders
       folders_need_updating = existing_folders.select do |folder_id|
         for_files.any? { folder_to_files[folder_id]&.include?(_1.id) } || archives.find_by(folder_id:)&.needs_updating?(product_files.alive)
       end
 
-      [folders_need_updating, deleted_folders, new_folders]
+      [folders_need_updating, deleted_folders]
     end
 
     def rich_content_mapping(page:, folder: nil, file:)

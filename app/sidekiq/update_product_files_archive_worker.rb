@@ -19,8 +19,8 @@ class UpdateProductFilesArchiveWorker
   end
 
   PRODUCT_FILES_ARCHIVE_FILE_SIZE_LIMIT = 500.megabytes
-  # Only bundle ZIPs go past the old limit. Product and folder ZIPs are rebuilt on every content
-  # change, and the download page hides their buttons above 500 MB (RichContent.tsx).
+  # Only bundle ZIPs go past the old limit. The download page hides product and folder ZIP
+  # buttons above 500 MB (RichContent.tsx).
   BUNDLE_ARCHIVE_FILE_SIZE_LIMIT = 8.gigabytes
   UNTITLED_FILENAME = "Untitled"
 

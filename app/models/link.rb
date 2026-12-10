@@ -1782,22 +1782,8 @@ class Link < ApplicationRecord
     active_integrations.where(type: integration_type).first
   end
 
-  def generate_product_files_archives!(for_files: [])
-    if has_product_level_rich_content?
-      generate_folder_archives!(for_files:)
-
-      alive_variants.find_each { _1.product_files_archives.alive.each(&:mark_deleted!) }
-    else
-      alive_variants.find_each do |variant|
-        variant.generate_folder_archives!(for_files:)
-      end
-
-      product_files_archives.alive.each(&:mark_deleted!)
-    end
-  end
-
-  # Deletion half of generate_product_files_archives!, run inside the save transaction so a
-  # stale ready archive dies with the commit; GenerateProductFilesArchivesJob rebuilds afterwards.
+  # Run inside the save transaction so a stale ready archive dies with the commit. Folder ZIPs are
+  # built only when someone asks for one (GenerateProductFilesArchivesJob).
   def invalidate_stale_product_files_archives!(for_files: [])
     if has_product_level_rich_content?
       invalidate_stale_folder_archives!(for_files:)
@@ -1808,6 +1794,10 @@ class Link < ApplicationRecord
 
       product_files_archives.alive.each(&:mark_deleted!)
     end
+  end
+
+  def folder_archive_level?
+    has_product_level_rich_content?
   end
 
   def has_product_level_rich_content?

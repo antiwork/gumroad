@@ -332,6 +332,21 @@ describe ProductFilesUtilityController, :vcr do
       expect(response.parsed_body["url"]).to be_nil
     end
 
+    it "queues a build of a missing folder archive once, however often the editor polls" do
+      folder_id = SecureRandom.uuid
+      create(:rich_content, entity: product, description: [
+               { "type" => "fileEmbedGroup", "attrs" => { "name" => "Folder", "uid" => folder_id }, "content" => [file, pdf_file].map do |f|
+                 { "type" => "fileEmbed", "attrs" => { "id" => f.external_id, "uid" => SecureRandom.uuid } }
+               end }])
+
+      3.times do
+        get :download_folder_archive, format: :json, params: { product_id: product.external_id, folder_id: }
+        expect(response.parsed_body["url"]).to be_nil
+      end
+
+      expect(GenerateProductFilesArchivesJob.jobs.map { _1["args"] }).to eq([[product.id, folder_id, nil]])
+    end
+
     it "returns the download URL if the archive is ready" do
       expect_any_instance_of(SignedUrlHelper).to receive(:download_folder_archive_url).with(@archive.folder_id, { variant_id: nil, product_id: product.external_id }).and_return("https://example.com/zip-archive.zip")
       get :download_folder_archive, format: :json, params: { product_id: product.external_id, folder_id: @archive.folder_id }

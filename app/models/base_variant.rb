@@ -37,6 +37,11 @@ class BaseVariant < ApplicationRecord
     is_a?(Variant) ? variant_category&.link : link
   end
 
+  def folder_archive_level?
+    product = owning_product
+    alive? && product.present? && !product.has_product_level_rich_content?
+  end
+
   scope :in_order, -> { order(created_at: :asc) }
 
   has_flags 1 => :is_default_sku,

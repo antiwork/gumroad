@@ -2149,7 +2149,7 @@ describe Api::V2::LinksController do
       it "replays a files and rich_content update from the original payload after a deadlock" do
         file = create(:product_file, link: @product, url: "#{S3_BASE_URL}specs/test.pdf")
         attempts = 0
-        allow_any_instance_of(Link).to receive(:generate_product_files_archives!).and_wrap_original do |original, *args, **kwargs|
+        allow_any_instance_of(Link).to receive(:invalidate_stale_product_files_archives!).and_wrap_original do |original, *args, **kwargs|
           attempts += 1
           raise ActiveRecord::Deadlocked, "Deadlock found when trying to get lock" if attempts == 1
           original.call(*args, **kwargs)
@@ -2481,9 +2481,9 @@ describe Api::V2::LinksController do
         put @action, params: @params.merge(has_same_rich_content_for_all_variants: true)
       end
 
-      it "regenerates product file archives when has_same_rich_content_for_all_variants changes" do
+      it "invalidates product file archives when has_same_rich_content_for_all_variants changes" do
         @product.update!(has_same_rich_content_for_all_variants: true)
-        expect_any_instance_of(Link).to receive(:generate_product_files_archives!)
+        expect_any_instance_of(Link).to receive(:invalidate_stale_product_files_archives!)
         put @action, params: @params.merge(has_same_rich_content_for_all_variants: false)
       end
 

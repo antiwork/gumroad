@@ -146,7 +146,7 @@ class PartnerMigration::ProductImporter
       else
         product.alive_rich_contents.create!(title: nil, description: file_embeds(product_files.values), position: 0)
       end
-      product.generate_product_files_archives!
+      product.invalidate_stale_product_files_archives!
     end
 
     def file_embeds(product_files)

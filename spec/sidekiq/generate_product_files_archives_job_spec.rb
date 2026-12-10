@@ -4,25 +4,100 @@ require "spec_helper"
 
 describe GenerateProductFilesArchivesJob do
   let(:product) { create(:product) }
+  let(:folder_id) { SecureRandom.uuid }
 
-  it "rebuilds the product's archives under the row lock" do
-    expect(Link).to receive(:find_by).with(id: product.id).and_return(product)
-    expect(product).to receive(:with_lock).and_yield
-    expect(product).to receive(:generate_product_files_archives!)
-
-    described_class.new.perform(product.id)
+  def folder_group(files, uid:)
+    {
+      "type" => "fileEmbedGroup",
+      "attrs" => { "name" => "Folder", "uid" => uid },
+      "content" => files.map { |file| { "type" => "fileEmbed", "attrs" => { "id" => file.external_id, "uid" => SecureRandom.uuid } } },
+    }
   end
 
-  it "skips deleted and missing products" do
-    product.mark_deleted!
-    expect_any_instance_of(Link).not_to receive(:generate_product_files_archives!)
+  it "builds only the requested folder's archive for product-level content" do
+    files = create_list(:product_file, 2, link: product)
+    other_files = create_list(:product_file, 2, link: product)
+    create(:rich_content, entity: product, description: [folder_group(files, uid: folder_id), folder_group(other_files, uid: SecureRandom.uuid)])
+
+    described_class.new.perform(product.id, folder_id)
+
+    archives = product.product_files_archives.folder_archives.alive
+    expect(archives.map(&:folder_id)).to eq([folder_id])
+    expect(archives.first.product_files).to match_array(files)
+  end
+
+  it "builds the version's archive when given a variant" do
+    files = create_list(:product_file, 2, link: product)
+    variant = create(:variant, variant_category: create(:variant_category, link: product), product_files: files)
+    create(:rich_content, entity: variant, description: [folder_group(files, uid: folder_id)])
+
+    described_class.new.perform(product.id, folder_id, variant.id)
+
+    expect(variant.product_files_archives.folder_archives.alive.pluck(:folder_id)).to eq([folder_id])
+    expect(product.product_files_archives.alive).to be_empty
+  end
+
+  it "does nothing when the content moved to the other level since the request" do
+    files = create_list(:product_file, 2, link: product)
+    variant = create(:variant, variant_category: create(:variant_category, link: product), product_files: files)
+    create(:rich_content, entity: variant, description: [folder_group(files, uid: folder_id)])
+
+    described_class.new.perform(product.id, folder_id)
+
+    expect(ProductFilesArchive.alive.where(folder_id:)).to be_empty
+  end
+
+  it "does not add a second archive while one is alive for the folder" do
+    files = create_list(:product_file, 2, link: product)
+    create(:rich_content, entity: product, description: [folder_group(files, uid: folder_id)])
+    product.product_files_archives.create!(folder_id:, product_files: files)
+
+    expect { described_class.new.perform(product.id, folder_id) }.not_to change { product.product_files_archives.count }
+  end
+
+  describe ".enqueue_for" do
+    it "enqueues once for a buildable folder and holds repeat requests to the cooldown" do
+      files = create_list(:product_file, 2, link: product)
+      create(:rich_content, entity: product, description: [folder_group(files, uid: folder_id)])
+
+      3.times { described_class.enqueue_for(product, folder_id) }
+
+      expect(described_class.jobs.map { _1["args"] }).to eq([[product.id, folder_id, nil]])
+    end
+
+    it "never enqueues for a folder it would not archive, however often it is asked" do
+      file = create(:product_file, link: product)
+      external_link = create(:product_file, link: product, filetype: "link", url: "https://example.com")
+      create(:rich_content, entity: product, description: [folder_group([file, external_link], uid: folder_id)])
+
+      3.times { described_class.enqueue_for(product, folder_id) }
+
+      expect(described_class.jobs.size).to eq(0)
+    end
+
+    it "enqueues a version's folder with the version id, and nothing for the product while content is per version" do
+      files = create_list(:product_file, 2, link: product)
+      variant = create(:variant, variant_category: create(:variant_category, link: product), product_files: files)
+      create(:rich_content, entity: variant, description: [folder_group(files, uid: folder_id)])
+
+      described_class.enqueue_for(product, folder_id)
+      described_class.enqueue_for(variant, folder_id)
+
+      expect(described_class.jobs.map { _1["args"] }).to eq([[product.id, folder_id, variant.id]])
+    end
+  end
+
+  it "skips jobs without a folder, deleted products and missing products" do
+    expect_any_instance_of(Link).not_to receive(:generate_folder_archive!)
 
     described_class.new.perform(product.id)
-    described_class.new.perform(-1)
+    product.mark_deleted!
+    described_class.new.perform(product.id, folder_id)
+    described_class.new.perform(-1, folder_id)
   end
 
   # Same pairing as GenerateSslCertificate::RENEWAL_LOCK_OPTIONS: until_executing so a queued
-  # rebuild absorbs later enqueues, a positive TTL so a lock stranded by a killed enqueue
+  # build absorbs later enqueues, a positive TTL so a lock stranded by a killed enqueue
   # cannot mute every later enqueue forever. The TTL must stay above the buyer-poll cooldown
   # in UrlRedirect so a stranded lock, not the cooldown, is the recovery bound.
   it "pairs until_executing with a positive bounded lock ttl" do
@@ -32,7 +107,7 @@ describe GenerateProductFilesArchivesJob do
     expect(options["on_conflict"].to_s).to eq("log")
     expect(options["lock_ttl"]).to eq(described_class::LOCK_TTL.to_i)
     expect(options["lock_ttl"]).to be_positive
-    expect(described_class::LOCK_TTL).to be > UrlRedirect::FOLDER_ARCHIVE_REBUILD_COOLDOWN
+    expect(described_class::LOCK_TTL).to be > described_class::ENQUEUE_COOLDOWN
   end
 
   # The initializer disables SidekiqUniqueJobs in test, so these run the installed client and
@@ -81,7 +156,7 @@ describe GenerateProductFilesArchivesJob do
     end
 
     it "stamps the lock with the declared ttl and expires a lock stranded by a lost push" do
-      expect(described_class.perform_async(product.id)).to be_present
+      expect(described_class.perform_async(product.id, folder_id)).to be_present
       job = described_class.jobs.last
       key = lock_key_for(job)
 
@@ -95,60 +170,60 @@ describe GenerateProductFilesArchivesJob do
       expect(lock_held?(key)).to be(true)
 
       # The stranded state: every later push dedupes onto a job that no longer exists.
-      3.times { expect(described_class.perform_async(product.id)).to be_nil }
+      3.times { expect(described_class.perform_async(product.id, folder_id)).to be_nil }
       expect(described_class.jobs).to be_empty
 
       expire_lock!(key)
 
-      expect(described_class.perform_async(product.id)).to be_present
+      expect(described_class.perform_async(product.id, folder_id)).to be_present
       expect(described_class.jobs.size).to eq(1)
-      expect(described_class).to have_enqueued_sidekiq_job(product.id)
+      expect(described_class).to have_enqueued_sidekiq_job(product.id, folder_id)
     end
 
     it "dedupes pushes while queued and releases the lock when execution starts" do
-      expect(described_class.perform_async(product.id)).to be_present
+      expect(described_class.perform_async(product.id, folder_id)).to be_present
       key = lock_key_for(described_class.jobs.last)
-      expect(described_class.perform_async(product.id)).to be_nil
+      expect(described_class.perform_async(product.id, folder_id)).to be_nil
       expect(described_class.jobs.size).to eq(1)
 
-      expect_any_instance_of(Link).to receive(:generate_product_files_archives!)
+      expect_any_instance_of(Link).to receive(:generate_folder_archive!)
       described_class.drain
 
       # Released at execution start, not at completion: a push after the job has begun is a new
       # job, so "one enqueue per ttl" is not a bound this lock provides.
       expect(lock_held?(key)).to be(false)
-      expect(described_class.perform_async(product.id)).to be_present
+      expect(described_class.perform_async(product.id, folder_id)).to be_present
     end
 
     it "re-locks on a failed execution so retries stay deduplicated, and frees the digest when retries die" do
-      expect(described_class.perform_async(product.id)).to be_present
+      expect(described_class.perform_async(product.id, folder_id)).to be_present
       job = described_class.jobs.last
       key = lock_key_for(job)
-      allow_any_instance_of(Link).to receive(:generate_product_files_archives!).and_raise("rebuild failed")
+      allow_any_instance_of(Link).to receive(:generate_folder_archive!).and_raise("build failed")
 
-      expect { described_class.drain }.to raise_error("rebuild failed")
+      expect { described_class.drain }.to raise_error("build failed")
 
       expect(lock_held?(key)).to be(true)
       expect(pttl(key.locked)).to be_between(1, lock_ttl_ms)
-      expect(described_class.perform_async(product.id)).to be_nil
+      expect(described_class.perform_async(product.id, folder_id)).to be_nil
 
-      SidekiqUniqueJobs::Server.death_handler.call(job, RuntimeError.new("rebuild failed"))
+      SidekiqUniqueJobs::Server.death_handler.call(job, RuntimeError.new("build failed"))
 
       expect(lock_held?(key)).to be(false)
-      expect(described_class.perform_async(product.id)).to be_present
+      expect(described_class.perform_async(product.id, folder_id)).to be_present
     end
 
-    # The known cost of the bound: a TTL shorter than the low-queue backlog admits one
+    # The known cost of the bound: a TTL shorter than the queue backlog admits one
     # duplicate per TTL, which the product row lock in perform serializes behind the original.
     it "admits one duplicate when the ttl elapses under a still-queued job" do
-      expect(described_class.perform_async(product.id)).to be_present
+      expect(described_class.perform_async(product.id, folder_id)).to be_present
       key = lock_key_for(described_class.jobs.last)
 
       expire_lock!(key)
 
-      expect(described_class.perform_async(product.id)).to be_present
+      expect(described_class.perform_async(product.id, folder_id)).to be_present
       expect(described_class.jobs.size).to eq(2)
-      expect(described_class.perform_async(product.id)).to be_nil
+      expect(described_class.perform_async(product.id, folder_id)).to be_nil
       expect(described_class.jobs.size).to eq(2)
     end
   end
