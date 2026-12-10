@@ -13,9 +13,13 @@
 #
 #   { done: false, cursor: 123456, included: 3_900, rejected: 512, rejection_reasons: {...} }
 #
+# `included` and `rejected` mean what they mean in Serr::Lodgment#write: sellers that would go into
+# the lodgment, and sellers left out of it.
+#
 # The directory holds seller ids and missing field names — no names, emails or bank details.
 class Serr::DryRun
   STATE_FILE = "state.json"
+  REJECTED_CSV_NAME = "rejected_sellers.csv"
 
   def initialize(period_start:, aud_per_usd_by_quarter:, platform:)
     @period_start = period_start
@@ -27,18 +31,24 @@ class Serr::DryRun
     dir = Pathname.new(directory)
     dir.mkpath
     state = load_state(dir)
+    csv_path = dir.join(REJECTED_CSV_NAME)
+    # A chunk killed part-way leaves rows the state never counted. Cut the file back to where the
+    # last finished chunk left it, so the rerun of that chunk does not write them twice.
+    File.truncate(csv_path, state["csv_bytes"]) if csv_path.exist?
 
     records = Serr::SellerRecords.new(period_start: @period_start, aud_per_usd_by_quarter: @aud_per_usd_by_quarter)
     finished = true
 
-    CSV.open(dir.join("rejected_sellers.csv"), "a") do |csv|
-      csv << ["Seller ID", "Missing"] if state["cursor"].zero?
+    CSV.open(csv_path, "a") do |csv|
+      csv << ["Seller ID", "Missing"] if state["csv_bytes"].zero?
 
       finished = records.each(after_user_id: state["cursor"].zero? ? nil : state["cursor"],
                               max_sellers:) do |seller|
-        state["included"] += 1
         reasons = @builder.missing_fields(seller)
-        next if reasons.empty?
+        if reasons.empty?
+          state["included"] += 1
+          next
+        end
 
         state["rejected"] += 1
         reasons.each { |reason| state["rejection_reasons"][reason] = state["rejection_reasons"].fetch(reason, 0) + 1 }
@@ -47,8 +57,9 @@ class Serr::DryRun
     end
 
     state["cursor"] = records.last_user_id if records.last_user_id
+    state["csv_bytes"] = csv_path.size
     state["done"] = finished
-    File.write(dir.join(STATE_FILE), JSON.pretty_generate(state))
+    save_state(dir, state)
 
     { done: finished, cursor: state["cursor"], included: state["included"], rejected: state["rejected"],
       rejection_reasons: state["rejection_reasons"] }
@@ -57,8 +68,22 @@ class Serr::DryRun
   private
     def load_state(dir)
       path = dir.join(STATE_FILE)
-      return { "cursor" => 0, "included" => 0, "rejected" => 0, "rejection_reasons" => {}, "done" => false } unless path.exist?
+      unless path.exist?
+        return { "period_start" => @period_start.iso8601, "cursor" => 0, "csv_bytes" => 0, "included" => 0,
+                 "rejected" => 0, "rejection_reasons" => {}, "done" => false }
+      end
 
-      JSON.parse(path.read)
+      state = JSON.parse(path.read)
+      if state["period_start"] != @period_start.iso8601
+        raise ArgumentError, "#{dir} holds a dry run for the period starting #{state["period_start"]}"
+      end
+      state
+    end
+
+    # Renamed into place, so a job killed mid-write leaves the previous state rather than half a file.
+    def save_state(dir, state)
+      temporary = dir.join("#{STATE_FILE}.tmp")
+      File.write(temporary, JSON.pretty_generate(state))
+      File.rename(temporary, dir.join(STATE_FILE))
     end
 end

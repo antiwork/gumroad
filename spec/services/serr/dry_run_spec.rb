@@ -32,17 +32,17 @@ describe Serr::DryRun do
       expect(JSON.parse(File.read(File.join(directory, "state.json")))).to include("done" => true)
     end
 
-    expect(summary).to include(done: true, included: 2, rejected: 1, rejection_reasons: { "phone" => 1 })
+    expect(summary).to include(done: true, included: 1, rejected: 1, rejection_reasons: { "phone" => 1 })
   end
 
   it "stops at the count, resumes after the last candidate it examined, and does not count a seller twice" do
     Dir.mktmpdir do |directory|
       first = dry_run.run(directory, max_sellers: 1)
       expect(first[:done]).to be(false)
-      expect(first[:included]).to eq(1)
+      expect(first[:included] + first[:rejected]).to eq(1)
 
       second = described_class.new(period_start:, aud_per_usd_by_quarter: rates, platform:).run(directory, max_sellers: 100)
-      expect(second).to include(done: true, included: 2, rejected: 1, rejection_reasons: { "phone" => 1 })
+      expect(second).to include(done: true, included: 1, rejected: 1, rejection_reasons: { "phone" => 1 })
 
       expect(CSV.read(File.join(directory, "rejected_sellers.csv")).size).to eq(2)
     end
@@ -73,6 +73,33 @@ describe Serr::DryRun do
         ids = CSV.read(File.join(chunk_dir, "rejected_sellers.csv")).drop(1).map(&:first)
         expect(ids.tally.values.uniq).to eq([1]), "a seller was written twice: #{ids.tally.select { |_, n| n > 1 }}"
       end
+    end
+  end
+
+  it "drops the rows of a chunk that was killed before it saved its state, so the rerun writes each seller once" do
+    Dir.mktmpdir do |directory|
+      dry_run.run(directory, max_sellers: 1)
+      state = File.read(File.join(directory, "state.json"))
+      csv = File.read(File.join(directory, "rejected_sellers.csv"))
+
+      # The killed chunk: its rows reached the CSV, its state never did.
+      File.write(File.join(directory, "rejected_sellers.csv"), "#{csv}orphan-1,phone\norphan-2,phone\n")
+
+      summary = dry_run.run(directory, max_sellers: 100)
+      expect(File.read(File.join(directory, "state.json"))).not_to eq(state)
+      expect(summary).to include(done: true, included: 1, rejected: 1)
+      expect(CSV.read(File.join(directory, "rejected_sellers.csv")))
+        .to eq([["Seller ID", "Missing"], [seller_without_phone.external_id, "phone"]])
+    end
+  end
+
+  it "refuses a directory that holds another period's dry run" do
+    Dir.mktmpdir do |directory|
+      dry_run.run(directory, max_sellers: 1)
+      other = described_class.new(period_start: Date.new(2025, 7, 1), platform:,
+                                  aud_per_usd_by_quarter: { Date.new(2025, 7, 1) => "1.5", Date.new(2025, 10, 1) => "1.5" })
+
+      expect { other.run(directory, max_sellers: 1) }.to raise_error(ArgumentError, /2025-01-01/)
     end
   end
 
