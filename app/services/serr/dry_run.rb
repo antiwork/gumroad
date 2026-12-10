@@ -34,6 +34,8 @@ class Serr::DryRun
   end
 
   def run(directory, max_sellers:, resume: false)
+    raise ArgumentError, "max_sellers must be a positive integer" unless max_sellers.is_a?(Integer) && max_sellers.positive?
+
     dir = Pathname.new(directory)
     dir.mkpath
     # Two jobs on one directory would read the same cursor and write the same sellers twice.
@@ -47,6 +49,9 @@ class Serr::DryRun
   private
     def run_chunk(dir, max_sellers:, resume:)
       state = load_state(dir, resume:)
+      # A finished run stays as it was saved; a retry must not add sellers who qualified since.
+      return summary(state) if state["done"]
+
       csv_path = dir.join(REJECTED_CSV_NAME)
       # A chunk killed part-way leaves rows the state never counted. Cut the file back to where the
       # last finished chunk left it, so the rerun of that chunk does not write them twice.
@@ -77,7 +82,11 @@ class Serr::DryRun
       state["done"] = finished
       save_state(dir, state)
 
-      { done: finished, cursor: state["cursor"], included: state["included"], rejected: state["rejected"],
+      summary(state)
+    end
+
+    def summary(state)
+      { done: state["done"], cursor: state["cursor"], included: state["included"], rejected: state["rejected"],
         rejection_reasons: state["rejection_reasons"] }
     end
 

@@ -149,14 +149,39 @@ describe Serr::DryRun do
     end
   end
 
-  it "finishes rather than looping when a chunk of candidates has no sale in the period" do
-    create(:purchase, link: create(:product, user: create(:user)), price_cents: 2_000, purchase_state: "successful",
-                      created_at: Time.utc(2020, 2, 1))
+  it "moves the cursor past Australian candidates that have no sale in the period" do
+    stub_const("Serr::SellerRecords::BATCH_SIZE", 1)
+    idle_seller = create(:user)
+    create(:user_compliance_info, user: idle_seller, country: "Australia", state: "Victoria", city: "Melbourne",
+                                  zip_code: "3000")
+    create(:purchase, link: create(:product, user: idle_seller), seller: idle_seller, price_cents: 2_000,
+                      purchase_state: "successful", created_at: Time.utc(2020, 2, 1))
+
     Dir.mktmpdir do |directory|
-      dry_run.run(directory, max_sellers: 1)
-      2.times { dry_run.run(directory, max_sellers: 1, resume: true) }
-      summary = dry_run.run(directory, max_sellers: 100, resume: true)
-      expect(summary[:done]).to be(true)
+      dry_run.run(directory, max_sellers: 2)
+      summary = dry_run.run(directory, max_sellers: 1, resume: true)
+      expect(summary).to include(done: true, cursor: idle_seller.id, included: 1, rejected: 1)
+    end
+  end
+
+  it "keeps a finished run as it was saved, and rejects a seller limit that is not a positive integer" do
+    Dir.mktmpdir do |directory|
+      finished = dry_run.run(directory, max_sellers: 100)
+      late_seller = create(:user)
+      create(:user_compliance_info, user: late_seller, country: "Australia", state: "Victoria", city: "Melbourne",
+                                    zip_code: "3000", phone: nil)
+      create(:australian_bank_account, user: late_seller)
+      create(:purchase, link: create(:product, user: late_seller), seller: late_seller, price_cents: 2_000,
+                        purchase_state: "successful", created_at: Time.utc(2025, 2, 1))
+
+      expect(dry_run.run(directory, max_sellers: 100, resume: true)).to eq(finished)
+    end
+
+    Dir.mktmpdir do |directory|
+      [nil, 0].each do |limit|
+        expect { dry_run.run(directory, max_sellers: limit) }.to raise_error(ArgumentError, /positive integer/)
+      end
+      expect(Dir.children(directory)).to be_empty
     end
   end
 end
