@@ -29,6 +29,11 @@ class DefaultAlwaysOnWorkflowsGeneratorService
   end
 
   def generate
+    # reload first: with_lock/lock! refuse a record carrying unpersisted changes, and the payout
+    # batch reads json_data accessors (payout_threshold_cents) off the seller it is about to pay,
+    # which fills a NULL json_data column as it reads and leaves the instance unsaved. Without
+    # this the generator raised RuntimeError at every payout for those sellers.
+    seller.reload
     seller.with_lock { generate_once }
   end
 

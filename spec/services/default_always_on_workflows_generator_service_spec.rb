@@ -58,6 +58,19 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     expect(seller.workflows.published.count).to eq(2)
   end
 
+  it "generates for a seller whose json_data column is NULL, even when a payout read already loaded it" do
+    seller.update_column(:json_data, nil)
+
+    # The payout batch reads the seller's minimum off the very instance it is about to pay, and
+    # the json_data reader fills a NULL column with {} as it reads, leaving that instance
+    # unsaved. Payment.create!(user:) then caches it, so it reaches this service as payment.user.
+    reloaded = User.find(seller.id)
+    reloaded.minimum_payout_amount_cents
+    expect(reloaded.changed?).to be(true)
+
+    expect { described_class.new(seller: reloaded).generate }.to change { Workflow.count }.by(2)
+  end
+
   it "does not republish a template the seller unpublished" do
     described_class.new(seller:).generate
     seller.workflows.each(&:unpublish!)
