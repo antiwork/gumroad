@@ -91,7 +91,10 @@ describe "Product Edit Covers", type: :system, js: true do
     end
   end
 
-  it("does not allow more than 8 images to be uploaded simultaneously") do
+  it("does not allow more than 15 images to be uploaded simultaneously") do
+    # Seven covers already on the product, then nine more in one batch: the first
+    # eight fill the gallery to Link::MAX_PREVIEW_COUNT and the ninth is rejected.
+    7.times { create(:asset_preview, link: product) }
     allow_any_instance_of(ActiveStorage::Blob).to receive(:purge).and_return(nil)
     visit edit_link_path(product.unique_permalink)
     upload_image([
@@ -106,10 +109,11 @@ describe "Product Edit Covers", type: :system, js: true do
                    "Austin's Mojo.png"
                  ])
     wait_for_ajax
-    expect(page).to have_alert(text: "Sorry, we have a limit of 8 previews. Please delete an existing one before adding another.")
+    expect(page).to have_alert(text: "Sorry, we have a limit of 15 previews. Please delete an existing one before adding another.")
     within "[role=tablist][aria-label='Product covers']" do
-      expect(page).to have_tab_button(count: 8)
+      expect(page).to have_tab_button(count: 15)
     end
+    expect(product.reload.asset_previews.alive.count).to eq(15)
   end
 
   describe "External links" do
