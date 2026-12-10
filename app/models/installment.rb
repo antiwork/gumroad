@@ -770,16 +770,23 @@ class Installment < ApplicationRecord
     }
   end
 
-  def publish!(published_at: nil)
+  # `skip_content_moderation` is for copy the platform wrote itself (the always-on workflow
+  # templates), where the seller is not the author: the check reads the seller's display name
+  # and storefront URL inside our own sentence, so a brand that reads as adult got Gumroad's
+  # text blocked, the publish rolled back, and the seller never got the workflow (GUMROAD-2E1).
+  # It lasts for this save only, so a later edit by the seller is checked as usual.
+  def publish!(published_at: nil, skip_content_moderation: false)
     enforce_user_email_confirmation!
     transcode_videos!
     self.published_at = published_at.presence || Time.current
     self.workflow_installment_published_once_already = true if workflow.present?
     self.publishing = true
+    @skip_content_moderation = skip_content_moderation
     begin
       save!
     ensure
       self.publishing = false
+      @skip_content_moderation = false
     end
   end
 
@@ -1443,6 +1450,7 @@ class Installment < ApplicationRecord
     end
 
     def content_moderation_check
+      return if @skip_content_moderation
       return if user&.vip_creator?
 
       result = ContentModeration::ModerateRecordService.check(self, :post)
