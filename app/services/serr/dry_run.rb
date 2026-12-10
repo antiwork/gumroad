@@ -6,10 +6,11 @@
 # Building one seller's record costs a few hundred milliseconds, so a period's worth of sellers is
 # hours of work and no single `Serr::Lodgment#write` call can produce it. This walks the sellers a
 # chunk at a time, resuming after the last candidate id it examined, and APPENDS to the files in
-# the directory it is given: run it again and again until #run says it is done.
+# the directory it is given: start it once, then resume it until #run says it is done.
 #
 #   dry_run = Serr::DryRun.new(period_start:, aud_per_usd_by_quarter:, platform:)
-#   dry_run.run(Rails.root.join("tmp/serr-dry-run-2024-07-01"), max_sellers: 4_000)
+#   dry_run.run(directory, max_sellers: 4_000)
+#   dry_run.run(directory, max_sellers: 4_000, resume: true)
 #
 #   { done: false, cursor: 123456, included: 3_900, rejected: 512, rejection_reasons: {...} }
 #
@@ -17,11 +18,13 @@
 # the lodgment, and sellers left out of it.
 #
 # The directory holds seller ids and missing field names — no names, emails or bank details. It
-# must be one that every job of the run can reach: a job that lands on a container without the
-# earlier files starts again at the first seller.
+# must be one that every job of the run can reach. `resume: true` fails on a directory without the
+# earlier files, so a job that lands on another container cannot start again at the first seller
+# unnoticed.
 class Serr::DryRun
   STATE_FILE = "state.json"
-  REJECTED_CSV_NAME = "rejected_sellers.csv"
+  # Not the name Serr::Lodgment#write uses, so a resume can never cut back a lodgment's file.
+  REJECTED_CSV_NAME = "dry_run_rejected_sellers.csv"
   LOCK_FILE = "lock"
 
   def initialize(period_start:, aud_per_usd_by_quarter:, platform:)
@@ -30,20 +33,20 @@ class Serr::DryRun
     @builder = Serr::ReportBuilder.new(platform:, period_start:, period_end: period_start.advance(months: 6) - 1.day)
   end
 
-  def run(directory, max_sellers:)
+  def run(directory, max_sellers:, resume: false)
     dir = Pathname.new(directory)
     dir.mkpath
     # Two jobs on one directory would read the same cursor and write the same sellers twice.
     File.open(dir.join(LOCK_FILE), File::RDWR | File::CREAT) do |lock|
       raise ArgumentError, "Another dry run is writing to #{dir}" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
 
-      run_chunk(dir, max_sellers:)
+      run_chunk(dir, max_sellers:, resume:)
     end
   end
 
   private
-    def run_chunk(dir, max_sellers:)
-      state = load_state(dir)
+    def run_chunk(dir, max_sellers:, resume:)
+      state = load_state(dir, resume:)
       csv_path = dir.join(REJECTED_CSV_NAME)
       # A chunk killed part-way leaves rows the state never counted. Cut the file back to where the
       # last finished chunk left it, so the rerun of that chunk does not write them twice.
@@ -78,11 +81,13 @@ class Serr::DryRun
         rejection_reasons: state["rejection_reasons"] }
     end
 
-    def load_state(dir)
+    def load_state(dir, resume:)
       path = dir.join(STATE_FILE)
       csv_path = dir.join(REJECTED_CSV_NAME)
+      raise ArgumentError, "#{dir} holds no dry run to resume" if resume && !path.exist?
+      raise ArgumentError, "#{dir} already holds a dry run; pass resume: true" if !resume && path.exist?
+
       unless path.exist?
-        # Serr::Lodgment#write uses the same file name; never cut back a file this run did not start.
         raise ArgumentError, "#{csv_path} exists without a #{STATE_FILE}" if csv_path.exist?
 
         state = { "period_start" => @period_start.iso8601, "cursor" => 0, "csv_bytes" => 0, "included" => 0,

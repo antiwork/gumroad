@@ -27,7 +27,7 @@ describe Serr::DryRun do
     summary = nil
     Dir.mktmpdir do |directory|
       summary = dry_run.run(directory, max_sellers: 100)
-      rows = CSV.read(File.join(directory, "rejected_sellers.csv"))
+      rows = CSV.read(File.join(directory, "dry_run_rejected_sellers.csv"))
       expect(rows).to eq([["Seller ID", "Missing"], [seller_without_phone.external_id, "phone"]])
       expect(JSON.parse(File.read(File.join(directory, "state.json")))).to include("done" => true)
     end
@@ -41,10 +41,10 @@ describe Serr::DryRun do
       expect(first[:done]).to be(false)
       expect(first[:included] + first[:rejected]).to eq(1)
 
-      second = described_class.new(period_start:, aud_per_usd_by_quarter: rates, platform:).run(directory, max_sellers: 100)
+      second = described_class.new(period_start:, aud_per_usd_by_quarter: rates, platform:).run(directory, max_sellers: 100, resume: true)
       expect(second).to include(done: true, included: 1, rejected: 1, rejection_reasons: { "phone" => 1 })
 
-      expect(CSV.read(File.join(directory, "rejected_sellers.csv")).size).to eq(2)
+      expect(CSV.read(File.join(directory, "dry_run_rejected_sellers.csv")).size).to eq(2)
     end
   end
 
@@ -66,11 +66,11 @@ describe Serr::DryRun do
       Dir.mktmpdir do |chunk_dir|
         whole = dry_run.run(whole_dir, max_sellers: 1_000)
         summary = dry_run.run(chunk_dir, max_sellers: 1)
-        summary = dry_run.run(chunk_dir, max_sellers: 1) until summary[:done]
+        summary = dry_run.run(chunk_dir, max_sellers: 1, resume: true) until summary[:done]
 
         expect(summary[:included] + summary[:rejected])
           .to eq(whole[:included] + whole[:rejected]), "a chunked walk visited a different number of sellers"
-        ids = CSV.read(File.join(chunk_dir, "rejected_sellers.csv")).drop(1).map(&:first)
+        ids = CSV.read(File.join(chunk_dir, "dry_run_rejected_sellers.csv")).drop(1).map(&:first)
         expect(ids.tally.values.uniq).to eq([1]), "a seller was written twice: #{ids.tally.select { |_, n| n > 1 }}"
       end
     end
@@ -80,22 +80,22 @@ describe Serr::DryRun do
     Dir.mktmpdir do |directory|
       dry_run.run(directory, max_sellers: 1)
       state = File.read(File.join(directory, "state.json"))
-      csv = File.read(File.join(directory, "rejected_sellers.csv"))
+      csv = File.read(File.join(directory, "dry_run_rejected_sellers.csv"))
 
       # The killed chunk: its rows reached the CSV, its state never did.
-      File.write(File.join(directory, "rejected_sellers.csv"), "#{csv}orphan-1,phone\norphan-2,phone\n")
+      File.write(File.join(directory, "dry_run_rejected_sellers.csv"), "#{csv}orphan-1,phone\norphan-2,phone\n")
 
-      summary = dry_run.run(directory, max_sellers: 100)
+      summary = dry_run.run(directory, max_sellers: 100, resume: true)
       expect(File.read(File.join(directory, "state.json"))).not_to eq(state)
       expect(summary).to include(done: true, included: 1, rejected: 1)
-      expect(CSV.read(File.join(directory, "rejected_sellers.csv")))
+      expect(CSV.read(File.join(directory, "dry_run_rejected_sellers.csv")))
         .to eq([["Seller ID", "Missing"], [seller_without_phone.external_id, "phone"]])
     end
   end
 
   it "refuses a rejection CSV it did not start, and one that lost the rows of a finished chunk" do
     Dir.mktmpdir do |directory|
-      csv_path = File.join(directory, "rejected_sellers.csv")
+      csv_path = File.join(directory, "dry_run_rejected_sellers.csv")
       File.write(csv_path, "Seller ID,Missing\nfrom-a-lodgment,phone\n")
       expect { dry_run.run(directory, max_sellers: 100) }.to raise_error(ArgumentError, /without a state.json/)
       expect(File.read(csv_path)).to include("from-a-lodgment")
@@ -103,8 +103,16 @@ describe Serr::DryRun do
 
     Dir.mktmpdir do |directory|
       dry_run.run(directory, max_sellers: 100)
-      File.write(File.join(directory, "rejected_sellers.csv"), "")
-      expect { dry_run.run(directory, max_sellers: 100) }.to raise_error(ArgumentError, /shorter/)
+      File.write(File.join(directory, "dry_run_rejected_sellers.csv"), "")
+      expect { dry_run.run(directory, max_sellers: 100, resume: true) }.to raise_error(ArgumentError, /shorter/)
+    end
+  end
+
+  it "refuses to resume a directory that lost its files, and to start over one that holds a run" do
+    Dir.mktmpdir do |directory|
+      expect { dry_run.run(directory, max_sellers: 1, resume: true) }.to raise_error(ArgumentError, /no dry run to resume/)
+      dry_run.run(directory, max_sellers: 1)
+      expect { dry_run.run(directory, max_sellers: 1) }.to raise_error(ArgumentError, /resume: true/)
     end
   end
 
@@ -137,7 +145,7 @@ describe Serr::DryRun do
       other = described_class.new(period_start: Date.new(2025, 7, 1), platform:,
                                   aud_per_usd_by_quarter: { Date.new(2025, 7, 1) => "1.5", Date.new(2025, 10, 1) => "1.5" })
 
-      expect { other.run(directory, max_sellers: 1) }.to raise_error(ArgumentError, /2025-01-01/)
+      expect { other.run(directory, max_sellers: 1, resume: true) }.to raise_error(ArgumentError, /2025-01-01/)
     end
   end
 
@@ -145,8 +153,9 @@ describe Serr::DryRun do
     create(:purchase, link: create(:product, user: create(:user)), price_cents: 2_000, purchase_state: "successful",
                       created_at: Time.utc(2020, 2, 1))
     Dir.mktmpdir do |directory|
-      3.times { dry_run.run(directory, max_sellers: 1) }
-      summary = dry_run.run(directory, max_sellers: 100)
+      dry_run.run(directory, max_sellers: 1)
+      2.times { dry_run.run(directory, max_sellers: 1, resume: true) }
+      summary = dry_run.run(directory, max_sellers: 100, resume: true)
       expect(summary[:done]).to be(true)
     end
   end
