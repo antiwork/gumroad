@@ -115,6 +115,20 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     expect(installment.errors.full_messages.to_sentence).to include("looks like it contains adult content")
   end
 
+  it "waits for the seller to confirm their email before it publishes, then publishes at a later payout" do
+    # An unconfirmed seller can pass the email-eligibility gate on completed payouts alone, and
+    # Installment#publish! refuses to publish for them. The raise rolled the whole generation back
+    # on every payout, so the seller never got the workflows (GUMROAD-2E5, 2026-12-10).
+    seller.update_columns(confirmed_at: nil)
+
+    expect { described_class.new(seller:).generate }.to change { seller.workflows.count }.by(2)
+    expect(seller.workflows.reload.published).to be_empty
+
+    seller.update_columns(confirmed_at: Time.current)
+    expect { described_class.new(seller:).generate }.not_to change { Workflow.count }
+    expect(seller.workflows.published.count).to eq(2)
+  end
+
   it "does nothing for a suspended seller" do
     allow(seller).to receive(:suspended?).and_return(true)
     expect { described_class.new(seller:).generate }.not_to change { Workflow.count }
