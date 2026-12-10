@@ -148,6 +148,63 @@ describe CreatorHomePresenter do
       end
     end
 
+    describe "relaunch_card" do
+      let(:pundit_user) { SellerContext.new(user: seller, seller:) }
+
+      def dormant_row(**attrs)
+        SellerLifecycleDaily.create!({
+          user_id: seller.id, state: "dormant", send_eligible: true,
+          reachable_audience_count: 412, last_sale_at: Time.utc(2021, 6, 1), computed_at: Time.current,
+        }.merge(attrs))
+      end
+
+      def open_relaunch_to(seller)
+        create(:marketing_holdout_assignment,
+               user: seller,
+               program: Marketing::HoldoutAssignment::RELAUNCH_V1,
+               prior_sales_bucket: "at_least_100",
+               gmv_band: "1k_10k",
+               dormancy_band: "lapsed_6_12m",
+               marketing_holdout: false)
+        Feature.activate_user(:relaunch, seller)
+      end
+
+      it "is nil for a seller with no lifecycle row" do
+        expect(presenter.creator_home_props[:relaunch_card]).to be_nil
+      end
+
+      it "is nil while the Relaunch flag does not reach the seller" do
+        dormant_row
+
+        expect(presenter.creator_home_props[:relaunch_card]).to be_nil
+      end
+
+      it "is nil for a seller still selling" do
+        dormant_row(state: "active")
+        open_relaunch_to(seller)
+
+        expect(presenter.creator_home_props[:relaunch_card]).to be_nil
+      end
+
+      it "is nil without an audience we can reach" do
+        dormant_row(reachable_audience_count: 0)
+        open_relaunch_to(seller)
+
+        expect(presenter.creator_home_props[:relaunch_card]).to be_nil
+      end
+
+      it "gives a dormant seller the audience count, the last sale and the composer" do
+        dormant_row
+        open_relaunch_to(seller)
+
+        expect(presenter.creator_home_props[:relaunch_card]).to eq(
+          audience_count: 412,
+          last_sale_at: Time.utc(2021, 6, 1).iso8601,
+          composer_path: Rails.application.routes.url_helpers.new_email_path
+        )
+      end
+    end
+
     describe "setup_guide" do
       let(:pundit_user) { SellerContext.new(user: seller, seller:) }
 

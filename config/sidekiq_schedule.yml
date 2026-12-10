@@ -488,6 +488,10 @@ seller_update:
   cron: "0 15  * * 1" # UTC 15:00 Monday
   class: SellerUpdatesWorker
   description: Update creators with stats for the week
+relaunch_dormant_update:
+  cron: "0 17 1 * *" # UTC 17:00 on the 1st of the month, after the nightly lifecycle refresh has run
+  class: RelaunchDormantUpdateWorker
+  description: Monthly variant of the weekly update for sellers with no sales that week (gp#5666)
 calculate_sale_numbers: # Duration: 40min
   cron: "0 10 * * 2" # UTC 10:00 TUE
   class: CalculateSaleNumbersWorker

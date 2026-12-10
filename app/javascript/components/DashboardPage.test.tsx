@@ -309,6 +309,29 @@ describe("DashboardPage New product button", () => {
     expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
   });
 
+  it("shows a dormant seller the audience they still have, and hides the card for everyone else", () => {
+    const card = {
+      audience_count: 1840,
+      last_sale_at: "2025-11-02T12:00:00Z",
+      composer_path: "/emails/new",
+    };
+
+    renderDashboard(minor, { relaunch_card: card }, creator);
+
+    const region = within(screen.getByTestId("relaunch-card"));
+    expect(region.getByText(/1,840 people have bought from you or follow you/u)).toBeTruthy();
+    expect(region.getByRole("link", { name: "Write your relaunch email" }).getAttribute("href")).toBe("/emails/new");
+
+    cleanup();
+    renderDashboard(minor, { relaunch_card: { ...card, audience_count: 1 } }, creator);
+    const one = within(screen.getByTestId("relaunch-card"));
+    expect(one.getByText(/1 person has bought from you or follows you/u)).toBeTruthy();
+
+    cleanup();
+    renderDashboard(minor, { relaunch_card: null }, creator);
+    expect(screen.queryByTestId("relaunch-card")).toBeNull();
+  });
+
   it("keeps one first-product link when the checklist is dismissed and removes it after creation", () => {
     renderDashboard(minor, { getting_started_stats: { first_product: false } }, { ...creator, dashboardOmnibar: true });
     expect(screen.getByRole("link", { name: "Create your first product" })).toBeTruthy();

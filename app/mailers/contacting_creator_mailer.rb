@@ -229,6 +229,21 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "Your last week."
   end
 
+  # The monthly variant SellerUpdatesWorker never sends: a seller whose week holds no sale and no
+  # new follower (gp#5666). It carries the numbers that are still true about their account and one
+  # link into the Relaunch composer. The unsubscribe link is the weekly update's own, because this
+  # mail replaces it; a seller who leaves the weekly update leaves this too.
+  def relaunch_dormant_update(user_id, now: Time.current)
+    @seller = User.find(user_id)
+    @lifecycle_row = SellerLifecycleDaily.find_by(user_id: @seller.id)
+    @unsub_link = user_unsubscribe_url(id: @seller.secure_external_id(scope: "email_unsubscribe"), email_type: :seller_update)
+    @composer_link = new_email_url
+    @audience_count = @lifecycle_row&.reachable_audience_count.to_i
+    @last_sale_at = @lifecycle_row&.last_sale_at
+    @now = now
+    @subject = "Your audience is still here."
+  end
+
   # The three rejection kinds need opposite advice — correct the value, use a different account,
   # or wait — so the kind has to reach the template rather than being flattened to one message.
   #
