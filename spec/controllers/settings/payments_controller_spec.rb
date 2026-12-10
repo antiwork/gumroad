@@ -601,6 +601,39 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    describe "when the seller's json_data column is NULL" do
+      # A NULL column is an ordinary state for a seller row created before json_data existed, or by any
+      # code path that writes the column directly. Reading any json_data-backed accessor on such a row
+      # must not leave the record dirty, because the next lock-based write in this action
+      # (`user.with_lock` inside UpdatePayoutMethod and UpdateUserComplianceInfo) raises
+      # "Locking a record with unpersisted changes is not supported".
+      let(:all_params) do
+        { user: params }.merge!(
+          bank_account: {
+            type: AchAccount.name,
+            account_number: "000123456789",
+            account_number_confirmation: "000123456789",
+            routing_number: "110000000",
+            account_holder_full_name: "gumbot",
+          }
+        )
+      end
+
+      before do
+        user.update_column(:json_data, nil)
+      end
+
+      it "saves the payout method and the compliance info instead of raising" do
+        expect { put :update, params: all_params }.not_to raise_error
+
+        expect(response).to redirect_to(settings_payments_path)
+        expect(response).to have_http_status :see_other
+        expect_save_success_flash_message
+        expect(user.reload.alive_user_compliance_info.first_name).to eq("barnabas")
+        expect(user.reload.active_bank_account).to be_present
+      end
+    end
+
     describe "individual" do
       let(:all_params) do { user: params }.merge!(
         bank_account: {

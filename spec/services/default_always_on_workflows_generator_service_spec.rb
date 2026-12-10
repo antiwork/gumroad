@@ -62,11 +62,11 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     seller.update_column(:json_data, nil)
 
     # The payout batch reads the seller's minimum off the very instance it is about to pay, and
-    # the json_data reader fills a NULL column with {} as it reads, leaving that instance
-    # unsaved. Payment.create!(user:) then caches it, so it reaches this service as payment.user.
+    # Payment.create!(user:) then caches it, so it reaches this service as payment.user. Reading a
+    # NULL json_data column is not a change, so that instance stays lockable (concerns/json_data.rb).
     reloaded = User.find(seller.id)
     reloaded.minimum_payout_amount_cents
-    expect(reloaded.changed?).to be(true)
+    expect(reloaded.changed?).to be(false)
 
     expect { described_class.new(seller: reloaded).generate }.to change { Workflow.count }.by(2)
   end

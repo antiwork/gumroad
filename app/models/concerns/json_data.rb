@@ -53,10 +53,25 @@ module JsonData
   # Public: Returns the json_data field, instantiating it to an empty hash if
   # it is not already set.
   def json_data
-    self[:json_data] ||= {}
-    raise ArgumentError, "json_data must be a hash" unless self[:json_data].is_a?(Hash)
+    if self[:json_data].nil?
+      self[:json_data] = {}
+      if persisted?
+        # Instantiating the hash on a saved row must not leave the record dirty: the assignment
+        # above marks `json_data` changed, and `with_lock`/`lock!` then refuse the record with
+        # "Locking a record with unpersisted changes is not supported". An ordinary read of a
+        # json_data-backed accessor on a seller whose column is NULL broke the next lock-based
+        # write path three times in one week (always-on workflow generator, chargeback-rate
+        # pause release, payments settings save). Reading a value is not a change.
+        # Forgetting the change also replaces the attribute with a fresh row value, so the
+        # attribute read below is a different object than the one just assigned: the caller must
+        # get THAT one, or a write into the returned hash is lost and never tracked.
+        clear_attribute_change(:json_data)
+      end
+    end
+    value = self[:json_data]
+    raise ArgumentError, "json_data must be a hash" unless value.is_a?(Hash)
 
-    self[:json_data].deep_stringify_keys!
+    value.deep_stringify_keys!
   end
 
   # Public: Sets the attribute on the json_data of this object, such that
