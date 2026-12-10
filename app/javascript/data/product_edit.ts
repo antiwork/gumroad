@@ -653,6 +653,15 @@ export const isBlankDescription = (description: string | null | undefined) => {
   );
 };
 
+// The refund policy fields a save compares and sends. The approval switch is optional
+// so a caller that does not track it compares as "off" on both sides.
+type RefundPolicyForSave = {
+  title: string;
+  max_refund_period_in_days: number;
+  fine_print: string | null;
+  refund_approval_required?: boolean;
+};
+
 // Only send a scalar when this session changed it or changed the input that
 // drives it. A blank custom URL is "not specified" unless the session is
 // clearing one it knows about; an unchanged blank can be a stale tab snapshot
@@ -664,15 +673,6 @@ export const isBlankDescription = (description: string | null | undefined) => {
 // it (the stale-tab case). A null customizable_price baseline means the caller
 // does not track the last-saved value, so send it through unchanged (the
 // pre-#2348 always-submit behavior).
-// The refund policy fields a save compares and sends. The approval switch is optional
-// so a caller that does not track it compares as "off" on both sides.
-type RefundPolicyForSave = {
-  title: string;
-  max_refund_period_in_days: number;
-  fine_print: string | null;
-  refund_approval_required?: boolean;
-};
-
 export const scalarSettingsForSave = (
   product: {
     custom_permalink: string | null;
