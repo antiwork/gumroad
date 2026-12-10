@@ -86,13 +86,13 @@ class ForeignWebhooksController < ApplicationController
   end
 
   def sendgrid
-    HandleSendgridEventJob.perform_async(params.to_unsafe_hash.to_hash)
+    HandleSendgridEventJob.perform_async(request.request_parameters.slice("_json").to_hash, @sendgrid_signature_verified)
 
     render json: { success: true }
   end
 
   def resend
-    event_json = params.to_unsafe_hash.to_hash
+    event_json = request.request_parameters.except("foreign_webhook").to_hash
     HandleResendEventJob.perform_async(event_json) if trackable_resend_event?(event_json)
 
     render json: { success: true }
@@ -172,7 +172,8 @@ class ForeignWebhooksController < ApplicationController
 
     def validate_sendgrid_webhook(public_keys)
       error = verify_sendgrid_signature(public_keys)
-      return unless error
+      @sendgrid_signature_verified = error.nil?
+      return if @sendgrid_signature_verified
 
       Rails.logger.warn("SendGrid webhook verification failed: #{error}")
       return unless Feature.active?(:verify_sendgrid_webhook_signatures)

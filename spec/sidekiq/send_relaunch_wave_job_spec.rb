@@ -59,6 +59,18 @@ describe SendRelaunchWaveJob do
     expect(SendPostBlastEmailsJob.jobs).to be_empty
   end
 
+  it "releases with confirmed results when a single first-wave recipient leaves" do
+    create_list(:active_follower, 20, user: seller)
+    start_wave
+    email = AudienceMember.where(id: gate.recipients.select(:audience_member_id)).first.email
+    Follower.find_by!(followed_id: seller.id, email:).mark_deleted!
+    described_class.drain
+    expect(PostResendApi.mails.size).to eq(2)
+    PostResendApi.mails.each { |address, mail| resend_event("delivered", address, mail) }
+    evaluate_wave
+    expect(gate.reload).to be_released
+  end
+
   it "keeps the hold after an unsubscribe and ignores first-wave jobs after release" do
     followers = create_list(:active_follower, 20, user: seller)
     start_wave
@@ -122,7 +134,9 @@ describe SendRelaunchWaveJob do
     mail = PostSendgridApi.mails.fetch(follower.email)
     expect(mail.fetch(:from)).to eq("#{seller.username}@#{RELAUNCH_MAIL_DOMAIN}")
     event = mail.fetch(:custom_args).stringify_keys.merge("event" => "spamreport", "email" => follower.email)
-    2.times { HandleSendgridEventJob.new.perform("_json" => [event]) }
+    HandleSendgridEventJob.new.perform({ "_json" => [event] })
+    expect(gate.report.complained).to eq(0)
+    2.times { HandleSendgridEventJob.new.perform({ "_json" => [event] }, true) }
     expect(gate.report.complained).to eq(1)
     evaluate_wave
     expect(blast.reload.delivery_status).to eq("paused")

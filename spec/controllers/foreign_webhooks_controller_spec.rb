@@ -320,7 +320,7 @@ describe ForeignWebhooksController do
       it "still processes a valid webhook successfully" do
         post :sendgrid, body: raw_body, as: :json
         expect(response).to be_successful
-        expect(HandleSendgridEventJob.jobs.size).to eq(1)
+        expect(HandleSendgridEventJob.jobs.last.fetch("args")).to eq([{ "_json" => JSON.parse(raw_body) }, true])
       end
 
       it "shadow-logs failures but processes the webhook anyway" do
@@ -329,7 +329,7 @@ describe ForeignWebhooksController do
         expect(ErrorNotifier).not_to receive(:notify)
         post :sendgrid, body: raw_body, as: :json
         expect(response).to be_successful
-        expect(HandleSendgridEventJob.jobs.size).to eq(1)
+        expect(HandleSendgridEventJob.jobs.last.fetch("args")).to eq([{ "_json" => JSON.parse(raw_body) }, false])
       end
 
       it "processes unsigned legacy webhooks without erroring" do
@@ -363,13 +363,7 @@ describe ForeignWebhooksController do
     context "with valid signature" do
       it "responds successfully" do
         post :resend, params: payload, as: :json
-        expected_params = payload.merge(
-          format: "json",
-          controller: "foreign_webhooks",
-          action: "resend",
-          foreign_webhook: payload
-        )
-        expect(HandleResendEventJob).to have_enqueued_sidekiq_job(expected_params)
+        expect(HandleResendEventJob).to have_enqueued_sidekiq_job(JSON.parse(@json))
         expect(response).to be_successful
       end
 

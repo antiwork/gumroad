@@ -42,7 +42,9 @@ class SendRelaunchWaveJob
 
     def prepare_recipients(members)
       recipients = super
-      members.zip(recipients) { |member, recipient| recipient[:relaunch_recipient_id] = @recipient_ids.fetch(member.id) }
+      members.zip(recipients) do |member, recipient|
+        recipient[:relaunch_recipient_id] = RelaunchBlastRecipient.event_token(@recipient_ids.fetch(member.id), post_id: @post.id, email: member.email)
+      end
       recipients
     end
 

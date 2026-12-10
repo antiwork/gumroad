@@ -3,6 +3,22 @@
 require "spec_helper"
 
 describe RelaunchBlastGate do
+  it "counts an authenticated receipt only for the addressed recipient and post" do
+    blast = create(:blast)
+    gate = described_class.create!(post_email_blast: blast, state: :awaiting)
+    recipient = gate.recipients.create!(audience_member_id: 100, batch_number: 0)
+    token = RelaunchBlastRecipient.event_token(recipient.id, post_id: blast.post_id, email: "customer@example.com")
+    event = instance_double(ResendEventInfo, type: :delivered, relaunch_recipient_id: token, email: "other@example.com", installment_id: blast.post_id)
+    RelaunchBlastRecipient.record(event)
+    expect(recipient.reload).not_to be_delivered
+    allow(event).to receive_messages(email: "customer@example.com", installment_id: blast.post_id + 1)
+    RelaunchBlastRecipient.record(event)
+    expect(recipient.reload).not_to be_delivered
+    allow(event).to receive(:installment_id).and_return(blast.post_id)
+    RelaunchBlastRecipient.record(event)
+    expect(recipient.reload).to be_delivered
+  end
+
   describe "the release thresholds" do
     [
       [1000, 995, 5, 0, :release],

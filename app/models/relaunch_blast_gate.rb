@@ -5,7 +5,8 @@ class RelaunchBlastGate < ApplicationRecord
   has_many :recipients, class_name: "RelaunchBlastRecipient"
 
   MIN_STAGED_AUDIENCE = 200
-  FIRST_WAVE_FRACTION = 0.15
+  FIRST_WAVE_PERCENT = 15
+  MINIMUM_WAVE_PERCENT = 10
   BATCH_SIZE = 100
   GATE_DELAY = 6.hours
   RECHECK_DELAY = 1.hour
@@ -24,7 +25,7 @@ class RelaunchBlastGate < ApplicationRecord
       return existing if existing || members.size < MIN_STAGED_AUDIENCE
 
       gate = create!(post_email_blast: blast, state: :sending, check_at: Time.current)
-      wave = members.min_by((members.size * FIRST_WAVE_FRACTION).ceil) { |member| Zlib.crc32("#{member.id}:#{member.email}") }
+      wave = members.min_by((members.size * FIRST_WAVE_PERCENT).fdiv(100).ceil) { |member| Zlib.crc32("#{member.id}:#{member.email}") }
       wave.each_slice(BATCH_SIZE).with_index do |batch, index|
         gate.recipients.insert_all!(batch.map { |member| { audience_member_id: member.id, batch_number: index } })
       end
@@ -97,7 +98,9 @@ class RelaunchBlastGate < ApplicationRecord
       return :hold if accepted.zero?
       return :stop if bounced.fdiv(accepted) > STOP_BOUNCE_RATE
       return :stop if complained.positive? && (delivered.zero? || complained.fdiv(delivered) > COMPLAINT_RATE)
-      return :hold if accepted < planned || delivered.zero? || delivered + bounced != accepted
+      # The wave targets 15% of the original audience. Live opt-outs can reduce it to 10%.
+      return :hold if accepted * FIRST_WAVE_PERCENT < planned * MINIMUM_WAVE_PERCENT
+      return :hold if delivered.zero? || delivered + bounced != accepted
       return :release if bounced.fdiv(accepted) < RELEASE_BOUNCE_RATE && complained.fdiv(delivered) < COMPLAINT_RATE
 
       :hold

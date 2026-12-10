@@ -5,12 +5,12 @@ class SendgridEventInfo < EmailEventInfo
     :charge_id, :click_url, :email, :event_json, :installment_id, :mailer_args, :mailer_class_and_method,
     :mailer_class, :mailer_method, :purchase_id, :type, :created_at
 
-  def initialize(event_json)
+  def initialize(event_json, signature_verified: false)
     @event_json = event_json
     @email = event_json["email"]
     @click_url = event_json["url"]
     @installment_id = event_json["installment_id"]
-    @relaunch_recipient_id = event_json["relaunch_recipient_id"]
+    @relaunch_recipient_id = event_json["relaunch_recipient_id"] if signature_verified
     @type = TRACKED_EVENTS[MailerInfo::EMAIL_PROVIDER_SENDGRID].invert[event_json["event"]]
     @created_at = Time.zone.at(event_json["timestamp"]) if event_json.key?("timestamp")
     if event_json["type"].present? && event_json["identifier"].present?

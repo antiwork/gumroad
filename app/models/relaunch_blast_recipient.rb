@@ -5,10 +5,18 @@ class RelaunchBlastRecipient < ApplicationRecord
 
   OUTCOME_COLUMNS = { delivered: :delivered, bounced: :bounced, complained: :complained }.freeze
 
+  def self.event_token(id, post_id:, email:)
+    verifier.generate(id, purpose: [post_id.to_s, email.downcase])
+  end
+
   def self.record(event)
     column = OUTCOME_COLUMNS[event.type]
     return unless column && event.relaunch_recipient_id.present?
 
-    where(id: event.relaunch_recipient_id, column => false).update_all(column => true)
+    id = verifier.verified(event.relaunch_recipient_id, purpose: [event.installment_id.to_s, event.email.to_s.downcase])
+    where(id:, column => false).update_all(column => true) if id
   end
+
+  def self.verifier = Rails.application.message_verifier("relaunch-blast-recipient")
+  private_class_method :verifier
 end
