@@ -262,12 +262,15 @@ describe "Dashboard sidebar search", type: :system, js: true do
     context "before the first product" do
       let!(:product) { nil }
 
-      it "opens the editor from the product card in Getting started" do
+      it "opens the editor from the first step of Getting started" do
         visit dashboard_path
         expect(sidebar).not_to have_link(href: new_product_path)
         within("main") do
           expect(page).to have_link(href: new_product_path, count: 1)
-          find_link(href: new_product_path, text: "Create your first product").click
+          within_section "Getting started", section_element: :section do
+            expect(page).to have_selector("[role=listitem]", text: "Create your first product", count: 1)
+            click_on "New product"
+          end
         end
         expect(page).to have_current_path(new_product_path)
       end
@@ -276,8 +279,94 @@ describe "Dashboard sidebar search", type: :system, js: true do
         create(:product, user: seller, deleted_at: Time.current)
         visit dashboard_path
         expect(sidebar).to have_link("Home")
-        expect(page).not_to have_link("Create your first product", exact: true)
+        within("main") do
+          expect(page).to have_section("Getting started", section_element: :section)
+          expect(page).not_to have_link(href: new_product_path)
+        end
         within(top_bar) { expect(page).to have_button("Create") }
+      end
+    end
+
+    describe "Getting started on Home" do
+      before do
+        Feature.deactivate(:youtube_connect)
+        Feature.deactivate(:instagram_connect)
+        Feature.deactivate(:tiktok_connect)
+      end
+
+      def guide(&block)
+        within_section("Getting started", section_element: :section, &block)
+      end
+
+      it "asks for one next step in place of the checklist, and lists the rest on request" do
+        visit dashboard_path
+
+        expect(page).not_to have_text("Welcome aboard")
+        expect(page).not_to have_text("Connect a social account (optional)")
+        guide do
+          expect(page).to have_selector("[role=listitem]", count: 1)
+          expect(page).to have_selector("[role=listitem]", text: "Make your first sale")
+          expect(page).to have_link("Go to products", href: products_path)
+          expect(page).to have_link(count: 1)
+
+          click_on "3 of 4 done"
+          # The four steps to a first sale, then the two optional connections.
+          expect(page).to have_selector("[role=listitem]", count: 6)
+          expect(page).to have_selector("[role=listitem]", text: "Optional", count: 2)
+          expect(page).not_to have_link(href: new_product_path)
+          expect(page).to have_link("Connect an account", href: settings_social_connections_path(social_connect_origin: "onboarding"))
+          expect(page).to have_link("Connect an assistant", href: mcp_path)
+        end
+
+        # The open list is the seller's choice, so it is still open on the next visit.
+        visit dashboard_path
+        guide do
+          expect(page).to have_selector("[role=listitem]", count: 6)
+          click_on "3 of 4 done"
+          expect(page).to have_selector("[role=listitem]", count: 1)
+        end
+      end
+
+      it "hides for good once the seller confirms" do
+        visit dashboard_path
+
+        click_on "Dismiss getting started"
+        within_modal "Hide getting started checklist?" do
+          click_on "Cancel"
+        end
+        expect(page).to have_section("Getting started", section_element: :section)
+
+        click_on "Dismiss getting started"
+        within_modal "Hide getting started checklist?" do
+          click_on "Yes, hide it"
+        end
+        expect(page).not_to have_text("Getting started")
+        wait_for_ajax
+        expect(seller.reload.has_dismissed_getting_started_checklist?).to eq(true)
+
+        visit dashboard_path
+        expect(page).to have_text("Best selling")
+        expect(page).not_to have_text("Getting started")
+      end
+
+      it "moves on to the steps a first sale opens, in the same list" do
+        create(:purchase, link: create(:product, user: seller, price_cents: 0), price_cents: 0, purchase_state: "successful")
+        visit dashboard_path
+
+        expect(page).not_to have_text("Your next steps after the first sale")
+        guide do
+          expect(page).to have_selector("[role=listitem]", count: 1)
+          expect(page).to have_selector("[role=listitem]", text: "Thank your first buyers")
+          expect(page).to have_link("Write the email", href: new_email_path)
+
+          # The guide leaves out the follow form, so the sale opens three more steps, not four.
+          click_on "4 of 7 done"
+          expect(page).to have_selector("[role=listitem]", count: 9)
+          # The broadcast is locked below $100 in sales, so it gives its reason in place of an action.
+          expect(page).to have_selector("[role=listitem]", text: "Unlocks once you have $100 in sales")
+          expect(page).not_to have_link("Write the broadcast")
+          expect(page).not_to have_button("Write the broadcast")
+        end
       end
     end
 
@@ -464,6 +553,23 @@ describe "Dashboard sidebar search", type: :system, js: true do
         within(sidebar) { click_on "Create" }
         within("[role=menu][aria-label=Create]") { click_on "New product" }
         expect(page).to have_current_path(new_product_path)
+      ensure
+        page.current_window.resize_to(*original_size)
+      end
+
+      it "gives the next step on Home a button as wide as its row, and controls big enough to tap" do
+        original_size = page.current_window.size
+        page.current_window.resize_to(390, 844)
+        visit dashboard_path
+
+        within_section "Getting started", section_element: :section do
+          row = find("[role=listitem]")
+          action = find_link("Go to products")
+          # The row's own padding is all that separates the button from its edges.
+          expect(action.rect.width).to be_within(40).of(row.rect.width)
+          controls = [find_button("3 of 4 done"), find_button("Dismiss getting started")]
+          expect(controls.map { _1.rect.height }).to all(be >= 44)
+        end
       ensure
         page.current_window.resize_to(*original_size)
       end

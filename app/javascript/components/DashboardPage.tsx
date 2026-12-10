@@ -26,6 +26,7 @@ import { useHasPageSearchHost } from "$app/components/PageSearch";
 import { PasskeySetupPrompt } from "$app/components/PasskeySetupPrompt";
 import { ProductIconCell } from "$app/components/ProductsPage/ProductIconCell";
 import { DownloadTaxFormsPopover } from "$app/components/server-components/DashboardPage/DownloadTaxFormsPopover";
+import { SetupGuide, type SetupGuideStep } from "$app/components/SetupGuide";
 import { Stats } from "$app/components/Stats";
 import { Alert } from "$app/components/ui/Alert";
 import { Card, CardContent } from "$app/components/ui/Card";
@@ -67,6 +68,7 @@ export type DashboardPageProps = {
     connected_ai?: boolean;
   };
   getting_started_dismissed: boolean;
+  setup_guide?: { steps: SetupGuideStep[] } | null;
   social_connections?: { name: string; connected: boolean }[];
   sales: ProductRow[];
   balances: {
@@ -94,14 +96,6 @@ type GettingStartedItemType = {
   rel?: string;
 };
 
-const firstProductItem: GettingStartedItemType = {
-  name: "Showtime",
-  getCompleted: (stats) => !!stats.first_product,
-  link: Routes.new_product_path(),
-  IconComponent: FirstProductIcon,
-  description: "Create your first product.",
-};
-
 const GETTING_STARTED_ITEMS: GettingStartedItemType[] = [
   {
     name: "Welcome aboard",
@@ -117,7 +111,13 @@ const GETTING_STARTED_ITEMS: GettingStartedItemType[] = [
     IconComponent: CustomizeProfileIcon,
     description: "Customize your profile.",
   },
-  firstProductItem,
+  {
+    name: "Showtime",
+    getCompleted: (stats) => !!stats.first_product,
+    link: Routes.new_product_path(),
+    IconComponent: FirstProductIcon,
+    description: "Create your first product.",
+  },
   {
     name: "Build your tribe",
     getCompleted: (stats) => !!stats.first_follower,
@@ -185,7 +185,6 @@ const GettingStartedItem = ({
   description,
   minimized,
 }: GettingStartedItemProps) => {
-  const dashboardOmnibar = useHasPageSearchHost();
   const commonClasses = "relative";
 
   const iconClasses = completed ? "text-green" : "text-dark-gray";
@@ -214,17 +213,6 @@ const GettingStartedItem = ({
   );
 
   if (completed) {
-    if (dashboardOmnibar) {
-      return (
-        <div
-          className="relative flex items-center justify-center rounded border border-border bg-background px-4 py-3 text-center text-foreground"
-          data-status="completed"
-        >
-          {content}
-          <span className="sr-only">Completed</span>
-        </div>
-      );
-    }
     return (
       <Button color="filled" className={cx(commonClasses, "cursor-default!")} data-status="completed">
         {content}
@@ -330,6 +318,7 @@ export const DashboardPage = ({
   getting_started_stats,
   getting_started_dismissed,
   new_seller_path,
+  setup_guide,
   social_connections,
   sales,
   activity_items,
@@ -349,18 +338,13 @@ export const DashboardPage = ({
   const [gettingStartedDismissed, setGettingStartedDismissed] = React.useState<boolean>(getting_started_dismissed);
   const [showDismissConfirmation, setShowDismissConfirmation] = React.useState<boolean>(false);
 
-  const ChecklistControl = dashboardOmnibar ? "button" : "a";
-  const checklistControlProps = dashboardOmnibar ? { type: "button" as const } : { href: "#" };
+  // The trial replaces the path after a first sale, the checklist and the social card with one guide.
+  const showSetupGuide = dashboardOmnibar && !!setup_guide && !gettingStartedDismissed;
   const showGettingStarted =
+    !dashboardOmnibar &&
     loggedInUser?.policies.settings_payments_user.show &&
     !gettingStartedDismissed &&
     Object.values(getting_started_stats).some((value) => !value);
-  const checklistItems = GETTING_STARTED_ITEMS.flatMap((item) => {
-    if (!dashboardOmnibar || item !== firstProductItem || getting_started_stats.first_product) return [item];
-    return needsFirstProduct
-      ? [{ ...item, name: "Create your first product", description: "Start with a draft." }]
-      : [];
-  });
 
   useRunOnce(() => {
     try {
@@ -471,7 +455,13 @@ export const DashboardPage = ({
         </div>
       ) : null}
 
-      {new_seller_path ? (
+      {showSetupGuide ? (
+        <div className="p-4 md:p-8">
+          <SetupGuide steps={setup_guide.steps} onDismiss={() => void dismissGettingStarted()} />
+        </div>
+      ) : null}
+
+      {new_seller_path && !dashboardOmnibar ? (
         <div className="grid gap-4 p-4 md:p-8" data-testid="new-seller-path">
           <h2>Your next steps after the first sale</h2>
           <ol className="grid gap-2">
@@ -507,22 +497,14 @@ export const DashboardPage = ({
           <div className="flex items-center justify-between">
             <h2>Getting started</h2>
             <div className="flex items-center gap-2">
-              <ChecklistControl
-                {...checklistControlProps}
+              <a
+                href="#"
                 onClick={(e) => {
                   e.preventDefault();
                   toggleGettingStarted();
                 }}
-                aria-label={
-                  dashboardOmnibar
-                    ? undefined
-                    : gettingStartedMinimized
-                      ? "Expand getting started"
-                      : "Minimize getting started"
-                }
-                aria-expanded={dashboardOmnibar ? !gettingStartedMinimized : undefined}
-                aria-controls={dashboardOmnibar ? "getting-started-items" : undefined}
-                className={cx("flex items-center gap-1", dashboardOmnibar && "-my-2 min-h-11 cursor-pointer underline")}
+                aria-label={gettingStartedMinimized ? "Expand getting started" : "Minimize getting started"}
+                className="flex items-center gap-1"
               >
                 <span>{gettingStartedMinimized ? "Show more" : "Show less"}</span>
                 {gettingStartedMinimized ? (
@@ -530,28 +512,22 @@ export const DashboardPage = ({
                 ) : (
                   <ChevronsDownUp className="size-5" />
                 )}
-              </ChecklistControl>
-              <ChecklistControl
-                {...checklistControlProps}
+              </a>
+              <a
+                href="#"
                 onClick={(e) => {
                   e.preventDefault();
                   setShowDismissConfirmation(true);
                 }}
                 aria-label="Dismiss getting started"
-                className={cx(
-                  "flex items-center",
-                  dashboardOmnibar && "-my-2 -mr-3 size-11 cursor-pointer justify-center",
-                )}
+                className="flex items-center"
               >
                 <X className="size-5" />
-              </ChecklistControl>
+              </a>
             </div>
           </div>
-          <div
-            id="getting-started-items"
-            className="grid w-full grid-cols-1 gap-4 min-[2000px]:grid-cols-8 sm:grid-cols-2 xl:grid-cols-4"
-          >
-            {checklistItems.map((item) => (
+          <div className="grid w-full grid-cols-1 gap-4 min-[2000px]:grid-cols-8 sm:grid-cols-2 xl:grid-cols-4">
+            {GETTING_STARTED_ITEMS.map((item) => (
               <GettingStartedItem
                 key={item.name}
                 {...item}
@@ -604,7 +580,7 @@ export const DashboardPage = ({
         </div>
       ) : null}
 
-      {needsFirstProduct && (!dashboardOmnibar || !showGettingStarted) ? (
+      {needsFirstProduct && !showSetupGuide ? (
         <div className="p-4 md:p-8">
           <Greeter />
         </div>

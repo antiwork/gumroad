@@ -148,6 +148,91 @@ describe CreatorHomePresenter do
       end
     end
 
+    describe "setup_guide" do
+      let(:pundit_user) { SellerContext.new(user: seller, seller:) }
+
+      def make_sale
+        create(:purchase, link: create(:product, user: seller, price_cents: 0), price_cents: 0, purchase_state: "successful")
+      end
+
+      def steps_for(user = seller)
+        described_class.new(SellerContext.new(user:, seller:)).creator_home_props[:setup_guide]&.fetch(:steps)
+      end
+
+      before do
+        Feature.deactivate(:youtube_connect)
+        Feature.deactivate(:instagram_connect)
+        Feature.deactivate(:tiktok_connect)
+      end
+
+      it "goes to sellers on the trial, and is left out of everyone else's props" do
+        expect(presenter.creator_home_props).not_to have_key(:setup_guide)
+
+        Feature.activate_user(:dashboard_omnibar, seller)
+        expect(steps_for).to be_present
+      end
+
+      context "on the trial" do
+        before { Feature.activate_user(:dashboard_omnibar, seller) }
+
+        it "lists the four steps to a first sale, then the optional connections" do
+          steps = steps_for
+          expect(steps.map { _1["key"] }).to eq(%w[first_product profile payouts first_sale social ai])
+          expect(steps.map { _1["done"] }).to eq([false, false, true, false, false, false])
+          expect(steps.map { _1["optional"] }).to eq([false, false, false, false, true, true])
+          expect(steps.map { _1["locked"] }).to all(eq(false))
+          expect(steps.first).to include("title" => "Create your first product", "link" => "/products/new", "cta" => "New product")
+        end
+
+        it "marks each step done as the seller gets to it" do
+          create(:product, user: seller)
+          seller.update!(name: "Gumbo")
+          expect(steps_for.first(4).map { _1["done"] }).to eq([true, true, true, false])
+        end
+
+        it "adds the steps a first sale opens, each with its own action, and leaves the old path's payload alone" do
+          make_sale
+          props = presenter.creator_home_props
+          steps = props[:setup_guide][:steps]
+          expect(steps.map { _1["key"] }).to eq(%w[first_product profile payouts first_sale thank_buyers new_purchase_workflow first_broadcast social ai])
+          expect(steps.first(4).map { _1["done"] }).to eq([true, false, true, true])
+          expect(steps[4, 3].map { _1["cta"] }).to eq(["Write the email", "Create workflow", "Write the broadcast"])
+          expect(steps[4, 3].map { _1["optional"] }).to all(eq(false))
+          expect(steps[6]["locked"]).to eq(true)
+          expect(props[:new_seller_path][:steps].map(&:keys).uniq).to eq([%w[key title description link done locked]])
+        end
+
+        it "is nil once nothing required is left, whatever is still unconnected" do
+          seller.update!(name: "Gumbo")
+          make_sale
+          create_list(:published_installment, 2, seller:, link: seller.products.first)
+          create(:follower, user: seller)
+          create(:workflow, seller:)
+          expect(presenter.creator_home_props).to include(setup_guide: nil)
+        end
+
+        it "is nil after the seller hides the checklist" do
+          seller.update!(has_dismissed_getting_started_checklist: true)
+          expect(presenter.creator_home_props).to include(setup_guide: nil)
+        end
+
+        it "goes to the owner and admins, and offers the social connection to the owner alone" do
+          [admin_for_seller, marketing_for_seller, support_for_seller].each { Feature.activate_user(:dashboard_omnibar, _1) }
+          expect(steps_for(admin_for_seller).map { _1["key"] }).to eq(%w[first_product profile payouts first_sale ai])
+          expect(steps_for(marketing_for_seller)).to be_nil
+          expect(steps_for(support_for_seller)).to be_nil
+        end
+
+        it "drops a connection from the list once it is made" do
+          seller.update!(twitter_user_id: "example-social-id")
+          expect(steps_for.map { _1["key"] }).to eq(%w[first_product profile payouts first_sale ai])
+
+          seller.update!(has_used_cli: true)
+          expect(steps_for.map { _1["key"] }).to eq(%w[first_product profile payouts first_sale])
+        end
+      end
+    end
+
     it "returns only first_product in getting started stats when checklist is dismissed" do
       seller.update!(has_dismissed_getting_started_checklist: true)
 

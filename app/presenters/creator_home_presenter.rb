@@ -20,8 +20,9 @@ class CreatorHomePresenter
   def creator_home_props
     has_sale = seller.sales.not_is_bundle_product_purchase.successful_or_preorder_authorization_successful.exists?
 
+    omnibar_trial = Feature.active?(:dashboard_omnibar, pundit_user.user)
     # The trial offers product creation once, even if the seller deletes their first product.
-    first_product = if Feature.active?(:dashboard_omnibar, pundit_user.user)
+    first_product = if omnibar_trial
       seller.links.exists?
     else
       seller.links.visible.exists?
@@ -84,6 +85,8 @@ class CreatorHomePresenter
     end
 
 
+    social_connections = social_connection_props
+
     {
       name: seller.alive_user_compliance_info&.first_name || "",
       has_sale:,
@@ -103,7 +106,8 @@ class CreatorHomePresenter
       tax_forms:,
       show_1099_download_notice:,
       tax_center_enabled:,
-      **social_connection_props,
+      **social_connections,
+      **(omnibar_trial ? { setup_guide: setup_guide(stats: getting_started_stats, has_sale:, social_connections: social_connections[:social_connections]) } : {}),
     }
   end
 
@@ -121,6 +125,17 @@ class CreatorHomePresenter
     def new_seller_path(has_sale:)
       return nil unless has_sale
 
+      steps = steps_after_first_sale
+      return nil if steps.all? { |step| step["done"] }
+
+      { steps: }
+    end
+
+    def steps_after_first_sale
+      @steps_after_first_sale ||= build_steps_after_first_sale
+    end
+
+    def build_steps_after_first_sale
       sent = seller.installments.not_workflow_installment.send_emails.where.not(published_at: nil).limit(2).count
       unlocked = seller.eligible_to_send_emails?
       broadcast_description = if unlocked
@@ -135,15 +150,57 @@ class CreatorHomePresenter
           "Your $100 in sales is done — this unlocks once your first payout clears."
         end
       end
-      steps = [
+      [
         { "key" => "thank_buyers", "title" => "Thank your first buyers", "description" => "Send a short thank-you email to the people who bought.", "link" => Rails.application.routes.url_helpers.new_email_path, "done" => sent >= 1, "locked" => false },
         { "key" => "follow_form", "title" => "Add a follow form", "description" => "Put the follow form on your site so visitors can join your list.", "link" => Rails.application.routes.url_helpers.widgets_path, "done" => seller.followers.exists?, "locked" => false },
         { "key" => "new_purchase_workflow", "title" => "Set up a new-purchase workflow", "description" => "Email every new buyer automatically after they purchase.", "link" => Rails.application.routes.url_helpers.new_workflow_path, "done" => seller.workflows.alive.exists?, "locked" => false },
         { "key" => "first_broadcast", "title" => "Send your first broadcast", "description" => broadcast_description, "link" => Rails.application.routes.url_helpers.new_email_path, "done" => sent >= 2, "locked" => !unlocked },
       ]
+    end
+
+    SETUP_GUIDE_ACTIONS = {
+      "thank_buyers" => "Write the email",
+      "new_purchase_workflow" => "Create workflow",
+      "first_broadcast" => "Write the broadcast",
+    }.freeze
+
+    # The trial's Home asks for each thing once, in one list: the four steps to a first sale, the
+    # steps that sale opens, then the optional connections, which never hold the guide open.
+    # nil once it is hidden or nothing required is left.
+    def setup_guide(stats:, has_sale:, social_connections:)
+      return nil if seller.has_dismissed_getting_started_checklist?
+      return nil unless Pundit.policy!(pundit_user, [:settings, :payments, seller]).show?
+
+      routes = Rails.application.routes.url_helpers
+      steps = [
+        setup_guide_step("first_product", "Create your first product", "Start with a draft. You can publish it when it's ready.", routes.new_product_path, "New product", done: stats["first_product"]),
+        setup_guide_step("profile", "Customize your profile", "Add your name and a bio so buyers know who they're buying from.", routes.profile_path, "Edit profile", done: stats["customized_profile"]),
+        setup_guide_step("payouts", "Set up payouts", "Tell us where to send your earnings.", routes.settings_payments_path, "Set up payouts", done: stats["first_payout"]),
+        setup_guide_step("first_sale", "Make your first sale", "Share your product's link with your audience. The steps for emailing your buyers come after it.", routes.products_path, "Go to products", done: has_sale),
+      ]
+      if has_sale
+        # The guide keeps the steps that lead somewhere they can act on: the follow form stays in
+        # `new_seller_path`'s payload (that block is unchanged), but it is not one of the guide's.
+        steps.concat(steps_after_first_sale.filter_map do |step|
+          next if step["key"] == "follow_form"
+
+          step.merge("cta" => SETUP_GUIDE_ACTIONS.fetch(step["key"]), "optional" => false)
+        end)
+      end
       return nil if steps.all? { |step| step["done"] }
 
+      if social_connections.present? && social_connections.none? { |connection| connection[:connected] }
+        steps << setup_guide_step("social", "Connect a social account", "If we ever review your account, a connected social account gives us more to go on. It is not identity verification, and it does not guarantee approval or a payout date. We only read your public profile and never post for you.", routes.settings_social_connections_path(social_connect_origin: "onboarding"), "Connect an account", done: false, optional: true)
+      end
+      unless stats["connected_ai"] || stats["used_cli"]
+        steps << setup_guide_step("ai", "Connect Claude or ChatGPT", "Check sales, draft products and track payouts from the AI assistant you already use.", routes.mcp_path, "Connect an assistant", done: false, optional: true)
+      end
+
       { steps: }
+    end
+
+    def setup_guide_step(key, title, description, link, cta, done:, optional: false)
+      { "key" => key, "title" => title, "description" => description, "link" => link, "cta" => cta, "done" => done, "locked" => false, "optional" => optional }
     end
 
     THUMBNAIL_INCLUDES = { thumbnail_alive: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } } }.freeze
