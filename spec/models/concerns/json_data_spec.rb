@@ -69,6 +69,58 @@ describe JsonData do
     end
   end
 
+  describe "assigning nil on a saved row" do
+    let(:user) { create(:user) }
+    let(:record) { User.find(user.id) }
+
+    before { user.update!(payout_threshold_cents: 7777) }
+
+    it "clears the stored data when nil is assigned and the record saved" do
+      record.json_data = nil
+      record.save!
+
+      expect(User.find(user.id).json_data).to eq({})
+    end
+
+    it "clears the stored data on update!(json_data: nil)" do
+      record.update!(json_data: nil)
+
+      expect(User.find(user.id).json_data).to eq({})
+    end
+
+    it "does not dirty the record on a plain read" do
+      record.json_data
+      record.payout_threshold_cents
+
+      expect(record.changed?).to be(false)
+    end
+
+    it "does not dirty the record when nil is assigned over a NULL column and then read" do
+      record.update_column(:json_data, nil)
+      record.reload
+      record.json_data = nil
+      record.json_data
+
+      expect(record.changed?).to be(false)
+    end
+
+    it "persists a write made into the returned hash" do
+      record.json_data["au_backtax_sales_cents"] = 4321
+      record.save!
+
+      expect(User.find(user.id).json_data).to include("au_backtax_sales_cents" => 4321, "payout_threshold_cents" => 7777)
+    end
+
+    it "persists a write made into the hash returned for a NULL column" do
+      record.update_column(:json_data, nil)
+      record.reload
+      record.json_data["au_backtax_sales_cents"] = 4321
+      record.save!
+
+      expect(User.find(user.id).json_data).to eq("au_backtax_sales_cents" => 4321)
+    end
+  end
+
   describe "json_data_for_attr" do
     it "gets the attribute in json_data" do
       model.json_data = { "attribute" => "hi" }
