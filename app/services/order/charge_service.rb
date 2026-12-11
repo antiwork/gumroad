@@ -141,7 +141,7 @@ class Order::ChargeService
     case error
     when ChargeProcessorInvalidRequestError
       Rails.logger.error("Charge processor error: #{error.message} in purchase: #{purchase.external_id}")
-      purchase.errors.add :base, "There is a temporary problem, please try again (your card was not charged)."
+      purchase.errors.add :base, PurchaseErrorCode.buyer_facing_message(PurchaseErrorCode::PROCESSOR_INVALID_REQUEST, error.processor_error_code)
       purchase.error_code = PurchaseErrorCode::PROCESSOR_INVALID_REQUEST
       purchase.stripe_error_code = error.processor_error_code if purchase.stripe_error_code.blank?
     when ChargeProcessorUnavailableError, ChargeProcessorErrorRateLimit

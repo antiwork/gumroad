@@ -1623,7 +1623,7 @@ describe Order::ChargeService, :vcr do
         expect(purchase).to be_failed
         expect(purchase.error_code).to eq(PurchaseErrorCode::PROCESSOR_INVALID_REQUEST)
         expect(purchase.stripe_error_code).to eq("payment_intent_invalid_parameter")
-        expect(responses.values.sole[:error_message]).to eq("There is a temporary problem, please try again (your card was not charged).")
+        expect(responses.values.sole[:error_message]).to eq(PurchaseErrorCode::PLATFORM_REQUEST_FAILURE_MESSAGE)
       end
 
       it "records stripe_unavailable when the setup intent request is rate limited" do
