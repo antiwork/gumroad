@@ -4798,7 +4798,9 @@ class Purchase < ApplicationRecord
       amounts = paypal_charge_currency_amounts
       return unless amounts.is_a?(Hash) && Purchase::PaypalChargeCurrencySnapshot::KEYS.all? { !amounts[_1].nil? }
 
-      PurchasePresentment.new(
+      # Keyed by the snapshot, so a snapshot recorded or reloaded later is never served stale.
+      @_paypal_charge_currency_presentment ||= {}
+      @_paypal_charge_currency_presentment[amounts] ||= PurchasePresentment.new(
         processor: PaypalChargeProcessor.charge_processor_id,
         presentment_currency: amounts["currency"],
         presentment_price_cents: amounts["price_cents"].to_i,

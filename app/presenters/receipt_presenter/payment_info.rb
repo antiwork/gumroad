@@ -117,6 +117,7 @@ class ReceiptPresenter::PaymentInfo
       [
         upcoming_payment_heading_attribute,
         upcoming_price_attributes,
+        upcoming_currency_attribute,
       ].flatten.compact
     end
   end
@@ -324,13 +325,43 @@ class ReceiptPresenter::PaymentInfo
     end
 
     def upcoming_price_attributes
-      @_upcoming_price_attributes ||= chargeable
+      @_upcoming_price_attributes ||= upcoming_price_attributes_by_purchase.values
+    end
+
+    def upcoming_price_attributes_by_purchase
+      @_upcoming_price_attributes_by_purchase ||= chargeable
         .successful_purchases
         .select { _1.subscription.present? || _1.is_commission_deposit_purchase? }
         .reject(&:free_membership_purchase?)
         .compact
-        .map { upcoming_price_attribute(_1) }
+        .index_with { upcoming_price_attribute(_1) }
         .compact
+    end
+
+    # Today's payment is stated in the currency it was charged in, while an upcoming payment
+    # is stated in the product's own currency. When the two differ, say why: without this the
+    # receipt shows two currencies and nothing explains them (the USD note is dropped once the
+    # receipt is in the charged currency). No amount changes, only the explanation.
+    def upcoming_currency_attribute
+      return if presentment_currency.blank?
+
+      purchases = upcoming_price_attributes_by_purchase.keys
+      product_currencies = purchases.map { _1.displayed_price_currency_type.to_s.downcase }.uniq - [presentment_currency.to_s.downcase]
+      return if product_currencies.empty?
+
+      subject, verb, pronoun = purchases.one? ? ["The upcoming payment", "is", "It"] : ["Upcoming payments", "are", "They"]
+      note = "#{subject} #{verb} shown in the product's currency, #{product_currencies.map { currency_name(_1) }.to_sentence}."
+      charged_currency = currency_name(presentment_currency)
+      # PayPal converts each charge into the seller's PayPal currency at that day's rate. A
+      # Stripe renewal may instead bill a price fixed at checkout or fall back to USD, so
+      # nothing is promised about it here.
+      note += if purchases.all? { _1.charge_processor_id == PaypalChargeProcessor.charge_processor_id }
+        " #{pronoun} will be charged in #{charged_currency} at the exchange rate on the day."
+      else
+        " Today's payment is shown in #{charged_currency}, the currency you were charged in."
+      end
+
+      { label: nil, value: note }
     end
 
     def upcoming_price_attribute(purchase)
