@@ -132,6 +132,17 @@ describe Serr::SellerRecords do
     expect(records(Date.new(2025, 7, 1), later_rates).map(&:id)).not_to include(foreign.external_id)
   end
 
+  it "keeps only the sellers in Australia when asked for residents only" do
+    foreign = seller_in("United States")
+    sale(created_at: Time.utc(2024, 8, 1), link: create(:product, user: foreign), country: "Australia")
+    sale(created_at: Time.utc(2024, 8, 1), country: "United States")
+
+    residents = described_class.new(period_start:, aud_per_usd_by_quarter: rates, residents_only: true).each.map(&:id)
+
+    expect(residents).to eq([seller.external_id])
+    expect(records.map(&:id)).to contain_exactly(seller.external_id, foreign.external_id)
+  end
+
   it "leaves out a substantial supplier, pro-rating the threshold for a seller new in the period" do
     sale(created_at: Time.utc(2024, 8, 1), price_cents: 70_000_000)
     newcomer = seller_in("Australia")

@@ -1,0 +1,43 @@
+name: Provenance readiness
+
+# CONTRIBUTING.md ("AI provenance") asks every change to name the model that wrote it, who served
+# that model, and the prompts it was given. This repo squash-merges with the PR description as the
+# commit message, so the block this job asks for at the end of the description is what lands on
+# `main` as git trailers. The check is named `provenance/ready` and comes from
+# bin/ai-provenance-check, which also refuses a prompt that holds an email address, a phone number
+# or anything shaped like a credential.
+#
+# The PR is read through the API rather than the event payload, so the check reflects the body as it
+# is NOW — editing the description re-runs it, with no push. A draft is skipped (it cannot merge) and
+# the check re-runs on ready_for_review.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request to check
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  provenance:
+    name: provenance/ready
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # A check whose parser is broken reports green for every PR, so prove the grammar first.
+      - name: Self-test the provenance grammar
+        run: python3 bin/ai-provenance-check --self-test
+      - name: Check the provenance block
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+        run: |
+          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body,isDraft > pr.json
+          python3 bin/ai-provenance-check pr.json

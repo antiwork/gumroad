@@ -10,6 +10,18 @@ describe UpdateProductFilesArchiveWorker, :vcr do
       allow(Rails).to receive(:env).and_return(ActiveSupport::StringInquirer.new("production"))
     end
 
+    it "defers a folder build on the long queue when another run holds its lock" do
+      freeze_time
+      archive = create(:product).product_files_archives.create!(folder_id: SecureRandom.uuid)
+      $redis.set(described_class.lock_key(archive.id), "other-run")
+      described_class.jobs.clear
+
+      described_class.new.perform(archive.id)
+
+      expect(described_class).to have_enqueued_sidekiq_job(archive.id).in(described_class::LOCKED_RETRY_DELAY)
+      expect(described_class.jobs.last["queue"]).to eq("long")
+    end
+
     context "when rich content provider is not present" do
       before do
         installment = create(:installment)

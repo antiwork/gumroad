@@ -315,6 +315,27 @@ check(
   expect_specs: %w[spec/models/widget_spec.rb],
 )
 
+# bin/ai-provenance-check is python and carries its own --self-test, which the
+# Provenance readiness job runs on every PR. It is not rspec's to run, so a diff
+# touching it must not report a mapping gap the way an unmapped helper would.
+check(
+  "provenance check, its workflow and the PR template do not escalate",
+  base_files: {
+    ".github/workflows/provenance-readiness.yml" => "old",
+    "bin/ai-provenance-check" => "old",
+    ".github/pull_request_template.md" => "old",
+    "app/models/widget.rb" => "old",
+    "spec/models/widget_spec.rb" => SPEC_STUB,
+  },
+  head_files: {
+    ".github/workflows/provenance-readiness.yml" => "new",
+    "bin/ai-provenance-check" => "new",
+    ".github/pull_request_template.md" => "new",
+    "app/models/widget.rb" => "new",
+  },
+  expect_specs: %w[spec/models/widget_spec.rb],
+)
+
 # tests.yml is the suite itself and must still force the full suite.
 check(
   "tests.yml still escalates",

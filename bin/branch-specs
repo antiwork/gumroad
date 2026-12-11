@@ -954,6 +954,11 @@ changed.each do |path|
   elsif path == "bin/classify-main-spec-failure" || path == "spec/bin/classify_main_spec_failure_test.rb"
     # Same: standalone ruby (ruby spec/bin/classify_main_spec_failure_test.rb), not rspec.
     next
+  elsif path == "bin/ai-provenance-check"
+    # Python, not ruby. Its tests are its own --self-test, run by the Provenance
+    # readiness job on every PR (provenance-readiness.yml), so there is no rspec
+    # file for it and none should be selected.
+    next
   elsif path == "bin/verification-marker-check" || path == "spec/bin/verification_marker_check_test.rb"
     # Same: standalone ruby (ruby spec/bin/verification_marker_check_test.rb), which the
     # Verification readiness job runs on every PR.
