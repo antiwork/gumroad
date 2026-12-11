@@ -902,18 +902,28 @@ describe AlertOnStaleBlocksHoldingEstablishedBuyersJob do
   end
 
   describe "sweeping the backlog across runs" do
+    def saved_cursor
+      $redis.get(RedisKey.stale_block_sweep_cursor)
+    end
+
+    def cursor_for(block)
+      "#{block.blocked_at.utc.iso8601(6)}|#{block.id}"
+    end
+
     # The whole point of gp#1746: a fixed page re-reports the same blocks forever and never reaches
     # the rest. Each run must resume past what the previous one judged.
     it "resumes after the block the previous run stopped at" do
       settled_purchases(established_count)
       settled_purchases(established_count, buyer_email: "second@example.com")
-      first = block_email
+      first = block_email(blocked_at: 2.years.ago)
       block_email("second@example.com", blocked_at: 1.year.ago)
 
       stub_const("#{described_class}::MAX_CANDIDATES_SCANNED", 1)
 
-      expect(message).to include(email)
-      expect($redis.get(RedisKey.stale_block_sweep_cursor).to_i).to eq(first.id)
+      first_message = message
+      expect(first_message).to include(email)
+      expect(first_message).not_to include("second@example.com")
+      expect(saved_cursor).to end_with("|#{first.id}")
 
       # Second run: the first block is behind the cursor, so the next one surfaces.
       second_message = message
@@ -921,13 +931,73 @@ describe AlertOnStaleBlocksHoldingEstablishedBuyersJob do
       expect(second_message).not_to include(email)
     end
 
+    # gp#5766: the sweep used to walk ids ascending, so an old block with a high id (the row reused
+    # or created late) waited behind every newer block with a lower id. It now walks oldest first.
+    it "judges the oldest block first even when its id is higher" do
+      settled_purchases(established_count)
+      settled_purchases(established_count, buyer_email: "newer@example.com")
+      newer = block_email("newer@example.com", blocked_at: 1.month.ago)
+      older = block_email(blocked_at: 4.years.ago)
+      expect(older.id).to be > newer.id
+
+      stub_const("#{described_class}::MAX_CANDIDATES_SCANNED", 1)
+
+      first_message = message
+      expect(first_message).to include(email)
+      expect(first_message).not_to include("newer@example.com")
+      expect(saved_cursor).to end_with("|#{older.id}")
+    end
+
+    it "breaks ties on blocked_at by id" do
+      settled_purchases(established_count)
+      settled_purchases(established_count, buyer_email: "twin@example.com")
+      at = 2.years.ago.change(usec: 0)
+      first = block_email(blocked_at: at)
+      block_email("twin@example.com", blocked_at: at)
+
+      stub_const("#{described_class}::MAX_CANDIDATES_SCANNED", 1)
+
+      expect(message).to include(email)
+      expect(saved_cursor).to eq("#{at.utc.iso8601(6)}|#{first.id}")
+
+      second_message = message
+      expect(second_message).to include("twin@example.com")
+      expect(second_message).not_to include(email)
+    end
+
+    it "keeps the position of the last block even when that block was cleared in the run" do
+      settled_purchases(established_count)
+      settled_purchases(established_count, buyer_email: "later@example.com")
+      block = block_email(blocked_at: 3.years.ago)
+      blocked_at = block.blocked_at
+      block_email("later@example.com", blocked_at: 1.year.ago)
+
+      stub_const("#{described_class}::MAX_CANDIDATES_SCANNED", 1)
+
+      expect(message).to include(email, "cleared")
+      expect(block.reload.blocked_at).to be_nil
+      expect(saved_cursor).to eq("#{blocked_at.utc.iso8601(6)}|#{block.id}")
+      expect(message).to include("later@example.com")
+    end
+
     it "wraps to the start once it runs out of blocks" do
       settled_purchases(established_count)
       block = block_email
-      $redis.set(RedisKey.stale_block_sweep_cursor, block.id)
+      $redis.set(RedisKey.stale_block_sweep_cursor, cursor_for(block))
 
       # Nothing past the cursor, so the sweep restarts rather than reporting nothing forever.
       expect(message).to include(email)
+    end
+
+    # The cursor held a bare id while the sweep was ordered by id. Reading one starts from the oldest
+    # block rather than raising or skipping.
+    it "starts from the oldest block when the saved cursor is the old bare id" do
+      settled_purchases(established_count)
+      block = block_email
+      $redis.set(RedisKey.stale_block_sweep_cursor, (block.id + 1000).to_s)
+
+      expect(message).to include(email)
+      expect(saved_cursor).to end_with("|#{block.id}")
     end
 
     # gp#1746 P1: the cursor used to be saved right after fetching the page, before the history
@@ -940,12 +1010,12 @@ describe AlertOnStaleBlocksHoldingEstablishedBuyersJob do
       allow(Purchase).to receive(:successful).and_raise("boom")
 
       expect { described_class.new.perform }.to raise_error("boom")
-      expect($redis.get(RedisKey.stale_block_sweep_cursor)).to be_nil
+      expect(saved_cursor).to be_nil
 
       # Retry re-scans the same block instead of skipping it, now that the query works again.
       allow(Purchase).to receive(:successful).and_call_original
       expect(message).to include(email)
-      expect($redis.get(RedisKey.stale_block_sweep_cursor).to_i).to eq(block.id)
+      expect(saved_cursor).to end_with("|#{block.id}")
     end
   end
 

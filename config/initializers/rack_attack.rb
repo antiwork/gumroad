@@ -530,6 +530,13 @@ class Rack::Attack
                             requests: 10,
                             period: 60.seconds
 
+  # The re-auth code for a scheduled Relaunch send is checked here, so it is throttled like the login one.
+  # 10 requests per 60 seconds (per IP)
+  throttle_by_ip_for_period path: "/internal/relaunch",
+                            method: :post,
+                            requests: 10,
+                            period: 60.seconds
+
   # Throttle media embed lookups, which fetch the pages sellers paste
   # 60 requests per 60 seconds (per IP)
   throttle_by_ip_for_period path: "/internal/media_embed",

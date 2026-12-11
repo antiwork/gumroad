@@ -29,15 +29,17 @@ import { createPlayer, type VideoPlayer } from "$app/utils/videoPlayer";
 import { Button, NavigationButton } from "$app/components/Button";
 import { AudioPlayerContainer } from "$app/components/DownloadPage/AudioPlayerContainer";
 import { useIsMobileAppView, useMediaUrls, usePurchaseInfo } from "$app/components/DownloadPage/WithContent";
-import { FileRowContent } from "$app/components/FileRowContent";
+import { FileKindIcon, FileRowContent } from "$app/components/FileRowContent";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { Modal } from "$app/components/Modal";
 import { PlayVideoIcon } from "$app/components/PlayVideoIcon";
 import { ProgressPie } from "$app/components/ProgressPie";
 import { showAlert } from "$app/components/server-components/Alert";
 import { Fieldset, FieldsetDescription } from "$app/components/ui/Fieldset";
+import { InlineList } from "$app/components/ui/InlineList";
 import { Input } from "$app/components/ui/Input";
 import { LinkButton } from "$app/components/ui/LinkButton";
+import { ProductCard, ProductCardFigure, ProductCardHeader } from "$app/components/ui/ProductCard";
 import { Row, RowActions, RowContent, RowDetails, Rows } from "$app/components/ui/Rows";
 import { useOnOutsideClick } from "$app/components/useOnOutsideClick";
 import { isMobileAppAudioPlayerInfo, useReactNativeMessage } from "$app/components/useReactNativeMessage";
@@ -178,6 +180,7 @@ export const FileRow = ({
   isTreeItem = true,
   collapsed: initialCollapsed = false,
   reserveThumbnailSlot = false,
+  card = false,
   className,
 }: {
   file: FileItem;
@@ -187,6 +190,8 @@ export const FileRow = ({
   isTreeItem?: boolean;
   collapsed?: boolean;
   reserveThumbnailSlot?: boolean;
+  // A tile in a grid page: the same controls and drawers as the row, under the file's thumbnail.
+  card?: boolean;
   className?: string | undefined;
 }) => {
   const isMobileAppWebView = useIsMobileAppView();
@@ -255,6 +260,221 @@ export const FileRow = ({
   const viewUrl = file.view_url ?? null;
   const imageThumbnailUrl = imageThumbnailUrlFor(file);
 
+  const details = (
+    <>
+      {/* A hostable build is a zip a browser runs, not a document to read in place, so the
+          row says what it is before the buyer downloads it. */}
+      {file.web_build ? <li>Web app, version {file.web_build.number}</li> : null}
+
+      {file.extension ? <li>{file.extension}</li> : null}
+
+      {externalLinkUrl ? <li>{externalLinkUrl}</li> : null}
+
+      {file.file_size ? <li>{FileUtils.getFullFileSizeString(file.file_size)}</li> : null}
+
+      {file.pagelength ? (
+        <li>
+          {file.pagelength} {file.pagelength === 1 ? "page" : "pages"}
+        </li>
+      ) : null}
+
+      {file.isbn ? <li>ISBN: {file.isbn}</li> : null}
+
+      {file.duration ? <li>{humanizedDuration(file.duration)}</li> : null}
+    </>
+  );
+
+  const actions = (
+    <>
+      {file.latest_media_location && file.content_length ? (
+        <div>
+          <ProgressPie progress={file.latest_media_location.location / file.content_length} />
+        </div>
+      ) : null}
+
+      {/* A game wants the whole window and the keyboard, so it gets its own tab, like Watch. Not
+          wrapped in TrackClick: in the mobile apps that hands the tap to native file handling. */}
+      {canPlayWebBuild ? (
+        <NavigationButton
+          color="primary"
+          href={Routes.url_redirect_play_path(purchaseInfo.token)}
+          target="_blank"
+          onClick={() => void trackUserActionEvent("play_click")}
+        >
+          Play
+        </NavigationButton>
+      ) : null}
+
+      {downloadButton}
+
+      {viewUrl ? <Button onClick={() => setIsViewingImage(true)}>View</Button> : null}
+
+      {!isEmbed && streamUrl != null ? (
+        <TrackClick eventName="stream_click" file={file} resumeAt={resumeLocation || 0} contentLength={file.duration}>
+          <NavigationButton color="primary" href={streamUrl} target="_blank">
+            {isFinishedMediaLocation(file.latest_media_location?.location, file.content_length ?? file.duration)
+              ? "Watch again"
+              : "Watch"}
+          </NavigationButton>
+        </TrackClick>
+      ) : null}
+
+      {isEmbeddedVideo && isCollapsed ? (
+        <Button color="primary" onClick={() => setIsCollapsed(false)}>
+          Play
+        </Button>
+      ) : null}
+
+      {externalLinkUrl !== null ? (
+        <TrackClick eventName="external_link_click" file={file}>
+          <NavigationButton color="primary" href={externalLinkUrl} target="_blank">
+            Open
+          </NavigationButton>
+        </TrackClick>
+      ) : null}
+
+      {FileUtils.isAudioExtension(file.extension) ? (
+        <TrackClick eventName="play_click" file={file}>
+          <Button
+            color={isShowingAudioDrawer ? undefined : "primary"}
+            aria-label="Play Button"
+            disabled={isFetchingMediaUrls}
+            onClick={asyncVoid(async () => {
+              if (mediaUrls.length === 0) {
+                try {
+                  await fetchMediaUrls();
+                  playAudio();
+                } catch (e) {
+                  assertResponseError(e);
+                  showAlert("Sorry, something went wrong. Please try again.", "error");
+                }
+              } else {
+                playAudio();
+              }
+            })}
+          >
+            {isShowingAudioDrawer
+              ? "Close"
+              : isFinishedMediaLocation(file.latest_media_location?.location, file.content_length ?? file.duration)
+                ? "Play again"
+                : "Play"}
+          </Button>
+        </TrackClick>
+      ) : null}
+
+      {file.kindle_data != null && !file.processing ? (
+        <TrackClick eventName="send_to_kindle_click" file={file}>
+          <Button color="kindle" onClick={toggleKindleDrawer}>
+            <Amazon pack="brands" className="size-5" />
+            Send to Kindle
+          </Button>
+        </TrackClick>
+      ) : null}
+
+      {/* Reading signs the unstamped original, so it stays clickable while a stamped copy is
+          being prepared — which is the only action a stream_only PDF has. */}
+      {file.read_url != null ? (
+        <NativeAppLink file={file}>
+          <NavigationButton color="primary" href={file.read_url}>
+            {file.latest_media_location != null && file.latest_media_location.location === file.content_length
+              ? "Read again"
+              : "Read"}
+          </NavigationButton>
+        </NativeAppLink>
+      ) : null}
+    </>
+  );
+
+  const drawers = (
+    <>
+      {viewUrl ? (
+        <Modal
+          open={isViewingImage}
+          onClose={() => setIsViewingImage(false)}
+          title={file.file_name}
+          footer={downloadButton}
+          className="max-w-[calc(100vw-2rem)] max-sm:w-[calc(100vw-2rem)]"
+        >
+          <OriginalImage src={viewUrl} alt={file.file_name} />
+        </Modal>
+      ) : null}
+
+      {FileUtils.isAudioExtension(file.extension) && isShowingAudioDrawer ? (
+        <RowDetails className="drawer">
+          <AudioPlayerContainer
+            fileId={file.id}
+            playingAudioForId={playingAudioForId}
+            setPlayingAudioForId={setPlayingAudioForId}
+            resumeLocation={resumeLocation}
+            setResumeLocation={setResumeLocation}
+            contentLength={file.content_length}
+          />
+        </RowDetails>
+      ) : null}
+
+      {file.kindle_data != null && isShowingKindleDrawer ? (
+        <SendToKindleContainer
+          fileId={file.id}
+          email={file.kindle_data.email}
+          token={purchaseInfo.token}
+          onDone={closeKindleDrawer}
+        />
+      ) : null}
+
+      {shouldShowSubtitlesForFile(file) ? (
+        <RowDetails role="group" className={classNames({ hidden: !isExpanded && !card })}>
+          <Rows role="list">
+            {file.subtitle_files?.map((subtitleFile) => (
+              <SubtitleRow key={subtitleFile.url} subtitleFile={subtitleFile} />
+            ))}
+          </Rows>
+        </RowDetails>
+      ) : null}
+
+      {file.description?.trim() ? <p style={{ whiteSpace: "pre-wrap" }}>{file.description}</p> : null}
+    </>
+  );
+
+  if (card) {
+    // A video's own still counts too; the tile links to the player instead of embedding one.
+    const cardThumbnailUrl = imageThumbnailUrl ?? (streamUrl ? file.thumbnail_url : null);
+    return (
+      <ProductCard role="listitem" className={classNames("h-full hover:shadow-none", className)}>
+        <ProductCardFigure
+          className={classNames(
+            "tailwind-override aspect-4/3",
+            "bg-none",
+            cardThumbnailUrl ? null : "flex items-center justify-center bg-active-bg",
+          )}
+        >
+          {cardThumbnailUrl ? (
+            <img src={cardThumbnailUrl} alt="" />
+          ) : (
+            <FileKindIcon extension={file.extension} className="size-10" />
+          )}
+        </ProductCardFigure>
+        <ProductCardHeader className="border-b-0">
+          <div>
+            <h4 className="line-clamp-2 wrap-anywhere">
+              {file.extension === "URL" && externalLinkUrl ? (
+                <a href={externalLinkUrl} target="_blank" rel="noopener noreferrer">
+                  {file.file_name}
+                </a>
+              ) : (
+                file.file_name
+              )}
+            </h4>
+            <InlineList className="text-sm">{details}</InlineList>
+          </div>
+          {/* Stacked at the card's full width: sized to their labels, the buttons of a narrow card
+              wrapped into a ragged column. */}
+          <RowActions className="mt-auto flex-col flex-nowrap items-stretch">{actions}</RowActions>
+          {drawers}
+        </ProductCardHeader>
+      </ProductCard>
+    );
+  }
+
   return (
     <Row
       className={cx({ embed: isEmbed }, className)}
@@ -293,176 +513,13 @@ export const FileRow = ({
           hideIcon={isEmbeddedVideo}
           thumbnailUrl={imageThumbnailUrl}
           reserveThumbnailSlot={reserveThumbnailSlot}
-          details={
-            <>
-              {/* A hostable build is a zip a browser runs, not a document to read in place, so the
-                  row says what it is before the buyer downloads it. */}
-              {file.web_build ? <li>Web app, version {file.web_build.number}</li> : null}
-
-              {file.extension ? <li>{file.extension}</li> : null}
-
-              {externalLinkUrl ? <li>{externalLinkUrl}</li> : null}
-
-              {file.file_size ? <li>{FileUtils.getFullFileSizeString(file.file_size)}</li> : null}
-
-              {file.pagelength ? (
-                <li>
-                  {file.pagelength} {file.pagelength === 1 ? "page" : "pages"}
-                </li>
-              ) : null}
-
-              {file.isbn ? <li>ISBN: {file.isbn}</li> : null}
-
-              {file.duration ? <li>{humanizedDuration(file.duration)}</li> : null}
-            </>
-          }
+          details={details}
         />
       </RowContent>
 
-      <RowActions className={cx({ "max-sm:flex-col max-sm:items-stretch": canPlayWebBuild })}>
-        {file.latest_media_location && file.content_length ? (
-          <div>
-            <ProgressPie progress={file.latest_media_location.location / file.content_length} />
-          </div>
-        ) : null}
+      <RowActions className={cx({ "max-sm:flex-col max-sm:items-stretch": canPlayWebBuild })}>{actions}</RowActions>
 
-        {/* A game wants the whole window and the keyboard, so it gets its own tab, like Watch. Not
-            wrapped in TrackClick: in the mobile apps that hands the tap to native file handling. */}
-        {canPlayWebBuild ? (
-          <NavigationButton
-            color="primary"
-            href={Routes.url_redirect_play_path(purchaseInfo.token)}
-            target="_blank"
-            onClick={() => void trackUserActionEvent("play_click")}
-          >
-            Play
-          </NavigationButton>
-        ) : null}
-
-        {downloadButton}
-
-        {viewUrl ? <Button onClick={() => setIsViewingImage(true)}>View</Button> : null}
-
-        {!isEmbed && streamUrl != null ? (
-          <TrackClick eventName="stream_click" file={file} resumeAt={resumeLocation || 0} contentLength={file.duration}>
-            <NavigationButton color="primary" href={streamUrl} target="_blank">
-              {isFinishedMediaLocation(file.latest_media_location?.location, file.content_length ?? file.duration)
-                ? "Watch again"
-                : "Watch"}
-            </NavigationButton>
-          </TrackClick>
-        ) : null}
-
-        {isEmbeddedVideo && isCollapsed ? (
-          <Button color="primary" onClick={() => setIsCollapsed(false)}>
-            Play
-          </Button>
-        ) : null}
-
-        {externalLinkUrl !== null ? (
-          <TrackClick eventName="external_link_click" file={file}>
-            <NavigationButton color="primary" href={externalLinkUrl} target="_blank">
-              Open
-            </NavigationButton>
-          </TrackClick>
-        ) : null}
-
-        {FileUtils.isAudioExtension(file.extension) ? (
-          <TrackClick eventName="play_click" file={file}>
-            <Button
-              color={isShowingAudioDrawer ? undefined : "primary"}
-              aria-label="Play Button"
-              disabled={isFetchingMediaUrls}
-              onClick={asyncVoid(async () => {
-                if (mediaUrls.length === 0) {
-                  try {
-                    await fetchMediaUrls();
-                    playAudio();
-                  } catch (e) {
-                    assertResponseError(e);
-                    showAlert("Sorry, something went wrong. Please try again.", "error");
-                  }
-                } else {
-                  playAudio();
-                }
-              })}
-            >
-              {isShowingAudioDrawer
-                ? "Close"
-                : isFinishedMediaLocation(file.latest_media_location?.location, file.content_length ?? file.duration)
-                  ? "Play again"
-                  : "Play"}
-            </Button>
-          </TrackClick>
-        ) : null}
-
-        {file.kindle_data != null && !file.processing ? (
-          <TrackClick eventName="send_to_kindle_click" file={file}>
-            <Button color="kindle" onClick={toggleKindleDrawer}>
-              <Amazon pack="brands" className="size-5" />
-              Send to Kindle
-            </Button>
-          </TrackClick>
-        ) : null}
-
-        {/* Reading signs the unstamped original, so it stays clickable while a stamped copy is
-            being prepared — which is the only action a stream_only PDF has. */}
-        {file.read_url != null ? (
-          <NativeAppLink file={file}>
-            <NavigationButton color="primary" href={file.read_url}>
-              {file.latest_media_location != null && file.latest_media_location.location === file.content_length
-                ? "Read again"
-                : "Read"}
-            </NavigationButton>
-          </NativeAppLink>
-        ) : null}
-      </RowActions>
-
-      {viewUrl ? (
-        <Modal
-          open={isViewingImage}
-          onClose={() => setIsViewingImage(false)}
-          title={file.file_name}
-          footer={downloadButton}
-          className="max-w-[calc(100vw-2rem)] max-sm:w-[calc(100vw-2rem)]"
-        >
-          <OriginalImage src={viewUrl} alt={file.file_name} />
-        </Modal>
-      ) : null}
-
-      {FileUtils.isAudioExtension(file.extension) && isShowingAudioDrawer ? (
-        <RowDetails className="drawer">
-          <AudioPlayerContainer
-            fileId={file.id}
-            playingAudioForId={playingAudioForId}
-            setPlayingAudioForId={setPlayingAudioForId}
-            resumeLocation={resumeLocation}
-            setResumeLocation={setResumeLocation}
-            contentLength={file.content_length}
-          />
-        </RowDetails>
-      ) : null}
-
-      {file.kindle_data != null && isShowingKindleDrawer ? (
-        <SendToKindleContainer
-          fileId={file.id}
-          email={file.kindle_data.email}
-          token={purchaseInfo.token}
-          onDone={closeKindleDrawer}
-        />
-      ) : null}
-
-      {shouldShowSubtitlesForFile(file) ? (
-        <RowDetails role="group" className={classNames({ hidden: !isExpanded })}>
-          <Rows role="list">
-            {file.subtitle_files?.map((subtitleFile) => (
-              <SubtitleRow key={subtitleFile.url} subtitleFile={subtitleFile} />
-            ))}
-          </Rows>
-        </RowDetails>
-      ) : null}
-
-      {file.description?.trim() ? <p style={{ whiteSpace: "pre-wrap" }}>{file.description}</p> : null}
+      {drawers}
     </Row>
   );
 };
@@ -702,7 +759,7 @@ const VideoEmbedPreview = ({
   const [didPlayerFailToLoad, setDidPlayerFailToLoad] = React.useState(false);
   const duration = React.useRef(0);
   const videoPlayerId = `video-player-${file.id}`;
-  const { purchaseId, redirectId } = usePurchaseInfo();
+  const { purchaseId, redirectId, token, videoCastingEnabled } = usePurchaseInfo();
   const [allMediaUrls] = useMediaUrls();
   const mediaUrls = allMediaUrls[file.id] ?? [];
   const trackMediaLocation = React.useCallback((position: number) => {
@@ -746,6 +803,7 @@ const VideoEmbedPreview = ({
             label: subtitleFile.language,
             kind: "captions",
           })),
+          castSourceUrl: videoCastingEnabled ? Routes.url_redirect_cast_source_path(token, file.id) : undefined,
         },
       ],
     })

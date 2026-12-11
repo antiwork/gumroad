@@ -21,6 +21,13 @@
 # without burning the resume marker. Four hours of that window left a mid-send kill
 # looking "running" until the next cron past the stall threshold.
 #
+# The six-hourly scan only looks at blasts requested more than STALL_THRESHOLD ago, so a blast
+# killed mid-send waited four to ten hours for it. The quick scan (`perform("quick")`, every
+# 15 minutes) closes that gap for the one shape that is cheap to prove: a blast that started
+# delivering, has been silent for EMAIL_ACTIVITY_THRESHOLD, and has no visible sender. It shares
+# the guards and the once-per-blast marker below, never emails, and leaves every held row and
+# every blast that never delivered (a lost enqueue, a quota deferral) to the full scan.
+#
 # The exception is a blast whose sender handed every recipient over and then died before
 # stamping `completed_at` (gumroad-private#2250). Resuming that one cannot double-send, so it
 # skips the guards above — see `resolve_action`.
@@ -77,7 +84,7 @@ class AlertOnStalledPostEmailBlastsJob
   # scan in reserve because a resume marker holds a blast for one stall window.
   def self.auto_resume_eligible?(blast)
     return false unless Feature.active?(:auto_resume_stalled_post_blasts)
-    return false if blast.completed_at.present? || blast.expired_at.present? || blast.requested_at.nil? || blast.to_non_openers?
+    return false if blast.completed_at.present? || blast.expired_at.present? || blast.requested_at.nil? || blast.resend?
     return false unless blast.requested_at > (LOOKBACK - 2 * SCAN_INTERVAL).ago
 
     blast.requested_at > (AUTO_RESUME_WINDOW - SCAN_INTERVAL).ago || recipients_still_owed?(blast)
@@ -93,7 +100,15 @@ class AlertOnStalledPostEmailBlastsJob
     pending.present? && pending.to_i.positive?
   end
 
-  def perform
+  QUICK_MODE = "quick"
+
+  # Acted-on outcomes of the quick scan. Anything else (held, running, deferred) is the full
+  # scan's to report, so the quick scan adds no mail and no new reason to page.
+  QUICK_RESUME_ACTIONS = [:resumed, :resumed_to_complete, :ended_unsendable_post].freeze
+
+  def perform(mode = nil)
+    return perform_quick if mode == QUICK_MODE
+
     begin
       expire_abandoned_blasts
     rescue => e
@@ -112,6 +127,32 @@ class AlertOnStalledPostEmailBlastsJob
   end
 
   private
+    # Silent unless the flag is live: without auto-resume there is nothing for it to do that the
+    # full scan does not already report.
+    def perform_quick
+      return unless Feature.active?(:auto_resume_stalled_post_blasts)
+
+      silent_since = EMAIL_ACTIVITY_THRESHOLD.ago
+      candidates = PostEmailBlast
+        .includes(:post)
+        .where(completed_at: nil, expired_at: nil)
+        .where(requested_at: AUTO_RESUME_WINDOW.ago..silent_since)
+        .where(last_email_delivered_at: ...silent_since)
+        .order(requested_at: :desc)
+        .limit(MAX_CANDIDATES_SCANNED)
+        .to_a
+      return if candidates.empty?
+
+      dispositions_for(candidates).each do |entry|
+        next unless entry[:disposition].in?([:dead, :unaccounted])
+
+        action = resolve_action(entry, live: true)
+        next unless action.in?(QUICK_RESUME_ACTIONS)
+
+        Rails.logger.info("AlertOnStalledPostEmailBlastsJob quick scan: #{action} blast #{entry[:blast].id}")
+      end
+    end
+
     # The scan below stops at LOOKBACK, so a blast that lost its job and aged past it would stay
     # unfinished forever. Older blasts were ended once by Onetime::ExpireAbandonedPostEmailBlasts.
     def expire_abandoned_blasts
@@ -142,12 +183,16 @@ class AlertOnStalledPostEmailBlastsJob
       candidates = candidates.first(MAX_CANDIDATES_SCANNED)
       return { stalled: [], truncated: } if candidates.empty?
 
+      { stalled: dispositions_for(candidates), truncated: }
+    end
+
+    def dispositions_for(candidates)
       @dead_entries = dead_blast_entries
       busy = busy_blast_ids
       retrying = retrying_blast_ids
       queued = queued_blast_ids
 
-      stalled = candidates.map do |blast|
+      candidates.map do |blast|
         disposition =
           if last_email_recent?(blast) || busy.include?(blast.id) then :running
           elsif queued.include?(blast.id) then :queued
@@ -159,8 +204,6 @@ class AlertOnStalledPostEmailBlastsJob
 
         { blast:, disposition: }
       end
-
-      { stalled:, truncated: }
     end
 
     # Held rows still need a human, and while the flag is live are the ONLY reason this job
@@ -205,7 +248,7 @@ class AlertOnStalledPostEmailBlastsJob
 
       # A DEAD entry proves its attempt chain ended; UNACCOUNTED can hide a live sender, and a
       # concurrent duplicate double-delivers a non-opener resend.
-      return :held_non_opener if entry[:disposition] == :unaccounted && blast.to_non_openers?
+      return :held_non_opener if entry[:disposition] == :unaccounted && blast.resend?
       # Recipients still owed cannot double-send (SentPostEmail unique / per-blast sent set),
       # so a late resume is the remaining delivery, not a time-boxed surprise.
       # A deferral whose time has passed means the scheduled job is late or lost. The quota

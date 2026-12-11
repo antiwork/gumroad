@@ -108,6 +108,18 @@ For certain jurisdictions, customers may be exempt from taxes if they provide so
 
 Validation of these tax identification numbers is handled within the `SalesTaxCalculator` class, as well as a few other places. We use different validation services for different jurisdictions. Eventually, we will want to consolidate these validations into a single dependency, probably using Tax ID Pro, which is used for most jurisdictions as of this writing.
 
+### Where Gumroad Does Not Register
+
+Gumroad registers and remits tax in a jurisdiction only when it can register and file **directly**, as a non-resident, on that jurisdiction's own portal. Gumroad does not register through a resident tax representative, fiscal agent or local filing firm whose fees are out of proportion to Gumroad's sales into that jurisdiction. Where direct registration is not allowed, Gumroad does not register there.
+
+Why: in a small market, a resident representative's yearly fee plus a fee per filing can cost a large share of the sales into that country before any tax is paid, and it adds a third party that answers to the authority for Gumroad's returns and payments. Taxes are owed on top of that cost whoever files.
+
+Jurisdictions under this rule:
+
+- **Uganda** (since December 2026). The Uganda Revenue Authority asked Gumroad to register for VAT and the digital services tax. Uganda requires a non-resident to have a resident tax representative, and the quoted cost of one was out of proportion to Gumroad's Ugandan sales. Gumroad told the authority it will register directly or not at all, and asked it to confirm whether direct registration without a representative is allowed. Until that changes, Uganda is not in any tax collection list and there is no `collect_tax_ug` flag.
+
+For engineers and agents: do not add a country listed here to `Compliance::Countries` tax lists, enable a `collect_tax_<code>` flag for it, or build tax reporting for it, unless this section has been updated first. When a new jurisdiction asks Gumroad to register, apply the same test: can Gumroad register and file directly, and is the cost of compliance proportionate to sales there?
+
 ## The Future Goals of Gumroad from a Tax Collection Context
 
 The launch of Merchant of Record greatly simplified Gumroad's tax collection requirements, as well as the Gumroad offer to creators. It opened up the door for more simplification of the product. The following sections will enumerate over these opportunities.

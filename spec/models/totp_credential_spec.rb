@@ -63,6 +63,12 @@ describe TotpCredential do
       travel_to(65.seconds.ago) { code = credential.otp_code }
       expect(credential.verify_code(code)).to be false
     end
+
+    it "returns false rather than raising for a non-String code" do
+      expect(credential.verify_code([""])).to be false
+      expect(credential.verify_code(["123456"])).to be false
+      expect(credential.verify_code({ "a" => "1" })).to be false
+    end
   end
 
   describe "#totp_provisioning_uri" do

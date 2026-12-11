@@ -63,7 +63,7 @@ class ReceiptPresenter::PaymentInfo
         # Free lines have no presentment row to read from; they moved no money in
         # either currency, so they contribute zero to every document sum.
         next 0 if purchase.is_free_trial_purchase? || purchase.total_transaction_cents.to_i.zero?
-        presentment_currency.present? ? purchase.purchase_presentment.presentment_shipping_cents : purchase.shipping_cents
+        presentment_currency.present? ? purchase.document_shipping_cents : purchase.shipping_cents
       end
 
       {
@@ -80,7 +80,7 @@ class ReceiptPresenter::PaymentInfo
       next 0 if purchase.is_free_trial_purchase? || purchase.total_transaction_cents.to_i.zero?
       # Net of refunds in both currencies: a standalone VAT refund (valid VAT ID supplied
       # at invoice time) must not leave the invoice claiming we still hold that tax.
-      presentment_currency.present? ? purchase.buyer_presentment_non_refunded_tax_cents : purchase.non_refunded_tax_amount
+      presentment_currency.present? ? purchase.document_non_refunded_tax_cents : purchase.non_refunded_tax_amount
     end
     # Show zero for free trials, single-item purchases
     return if amount_cents.zero? && chargeable.multi_item_charge?
@@ -117,6 +117,7 @@ class ReceiptPresenter::PaymentInfo
       [
         upcoming_payment_heading_attribute,
         upcoming_price_attributes,
+        upcoming_currency_attribute,
       ].flatten.compact
     end
   end
@@ -164,7 +165,21 @@ class ReceiptPresenter::PaymentInfo
     def usd_currency_note
       return if presentment_currency.present?
 
+      # A PayPal capture in the seller's non-USD PayPal currency, stated here in USD because it
+      # predates the charge-currency snapshot or has a refund without one: the amounts are USD,
+      # the charge was not.
+      charge_currencies = chargeable.successful_purchases.filter_map(&:paypal_charge_currency).uniq
+      if charge_currencies.any?
+        names = charge_currencies.map { currency_name(_1) }.to_sentence
+        return "This payment was charged in #{names}; the amounts above are shown in United States Dollars. Your bank or financial institution may apply their own fees for currency conversion."
+      end
+
       "All charges are processed in United States Dollars. Your bank or financial institution may apply their own fees for currency conversion."
+    end
+
+    def currency_name(currency)
+      name = Money::Currency.find(currency)&.name
+      name.present? ? "#{name} (#{currency.upcase})" : currency.upcase
     end
 
     def credit_card_note
@@ -197,7 +212,7 @@ class ReceiptPresenter::PaymentInfo
       amount_cents = 0
       if !purchase.is_free_trial_purchase?
         amount_cents = if presentment_currency.present?
-          purchase.buyer_presentment_price_cents
+          purchase.document_price_cents
         else
           get_usd_cents(
             purchase.displayed_price_currency_type,
@@ -262,7 +277,7 @@ class ReceiptPresenter::PaymentInfo
 
       amount_cents = chargeable.successful_purchases.sum do |purchase|
         next 0 if purchase.is_free_trial_purchase? || purchase.total_transaction_cents.to_i.zero?
-        presentment_currency.present? ? purchase.buyer_presentment_total_cents : purchase.total_transaction_cents
+        presentment_currency.present? ? purchase.document_total_cents : purchase.total_transaction_cents
       end
       {
         label: "Amount paid",
@@ -310,13 +325,43 @@ class ReceiptPresenter::PaymentInfo
     end
 
     def upcoming_price_attributes
-      @_upcoming_price_attributes ||= chargeable
+      @_upcoming_price_attributes ||= upcoming_price_attributes_by_purchase.values
+    end
+
+    def upcoming_price_attributes_by_purchase
+      @_upcoming_price_attributes_by_purchase ||= chargeable
         .successful_purchases
         .select { _1.subscription.present? || _1.is_commission_deposit_purchase? }
         .reject(&:free_membership_purchase?)
         .compact
-        .map { upcoming_price_attribute(_1) }
+        .index_with { upcoming_price_attribute(_1) }
         .compact
+    end
+
+    # Today's payment is stated in the currency it was charged in, while an upcoming payment
+    # is stated in the product's own currency. When the two differ, say why: without this the
+    # receipt shows two currencies and nothing explains them (the USD note is dropped once the
+    # receipt is in the charged currency). No amount changes, only the explanation.
+    def upcoming_currency_attribute
+      return if presentment_currency.blank?
+
+      purchases = upcoming_price_attributes_by_purchase.keys
+      product_currencies = purchases.map { _1.displayed_price_currency_type.to_s.downcase }.uniq - [presentment_currency.to_s.downcase]
+      return if product_currencies.empty?
+
+      subject, verb, pronoun = purchases.one? ? ["The upcoming payment", "is", "It"] : ["Upcoming payments", "are", "They"]
+      note = "#{subject} #{verb} shown in the product's currency, #{product_currencies.map { currency_name(_1) }.to_sentence}."
+      charged_currency = currency_name(presentment_currency)
+      # PayPal converts each charge into the seller's PayPal currency at that day's rate. A
+      # Stripe renewal may instead bill a price fixed at checkout or fall back to USD, so
+      # nothing is promised about it here.
+      note += if purchases.all? { _1.charge_processor_id == PaypalChargeProcessor.charge_processor_id }
+        " #{pronoun} will be charged in #{charged_currency} at the exchange rate on the day."
+      else
+        " Today's payment is shown in #{charged_currency}, the currency you were charged in."
+      end
+
+      { label: nil, value: note }
     end
 
     def upcoming_price_attribute(purchase)

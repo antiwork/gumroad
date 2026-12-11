@@ -303,6 +303,23 @@ describe("Covers", () => {
     expect(box?.style.paddingBottom).toBe("");
   });
 
+  // A gallery can hold up to 15 covers, so eager-loading every one of them downloaded the
+  // whole gallery on page load. Only the first cover is what the buyer lands on.
+  it("fetches the first cover eagerly and defers the rest", () => {
+    const covers = [
+      cover({ id: "first", type: "image", filetype: "png" }),
+      cover({ id: "second", type: "image", filetype: "png" }),
+      cover({ id: "third", type: "image", filetype: "png" }),
+    ];
+    const { container } = renderCovers(covers);
+    const images = Array.from(container.querySelectorAll<HTMLImageElement>("img"));
+
+    expect(images).toHaveLength(3);
+    expect(images[0]?.getAttribute("loading")).toBe("eager");
+    expect(images[1]?.getAttribute("loading")).toBe("lazy");
+    expect(images[2]?.getAttribute("loading")).toBe("lazy");
+  });
+
   it("keeps the old percentage-padding box for an embed with no recorded dimensions", () => {
     const { container } = renderCovers([
       cover({ type: "oembed", filetype: null, native_width: null, native_height: null }),

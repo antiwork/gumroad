@@ -16,3 +16,9 @@ through to. If a comment runs past about three lines, ask what you would delete.
 
 A good test: would a maintainer who knows this file find this line worth reading? If not, it
 is noise — and noise is what teaches people to skip the comments that matter.
+
+## Tax jurisdictions
+
+Before adding a country to a tax collection list, enabling a `collect_tax_<code>` flag, or building
+tax reporting for a country, read "Where Gumroad Does Not Register" in `docs/taxes.md`. Some
+countries are left out on purpose, and that section says which and why.

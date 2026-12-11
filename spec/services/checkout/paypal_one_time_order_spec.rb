@@ -140,6 +140,30 @@ describe Checkout::PaypalOneTimeOrder do
       expect { create_order! }.to raise_error(described_class::NotEligible, /PayPal is not available/)
     end
 
+    context "when PayPal is hidden on adult products" do
+      before { Feature.activate(:disable_nsfw_paypal_connect_sales) }
+
+      it "refuses a product marked adult" do
+        product.update!(is_adult: true)
+
+        expect { create_order! }.to raise_error(described_class::NotEligible, /PayPal is not available/)
+      end
+
+      it "refuses a product whose seller has an adult keyword in the name" do
+        seller.update!(name: "Boudoir Studio")
+
+        expect { create_order! }.to raise_error(described_class::NotEligible, /PayPal is not available/)
+      end
+
+      it "accepts a product whose seller has an adult keyword only in the bio" do
+        seller.update!(bio: "Graphic design, Lingerie Manufacturer/sales, printing")
+        allow(PaypalChargeProcessor).to receive(:create_order).and_return({ "id" => "PAYPAL-ORDER-1" })
+
+        expect(product.rated_as_adult?).to eq(true)
+        expect(create_order!.total_cents).to eq(2500)
+      end
+    end
+
     it "refuses a PayPal merchant account that does not settle in USD" do
       merchant_account.update!(currency: "eur")
 

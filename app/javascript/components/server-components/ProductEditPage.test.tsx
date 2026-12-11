@@ -211,6 +211,8 @@ it("saves changed state after the active save reconciles server ids", async () =
     is_tiered_membership: false,
     can_close_membership_tiers: false,
     is_listed_on_discover: false,
+    user_under_review: false,
+    risk_review_reason: null,
     discover_reasons: {},
     is_physical: false,
     profile_sections: [],
@@ -423,6 +425,8 @@ it("reconciles same-id pages in different variant scopes using each variant's ow
     is_tiered_membership: true,
     can_close_membership_tiers: false,
     is_listed_on_discover: false,
+    user_under_review: false,
+    risk_review_reason: null,
     discover_reasons: {},
     is_physical: false,
     profile_sections: [],
@@ -612,6 +616,8 @@ it("keeps a newly-created variant's move provenance after its own id is remapped
     is_tiered_membership: true,
     can_close_membership_tiers: false,
     is_listed_on_discover: false,
+    user_under_review: false,
+    risk_review_reason: null,
     discover_reasons: {},
     is_physical: false,
     profile_sections: [],
@@ -779,6 +785,8 @@ const buildTieredProps = (product: Product): ProductEditPageProps => ({
   is_tiered_membership: true,
   can_close_membership_tiers: false,
   is_listed_on_discover: false,
+  user_under_review: false,
+  risk_review_reason: null,
   discover_reasons: {},
   is_physical: false,
   profile_sections: [],
@@ -1505,6 +1513,115 @@ describe("a failed upload's embed", () => {
     await save();
 
     expect(contextCapture.current?.contentUpdates).toEqual({ uniquePermalinkOrVariantIds: ["tier-a"] });
+  });
+});
+
+// A finished upload whose block never reached the submitted page is dropped from the product with
+// no server error and no row on reload, so the save must say so instead of "Changes saved!"
+// (gp#2502).
+describe("a finished upload that no submitted page embeds", () => {
+  const uploadedFile: FileEntry = {
+    id: "uploaded-file",
+    display_name: "terms",
+    description: null,
+    extension: "TXT",
+    file_size: 1024,
+    is_pdf: false,
+    pdf_stamp_enabled: false,
+    hide_kindle_and_read_buttons: false,
+    is_streamable: false,
+    stream_only: false,
+    is_transcoding_in_progress: false,
+    url: "blob:terms",
+    subtitle_files: [],
+    status: { type: "unsaved", uploadStatus: { type: "uploaded" }, url: "blob:terms" },
+    thumbnail: null,
+  };
+  const body = { type: "paragraph", content: [{ type: "text", text: "Body" }] };
+  const uploadingFile: FileEntry = {
+    ...uploadedFile,
+    status: {
+      type: "unsaved",
+      uploadStatus: { type: "uploading", progress: { percent: 40, bitrate: 0 } },
+      url: "blob:terms",
+    },
+  };
+
+  const renderEditor = async () => {
+    const product = buildTieredProduct([
+      buildTier("tier-a", "Tier A", [
+        {
+          id: "existing-page",
+          title: "Unchanged",
+          description: { type: "doc", content: [body] },
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ]),
+    ]);
+    saveProductMock.mockResolvedValue({} satisfies SaveProductResponse);
+    vi.mocked(showAlert).mockClear();
+    render(<ProductEditPage {...buildTieredProps(product)} successful_sales_count={5} />);
+    await waitFor(() => expect(contextCapture.current).not.toBeNull());
+  };
+  const setTierA = (files: FileEntry[], content: object[]) =>
+    act(() =>
+      contextCapture.current?.updateProduct((current) => {
+        current.files = files;
+        current.variants
+          .find((variant) => variant.id === "tier-a")
+          ?.rich_content.forEach((page) => {
+            page.description = { type: "doc", content };
+          });
+      }),
+    );
+  const save = async () => {
+    vi.mocked(showAlert).mockClear();
+    await act(async () => {
+      await contextCapture.current?.save();
+    });
+  };
+
+  it("says the file is not on a page instead of reporting a plain save", async () => {
+    await renderEditor();
+    setTierA([uploadedFile], [body]);
+
+    await save();
+
+    expect(showAlert).toHaveBeenCalledWith(
+      "Changes saved, except 1 file that isn't on a page. Add it to a page, then save again.",
+      "warning",
+    );
+  });
+
+  it("counts several such files and keeps a server warning after the note", async () => {
+    await renderEditor();
+    setTierA([uploadedFile, { ...uploadedFile, id: "uploaded-file-2" }], [body]);
+    saveProductMock.mockResolvedValue({ warning_message: "The following offer code is invalid: SAVE10." });
+
+    await save();
+
+    expect(showAlert).toHaveBeenCalledWith(
+      "Changes saved, except 2 files that aren't on a page. Add them to a page, then save again. The following offer code is invalid: SAVE10.",
+      "warning",
+    );
+  });
+
+  it("says nothing when the block is in the submitted page", async () => {
+    await renderEditor();
+    setTierA([uploadedFile], [body, { type: "fileEmbed", attrs: { id: uploadedFile.id, uid: "uid-1" } }]);
+
+    await save();
+
+    expect(showAlert).not.toHaveBeenCalledWith(expect.stringContaining("isn't on a page"), "warning");
+  });
+
+  it("keeps quiet about an upload still in flight, which holds Save anyway", async () => {
+    await renderEditor();
+    setTierA([uploadingFile], [body]);
+
+    await save();
+
+    expect(showAlert).toHaveBeenCalledWith("Changes saved!", "success");
   });
 });
 

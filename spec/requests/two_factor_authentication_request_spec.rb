@@ -26,6 +26,22 @@ describe "Two-Factor Authentication endpoint", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  # A forged form body such as `token[]=1` or `token[a]=1` parses to an Array or a Hash.
+  # ROTP raises ArgumentError for a token that is not a String, which used to 500 this endpoint.
+  it "rejects an array-shaped token instead of raising" do
+    post "/two-factor?user_id=#{user.encrypted_external_id}", params: { token: ["", "123456"] }
+
+    expect(response).to have_http_status(:see_other)
+    expect(flash[:warning]).to eq "Invalid token, please try again."
+  end
+
+  it "rejects a hash-shaped token instead of raising" do
+    post "/two-factor?user_id=#{user.encrypted_external_id}", params: { token: { "a" => "1" } }
+
+    expect(response).to have_http_status(:see_other)
+    expect(flash[:warning]).to eq "Invalid token, please try again."
+  end
+
   context "when there is no pending two-factor login in the session" do
     before do
       allow_any_instance_of(TwoFactorAuthenticationController).to receive(:user_for_two_factor_authentication).and_return(nil)

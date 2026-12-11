@@ -59,10 +59,10 @@ describe("Product Edit Receipt Tab", type: :system, js: true) do
         page.evaluate_script("typeof window.releaseOldReceiptPreview === 'function'")
       end
       fill_in "Custom message", with: "The newest receipt message"
-      in_preview { expect(page).to have_text("The newest receipt message") }
+      in_receipt_preview { expect(page).to have_text("The newest receipt message") }
       page.execute_script("window.releaseOldReceiptPreview()")
       wait_for_ajax
-      in_preview { expect(page).to have_text("The newest receipt message") }
+      in_receipt_preview { expect(page).to have_text("The newest receipt message") }
       expect(product.reload.custom_receipt_text).to be_nil
     ensure
       page.driver.browser.execute_cdp("Page.removeScriptToEvaluateOnNewDocument", identifier: script.fetch("identifier")) if script
@@ -74,9 +74,24 @@ describe("Product Edit Receipt Tab", type: :system, js: true) do
       fill_in "Button text", with: "Access Content Now!"
       fill_in "Custom message", with: "Thank you for your purchase, we hope you enjoy it!"
 
-      in_preview do
+      in_receipt_preview do
         expect(page).to have_text("Access Content Now!")
         expect(page).to have_text("Thank you for your purchase, we hope you enjoy it!")
+      end
+    end
+
+    it "keeps the receipt's own styles inside the preview instead of restyling the editor", :js do
+      visit "#{edit_link_path(product.unique_permalink)}/receipt"
+
+      # The receipt is a whole email document, and Premailer leaves its `body` rule in a <style>
+      # tag. Rendered inline, that rule reached the editor page and restyled its title, tabs and
+      # field labels: the email's font stack applied and the text went near-black (#1a1a1a).
+      expect(page.evaluate_script("getComputedStyle(document.body).fontFamily")).not_to include("Segoe UI")
+      expect(page).to have_selector("iframe[title='Receipt preview']")
+
+      # The email keeps its own styles inside the preview, which is the point of the frame.
+      in_receipt_preview do
+        expect(page.evaluate_script("getComputedStyle(document.body).fontFamily")).to include("Segoe UI")
       end
     end
 

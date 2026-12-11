@@ -174,13 +174,8 @@ class EmailEngagementDynamoStore
         next if id.nil?
 
         mailer_method = item["mailer_method"].to_s
-        if mailer_method.end_with?(EmailEventInfo::PURCHASE_INSTALLMENT_MAILER_METHOD)
-          ids[:purchase_ids] << id
-        elsif mailer_method.end_with?(EmailEventInfo::FOLLOWER_INSTALLMENT_MAILER_METHOD)
-          ids[:follower_ids] << id
-        elsif mailer_method.end_with?(EmailEventInfo::DIRECT_AFFILIATE_INSTALLMENT_MAILER_METHOD)
-          ids[:affiliate_ids] << id
-        end
+        bucket = bucket_for_mailer_method(mailer_method)
+        ids[bucket] << id if bucket
       end
       ids.transform_values(&:uniq)
     end
@@ -190,6 +185,26 @@ class EmailEngagementDynamoStore
     # as an opener.
     def opened_recipient_purchase_ids(installment_id)
       partition_items(installment_id, "OPEN#").filter_map { |item| purchase_id_from_item(item) }.uniq
+    end
+
+    # Record ids of the recipients who opened this installment's email and never clicked it, in the
+    # same three buckets `opened_recipient_ids` fills. CLICKER# and OPEN# items share one digest
+    # space, so a set difference over digests is exact for buyers, followers and affiliates alike.
+    # The last-day note goes to these people: they read the email and did not act on it, which is a
+    # narrower and more useful audience than "everyone who did not buy".
+    def opened_recipient_ids_without_click(installment_id, deadline: nil)
+      clicked = clicked_recipient_digests(installment_id, deadline:).to_set
+      ids = { purchase_ids: [], follower_ids: [], affiliate_ids: [] }
+      partition_items(installment_id, "OPEN#", deadline:).each do |item|
+        next if clicked.include?(item["sk"].to_s.delete_prefix("OPEN#"))
+
+        id = recipient_id_from_item(item)
+        next if id.nil?
+
+        bucket = bucket_for_mailer_method(item["mailer_method"].to_s)
+        ids[bucket] << id if bucket
+      end
+      ids.transform_values(&:uniq)
     end
 
     # The per-recipient opens of a post's email, as a send side needs them: the buyer, the digest that
@@ -440,6 +455,18 @@ class EmailEngagementDynamoStore
         return nil unless mailer_method.end_with?(EmailEventInfo::PURCHASE_INSTALLMENT_MAILER_METHOD)
 
         recipient_id_from_item(item)
+      end
+
+      # Which of the three recipient buckets an engagement item's id belongs to, decided by the
+      # mailer method the item was written under. Nil for a method this store does not write.
+      def bucket_for_mailer_method(mailer_method)
+        if mailer_method.end_with?(EmailEventInfo::PURCHASE_INSTALLMENT_MAILER_METHOD)
+          :purchase_ids
+        elsif mailer_method.end_with?(EmailEventInfo::FOLLOWER_INSTALLMENT_MAILER_METHOD)
+          :follower_ids
+        elsif mailer_method.end_with?(EmailEventInfo::DIRECT_AFFILIATE_INSTALLMENT_MAILER_METHOD)
+          :affiliate_ids
+        end
       end
 
       def upsert_open_item(installment_id:, mailer_method:, mailer_args:)

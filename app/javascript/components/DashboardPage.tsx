@@ -20,9 +20,8 @@ import { FirstProductIcon } from "$app/components/icons/getting-started/FirstPro
 import { FirstSaleIcon } from "$app/components/icons/getting-started/FirstSaleIcon";
 import { GettingStartedIconProps } from "$app/components/icons/getting-started/GettingStartedIconProps";
 import { MakeAccountIcon } from "$app/components/icons/getting-started/MakeAccountIcon";
-import { useLoggedInUser } from "$app/components/LoggedInUser";
+import { useDashboardTrial, useLoggedInUser } from "$app/components/LoggedInUser";
 import { Modal } from "$app/components/Modal";
-import { useHasPageSearchHost } from "$app/components/PageSearch";
 import { PasskeySetupPrompt } from "$app/components/PasskeySetupPrompt";
 import { ProductIconCell } from "$app/components/ProductsPage/ProductIconCell";
 import { DownloadTaxFormsPopover } from "$app/components/server-components/DashboardPage/DownloadTaxFormsPopover";
@@ -30,7 +29,7 @@ import { SetupGuide, type SetupGuideStep } from "$app/components/SetupGuide";
 import { Stats } from "$app/components/Stats";
 import { Alert } from "$app/components/ui/Alert";
 import { Card, CardContent } from "$app/components/ui/Card";
-import { PageHeader } from "$app/components/ui/PageHeader";
+import { InHeaderNav, PageHeader } from "$app/components/ui/PageHeader";
 import { Placeholder, PlaceholderImage } from "$app/components/ui/Placeholder";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "$app/components/ui/Table";
 import { useUserAgentInfo } from "$app/components/UserAgent";
@@ -173,7 +172,7 @@ type GettingStartedItemProps = {
 
 const Greeter = () => (
   <Placeholder>
-    <PlaceholderImage src={placeholderImage} className="dashboard-omnibar:aspect-[2184/605]" />
+    <PlaceholderImage src={placeholderImage} />
     <h2>We're here to help you get paid for your work.</h2>
     <NavigationButton href={Routes.new_product_path()} color="accent">
       Create your first product
@@ -339,7 +338,7 @@ export const DashboardPage = ({
 }: DashboardPageProps) => {
   const loggedInUser = useLoggedInUser();
   const currentSeller = useCurrentSeller();
-  const dashboardOmnibar = useHasPageSearchHost();
+  const dashboardTrial = useDashboardTrial();
   const needsFirstProduct = !getting_started_stats.first_product && !!loggedInUser?.policies.product.create;
   const connectedSocialNames = (social_connections ?? []).filter((c) => c.connected).map((c) => c.name);
   const [gettingStartedMinimized, setGettingStartedMinimized] = React.useState<boolean>(false);
@@ -347,9 +346,9 @@ export const DashboardPage = ({
   const [showDismissConfirmation, setShowDismissConfirmation] = React.useState<boolean>(false);
 
   // The trial replaces the path after a first sale, the checklist and the social card with one guide.
-  const showSetupGuide = dashboardOmnibar && !!setup_guide && !gettingStartedDismissed;
+  const showSetupGuide = dashboardTrial && !!setup_guide && !gettingStartedDismissed;
   const showGettingStarted =
-    !dashboardOmnibar &&
+    !dashboardTrial &&
     loggedInUser?.policies.settings_payments_user.show &&
     !gettingStartedDismissed &&
     Object.values(getting_started_stats).some((value) => !value);
@@ -382,19 +381,24 @@ export const DashboardPage = ({
   };
 
   return (
-    <div className="dashboard-omnibar:dashboard-weights">
+    <div>
       <PageHeader
-        inNav
         title="Dashboard"
         actions={
           <>
             {tax_center_enabled
               ? null
               : Object.keys(tax_forms).length > 0 && <DownloadTaxFormsPopover taxForms={tax_forms} />}
-            {!dashboardOmnibar && loggedInUser?.policies.product.create ? (
-              <NavigationButton href={Routes.new_product_path()} color="accent">
-                New product
-              </NavigationButton>
+            {/* "accent" is the design system's highlight color (Gumroad pink by default) — the
+                same style as the New product button on the Products page. Hidden for team
+                members whose role can't create products, and on wide screens where the header
+                nav has its own. */}
+            {loggedInUser?.policies.product.create ? (
+              <InHeaderNav>
+                <NavigationButton href={Routes.new_product_path()} color="accent">
+                  New product
+                </NavigationButton>
+              </InHeaderNav>
             ) : null}
           </>
         }
@@ -495,7 +499,7 @@ export const DashboardPage = ({
         </div>
       ) : null}
 
-      {new_seller_path && !dashboardOmnibar ? (
+      {new_seller_path && !dashboardTrial ? (
         <div className="grid gap-4 p-4 md:p-8" data-testid="new-seller-path">
           <h2>Your next steps after the first sale</h2>
           <ol className="grid gap-2">

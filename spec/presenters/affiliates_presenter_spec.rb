@@ -137,6 +137,32 @@ describe AffiliatesPresenter do
     end
   end
 
+  describe "#index_props sales sort" do
+    let(:seller) { create(:named_user) }
+    let(:admin_for_seller) { create(:user, username: "salessortadmin1") }
+    let(:pundit_user) { SellerContext.new(user: admin_for_seller, seller:) }
+    let(:products) { create_list(:product, 4, user: seller) }
+    # Four product assignments and one $1 sale against one assignment and two $1.50 sales: read
+    # through the assignment join, the $1 affiliate's sales come out as 4 x $1, which outranks
+    # the $3, so the seller's Sales column arrives in the wrong order.
+    let!(:many_assignments) { create(:direct_affiliate, seller:, products:) }
+    let!(:one_assignment) { create(:direct_affiliate, seller:, products: [products.first]) }
+
+    before do
+      create(:team_membership, user: admin_for_seller, seller:, role: TeamMembership::ROLE_ADMIN)
+      create(:purchase_with_balance, link: products.first, affiliate: many_assignments, price_cents: 100)
+      create_list(:purchase_with_balance, 2, link: products.first, affiliate: one_assignment, price_cents: 150)
+    end
+
+    it "sorts by what each affiliate actually sold, counting every sale once" do
+      ascending = described_class.new(pundit_user, sort: { key: "volume_cents", direction: "asc" }).index_props[:affiliates]
+      descending = described_class.new(pundit_user, sort: { key: "volume_cents", direction: "desc" }).index_props[:affiliates]
+
+      expect(ascending.map { _1[:id] }).to eq([many_assignments.external_id, one_assignment.external_id])
+      expect(descending.map { _1[:id] }).to eq([one_assignment.external_id, many_assignments.external_id])
+    end
+  end
+
   describe "#onboarding_form_props" do
     let(:seller) { create(:named_user) }
     let(:admin_for_seller) { create(:user, username: "adminforseller") }

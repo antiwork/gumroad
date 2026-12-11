@@ -26,7 +26,36 @@ export type PayPalConnect = {
   paypal_disconnect_removes_payout_rail: boolean;
   paypal_disconnect_blocks_publishing: boolean;
   payout_setup_method: "bank_account" | "paypal_email";
+  adult_content_paypal_block: AdultContentPayPalBlock | null;
 };
+
+// Set when checkout hides PayPal on every product because the store is rated as adult content.
+export type AdultContentPayPalBlock =
+  | { field: "all_adult_products"; keyword: null }
+  | { field: "name" | "username"; keyword: string };
+
+const PROFILE_FIELD_LABELS = { name: "name", username: "username" } as const;
+
+export const AdultContentAlert = ({ block }: { block: AdultContentPayPalBlock }) => (
+  <Alert variant="warning">
+    {block.field === "all_adult_products" ? (
+      <>
+        PayPal is hidden at checkout. Your store is marked as adult content.{" "}
+        <a href={Routes.help_center_root_path()}>Contact support</a> if this is wrong.
+      </>
+    ) : (
+      <>
+        PayPal is hidden at checkout. Your {PROFILE_FIELD_LABELS[block.field]} contains "{block.keyword}", which we
+        treat as adult content.{" "}
+        {block.field === "username" ? (
+          <a href={Routes.settings_main_path()}>Change your username</a>
+        ) : (
+          <a href={Routes.settings_profile_path()}>Edit your profile</a>
+        )}
+      </>
+    )}
+  </Alert>
+);
 
 const ConnectWithPayPalButton = ({ disabled }: { disabled: boolean }) => (
   <Button asChild color="paypal" disabled={disabled}>
@@ -96,6 +125,9 @@ const PayPalConnectSection = ({
         — payouts are configured in your <a href={Routes.settings_payments_path()}>payout settings</a>. Payments via
         PayPal are supported in every country except {paypalConnect.unsupported_countries.join(", ")}.
       </p>
+      {paypalConnect.adult_content_paypal_block ? (
+        <AdultContentAlert block={paypalConnect.adult_content_paypal_block} />
+      ) : null}
       {!paypalConnect.charge_processor_merchant_id ? (
         <>
           <FeeInfoDetails feeInfo={connectAccountFeeInfo} />

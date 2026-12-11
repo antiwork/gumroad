@@ -35,7 +35,7 @@ class UserComplianceInfo < ApplicationRecord
   validate :guardian_is_only_attached_once_to_a_live_revision, on: :update
   validate :guardian_belongs_to_the_same_seller
 
-  encrypts :individual_tax_id, :business_tax_id, previous: { encryptor: StrongboxRsaDecryptor.new }
+  encrypts :individual_tax_id, :business_tax_id
   serialize :verticals, type: Array, coder: YAML
 
   validate :birthday_is_over_minimum_age

@@ -333,6 +333,13 @@ type PayPalBillingAddressTaxLocation = {
   state?: string | null | undefined;
 };
 
+// PayPal answers a mainland-China payer with "C2" rather than the ISO code "CN". Every other
+// place we read a PayPal country already maps it (Order::ResponseHelpers and
+// MerchantAccount#paypal_account_details), and the checkout country list has no C2 in it, so
+// an unmapped code left the country select with no matching option and the browser showed the
+// first country in the list instead of the buyer's.
+export const normalizePayPalCountryCode = (countryCode: string) => (countryCode === "C2" ? "CN" : countryCode);
+
 const paypalBillingStateForCheckout = (
   billingAddress: PayPalBillingAddressTaxLocation,
   checkout: CheckoutTaxLocation,
@@ -346,11 +353,15 @@ const paypalBillingStateForCheckout = (
 export const paypalBillingAddressForCheckout = (
   billingAddress: PayPalBillingAddressTaxLocation,
   checkout: CheckoutTaxLocation,
-) => ({
-  country: billingAddress.country,
-  zipCode: billingAddress.zipCode || (billingAddress.country === checkout.country ? checkout.zipCode : ""),
-  state: paypalBillingStateForCheckout(billingAddress, checkout),
-});
+) => {
+  const country = normalizePayPalCountryCode(billingAddress.country);
+  const normalized = { ...billingAddress, country };
+  return {
+    country,
+    zipCode: normalized.zipCode || (country === checkout.country ? checkout.zipCode : ""),
+    state: paypalBillingStateForCheckout(normalized, checkout),
+  };
+};
 
 export const paypalBillingAddressChangesTaxLocation = (
   billingAddress: PayPalBillingAddressTaxLocation,

@@ -29,6 +29,11 @@ class DefaultAlwaysOnWorkflowsGeneratorService
   end
 
   def generate
+    # reload first: with_lock/lock! refuse a record carrying unpersisted changes, and the payout
+    # batch reads json_data accessors (payout_threshold_cents) off the seller it is about to pay,
+    # which fills a NULL json_data column as it reads and leaves the instance unsaved. Without
+    # this the generator raised RuntimeError at every payout for those sellers.
+    seller.reload
     seller.with_lock { generate_once }
   end
 
@@ -43,7 +48,7 @@ class DefaultAlwaysOnWorkflowsGeneratorService
         return
       end
 
-      publishable = seller.eligible_to_send_emails?
+      publishable = can_publish?
       # requires_new: a failure here rolls back only the workflow rows, so the marker is not left
       # behind and the next completed payout retries instead of skipping the seller forever.
       ActiveRecord::Base.transaction(requires_new: true) do
@@ -55,10 +60,10 @@ class DefaultAlwaysOnWorkflowsGeneratorService
           # A win-back only goes to a buyer who has not bought again since the purchase.
           workflow.skip_if_bought_again = (key == WIN_BACK)
           workflow.save!
-          template[:emails].each do |email|
+          template_emails(key).each do |email|
             installment = workflow.installments.create!(
-              name: format(email[:name], seller: seller.display_name),
-              message: format(email[:message], url: seller.profile_url),
+              name: email[:name],
+              message: email[:message],
               installment_type: workflow.workflow_type,
               json_data: workflow.json_data,
               seller_id: seller.id,
@@ -82,13 +87,55 @@ class DefaultAlwaysOnWorkflowsGeneratorService
     # A row only counts as withheld when it was never published (first_published_at is nil). That
     # keeps the promise at the top of this file: a seller who unpublished or deleted them does not
     # get them back, and both of those leave first_published_at set.
+    #
+    # A draft can be edited by the seller before it is published, and an edit to a draft is not
+    # moderated (only a publish or an edit of a published email is). So moderation is skipped only
+    # while every email still carries our own text; an edited workflow goes through the same check
+    # as a publish from the composer. When that check refuses it, it stays a draft for the seller to
+    # fix, and the other template still publishes.
     def publish_withheld_templates
-      return unless seller.eligible_to_send_emails?
+      return unless can_publish?
 
       seller.workflows.alive.always_on_template_set
             .where(published_at: nil, first_published_at: nil)
             .find_each do |workflow|
-        workflow.publish!(skip_content_moderation: true) if TEMPLATES.key?(workflow.always_on_template)
+        next unless TEMPLATES.key?(workflow.always_on_template)
+
+        begin
+          # requires_new: a refused email rolls back only this workflow's publish, not the emails
+          # of it that were already saved as published, nor the other template.
+          ActiveRecord::Base.transaction(requires_new: true) do
+            workflow.publish!(skip_content_moderation: unedited_template?(workflow))
+          end
+        rescue ActiveRecord::RecordInvalid => e
+          Rails.logger.info("Always-on workflow #{workflow.id} for user #{seller.id} stays a draft: #{e.message}")
+        end
       end
+    end
+
+    # True when every email of the workflow still has the name and message we generated. The text
+    # is rebuilt from the seller's current name and URL, so a seller who changed either since gets
+    # the moderation check too, which is the safe side.
+    def unedited_template?(workflow)
+      generated = template_emails(workflow.always_on_template).map { |email| [email[:name], email[:message]] }
+      workflow.installments.alive.pluck(:name, :message).all? { |pair| generated.include?(pair) }
+    end
+
+    def template_emails(key)
+      TEMPLATES.fetch(key)[:emails].map do |email|
+        email.merge(
+          name: format(email[:name], seller: seller.display_name),
+          message: format(email[:message], url: seller.profile_url),
+        )
+      end
+    end
+
+    # A seller who has not confirmed their email address cannot send email: Installment#publish!
+    # raises for them, and that raise rolls the whole generation back at every payout. The
+    # eligibility gate alone lets them through, because completed payouts satisfy it, so the
+    # confirmation is checked here and the drafts wait, like any other withheld template, until a
+    # later payout after the seller confirms (GUMROAD-2E5).
+    def can_publish?
+      seller.confirmed? && seller.eligible_to_send_emails?
     end
 end

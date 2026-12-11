@@ -21,6 +21,8 @@ class TotpCredential < ApplicationRecord
   end
 
   def verify_code(code)
+    return false unless code.is_a?(String)
+
     authenticate_otp(code, drift: DRIFT).present?
   end
 

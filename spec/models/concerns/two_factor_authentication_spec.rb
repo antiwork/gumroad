@@ -106,6 +106,26 @@ describe TwoFactorAuthentication do
       end
     end
 
+    describe "non-String tokens" do
+      # A forged form body such as `token[]=1` or `token[a]=1` parses to an Array or a Hash.
+      # ROTP raises ArgumentError for those, which used to 500 the login endpoint.
+      [
+        [],
+        [""],
+        [nil],
+        ["123456"],
+        { "a" => "1" },
+      ].each do |value|
+        it "returns false rather than raising for #{value.inspect}" do
+          expect(@user.token_authenticated?(value)).to eq false
+        end
+      end
+
+      it "returns false rather than raising for ActionController::Parameters" do
+        expect(@user.token_authenticated?(ActionController::Parameters.new(a: "1"))).to eq false
+      end
+    end
+
     describe "default authentication token" do
       before do
         allow(@user).to receive(:authenticate_otp).and_return(false)

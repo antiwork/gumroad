@@ -124,6 +124,49 @@ describe "Installment non-opener recipient lookups" do
     end
   end
 
+  describe "#opened_non_clicker_emails" do
+    let(:post) { create(:audience_post, :published, seller:) }
+    let!(:clicker) { create(:purchase, link: product, email: "clicker@example.com") }
+    let!(:opener) { create(:purchase, link: product, email: "opener@example.com") }
+    let!(:follower) { create(:active_follower, user: seller, email: "follower@example.com") }
+    let(:affiliate) { create(:direct_affiliate, seller:) }
+
+    before do
+      stub_const("EmailEngagementDynamoStore", EmailEngagementDynamoStore)
+      allow(EmailEngagementDynamoStore).to receive(:opened_recipient_ids_without_click)
+        .with(post.id, deadline: nil)
+        .and_return({ purchase_ids: [opener.id], follower_ids: [follower.id], affiliate_ids: [] })
+    end
+
+    it "returns the emails of the buyers and followers who opened the email and did not click" do
+      expect(post.opened_non_clicker_emails).to contain_exactly("opener@example.com", "follower@example.com")
+    end
+
+    it "leaves out the buyer who clicked" do
+      allow(EmailEngagementDynamoStore).to receive(:opened_recipient_ids_without_click)
+        .with(post.id, deadline: nil)
+        .and_return({ purchase_ids: [clicker.id], follower_ids: [], affiliate_ids: [] })
+
+      expect(post.opened_non_clicker_emails).to contain_exactly("clicker@example.com")
+    end
+
+    it "returns an affiliate's own email" do
+      allow(EmailEngagementDynamoStore).to receive(:opened_recipient_ids_without_click)
+        .with(post.id, deadline: nil)
+        .and_return({ purchase_ids: [], follower_ids: [], affiliate_ids: [affiliate.id] })
+
+      expect(post.opened_non_clicker_emails).to contain_exactly(affiliate.affiliate_user.email.downcase)
+    end
+
+    it "returns nothing when nobody opened" do
+      allow(EmailEngagementDynamoStore).to receive(:opened_recipient_ids_without_click)
+        .with(post.id, deadline: nil)
+        .and_return({ purchase_ids: [], follower_ids: [], affiliate_ids: [] })
+
+      expect(post.opened_non_clicker_emails).to be_empty
+    end
+  end
+
   describe "#resendable_to_non_openers?" do
     it "is true for a published Everyone post" do
       expect(create(:audience_post, :published, seller:)).to be_resendable_to_non_openers

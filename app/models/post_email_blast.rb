@@ -20,16 +20,19 @@ class PostEmailBlast < ApplicationRecord
   #   Why it expired. Nil reads as quota, for rows from before reasons were recorded.
 
   # recipient_filter:
-  #   nil       => normal blast, sent to the full computed audience.
-  #   "unopened" => resend targeting only original recipients who have not opened the post yet.
+  #   nil               => normal blast, sent to the full computed audience.
+  #   "unopened"        => resend targeting only original recipients who have not opened the post yet.
+  #   "opened_no_click" => follow-up to the original recipients who opened the post and never clicked it.
   RECIPIENT_FILTER_UNOPENED = "unopened"
+  RECIPIENT_FILTER_OPENED_NO_CLICK = "opened_no_click"
+  RESEND_RECIPIENT_FILTERS = [RECIPIENT_FILTER_UNOPENED, RECIPIENT_FILTER_OPENED_NO_CLICK].freeze
 
   belongs_to :post, class_name: "Installment"
   belongs_to :seller, class_name: "User"
 
   before_validation -> { self.seller = post.seller }, on: :create
 
-  validates :recipient_filter, inclusion: { in: [RECIPIENT_FILTER_UNOPENED] }, allow_nil: true
+  validates :recipient_filter, inclusion: { in: RESEND_RECIPIENT_FILTERS }, allow_nil: true
 
   EXPIRY_QUOTA = "quota"
   EXPIRY_ABANDONED = "abandoned"
@@ -38,6 +41,7 @@ class PostEmailBlast < ApplicationRecord
   EXPIRY_POST_REMOVED = "post_removed"
 
   scope :to_non_openers, -> { where(recipient_filter: RECIPIENT_FILTER_UNOPENED) }
+  scope :resends, -> { where(recipient_filter: RESEND_RECIPIENT_FILTERS) }
 
   scope :expirable, -> { where(completed_at: nil, expired_at: nil, first_email_delivered_at: nil) }
 
@@ -121,6 +125,17 @@ class PostEmailBlast < ApplicationRecord
 
   def to_non_openers?
     recipient_filter == RECIPIENT_FILTER_UNOPENED
+  end
+
+  def to_opened_non_clickers?
+    recipient_filter == RECIPIENT_FILTER_OPENED_NO_CLICK
+  end
+
+  # Both resend kinds follow the sending rules of a resend rather than of a fresh send: dedupe
+  # through this blast's own sent set instead of the post-wide SentPostEmail rows, and no behavior
+  # floor or withheld counts, because the recipients are the original send's own, not a new query.
+  def resend?
+    recipient_filter.in?(RESEND_RECIPIENT_FILTERS)
   end
 
   # Seller-facing state of this send. A zero pending count reads as "sent": every recipient

@@ -66,7 +66,7 @@ const loggedInUser: LoggedInUser = {
   },
   promotedNavItems: [],
   lazyLoadOffscreenDiscoverImages: false,
-  dashboardOmnibar: false,
+  headerNav: false,
 };
 
 const workflow = (name: string, externalId: string): Workflow => ({

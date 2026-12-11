@@ -432,6 +432,46 @@ jobs:
       - name: Self-test the web pre-scale step
         run: bash .buildkite/scripts/prescale_web_clusters_test.sh
 
+  secret_scan:
+    name: Secret scan
+    runs-on: ubicloud-standard-2
+    needs: ci_gate
+    if: ${{ github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name != github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.sha }}
+          # The scan reads the commits this push or PR adds, so the base branch
+          # has to be in the clone.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          # Steps run as a non-root user, so the binary goes to a temp dir on PATH.
+          BIN_DIR="$RUNNER_TEMP/gitleaks-bin"
+          mkdir -p "$BIN_DIR"
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$BIN_DIR" gitleaks
+          echo "$BIN_DIR" >> "$GITHUB_PATH"
+      # Only the new commits: a key in history is already public, and a scan of
+      # all history would fail every PR for one old commit. Rules and allowlist
+      # are in .gitleaks.toml.
+      - name: Scan the new commits for secrets
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.ref || 'main' }}
+        run: |
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            RANGE="HEAD~1..HEAD"
+          else
+            RANGE="$(git merge-base "origin/$BASE_REF" HEAD)..HEAD"
+          fi
+          echo "Scanning $RANGE"
+          gitleaks git --no-banner --redact --config .gitleaks.toml --log-opts="$RANGE" .
+
   # Branch pushes build the test image in the Prebuild test image workflow, after
   # this one, so ci/green does not wait for it. Their full-suite runs use the
   # runner (test_fast_runner, test_slow_runner).
