@@ -41,11 +41,7 @@ class SendProductFilesArchiveEmailsJob
 
       buyers = archive.waiting_buyer_ids(BATCH_SIZE)
       buyers.each do |id|
-        if archive.ready? && !archive.deleted?
-          queue_email(:zip_ready, id)
-        else
-          notify_current_result(id, start_build: archive.deleted?)
-        end
+        notify_current_result(id, start_build: archive.deleted? || archive.ready?)
         # A retry must still find this buyer if the queue or the replacement waitlist fails.
         archive.remove_waiting_buyer(id)
       end

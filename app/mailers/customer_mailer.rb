@@ -448,7 +448,9 @@ class CustomerMailer < ApplicationMailer
 
   private
     def load_zip_email(url_redirect_id)
-      @url_redirect = UrlRedirect.find(url_redirect_id)
+      @url_redirect = ApplicationRecord.connected_to(role: :writing) do
+        UrlRedirect.includes(purchase: :link).find(url_redirect_id)
+      end
       @purchase = @url_redirect.purchase
       @product = @purchase.link
     end

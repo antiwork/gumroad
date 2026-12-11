@@ -2746,7 +2746,22 @@ describe CustomerMailer do
       expect(mail[:reply_to].value).to eq(bundle.support_email_or_default)
       body = mail.html_body.encoded
       expect(body).to include("Your ZIP is ready")
+      expect(body).to include("Your ZIP of <strong>Big bundle</strong> is ready to download.")
       expect(body).to include(url_redirect_download_archive_url(purchase.url_redirect.token))
+    end
+
+    it "loads the ZIP email records on the primary" do
+      redirect_id = purchase.url_redirect.id
+      tables = []
+      capture = ->(event) { tables.concat(event.payload[:sql].scan(/FROM `(url_redirects|purchases|links)`/).flatten) }
+      allow(ApplicationRecord).to receive(:connected_to).and_wrap_original do |original, **args, &block|
+        next original.call(**args, &block) unless args[:role] == :writing
+
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { original.call(**args, &block) }
+      end
+
+      CustomerMailer.zip_failed(redirect_id).html_body.encoded
+      expect(tables).to include("url_redirects", "purchases", "links")
     end
 
     it "links guest buyers to the download page for their purchase" do

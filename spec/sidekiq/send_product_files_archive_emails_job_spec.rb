@@ -3,8 +3,18 @@
 require "spec_helper"
 
 describe SendProductFilesArchiveEmailsJob do
-  let(:archive) { create(:product_files_archive) }
-  let(:url_redirects) { create_list(:url_redirect, 2) }
+  let(:bundle) { create(:product, :bundle) }
+  let(:url_redirects) do
+    bundle.bundle_products.each { |member| create(:product_file, link: member.product, size: 4096) }
+    create_list(:purchase, 2, link: bundle).map do |purchase|
+      purchase.create_artifacts_and_send_receipt!
+      purchase.url_redirect
+    end
+  end
+  let(:archive) do
+    url_redirects.first.request_bundle_archive
+    bundle.product_files_archives.alive.entity_archives.sole
+  end
 
   before { url_redirects.each { archive.add_to_email_waitlist(_1) } }
 
