@@ -1657,6 +1657,20 @@ describe CustomerMailer do
         end
       end
 
+      # Scheduling walks a month of windows, so a listing can go off sale between selection and
+      # delivery. Checkout refuses it with `not_for_sale`, so the reminder must drop the line rather
+      # than ask the buyer to buy it (gumroad-private#5746).
+      context "when the carted listing was unpublished after the mail was queued" do
+        before do
+          seller1.products.first.unpublish!
+        end
+
+        it "does not send an email" do
+          mail = CustomerMailer.abandoned_cart(cart.id, { seller1_workflow.id => [seller1.products.first.id] }.stringify_keys)
+          expect(mail.message).to be_a(ActionMailer::Base::NullMail)
+        end
+      end
+
       # `Workflow#mark_deleted!` leaves `published_at` set, so a workflow deleted after the scheduling
       # run queued this mail still matched the published scope with every email soft deleted.
       # `alive_installments.sole` then raised on zero rows inside the `filter_map`, which dropped the

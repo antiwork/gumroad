@@ -148,6 +148,21 @@ describe ScheduleAbandonedCartEmailsJob do
           expect(ActionMailer::Base.deliveries.flat_map(&:to)).to include(cart1.user.email)
         end
 
+        # A listing keeps `deleted_at` nil when a seller unpublishes it, so the cart used to match the
+        # workflow and the buyer got a reminder for a product checkout refuses with `not_for_sale`
+        # (gumroad-private#5746).
+        it "does not enqueue a cart whose every line is a listing that is no longer for sale" do
+          guest_cart1_product1.product.unpublish!
+          guest_cart1_product2.product.unpublish!
+
+          expect do
+            described_class.new.perform
+          end.not_to have_enqueued_mail(CustomerMailer, :abandoned_cart).with(
+            guest_cart1.id,
+            { seller1_abandoned_cart_workflow.id => [seller1_product1.id, seller1_product2.id] }.stringify_keys
+          )
+        end
+
         it "does not walk workflows of sellers with no products in the abandoned carts" do
           # Workflow matching drives off the carted products' sellers; walking every
           # published workflow was the bulk of the runtime that kept the job from
