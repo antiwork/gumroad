@@ -69,83 +69,46 @@ describe DeleteUnusedProductFilesArchivesJob do
     expect(archive.reload).to be_alive
   end
 
-  describe "ZIPs a rebuild could not replace" do
-    it "keeps a ready ZIP whose files now total more than the build limit" do
-      over_limit = folder_archive(updated_at: 40.days.ago, files: create_list(:product_file, 2, link: product, size: 300.megabytes))
-      at_limit = folder_archive(updated_at: 40.days.ago, files: create_list(:product_file, 2, link: product, size: 250.megabytes))
+  it "deletes a ready ZIP that a rebuild would not make again" do
+    over_limit = folder_archive(updated_at: 40.days.ago, files: create_list(:product_file, 2, link: product, size: 300.megabytes))
+    files = create_list(:product_file, 2, link: product, size: 1.megabyte)
+    files.first.update_columns(deleted_from_cdn_at: 1.day.ago)
+    missing_source = folder_archive(updated_at: 40.days.ago, files:)
 
-      described_class.new.perform
+    described_class.new.perform
 
-      expect(over_limit.reload).to be_alive
-      expect(at_limit.reload).to be_deleted
-    end
+    expect(over_limit.reload).to be_deleted
+    expect(missing_source.reload).to be_deleted
+  end
 
-    it "does not count external links toward the build limit" do
-      files = [create(:product_file, link: product, size: 300.megabytes), create(:external_link, link: product, size: 300.megabytes)]
-      archive = folder_archive(updated_at: 40.days.ago, files:)
+  it "deletes a too_large row, which holds no ZIP and blocks the next build" do
+    too_large = folder_archive(updated_at: 40.days.ago, state: "too_large")
 
-      described_class.new.perform
+    described_class.new.perform
 
-      expect(archive.reload).to be_deleted
-    end
+    expect(too_large.reload).to be_deleted
+  end
 
-    it "keeps a ready ZIP when one of its files is recorded as gone from storage" do
-      files = create_list(:product_file, 2, link: product, size: 1.megabyte)
-      files.first.update_columns(deleted_from_cdn_at: 1.day.ago)
-      archive = folder_archive(updated_at: 40.days.ago, files:)
+  # failed_rebuild_due? counts a folder's failed rows by updated_at, deleted ones included.
+  it "leaves updated_at alone on the rows it deletes" do
+    failed = folder_archive(updated_at: 40.days.ago, state: "failed")
 
-      described_class.new.perform
-
-      expect(archive.reload).to be_alive
-    end
-
-    it "still deletes a too_large or failed row, which holds no ZIP and blocks the next build" do
-      files = create_list(:product_file, 2, link: product, size: 300.megabytes)
-      too_large = folder_archive(updated_at: 40.days.ago, state: "too_large", files:)
-      failed = folder_archive(updated_at: 40.days.ago, state: "failed", files:)
-
-      described_class.new.perform
-
-      expect(too_large.reload).to be_deleted
-      expect(failed.reload).to be_deleted
-    end
-
-    # failed_rebuild_due? counts a folder's failed rows by updated_at, deleted ones included.
-    it "leaves updated_at alone on the rows it deletes" do
-      failed = folder_archive(updated_at: 40.days.ago, state: "failed")
-
-      expect { described_class.new.perform }.not_to change { failed.reload.updated_at }
-      expect(failed).to be_deleted
-    end
-
-    it "does not use the kept ZIPs' share of the per-run cap" do
-      stub_const("#{described_class}::MAX_DELETIONS_PER_RUN", 1)
-      stub_const("#{described_class}::BATCH_SIZE", 1)
-      over_limit = folder_archive(updated_at: 40.days.ago, files: create_list(:product_file, 2, link: product, size: 300.megabytes))
-      unused = folder_archive(updated_at: 40.days.ago)
-
-      described_class.new.perform
-
-      expect(over_limit.reload).to be_alive
-      expect(unused.reload).to be_deleted
-    end
+    expect { described_class.new.perform }.not_to change { failed.reload.updated_at }
+    expect(failed).to be_deleted
   end
 
   describe "kill switch and dry run" do
     let!(:unused) { folder_archive(updated_at: 40.days.ago) }
-    let!(:over_limit) { folder_archive(updated_at: 40.days.ago, files: create_list(:product_file, 2, link: product, size: 300.megabytes)) }
 
     it "deletes nothing while the feature flag is off, and logs what it would have deleted" do
       Feature.deactivate(described_class::FEATURE_FLAG)
       expect(Rails.logger).to receive(:info).with(
-        "DeleteUnusedProductFilesArchivesJob dry_run=true selected=2 never_downloaded=2 " \
-        "skipped_too_large=1 skipped_missing_source=0 would_delete=1 deleted=0 cap_reached=false"
+        "DeleteUnusedProductFilesArchivesJob dry_run=true never_downloaded=1 would_delete=1 deleted=0 cap_reached=false"
       )
 
       described_class.new.perform
 
       expect(unused.reload).to be_alive
-      expect(over_limit.reload).to be_alive
     end
 
     it "deletes nothing when asked for a dry run with the flag on" do
@@ -157,8 +120,7 @@ describe DeleteUnusedProductFilesArchivesJob do
     it "logs the counts of a live run" do
       folder_archive(updated_at: 90.days.ago, last_downloaded_at: 31.days.ago)
       expect(Rails.logger).to receive(:info).with(
-        "DeleteUnusedProductFilesArchivesJob dry_run=false selected=3 never_downloaded=2 " \
-        "skipped_too_large=1 skipped_missing_source=0 would_delete=2 deleted=2 cap_reached=false"
+        "DeleteUnusedProductFilesArchivesJob dry_run=false never_downloaded=1 would_delete=2 deleted=2 cap_reached=false"
       )
 
       described_class.new.perform
