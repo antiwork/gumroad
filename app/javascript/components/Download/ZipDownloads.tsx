@@ -117,7 +117,11 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
     if (result.url) {
       stopPolling();
       update(id, run, { state: "downloading", progress: 1, url: result.url });
-      window.location.href = result.url;
+      // Each folder needs its own download request when several polls finish together.
+      const link = document.createElement("a");
+      link.href = result.url;
+      link.download = "";
+      link.click();
       timer = setTimeout(() => dismiss(id, run), DISMISS_AFTER_DOWNLOAD_MS);
     } else if (result.status === "failed") {
       fail(result.reason ?? "unavailable");
