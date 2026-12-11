@@ -167,7 +167,7 @@ module Mcp
           )
           file = product.alive_product_files.find { |product_file| product_file.url == stored_url }
           ensure_buyers_see(file) if file
-          product.generate_product_files_archives!
+          product.invalidate_stale_product_files_archives!
           file
         end
       end

@@ -10,7 +10,7 @@ import { isOpenTuple } from "$app/utils/array";
 import { classNames } from "$app/utils/classNames";
 import { findCurrencyByCode, isCurrencyCode } from "$app/utils/currency";
 import { formatCallDate } from "$app/utils/date";
-import { IN_APP_BROWSER_NOTICE, isInAppBrowser } from "$app/utils/inAppBrowser";
+import { isInAppBrowser } from "$app/utils/inAppBrowser";
 import { variantLabel } from "$app/utils/labels";
 import {
   formatAmountPerRecurrence,
@@ -33,6 +33,7 @@ import {
   CartItemActions,
 } from "$app/components/CartItemList";
 import { GiftForm } from "$app/components/Checkout/GiftForm";
+import { InAppBrowserNotice } from "$app/components/Checkout/InAppBrowserNotice";
 import { PaymentForm } from "$app/components/Checkout/PaymentForm";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { PriceInput } from "$app/components/PriceInput";
@@ -101,6 +102,7 @@ import {
   isProcessing,
   isTippingEnabled,
   PayRecapContext,
+  saveCardSuppressesBuyerCurrencyQuote,
   useState,
 } from "./payment";
 
@@ -195,7 +197,7 @@ const CurrencyPicker = ({
     !isWalletPaymentElementType(state.paymentElementType) &&
     (configuredDirectListedCurrency
       ? directListedCurrencyOptionAvailable || directListedUsdFallbackAvailable
-      : canDisplayBuyerCurrencyQuote(state) && !state.willSaveCard && !isListedCurrency);
+      : canDisplayBuyerCurrencyQuote(state) && !saveCardSuppressesBuyerCurrencyQuote(state) && !isListedCurrency);
 
   React.useEffect(() => {
     if (!canChooseCurrency || state.buyerCurrency == null || state.buyerCurrency === value) return;
@@ -455,7 +457,7 @@ export const Checkout = ({
       ? null
       : getCheckoutBuyerCurrencyDisplay(summarySurcharges, {
           cartPermalinks: cart.items.map((item) => item.product.permalink),
-          willSaveCard: state.willSaveCard,
+          willSaveCard: saveCardSuppressesBuyerCurrencyQuote(state),
           paymentMethod: state.paymentMethod,
         });
   // The buyer-currency amounts every row of the table renders from, so the visible numbers
@@ -713,7 +715,7 @@ export const Checkout = ({
       ) : null}
       {isInAppBrowser() ? (
         <div className="px-4 pt-4 md:px-16 md:pt-8">
-          <Alert variant="warning">{IN_APP_BROWSER_NOTICE}</Alert>
+          <InAppBrowserNotice />
         </div>
       ) : null}
       {ownedNames.length > 0 ? (

@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""AI-provenance check for a pull request.
+
+CONTRIBUTING.md ("AI provenance") asks every change to say which model wrote it, who served that
+model, and what it was asked to do. This repo squash-merges with the PR description as the commit
+message, so the description's last paragraph becomes the commit's git trailers on `main`, where
+`git log --format='%(trailers:key=AI-Model)'` and `git log --grep` can find them years later. This
+is the check named `provenance/ready` (.github/workflows/provenance-readiness.yml).
+
+The description ENDS with one block, no blank lines inside it:
+
+    AI-Model: claude-opus-5-5
+    AI-Provider: Anthropic
+    AI-Prompt: Make the receipt preview stop restyling the product editor.
+    AI-Prompt: Use an iframe like the cart recovery preview does.
+
+or, for a change no model touched:
+
+    AI-Model: none
+
+One `AI-Prompt:` per prompt, in the order given; a long prompt continues on lines that start with a
+space. Prompts are published with the commit, so they carry no personal data and no secrets: the
+check refuses an email address, a phone number or anything shaped like a credential, and asks for
+`[redacted]` in its place.
+
+Inputs: arg 1 is a JSON file in the `gh pr view --json body,isDraft` shape the workflow writes;
+otherwise the environment (PR_BODY, PR_DRAFT). Exit 0 clear, 1 owed. `--self-test` asserts the
+grammar offline.
+"""
+import json
+import os
+import re
+import sys
+import time
+
+TRAILER = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):[ \t]+(\S.*)$")
+PLACEHOLDER = re.compile(r"^<[^>]*>$|^(tbd|todo|n/a|na|\?+|-+|\.\.\.)$", re.I)
+NONE = {"none", "no", "human"}
+
+# What must never ride along in a prompt. Each is deliberately loose: a false alarm costs one
+# `[redacted]`, a miss publishes someone's address or a live key in the history of `main`.
+SENSITIVE = (
+    ("an email address", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")),
+    ("a phone number", re.compile(r"(?<![\w.-])\+?\d[\d ().-]{8,}\d(?![\w-])")),
+    (
+        "something shaped like a credential",
+        re.compile(
+            r"\b(sk|pk|rk)[-_](live|test|proj|ant)?[-_]?[A-Za-z0-9_-]{16,}"
+            r"|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}"
+            r"|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}"
+            r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+            r"|\b(password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S{6,}"
+            r"|\b[A-Fa-f0-9]{40,}\b",
+            re.I,
+        ),
+    ),
+)
+
+# A long run of key characters is the shape of a base64 or random token, and also of a file path.
+# A path is exempt when every segment between the slashes reads as words (`ProductEdit`, `index`,
+# `test_helpers`, `2026`), and it reads as words rather than as noise: a real path changes between
+# letters and digits or between lower and upper case only a few times (`api/v2/partner/
+# creators_controller`), while a random token does it on most characters (`8GxIsrtZAGIy_fQ1`).
+LONG_TOKEN = re.compile(r"\b[A-Za-z0-9+/_-]{48,}={0,2}(?![\w/+-])")
+# Each word consumes a fixed prefix and can end at only one place (a lowercase run ends before a
+# non-lowercase character, a capital run before a non-letter or before the capital that starts the
+# next word, a digit run before a non-digit), so a long run that is not a path fails in linear time
+# instead of backtracking through every split. Every alternative carries its own lookahead for
+# that reason: without `(?!\d)` on `[A-Z]\d+`, a run like `A1111…` could split its digits in many
+# ways and the match became superlinear (measured 2026-12-11 on a 340-character run).
+WORD = r"(?:[A-Z]?[a-z]+(?![a-z])|[A-Z]{2,}(?![A-Za-z])|[A-Z]{2,}(?=[A-Z][a-z])|[A-Z]\d+(?!\d)|\d+(?!\d))"
+# A segment is words joined by `_` or `-`, and may open or close with one: a Rails partial
+# (`_notify_table.html.erb`), a spec description that ends in a separator (`refund_`), and a
+# single lowercase letter (`a`, `s`) are all ordinary in this repository. A segment of separators
+# alone (`StripeCharge/_/gives_access`) is NOT a segment: it needs at least one word.
+SEGMENT = rf"[-_]*{WORD}(?:[-_]*{WORD})*[-_]*"
+PATH = re.compile(rf"/?{SEGMENT}(?:/{SEGMENT})+/?")
+
+# One letter and a pile of digits between two boundaries (`Z111111`, `a0004321`) is how a random
+# token looks after it is split by separators, and no path in this repository has one: of the 8663
+# tracked paths of 48 characters or more, a segment of a letter and three or more digits appears in
+# none (measured 2026-12-11). The density check alone does not catch it, because a run that repeats
+# a short piece (`Z111111` joined by `_`) changes between letters and digits on about 12% of its
+# characters, under the 15% line, and a run repeated often enough must not become a path.
+PILE = re.compile(r"(?:^|[/_.-])[A-Za-z]\d{3,}(?=$|[/_.-])")
+
+
+def reads_as_words(run):
+    """True when the run is a path, and it changes between letters and digits or lower and upper
+    case on fewer than 15% of its characters.
+
+    The shape alone is not enough: about 2% of random base64 tokens happen to split into word-shaped
+    pieces (`8GxIsrtZAGIy_fQ1/oTw2t1VX5VvbEU4s`), and those must still be refused. The densest path
+    in this repository scores 0.10 and the sparsest random token of sixty characters scores 0.19, so
+    the threshold sits in the middle of an empty band. A repeated short piece stays under that
+    threshold however often it repeats, which is why a segment of one letter and digits is refused
+    outright."""
+    if not PATH.fullmatch(run):
+        return False
+    if PILE.search(run):
+        return False
+    changes = 0
+    for before, after in zip(run, run[1:]):
+        if (before.isdigit() and after.isalpha()) or (before.isalpha() and after.isdigit()):
+            changes += 1
+        elif before.islower() and after.isupper():
+            changes += 1
+    return changes < len(run) * 0.15
+
+
+# A date or a timestamp is ten or more digits and separators, which is also what a phone number is.
+ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?\b")
+
+MESSAGE = """⛔ provenance/ready: {why}
+
+End the description with this block (no blank lines inside it, nothing after it):
+
+  AI-Model: <the exact model id, e.g. claude-opus-5-5 or gpt-5.4>
+  AI-Provider: <who served it, e.g. Anthropic, OpenAI, Amazon Bedrock>
+  AI-Prompt: <the first prompt, as given>
+  AI-Prompt: <the next one>
+
+or `AI-Model: none` when no model wrote any of it.
+
+The description becomes the squash commit's message, so this block is what `git log` shows on main.
+Prompts are public: replace names, emails, phone numbers, customer or financial detail and anything
+secret with [redacted]. Standard: CONTRIBUTING.md, "AI provenance". Editing the description re-runs
+this check — no push needed."""
+
+
+def trailer_block(body):
+    """The last paragraph of the body as [(key, value)], or None when it is not all trailers.
+    A line that starts with whitespace continues the value above it, as in git."""
+    paragraphs = [p for p in re.split(r"\n[ \t]*\n", (body or "").replace("\r\n", "\n").strip()) if p.strip()]
+    if not paragraphs:
+        return None
+    trailers = []
+    for line in paragraphs[-1].split("\n"):
+        if line[:1] in (" ", "\t") and trailers:
+            key, value = trailers[-1]
+            trailers[-1] = (key, f"{value} {line.strip()}")
+            continue
+        m = TRAILER.match(line)
+        if not m:
+            return None
+        trailers.append((m.group(1), m.group(2).strip()))
+    return trailers
+
+
+def _real(value):
+    return bool(value) and not PLACEHOLDER.match(value.strip("`*_ "))
+
+
+def sensitive(text):
+    """What kind of sensitive value the text holds, or ''."""
+    text = ISO_DATE.sub(" ", text)
+    for label, pattern in SENSITIVE:
+        if pattern.search(text):
+            return label
+    if any(not reads_as_words(m.group(0)) for m in LONG_TOKEN.finditer(text)):
+        return "something shaped like a credential"
+    return ""
+
+
+def check(body, draft=False):
+    """(ok, detail). A draft is skipped: it cannot merge, and the block is owed before it is
+    presented for merge (the check re-runs on ready_for_review)."""
+    if draft:
+        return True, "draft — the provenance block is owed before this is presented for merge"
+    trailers = trailer_block(body)
+    if trailers is None:
+        if re.search(r"^AI-Model:", body or "", re.M | re.I):
+            return False, "the AI-Model block is not the end of the description, so git will not read it as trailers"
+        return False, "the description does not end with an AI-Model block"
+
+    def values(name):
+        return [v for k, v in trailers if k.lower() == name]
+
+    models, providers, prompts = values("ai-model"), values("ai-provider"), values("ai-prompt")
+    if not models:
+        return False, "the last paragraph has no AI-Model line"
+    if any(not _real(m) for m in models):
+        return False, "AI-Model is still a placeholder"
+    if all(m.lower() in NONE for m in models):
+        if providers or prompts:
+            return False, "AI-Model: none cannot come with an AI-Provider or an AI-Prompt"
+        return True, "no model"
+    if any(m.lower() in NONE for m in models):
+        return False, "AI-Model lists both a model and none"
+    if not providers or any(not _real(p) for p in providers):
+        return False, "AI-Provider is missing or still a placeholder"
+    if not prompts:
+        return False, "there is no AI-Prompt line: list each prompt the model was given"
+    for prompt in prompts:
+        if not _real(prompt) or len(prompt) < 8:
+            return False, f"an AI-Prompt says nothing ({prompt!r})"
+        found = sensitive(prompt)
+        if found:
+            return False, f"an AI-Prompt holds {found}; replace it with [redacted]"
+    return True, f"{', '.join(models)} via {', '.join(providers)}; {len(prompts)} prompt(s)"
+
+
+# Credential-shaped fixtures, assembled at run time: a whole key written out here would be a
+# `leaks found: 1` in the Secret scan job of every PR that touches this file, and the hit would be
+# on the test rather than on anything a model was asked.
+LIVE_KEY = "sk" "_live_abcdefghijklmnop1234"
+GITHUB_TOKEN = "gh" "p_abcdefghijklmnopqrstuvwx12"
+RANDOM_RUN = "".join(["Zk3qT9xV2mLp", "8RwY4bN7cH1s", "J6dF0gK5aE2u", "Q8iO3vX9tB4nM7"])
+SLASHED_RUN = "/".join(["Zk3qT9xV2mLp", "8RwY4bN7cH1s", "J6dF0gK5aE2uQ8i", "O3vX9tB4nM7"])
+# A random token whose every piece happens to be word-shaped: this one got through the shape rule
+# on its own, and the density check is what refuses it.
+WORDY_RUN = "/".join(["8GxIsrtZAGIy", "fQ1oTw2t1VX5VvbEU4s", "nkMe52spmVT4q7Bc"])
+
+
+def self_test():
+    block = "AI-Model: claude-opus-5-5\nAI-Provider: Anthropic\nAI-Prompt: Fix the receipt preview styles."
+    cases = [
+        ("clear", f"## What\n\nText.\n\n{block}", True),
+        ("two prompts", f"Text.\n\n{block}\nAI-Prompt: Use an iframe.", True),
+        ("continued prompt", f"Text.\n\n{block}\n  and keep the cart recovery preview as is.", True),
+        ("with a co-author", f"Text.\n\n{block}\nCo-authored-by: A Person <a@users.noreply.github.com>", True),
+        ("none", "Text.\n\nAI-Model: none", True),
+        ("crlf", f"Text.\n\n{block}".replace("\n", "\r\n"), True),
+        ("no block", "## What\n\nText.", False),
+        ("empty", "", False),
+        ("not last", f"{block}\n\nMore text after it.", False),
+        ("prose in the block", f"Text.\n\nGenerated by a model\n{block}", False),
+        ("no provider", "Text.\n\nAI-Model: gpt-5.4\nAI-Prompt: Fix the receipt preview.", False),
+        ("no prompt", "Text.\n\nAI-Model: gpt-5.4\nAI-Provider: OpenAI", False),
+        ("placeholder model", "Text.\n\nAI-Model: <model id>\nAI-Provider: OpenAI\nAI-Prompt: Fix the preview.", False),
+        ("placeholder prompt", "Text.\n\nAI-Model: gpt-5.4\nAI-Provider: OpenAI\nAI-Prompt: <the prompt>", False),
+        ("none with a prompt", "Text.\n\nAI-Model: none\nAI-Prompt: Fix the receipt preview.", False),
+        ("email", f"Text.\n\n{block}\nAI-Prompt: Refund the buyer jo@example.com today.", False),
+        ("phone", f"Text.\n\n{block}\nAI-Prompt: Call +1 (415) 555-0100 when it is down.", False),
+        ("api key", f"Text.\n\n{block}\nAI-Prompt: Use {LIVE_KEY} for it.", False),
+        ("github token", f"Text.\n\n{block}\nAI-Prompt: Push with {GITHUB_TOKEN}.", False),
+        ("password", f"Text.\n\n{block}\nAI-Prompt: Log in with password: hunter2hunter2.", False),
+        ("redacted is fine", f"Text.\n\n{block}\nAI-Prompt: Refund the buyer [redacted] today.", True),
+        ("short sha is fine", f"Text.\n\n{block}\nAI-Prompt: Review PR 9548 at c3a826c309.", True),
+        ("date is fine", f"Text.\n\n{block}\nAI-Prompt: Rerun the report for 2026-07-01 to 2026-12-31.", True),
+        ("timestamp is fine", f"Text.\n\n{block}\nAI-Prompt: Why did the 2026-12-11T09:27:52Z save time out?", True),
+        ("long path is fine", f"Text.\n\n{block}\nAI-Prompt: Fix app/javascript/components/ProductEdit/ContentTab/index.test.tsx.", True),
+        ("long snake path is fine", f"Text.\n\n{block}\nAI-Prompt: Run spec/requests/purchases/product_purchase_with_shipping_spec.rb.", True),
+        ("acronym path is fine", f"Text.\n\n{block}\nAI-Prompt: Open app/javascript/components/HTMLParser/ReceiptPreviewFrame.tsx.", True),
+        ("versioned path is fine", f"Text.\n\n{block}\nAI-Prompt: Fix app/controllers/api/v2/bundle_contents_controller.rb.", True),
+        ("partial path is fine", f"Text.\n\n{block}\nAI-Prompt: Edit app/views/affiliate_mailer/_notify_affiliate_footer.html.erb.", True),
+        ("no backtracking on a long word run", f"Text.\n\n{block}\nAI-Prompt: See app/{'a' * 80}1A.", False),
+        ("wordy random token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {WORDY_RUN} now.", False),
+        ("ambiguous digit run", f"Text.\n\n{block}\nAI-Prompt: See app/{'Z' + '1' * 200} now.", False),
+        ("repeated short piece", f"Text.\n\n{block}\nAI-Prompt: See app/{'_'.join(['Z' + '1' * 6] * 12)} now.", False),
+        ("no slash is not a path", f"Text.\n\n{block}\nAI-Prompt: Sign it with {'zq' * 30} now.", False),
+        ("long token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {RANDOM_RUN} now.", False),
+        ("long token with slashes", f"Text.\n\n{block}\nAI-Prompt: Sign it with {SLASHED_RUN} now.", False),
+        ("amount is fine", f"Text.\n\n{block}\nAI-Prompt: Cap the build at 500 MB and 25000 rows a day.", True),
+    ]
+    failed = [name for name, body, want in cases if check(body)[0] is not want]
+    if not check("", draft=True)[0]:
+        failed.append("draft is skipped")
+    # The path rule must stay linear: a run it has to refuse, made of a repeated piece that every
+    # alternative in WORD can split in many ways, has to come back at once. The old `[A-Z]\d+`
+    # without `(?!\d)` took over 120 s on this shape, which the case list above cannot see because
+    # it only asks yes or no. The limit is loose on purpose, so a loaded machine cannot fail it:
+    # the rule takes 0.07 ms here, so this looks only for the seconds a backtracking rule costs.
+    started = time.perf_counter()
+    reads_as_words("app/" + "_".join(["Z" + "1" * 6] * 400))
+    elapsed = time.perf_counter() - started
+    if elapsed > 1:
+        failed.append(f"path rule took {elapsed:.3f} s on a long run")
+    if failed:
+        print("self-test FAILED: " + ", ".join(failed))
+        return 1
+    print(f"self-test ok ({len(cases) + 1} cases)")
+    return 0
+
+
+def main(argv):
+    if len(argv) > 1 and argv[1] == "--self-test":
+        return self_test()
+    if len(argv) > 1:
+        with open(argv[1]) as f:
+            pr = json.load(f)
+        body, draft = pr.get("body") or "", bool(pr.get("isDraft"))
+    else:
+        body, draft = os.environ.get("PR_BODY", ""), os.environ.get("PR_DRAFT", "").lower() == "true"
+    ok, detail = check(body, draft)
+    if ok:
+        print(f"✅ provenance/ready: {detail}")
+        return 0
+    print(MESSAGE.format(why=detail))
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

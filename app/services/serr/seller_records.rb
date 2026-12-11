@@ -25,6 +25,10 @@
 # minus effective refunds and the GST part of them. That GST is also reported on its own. Other
 # countries' taxes are not GST and stay out. Fees are Gumroad's fee on those sales. Amounts are
 # converted at the AUD-per-USD rate supplied for each quarter.
+#
+# `residents_only: true` keeps only the sellers of the first rule, those in Australia by an
+# indicator. It is for callers that write to the sellers as Australian sellers; the report itself
+# never sets it.
 class Serr::SellerRecords
   AUSTRALIA = "Australia"
   AUSTRALIA_CODE = "au"
@@ -36,8 +40,9 @@ class Serr::SellerRecords
   # The buyer's country, with the same precedence the tax remittance uses.
   BUYER_COUNTRY_SQL = "COALESCE(NULLIF(purchases.country, ''), purchases.ip_country)"
 
-  def initialize(period_start:, aud_per_usd_by_quarter:)
+  def initialize(period_start:, aud_per_usd_by_quarter:, residents_only: false)
     @period_start = period_start
+    @residents_only = residents_only
     @period_end = period_start.advance(months: 6) - 1.day
     @aud_per_usd_by_quarter = aud_per_usd_by_quarter
     missing = quarters.map(&:first) - aud_per_usd_by_quarter.keys
@@ -84,9 +89,13 @@ class Serr::SellerRecords
   end
 
   private
+    def foreign_sellers_included?
+      foreign_sales_reportable? && !@residents_only
+    end
+
     def candidate_user_ids(after_user_id: nil)
       ids = resident_user_ids.to_a
-      ids |= australian_buyer_seller_ids if foreign_sales_reportable?
+      ids |= australian_buyer_seller_ids if foreign_sellers_included?
       ids = ids.select { |id| id > after_user_id } if after_user_id
       ids.sort
     end
@@ -152,7 +161,7 @@ class Serr::SellerRecords
       reportable = {}
       quarterly_totals(user_ids).each do |user_id, by_quarter|
         resident = residents.include?(user_id)
-        next unless resident || foreign_sales_reportable?
+        next unless resident || foreign_sellers_included?
         next if substantial_supplier?(user_id, by_quarter)
 
         scope = resident ? :all : :australian_buyers

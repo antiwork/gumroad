@@ -1066,11 +1066,10 @@ class Order::PreparePaymentIntentService
         purchases_to_charge.each do |purchase|
           error_code = PurchaseErrorCode.for_processor_error(e.processor_error_code)
           purchase.error_code = error_code if purchase.error_code.blank?
-          # A named cause gets its copy here, before the caller's generic fill runs — it only
+          # The buyer's copy goes in here, before the caller's generic fill runs — it only
           # fills `errors` when empty, so leaving this out would keep telling the buyer to
-          # retry a failure that is not theirs. An unnamed rejection stays untouched so the
-          # generic copy and the existing behaviour are unchanged.
-          message = PurchaseErrorCode.buyer_facing_message(error_code)
+          # retry a failure that a plain retry cannot fix.
+          message = PurchaseErrorCode.buyer_facing_message(error_code, e.processor_error_code)
           purchase.errors.add(:base, message) unless message == PurchaseErrorCode::GENERIC_PROCESSOR_FAILURE_MESSAGE
           purchase.stripe_error_code = e.processor_error_code if purchase.stripe_error_code.blank?
         end
@@ -1526,7 +1525,7 @@ class Order::PreparePaymentIntentService
         end
       return if error_code.nil?
 
-      message = PurchaseErrorCode.buyer_facing_message(error_code)
+      message = PurchaseErrorCode.buyer_facing_message(error_code, stripe_error_code)
 
       purchases_to_charge.each do |purchase|
         purchase.error_code = error_code if purchase.error_code.blank?

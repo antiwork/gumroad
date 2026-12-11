@@ -332,6 +332,44 @@ describe ProductFilesUtilityController, :vcr do
       expect(response.parsed_body["url"]).to be_nil
     end
 
+    it "queues a build of a missing folder archive once, however often the editor polls" do
+      folder_id = SecureRandom.uuid
+      create(:rich_content, entity: product, description: [
+               { "type" => "fileEmbedGroup", "attrs" => { "name" => "Folder", "uid" => folder_id }, "content" => [file, pdf_file].map do |f|
+                 { "type" => "fileEmbed", "attrs" => { "id" => f.external_id, "uid" => SecureRandom.uuid } }
+               end }])
+
+      3.times do
+        get :download_folder_archive, format: :json, params: { product_id: product.external_id, folder_id: }
+        expect(response.parsed_body["url"]).to be_nil
+      end
+
+      expect(GenerateProductFilesArchivesJob.jobs.map { _1["args"] }).to eq([[product.id, folder_id, nil]])
+    end
+
+    it "tells the editor whether a missing folder archive is being built, failed or is too large" do
+      folder_id = SecureRandom.uuid
+      create(:rich_content, entity: product, description: [
+               { "type" => "fileEmbedGroup", "attrs" => { "name" => "Folder", "uid" => folder_id }, "content" => [file, pdf_file].map do |f|
+                 { "type" => "fileEmbed", "attrs" => { "id" => f.external_id, "uid" => SecureRandom.uuid } }
+               end }])
+      poll = -> do
+        get :download_folder_archive, format: :json, params: { product_id: product.external_id, folder_id: }
+        response.parsed_body
+      end
+
+      expect(poll.call).to eq("url" => nil, "status" => "preparing", "progress" => nil)
+
+      GenerateProductFilesArchivesJob.drain
+      archive = product.product_files_archives.folder_archives.alive.find_by!(folder_id:)
+      $redis.del(GenerateProductFilesArchivesJob.cooldown_key(product.id, nil, folder_id))
+      archive.mark_failed!
+      expect(poll.call).to eq("url" => nil, "status" => "failed", "progress" => nil)
+
+      archive.mark_too_large!
+      expect(poll.call).to eq("url" => nil, "status" => "failed", "reason" => "too_large", "progress" => nil)
+    end
+
     it "returns the download URL if the archive is ready" do
       expect_any_instance_of(SignedUrlHelper).to receive(:download_folder_archive_url).with(@archive.folder_id, { variant_id: nil, product_id: product.external_id }).and_return("https://example.com/zip-archive.zip")
       get :download_folder_archive, format: :json, params: { product_id: product.external_id, folder_id: @archive.folder_id }
@@ -345,6 +383,27 @@ describe ProductFilesUtilityController, :vcr do
       get :download_folder_archive, format: :html, params: { product_id: product.external_id, folder_id: @archive.folder_id }
 
       expect(response).to redirect_to("https://example.com/zip-archive.zip")
+      expect(@archive.reload.last_downloaded_at).to be_within(1.minute).of(Time.current)
+    end
+
+    it "sends the seller back to the editor if cleanup expires a ready ZIP before download" do
+      files = create_list(:product_file, 2, link: product)
+      create(:rich_content, entity: product, description: [{
+               "type" => "fileEmbedGroup",
+               "attrs" => { "name" => "Files", "uid" => @archive.folder_id },
+               "content" => files.map { |file| { "type" => "fileEmbed", "attrs" => { "id" => file.external_id, "uid" => SecureRandom.uuid } } },
+             }])
+      @archive.update_columns(updated_at: 31.days.ago)
+      Feature.activate(DeleteUnusedProductFilesArchivesJob::FEATURE_FLAG)
+      $redis.set(DeleteUnusedProductFilesArchivesJob::TRACKING_STARTED_AT_KEY, 31.days.ago.to_i)
+      DeleteUnusedProductFilesArchivesJob.new.perform
+      expect(@archive.reload).to be_deleted
+
+      get :download_folder_archive, format: :html, params: { product_id: product.external_id, folder_id: @archive.folder_id }
+
+      expect(response).to redirect_to("#{edit_link_url(product.unique_permalink)}/content")
+      expect(flash[:warning]).to eq("We are preparing the file for download. Please try again shortly.")
+      expect(GenerateProductFilesArchivesJob).to have_enqueued_sidekiq_job(product.id, @archive.folder_id, nil)
     end
 
     context "with variants" do

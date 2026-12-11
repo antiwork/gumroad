@@ -787,6 +787,52 @@ describe "Rack::Attack throttle", type: :request do
     end
   end
 
+  describe "GET /zip/:id folder ZIP poll throttle" do
+    before { reset_rack_attack! }
+    after { reset_rack_attack! }
+
+    def zip_request(path, method: "GET", ip: "203.0.113.93")
+      Rack::Attack::Request.new(Rack::MockRequest.env_for(path, method:, input: "", "HTTP_CF_CONNECTING_IP" => ip))
+    end
+
+    def throttled?(...) = Rack::Attack.configuration.throttled?(zip_request(...))
+
+    it "lets one download page poll several folders at the page's fastest rate, then throttles the token" do
+      travel_to(Time.current) do
+        # Four folders polled every two seconds for a minute.
+        120.times do |i|
+          path = i.even? ? "/zip/token123?folder_id=folder#{i % 4}" : "/zip/token123.json?folder_id=folder#{i % 4}"
+          expect(throttled?(path)).to be(false), "poll #{i + 1} unexpectedly throttled"
+        end
+
+        expect(throttled?("/zip/token123?folder_id=#{SecureRandom.uuid}")).to be(true)
+        expect(throttled?("/zip/token123.json?folder_id=folder0", ip: "203.0.113.94")).to be(true)
+        expect(throttled?("/zip/token456?folder_id=folder0")).to be(false)
+      end
+    end
+
+    it "frees the token again in the next minute" do
+      travel_to(Time.current.beginning_of_minute) do
+        121.times { throttled?("/zip/token123?folder_id=folder") }
+        expect(throttled?("/zip/token123?folder_id=folder")).to be(true)
+      end
+
+      travel_to(Time.current.beginning_of_minute + 1.minute) do
+        expect(throttled?("/zip/token123?folder_id=folder")).to be(false)
+      end
+    end
+
+    it "answers a throttled poll with 429" do
+      travel_to(Time.current) do
+        120.times { throttled?("/zip/token123?folder_id=folder") }
+
+        get "/zip/token123", params: { folder_id: "folder" }, headers: { "CF-Connecting-IP" => "203.0.113.93" }, as: :json
+
+        expect(response).to have_http_status(:too_many_requests)
+      end
+    end
+  end
+
   describe "PUT /api/v2/products/:id per-token throttle" do
     before { reset_rack_attack! }
     after { reset_rack_attack! }

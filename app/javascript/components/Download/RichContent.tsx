@@ -5,6 +5,7 @@ import { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorContent, NodeViewContent, NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import * as React from "react";
 
+import { FolderArchiveStatus } from "$app/data/products";
 import { RichContent, RichContentLayout } from "$app/parsers/richContent";
 import { assertDefined } from "$app/utils/assert";
 import { classNames } from "$app/utils/classNames";
@@ -15,9 +16,9 @@ import { assertResponseError } from "$app/utils/request";
 import { Button, buttonVariants, NavigationButton } from "$app/components/Button";
 import { useDomains } from "$app/components/DomainSettings";
 import { FileItem, FileRow, imageThumbnailUrlFor, shouldShowSubtitlesForFile } from "$app/components/Download/FileList";
-import { License, useContentFiles } from "$app/components/DownloadPage/WithContent";
-import { LoadingSpinner } from "$app/components/LoadingSpinner";
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "$app/components/Popover";
+import { startZipDownload } from "$app/components/Download/ZipDownloads";
+import { License, useContentFiles, usePurchaseInfo } from "$app/components/DownloadPage/WithContent";
+import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { titleWithFallback } from "$app/components/ProductEdit/ContentTab/FileEmbedGroup";
 import { useRichTextEditor } from "$app/components/RichTextEditor";
 import { showAlert } from "$app/components/server-components/Alert";
@@ -347,7 +348,7 @@ type FilesAndFoldersDownloadInfo = {
   downloadableFiles: FileDownloadInfo[];
   isMobileAppWebView: boolean;
   pdfStampingEnabled: boolean;
-  getFolderArchive: (folderId: string) => Promise<{ url: string | null }>;
+  getFolderArchive: (folderId: string, signal: AbortSignal) => Promise<FolderArchiveStatus>;
   getDownloadUrlsForFiles: (ids: string[]) => Promise<{ url: string; filename: string | null }[]>;
   hasStreamable: (ids: string[]) => boolean;
 };
@@ -378,7 +379,6 @@ const useFilesInGroup = (node: ProseMirrorNode | undefined) => {
   }, [node?.content.childCount, downloadInfo]);
 };
 
-const ARCHIVE_FETCH_INTERVAL_DURATION_IN_MS = 5000;
 // The actual archive size limit is 500 MB (524288000B)
 const ARCHIVE_SIZE_LIMIT_IN_BYTES = 500000000;
 const FileEmbedGroupNodeView = ({ node, editor }: NodeViewProps) => {
@@ -426,7 +426,11 @@ const FileEmbedGroupNodeView = ({ node, editor }: NodeViewProps) => {
           </RowContent>
           {downloadAllButtonIsVisible ? (
             <RowActions>
-              <FileGroupDownloadAllButton folderId={folderId} files={downloadableFilesInFolder} />
+              <FileGroupDownloadAllButton
+                folderId={folderId}
+                folderName={folderTitle}
+                files={downloadableFilesInFolder}
+              />
             </RowActions>
           ) : null}
           <RowDetails role="group" className={classNames({ hidden: !expanded })}>
@@ -475,40 +479,19 @@ const FileEmbedGroup = TiptapNode.create({
   },
 });
 
-const FileGroupDownloadAllButton = ({ folderId, files }: { folderId: string; files: FileDownloadInfo[] }) => {
+const FileGroupDownloadAllButton = ({
+  folderId,
+  folderName,
+  files,
+}: {
+  folderId: string;
+  folderName: string;
+  files: FileDownloadInfo[];
+}) => {
   const downloadInfo = useFilesAndFoldersDownloadInfo();
-
-  const [isArchiving, setIsArchiving] = React.useState(false);
-  const archiveFetchIntervalRef = React.useRef<ReturnType<typeof setInterval> | undefined>();
-  React.useEffect(() => {
-    if (isArchiving) {
-      archiveFetchIntervalRef.current = setInterval(
-        asyncVoid(async () => {
-          try {
-            const archive = await downloadInfo.getFolderArchive(folderId);
-            if (archive.url) {
-              setIsArchiving(false);
-              showAlert(
-                `<span>Your ZIP file is ready! <a href="${archive.url}" target="_blank">Download</a></span>`,
-                "success",
-                { html: true },
-              );
-              clearInterval(archiveFetchIntervalRef.current);
-            }
-          } catch (e) {
-            setIsArchiving(false);
-            assertResponseError(e);
-            showAlert(e.message, "error");
-          }
-        }),
-        ARCHIVE_FETCH_INTERVAL_DURATION_IN_MS,
-      );
-    }
-
-    return () => clearInterval(archiveFetchIntervalRef.current);
-  }, [isArchiving]);
-
+  const { token } = usePurchaseInfo();
   const [isDownloading, setIsDownloading] = React.useState(false);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
 
   const firstDownloadableFile = files[0];
   const contentFiles = useContentFiles();
@@ -518,7 +501,7 @@ const FileGroupDownloadAllButton = ({ folderId, files }: { folderId: string; fil
     <Popover>
       <PopoverAnchor>
         <PopoverTrigger disabled={isDownloading} contentEditable={false} asChild>
-          <Button>
+          <Button ref={triggerRef}>
             Download all
             <ChevronDown className="size-5" />
           </Button>
@@ -526,12 +509,7 @@ const FileGroupDownloadAllButton = ({ folderId, files }: { folderId: string; fil
       </PopoverAnchor>
       <PopoverContent sideOffset={4}>
         <div className="grid gap-2">
-          {isArchiving ? (
-            <Button contentEditable={false} disabled>
-              <LoadingSpinner />
-              Zipping files...
-            </Button>
-          ) : files.length === 1 && firstDownloadableFile ? (
+          {files.length === 1 && firstDownloadableFile ? (
             <NavigationButton
               contentEditable={false}
               href={firstDownloadableFile.url}
@@ -542,24 +520,22 @@ const FileGroupDownloadAllButton = ({ folderId, files }: { folderId: string; fil
               Download file
             </NavigationButton>
           ) : zipHasEveryFile ? (
-            <Button
-              contentEditable={false}
-              disabled={isDownloading}
-              onClick={asyncVoid(async () => {
-                setIsDownloading(true);
-                try {
-                  const archive = await downloadInfo.getFolderArchive(folderId);
-                  if (!archive.url) setIsArchiving(true);
-                  else window.location.href = archive.url;
-                } catch (e) {
-                  assertResponseError(e);
-                  showAlert(e.message, "error");
+            <PopoverClose asChild>
+              <Button
+                contentEditable={false}
+                disabled={isDownloading}
+                onClick={() =>
+                  startZipDownload({
+                    id: `${token}/${folderId}`,
+                    name: folderName,
+                    fetchStatus: (signal) => downloadInfo.getFolderArchive(folderId, signal),
+                    returnFocusTo: triggerRef.current,
+                  })
                 }
-                setIsDownloading(false);
-              })}
-            >
-              Download as ZIP
-            </Button>
+              >
+                Download as ZIP
+              </Button>
+            </PopoverClose>
           ) : null}
           <Button
             contentEditable={false}

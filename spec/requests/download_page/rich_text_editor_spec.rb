@@ -1446,6 +1446,79 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
       let!(:product) { create(:product, user: @user) }
       let!(:url_redirect) { create(:url_redirect, link: product, purchase: create(:purchase, link: product, purchaser: @buyer)) }
       let!(:url) { "/d/#{url_redirect.token}" }
+
+      it "keeps the folder progress indicator round and the same size when the ZIP finishes" do
+        @page1_folder_archive.mark_in_progress!
+        allow_any_instance_of(UrlRedirectsController).to receive(:url_redirect_download_archive_url).and_return("data:application/zip,")
+        visit url
+        within_file_group("folder 1") { select_disclosure("Download all") { click_on "Download as ZIP" } }
+        spinner = find('[role="progressbar"][aria-label="Preparing folder 1.zip"]').native.size
+
+        $redis.set(UpdateProductFilesArchiveWorker.progress_key(@page1_folder_archive.id), "1/2")
+        progress = find('[role="progressbar"][aria-valuenow="50"]').native.size
+        @page1_folder_archive.mark_ready!
+        completed = find('[role="progressbar"][aria-valuenow="100"]').native.size
+
+        expect(completed.width).to eq(completed.height)
+        expect([progress, completed]).to all(eq(spinner))
+      end
+
+      it "downloads both ZIP files when two folder polls return ready together" do
+        archives = [@page1_folder_archive, @page2_folder_archive]
+        archives.each(&:mark_in_progress!)
+        visit url
+
+        # Release both real poll results together so a fast response cannot hide a cancelled download.
+        page.execute_script(<<~JS)
+          const readJson = Response.prototype.json;
+          const pending = [];
+          Response.prototype.json = async function () {
+            const result = await readJson.call(this);
+            if (!this.url.includes("folder_id=") || result?.status !== "ready") return result;
+            return new Promise(resolve => {
+              pending.push(() => resolve(result));
+              if (pending.length === 2) {
+                Response.prototype.json = readJson;
+                pending.forEach(release => release());
+              }
+            });
+          };
+        JS
+
+        within_file_group("folder 1") { select_disclosure("Download all") { click_on "Download as ZIP" } }
+        select_tab("Page 2")
+        within_file_group("Page 2 folder") { select_disclosure("Download all") { click_on "Download as ZIP" } }
+        expect(page).to have_css('[role="status"] button[aria-label^="Cancel "]', count: 2)
+
+        Dir.mktmpdir("folder-zips-", Rails.public_path) do |source_dir|
+          zip_paths = archives.to_h do |archive|
+            path = File.join(source_dir, archive.s3_filename)
+            Zip::File.open(path, create: true) { |zip| zip.get_output_stream("folder.txt") { |file| file.write(archive.folder_id) } }
+            [archive.s3_key, Pathname(path)]
+          end
+          allow_any_instance_of(SignedUrlHelper).to receive(:signed_download_url_for_s3_key_and_filename) do |_, key, _filename|
+            "/#{zip_paths.fetch(key).relative_path_from(Rails.public_path)}"
+          end
+
+          Dir.mktmpdir("buyer-downloads-") do |download_dir|
+            browser = page.driver.browser
+            browser.execute_cdp("Browser.setDownloadBehavior", behavior: "allow", downloadPath: download_dir)
+            archives.each(&:mark_ready!)
+
+            received = Selenium::WebDriver::Wait.new(timeout: 15, message: "Expected both ZIP downloads to finish").until do
+              paths = Dir[File.join(download_dir, "*.zip")]
+              paths if paths.size == archives.size
+            end
+            expected_files = archives.to_h { |archive| [archive.s3_filename, zip_paths.fetch(archive.s3_key).binread] }
+            saved_files = received.to_h { |path| [File.basename(path), File.binread(path)] }
+            expect(saved_files).to eq(expected_files)
+            expect(find('[role="status"]').text).to include(*expected_files.keys)
+            expect(page).to have_current_path(url, ignore_query: true)
+          ensure
+            browser.execute_cdp("Browser.setDownloadBehavior", behavior: "default")
+          end
+        end
+      end
     end
   end
 

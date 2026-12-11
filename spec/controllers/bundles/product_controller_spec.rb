@@ -288,14 +288,12 @@ describe Bundles::ProductController, inertia: true do
         end
       end
 
-      it "invalidates the archive in the same commit and queues its rebuild" do
-        expect do
-          post :remove_file, params: { bundle_id: bundle.external_id, file_id: file.external_id }
-        end.to change { GenerateProductFilesArchivesJob.jobs.size }.by(1)
+      it "invalidates the archive in the same commit without queueing a folder rebuild" do
+        post :remove_file, params: { bundle_id: bundle.external_id, file_id: file.external_id }
 
         expect(response).to be_successful
         expect(folder_archive.reload).to be_deleted
-        expect(GenerateProductFilesArchivesJob.jobs.last["args"]).to eq([bundle.id])
+        expect(GenerateProductFilesArchivesJob.jobs.size).to eq(0)
       end
 
       it "keeps the archive when the removed file was never in it" do
@@ -319,22 +317,6 @@ describe Bundles::ProductController, inertia: true do
         expect(folder_archive.reload).to be_alive
       end
 
-      # The file is already deleted when the enqueue runs, so the response must say so.
-      it "reports a failed rebuild enqueue without answering the removal as failed" do
-        allow(GenerateProductFilesArchivesJob).to receive(:perform_async).and_raise(Redis::CannotConnectError, "redis is down")
-        expect(ErrorNotifier).to receive(:notify).with(
-          instance_of(Redis::CannotConnectError),
-          hash_including(product_id: bundle.id, archive_generation_enqueue_failed: true)
-        )
-
-        post :remove_file, params: { bundle_id: bundle.external_id, file_id: file.external_id }
-
-        expect(response).to be_successful
-        expect(response.parsed_body).to eq("success" => true)
-        expect(file.reload).to be_deleted
-        expect(folder_archive.reload).to be_deleted
-      end
-
       it "reports a failed commit callback enqueue and still builds the replacement entity archive" do
         calls = 0
         allow(UpdateProductFilesArchiveWorker).to receive(:perform_in).and_wrap_original do |original, *args|
@@ -348,9 +330,7 @@ describe Bundles::ProductController, inertia: true do
         )
         expect(ProductIndexingService).to receive(:perform).once.with(product: bundle, action: "update", attributes_to_update: ["filetypes"], on_failure: :async)
 
-        expect do
-          post :remove_file, params: { bundle_id: bundle.external_id, file_id: file.external_id }
-        end.to change { GenerateProductFilesArchivesJob.jobs.size }.by(1)
+        post :remove_file, params: { bundle_id: bundle.external_id, file_id: file.external_id }
 
         expect(response).to be_successful
         expect(response.parsed_body).to eq("success" => true)

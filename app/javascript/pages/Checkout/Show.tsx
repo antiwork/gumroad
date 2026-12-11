@@ -82,6 +82,7 @@ import {
   loadSurcharges,
   type Product,
   requiresReusablePaymentMethod,
+  saveCardSuppressesBuyerCurrencyQuote,
   StateContext,
 } from "$app/components/Checkout/payment";
 import { Receipt } from "$app/components/Checkout/Receipt";
@@ -292,7 +293,7 @@ const CheckoutIndexPage = () => {
       ? null
       : getCheckoutBuyerCurrencyDisplay(state.surcharges.type === "loaded" ? state.surcharges.result : null, {
           cartPermalinks: cartForm.data.cart.items.map((item) => item.product.permalink),
-          willSaveCard: state.willSaveCard,
+          willSaveCard: saveCardSuppressesBuyerCurrencyQuote(state),
           paymentMethod: state.paymentMethod,
         });
   // The direct-listed currency lane, for the large-tip confirmation below and for the tip
@@ -618,7 +619,7 @@ const CheckoutIndexPage = () => {
             ? null
             : getCheckoutBuyerCurrencyQuoteToken(state.surcharges.type === "loaded" ? state.surcharges.result : null, {
                 cartPermalinks: cartForm.data.cart.items.map((item) => item.product.permalink),
-                willSaveCard: state.willSaveCard,
+                willSaveCard: saveCardSuppressesBuyerCurrencyQuote(state),
                 paymentMethod: state.paymentMethod,
               }),
         directListedAmountToken: getLoadedDirectListedAmountToken(state),

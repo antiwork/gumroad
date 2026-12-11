@@ -33,6 +33,7 @@ import {
   requiresReusablePaymentMethodForCardCollection,
   requiresReusablePaymentMethod,
   shouldSuppressClientConfirmWallets,
+  saveCardSuppressesBuyerCurrencyQuote,
   STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
   STRIPE_ELEMENTS_MODE_FOR_SETUP_INTENT,
   type CheckoutPaymentConfig,
@@ -457,13 +458,16 @@ describe("expired buyer-currency quote submission", () => {
     },
   );
 
-  it("keeps fresh, absent-quote, PayPal, saved-card and direct-listed controls unchanged", () => {
+  it("keeps fresh, absent-quote, PayPal, server-confirm saved-card and direct-listed controls unchanged", () => {
     const fresh = quotedState(buyerCurrencyClientConfirmConfig, "2999-01-01T00:00:00Z");
     for (const s of [
       fresh,
       state(),
       { ...quotedState(buyerCurrencyClientConfirmConfig), paymentMethod: "paypal" as const },
-      { ...quotedState(buyerCurrencyClientConfirmConfig), willSaveCard: true },
+      // The save-card box suppresses the quote on the server-confirm lane, where a kept card
+      // moves the charge to canonical USD, so an expired quote there is not submitted. On the
+      // client-confirm lane the box changes nothing and the quote still expires into a refresh.
+      { ...quotedState(buyerCurrencyPresentmentPaymentElementConfig), willSaveCard: true },
       quotedState(directListedCardConfig),
     ]) {
       expect(reduceCheckoutState(s, { type: "offer" }).status.type).toBe("offering");
@@ -1950,6 +1954,33 @@ describe("client-confirm buyer-currency quote", () => {
     expect(getStripePaymentElementPresentment(s)).toEqual({ currency: "cad", amountCents: 2_813 });
     expect(getStripePaymentElementAmount(s)).toBe(2_813);
     expect(getStripePaymentElementMountCurrency(s)).toBe("cad");
+  });
+
+  it("keeps the quote mount while the save-card box is checked, because the box does not change the charge", () => {
+    // This lane's purchase payload never carries save_card and prepare builds the buyer-currency
+    // decision with setup_future_charges: false, so the box saves nothing and the charge stays
+    // the quoted one. Mounting canonical USD here would drop every forced-currency method from
+    // the element, UPI included, for logged-in buyers whose box starts checked.
+    const s = state({
+      checkoutPayment: buyerCurrencyClientConfirmConfig,
+      buyerCurrency: "cad",
+      willSaveCard: true,
+      products: [product({ hasTippingEnabled: true })],
+      tip: { type: "percentage", percentage: 15 },
+      surcharges: quotedSurcharges,
+    });
+
+    expect(saveCardSuppressesBuyerCurrencyQuote(s)).toBe(false);
+    expect(getStripePaymentElementPresentment(s)).toEqual({ currency: "cad", amountCents: 2_813 });
+    expect(getStripePaymentElementAmount(s)).toBe(2_813);
+    expect(getStripePaymentElementMountCurrency(s)).toBe("cad");
+  });
+
+  it("still lets the save-card box suppress the quote on the server-confirm lane", () => {
+    for (const checkoutPayment of [paymentElementConfig, cardElementConfig]) {
+      const s = state({ checkoutPayment, willSaveCard: true, surcharges: quotedSurcharges });
+      expect(saveCardSuppressesBuyerCurrencyQuote(s)).toBe(true);
+    }
   });
 
   it("suppresses wallets as soon as a client-confirm checkout selects or loads a buyer currency", () => {

@@ -85,7 +85,7 @@ class CreditCard < ApplicationRecord
       # not an outage. Record it under its own code so a code regression shows up in monitoring
       # instead of hiding inside Stripe-outage noise. Retry behavior is unchanged.
       logger.error("Error while persisting card with #{credit_card.charge_processor_id}: #{e.message} - card visual: #{credit_card.visual}")
-      credit_card.errors.add(:base, "There is a temporary problem, please try again (your card was not charged).")
+      credit_card.errors.add(:base, PurchaseErrorCode.buyer_facing_message(PurchaseErrorCode::PROCESSOR_INVALID_REQUEST, e.processor_error_code))
       credit_card.error_code = PurchaseErrorCode::PROCESSOR_INVALID_REQUEST
       credit_card.stripe_error_code = e.processor_error_code if credit_card.stripe_error_code.blank?
     rescue ChargeProcessorUnavailableError => e

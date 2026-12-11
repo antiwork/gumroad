@@ -29,6 +29,7 @@ import {
   RichContentView,
 } from "$app/components/Download/RichContent";
 import { TranscodingNoticeModal } from "$app/components/Download/TranscodingNoticeModal";
+import { ZipDownloadTray } from "$app/components/Download/ZipDownloads";
 import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { FileEmbed } from "$app/components/ProductEdit/ContentTab/FileEmbed";
 import { showAlert } from "$app/components/server-components/Alert";
@@ -258,8 +259,11 @@ export const WithContent = ({
     downloadableFiles,
     pdfStampingEnabled: contentFiles.some((f) => f.pdf_stamp_enabled),
     isMobileAppWebView: props.is_mobile_app_web_view,
-    getFolderArchive: (folderId: string) =>
-      getFolderArchiveDownloadUrl(Routes.url_redirect_download_archive_path(props.token, { folder_id: folderId })),
+    getFolderArchive: (folderId: string, signal: AbortSignal) =>
+      getFolderArchiveDownloadUrl(
+        Routes.url_redirect_download_archive_path(props.token, { folder_id: folderId }),
+        signal,
+      ),
     getDownloadUrlsForFiles: async (ids: string[]) =>
       getProductFileDownloadInfos(
         Routes.url_redirect_download_product_files_path(props.token, { product_file_ids: ids }),
@@ -389,6 +393,7 @@ export const WithContent = ({
           </IsMobileAppViewProvider>
         </MediaUrlsProvider>
       </PurchaseInfoProvider>
+      <ZipDownloadTray floating={isDesktop} />
 
       {showPageList &&
       (!props.is_mobile_app_web_view || (typeof window !== "undefined" && !window.ReactNativeWebView)) ? (
