@@ -107,7 +107,14 @@ RSpec.shared_examples_for "a product with 'Download all' buttons on file embed g
         click_on "Download as ZIP"
       end
     end
-    expect(page).to have_current_path "https://example.com/zip-archive.zip"
+    if url_redirect.present?
+      within '[role="status"]' do
+        expect(page).to have_link("Download", href: url_redirect_download_archive_url(url_redirect.token, folder_id: @page2_folder_archive.folder_id))
+      end
+      expect(page).to have_current_path(url, ignore_query: true)
+    else
+      expect(page).to have_current_path "https://example.com/zip-archive.zip"
+    end
   end
 
   it "downloads the individual file when pressing 'Download all' for a file embed group with only 1 downloadable file" do
@@ -137,10 +144,13 @@ RSpec.shared_examples_for "a product with 'Download all' buttons on file embed g
       end
       expect(page).to have_selector("[role=status]", text: "Zipping files...")
 
-      expect_any_instance_of(UrlRedirectsController).to receive(:url_redirect_download_archive_url).with(url_redirect.token, { folder_id:  @page1_folder_archive.folder_id }).and_return("https://example.com/zip-archive.zip")
+      allow_any_instance_of(SignedUrlHelper).to receive(:signed_download_url_for_s3_key_and_filename).and_return("https://example.com/zip-archive.zip")
       @page1_folder_archive.mark_undeleted!
 
-      expect(page).to have_current_path "https://example.com/zip-archive.zip"
+      within '[role="status"]' do
+        expect(page).to have_link("Download", href: url_redirect_download_archive_url(url_redirect.token, folder_id: @page1_folder_archive.folder_id))
+      end
+      expect(page).to have_current_path(url, ignore_query: true)
     else
       within_file_group("folder 1") do
         select_disclosure "Download all" do
