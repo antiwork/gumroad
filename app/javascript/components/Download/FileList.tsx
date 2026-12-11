@@ -702,7 +702,7 @@ const VideoEmbedPreview = ({
   const [didPlayerFailToLoad, setDidPlayerFailToLoad] = React.useState(false);
   const duration = React.useRef(0);
   const videoPlayerId = `video-player-${file.id}`;
-  const { purchaseId, redirectId } = usePurchaseInfo();
+  const { purchaseId, redirectId, token, videoCastingEnabled } = usePurchaseInfo();
   const [allMediaUrls] = useMediaUrls();
   const mediaUrls = allMediaUrls[file.id] ?? [];
   const trackMediaLocation = React.useCallback((position: number) => {
@@ -746,6 +746,7 @@ const VideoEmbedPreview = ({
             label: subtitleFile.language,
             kind: "captions",
           })),
+          castSourceUrl: videoCastingEnabled ? Routes.url_redirect_cast_source_path(token, file.id) : undefined,
         },
       ],
     })

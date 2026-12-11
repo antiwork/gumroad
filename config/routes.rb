@@ -1314,6 +1314,7 @@ Rails.application.routes.draw do
     get "/r/:id/check_purchaser", to: "url_redirects#check_purchaser", as: :url_redirect_check_purchaser
     get "/r/:id/:product_file_id/stream.smil", to: "url_redirects#smil", as: :url_redirect_smil_for_product_file
     get "/r/:id/:product_file_id/index.m3u8", to: "url_redirects#hls_playlist", as: :hls_playlist_for_product_file
+    get "/r/:id/:product_file_id/cast_source", to: "url_redirects#cast_source", as: :url_redirect_cast_source
     get "/r/:id", to: "url_redirects#show", as: :url_redirect
     get "/r/:id/product_files", to: "url_redirects#download_product_files", as: :url_redirect_download_product_files
     get "/zip/:id", to: "url_redirects#download_archive", as: :url_redirect_download_archive
@@ -1322,6 +1323,7 @@ Rails.application.routes.draw do
     get "/s/:id", to: "url_redirects#stream", as: :url_redirect_stream_page
     get "/s/:id/:product_file_id", to: "url_redirects#stream", as: :url_redirect_stream_page_for_product_file
     get "/media_urls/:id", to: "url_redirects#media_urls", as: :url_redirect_media_urls
+    get "/cast/:token/:product_file_id/index.m3u8", to: "video_cast_playlists#show", as: :video_cast_playlist
 
     get "/read", to: "library#index"
     get "/read/:id", to: "url_redirects#read", as: :url_redirect_read
@@ -1557,6 +1559,7 @@ Rails.application.routes.draw do
     get "/r/:id/check_purchaser", to: "url_redirects#check_purchaser", as: :custom_domain_url_redirect_check_purchaser
     get "/r/:id/:product_file_id/stream.smil", to: "url_redirects#smil", as: :custom_domain_url_redirect_smil_for_product_file
     get "/r/:id/:product_file_id/index.m3u8", to: "url_redirects#hls_playlist", as: :custom_domain_hls_playlist_for_product_file
+    get "/r/:id/:product_file_id/cast_source", to: "url_redirects#cast_source", as: :custom_domain_url_redirect_cast_source
     get "/r/:id", to: "url_redirects#show", as: :custom_domain_url_redirect
     get "/r/:id/product_files", to: "url_redirects#download_product_files", as: :custom_domain_url_redirect_download_product_files
     get "/zip/:id", to: "url_redirects#download_archive", as: :custom_domain_url_redirect_download_archive

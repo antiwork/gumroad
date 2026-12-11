@@ -46,6 +46,7 @@ class UrlRedirectPresenter
       content: content_props,
       product_has_third_party_analytics: purchase&.link&.has_third_party_analytics?("receipt"),
       seller_analytics: seller_analytics_props,
+      video_casting_enabled: url_redirect.video_casting_enabled?,
     }.merge(download_page_layout_props).merge(extra_props)
   end
 
@@ -62,7 +63,9 @@ class UrlRedirectPresenter
       url_redirect_id: url_redirect.external_id,
       purchase_id: purchase&.external_id,
       should_show_transcoding_notice: logged_in_user == url_redirect.seller && !url_redirect.with_product_files.has_been_transcoded?,
-      transcode_on_first_sale: product_file.link&.transcode_videos_on_purchase.present?
+      transcode_on_first_sale: product_file.link&.transcode_videos_on_purchase.present?,
+      video_casting_enabled: url_redirect.video_casting_enabled?,
+      token: url_redirect.token,
     }
   end
 
