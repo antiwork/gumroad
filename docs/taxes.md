@@ -116,7 +116,7 @@ Why: in a small market, a resident representative's yearly fee plus a fee per fi
 
 Jurisdictions under this rule:
 
-- **Uganda** (since December 2026). The Uganda Revenue Authority asked Gumroad to register for VAT and the digital services tax. Uganda requires a non-resident to have a resident tax representative, and the quoted cost of one was out of proportion to Gumroad's Ugandan sales. Gumroad told the authority it will register directly or not at all, and asked it to confirm whether direct registration without a representative is allowed. Until that changes, Uganda is not in any tax collection list and there is no `collect_tax_ug` flag.
+- **Uganda** (since December 2026). The Uganda Revenue Authority asked Gumroad to register for VAT and the digital services tax. A resident tax representative was quoted at a cost out of proportion to Gumroad's Ugandan sales, so Gumroad told the authority it would register directly or not at all. In December 2026 the authority confirmed in writing that non-resident suppliers of electronic services need no resident tax agent or representative, and may register, file and pay directly. Registration there therefore remains a direct-only decision, and Uganda is not in any tax collection list and has no `collect_tax_ug` flag until registration on that basis is done.
 
 For engineers and agents: do not add a country listed here to `Compliance::Countries` tax lists, enable a `collect_tax_<code>` flag for it, or build tax reporting for it, unless this section has been updated first. When a new jurisdiction asks Gumroad to register, apply the same test: can Gumroad register and file directly, and is the cost of compliance proportionate to sales there?
 

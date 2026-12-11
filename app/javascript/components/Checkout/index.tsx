@@ -101,6 +101,7 @@ import {
   isProcessing,
   isTippingEnabled,
   PayRecapContext,
+  saveCardSuppressesBuyerCurrencyQuote,
   useState,
 } from "./payment";
 
@@ -195,7 +196,7 @@ const CurrencyPicker = ({
     !isWalletPaymentElementType(state.paymentElementType) &&
     (configuredDirectListedCurrency
       ? directListedCurrencyOptionAvailable || directListedUsdFallbackAvailable
-      : canDisplayBuyerCurrencyQuote(state) && !state.willSaveCard && !isListedCurrency);
+      : canDisplayBuyerCurrencyQuote(state) && !saveCardSuppressesBuyerCurrencyQuote(state) && !isListedCurrency);
 
   React.useEffect(() => {
     if (!canChooseCurrency || state.buyerCurrency == null || state.buyerCurrency === value) return;
@@ -455,7 +456,7 @@ export const Checkout = ({
       ? null
       : getCheckoutBuyerCurrencyDisplay(summarySurcharges, {
           cartPermalinks: cart.items.map((item) => item.product.permalink),
-          willSaveCard: state.willSaveCard,
+          willSaveCard: saveCardSuppressesBuyerCurrencyQuote(state),
           paymentMethod: state.paymentMethod,
         });
   // The buyer-currency amounts every row of the table renders from, so the visible numbers
