@@ -561,6 +561,15 @@ describe UrlRedirect do
         expect(bundle.product_files_archives.alive.entity_archives.sole.waiting_buyer_ids(1)).to be_empty
       end
 
+      it "only promises an email after Sidekiq accepts the delivery check" do
+        stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", -1)
+        allow(SendProductFilesArchiveEmailsJob).to receive(:perform_in).and_return(nil)
+        expect(redirect.request_bundle_archive.last).not_to include(:email)
+
+        allow(SendProductFilesArchiveEmailsJob).to receive(:perform_in).and_call_original
+        expect(redirect.request_bundle_archive.last).to include(email: true)
+      end
+
       it "promises no email when the waitlist cannot be written" do
         stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", -1)
         allow($redis).to receive(:sadd?).and_raise(Redis::CannotConnectError)

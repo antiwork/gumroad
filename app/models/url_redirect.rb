@@ -146,7 +146,7 @@ class UrlRedirect < ApplicationRecord
 
       # A worker can finish or replace the build before the buyer joins its waitlist.
       build.reload
-      return [nil, status] if (build.build_finished? || build.deleted?) && !build.email_waitlist_later
+      build.email_waitlist_later if build.build_finished? || build.deleted?
 
       status = status.merge(email: true)
     end

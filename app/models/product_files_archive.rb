@@ -135,8 +135,9 @@ class ProductFilesArchive < ApplicationRecord
   # Buyers told their ZIP will be emailed. False when Redis is unreachable, so nobody is promised an
   # email that will not come.
   def add_to_email_waitlist(url_redirect)
-    $redis.expire(email_waitlist_key, EMAIL_WAITLIST_TTL.to_i) if $redis.sadd?(email_waitlist_key, url_redirect.id)
-    true
+    $redis.sadd?(email_waitlist_key, url_redirect.id)
+    $redis.expire(email_waitlist_key, EMAIL_WAITLIST_TTL.to_i)
+    SendProductFilesArchiveEmailsJob.ensure_delivery_check(id)
   rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS => e
     ErrorNotifier.notify(e, product_files_archive_id: id)
     false

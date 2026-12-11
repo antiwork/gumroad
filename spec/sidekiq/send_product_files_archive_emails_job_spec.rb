@@ -48,6 +48,30 @@ describe SendProductFilesArchiveEmailsJob do
     expect(archive.waiting_buyer_ids(3)).to be_empty
   end
 
+  it "delivers through the scheduled check when the finished build cannot queue the mail job" do
+    archive.mark_in_progress!
+    checks = described_class.jobs.select { _1["args"] == [archive.id, true] }
+    expect(checks.size).to eq(1)
+    expect { described_class.perform_one }.not_to have_enqueued_mail(CustomerMailer)
+    expect(described_class.jobs.map { _1["args"] }).to eq([[archive.id, true]])
+
+    archive.mark_ready!
+    allow(described_class).to receive(:perform_async).and_return(nil)
+    expect(archive.email_waitlist_later).to eq(false)
+    expect { described_class.perform_one }.to have_enqueued_mail(CustomerMailer, :zip_ready).exactly(2).times
+  end
+
+  it "keeps the remaining buyers eligible for retry if Sidekiq rejects the next batch" do
+    stub_const("SendProductFilesArchiveEmailsJob::BATCH_SIZE", 1)
+    archive.mark_too_large!
+    allow(described_class).to receive(:perform_async).and_return(nil)
+
+    expect { described_class.new.perform(archive.id) }.to raise_error(/next ZIP email batch/)
+    expect(archive.waiting_buyer_ids(2).size).to eq(1)
+    allow(described_class).to receive(:perform_async).and_call_original
+    expect { described_class.new.perform(archive.id) }.to have_enqueued_mail(CustomerMailer, :zip_failed).once
+  end
+
   it "tells everyone waiting when the ZIP failed or is too large" do
     archive.mark_too_large!
 

@@ -659,7 +659,8 @@ describe UpdateProductFilesArchiveWorker, :vcr do
         described_class.sidekiq_retries_exhausted_block.call({ "args" => [archive.id] }, described_class::LockLostError.new)
 
         expect(archive.reload).to be_in_progress
-        expect(SendProductFilesArchiveEmailsJob.jobs.size).to eq(0)
+        expect(SendProductFilesArchiveEmailsJob.jobs.map { _1["args"] }).to eq([[archive.id, true]])
+        expect { SendProductFilesArchiveEmailsJob.perform_one }.not_to have_enqueued_mail(CustomerMailer)
       end
 
       it "aborts an unfinished upload a killed run left on the archive key, and no other" do
@@ -792,7 +793,8 @@ describe UpdateProductFilesArchiveWorker, :vcr do
           $redis.del(described_class.progress_key(archive.id))
           expect(archive.reload).to be_in_progress
           expect(archive.build_status).to eq(status: "preparing", progress: nil)
-          expect(SendProductFilesArchiveEmailsJob.jobs.size).to eq(0)
+          expect(SendProductFilesArchiveEmailsJob.jobs.map { _1["args"] }).to eq([[archive.id, true]])
+          expect { SendProductFilesArchiveEmailsJob.perform_one }.not_to have_enqueued_mail(CustomerMailer)
 
           described_class.sidekiq_retries_exhausted_block.call({ "args" => [archive.id] }, described_class::LockLostError.new)
           expect(archive.reload).to be_failed
