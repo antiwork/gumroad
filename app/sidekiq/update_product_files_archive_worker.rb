@@ -16,6 +16,7 @@ class UpdateProductFilesArchiveWorker
 
       product_files_archive.mark_failed! if product_files_archive.in_progress?
     end
+    $redis.del(progress_key(product_files_archive_id))
   end
 
   PRODUCT_FILES_ARCHIVE_FILE_SIZE_LIMIT = 500.megabytes
@@ -63,6 +64,11 @@ class UpdateProductFilesArchiveWorker
   LOCK_TTL = 30.minutes
   LOCK_RENEWAL_INTERVAL = 1.minute
   LOCKED_RETRY_DELAY = 1.minute
+  # Read by the download page's poll (ProductFilesArchive.folder_poll_status).
+  PROGRESS_REPORT_INTERVAL = 2.seconds
+  PROGRESS_TTL = 1.hour
+  # Stored in place of progress while a failed build waits for its Sidekiq retry.
+  RETRYING = "retrying"
   RELEASE_LOCK_SCRIPT = <<~LUA
     if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) end
     return 0
@@ -75,6 +81,10 @@ class UpdateProductFilesArchiveWorker
 
   def self.lock_key(product_files_archive_id)
     "update_product_files_archive_worker:lock:#{product_files_archive_id}"
+  end
+
+  def self.progress_key(product_files_archive_id)
+    "update_product_files_archive_worker:progress:#{product_files_archive_id}"
   end
 
   def perform(product_files_archive_id)
@@ -112,6 +122,7 @@ class UpdateProductFilesArchiveWorker
 
     Rails.logger.info("Beginning UpdateProductFilesArchive Job for #{product_files_archive.id}")
     product_files_archive.mark_in_progress!
+    clear_progress(product_files_archive.id)
 
     # Recorded sizes rule out an oversize archive before any request; the HEAD sizes below decide.
     # A bundle whose members have no files still gets the bundle ZIP, built from the bundle's own
@@ -151,6 +162,7 @@ class UpdateProductFilesArchiveWorker
       mark_too_large(product_files_archive)
       return
     end
+    start_progress(product_files_archive.id, sources.sum { |_, _, size, _| size }) if product_files_archive.folder_archive?
 
     # The HEAD pass can outlast the lock. Confirm this run still owns it before aborting every
     # unfinished upload at the key, or a newer run's upload is destroyed.
@@ -200,6 +212,7 @@ class UpdateProductFilesArchiveWorker
       product_files_archive.queueing?
     end
     # The reset already enqueued the rebuild, so a retry here would only build the archive twice.
+    write_progress(self.class.progress_key(product_files_archive.id), RETRYING) unless reset_for_rebuild
     raise e unless reset_for_rebuild
   end
 
@@ -254,6 +267,7 @@ class UpdateProductFilesArchiveWorker
             raise SourceChangedError, "#{key} sent more than #{size} bytes" if received > size
 
             write_to_upload(entry_data, chunk)
+            add_progress(chunk.bytesize)
             renew_lock! if lock_renewal_due?
           end
         rescue Seahorse::Client::NetworkingError => e
@@ -281,6 +295,41 @@ class UpdateProductFilesArchiveWorker
     # One client for every source; S3Retrievable#s3_object builds a new one per call.
     def source_client
       @source_client ||= Aws::S3::Client.new
+    end
+
+    # Only folder ZIPs are polled for progress, and they stay well under the 4 GiB inputs that
+    # StreamingZipWriter#deflated_size reads twice, so done never passes total.
+    def start_progress(product_files_archive_id, total_bytes)
+      @progress_key = self.class.progress_key(product_files_archive_id)
+      @progress_total = total_bytes
+      @progress_done = 0
+      report_progress
+    end
+
+    def add_progress(bytes)
+      return if @progress_key.nil?
+
+      @progress_done += bytes
+      report_progress if Process.clock_gettime(Process::CLOCK_MONOTONIC) - @progress_reported_at >= PROGRESS_REPORT_INTERVAL
+    end
+
+    def report_progress
+      @progress_reported_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      write_progress(@progress_key, "#{@progress_done}/#{@progress_total}")
+    end
+
+    # Best effort: a buyer losing the percentage must not fail the build.
+    def write_progress(key, value)
+      $redis.set(key, value, ex: PROGRESS_TTL.to_i)
+    rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS => e
+      Rails.logger.warn("UpdateProductFilesArchive progress report skipped: #{e.class}")
+    end
+
+    # A rebuild must not show the previous run's percentage, or a stale retry marker.
+    def clear_progress(product_files_archive_id)
+      $redis.del(self.class.progress_key(product_files_archive_id))
+    rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS => e
+      Rails.logger.warn("UpdateProductFilesArchive progress reset skipped: #{e.class}")
     end
 
     def lock_renewal_due?

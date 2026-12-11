@@ -1347,7 +1347,7 @@ describe UrlRedirectsController, inertia: true do
       get :download_archive, format: :json, params: { id: @token, folder_id: }
 
       expect(response).to have_http_status(:success)
-      expect(response.parsed_body["url"]).to eq(url_redirect_download_archive_url(@token, folder_id:))
+      expect(response.parsed_body).to eq("url" => url_redirect_download_archive_url(@token, folder_id:), "status" => "ready", "progress" => 1.0)
     end
 
     it "returns nil if the folder archive is not ready" do
@@ -1430,6 +1430,24 @@ describe UrlRedirectsController, inertia: true do
         archive.mark_ready!
 
         expect(poll_download_archive(variant_url_redirect.token, variant_folder_id)).to eq(url_redirect_download_archive_url(variant_url_redirect.token, folder_id: variant_folder_id))
+      end
+
+      it "reports the build's progress while the folder's archive is building" do
+        archive = product.product_files_archives.create!(folder_id:, product_files: files)
+        archive.mark_in_progress!
+        $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), "300/1000")
+
+        get :download_archive, format: :json, params: { id: url_redirect.token, folder_id: }
+
+        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing", "progress" => 0.3)
+      end
+
+      it "reports a failed build so the download page stops waiting" do
+        product.product_files_archives.create!(folder_id:, product_files: files).mark_failed!
+
+        get :download_archive, format: :json, params: { id: url_redirect.token, folder_id: }
+
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
       end
 
       it "does not enqueue for a folder that is not in the buyer's current content" do

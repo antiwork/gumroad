@@ -68,6 +68,37 @@ class ProductFilesArchive < ApplicationRecord
     link || installment || variant
   end
 
+  # What the download page and the editor poll for a folder ZIP. A folder with no alive row either
+  # has a build queued or cannot be zipped (one archivable file, content at the other level).
+  def self.folder_poll_status(owner, folder_id, ready:)
+    return { status: "ready", progress: 1.0 } if ready
+
+    archive = owner.product_files_archives.folder_archives.alive.where(folder_id:).last
+    state = archive&.product_files_archive_state
+    return { status: "preparing", progress: archive.build_progress } if state == "in_progress"
+
+    preparing = case state
+                when "queueing" then true
+                when "failed" then archive.build_retry_pending?
+                when "too_large" then false
+                else GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
+    end
+    { status: preparing ? "preparing" : "failed", progress: nil }
+  end
+
+  # Share of the source bytes streamed into the ZIP so far; nil until the build reports.
+  def build_progress
+    done, total = build_progress_value.to_s.split("/").map(&:to_i)
+    return if total.to_i <= 0
+
+    (done.to_f / total).clamp(0.0, 1.0)
+  end
+
+  # The worker marks a row failed before Sidekiq retries it, so "failed" alone is not final.
+  def build_retry_pending?
+    build_progress_value == UpdateProductFilesArchiveWorker::RETRYING
+  end
+
   def generate_zip_archive!
     # Folder ZIPs are built only when someone asks, so that person is waiting on this one.
     worker = folder_archive? ? UpdateProductFilesArchiveWorker.set(queue: :default) : UpdateProductFilesArchiveWorker
@@ -132,6 +163,12 @@ class ProductFilesArchive < ApplicationRecord
   end
 
   private
+    def build_progress_value
+      $redis.get(UpdateProductFilesArchiveWorker.progress_key(id))
+    rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
+      nil
+    end
+
     def set_digest
       self.digest = digest_for_files(product_files.archivable)
     end

@@ -123,27 +123,32 @@ RSpec.shared_examples_for "a product with 'Download all' buttons on file embed g
     end
   end
 
-  it "shows 'Zipping files...' when the folder archive is not ready when pressing 'Download all'" do
+  it "shows the ZIP as in progress when the folder archive is not ready when pressing 'Download all'" do
     @page1_folder_archive.mark_deleted!
 
     visit(url)
 
-    within_file_group("folder 1") do
-      select_disclosure "Download all" do
-        click_on "Download as ZIP"
-        expect(page).to have_button("Zipping files...", disabled: true)
-      end
-    end
-
     if url_redirect.present?
-      # For the download page
-      expect_any_instance_of(UrlRedirectsController).to receive(:url_redirect_download_archive_url).with(url_redirect.token, { folder_id:  @page1_folder_archive.folder_id }).and_return("https://example.com/zip-archive.zip")
+      # For the download page: the ZIP shows up as a download in progress, then starts on its own
+      within_file_group("folder 1") do
+        select_disclosure "Download all" do
+          click_on "Download as ZIP"
+        end
+      end
+      expect(page).to have_selector("[role=status]", text: "Zipping files...")
 
+      expect_any_instance_of(UrlRedirectsController).to receive(:url_redirect_download_archive_url).with(url_redirect.token, { folder_id:  @page1_folder_archive.folder_id }).and_return("https://example.com/zip-archive.zip")
       @page1_folder_archive.mark_undeleted!
 
-      expect(page).to have_alert(text: "Your ZIP file is ready! Download")
-      expect(page).to have_link("Download", href: "https://example.com/zip-archive.zip")
+      expect(page).to have_current_path "https://example.com/zip-archive.zip"
     else
+      within_file_group("folder 1") do
+        select_disclosure "Download all" do
+          click_on "Download as ZIP"
+          expect(page).to have_button("Zipping files...", disabled: true)
+        end
+      end
+
       # For the product edit page
       expect_any_instance_of(SignedUrlHelper).to receive(:download_folder_archive_url).with(@page1_folder_archive.folder_id, { variant_id: nil, product_id: product.external_id }).and_return("https://example.com/zip-archive.zip")
       @page1_folder_archive.mark_undeleted!

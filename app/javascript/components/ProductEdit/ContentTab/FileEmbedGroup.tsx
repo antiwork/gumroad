@@ -13,6 +13,7 @@ import GuidGenerator from "$app/utils/guid_generator";
 import { assertResponseError } from "$app/utils/request";
 
 import { Button, NavigationButton } from "$app/components/Button";
+import { ZIP_FAILED_MESSAGE } from "$app/components/Download/ZipDownloads";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { endOfNodeWithUid, selectionAfterInsertedNode } from "$app/components/RichTextEditor";
@@ -109,6 +110,9 @@ const FileEmbedGroupNodeView = ({
       );
       if (archive.url) {
         window.location.href = archive.url;
+        setDownloading(false);
+      } else if (archive.status === "failed") {
+        showAlert(ZIP_FAILED_MESSAGE, "error");
         setDownloading(false);
       } else setTimeout(() => void downloadArchive(), 5000);
     } catch (e) {

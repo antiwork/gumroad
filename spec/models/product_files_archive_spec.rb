@@ -438,6 +438,66 @@ describe ProductFilesArchive do
     expect(UpdateProductFilesArchiveWorker).to have_enqueued_sidekiq_job(product_files_archive.id)
   end
 
+  describe "#build_progress" do
+    let!(:archive) { create(:product_files_archive) }
+
+    it "is nil until the build reports, then the share of bytes streamed" do
+      expect(archive.build_progress).to be_nil
+
+      $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), "250/1000")
+      expect(archive.build_progress).to eq(0.25)
+    end
+
+    it "is nil when the progress store is unreachable" do
+      allow($redis).to receive(:get).and_raise(Redis::CannotConnectError)
+
+      expect(archive.build_progress).to be_nil
+    end
+  end
+
+  describe ".folder_poll_status" do
+    let(:product) { create(:product) }
+    let(:folder_id) { SecureRandom.uuid }
+
+    def folder_archive(state)
+      product.product_files_archives.create!(folder_id:, product_files_archive_state: state)
+    end
+
+    it "is ready when the caller found a ready archive" do
+      expect(described_class.folder_poll_status(product, folder_id, ready: true)).to eq(status: "ready", progress: 1.0)
+    end
+
+    it "is preparing, with the build's progress, while the archive is queued or building" do
+      expect(described_class.folder_poll_status(product, folder_id, ready: false)).to eq(status: "failed", progress: nil)
+
+      archive = folder_archive("in_progress")
+      $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), "1/4")
+
+      expect(described_class.folder_poll_status(product, folder_id, ready: false)).to eq(status: "preparing", progress: 0.25)
+    end
+
+    it "is preparing while a build is queued but has no row yet" do
+      $redis.set(GenerateProductFilesArchivesJob.cooldown_key(product.id, nil, folder_id), "token")
+
+      expect(described_class.folder_poll_status(product, folder_id, ready: false)).to eq(status: "preparing", progress: nil)
+    end
+
+    it "is preparing while a failed build waits for its retry, and failed once it is final" do
+      archive = folder_archive("failed")
+      $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), UpdateProductFilesArchiveWorker::RETRYING)
+      expect(described_class.folder_poll_status(product, folder_id, ready: false)).to eq(status: "preparing", progress: nil)
+
+      $redis.del(UpdateProductFilesArchiveWorker.progress_key(archive.id))
+      expect(described_class.folder_poll_status(product, folder_id, ready: false)).to eq(status: "failed", progress: nil)
+    end
+
+    it "is failed for a folder too large to zip" do
+      folder_archive("too_large")
+
+      expect(described_class.folder_poll_status(product, folder_id, ready: false)).to eq(status: "failed", progress: nil)
+    end
+  end
+
   describe "#has_cdn_url?" do
     it "returns a truthy value when the CDN URL is in a specific format" do
       product_files_archive = create(:product_files_archive)

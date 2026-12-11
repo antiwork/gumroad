@@ -62,14 +62,21 @@ export type RecurringProductType = (typeof recurringProductTypes)[number];
 export const isRecurringProductType = (type: unknown): type is RecurringProductType =>
   isOneOf(type, recurringProductTypes);
 
-export async function getFolderArchiveDownloadUrl(request_url: string) {
+// `url` is set once the ZIP is ready; until then `status` says whether a build is still worth waiting for.
+export type FolderArchiveStatus = {
+  url: string | null;
+  status?: "ready" | "preparing" | "failed";
+  progress?: number | null;
+};
+
+export async function getFolderArchiveDownloadUrl(request_url: string): Promise<FolderArchiveStatus> {
   const res = await request({
     method: "GET",
     accept: "json",
     url: request_url,
   });
   if (!res.ok) return { url: null };
-  return cast<{ url: string | null }>(await res.json());
+  return cast<FolderArchiveStatus>(await res.json());
 }
 
 export async function getProductFileDownloadInfos(request_url: string) {

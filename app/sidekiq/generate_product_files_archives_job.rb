@@ -56,6 +56,17 @@ class GenerateProductFilesArchivesJob
     end
   end
 
+  # The cooldown reservation outlives the push until the job's row appears, so it marks a queued build.
+  # An unreachable Redis reads as queued, so a poll waits rather than failing the download.
+  def self.queued_for?(owner, folder_id)
+    product = owner.is_a?(BaseVariant) ? owner.owning_product : owner
+    return false if product.nil? || !(owner.is_a?(Link) || owner.is_a?(BaseVariant))
+
+    $redis.exists?(cooldown_key(product.id, owner.is_a?(BaseVariant) ? owner.id : nil, folder_id))
+  rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
+    true
+  end
+
   # If Redis is unreachable here the reservation stands until it expires.
   def self.release_cooldown(key, token)
     $redis.eval(RELEASE_COOLDOWN_IF_HELD, keys: [key], argv: [token])

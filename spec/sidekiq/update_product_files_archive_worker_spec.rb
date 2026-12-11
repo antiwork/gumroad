@@ -178,6 +178,40 @@ describe UpdateProductFilesArchiveWorker, :vcr do
         s3_client.list_multipart_uploads(bucket: S3_BUCKET, prefix: archive.s3_key).uploads.select { _1.key == archive.s3_key }
       end
 
+      it "reports the share of source bytes streamed for the download page's poll" do
+        stub_const("#{described_class}::PROGRESS_REPORT_INTERVAL", 0)
+        product = create(:product)
+        files = [add_file(product, "a" * 1000, display_name: "One"), add_file(product, "b" * 3000, display_name: "Two")]
+        create(:rich_content, entity: product, description: [{ "type" => "fileEmbedGroup", "attrs" => { "name" => "Folder", "uid" => "folder" },
+                                                               "content" => files.map { { "type" => "fileEmbed", "attrs" => { "id" => _1.external_id, "uid" => SecureRandom.uuid } } } }])
+        archive = product.product_files_archives.create!(folder_id: "folder", product_files: files)
+        archive.set_url_if_not_present
+        archive.save!
+        reports = []
+        allow($redis).to receive(:set).and_wrap_original do |original, key, value, **options|
+          reports << value if key == described_class.progress_key(archive.id)
+          original.call(key, value, **options)
+        end
+
+        described_class.new.perform(archive.id)
+
+        expect(reports.first).to eq("0/4000")
+        expect(reports.last).to eq("4000/4000")
+        expect(archive.reload).to be_ready
+        expect(archive.build_progress).to eq(1.0)
+      end
+
+      it "marks a failed build as waiting for its retry, so the poll keeps waiting" do
+        archive = archive_for(installment, [add_file(installment, "one", display_name: "One")])
+        allow_any_instance_of(StreamingZipWriter).to receive(:close).and_raise(Aws::S3::Errors::ServiceError.new(nil, "boom"))
+        allow(ErrorNotifier).to receive(:notify)
+
+        expect { described_class.new.perform(archive.id) }.to raise_error(Aws::S3::Errors::ServiceError)
+
+        expect(archive.reload).to be_failed
+        expect(archive.build_retry_pending?).to be(true)
+      end
+
       it "stores every file byte for byte across bounded, concurrent upload parts" do
         stub_const("#{described_class}::UPLOAD_PART_SIZE", 5.megabytes)
         stub_const("#{described_class}::UPLOAD_CONCURRENCY", 2)
