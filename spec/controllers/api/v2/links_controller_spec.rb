@@ -2543,6 +2543,30 @@ describe Api::V2::LinksController do
           expect(variant2.reload.alive_rich_contents).to be_empty
         end
 
+        it "keeps the grid layout when copying variant content to shared content" do
+          variant1
+          create(:rich_content, entity: variant1, title: "Files", description: [], position: 0, layout: "grid")
+          @product.update!(has_same_rich_content_for_all_variants: false)
+
+          put @action, params: @params.merge(has_same_rich_content_for_all_variants: true)
+
+          expect(response.parsed_body["success"]).to be(true)
+          expect(@product.reload.alive_rich_contents.sole.layout).to eq("grid")
+        end
+
+        it "rejects switching to shared when variants differ only in page layout" do
+          variant1
+          variant2
+          @product.update!(has_same_rich_content_for_all_variants: false)
+          create(:rich_content, entity: variant1, title: "Files", description: [], position: 0, layout: "grid")
+          create(:rich_content, entity: variant2, title: "Files", description: [], position: 0)
+
+          put @action, params: @params.merge(has_same_rich_content_for_all_variants: true)
+
+          expect(response.parsed_body["success"]).to be(false)
+          expect(response.parsed_body["message"]).to include("multiple variants have distinct content")
+        end
+
         it "rejects switching to shared when multiple variants have distinct content" do
           variant1
           variant2

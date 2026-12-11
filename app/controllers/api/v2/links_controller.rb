@@ -1220,7 +1220,7 @@ class Api::V2::LinksController < Api::V2::BaseController
       if @product.alive_rich_contents.empty? && variants_with_content.any?
         source_variant = variants_with_content.first
         source_variant.alive_rich_contents.sort_by(&:position).each_with_index do |rc, index|
-          @product.alive_rich_contents.create!(title: rc.title, description: rc.description_without_stale_dead_cross_product_file_embeds, position: index)
+          @product.alive_rich_contents.create!(title: rc.title, description: rc.description_without_stale_dead_cross_product_file_embeds, position: index, layout: rc.layout)
         end
       end
 
@@ -1264,7 +1264,7 @@ class Api::V2::LinksController < Api::V2::BaseController
       end
 
       created = product_pages.each_with_index.map do |rc, index|
-        destination_variant.alive_rich_contents.create!(title: rc.title, description: rc.description_without_stale_dead_cross_product_file_embeds, position: index)
+        destination_variant.alive_rich_contents.create!(title: rc.title, description: rc.description_without_stale_dead_cross_product_file_embeds, position: index, layout: rc.layout)
       end
       file_ids = created.flat_map { _1.embedded_product_file_ids_in_order }.uniq
       destination_variant.product_files = file_ids.any? ? @product.product_files.alive.where(id: file_ids) : []
@@ -1274,7 +1274,7 @@ class Api::V2::LinksController < Api::V2::BaseController
 
     def canonicalize_rich_contents(entity)
       entity.alive_rich_contents.sort_by(&:position).map do |rc|
-        [rc.title, strip_upsell_ids(rc.description_without_stale_dead_cross_product_file_embeds)]
+        [rc.title, rc.layout, strip_upsell_ids(rc.description_without_stale_dead_cross_product_file_embeds)]
       end
     end
 

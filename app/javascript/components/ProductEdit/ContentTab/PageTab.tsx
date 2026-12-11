@@ -4,6 +4,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor } from "@tiptap/react";
 import * as React from "react";
 
+import { RichContentLayout } from "$app/parsers/richContent";
 import { classNames } from "$app/utils/classNames";
 import { PAGE_ICON_COMPONENTS, PAGE_ICON_LABELS, type PageIconType } from "$app/utils/rich_content_page";
 
@@ -42,6 +43,8 @@ export type Page = {
   reconciliation_id?: string;
   title: string | null;
   description: object;
+  // How buyers see this page's files. Unset means the list, and an unset key is not saved.
+  layout?: RichContentLayout;
   updated_at: string;
 };
 

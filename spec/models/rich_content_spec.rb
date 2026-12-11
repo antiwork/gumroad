@@ -30,6 +30,45 @@ describe RichContent do
     end
   end
 
+  describe "layout" do
+    let(:rich_content) { create(:product_rich_content) }
+
+    it "reads a page saved without a layout as the list" do
+      expect(rich_content.read_attribute(:layout)).to be_nil
+      expect(rich_content.layout).to eq("list")
+      expect(rich_content).not_to be_grid
+    end
+
+    it "persists the grid" do
+      rich_content.update!(layout: "grid")
+
+      expect(rich_content.reload.layout).to eq("grid")
+      expect(rich_content).to be_grid
+    end
+
+    it "leaves a list page unchanged when the list is assigned to it" do
+      rich_content.layout = "list"
+
+      expect(rich_content).not_to be_changed
+    end
+
+    it "stores the list as NULL when a grid page is set back" do
+      rich_content.update!(layout: "grid")
+      rich_content.update!(layout: "list")
+
+      expect(rich_content.reload.read_attribute(:layout)).to be_nil
+      expect(rich_content.layout).to eq("list")
+    end
+
+    it "rejects a layout other than list or grid" do
+      rich_content.layout = "masonry"
+
+      expect(rich_content).to be_invalid
+      expect(rich_content.errors[:layout]).to eq(["must be one of: list, grid"])
+      expect(rich_content.layout).to eq("list")
+    end
+  end
+
   describe "#embedded_product_file_ids_in_order" do
     let(:product) { create(:product) }
     let(:rich_content) { create(:product_rich_content, entity: product) }
