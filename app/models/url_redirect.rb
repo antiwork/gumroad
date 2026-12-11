@@ -119,11 +119,13 @@ class UrlRedirect < ApplicationRecord
   end
 
   def folder_archive(folder_id)
-    return if with_product_files.has_stampable_pdfs?
+    request_folder_archive(folder_id).first
+  end
 
-    archive = product_files_archives.latest_ready_folder_archive(folder_id)
-    GenerateProductFilesArchivesJob.enqueue_for(archive_owner, folder_id) if archive.nil?
-    archive
+  def request_folder_archive(folder_id)
+    return [nil, { status: "failed", progress: nil }] if with_product_files.has_stampable_pdfs?
+
+    ProductFilesArchive.request_folder_archive(archive_owner, folder_id)
   end
 
   # Set by .preload_alive_product_files! so that serializing many url redirects in one

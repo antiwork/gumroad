@@ -86,20 +86,34 @@ class ProductFilesArchive < ApplicationRecord
     ErrorNotifier.notify(e, product_files_archive_id: id)
   end
 
-  # What the download page and the editor poll for a folder ZIP. With no alive row, or a failed one,
-  # only a build that was just enqueued is worth waiting for.
-  def self.folder_poll_status(owner, folder_id, ready:)
-    return { status: "ready" } if ready
-
-    archive = owner.product_files_archives.folder_archives.alive.where(folder_id:).last
-    case archive&.product_files_archive_state
-    when "queueing", "in_progress" then { status: "preparing" }
-    when "too_large" then { status: "failed", reason: "too_large" }
-    else
-      # The reservation can outlive the first build. Only a failed row due for a rebuild can use it.
-      pending = (archive.nil? || archive.failed_rebuild_due?) && GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
-      { status: pending ? "preparing" : "failed" }
+  def self.request_folder_archive(owner, folder_id)
+    archives = owner.product_files_archives
+    archive = archives.latest_ready_folder_archive(folder_id)
+    unless archive
+      GenerateProductFilesArchivesJob.enqueue_for(owner, folder_id)
+      # The build can finish after the first lookup. Use this row for both the URL and the status.
+      archive = archives.folder_archives.alive.where(folder_id:).last
     end
+    return [archive, { status: "ready", progress: 1.0 }] if archive&.ready?
+
+    status = case archive&.product_files_archive_state
+             when "in_progress" then { status: "preparing", progress: archive.build_progress }
+             when "queueing" then { status: "preparing", progress: nil }
+             when "too_large" then { status: "failed", reason: "too_large", progress: nil }
+             else
+               # The reservation can outlive the first build. Only a failed row due for a rebuild can use it.
+               pending = (archive.nil? || archive.failed_rebuild_due?) && GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
+               { status: pending ? "preparing" : "failed", progress: nil }
+    end
+    [nil, status]
+  end
+
+  # Share of the source bytes streamed into the ZIP so far; nil until the build reports.
+  def build_progress
+    done, total = build_progress_value.to_s.split("/").map(&:to_i)
+    return if total.to_i <= 0
+
+    (done.to_f / total).clamp(0.0, 1.0)
   end
 
   def generate_zip_archive!(delay: nil)
@@ -180,6 +194,12 @@ class ProductFilesArchive < ApplicationRecord
   end
 
   private
+    def build_progress_value
+      $redis.get(UpdateProductFilesArchiveWorker.progress_key(id))
+    rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
+      nil
+    end
+
     def enqueue_initial_zip_archive!
       generate_zip_archive!
     rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS

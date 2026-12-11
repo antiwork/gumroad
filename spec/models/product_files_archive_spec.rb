@@ -438,6 +438,23 @@ describe ProductFilesArchive do
     expect(UpdateProductFilesArchiveWorker).to have_enqueued_sidekiq_job(product_files_archive.id)
   end
 
+  describe "#build_progress" do
+    let!(:archive) { create(:product_files_archive) }
+
+    it "is nil until the build reports, then the share of bytes streamed" do
+      expect(archive.build_progress).to be_nil
+
+      $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), "250/1000")
+      expect(archive.build_progress).to eq(0.25)
+    end
+
+    it "is nil when the progress store is unreachable" do
+      allow($redis).to receive(:get).and_raise(Redis::CannotConnectError)
+
+      expect(archive.build_progress).to be_nil
+    end
+  end
+
   describe "#record_download!" do
     let(:archive) { create(:product_files_archive) }
 
@@ -521,37 +538,47 @@ describe ProductFilesArchive do
     end
   end
 
-  describe ".folder_poll_status" do
+  describe ".request_folder_archive" do
     let(:product) { create(:product) }
     let(:folder_id) { SecureRandom.uuid }
 
-    def status = described_class.folder_poll_status(product, folder_id, ready: false)
+    def status = described_class.request_folder_archive(product, folder_id).last
 
     it "reports each state the download page has to tell apart" do
-      expect(described_class.folder_poll_status(product, folder_id, ready: true)).to eq(status: "ready")
-
       archive = product.product_files_archives.create!(folder_id:)
-      expect(status).to eq(status: "preparing")
+      expect(status).to eq(status: "preparing", progress: nil)
       archive.mark_in_progress!
-      expect(status).to eq(status: "preparing")
+      expect(status).to eq(status: "preparing", progress: nil)
+      $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), "1/4")
+      expect(status).to eq(status: "preparing", progress: 0.25)
+      $redis.del(UpdateProductFilesArchiveWorker.progress_key(archive.id))
+      archive.mark_ready!
+      expect(described_class.request_folder_archive(product, folder_id)).to eq([archive, { status: "ready", progress: 1.0 }])
       archive.mark_failed!
-      expect(status).to eq(status: "failed")
+      expect(status).to eq(status: "failed", progress: nil)
       archive.mark_too_large!
-      expect(status).to eq(status: "failed", reason: "too_large")
+      expect(status).to eq(status: "failed", reason: "too_large", progress: nil)
     end
 
     it "reports a folder with no archive as preparing only while a build is queued for it" do
-      expect(status).to eq(status: "failed")
+      expect(status).to eq(status: "failed", progress: nil)
 
       $redis.set(GenerateProductFilesArchivesJob.cooldown_key(product.id, nil, folder_id), "token")
-      expect(status).to eq(status: "preparing")
+      expect(status).to eq(status: "preparing", progress: nil)
+    end
+
+    it "reports a terminal failure even if Redis still has the last progress report" do
+      archive = product.product_files_archives.create!(folder_id:).tap(&:mark_failed!)
+      $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), "1/4")
+
+      expect(status).to eq(status: "failed", progress: nil)
     end
 
     it "reports a failed folder as preparing once its rebuild is queued" do
       travel_to(1.day.ago) { product.product_files_archives.create!(folder_id:).mark_failed! }
       $redis.set(GenerateProductFilesArchivesJob.cooldown_key(product.id, nil, folder_id), "token")
 
-      expect(status).to eq(status: "preparing")
+      expect(status).to eq(status: "preparing", progress: nil)
     end
   end
 

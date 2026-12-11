@@ -1347,7 +1347,7 @@ describe UrlRedirectsController, inertia: true do
       get :download_archive, format: :json, params: { id: @token, folder_id: }
 
       expect(response).to have_http_status(:success)
-      expect(response.parsed_body["url"]).to eq(url_redirect_download_archive_url(@token, folder_id:))
+      expect(response.parsed_body).to eq("url" => url_redirect_download_archive_url(@token, folder_id:), "status" => "ready", "progress" => 1.0, "filename" => folder_archive.s3_filename)
     end
 
     it "returns nil if the folder archive is not ready" do
@@ -1412,6 +1412,22 @@ describe UrlRedirectsController, inertia: true do
         expect(GenerateProductFilesArchivesJob.jobs.size).to eq(0)
       end
 
+      it "returns the ZIP if it finishes between the first lookup and the status check" do
+        archive = product.product_files_archives.create!(folder_id:, product_files: files)
+        archive.mark_in_progress!
+        allow(GenerateProductFilesArchivesJob).to receive(:enqueue_for).and_wrap_original do |original, *args|
+          archive.mark_ready!
+          original.call(*args)
+        end
+
+        get :download_archive, format: :json, params: { id: url_redirect.token, folder_id: }
+
+        expect(response.parsed_body).to eq(
+          "url" => url_redirect_download_archive_url(url_redirect.token, folder_id:),
+          "filename" => archive.s3_filename, "status" => "ready", "progress" => 1.0
+        )
+      end
+
       it "enqueues for a version-level folder and the job builds the version's archive, not the product's" do
         variant = create(:variant, variant_category: create(:variant_category, link: product), product_files: files)
         variant_folder_id = SecureRandom.uuid
@@ -1430,6 +1446,24 @@ describe UrlRedirectsController, inertia: true do
         archive.mark_ready!
 
         expect(poll_download_archive(variant_url_redirect.token, variant_folder_id)).to eq(url_redirect_download_archive_url(variant_url_redirect.token, folder_id: variant_folder_id))
+      end
+
+      it "reports the build's progress while the folder's archive is building" do
+        archive = product.product_files_archives.create!(folder_id:, product_files: files)
+        archive.mark_in_progress!
+        $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), "300/1000")
+
+        get :download_archive, format: :json, params: { id: url_redirect.token, folder_id: }
+
+        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing", "progress" => 0.3)
+      end
+
+      it "reports a failed build so the download page stops waiting" do
+        product.product_files_archives.create!(folder_id:, product_files: files).mark_failed!
+
+        get :download_archive, format: :json, params: { id: url_redirect.token, folder_id: }
+
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
       end
 
       it "does not enqueue for a folder that is not in the buyer's current content" do
@@ -1459,7 +1493,7 @@ describe UrlRedirectsController, inertia: true do
 
         expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
 
-        expect(response.parsed_body).to eq("url" => nil, "status" => "failed")
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
         expect(GenerateProductFilesArchivesJob.jobs.size).to eq(0)
       end
 
@@ -1472,7 +1506,7 @@ describe UrlRedirectsController, inertia: true do
         archive = product.product_files_archives.folder_archives.alive.find_by!(folder_id:)
         expect(archive).to be_failed
         expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
-        expect(response.parsed_body).to eq("url" => nil, "status" => "failed")
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
       end
 
       it "reports a new failure even while the enqueue reservation is still active" do
@@ -1481,7 +1515,7 @@ describe UrlRedirectsController, inertia: true do
         product.product_files_archives.folder_archives.alive.find_by!(folder_id:).mark_failed!
 
         expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
-        expect(response.parsed_body).to eq("url" => nil, "status" => "failed")
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
       end
 
       it "rebuilds a failed folder on the first poll after its cooldown, once" do
@@ -1490,7 +1524,7 @@ describe UrlRedirectsController, inertia: true do
 
         travel_to(ProductFilesArchive::FAILED_REBUILD_COOLDOWN.from_now) do
           3.times { expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil }
-          expect(response.parsed_body).to eq("url" => nil, "status" => "preparing")
+          expect(response.parsed_body).to eq("url" => nil, "status" => "preparing", "progress" => nil)
           expect(GenerateProductFilesArchivesJob.jobs.map { _1["args"] }).to eq([[product.id, folder_id, nil]])
 
           GenerateProductFilesArchivesJob.drain
@@ -1509,28 +1543,28 @@ describe UrlRedirectsController, inertia: true do
 
         travel_to(1.month.from_now) do
           expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
-          expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "reason" => "too_large")
+          expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "reason" => "too_large", "progress" => nil)
         end
         expect(GenerateProductFilesArchivesJob.jobs.size).to eq(0)
       end
 
       it "reports a queued and a running build as preparing" do
         expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
-        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing")
+        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing", "progress" => nil)
 
         GenerateProductFilesArchivesJob.drain
         expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
-        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing")
+        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing", "progress" => nil)
 
         product.product_files_archives.folder_archives.alive.find_by!(folder_id:).mark_in_progress!
         expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
-        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing")
+        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing", "progress" => nil)
       end
 
       it "tells the page to stop waiting for a folder that will never get a ZIP" do
         expect(poll_download_archive(url_redirect.token, SecureRandom.uuid)).to be_nil
 
-        expect(response.parsed_body).to eq("url" => nil, "status" => "failed")
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
       end
 
       it "answers with a nil url while Redis is down and enqueues on the next poll once it is back" do

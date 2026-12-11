@@ -358,16 +358,16 @@ describe ProductFilesUtilityController, :vcr do
         response.parsed_body
       end
 
-      expect(poll.call).to eq("url" => nil, "status" => "preparing")
+      expect(poll.call).to eq("url" => nil, "status" => "preparing", "progress" => nil)
 
       GenerateProductFilesArchivesJob.drain
       archive = product.product_files_archives.folder_archives.alive.find_by!(folder_id:)
       $redis.del(GenerateProductFilesArchivesJob.cooldown_key(product.id, nil, folder_id))
       archive.mark_failed!
-      expect(poll.call).to eq("url" => nil, "status" => "failed")
+      expect(poll.call).to eq("url" => nil, "status" => "failed", "progress" => nil)
 
       archive.mark_too_large!
-      expect(poll.call).to eq("url" => nil, "status" => "failed", "reason" => "too_large")
+      expect(poll.call).to eq("url" => nil, "status" => "failed", "reason" => "too_large", "progress" => nil)
     end
 
     it "returns the download URL if the archive is ready" do
