@@ -29,13 +29,16 @@ class SellerLifecycleDailyRefreshService
   AT_RISK_FLOOR_CENTS = 10_000
   NET_GMV = "price_cents - fee_cents"
 
-  def self.call(now: Time.current, seller_ids: nil)
-    new(now: now, seller_ids: seller_ids).call
+  # `user_id_range` limits the keyset walk to sellers with a user id in the range (a shard of the
+  # nightly pass); `nil` walks every seller.
+  def self.call(now: Time.current, seller_ids: nil, user_id_range: nil)
+    new(now: now, seller_ids: seller_ids, user_id_range: user_id_range).call
   end
 
-  def initialize(now: Time.current, seller_ids: nil)
+  def initialize(now: Time.current, seller_ids: nil, user_id_range: nil)
     @now = now
     @seller_ids = seller_ids
+    @user_id_range = user_id_range
   end
 
   # Returns the number of rows written.
@@ -82,10 +85,12 @@ class SellerLifecycleDailyRefreshService
     # EXISTS keeps the old scope's meaning exactly — a link whose user row is gone is not a seller —
     # and costs nothing: it is a primary-key probe per row.
     def each_page_of_seller_ids
-      cursor = 0
+      cursor = @user_id_range ? @user_id_range.begin - 1 : 0
+      upper = @user_id_range&.end
       loop do
         ids = Link.where.not(user_id: nil)
                   .where("links.user_id > ?", cursor)
+                  .where(upper ? ["links.user_id <= ?", upper] : nil)
                   .where("EXISTS (SELECT 1 FROM users WHERE users.id = links.user_id)")
                   .distinct
                   .order(:user_id)

@@ -245,6 +245,21 @@ describe SellerLifecycleDailyRefreshService do
     expect(pages.size).to be > 1
   end
 
+  it "walks only the sellers inside a user id range, ends included" do
+    other = create(:user)
+    create(:product, user: other)
+    buy!(days_ago: 10)
+    low, high = [seller.id, other.id].minmax
+
+    pages = []
+    described_class.new(now: now, user_id_range: high..high).send(:each_batch_of_sellers) { |ids| pages << ids }
+    expect(pages.flatten).to eq([high])
+
+    pages = []
+    described_class.new(now: now, user_id_range: low..high).send(:each_batch_of_sellers) { |ids| pages << ids }
+    expect(pages.flatten).to include(low, high)
+  end
+
   it "writes one row per seller however often it runs" do
     buy!(days_ago: 10)
 
