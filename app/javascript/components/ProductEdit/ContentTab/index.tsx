@@ -133,6 +133,7 @@ import { WithTooltip } from "$app/components/WithTooltip";
 
 import { DisableDownloadsForAllFiles, type DisableDownloadsResult } from "./DisableDownloadsForAllFiles";
 import { FileEmbed, FileEmbedConfig } from "./FileEmbed";
+import { PageLayoutMenu } from "./PageLayoutMenu";
 import { Page, PageTab, titleWithFallback } from "./PageTab";
 import { resolveCopiedFileEmbeds } from "./resolveCopiedFileEmbeds";
 import { NodeVisibilityProvider } from "./useNodeVisibility";
@@ -1299,6 +1300,18 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
                 >
                   <Plus className="size-5" /> Page
                 </button>
+                {selectedPage ? (
+                  <PageLayoutMenu
+                    layout={selectedPage.layout}
+                    onChange={(layout) =>
+                      setPages(
+                        pagesRef.current.map((existing) =>
+                          existing === selectedPage ? { ...existing, layout } : existing,
+                        ),
+                      )
+                    }
+                  />
+                ) : null}
               </>
             }
           />

@@ -1,6 +1,7 @@
 import { FileDetail, FileZip, Image, MusicAlt, PlayCircle, type BoxIconProps } from "@boxicons/react";
 import * as React from "react";
 
+import { classNames } from "$app/utils/classNames";
 import { FILE_TYPE_EXTENSIONS_MAP } from "$app/utils/file";
 
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
@@ -60,8 +61,8 @@ const FILE_KIND_ICONS: [React.ComponentType<BoxIconProps>, string[]][] = [
   [PlayCircle, FILE_TYPE_EXTENSIONS_MAP.video],
   [FileZip, FILE_TYPE_EXTENSIONS_MAP.zip],
 ];
-export const FileKindIcon = ({ extension }: { extension: string | null }) => {
+export const FileKindIcon = ({ extension, className }: { extension: string | null; className?: string }) => {
   const match = extension && FILE_KIND_ICONS.find(([, exts]) => exts.includes(extension));
   const Component = match ? match[0] : FileDetail;
-  return <Component pack="filled" className="type-icon size-5" />;
+  return <Component pack="filled" className={classNames("type-icon size-5", className)} />;
 };

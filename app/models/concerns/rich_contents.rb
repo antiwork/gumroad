@@ -44,7 +44,10 @@ module RichContents
         title: content.title,
         variant_id:,
         description: { type: "doc", content: content.description },
-        updated_at: content.updated_at
+        updated_at: content.updated_at,
+        # Sent only for a grid page: every reader treats a missing key as the list, so a list
+        # page's payload stays what the editor, the download page and the API already receive.
+        **(content.grid? ? { layout: content.layout } : {})
       }
     end
   end

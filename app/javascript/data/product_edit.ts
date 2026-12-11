@@ -205,6 +205,7 @@ export const copyRichContentPages = (
       ...(sourceId ? { source_id: sourceId } : {}),
       ...(page.newlyAdded ? { copy_parent_id: page.id } : {}),
       title: page.title,
+      ...(page.layout ? { layout: page.layout } : {}),
       description: stripped !== null && typeof stripped === "object" ? stripped : page.description,
       updated_at: updatedAt,
     };

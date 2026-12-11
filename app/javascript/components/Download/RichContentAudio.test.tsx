@@ -107,6 +107,7 @@ const renderAudioFiles = (layout = "rich content") => {
                             : { type: "fileEmbed", attrs: { id: file.id } },
                         ),
                       }}
+                      layout={layout === "grid" ? "grid" : undefined}
                       saleInfo={null}
                       license={null}
                     />
@@ -132,7 +133,7 @@ const loadAudio = async (audio: HTMLAudioElement) => {
   });
 };
 
-it.each(["file list", "rich content", "duplicate", "folders"])(
+it.each(["file list", "rich content", "duplicate", "folders", "grid"])(
   "pauses the previous audio player when another starts in %s",
   async (layout) => {
     const view = renderAudioFiles(layout);

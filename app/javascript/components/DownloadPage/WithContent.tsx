@@ -366,6 +366,7 @@ export const WithContent = ({
                         <RichContentView
                           key={activePage.page_id}
                           richContent={activePage.description}
+                          layout={activePage.layout}
                           saleInfo={
                             props.purchase
                               ? {

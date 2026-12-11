@@ -671,6 +671,14 @@ describe ProductDuplicatorService do
       )
     end
 
+    it "keeps a content page's grid layout" do
+      create(:product_rich_content, entity: product, layout: "grid")
+
+      duplicate_product = ProductDuplicatorService.new(product.id).duplicate
+
+      expect(duplicate_product.alive_rich_contents.sole.layout).to eq("grid")
+    end
+
     it "prunes a file embed group whose only child is a stale dead foreign embed" do
       foreign_product = create(:product, user: product.user)
       dead_foreign_file = create(:product_file, link: foreign_product, deleted_at: Time.current)

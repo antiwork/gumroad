@@ -5,7 +5,7 @@ import { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorContent, NodeViewContent, NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import * as React from "react";
 
-import { RichContent } from "$app/parsers/richContent";
+import { RichContent, RichContentLayout } from "$app/parsers/richContent";
 import { assertDefined } from "$app/utils/assert";
 import { classNames } from "$app/utils/classNames";
 import { assertString } from "$app/utils/guards";
@@ -28,6 +28,7 @@ import { ExternalMediaFileEmbed } from "$app/components/TiptapExtensions/MediaEm
 import { MoreLikeThis } from "$app/components/TiptapExtensions/MoreLikeThis";
 import { Posts } from "$app/components/TiptapExtensions/Posts";
 import { ShortAnswer } from "$app/components/TiptapExtensions/ShortAnswer";
+import { ProductCardGrid } from "$app/components/ui/ProductCardGrid";
 import { Row, RowActions, RowContent, RowDetails, Rows } from "$app/components/ui/Rows";
 import { useRunOnce } from "$app/components/useRunOnce";
 
@@ -37,12 +38,37 @@ const AudioPlaybackContext = React.createContext<
   [string | null, React.Dispatch<React.SetStateAction<string | null>>] | null
 >(null);
 
+const FILE_EMBED_NODE_TYPE = "fileEmbed";
+const FILE_EMBED_GRID_NODE_TYPE = "fileEmbedGrid";
+
+// A grid page shows each run of top-level file embeds as one grid. Only the rendered document
+// changes: the stored one keeps its fileEmbed nodes, so switching back to the list loses nothing.
+// Embeds inside a folder are not top-level and keep their rows.
+export const withFileEmbedGrids = (richContent: RichContent): RichContent => {
+  const content: RichContent[] = [];
+  let openGridFileIds: unknown[] | null = null;
+  for (const node of richContent.content ?? []) {
+    if (node.type !== FILE_EMBED_NODE_TYPE) {
+      openGridFileIds = null;
+      content.push(node);
+    } else if (openGridFileIds) {
+      openGridFileIds.push(node.attrs?.id);
+    } else {
+      openGridFileIds = [node.attrs?.id];
+      content.push({ type: FILE_EMBED_GRID_NODE_TYPE, attrs: { fileIds: openGridFileIds } });
+    }
+  }
+  return { ...richContent, content };
+};
+
 export const RichContentView = ({
   richContent,
+  layout = "list",
   saleInfo,
   license,
 }: {
   richContent: RichContent | null;
+  layout?: RichContentLayout | undefined;
   saleInfo: SaleInfo | null;
   license: License | null;
 }) => {
@@ -52,13 +78,14 @@ export const RichContentView = ({
   const editor = useRichTextEditor({
     ariaLabel: "Product content",
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- to be fixed with product edit refactor
-    initialValue: richContent as Content,
+    initialValue: (richContent && layout === "grid" ? withFileEmbedGrids(richContent) : richContent) as Content,
     editable: false,
     extensions: [
       RichContentLink.configure({ saleInfo, licenseKey, rootDomain }),
       TiptapLink.configure({ saleInfo, licenseKey, rootDomain }),
       TiptapButton.configure({ saleInfo, licenseKey, rootDomain }),
       FileEmbed,
+      FileEmbedGrid,
       FileEmbedGroup,
       ExternalMediaFileEmbed,
       LicenseKey,
@@ -261,13 +288,51 @@ const FileEmbedNodeView = ({ node, getPos, editor }: NodeViewProps) => {
 };
 
 const FileEmbed = TiptapNode.create({
-  name: "fileEmbed",
+  name: FILE_EMBED_NODE_TYPE,
   group: "block",
   selectable: false,
   addAttributes: () => ({ id: { default: null }, collapsed: { default: false } }),
   parseHTML: () => [{ tag: "file-embed" }],
   renderHTML: ({ HTMLAttributes }) => ["file-embed", HTMLAttributes],
   addNodeView: () => ReactNodeViewRenderer(FileEmbedNodeView),
+});
+
+const FileEmbedGridNodeView = ({ node }: NodeViewProps) => {
+  const contentFiles = useContentFiles();
+  const [playingAudioEmbedId, setPlayingAudioEmbedId] = assertDefined(React.useContext(AudioPlaybackContext));
+  const gridId = React.useId();
+  const fileIds: unknown[] = Array.isArray(node.attrs.fileIds) ? node.attrs.fileIds : [];
+  const files = fileIds.flatMap((id) => contentFiles.find((file) => file.id === id) ?? []);
+  return files.length > 0 ? (
+    <NodeViewWrapper>
+      <ProductCardGrid role="list" aria-label="Files">
+        {files.map((file, index) => {
+          // Keyed by position as the rows are by node: one file can be embedded twice on a page.
+          const audioEmbedId = `${gridId}-${index}`;
+          return (
+            <FileRow
+              key={audioEmbedId}
+              file={file}
+              playingAudioForId={playingAudioEmbedId === audioEmbedId ? file.id : null}
+              setPlayingAudioForId={(id) => setPlayingAudioEmbedId(id === null ? null : audioEmbedId)}
+              card
+            />
+          );
+        })}
+      </ProductCardGrid>
+    </NodeViewWrapper>
+  ) : null;
+};
+
+const FileEmbedGrid = TiptapNode.create({
+  name: FILE_EMBED_GRID_NODE_TYPE,
+  group: "block",
+  atom: true,
+  selectable: false,
+  addAttributes: () => ({ fileIds: { default: [] } }),
+  parseHTML: () => [{ tag: "file-embed-grid" }],
+  renderHTML: ({ HTMLAttributes }) => ["file-embed-grid", HTMLAttributes],
+  addNodeView: () => ReactNodeViewRenderer(FileEmbedGridNodeView),
 });
 
 export type FileDownloadInfo = {

@@ -902,6 +902,15 @@ describe("scalarSettingsForSave", () => {
 });
 
 describe("copyRichContentPages", () => {
+  it("copies a grid page as a grid page and leaves a list page without the key", () => {
+    const page = { id: "page", title: null, updated_at: "2026-07-28T00:00:00.000Z", description: { type: "doc" } };
+
+    const [grid, list] = copyRichContentPages([{ ...page, layout: "grid" }, page], () => "copy");
+
+    expect(grid?.layout).toBe("grid");
+    expect(list).not.toHaveProperty("layout");
+  });
+
   it("keeps stored source ids while assigning new page ids and clearing copied upsell ids", () => {
     const sourcePage = {
       id: "source-page",
