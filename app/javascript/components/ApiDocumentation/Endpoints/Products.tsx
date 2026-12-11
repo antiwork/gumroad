@@ -514,7 +514,7 @@ export const CreateProduct = () => (
       />
       <ApiParameter
         name="rich_content"
-        description='(optional) array of { id, title, description, layout } pages; description is a ProseMirror doc; layout is "list" (default) or "grid", and is returned only on a grid page'
+        description='(optional) array of { id, title, description, layout } pages; description is a ProseMirror doc; layout is "list" (default) or "grid". Responses include layout only for grid pages'
       />
       <ApiParameter
         name="files"
