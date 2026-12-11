@@ -61,8 +61,9 @@ class Page < ApplicationRecord
     validates :pageable_type, inclusion: { in: %w[User], message: "can't have slugged pages" }
   end
 
-  # MySQL unique indexes allow multiple NULLs, so the one-root-page-per-owner
-  # rule has to live here rather than in the index.
+  # The database enforces one root page per owner through
+  # index_pages_on_pageable_and_root_marker; this check only turns the common
+  # case into a validation error instead of ActiveRecord::RecordNotUnique.
   validate :only_one_root_page, unless: :slugged?
 
   # Safety net so every save path (internal dashboard, API v2, model writes)
@@ -174,16 +175,12 @@ class Page < ApplicationRecord
     def only_one_root_page
       scope = Page.roots.where(pageable_type:, pageable_id:)
       scope = scope.where.not(id:) if persisted?
-      # `.lock` makes this a SELECT ... FOR UPDATE. A save wraps validation and
-      # the INSERT in one transaction, so when two saves race to create a root
-      # page for the same owner, both locking reads take gap locks on the
-      # (pageable_type, pageable_id, slug) index range where the new row would
-      # land. Gap locks coexist, but each INSERT then needs an insert intention
-      # lock that conflicts with the other transaction's gap lock — InnoDB
-      # detects the deadlock and aborts one transaction, so at most one root
-      # page is created. This depends on the REPEATABLE READ isolation level
-      # (our default); it exists because the database index can't enforce the
-      # rule itself — MySQL unique indexes allow multiple NULL slugs (see above).
-      errors.add(:slug, "can't be blank — this account already has a root page") if scope.lock.exists?
+      # A plain read, never `.lock`: a locking read of a missing row takes a gap
+      # lock on the index range the new row would land in, and that range is
+      # shared by owners with neighbouring ids, so two unrelated saves each
+      # blocked the other's INSERT and deadlocked. Two saves that race for the
+      # same owner can both pass this read; the unique index then rejects the
+      # second INSERT.
+      errors.add(:slug, "can't be blank — this account already has a root page") if scope.exists?
     end
 end

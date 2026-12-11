@@ -35,6 +35,55 @@ describe Page do
     end
   end
 
+  describe "concurrent root page saves" do
+    # Each save runs on its own connection and has to see the other's committed
+    # rows, so this group cannot run inside the fixture transaction.
+    self.use_transactional_tests = false
+
+    let!(:owners) { create_list(:user, 2) }
+
+    after do
+      Page.where(pageable_type: "User", pageable_id: owners.map(&:id)).delete_all
+      User.where(id: owners.map(&:id)).delete_all
+    end
+
+    # Holds every save after validation and before its INSERT until all of them
+    # got there, the interleaving two concurrent API saves hit in production.
+    def save_root_pages_concurrently(pageables)
+      barrier = Concurrent::CyclicBarrier.new(pageables.size)
+      allow_any_instance_of(described_class).to receive(:sanitize_html).and_wrap_original do |original, *args|
+        barrier.wait(10) || raise("the other save never reached its INSERT")
+        original.call(*args)
+      end
+
+      threads = pageables.map do |pageable|
+        Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection do
+            described_class.create!(pageable:, custom_html: "<h1>Root</h1>")
+            nil
+          rescue => e
+            e
+          end
+        end
+      end
+      threads.map { _1.join(20)&.value }
+    end
+
+    it "does not deadlock two owners that create their first root page at the same time" do
+      results = save_root_pages_concurrently(owners)
+
+      expect(results).to eq([nil, nil])
+      expect(described_class.roots.where(pageable: owners).count).to eq(2)
+    end
+
+    it "lets the database keep one root page when two saves race for the same owner" do
+      results = save_root_pages_concurrently([owners.first, owners.first])
+
+      expect(results.compact.map(&:class)).to eq([ActiveRecord::RecordNotUnique])
+      expect(described_class.roots.where(pageable: owners.first).count).to eq(1)
+    end
+  end
+
   describe "content moderation" do
     let(:strategy_result) { Struct.new(:status, :reasoning, keyword_init: true) }
 

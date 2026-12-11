@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_01_000004) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_02_055855) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1749,6 +1749,8 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_01_000004) do
     t.text "content", size: :long
     t.string "seo_title"
     t.text "seo_description"
+    t.virtual "root_marker", type: :boolean, as: "(case when (`slug` is null) then 1 end)"
+    t.index ["pageable_type", "pageable_id", "root_marker"], name: "index_pages_on_pageable_and_root_marker", unique: true
     t.index ["pageable_type", "pageable_id", "slug"], name: "index_pages_on_pageable_and_slug", unique: true
   end
 
