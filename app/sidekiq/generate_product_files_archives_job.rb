@@ -20,6 +20,8 @@ class GenerateProductFilesArchivesJob
     return 0
   LUA
 
+  # Only inserts the row, so it stays on default for the buyer who is waiting. The build runs on
+  # ProductFilesArchive::FOLDER_ARCHIVE_QUEUE.
   sidekiq_options retry: 5, queue: :default, lock: :until_executing, on_conflict: :log, lock_ttl: LOCK_TTL.to_i
 
   def self.cooldown_key(product_id, variant_id, folder_id)

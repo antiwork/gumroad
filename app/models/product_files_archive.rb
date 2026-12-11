@@ -45,6 +45,8 @@ class ProductFilesArchive < ApplicationRecord
   # built settles at one attempt a day however often it is polled.
   MAX_FAILED_REBUILD_COOLDOWN = 24.hours
   FAILED_REBUILD_WINDOW = 1.week
+  # Its own worker process, shared with PDF stamping and file transfers but with no payment jobs.
+  FOLDER_ARCHIVE_QUEUE = :long
 
   scope :ready, -> { where(product_files_archive_state: "ready") }
   scope :folder_archives, -> { where.not(folder_id: nil) }
@@ -90,9 +92,11 @@ class ProductFilesArchive < ApplicationRecord
   end
 
   def generate_zip_archive!
-    # Folder ZIPs are built only when someone asks, so that person is waiting on this one.
-    worker = folder_archive? ? UpdateProductFilesArchiveWorker.set(queue: :default) : UpdateProductFilesArchiveWorker
-    worker.perform_in(5.seconds, id)
+    # Someone is waiting on a folder ZIP, so it skips the delay that debounces saves and the queues
+    # that payment jobs run on.
+    return UpdateProductFilesArchiveWorker.set(queue: FOLDER_ARCHIVE_QUEUE).perform_async(id) if folder_archive?
+
+    UpdateProductFilesArchiveWorker.perform_in(5.seconds, id)
   end
 
   # A failed folder ZIP stops blocking a new build once its cooldown has passed.

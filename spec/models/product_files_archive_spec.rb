@@ -438,6 +438,25 @@ describe ProductFilesArchive do
     expect(UpdateProductFilesArchiveWorker).to have_enqueued_sidekiq_job(product_files_archive.id)
   end
 
+  it "keeps the delay and the low queue for a ZIP that is built on save" do
+    freeze_time
+    archive = create(:product).product_files_archives.create!
+
+    expect(UpdateProductFilesArchiveWorker).to have_enqueued_sidekiq_job(archive.id).in(5.seconds)
+    expect(UpdateProductFilesArchiveWorker.jobs.last["queue"]).to eq("low")
+  end
+
+  it "builds a folder ZIP at once, off the queues that payment jobs run on" do
+    archive = create(:product).product_files_archives.create!(folder_id: SecureRandom.uuid)
+
+    job = UpdateProductFilesArchiveWorker.jobs.last
+    expect(job["args"]).to eq([archive.id])
+    expect(job["at"]).to be_nil
+    expect(job["queue"]).to eq("long")
+    payment_jobs = [HandleStripeEventWorker, ExecuteScheduledPayoutsJob].map { _1.get_sidekiq_options["queue"].to_s }
+    expect(payment_jobs).not_to include(job["queue"])
+  end
+
   describe "#failed_rebuild_due?" do
     let(:product) { create(:product) }
     let(:folder_id) { SecureRandom.uuid }
