@@ -551,7 +551,7 @@ describe ProductFilesArchive do
     end
 
     it "reports a failed folder as preparing once its rebuild is queued" do
-      product.product_files_archives.create!(folder_id:).mark_failed!
+      travel_to(1.day.ago) { product.product_files_archives.create!(folder_id:).mark_failed! }
       $redis.set(GenerateProductFilesArchivesJob.cooldown_key(product.id, nil, folder_id), "token")
 
       expect(status).to eq(status: "preparing", progress: nil)

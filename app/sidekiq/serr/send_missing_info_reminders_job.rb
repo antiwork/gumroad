@@ -8,6 +8,9 @@
 # asked for exactly the fields that would leave them out of a lodgment. A seller who sold in
 # several of those periods gets one email per run.
 #
+# Only sellers in Australia are asked. A period before July 2025 also reports foreign sellers for
+# their sales to buyers in Australia; they are not based in Australia, so this email is not for them.
+#
 # Building a seller's record takes a few hundred milliseconds, so each job handles one chunk of a
 # period and enqueues the next chunk with its cursor.
 #
@@ -32,7 +35,7 @@ class Serr::SendMissingInfoRemindersJob
     period_start = period_start.present? ? Date.parse(period_start) : self.class.half_year_start(since.present? ? Date.parse(since) : LOOKBACK.ago.to_date)
     return if period_start > self.class.half_year_start(Date.current)
 
-    records = Serr::SellerRecords.new(period_start:, aud_per_usd_by_quarter: placeholder_rates(period_start))
+    records = Serr::SellerRecords.new(period_start:, aud_per_usd_by_quarter: placeholder_rates(period_start), residents_only: true)
     builder = Serr::ReportBuilder.new(platform: nil, period_start:, period_end: period_start.advance(months: 6) - 1.day)
 
     finished = records.each(after_user_id:, max_sellers: CHUNK_SIZE) do |seller|

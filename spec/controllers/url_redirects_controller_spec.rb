@@ -1481,6 +1481,27 @@ describe UrlRedirectsController, inertia: true do
         expect(GenerateProductFilesArchivesJob.jobs.size).to eq(0)
       end
 
+      it "reports failure when the build worker could not be pushed after the archive row committed" do
+        expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
+        allow(UpdateProductFilesArchiveWorker).to receive(:client_push).and_raise(RedisClient::CannotConnectError)
+
+        expect { GenerateProductFilesArchivesJob.drain }.to raise_error(RedisClient::CannotConnectError)
+
+        archive = product.product_files_archives.folder_archives.alive.find_by!(folder_id:)
+        expect(archive).to be_failed
+        expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
+      end
+
+      it "reports a new failure even while the enqueue reservation is still active" do
+        expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
+        GenerateProductFilesArchivesJob.drain
+        product.product_files_archives.folder_archives.alive.find_by!(folder_id:).mark_failed!
+
+        expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
+      end
+
       it "rebuilds a failed folder on the first poll after its cooldown, once" do
         # travel_to drops the fraction of a second, so the failure is stamped on a whole one.
         failed = travel_to(Time.current) { product.product_files_archives.create!(folder_id:, product_files: files).tap(&:mark_failed!) }
