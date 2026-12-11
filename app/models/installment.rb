@@ -186,11 +186,19 @@ class Installment < ApplicationRecord
       select("installments.*, email_infos.sent_at, email_infos.delivered_at, email_infos.opened_at")
   }
 
-  scope :seller_with_sent_emails_for_purchases, -> (purchase_ids) {
+  # The seller posts that can be emailed, without the purchases join. Callers
+  # that already hold the candidate post ids (or their own (purchase, post)
+  # pairs) use this so the fan-out of `email_infos` never becomes the driving
+  # table — see the reload in `Purchase.preload_product_updates_data!`.
+  scope :seller_posts_with_sent_emails, -> {
     alive.
       published.
       send_emails.
-      seller_type.
+      seller_type
+  }
+
+  scope :seller_with_sent_emails_for_purchases, -> (purchase_ids) {
+    seller_posts_with_sent_emails.
       joins(:purchases).
       where("purchases.id IN (?)", purchase_ids)
   }
