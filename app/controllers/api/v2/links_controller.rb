@@ -208,6 +208,7 @@ class Api::V2::LinksController < Api::V2::BaseController
       if params.key?(:rich_content)
         permitted_rich_content = params[:rich_content].map do |p|
           page = { id: p[:id], title: p[:title] }
+          page[:layout] = p[:layout] if p.key?(:layout)
           page[:description] = p[:description] if p[:description].respond_to?(:key?) || p[:description].is_a?(Array)
           page.with_indifferent_access
         end
@@ -1108,6 +1109,7 @@ class Api::V2::LinksController < Api::V2::BaseController
           old_content: rich_content.description || []
         ).from_rich_content
         rich_content.assign_attributes(title: page[:title].presence, description: description.presence || [], position: index)
+        rich_content.layout = page[:layout] if page.key?(:layout)
         rich_content.remove_stale_dead_cross_product_file_embeds
         rich_content.save!
         rich_contents_to_keep << rich_content
@@ -1183,6 +1185,8 @@ class Api::V2::LinksController < Api::V2::BaseController
         record = existing_rich_contents.find { |c| c.external_id == page_id } || @product.alive_rich_contents.build
         description_content = SaveContentUpsellsService.new(seller: @product.user, content: description_content, old_content: record.description || []).from_rich_content
         record.assign_attributes(title: page_title.presence, description: description_content.presence || [], position: index)
+        # An absent key keeps the page's stored layout, as the dashboard's save does.
+        record.layout = page[:layout] if page.key?(:layout)
         record.remove_stale_dead_cross_product_file_embeds
         record.save!
         rich_contents_to_keep << record

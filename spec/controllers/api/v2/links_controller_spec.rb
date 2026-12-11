@@ -1041,6 +1041,24 @@ describe Api::V2::LinksController do
         expect(product.alive_rich_contents.order(:position).last.title).to eq("Chapter 2")
       end
 
+      it "creates a content page with the grid layout" do
+        post @action, params: @params.merge(rich_content: [{ title: "Files", layout: "grid", description: { type: "doc", content: [] } }, { title: "Notes" }])
+
+        expect(response.parsed_body["success"]).to be(true)
+        pages = @user.links.last.alive_rich_contents.order(:position)
+        expect(pages.map(&:layout)).to eq(%w[grid list])
+        expect(response.parsed_body["product"]["rich_content"].map { _1["layout"] }).to eq(["grid", nil])
+      end
+
+      it "rejects a content page with an unknown layout" do
+        expect do
+          post @action, params: @params.merge(rich_content: [{ title: "Files", layout: "masonry" }])
+        end.not_to change { Link.count }
+
+        expect(response.parsed_body["success"]).to be(false)
+        expect(response.parsed_body["message"]).to eq("Layout must be one of: list, grid")
+      end
+
       it "creates a product with files" do
         s3_key = "attachments/#{@user.external_id}/test/original/course.pdf"
         Aws::S3::Resource.new.bucket(S3_BUCKET).object(s3_key).put(body: "test content")
@@ -2212,6 +2230,38 @@ describe Api::V2::LinksController do
         expect(pages.count).to eq(2)
         expect(pages.first.title).to eq("Page 1 Updated")
         expect(pages.second.title).to eq("Page 2")
+      end
+
+      it "sets a content page's layout, on a page sent with or without its id" do
+        existing_rc = create(:rich_content, entity: @product, title: "Page 1", description: [], position: 0)
+
+        put @action, params: @params.merge(rich_content: [{ id: existing_rc.external_id, title: "Page 1", layout: "grid" }, { title: "Page 2", layout: "grid" }])
+
+        expect(response.parsed_body["success"]).to be(true)
+        expect(@product.reload.alive_rich_contents.order(:position).map(&:layout)).to eq(%w[grid grid])
+
+        put @action, params: @params.merge(rich_content: [{ id: existing_rc.external_id, title: "Page 1", layout: "list" }])
+
+        expect(existing_rc.reload.layout).to eq("list")
+      end
+
+      it "keeps a content page's layout when the page is sent without the key" do
+        existing_rc = create(:rich_content, entity: @product, title: "Page 1", description: [], position: 0, layout: "grid")
+
+        put @action, params: @params.merge(rich_content: [{ id: existing_rc.external_id, title: "Renamed" }])
+
+        expect(response.parsed_body["success"]).to be(true)
+        expect(existing_rc.reload).to have_attributes(title: "Renamed", layout: "grid")
+      end
+
+      it "rejects a content page with an unknown layout" do
+        existing_rc = create(:rich_content, entity: @product, title: "Page 1", description: [], position: 0)
+
+        put @action, params: @params.merge(rich_content: [{ id: existing_rc.external_id, title: "Renamed", layout: "masonry" }])
+
+        expect(response.parsed_body["success"]).to be(false)
+        expect(response.parsed_body["message"]).to eq("Layout must be one of: list, grid")
+        expect(existing_rc.reload).to have_attributes(title: "Page 1", layout: "list")
       end
 
       it "removes rich content pages not in the request" do
