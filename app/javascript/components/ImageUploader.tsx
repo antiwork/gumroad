@@ -1,4 +1,4 @@
-import { Plus, RefreshCcw, Trash } from "@boxicons/react";
+import { ImagePlus, Pencil, Plus, Trash } from "@boxicons/react";
 import * as React from "react";
 
 import { classNames } from "$app/utils/classNames";
@@ -7,7 +7,9 @@ import { isLikelyImageFile, prepareImageForUpload, heicDecodingLikely } from "$a
 
 import { Button, buttonVariants } from "$app/components/Button";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
+import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { showAlert } from "$app/components/server-components/Alert";
+import { Menu, MenuItem } from "$app/components/ui/Menu";
 import { Placeholder } from "$app/components/ui/Placeholder";
 
 export const ImageUploader = ({
@@ -34,6 +36,7 @@ export const ImageUploader = ({
   circular?: boolean;
 }) => {
   const [uploading, setUploading] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const overlayColor = "rgb(var(--filled) / calc(1 - var(--disabled-opacity)))";
   const background =
@@ -62,6 +65,7 @@ export const ImageUploader = ({
 
   const fileInput = (
     <input
+      ref={fileInputRef}
       type="file"
       className="sr-only"
       id={id}
@@ -108,22 +112,35 @@ export const ImageUploader = ({
             src={imageUrl}
             className={classNames("h-full w-full border border-border bg-background", shape)}
           />
-          <div className="absolute inset-x-0 bottom-3 flex justify-center gap-2">
-            <label
-              className={classNames(
-                buttonVariants({ size: "default", color: "primary" }),
-                "relative",
-                disabled && "pointer-events-none opacity-50",
-              )}
-            >
-              {fileInput}
-              <RefreshCcw className="size-5" />
-              Replace
-            </label>
-            <Button color="primary" size="icon" aria-label="Remove" onClick={onRemove} disabled={disabled}>
-              <Trash className="size-5" />
-            </Button>
-          </div>
+          {/* The file input stays outside the menu, so closing the menu does not unmount it while the
+              file picker is open. */}
+          {fileInput}
+          <Popover>
+            <PopoverAnchor className="absolute bottom-3 left-3">
+              <PopoverTrigger asChild disabled={disabled}>
+                <Button color="primary" size="sm" disabled={disabled}>
+                  <Pencil className="size-4" />
+                  Edit
+                </Button>
+              </PopoverTrigger>
+            </PopoverAnchor>
+            <PopoverContent sideOffset={4} className="border-0 p-0 shadow-none">
+              <Menu>
+                <PopoverClose asChild>
+                  <MenuItem onClick={() => fileInputRef.current?.click()}>
+                    <ImagePlus className="size-5" />
+                    <span>Upload new image</span>
+                  </MenuItem>
+                </PopoverClose>
+                <PopoverClose asChild>
+                  <MenuItem variant="danger" onClick={onRemove}>
+                    <Trash className="size-5" />
+                    <span>Remove</span>
+                  </MenuItem>
+                </PopoverClose>
+              </Menu>
+            </PopoverContent>
+          </Popover>
         </figure>
       )}
       <div>{helpText}</div>

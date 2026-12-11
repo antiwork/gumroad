@@ -56,13 +56,18 @@ afterEach(() => {
 
 // A seller with an existing avatar used to see only the picture and a trash button, with no way
 // to replace the image, so "how do I upload a new logo?" arrived as a support ticket.
-it("offers a Replace control that uploads a new image over the existing one", async () => {
+it("offers an Edit menu whose Upload new image item opens the file picker and uploads over the existing image", async () => {
   const onSelectFile = vi.fn().mockResolvedValue(undefined);
   const { onRemove } = renderFilled(onSelectFile);
 
   expect(screen.getByAltText("Current avatar")).toBeTruthy();
-  const replace = screen.getByText("Replace");
-  expect(replace.closest("label")?.querySelector('input[type="file"]')).not.toBeNull();
+  const input = document.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error("Expected a file input");
+  const openPicker = vi.spyOn(input, "click");
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Upload new image" }));
+  expect(openPicker).toHaveBeenCalledTimes(1);
 
   selectFile();
 
@@ -71,10 +76,11 @@ it("offers a Replace control that uploads a new image over the existing one", as
   expect(onRemove).not.toHaveBeenCalled();
 });
 
-it("keeps the Remove control available beside Replace", () => {
+it("keeps Remove in the Edit menu", async () => {
   const { onRemove } = renderFilled(vi.fn().mockResolvedValue(undefined));
 
-  fireEvent.click(screen.getByLabelText("Remove"));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
 
   expect(onRemove).toHaveBeenCalledTimes(1);
 });
@@ -92,5 +98,5 @@ it("shows the empty-state Upload control when there is no image yet", () => {
   );
 
   expect(screen.getByText("Upload")).toBeTruthy();
-  expect(screen.queryByText("Replace")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
 });
