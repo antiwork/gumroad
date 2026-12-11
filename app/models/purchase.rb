@@ -1767,6 +1767,12 @@ class Purchase < ApplicationRecord
     document_price_cents
   end
 
+  def buyer_presentment_price_per_unit_cents
+    return unless buyer_presentment?
+
+    (buyer_presentment_price_cents - purchase_presentment.presentment_tip_cents) / quantity
+  end
+
   def buyer_presentment_tax_cents
     return unless buyer_presentment?
 
@@ -1919,6 +1925,10 @@ class Purchase < ApplicationRecord
 
   def formatted_buyer_presentment_price
     format_buyer_presentment_amount(buyer_presentment_price_cents)
+  end
+
+  def formatted_buyer_presentment_price_per_unit
+    format_buyer_presentment_amount(buyer_presentment_price_per_unit_cents)
   end
 
   def formatted_buyer_presentment_tax
