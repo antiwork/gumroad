@@ -39,5 +39,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
         run: |
-          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body,isDraft > pr.json
+          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body,isDraft,title > pr.json
           python3 bin/ai-provenance-check pr.json
