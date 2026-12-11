@@ -319,7 +319,7 @@ describe Bundles::ProductController, inertia: true do
 
       it "reports a failed commit callback enqueue and still builds the replacement entity archive" do
         calls = 0
-        allow(UpdateProductFilesArchiveWorker).to receive(:perform_in).and_wrap_original do |original, *args|
+        allow(UpdateProductFilesArchiveWorker).to receive(:client_push).and_wrap_original do |original, *args|
           calls += 1
           raise Redis::CannotConnectError, "redis is down" if calls == 1
           original.call(*args)

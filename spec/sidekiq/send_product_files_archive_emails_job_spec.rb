@@ -19,6 +19,35 @@ describe SendProductFilesArchiveEmailsJob do
       .and have_enqueued_mail(CustomerMailer, :zip_ready).with(url_redirects.last.id)
   end
 
+  it "retries the same buyers if the mail queue fails" do
+    archive.mark_too_large!
+    attempts = 0
+    allow(MailDeliveryJob.queue_adapter).to receive(:enqueue).and_wrap_original do |original, job|
+      attempts += 1
+      raise ActiveJob::EnqueueError, "Queue unavailable" if attempts == 2
+
+      original.call(job)
+    end
+
+    expect do
+      expect { described_class.new.perform(archive.id) }.to raise_error(ActiveJob::EnqueueError)
+      described_class.new.perform(archive.id)
+    end.to have_enqueued_mail(CustomerMailer, :zip_failed).exactly(2).times
+      .and have_enqueued_mail(CustomerMailer, :zip_failed).with(url_redirects.first.id)
+      .and have_enqueued_mail(CustomerMailer, :zip_failed).with(url_redirects.last.id)
+  end
+
+  it "queues another batch for the remaining buyers" do
+    stub_const("SendProductFilesArchiveEmailsJob::BATCH_SIZE", 1)
+    archive.mark_too_large!
+
+    described_class.new.perform(archive.id)
+    expect(archive.waiting_buyer_ids(3).size).to eq(1)
+    expect(described_class).to have_enqueued_sidekiq_job(archive.id)
+    expect { described_class.drain }.to have_enqueued_mail(CustomerMailer, :zip_failed).once
+    expect(archive.waiting_buyer_ids(3)).to be_empty
+  end
+
   it "tells everyone waiting when the ZIP failed or is too large" do
     archive.mark_too_large!
 
@@ -34,17 +63,6 @@ describe SendProductFilesArchiveEmailsJob do
     $redis.del(UpdateProductFilesArchiveWorker.progress_key(archive.id))
     described_class.new.perform(archive.id)
 
-    expect(Array.new(3) { archive.pop_email_waitlist }).to contain_exactly(*url_redirects.map(&:id), nil)
-  end
-
-  it "moves the waitlist of a build whose bundle changed to the build of the new contents" do
-    archive.mark_deleted!
-    requested = []
-    allow_any_instance_of(UrlRedirect).to receive(:request_bundle_archive) { |url_redirect| requested << url_redirect.id }
-
-    described_class.new.perform(archive.id)
-
-    expect(requested).to match_array(url_redirects.map(&:id))
-    expect(archive.pop_email_waitlist).to be_nil
+    expect(archive.waiting_buyer_ids(3)).to match_array(url_redirects.map(&:id))
   end
 end

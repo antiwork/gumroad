@@ -10,6 +10,8 @@ class ProductFilesArchive < ApplicationRecord
   belongs_to :variant, optional: true
   has_and_belongs_to_many :product_files
 
+  attr_writer :requested_by_buyer
+
   after_create_commit :enqueue_initial_zip_archive!
 
   state_machine :product_files_archive_state, initial: :queueing do
@@ -138,14 +140,20 @@ class ProductFilesArchive < ApplicationRecord
 
   # Called once the build has finished, or its row was deleted (see SendProductFilesArchiveEmailsJob).
   def email_waitlist_later
-    SendProductFilesArchiveEmailsJob.perform_async(id) if $redis.exists?(email_waitlist_key)
+    return true unless $redis.exists?(email_waitlist_key)
+
+    SendProductFilesArchiveEmailsJob.perform_async(id).present?
   rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS => e
     ErrorNotifier.notify(e, product_files_archive_id: id)
+    false
   end
 
-  # One at a time, so a job that dies partway leaves the rest for its retry.
-  def pop_email_waitlist
-    $redis.spop(email_waitlist_key)&.to_i
+  def waiting_buyer_ids(limit)
+    $redis.srandmember(email_waitlist_key, limit).map(&:to_i)
+  end
+
+  def remove_waiting_buyer(url_redirect_id)
+    $redis.srem(email_waitlist_key, url_redirect_id)
   end
 
   # Share of the source bytes streamed into the ZIP so far; nil until the build reports.
@@ -247,8 +255,8 @@ class ProductFilesArchive < ApplicationRecord
     def enqueue_initial_zip_archive!
       generate_zip_archive!
     rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
-      if on_demand?
-        # The row has committed. Leave it eligible for a later poll if the worker did not start.
+      if folder_archive? || @requested_by_buyer
+        # Buyer polls retry failed rows. A bundle edit retries its own queueing row after commit.
         with_lock { mark_failed! if alive? && queueing? }
       end
       raise

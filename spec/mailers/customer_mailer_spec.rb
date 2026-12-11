@@ -2749,13 +2749,22 @@ describe CustomerMailer do
       expect(body).to include(url_redirect_download_archive_url(purchase.url_redirect.token))
     end
 
+    it "links guest buyers to the download page for their purchase" do
+      purchase.update!(purchaser: nil)
+      body = CustomerMailer.zip_failed(purchase.url_redirect.id).html_body.encoded
+
+      expect(body).to include(purchase.url_redirect.download_page_url)
+      expect(body).not_to include(library_url(bundles: bundle.external_id))
+    end
+
     it "points to the Library when the ZIP could not be built" do
+      purchase.update!(purchaser: create(:user))
       mail = CustomerMailer.zip_failed(purchase.url_redirect.id)
 
       expect(mail.to).to eq(["customer@example.com"])
       expect(mail.subject).to eq("We couldn't prepare your ZIP of Big bundle")
       body = mail.html_body.encoded
-      expect(body).to include("You can still download each of its products from your Library.")
+      expect(body).to include("You can still download each product separately.")
       expect(body).to include(library_url(bundles: bundle.external_id))
     end
   end

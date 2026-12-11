@@ -1957,7 +1957,7 @@ describe UrlRedirectsController, inertia: true do
         get :download_archive, format: :json, params: { id: bundle_redirect.token }
 
         expect(response.parsed_body).to eq("url" => nil, "status" => "preparing", "progress" => nil, "email" => true)
-        expect(build.pop_email_waitlist).to eq(bundle_redirect.id)
+        expect(build.waiting_buyer_ids(2)).to eq([bundle_redirect.id])
       end
 
       it "starts the build for a buyer following a ZIP link and sends them to the Library to wait for the email" do
@@ -1968,7 +1968,7 @@ describe UrlRedirectsController, inertia: true do
         expect(response).to redirect_to(library_url(bundles: bundle.external_id, host: DOMAIN, protocol: PROTOCOL))
         expect(flash[:notice]).to eq("We're preparing a ZIP of Big bundle. We'll email you a link when it's ready.")
         expect(build).to be_queueing
-        expect(build.pop_email_waitlist).to eq(bundle_redirect.id)
+        expect(build.waiting_buyer_ids(2)).to eq([bundle_redirect.id])
       end
 
       it "sends a guest, who has no Library, to the bundle's download page" do

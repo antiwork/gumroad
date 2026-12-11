@@ -125,7 +125,7 @@ class UrlRedirect < ApplicationRecord
   # stands. A build over BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES of recorded file sizes also puts this buyer
   # on its email waitlist, and the status says so with `email: true`.
   # Returns [ready archive or nil, poll status].
-  def request_bundle_archive
+  def request_bundle_archive(email_promised: false)
     bundle_files = bundle_archive_product_files.load
     return [nil, { status: "failed", progress: nil }] if bundle_files.empty?
 
@@ -141,9 +141,13 @@ class UrlRedirect < ApplicationRecord
 
     build = archives.max_by(&:id)
     status = build&.build_status || { status: "failed", progress: nil }
-    if status[:status] == "preparing" && bundle_files.sum { _1.size.to_i } > BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES && build.add_to_email_waitlist(self)
-      # The build may have finished, and found its waitlist empty, since its status was read.
-      build.email_waitlist_later if build.reload.build_finished?
+    if status[:status] == "preparing" && (email_promised || bundle_files.sum { _1.size.to_i } > BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES)
+      return [nil, status] unless build.add_to_email_waitlist(self)
+
+      # A worker can finish or replace the build before the buyer joins its waitlist.
+      build.reload
+      return [nil, status] if (build.build_finished? || build.deleted?) && !build.email_waitlist_later
+
       status = status.merge(email: true)
     end
     [nil, status]
@@ -274,7 +278,7 @@ class UrlRedirect < ApplicationRecord
     owner.with_lock do
       return unless bundle_archive_buildable?(matching_bundle_archives(bundle_files))
 
-      product_files_archive = product_files_archives.new
+      product_files_archive = product_files_archives.new(requested_by_buyer: true)
       product_files_archive.product_files = bundle_files
       product_files_archive.digest = product_files_archive.digest_for_files(bundle_files)
       product_files_archive.save!

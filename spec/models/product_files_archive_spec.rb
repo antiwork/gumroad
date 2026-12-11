@@ -599,7 +599,7 @@ describe ProductFilesArchive do
       url_redirects.each { expect(archive.add_to_email_waitlist(_1)).to eq(true) }
       archive.add_to_email_waitlist(url_redirects.first)
 
-      expect(Array.new(3) { archive.pop_email_waitlist }).to contain_exactly(*url_redirects.map(&:id), nil)
+      expect(archive.waiting_buyer_ids(3)).to match_array(url_redirects.map(&:id))
     end
 
     it "reports a waitlist it could not write, so the buyer is not promised an email" do

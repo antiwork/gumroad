@@ -1,29 +1,49 @@
 # frozen_string_literal: true
 
-# Mails every buyer on a ZIP's email waitlist once its build has finished: a link when it is ready,
-# or a note to download the files one by one when it failed or is too large.
 class SendProductFilesArchiveEmailsJob
   include Sidekiq::Job
   include DatabaseRoleRouting
-  sidekiq_options retry: 3, queue: :default
+
+  sidekiq_options retry: 5, queue: :default, lock: :while_executing, lock_timeout: 0,
+                  lock_ttl: 1.hour.to_i, on_conflict: { server: :reschedule }
+
+  BATCH_SIZE = 100
 
   def perform(product_files_archive_id)
-    # Enqueued as the build's outcome commits, which a replica may not have yet.
     with_primary_database do
       archive = ProductFilesArchive.find_by(id: product_files_archive_id)
-      return if archive.nil?
+      return unless archive && (archive.deleted? || archive.build_finished?)
 
-      if archive.deleted?
-        # The seller changed the bundle while it was building: wait on the build of the new contents.
-        while (url_redirect_id = archive.pop_email_waitlist)
-          UrlRedirect.find_by(id: url_redirect_id)&.request_bundle_archive
+      buyers = archive.waiting_buyer_ids(BATCH_SIZE)
+      buyers.each do |id|
+        if archive.deleted?
+          transfer_email(id)
+        else
+          queue_email(archive.ready? ? :zip_ready : :zip_failed, id)
         end
-      elsif archive.build_finished?
-        mail = archive.ready? ? :zip_ready : :zip_failed
-        while (url_redirect_id = archive.pop_email_waitlist)
-          CustomerMailer.public_send(mail, url_redirect_id).deliver_later(queue: "default")
-        end
+        # A retry must still find this buyer if the queue or the replacement waitlist fails.
+        archive.remove_waiting_buyer(id)
       end
+      self.class.perform_async(archive.id) if buyers.size == BATCH_SIZE
     end
   end
+
+  private
+    def transfer_email(id)
+      redirect = UrlRedirect.find_by(id:)
+      return unless redirect
+
+      _archive, status = redirect.request_bundle_archive(email_promised: true)
+      case status.fetch(:status)
+      when "ready" then queue_email(:zip_ready, id)
+      when "failed" then queue_email(:zip_failed, id)
+      when "preparing"
+        raise "Could not transfer ZIP email to the replacement waitlist" unless status[:email]
+      end
+    end
+
+    def queue_email(mail, id)
+      job = CustomerMailer.public_send(mail, id).deliver_later(queue: "default")
+      raise ActiveJob::EnqueueError, "Could not enqueue ZIP email" unless job
+    end
 end
