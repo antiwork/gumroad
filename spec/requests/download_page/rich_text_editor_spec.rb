@@ -1446,6 +1446,60 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
       let!(:product) { create(:product, user: @user) }
       let!(:url_redirect) { create(:url_redirect, link: product, purchase: create(:purchase, link: product, purchaser: @buyer)) }
       let!(:url) { "/d/#{url_redirect.token}" }
+
+      it "downloads both ZIP files when two folder polls return ready together" do
+        archives = [@page1_folder_archive, @page2_folder_archive]
+        archives.each(&:mark_in_progress!)
+        visit url
+
+        # Release both real poll results together so a fast response cannot hide a cancelled download.
+        page.execute_script(<<~JS)
+          const readJson = Response.prototype.json;
+          const pending = [];
+          Response.prototype.json = async function () {
+            const result = await readJson.call(this);
+            if (!this.url.includes("folder_id=") || result?.status !== "ready") return result;
+            return new Promise(resolve => {
+              pending.push(() => resolve(result));
+              if (pending.length === 2) {
+                Response.prototype.json = readJson;
+                pending.forEach(release => release());
+              }
+            });
+          };
+        JS
+
+        within_file_group("folder 1") { select_disclosure("Download all") { click_on "Download as ZIP" } }
+        select_tab("Page 2")
+        within_file_group("Page 2 folder") { select_disclosure("Download all") { click_on "Download as ZIP" } }
+        expect(page).to have_css('[role="status"] button[aria-label^="Cancel "]', count: 2)
+
+        Dir.mktmpdir("folder-zips-", Rails.public_path) do |source_dir|
+          zip_paths = archives.to_h do |archive|
+            path = File.join(source_dir, "#{archive.folder_id}.zip")
+            Zip::File.open(path, create: true) { |zip| zip.get_output_stream("folder.txt") { |file| file.write(archive.folder_id) } }
+            [archive.s3_key, Pathname(path)]
+          end
+          allow_any_instance_of(SignedUrlHelper).to receive(:signed_download_url_for_s3_key_and_filename) do |_, key, _filename|
+            "/#{zip_paths.fetch(key).relative_path_from(Rails.public_path)}"
+          end
+
+          Dir.mktmpdir("buyer-downloads-") do |download_dir|
+            browser = page.driver.browser
+            browser.execute_cdp("Browser.setDownloadBehavior", behavior: "allow", downloadPath: download_dir)
+            archives.each(&:mark_ready!)
+
+            received = Selenium::WebDriver::Wait.new(timeout: 15, message: "Expected both ZIP downloads to finish").until do
+              paths = Dir[File.join(download_dir, "*.zip")]
+              paths if paths.size == archives.size
+            end
+            expect(received.map { File.binread(_1) }).to match_array(zip_paths.values.map(&:binread))
+            expect(page).to have_current_path(url, ignore_query: true)
+          ensure
+            browser.execute_cdp("Browser.setDownloadBehavior", behavior: "default")
+          end
+        end
+      end
     end
   end
 

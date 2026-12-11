@@ -97,6 +97,8 @@ it("ends a stalled request when the visible time limit expires", async () => {
 });
 
 it("waits for the buyer to return before starting a download that finished in a hidden tab", async () => {
+  const location = { href: "" };
+  vi.stubGlobal("location", location);
   render(<ZipDownloadTray />);
   let resolve!: (value: FolderArchiveStatus) => void;
   fetchStatus.mockReturnValueOnce(new Promise((done) => (resolve = done)));
@@ -104,6 +106,7 @@ it("waits for the buyer to return before starting a download that finished in a 
   setHidden(true);
   resolve(ready);
   await flush();
+  expect(location.href).toBe("");
   expect(requestedUrls).toEqual([]);
 
   fetchStatus.mockResolvedValue(ready);
