@@ -783,19 +783,35 @@ class Installment < ApplicationRecord
   # and storefront URL inside our own sentence, so a brand that reads as adult got Gumroad's
   # text blocked, the publish rolled back, and the seller never got the workflow (GUMROAD-2E1).
   # It lasts for this save only, so a later edit by the seller is checked as usual.
-  def publish!(published_at: nil, skip_content_moderation: false)
+  #
+  # `moderation_precheck` is a result from #precheck_content_moderation, taken before the caller
+  # locked anything. It is used only while the name and message still match what was checked;
+  # any other content is checked again here.
+  def publish!(published_at: nil, skip_content_moderation: false, moderation_precheck: nil)
     enforce_user_email_confirmation!
     transcode_videos!
     self.published_at = published_at.presence || Time.current
     self.workflow_installment_published_once_already = true if workflow.present?
     self.publishing = true
     @skip_content_moderation = skip_content_moderation
+    @moderation_precheck = moderation_precheck
     begin
       save!
     ensure
       self.publishing = false
       @skip_content_moderation = false
+      @moderation_precheck = nil
     end
+  end
+
+  ModerationPrecheck = Data.define(:fingerprint, :result)
+
+  # Runs the publish-time content moderation now, so a caller that publishes under a row lock
+  # (Workflow#publish!) can do the slow AI calls before it takes the lock, not while holding it.
+  def precheck_content_moderation
+    return if user&.vip_creator?
+
+    ModerationPrecheck.new(fingerprint: content_moderation_fingerprint, result: ContentModeration::ModerateRecordService.check(self, :post))
   end
 
   def publishing?
@@ -1467,11 +1483,21 @@ class Installment < ApplicationRecord
       raise
     end
 
+    # What the moderation of a post reads: its name, its message, and the seller (whose own URLs are
+    # left out of the text). A precheck is reused only while all three are unchanged.
+    def content_moderation_fingerprint
+      Digest::SHA256.hexdigest([user&.id, name, message].to_json)
+    end
+
     def content_moderation_check
       return if @skip_content_moderation
       return if user&.vip_creator?
 
-      result = ContentModeration::ModerateRecordService.check(self, :post)
+      result = if @moderation_precheck&.fingerprint == content_moderation_fingerprint
+        @moderation_precheck.result
+      else
+        ContentModeration::ModerateRecordService.check(self, :post)
+      end
       return if result.passed
 
       # Workflows publish all their emails in one action, so the error must
