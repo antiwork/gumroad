@@ -14,9 +14,9 @@ describe Serr::SendMissingInfoRemindersJob do
   end
 
   # Made free and then priced, so no card is charged in the factory.
-  def sale(seller, sold_at)
+  def sale(seller, sold_at, **attributes)
     product = create(:product, user: seller, price_cents: 0)
-    create(:free_purchase, link: product, seller:, created_at: sold_at).tap { |purchase| purchase.update_columns(price_cents: 2_000) }
+    create(:free_purchase, link: product, seller:, created_at: sold_at, **attributes).tap { |purchase| purchase.update_columns(price_cents: 2_000) }
   end
 
   before do
@@ -70,6 +70,39 @@ describe Serr::SendMissingInfoRemindersJob do
 
     expect(ContactingCreatorMailer).to have_received(:serr_missing_info).with(old_seller.id, ["phone"])
     expect(ContactingCreatorMailer).to have_received(:serr_missing_info).with(seller_without_phone.id, ["phone"])
+  end
+
+  context "in a period before July 2025, when the report also holds foreign sellers' sales to buyers in Australia" do
+    let(:foreign_seller) { create(:user) }
+    let(:old_australian_seller) { create(:user) }
+
+    before do
+      sale(foreign_seller, Time.utc(2024, 9, 1), country: "Australia")
+      australian_seller(old_australian_seller, phone: nil, sold_at: Time.utc(2024, 9, 1))
+      allow(ContactingCreatorMailer).to receive(:serr_missing_info).and_call_original
+    end
+
+    it "does not email a foreign seller who is reported only for sales to buyers in Australia" do
+      Sidekiq::Testing.inline! { described_class.perform_async("2024-07-01") }
+
+      expect(ContactingCreatorMailer).not_to have_received(:serr_missing_info).with(foreign_seller.id, anything)
+    end
+
+    it "still emails an Australian seller of that period" do
+      Sidekiq::Testing.inline! { described_class.perform_async("2024-07-01") }
+
+      expect(ContactingCreatorMailer).to have_received(:serr_missing_info).with(old_australian_seller.id, ["phone"])
+    end
+
+    it "leaves the report's sellers for that period as they were" do
+      Sidekiq::Testing.inline! { described_class.perform_async("2024-07-01") }
+
+      period_start = Date.new(2024, 7, 1)
+      rates = { period_start => 1, Date.new(2024, 10, 1) => 1 }
+      reported = Serr::SellerRecords.new(period_start:, aud_per_usd_by_quarter: rates).each.map(&:id)
+
+      expect(reported).to contain_exactly(foreign_seller.external_id, old_australian_seller.external_id)
+    end
   end
 
   it "walks a period in chunks and enqueues the next chunk with its cursor" do
