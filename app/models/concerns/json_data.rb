@@ -54,8 +54,11 @@ module JsonData
   # it is not already set.
   def json_data
     if self[:json_data].nil?
+      # A nil the caller assigned over stored data is a change of its own (`json_data = nil` then
+      # save clears the column), so only a fill that started from a clean attribute is forgotten.
+      already_changed = json_data_changed?
       self[:json_data] = {}
-      if persisted?
+      if persisted? && !already_changed
         # Instantiating the hash on a saved row must not leave the record dirty: the assignment
         # above marks `json_data` changed, and `with_lock`/`lock!` then refuse the record with
         # "Locking a record with unpersisted changes is not supported". An ordinary read of a
