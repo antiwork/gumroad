@@ -125,14 +125,14 @@ class UrlRedirect < ApplicationRecord
   # stands. A build over BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES of recorded file sizes also puts this buyer
   # on its email waitlist, and the status says so with `email: true`.
   # Returns [ready archive or nil, poll status].
-  def request_bundle_archive(email_promised: false)
+  def request_bundle_archive(email_promised: false, start_build: true)
     bundle_files = bundle_archive_product_files.load
     return [nil, { status: "failed", progress: nil }] if bundle_files.empty?
 
     archives = matching_bundle_archives(bundle_files)
     # ensure_bundle_archive_for checks again under the bundle's row lock; checking first keeps a
     # poll off that lock while a build runs.
-    if bundle_archive_buildable?(archives)
+    if start_build && bundle_archive_buildable?(archives)
       ensure_bundle_archive_for(bundle_files)
       archives = matching_bundle_archives(bundle_files)
     end

@@ -41,10 +41,10 @@ class SendProductFilesArchiveEmailsJob
 
       buyers = archive.waiting_buyer_ids(BATCH_SIZE)
       buyers.each do |id|
-        if archive.deleted?
-          transfer_email(id)
+        if archive.ready? && !archive.deleted?
+          queue_email(:zip_ready, id)
         else
-          queue_email(archive.ready? ? :zip_ready : :zip_failed, id)
+          notify_current_result(id, start_build: archive.deleted?)
         end
         # A retry must still find this buyer if the queue or the replacement waitlist fails.
         archive.remove_waiting_buyer(id)
@@ -56,11 +56,11 @@ class SendProductFilesArchiveEmailsJob
   end
 
   private
-    def transfer_email(id)
+    def notify_current_result(id, start_build:)
       redirect = UrlRedirect.find_by(id:)
       return unless redirect
 
-      _archive, status = redirect.request_bundle_archive(email_promised: true)
+      _archive, status = redirect.request_bundle_archive(email_promised: true, start_build:)
       case status.fetch(:status)
       when "ready" then queue_email(:zip_ready, id)
       when "failed" then queue_email(:zip_failed, id)

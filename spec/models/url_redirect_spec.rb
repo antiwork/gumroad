@@ -514,6 +514,44 @@ describe UrlRedirect do
         expect(UpdateProductFilesArchiveWorker).to have_enqueued_sidekiq_job(build.id)
       end
 
+      it "sends the ready link if another poll replaced a failed build before the email job ran" do
+        stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", -1)
+        expect(redirect.request_bundle_archive.last).to include(email: true)
+        failed_build = bundle.product_files_archives.alive.entity_archives.sole
+        failed_build.mark_failed!
+        # Another buyer starts the replacement without joining its waitlist.
+        stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", 100.megabytes)
+        redirect.request_bundle_archive
+        replacement = bundle.product_files_archives.alive.entity_archives.last
+        expect(replacement).not_to eq(failed_build)
+        replacement.mark_in_progress!
+        replacement.mark_ready!
+
+        expect { SendProductFilesArchiveEmailsJob.new.perform(failed_build.id) }
+          .to have_enqueued_mail(CustomerMailer, :zip_ready).with(redirect.id)
+          .and have_enqueued_mail(CustomerMailer, :zip_failed).exactly(0).times
+      end
+
+      it "sends a terminal failure without starting another build from the email job" do
+        stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", -1)
+        expect(redirect.request_bundle_archive.last).to include(email: true)
+        failed_build = bundle.product_files_archives.alive.entity_archives.sole
+        failed_build.mark_failed!
+
+        expect { SendProductFilesArchiveEmailsJob.new.perform(failed_build.id) }
+          .to have_enqueued_mail(CustomerMailer, :zip_failed).with(redirect.id)
+          .and change { bundle.product_files_archives.count }.by(0)
+      end
+
+      it "persists the ZIP URL before it dispatches the buyer's build" do
+        allow(UpdateProductFilesArchiveWorker).to receive(:client_push).and_wrap_original do |original, item|
+          expect(ProductFilesArchive.find(item.fetch("args").first).url).to be_present
+          original.call(item)
+        end
+
+        expect(redirect.request_bundle_archive.last).to include(status: "preparing")
+      end
+
       it "reports a ZIP too large to build" do
         redirect.request_bundle_archive
         bundle.product_files_archives.alive.entity_archives.sole.mark_too_large!
