@@ -178,6 +178,15 @@ class CustomerMailer < ApplicationMailer
       # guaranteed to be USD, so format the USD cents explicitly for those labels.
       @formatted_usd_refund_amount = formatted_price("usd", refund_amount_cents_usd)
       @formatted_usd_total = formatted_price("usd", @purchase.total_transaction_cents) if @purchase
+      # The purchase total in the currency the refund amount above is in. A PayPal capture
+      # in a non-USD currency has no presentment row, only the charge-currency snapshot its
+      # receipt is stated in; without this the total would be the canonical one, in a
+      # different currency from the refund it sits next to.
+      if @purchase&.buyer_presentment?
+        @formatted_presentment_total = @purchase.formatted_buyer_presentment_total
+      elsif @purchase&.document_currency == presentment_refund_currency.to_s.downcase
+        @formatted_presentment_total = @purchase.format_document_amount(@purchase.document_presentment.presentment_total_cents)
+      end
     end
     @refund_type = refund_type
     mail(
