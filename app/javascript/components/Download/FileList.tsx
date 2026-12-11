@@ -466,7 +466,9 @@ export const FileRow = ({
             </h4>
             <InlineList className="text-sm">{details}</InlineList>
           </div>
-          <RowActions className="mt-auto justify-start">{actions}</RowActions>
+          {/* Stacked at the card's full width: sized to their labels, the buttons of a narrow card
+              wrapped into a ragged column. */}
+          <RowActions className="mt-auto flex-col flex-nowrap items-stretch">{actions}</RowActions>
           {drawers}
         </ProductCardHeader>
       </ProductCard>
