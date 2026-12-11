@@ -167,7 +167,10 @@ class UrlRedirectsController < ApplicationController
 
     if request.format.json?
       url = url_redirect_download_archive_url(params[:id], folder_id: params[:folder_id]) if archive.present?
-      status = ProductFilesArchive.folder_poll_status(@url_redirect.archive_owner, params[:folder_id], ready: archive.present?) if params[:folder_id].present?
+      if params[:folder_id].present?
+        status = ProductFilesArchive.folder_poll_status(@url_redirect.archive_owner, params[:folder_id], ready: archive.present?)
+        status[:filename] = archive.s3_filename if archive
+      end
       render json: { url:, **status.to_h }
     else
       e404 if archive.nil?
@@ -471,7 +474,10 @@ class UrlRedirectsController < ApplicationController
     def download_bundle_archive
       archive, status = @url_redirect.request_bundle_archive
       if request.format.json?
-        url = url_redirect_download_archive_url(params[:id]) if archive.present?
+        if archive
+          status = status.merge(filename: archive.s3_filename)
+          url = url_redirect_download_archive_url(params[:id])
+        end
         return render json: { url:, **status }
       end
       return redirect_to_archive(archive, ConsumptionEvent::EVENT_TYPE_DOWNLOAD_ALL) if archive.present?

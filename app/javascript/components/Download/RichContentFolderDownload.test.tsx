@@ -153,7 +153,7 @@ it("offers the folder ZIP for two normal files", async () => {
   await openDownloadAll();
 
   fireEvent.click(screen.getByRole("button", { name: "Download as ZIP" }));
-  expect(getFolderArchive).toHaveBeenCalledWith("folder");
+  expect(getFolderArchive).toHaveBeenCalledWith("folder", expect.any(AbortSignal));
 });
 
 it("offers the folder ZIP to a buyer without the grant, whose disabled file is not downloadable", async () => {
@@ -175,8 +175,10 @@ it("links straight to a lone granted file", async () => {
 
 it("shows the ZIP as in progress right away and starts the download once it is ready", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  const location = { href: "" };
-  vi.stubGlobal("location", location);
+  const requestedUrls: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    if (this.hasAttribute("download")) requestedUrls.push(this.href);
+  });
   getFolderArchive
     .mockResolvedValueOnce({ url: null, status: "preparing", progress: null })
     .mockResolvedValueOnce({ url: null, status: "preparing", progress: 0.42 })
@@ -193,7 +195,7 @@ it("shows the ZIP as in progress right away and starts the download once it is r
   expect(within(card).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
 
   await vi.advanceTimersByTimeAsync(ZIP_POLL_INTERVAL_MS);
-  expect(location.href).toBe("https://example.com/folder.zip");
+  expect(requestedUrls).toEqual(["https://example.com/folder.zip"]);
   expect(within(card).getByRole("link", { name: "Download" }).getAttribute("href")).toBe(
     "https://example.com/folder.zip",
   );
@@ -209,6 +211,7 @@ it("says so and stops polling when the ZIP cannot be built", async () => {
 
   const card = await screen.findByRole("group", { name: "Folder.zip" });
   expect(await within(card).findByText(ZIP_FAILED_MESSAGE)).toBeDefined();
+  expect(within(card).queryByRole("button", { name: "Try again" })).toBeNull();
   await vi.advanceTimersByTimeAsync(ZIP_POLL_INTERVAL_MS * 3);
   expect(getFolderArchive).toHaveBeenCalledTimes(1);
 

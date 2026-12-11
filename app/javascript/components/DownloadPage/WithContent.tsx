@@ -259,8 +259,11 @@ export const WithContent = ({
     downloadableFiles,
     pdfStampingEnabled: contentFiles.some((f) => f.pdf_stamp_enabled),
     isMobileAppWebView: props.is_mobile_app_web_view,
-    getFolderArchive: (folderId: string) =>
-      getFolderArchiveDownloadUrl(Routes.url_redirect_download_archive_path(props.token, { folder_id: folderId })),
+    getFolderArchive: (folderId: string, signal: AbortSignal) =>
+      getFolderArchiveDownloadUrl(
+        Routes.url_redirect_download_archive_path(props.token, { folder_id: folderId }),
+        signal,
+      ),
     getDownloadUrlsForFiles: async (ids: string[]) =>
       getProductFileDownloadInfos(
         Routes.url_redirect_download_product_files_path(props.token, { product_file_ids: ids }),

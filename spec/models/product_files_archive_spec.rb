@@ -552,17 +552,15 @@ describe ProductFilesArchive do
       expect(status).to eq(status: "preparing", progress: nil)
     end
 
-    it "reports a failed folder as preparing while its build waits for a retry, and failed once that is final" do
+    it "reports a terminal failure even if Redis still has the last progress report" do
       archive = product.product_files_archives.create!(folder_id:).tap(&:mark_failed!)
-      $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), UpdateProductFilesArchiveWorker::RETRYING)
-      expect(status).to eq(status: "preparing", progress: nil)
+      $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), "1/4")
 
-      $redis.del(UpdateProductFilesArchiveWorker.progress_key(archive.id))
       expect(status).to eq(status: "failed", progress: nil)
     end
 
     it "reports a failed folder as preparing once its rebuild is queued" do
-      product.product_files_archives.create!(folder_id:).mark_failed!
+      travel_to(1.day.ago) { product.product_files_archives.create!(folder_id:).mark_failed! }
       $redis.set(GenerateProductFilesArchivesJob.cooldown_key(product.id, nil, folder_id), "token")
 
       expect(status).to eq(status: "preparing", progress: nil)

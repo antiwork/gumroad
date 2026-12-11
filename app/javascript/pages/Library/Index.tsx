@@ -535,7 +535,7 @@ export default function LibraryPage() {
                   startZipDownload({
                     id: `bundle-${bundleDownload.id}`,
                     name: bundleDownload.label,
-                    fetchStatus: () => getFolderArchiveDownloadUrl(statusUrl),
+                    fetchStatus: (signal) => getFolderArchiveDownloadUrl(statusUrl, signal),
                     returnFocusTo: event.currentTarget,
                     failedMessage: bundleArchiveFailedMessage,
                   });

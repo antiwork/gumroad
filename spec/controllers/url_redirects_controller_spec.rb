@@ -1347,7 +1347,7 @@ describe UrlRedirectsController, inertia: true do
       get :download_archive, format: :json, params: { id: @token, folder_id: }
 
       expect(response).to have_http_status(:success)
-      expect(response.parsed_body).to eq("url" => url_redirect_download_archive_url(@token, folder_id:), "status" => "ready", "progress" => 1.0)
+      expect(response.parsed_body).to eq("url" => url_redirect_download_archive_url(@token, folder_id:), "status" => "ready", "progress" => 1.0, "filename" => folder_archive.s3_filename)
     end
 
     it "returns nil if the folder archive is not ready" do
@@ -1479,6 +1479,27 @@ describe UrlRedirectsController, inertia: true do
 
         expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
         expect(GenerateProductFilesArchivesJob.jobs.size).to eq(0)
+      end
+
+      it "reports failure when the build worker could not be pushed after the archive row committed" do
+        expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
+        allow(UpdateProductFilesArchiveWorker).to receive(:client_push).and_raise(RedisClient::CannotConnectError)
+
+        expect { GenerateProductFilesArchivesJob.drain }.to raise_error(RedisClient::CannotConnectError)
+
+        archive = product.product_files_archives.folder_archives.alive.find_by!(folder_id:)
+        expect(archive).to be_failed
+        expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
+      end
+
+      it "reports a new failure even while the enqueue reservation is still active" do
+        expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
+        GenerateProductFilesArchivesJob.drain
+        product.product_files_archives.folder_archives.alive.find_by!(folder_id:).mark_failed!
+
+        expect(poll_download_archive(url_redirect.token, folder_id)).to be_nil
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
       end
 
       it "rebuilds a failed folder on the first poll after its cooldown, once" do
@@ -1927,7 +1948,7 @@ describe UrlRedirectsController, inertia: true do
 
         get :download_archive, format: :json, params: { id: bundle_redirect.token }
 
-        expect(response.parsed_body).to eq("url" => url_redirect_download_archive_url(bundle_redirect.token), "status" => "ready", "progress" => 1.0)
+        expect(response.parsed_body).to eq("url" => url_redirect_download_archive_url(bundle_redirect.token), "status" => "ready", "progress" => 1.0, "filename" => build.s3_filename)
       end
 
       it "tells a buyer waiting on a large ZIP that it will be emailed" do

@@ -22,7 +22,7 @@ const preparing = (progress: number | null = null): FolderArchiveStatus => ({
 });
 const ready: FolderArchiveStatus = { url: READY_URL, status: "ready", progress: 1 };
 
-let location: { href: string };
+let requestedUrls: string[];
 const fetchStatus = vi.fn<() => Promise<FolderArchiveStatus>>();
 const start = (overrides: Partial<Parameters<typeof startZipDownload>[0]> = {}) =>
   startZipDownload({ id: "token/folder", name: "Folder", fetchStatus, ...overrides });
@@ -35,8 +35,10 @@ const setHidden = (hidden: boolean) => {
 beforeEach(() => {
   vi.stubGlobal("SSR", false);
   vi.useFakeTimers();
-  location = { href: "" };
-  vi.stubGlobal("location", location);
+  requestedUrls = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    if (this.hasAttribute("download")) requestedUrls.push(this.href);
+  });
   fetchStatus.mockReset();
   fetchStatus.mockResolvedValue(preparing());
 });
@@ -81,8 +83,36 @@ it("starts the download when the buyer comes back to a tab that was hidden past 
   setHidden(false);
   await flush();
 
-  expect(location.href).toBe(READY_URL);
+  expect(requestedUrls).toEqual([READY_URL]);
   expect(screen.queryByText(ZIP_FAILED_MESSAGE)).toBeNull();
+});
+
+it("ends a stalled request when the visible time limit expires", async () => {
+  render(<ZipDownloadTray />);
+  fetchStatus.mockReturnValue(new Promise(() => {}));
+  start();
+  await vi.advanceTimersByTimeAsync(ZIP_GIVE_UP_AFTER_MS);
+
+  expect(screen.getByText("This ZIP is taking longer than expected.")).toBeDefined();
+});
+
+it("waits for the buyer to return before starting a download that finished in a hidden tab", async () => {
+  const location = { href: "" };
+  vi.stubGlobal("location", location);
+  render(<ZipDownloadTray />);
+  let resolve!: (value: FolderArchiveStatus) => void;
+  fetchStatus.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+  start();
+  setHidden(true);
+  resolve(ready);
+  await flush();
+  expect(location.href).toBe("");
+  expect(requestedUrls).toEqual([]);
+
+  fetchStatus.mockResolvedValue(ready);
+  setHidden(false);
+  await flush();
+  expect(requestedUrls).toEqual([READY_URL]);
 });
 
 it("keeps trying through a run of dropped requests, waiting longer between each", async () => {
@@ -105,7 +135,7 @@ it("keeps trying through a run of dropped requests, waiting longer between each"
 
   fetchStatus.mockResolvedValue(ready);
   await vi.advanceTimersByTimeAsync(ZIP_POLL_INTERVAL_MS * 8);
-  expect(location.href).toBe(READY_URL);
+  expect(requestedUrls).toEqual([READY_URL]);
 });
 
 it("says a large ZIP will also be emailed, and hands over to the email instead of failing at the time limit", async () => {
@@ -141,7 +171,7 @@ it("gives up after the time limit, and starts over when the buyer asks to try ag
   await vi.advanceTimersByTimeAsync(ZIP_GIVE_UP_AFTER_MS + 10_000);
 
   const card = screen.getByRole("group", { name: "Folder.zip" });
-  expect(within(card).getByText(ZIP_FAILED_MESSAGE)).toBeDefined();
+  expect(within(card).getByText("This ZIP is taking longer than expected.")).toBeDefined();
   const callsBeforeRetry = fetchStatus.mock.calls.length;
   await vi.advanceTimersByTimeAsync(60_000);
   expect(fetchStatus).toHaveBeenCalledTimes(callsBeforeRetry);
@@ -151,7 +181,7 @@ it("gives up after the time limit, and starts over when the buyer asks to try ag
   await flush();
 
   expect(fetchStatus).toHaveBeenCalledTimes(callsBeforeRetry + 1);
-  expect(location.href).toBe(READY_URL);
+  expect(requestedUrls).toEqual([READY_URL]);
   expect(screen.queryByText(ZIP_FAILED_MESSAGE)).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Dismiss Folder.zip" }));
 });
@@ -204,7 +234,7 @@ it("stops polling and never starts the download once the tray is gone", async ()
   await vi.advanceTimersByTimeAsync(60_000);
 
   expect(fetchStatus).toHaveBeenCalledTimes(1);
-  expect(location.href).toBe("");
+  expect(requestedUrls).toEqual([]);
 });
 
 it("does not start the download when the tray goes away while a poll is in flight", async () => {
@@ -218,7 +248,7 @@ it("does not start the download when the tray goes away while a poll is in fligh
   resolve(ready);
   await flush();
 
-  expect(location.href).toBe("");
+  expect(requestedUrls).toEqual([]);
 });
 
 it("returns focus to the button that started the download when the card is cancelled", async () => {
@@ -273,4 +303,15 @@ it("shows two folders at once and ignores a second click on one already being bu
 
   expect(screen.getAllByRole("group").length).toBe(2);
   expect(fetchStatus).toHaveBeenCalledTimes(2);
+});
+
+it("requests a separate download for each folder that becomes ready at the same time", async () => {
+  render(<ZipDownloadTray />);
+  const urls = ["https://example.com/coast.zip", "https://example.com/hills.zip"];
+  for (const url of urls) {
+    start({ id: url, fetchStatus: () => Promise.resolve({ url, status: "ready" }) });
+  }
+  await flush();
+
+  expect(requestedUrls).toEqual(urls);
 });

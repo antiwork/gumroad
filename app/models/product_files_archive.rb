@@ -10,7 +10,7 @@ class ProductFilesArchive < ApplicationRecord
   belongs_to :variant, optional: true
   has_and_belongs_to_many :product_files
 
-  after_create_commit :generate_zip_archive!
+  after_create_commit :enqueue_initial_zip_archive!
 
   state_machine :product_files_archive_state, initial: :queueing do
     before_transition any => :in_progress, do: :set_digest
@@ -76,17 +76,26 @@ class ProductFilesArchive < ApplicationRecord
     folder_id.present?
   end
 
+  def on_demand?
+    folder_archive? || link&.is_bundle?
+  end
+
   def with_product_files_owner
     link || installment || variant
   end
 
   # What the download page and the editor poll for a folder ZIP. With no alive row, or a failed one,
-  # only a build that is queued or waiting for its Sidekiq retry is worth waiting for.
+  # only a build that was just enqueued is worth waiting for.
   def self.folder_poll_status(owner, folder_id, ready:)
     return { status: "ready", progress: 1.0 } if ready
 
     archive = owner.product_files_archives.folder_archives.alive.where(folder_id:).last
-    archive&.build_status || { status: GenerateProductFilesArchivesJob.queued_for?(owner, folder_id) ? "preparing" : "failed", progress: nil }
+    status = archive&.build_status
+    return status if status
+
+    # The reservation can outlive a build that has already failed.
+    pending = (archive.nil? || archive.failed_rebuild_due?) && GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
+    { status: pending ? "preparing" : "failed", progress: nil }
   end
 
   # Where a build that has not produced a ZIP stands, for a poll. Nil when it is ready (the caller
@@ -96,18 +105,17 @@ class ProductFilesArchive < ApplicationRecord
     when "in_progress" then { status: "preparing", progress: build_progress }
     when "queueing" then { status: "preparing", progress: nil }
     when "too_large" then { status: "failed", reason: "too_large", progress: nil }
-    when "failed" then ({ status: "preparing", progress: nil } if build_retry_pending?)
     end
   end
 
   # Queued, running, or failed with a Sidekiq retry still to come.
   def building?
-    queueing? || in_progress? || (failed? && build_retry_pending?)
+    queueing? || in_progress?
   end
 
   # What the email waitlist waits for: ready, too large, or failed with no retry coming.
   def build_finished?
-    ready? || too_large? || (failed? && !build_retry_pending?)
+    ready? || too_large? || failed?
   end
 
   # Buyers told their ZIP will be emailed. False when Redis is unreachable, so nobody is promised an
@@ -140,17 +148,12 @@ class ProductFilesArchive < ApplicationRecord
     (done.to_f / total).clamp(0.0, 1.0)
   end
 
-  # The worker marks a row failed before Sidekiq retries it, so "failed" alone is not final.
-  def build_retry_pending?
-    build_progress_value == UpdateProductFilesArchiveWorker::RETRYING
-  end
-
-  def generate_zip_archive!
-    # Someone is waiting on a folder or bundle ZIP, so it skips the delay that debounces saves and the
-    # queues that payment jobs run on.
-    return UpdateProductFilesArchiveWorker.set(queue: FOLDER_ARCHIVE_QUEUE).perform_async(id) if folder_archive? || link&.is_bundle?
-
-    UpdateProductFilesArchiveWorker.perform_in(5.seconds, id)
+  def generate_zip_archive!(delay: nil)
+    if on_demand?
+      UpdateProductFilesArchiveWorker.set(queue: FOLDER_ARCHIVE_QUEUE).perform_in(delay || 0, id)
+    else
+      UpdateProductFilesArchiveWorker.perform_in(delay || 5.seconds, id)
+    end
   end
 
   # A failed folder ZIP stops blocking a new build once its cooldown has passed.
@@ -231,6 +234,16 @@ class ProductFilesArchive < ApplicationRecord
       $redis.get(UpdateProductFilesArchiveWorker.progress_key(id))
     rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
       nil
+    end
+
+    def enqueue_initial_zip_archive!
+      generate_zip_archive!
+    rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
+      if on_demand?
+        # The row has committed. Leave it eligible for a later poll if the worker did not start.
+        with_lock { mark_failed! if alive? && queueing? }
+      end
+      raise
     end
 
     # The rich content digest names every embedded file, whether or not it can be zipped, so it

@@ -31,8 +31,7 @@ describe SendProductFilesArchiveEmailsJob do
   it "keeps the waitlist while the build is running or waiting for a Sidekiq retry" do
     archive.mark_in_progress!
     described_class.new.perform(archive.id)
-    archive.mark_failed!
-    $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), UpdateProductFilesArchiveWorker::RETRYING)
+    $redis.del(UpdateProductFilesArchiveWorker.progress_key(archive.id))
     described_class.new.perform(archive.id)
 
     expect(Array.new(3) { archive.pop_email_waitlist }).to contain_exactly(*url_redirects.map(&:id), nil)

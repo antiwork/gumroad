@@ -420,7 +420,7 @@ describe("LibraryPage", () => {
     const card = await screen.findByRole("group", { name: "Bundle One.zip" });
     await waitFor(() => expect(card.textContent).toContain("40%"));
     expect(card.textContent).toContain("We'll also email you a link when it's ready.");
-    expect(mocks.getArchiveStatus).toHaveBeenCalledWith("/zip/bundle-token.json");
+    expect(mocks.getArchiveStatus).toHaveBeenCalledWith("/zip/bundle-token.json", expect.any(AbortSignal));
   });
 
   it("explains a ZIP that is too large instead of dropping the block or promising a ZIP", () => {

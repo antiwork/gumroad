@@ -487,11 +487,11 @@ describe UrlRedirect do
         expect(SendProductFilesArchiveEmailsJob).to have_enqueued_sidekiq_job(build.id)
       end
 
-      it "waits for a failed build's Sidekiq retry instead of starting another build" do
+      it "waits for the current build after Redis loses its progress" do
         redirect.request_bundle_archive
         build = bundle.product_files_archives.alive.entity_archives.sole
-        build.mark_failed!
-        $redis.set(UpdateProductFilesArchiveWorker.progress_key(build.id), UpdateProductFilesArchiveWorker::RETRYING)
+        build.mark_in_progress!
+        $redis.del(UpdateProductFilesArchiveWorker.progress_key(build.id))
 
         expect(redirect.request_bundle_archive).to eq([nil, { status: "preparing", progress: nil }])
         expect(entity_archive_count).to eq(1)

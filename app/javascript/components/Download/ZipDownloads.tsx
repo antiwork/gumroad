@@ -25,7 +25,7 @@ const DISMISS_AFTER_DOWNLOAD_MS = 8000;
 type ZipDownloadRequest = {
   id: string;
   name: string;
-  fetchStatus: () => Promise<FolderArchiveStatus>;
+  fetchStatus: (signal: AbortSignal) => Promise<FolderArchiveStatus>;
   // Where focus goes when the card it was in is removed.
   returnFocusTo?: HTMLElement | null;
   failedMessage?: (status: FolderArchiveStatus) => string;
@@ -38,8 +38,8 @@ type ZipDownload = ZipDownloadRequest & {
   state: "preparing" | "downloading" | "failed" | "emailing";
   progress: number | null;
   url: string | null;
-  // A folder that is too large stays that way, so it gets its own message and no retry.
-  tooLarge: boolean;
+  archiveFilename?: string | null;
+  failureReason: "timeout" | "too_large" | "unavailable" | null;
   email: boolean;
 };
 
@@ -83,83 +83,90 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
   const run = ++runs;
   setDownloads([
     ...downloads.filter((download) => download.id !== id),
-    { ...request, run, state: "preparing", progress: null, url: null, tooLarge: false, email: false },
+    { ...request, run, state: "preparing", progress: null, url: null, failureReason: null, email: false },
   ]);
 
-  // Time spent waiting between polls. A hidden or sleeping tab adds nothing, so coming back to one asks the server
-  // again instead of giving up on a ZIP that may be ready.
-  let polledForMs = 0;
+  let remainingMs = ZIP_GIVE_UP_AFTER_MS;
+  let visibleSince = 0;
   let consecutiveErrors = 0;
-  let pausedWhileHidden = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const resume = () => {
-    if (document.hidden || !pausedWhileHidden) return;
-    pausedWhileHidden = false;
-    void poll();
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let requestController: AbortController | undefined;
+  const stopPolling = () => {
+    clearTimeout(timer);
+    clearTimeout(deadline);
+    requestController?.abort();
+    document.removeEventListener("visibilitychange", onVisibilityChange);
   };
   const stop = () => {
-    clearTimeout(timer);
-    document.removeEventListener("visibilitychange", resume);
+    stopPolling();
     stopByRun.delete(run);
   };
-  const pollIn = (interval: number) => {
-    polledForMs += interval;
-    timer = setTimeout(() => void poll(), interval);
-  };
-  const fail = (tooLarge = false) => {
+  const fail = (failureReason: NonNullable<ZipDownload["failureReason"]>) => {
     stop();
-    update(id, run, { state: "failed", tooLarge });
+    update(id, run, { state: "failed", failureReason });
+  };
+  const pollIn = (interval: number) => {
+    timer = setTimeout(() => void poll(), interval);
   };
   // A build the buyer will get by email is not a failure just because this card stopped waiting for it.
   const giveUp = () => {
     if (findDownload(id, run)?.email) {
       stop();
       update(id, run, { state: "emailing" });
-    } else fail();
+    } else fail("timeout");
   };
   const poll = async () => {
-    if (document.hidden) {
-      pausedWhileHidden = true;
-      return;
-    }
-
+    const controller = new AbortController();
+    requestController = controller;
     let result: FolderArchiveStatus;
     try {
-      result = await fetchStatus();
-      consecutiveErrors = 0;
+      result = await fetchStatus(controller.signal);
     } catch {
-      if (!isCurrent(id, run)) return;
-      if (polledForMs >= ZIP_GIVE_UP_AFTER_MS) giveUp();
-      else pollIn(Math.min(ZIP_POLL_INTERVAL_MS * 2 ** consecutiveErrors++, MAX_RETRY_INTERVAL_MS));
+      if (!controller.signal.aborted)
+        pollIn(Math.min(ZIP_POLL_INTERVAL_MS * 2 ** consecutiveErrors++, MAX_RETRY_INTERVAL_MS));
       return;
     }
-    if (!isCurrent(id, run)) return;
+    if (controller.signal.aborted) return;
+    consecutiveErrors = 0;
 
     if (result.url) {
-      update(id, run, { state: "downloading", progress: 1, url: result.url });
-      window.location.href = result.url;
+      stopPolling();
+      update(id, run, { state: "downloading", progress: 1, url: result.url, archiveFilename: result.filename ?? null });
+      // Each folder needs its own download request when several polls finish together.
+      const link = document.createElement("a");
+      link.href = result.url;
+      link.download = result.filename ?? "";
+      link.click();
       timer = setTimeout(() => dismiss(id, run), DISMISS_AFTER_DOWNLOAD_MS);
     } else if (result.status === "failed") {
-      fail(result.reason === "too_large");
-    } else if (polledForMs >= ZIP_GIVE_UP_AFTER_MS) {
-      giveUp();
+      fail(result.reason ?? "unavailable");
     } else {
       const progress = result.progress ?? null;
       const email = result.email ?? false;
       const current = findDownload(id, run);
       if (current?.progress !== progress || current.email !== email) update(id, run, { progress, email });
-      pollIn(
-        email
-          ? EMAILED_POLL_INTERVAL_MS
-          : polledForMs < FAST_POLL_DURATION_MS
-            ? ZIP_POLL_INTERVAL_MS
-            : SLOW_POLL_INTERVAL_MS,
-      );
+      const elapsedMs = ZIP_GIVE_UP_AFTER_MS - remainingMs + performance.now() - visibleSince;
+      const interval = elapsedMs < FAST_POLL_DURATION_MS ? ZIP_POLL_INTERVAL_MS : SLOW_POLL_INTERVAL_MS;
+      pollIn(email ? EMAILED_POLL_INTERVAL_MS : interval);
     }
   };
+  function onVisibilityChange() {
+    if (document.hidden) {
+      if (deadline !== undefined) remainingMs -= performance.now() - visibleSince;
+      clearTimeout(deadline);
+      deadline = undefined;
+      clearTimeout(timer);
+      requestController?.abort();
+    } else if (deadline === undefined) {
+      visibleSince = performance.now();
+      deadline = setTimeout(giveUp, Math.max(0, remainingMs));
+      void poll();
+    }
+  }
   stopByRun.set(run, stop);
-  document.addEventListener("visibilitychange", resume);
-  void poll();
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  onVisibilityChange();
 };
 
 export const resetZipDownloadsForTests = clear;
@@ -212,7 +219,7 @@ export const ZipDownloadTray = ({ floating = false }: { floating?: boolean }) =>
 };
 
 const ZipDownloadCard = ({ item }: { item: ZipDownload }) => {
-  const fileName = `${item.name}.zip`;
+  const fileName = item.archiveFilename ?? `${item.name}.zip`;
   // The ZIP is still uploading once every byte is read, so the ring stops short of complete until it's ready.
   const progress = item.state === "preparing" && item.progress !== null ? Math.min(item.progress, 0.99) : item.progress;
   const closeButtonRef = React.useRef<HTMLButtonElement>(null);
@@ -246,13 +253,15 @@ const ZipDownloadCard = ({ item }: { item: ZipDownload }) => {
               </>
             ) : (
               <span className="text-danger">
-                {(item.failedMessage ?? folderArchiveFailedMessage)(
-                  item.tooLarge ? { url: null, reason: "too_large" } : { url: null },
-                )}
+                {item.failureReason === "timeout"
+                  ? "This ZIP is taking longer than expected."
+                  : (item.failedMessage ?? folderArchiveFailedMessage)(
+                      item.failureReason === "too_large" ? { url: null, reason: "too_large" } : { url: null },
+                    )}
               </span>
             )}
           </div>
-          {item.state === "failed" && !item.tooLarge ? (
+          {item.failureReason === "timeout" ? (
             <Button
               size="sm"
               className="mt-2"
