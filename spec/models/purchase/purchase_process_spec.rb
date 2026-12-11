@@ -508,10 +508,29 @@ describe "Purchase Process", :vcr do
             context "when the PayPal issue is not a named cause" do
               let(:processor_error_code) { "INVALID_PARAMETER_VALUE" }
 
-              it "keeps the generic invalid request code and message" do
+              it "keeps the invalid request code and shows the platform failure message" do
                 expect(purchase.error_code).to eq PurchaseErrorCode::PROCESSOR_INVALID_REQUEST
                 expect(purchase.stripe_error_code).to eq "INVALID_PARAMETER_VALUE"
-                expect(purchase.errors.full_messages).to eq [PurchaseErrorCode::GENERIC_PROCESSOR_FAILURE_MESSAGE]
+                expect(purchase.errors.full_messages).to eq [PurchaseErrorCode::PLATFORM_REQUEST_FAILURE_MESSAGE]
+              end
+            end
+
+            context "when PayPal declines the buyer's funding source" do
+              let(:processor_error_code) { "INSTRUMENT_DECLINED" }
+
+              it "keeps the invalid request code and tells the buyer PayPal declined" do
+                expect(purchase.error_code).to eq PurchaseErrorCode::PROCESSOR_INVALID_REQUEST
+                expect(purchase.stripe_error_code).to eq "INSTRUMENT_DECLINED"
+                expect(purchase.errors.full_messages).to eq [PurchaseErrorCode::PAYPAL_PAYER_DECLINED_MESSAGE]
+              end
+            end
+
+            context "when the buyer pays with the creator's own PayPal account" do
+              let(:processor_error_code) { "CANNOT_PAY_SELF" }
+
+              it "tells the buyer to use a different PayPal account" do
+                expect(purchase.error_code).to eq PurchaseErrorCode::PROCESSOR_INVALID_REQUEST
+                expect(purchase.errors.full_messages).to eq [PurchaseErrorCode::PAYPAL_PAYER_IS_PAYEE_MESSAGE]
               end
             end
           end
