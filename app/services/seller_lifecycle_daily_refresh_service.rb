@@ -52,7 +52,7 @@ class SellerLifecycleDailyRefreshService
       # mysql2_proxy sends the next batch's reads to the primary for proxy_delay. 24 shards running
       # that way held the primary's ReadIOPS at its 16,000 ceiling and paged
       # production-master-5-6-23-read-iops-at-ceiling on 2026-12-11 (gp#5671).
-      rows = with_replica_database { rows_for(ids) }
+      rows = rows_for_batch(ids)
       next if rows.empty?
 
       # MySQL has no unique_by: the ON DUPLICATE KEY update keys off the unique index on user_id.
@@ -68,6 +68,22 @@ class SellerLifecycleDailyRefreshService
 
   private
     attr_reader :now
+
+    # A batch whose read hits the 5-minute statement budget is read again one seller at a time, so
+    # one oversized seller costs only their own row and not the whole shard: the job's `retry: 1`
+    # runs the same read and times out the same way, which left a 24th of the table at yesterday's
+    # rows (gp#5860). A seller who still times out alone keeps yesterday's row, and the timeout goes
+    # to Sentry with the seller id so it is fixed in the read and not by a hand re-run.
+    def rows_for_batch(ids)
+      with_replica_database { rows_for(ids) }
+    rescue ActiveRecord::QueryAborted => e
+      if ids.size == 1
+        ErrorNotifier.notify(e, service: self.class.name, read: "seller_batch", seller_id: ids.first)
+        return []
+      end
+
+      ids.flat_map { |id| rows_for_batch([id]) }
+    end
 
     def each_batch_of_sellers(&block)
       if @seller_ids
@@ -186,7 +202,14 @@ class SellerLifecycleDailyRefreshService
     end
 
     # The 365-day read already holds the newest sale of every seller who sold in that window. Only
-    # the rest need the all-time read, which is the one that walks a seller's whole history.
+    # the rest need the all-time read.
+    #
+    # That read is one descending scan per seller that stops at their newest sale that still counts,
+    # not a grouped MAX(created_at). The refund and chargeback conditions of counts_towards_volume
+    # are not in the index, so MAX cannot take the last index entry and walks every purchase of the
+    # seller: one seller with a very long purchase history and no sale in a year timed out at 300s alone
+    # on the production replica, with or without a 365-day lower bound, while ORDER BY created_at
+    # DESC LIMIT 1 with the same conditions answered in under 0.1s (gp#5860, 2026-12-11).
     #
     # That read needs the same FORCE INDEX as gmv_windows and for the same reason: at 200 IN-list
     # values MySQL stops diving indexes and walks the whole purchase history of each seller instead
@@ -199,10 +222,15 @@ class SellerLifecycleDailyRefreshService
       older_ids = ids - last_sales.keys
       return last_sales if older_ids.empty?
 
-      last_sales.merge(
-        earned.from("purchases FORCE INDEX (#{GMV_INDEX})")
-              .where(seller_id: older_ids).group(:seller_id).maximum(:created_at)
-      )
+      older_ids.each do |id|
+        last_sale_at = earned.from("purchases FORCE INDEX (#{GMV_INDEX})")
+                             .where(seller_id: id)
+                             .order(created_at: :desc)
+                             .limit(1)
+                             .pick(:created_at)
+        last_sales[id] = last_sale_at if last_sale_at
+      end
+      last_sales
     end
 
     def arel_sum_since(time)
