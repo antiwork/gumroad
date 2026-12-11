@@ -24,7 +24,7 @@ check refuses an email address, a phone number or anything shaped like a credent
 `[redacted]` in its place.
 
 Inputs: arg 1 is a JSON file in the `gh pr view --json body,isDraft` shape the workflow writes;
-otherwise the environment (PR_BODY, PR_DRAFT). Exit 0 clear, 1 owed. `--self-test` asserts the
+otherwise the environment (PR_BODY, PR_DRAFT, PR_TITLE). Exit 0 clear, 1 owed. `--self-test` asserts the
 grammar offline.
 """
 import json
@@ -181,20 +181,33 @@ def folded(trailers):
     )
 
 
-def check(body, draft=False):
+def too_long(line):
+    """A line GitHub would break: over WIDTH and with a space after its indent. A line that is one
+    unbroken word (a long URL or path on a continuation line) is left whole by GitHub."""
+    return len(line.rstrip()) > WIDTH and len(line.split()) > 1
+
+
+def check(body, draft=False, title=""):
     """(ok, detail). A draft is skipped: it cannot merge, and the block is owed before it is
     presented for merge (the check re-runs on ready_for_review)."""
     if draft:
         return True, "draft — the provenance block is owed before this is presented for merge"
     trailers = trailer_block(body)
-    if SKIP_CI.search(body or ""):
+    if SKIP_CI.search(body or "") or SKIP_CI.search(title or ""):
         return False, (
-            "the description holds a skip-CI phrase (such as [skip ci] or [ci skip]); in the squash commit"
+            "the title or description holds a skip-CI phrase (such as [skip ci] or [ci skip]); in the squash commit"
             " it makes GitHub skip every workflow of that push to main — reword it"
         )
     if trailers is not None:
         block_lines = re.split(r"\n[ \t]*\n", (body or "").replace("\r\n", "\n").strip())[-1].split("\n")
-        if any(len(line.rstrip()) > WIDTH for line in block_lines):
+        if any(too_long(line) for line in block_lines):
+            suggestion = folded(trailers)
+            if any(not TRAILER.match(line) and line[:1] not in (" ", "\t") for line in suggestion.split("\n")):
+                return False, (
+                    f"a line of the AI block is longer than {WIDTH} characters, and a value starts with a word too"
+                    " long to fold after its key; start that value with a shorter word, then the long one on a"
+                    " continuation line that starts with a space"
+                )
             return False, (
                 f"a line of the AI block is longer than {WIDTH} characters; GitHub wraps it in the squash"
                 " commit without the leading space, and git then reads no trailers. Write it as:\n\n"
@@ -290,6 +303,8 @@ def self_test():
         ("skip ci in the text", f"The sync commit says [skip ci].\n\n{block}", False),
         ("ci skip in the text", f"Text [CI SKIP].\n\n{block}", False),
         ("skip ci unbracketed is fine", f"The sync skips CI.\n\n{block}", True),
+        ("long url on its own continuation line", f"Text.\n\n{block}\nAI-Prompt: Read\n https://example.org/{'doc.' * 20}x please", False),
+        ("long url folded alone", f"Text.\n\n{block}\nAI-Prompt: Read\n https://example.org/{'doc.' * 20}x\n please", True),
     ]
     failed = [name for name, body, want in cases if check(body)[0] is not want]
     if not check("", draft=True)[0]:
@@ -307,6 +322,18 @@ def self_test():
     elapsed = time.perf_counter() - started
     if elapsed > 1:
         failed.append(f"path rule took {elapsed:.3f} s on a long run")
+    url = f"https://example.org/{'doc.' * 20}x"
+    ok, detail = check(f"Text.\n\n{block}\nAI-Prompt: Read {url} please")
+    url_fold = textwrap.dedent(detail.split("\n\n", 1)[1]) if not ok and "\n\n" in detail else ""
+    if ok or not check(f"Text.\n\n{url_fold}")[0]:
+        failed.append("a long url is folded onto its own line and the suggestion passes")
+    ok, detail = check(f"Text.\n\n{block}\nAI-Prompt: {url} please")
+    if ok or "\n\n" in detail:
+        failed.append("a value that starts with a long word gets a message, not a broken suggestion")
+    if check(f"Text.\n\n{block}\nAI-Prompt: Read\n {url}\tplease")[0]:
+        failed.append("a tab between words counts as a break")
+    if check(f"Text.\n\n{block}", title="Sync data [skip ci]")[0]:
+        failed.append("skip ci in the title")
     if failed:
         print("self-test FAILED: " + ", ".join(failed))
         return 1
@@ -320,10 +347,11 @@ def main(argv):
     if len(argv) > 1:
         with open(argv[1]) as f:
             pr = json.load(f)
-        body, draft = pr.get("body") or "", bool(pr.get("isDraft"))
+        body, draft, title = pr.get("body") or "", bool(pr.get("isDraft")), pr.get("title") or ""
     else:
         body, draft = os.environ.get("PR_BODY", ""), os.environ.get("PR_DRAFT", "").lower() == "true"
-    ok, detail = check(body, draft)
+        title = os.environ.get("PR_TITLE", "")
+    ok, detail = check(body, draft, title=title)
     if ok:
         print(f"✅ provenance/ready: {detail}")
         return 0
