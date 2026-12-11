@@ -576,7 +576,7 @@ class CheckoutPresenter
     # resolving a non-Stripe charge so an older bundle cannot strand a PayPal checkout.
     def supports_paypal(product, paypal_account)
       return if Feature.active?(:disable_paypal_sales)
-      return if Feature.active?(:disable_nsfw_paypal_connect_sales) && product.rated_as_adult?
+      return if Feature.active?(:disable_nsfw_paypal_connect_sales) && product.hides_paypal_as_adult?
 
       if Feature.active?(:disable_paypal_connect_sales)
         return if product.is_recurring_billing? || !product.user.pay_with_paypal_enabled?

@@ -35,11 +35,11 @@ describe("PayPalConnectSection adult content notice", () => {
   afterEach(cleanup);
 
   it("names the profile field and the keyword that hide PayPal", () => {
-    renderSection({ field: "bio", keyword: "lingerie" });
+    renderSection({ field: "name", keyword: "boudoir" });
 
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("PayPal is hidden at checkout.");
-    expect(alert.textContent).toContain('Your bio contains "lingerie", which we treat as adult content.');
+    expect(alert.textContent).toContain('Your name contains "boudoir", which we treat as adult content.');
     expect(screen.getByRole("link", { name: "Edit your profile" }).getAttribute("href")).toBe("/settings_profile_path");
   });
 

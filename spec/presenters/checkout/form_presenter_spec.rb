@@ -317,18 +317,20 @@ describe Checkout::FormPresenter do
         context "when PayPal is hidden on adult products" do
           before { Feature.activate(:disable_nsfw_paypal_connect_sales) }
 
-          it "names the profile field and keyword that rate every product as adult" do
+          it "names the profile field and keyword that hide PayPal on every product" do
+            seller.update!(name: "Boudoir Studio")
+            product = create(:product, user: seller, name: "Logo pack", description: "Vector logos")
+
+            expect(product.hides_paypal_as_adult?).to eq(true)
+            expect(block).to eq(field: :name, keyword: "boudoir")
+          end
+
+          it "is nil when only the bio holds an adult keyword, since the bio does not hide PayPal" do
             seller.update!(bio: "Graphic design, Lingerie Manufacturer/sales, printing")
             product = create(:product, user: seller, name: "Logo pack", description: "Vector logos")
 
-            expect(product.rated_as_adult?).to eq(true)
-            expect(block).to eq(field: :bio, keyword: "lingerie")
-          end
-
-          it "names the profile name before the bio" do
-            seller.update!(name: "Boudoir Studio", bio: "lingerie")
-
-            expect(block).to eq(field: :name, keyword: "boudoir")
+            expect(product.hides_paypal_as_adult?).to eq(false)
+            expect(block).to be_nil
           end
 
           it "says the whole store is rated adult when every product is marked adult" do
@@ -345,14 +347,14 @@ describe Checkout::FormPresenter do
 
           it "is nil when PayPal sales are off for everyone" do
             Feature.activate(:disable_paypal_sales)
-            seller.update!(bio: "lingerie")
+            seller.update!(name: "Boudoir Studio")
 
             expect(block).to be_nil
           end
         end
 
         it "is nil when PayPal is not hidden on adult products" do
-          seller.update!(bio: "lingerie")
+          seller.update!(name: "Boudoir Studio")
 
           expect(block).to be_nil
         end
