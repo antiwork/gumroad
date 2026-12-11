@@ -836,6 +836,19 @@ export function canDisplayBuyerCurrencyQuote(state: State): boolean {
   return true;
 }
 
+// Whether the save-card box may take the buyer-currency display away. It may only on the lanes
+// whose charge actually changes when a card is kept: the server-confirm Payment Element and
+// CardElement paths route a saved card through the canonical USD charge. The client-confirm lane
+// does not: its purchase payload never carries `save_card` (see buildStartCartPurchasePayload),
+// and prepare builds its buyer-currency decision with setup_future_charges: false, so the box
+// saves nothing and changes nothing about the amount charged. Suppressing the quote there
+// mispriced nothing but mounted the Element in USD, and a USD mount cannot carry a forced-currency
+// local method, so every logged-in Indian buyer (whose box starts checked) lost UPI.
+export function saveCardSuppressesBuyerCurrencyQuote(state: Pick<State, "checkoutPayment" | "willSaveCard">): boolean {
+  if (state.checkoutPayment.integration === "payment_element_client_confirm") return false;
+  return state.willSaveCard;
+}
+
 export function getStripePaymentElementPresentment(state: State): { currency: string; amountCents: number } | null {
   if (state.surcharges.type !== "loaded") return null;
 
@@ -845,7 +858,7 @@ export function getStripePaymentElementPresentment(state: State): { currency: st
   // presentment, or the mount currency flips and the remount wipes the selection.
   const display = getCheckoutBuyerCurrencyDisplay(state.surcharges.result, {
     cartPermalinks: state.products.map((product) => product.permalink),
-    willSaveCard: state.willSaveCard,
+    willSaveCard: saveCardSuppressesBuyerCurrencyQuote(state),
     paymentMethod: state.paymentMethod,
   });
   if (!display) return null;
@@ -1600,7 +1613,7 @@ export function hasExpiredBuyerCurrencyQuote(state: State) {
     return false;
   const display = getCheckoutBuyerCurrencyDisplay(state.surcharges.result, {
     cartPermalinks: state.products.map((product) => product.permalink),
-    willSaveCard: state.willSaveCard,
+    willSaveCard: saveCardSuppressesBuyerCurrencyQuote(state),
     paymentMethod: state.paymentMethod,
   });
   const quote = state.surcharges.result.buyer_currency_quote;

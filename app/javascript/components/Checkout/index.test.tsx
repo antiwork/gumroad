@@ -1406,6 +1406,42 @@ describe("Checkout currency picker", () => {
     expect(queryByLabelText("Currency")).toBeNull();
   });
 
+  it("keeps the picker on a client-confirm checkout while the save-card box is checked", () => {
+    // The client-confirm payload never sends `save_card`, so the box cannot change the charge and
+    // must not take the local-currency choice (and its forced-currency methods, UPI included) away.
+    const checkoutPayment: CheckoutPaymentConfig = {
+      integration: "payment_element_client_confirm",
+      fallback_reason: null,
+      recurring_upi_registration: false,
+      disable_wallets: true,
+      request_apple_pay_merchant_tokens: false,
+      payment_element_wallets: false,
+      flat_payment_methods: true,
+      elements_options: {
+        stripe_elements_mode: "payment",
+        currency: "usd",
+        buyer_currency_presentment: false,
+        presentment_amount_cents: null,
+        listed_currency_display: null,
+        payment_method_types: ["card"],
+        payment_method_list_token: null,
+        stripe_link_enabled: false,
+        stripe_connect_account_id: null,
+      },
+    };
+    const { getByLabelText, getAllByLabelText } = renderCheckout(
+      buildState({
+        checkoutPayment,
+        willSaveCard: true,
+        surcharges: { type: "loaded", result: quotedSurcharges },
+      }),
+      cart,
+    );
+
+    expect(getByLabelText("Currency")).toBeTruthy();
+    expect(getAllByLabelText("Price").map((node) => node.textContent)).toEqual(["CA$12.50"]);
+  });
+
   it("keeps the picker and the summary in place while the chosen currency is re-quoted", () => {
     const { getByLabelText, getByText } = renderCheckout(
       buildState({
