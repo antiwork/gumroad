@@ -24,7 +24,7 @@
 
 We don't run an inbound review queue on this repo. To contribute a change: **fork the repo, open the pull request on your own fork, then email [support@gumroad.com](mailto:support@gumroad.com) with a link to it.** We read every submission and merge the ones we want on our side, keeping your authorship — though we can't promise a reply to each one or a timeline.
 
-Your PR still has to meet the same bar as our own work — visual evidence for anything user-facing, QA steps, test results, and an AI disclosure naming the model. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guidelines and the substitutions that apply when working from a fork.
+Your PR still has to meet the same bar as our own work — visual evidence for anything user-facing, QA steps, test results, and the AI provenance block (model, provider and prompts). See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guidelines and the substitutions that apply when working from a fork.
 
 ## Table of Contents
 
