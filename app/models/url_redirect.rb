@@ -121,7 +121,7 @@ class UrlRedirect < ApplicationRecord
     return if with_product_files.has_stampable_pdfs?
 
     archive = product_files_archives.latest_ready_folder_archive(folder_id)
-    GenerateProductFilesArchivesJob.enqueue_for(rich_content_provider.presence || with_product_files, folder_id) if archive.nil?
+    GenerateProductFilesArchivesJob.enqueue_for(archive_owner, folder_id) if archive.nil?
     archive
   end
 
@@ -154,8 +154,13 @@ class UrlRedirect < ApplicationRecord
     @cached_alive_product_files
   end
 
+  # Holds the folder ZIPs this buyer gets: their version when content is per version, else the product.
+  def archive_owner
+    rich_content_provider.presence || with_product_files
+  end
+
   def product_files_archives
-    @_cached_product_files_archives ||= (rich_content_provider.presence || with_product_files).product_files_archives
+    @_cached_product_files_archives ||= archive_owner.product_files_archives
   end
 
   # Public: used to pass the list of downloadable files to Dropbox.

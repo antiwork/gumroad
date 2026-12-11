@@ -29,7 +29,7 @@ class GenerateProductFilesArchivesJob
   # Runs on every download poll, so the cheap checks come first.
   def self.enqueue_for(owner, folder_id)
     return if folder_id.blank? || !(owner.is_a?(Link) || owner.is_a?(BaseVariant))
-    return if owner.product_files_archives.folder_archives.alive.where(folder_id:).exists?
+    return if owner.folder_archive_build_blocked?(folder_id)
 
     product = owner.is_a?(BaseVariant) ? owner.owning_product : owner
     return if product.nil? || product.deleted?
@@ -54,6 +54,17 @@ class GenerateProductFilesArchivesJob
         ErrorNotifier.notify(e, product_id: product.id, folder_id:, folder_archive_build_enqueue_failed: true)
       end
     end
+  end
+
+  # The cooldown reservation outlives the push until the job's row appears, so it marks a queued build.
+  # An unreachable Redis reads as queued, so a poll waits rather than failing the download.
+  def self.queued_for?(owner, folder_id)
+    product = owner.is_a?(BaseVariant) ? owner.owning_product : owner
+    return false if product.nil? || !(owner.is_a?(Link) || owner.is_a?(BaseVariant))
+
+    $redis.exists?(cooldown_key(product.id, owner.is_a?(BaseVariant) ? owner.id : nil, folder_id))
+  rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
+    true
   end
 
   # If Redis is unreachable here the reservation stands until it expires.

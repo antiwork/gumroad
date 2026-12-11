@@ -38,6 +38,14 @@ class ProductFilesArchive < ApplicationRecord
 
   has_s3_fields :url
 
+  # Longer than the gap before the build's last Sidekiq retry, so a failed row those retries may
+  # still turn ready is never replaced.
+  FAILED_REBUILD_COOLDOWN = 15.minutes
+  # The cooldown doubles with each failure in FAILED_REBUILD_WINDOW, so a folder that can never be
+  # built settles at one attempt a day however often it is polled.
+  MAX_FAILED_REBUILD_COOLDOWN = 24.hours
+  FAILED_REBUILD_WINDOW = 1.week
+
   scope :ready, -> { where(product_files_archive_state: "ready") }
   scope :folder_archives, -> { where.not(folder_id: nil) }
   scope :entity_archives, -> { where(folder_id: nil) }
@@ -68,10 +76,34 @@ class ProductFilesArchive < ApplicationRecord
     link || installment || variant
   end
 
+  # What the download page and the editor poll for a folder ZIP. With no alive row, or a failed one,
+  # only a build that was just enqueued is worth waiting for.
+  def self.folder_poll_status(owner, folder_id, ready:)
+    return { status: "ready" } if ready
+
+    archive = owner.product_files_archives.folder_archives.alive.where(folder_id:).last
+    case archive&.product_files_archive_state
+    when "queueing", "in_progress" then { status: "preparing" }
+    when "too_large" then { status: "failed", reason: "too_large" }
+    else { status: GenerateProductFilesArchivesJob.queued_for?(owner, folder_id) ? "preparing" : "failed" }
+    end
+  end
+
   def generate_zip_archive!
     # Folder ZIPs are built only when someone asks, so that person is waiting on this one.
     worker = folder_archive? ? UpdateProductFilesArchiveWorker.set(queue: :default) : UpdateProductFilesArchiveWorker
     worker.perform_in(5.seconds, id)
+  end
+
+  # A failed folder ZIP stops blocking a new build once its cooldown has passed.
+  def failed_rebuild_due?
+    return false unless failed? && folder_archive?
+    return false if updated_at > FAILED_REBUILD_COOLDOWN.ago
+
+    failures = self.class.where(link_id:, variant_id:, installment_id:, folder_id:, product_files_archive_state: "failed")
+                         .where(updated_at: FAILED_REBUILD_WINDOW.ago..).count
+    cooldown = [FAILED_REBUILD_COOLDOWN * 2**(failures.clamp(1, 10) - 1), MAX_FAILED_REBUILD_COOLDOWN].min
+    updated_at <= cooldown.ago
   end
 
   # Overrides S3Retrievable s3_directory_uri

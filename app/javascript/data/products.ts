@@ -62,14 +62,26 @@ export type RecurringProductType = (typeof recurringProductTypes)[number];
 export const isRecurringProductType = (type: unknown): type is RecurringProductType =>
   isOneOf(type, recurringProductTypes);
 
-export async function getFolderArchiveDownloadUrl(request_url: string) {
+// `url` is set once the ZIP is ready; until then `status` says whether a build is still worth waiting for.
+export type FolderArchiveStatus = {
+  url: string | null;
+  status?: "ready" | "preparing" | "failed";
+  reason?: "too_large";
+};
+
+export const folderArchiveFailedMessage = (archive: FolderArchiveStatus) =>
+  archive.reason === "too_large"
+    ? "This folder is too large to download as a ZIP. Please download the files one by one instead."
+    : "We couldn't prepare this ZIP. Please download the files one by one instead.";
+
+export async function getFolderArchiveDownloadUrl(request_url: string): Promise<FolderArchiveStatus> {
   const res = await request({
     method: "GET",
     accept: "json",
     url: request_url,
   });
   if (!res.ok) return { url: null };
-  return cast<{ url: string | null }>(await res.json());
+  return cast<FolderArchiveStatus>(await res.json());
 }
 
 export async function getProductFileDownloadInfos(request_url: string) {

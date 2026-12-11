@@ -230,11 +230,17 @@ module WithProductFiles
     folder_archive_level? && archivable_files_in_folder(folder_id).size > 1
   end
 
-  # Any alive row for the folder (queued, building, ready, failed, too large) means there is nothing to do.
+  # Any alive row for the folder (queued, building, ready, too large) means there is nothing to do,
+  # except a failed one whose cooldown has passed.
+  def folder_archive_build_blocked?(folder_id)
+    product_files_archives.folder_archives.alive.where(folder_id:).any? { !_1.failed_rebuild_due? }
+  end
+
   def generate_folder_archive!(folder_id)
-    return if product_files_archives.folder_archives.alive.where(folder_id:).exists?
+    return if folder_archive_build_blocked?(folder_id)
     return unless folder_archive_buildable?(folder_id)
 
+    product_files_archives.folder_archives.alive.where(folder_id:).find_each(&:mark_deleted!)
     create_archive!(archivable_files_in_folder(folder_id), folder_id)
   end
 
