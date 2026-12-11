@@ -91,7 +91,7 @@ it("ends a stalled request when the visible time limit expires", async () => {
   start();
   await vi.advanceTimersByTimeAsync(ZIP_GIVE_UP_AFTER_MS);
 
-  expect(screen.getByText(ZIP_FAILED_MESSAGE)).toBeDefined();
+  expect(screen.getByText("This ZIP is taking longer than expected.")).toBeDefined();
 });
 
 it("waits for the buyer to return before starting a download that finished in a hidden tab", async () => {
@@ -139,7 +139,7 @@ it("gives up after the time limit, and starts over when the buyer asks to try ag
   await vi.advanceTimersByTimeAsync(ZIP_GIVE_UP_AFTER_MS + 10_000);
 
   const card = screen.getByRole("group", { name: "Folder.zip" });
-  expect(within(card).getByText(ZIP_FAILED_MESSAGE)).toBeDefined();
+  expect(within(card).getByText("This ZIP is taking longer than expected.")).toBeDefined();
   const callsBeforeRetry = fetchStatus.mock.calls.length;
   await vi.advanceTimersByTimeAsync(60_000);
   expect(fetchStatus).toHaveBeenCalledTimes(callsBeforeRetry);

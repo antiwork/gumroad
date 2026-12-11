@@ -209,6 +209,7 @@ it("says so and stops polling when the ZIP cannot be built", async () => {
 
   const card = await screen.findByRole("group", { name: "Folder.zip" });
   expect(await within(card).findByText(ZIP_FAILED_MESSAGE)).toBeDefined();
+  expect(within(card).queryByRole("button", { name: "Try again" })).toBeNull();
   await vi.advanceTimersByTimeAsync(ZIP_POLL_INTERVAL_MS * 3);
   expect(getFolderArchive).toHaveBeenCalledTimes(1);
 

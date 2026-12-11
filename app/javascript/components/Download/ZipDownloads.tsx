@@ -33,8 +33,7 @@ type ZipDownload = ZipDownloadRequest & {
   state: "preparing" | "downloading" | "failed";
   progress: number | null;
   url: string | null;
-  // A folder that is too large stays that way, so it gets its own message and no retry.
-  tooLarge: boolean;
+  failureReason: "timeout" | "too_large" | "unavailable" | null;
 };
 
 // Module-level so a download keeps going after the popover that started it closes.
@@ -75,7 +74,7 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
   const run = ++runs;
   setDownloads([
     ...downloads.filter((download) => download.id !== id),
-    { ...request, run, state: "preparing", progress: null, url: null, tooLarge: false },
+    { ...request, run, state: "preparing", progress: null, url: null, failureReason: null },
   ]);
 
   let remainingMs = ZIP_GIVE_UP_AFTER_MS;
@@ -94,9 +93,9 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
     stopPolling();
     stopByRun.delete(run);
   };
-  const fail = (tooLarge = false) => {
+  const fail = (failureReason: NonNullable<ZipDownload["failureReason"]>) => {
     stop();
-    update(id, run, { state: "failed", tooLarge });
+    update(id, run, { state: "failed", failureReason });
   };
   const pollIn = (interval: number) => {
     timer = setTimeout(() => void poll(), interval);
@@ -121,7 +120,7 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
       window.location.href = result.url;
       timer = setTimeout(() => dismiss(id, run), DISMISS_AFTER_DOWNLOAD_MS);
     } else if (result.status === "failed") {
-      fail(result.reason === "too_large");
+      fail(result.reason ?? "unavailable");
     } else {
       const progress = result.progress ?? null;
       if (downloads.find((download) => download.id === id)?.progress !== progress) update(id, run, { progress });
@@ -138,7 +137,7 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
       requestController?.abort();
     } else if (deadline === undefined) {
       visibleSince = performance.now();
-      deadline = setTimeout(() => fail(), Math.max(0, remainingMs));
+      deadline = setTimeout(() => fail("timeout"), Math.max(0, remainingMs));
       void poll();
     }
   }
@@ -226,11 +225,15 @@ const ZipDownloadCard = ({ item }: { item: ZipDownload }) => {
               </>
             ) : (
               <span className="text-danger">
-                {folderArchiveFailedMessage(item.tooLarge ? { url: null, reason: "too_large" } : { url: null })}
+                {item.failureReason === "timeout"
+                  ? "This ZIP is taking longer than expected."
+                  : folderArchiveFailedMessage(
+                      item.failureReason === "too_large" ? { url: null, reason: "too_large" } : { url: null },
+                    )}
               </span>
             )}
           </div>
-          {item.state === "failed" && !item.tooLarge ? (
+          {item.failureReason === "timeout" ? (
             <Button
               size="sm"
               className="mt-2"
