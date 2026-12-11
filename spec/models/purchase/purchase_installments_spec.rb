@@ -160,7 +160,7 @@ describe "PurchaseInstallments", :vcr do
       permalink_lookups = []
       counter = lambda do |*, payload|
         sql = payload[:sql].to_s
-        permalink_lookups << sql if sql.match?(/FROM `links` WHERE `links`\.`unique_permalink`/)
+        permalink_lookups << sql if sql.include?("FROM `links` WHERE `links`.`unique_permalink`")
       end
 
       installments = nil
