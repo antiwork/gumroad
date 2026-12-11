@@ -1,0 +1,9 @@
+<%= header_section("Your ZIP is ready") %>
+
+<div>
+  <p>Everything in <strong><%= @product.name %></strong> is now in one ZIP file.</p>
+
+  <p><%= link_to "Download ZIP", url_redirect_download_archive_url(@url_redirect.token), class: "button primary" %></p>
+
+  <p>Have any questions? Contact the seller by replying to this email.</p>
+</div>

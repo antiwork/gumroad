@@ -371,22 +371,22 @@ describe UrlRedirect do
       add_member_files
       bundle_purchase.create_artifacts_and_send_receipt!
       redirect = bundle_purchase.url_redirect
-      redirect.bundle_archive
+      redirect.request_bundle_archive
       redirect.matching_bundle_archives(redirect.bundle_archive_product_files).each(&:mark_too_large!)
       redirect.product_files_archives.alive.each { _1.update_columns(updated_at: 1.hour.ago) }
 
-      expect { redirect.bundle_archive }.not_to change { entity_archive_count }
+      expect { redirect.request_bundle_archive }.not_to change { entity_archive_count }
     end
 
     it "retries a too-large archive once its retry window has passed instead of spending the failure budget" do
       add_member_files
       bundle_purchase.create_artifacts_and_send_receipt!
       redirect = bundle_purchase.url_redirect
-      redirect.bundle_archive
+      redirect.request_bundle_archive
       redirect.matching_bundle_archives(redirect.bundle_archive_product_files).each(&:mark_too_large!)
       redirect.product_files_archives.alive.each { _1.update_columns(updated_at: 25.hours.ago) }
 
-      expect { redirect.bundle_archive }.to change { entity_archive_count }.by(1)
+      expect { redirect.request_bundle_archive }.to change { entity_archive_count }.by(1)
       expect(bundle.product_files_archives.alive.order(:id).last).to be_queueing
     end
 
@@ -399,10 +399,10 @@ describe UrlRedirect do
       expect(entity_archive_count).to eq(3)
 
       redirect.product_files_archives.alive.each { _1.update_columns(updated_at: 25.hours.ago) }
-      expect { redirect.bundle_archive }.not_to change { entity_archive_count }
+      expect { redirect.request_bundle_archive }.not_to change { entity_archive_count }
 
       redirect.product_files_archives.alive.each { _1.update_columns(updated_at: 4.days.ago - 1.hour) }
-      expect { redirect.bundle_archive }.to change { entity_archive_count }.by(1)
+      expect { redirect.request_bundle_archive }.to change { entity_archive_count }.by(1)
     end
 
     it "caps the too-large retry window at a week" do
@@ -413,10 +413,10 @@ describe UrlRedirect do
       8.times { redirect.product_files_archives.create!(product_files: bundle_files).mark_too_large! }
 
       redirect.product_files_archives.alive.each { _1.update_columns(updated_at: 6.days.ago) }
-      expect { redirect.bundle_archive }.not_to change { entity_archive_count }
+      expect { redirect.request_bundle_archive }.not_to change { entity_archive_count }
 
       redirect.product_files_archives.alive.each { _1.update_columns(updated_at: 8.days.ago) }
-      expect { redirect.bundle_archive }.to change { entity_archive_count }.by(1)
+      expect { redirect.request_bundle_archive }.to change { entity_archive_count }.by(1)
     end
 
     it "follows the failed-archive retry rules when the latest attempt failed after an older too-large one" do
@@ -428,7 +428,88 @@ describe UrlRedirect do
       redirect.product_files_archives.alive.each { _1.update_columns(updated_at: 2.days.ago) }
       redirect.product_files_archives.create!(product_files: bundle_files).mark_failed!
 
-      expect { redirect.bundle_archive }.to change { entity_archive_count }.by(1)
+      expect { redirect.request_bundle_archive }.to change { entity_archive_count }.by(1)
+    end
+
+    it "never starts a build when the ZIP is only read" do
+      add_member_files
+      bundle_purchase.create_artifacts_and_send_receipt!
+
+      expect { bundle_purchase.url_redirect.bundle_archive }.not_to change { entity_archive_count }
+    end
+
+    describe "#request_bundle_archive" do
+      let(:redirect) { bundle_purchase.url_redirect }
+
+      before do
+        add_member_files
+        bundle_purchase.create_artifacts_and_send_receipt!
+      end
+
+      it "starts a build and reports it as preparing until it is ready" do
+        expect(redirect.request_bundle_archive).to eq([nil, { status: "preparing", progress: nil }])
+        archive = bundle.product_files_archives.alive.entity_archives.sole
+
+        archive.mark_in_progress!
+        archive.mark_ready!
+
+        expect(redirect.request_bundle_archive).to eq([archive, { status: "ready", progress: 1.0 }])
+        expect(entity_archive_count).to eq(1)
+      end
+
+      it "reports a ZIP too large to build" do
+        redirect.request_bundle_archive
+        bundle.product_files_archives.alive.entity_archives.sole.mark_too_large!
+
+        expect(redirect.request_bundle_archive).to eq([nil, { status: "failed", reason: "too_large", progress: nil }])
+      end
+
+      it "puts the buyer on the email waitlist when the files are over the email threshold" do
+        stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", redirect.bundle_archive_product_files.sum { _1.size.to_i } - 1)
+
+        expect(redirect.request_bundle_archive).to eq([nil, { status: "preparing", progress: nil, email: true }])
+        build = bundle.product_files_archives.alive.entity_archives.sole
+        expect([build.pop_email_waitlist, build.pop_email_waitlist]).to eq([redirect.id, nil])
+      end
+
+      it "emails a buyer who joins the waitlist just as the build finishes" do
+        stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", redirect.bundle_archive_product_files.sum { _1.size.to_i } - 1)
+        redirect.request_bundle_archive
+        build = bundle.product_files_archives.alive.entity_archives.sole
+        build.mark_in_progress!
+        allow_any_instance_of(ProductFilesArchive).to receive(:add_to_email_waitlist).and_wrap_original do |original, *args|
+          ProductFilesArchive.find(build.id).mark_ready!
+          original.call(*args)
+        end
+
+        redirect.request_bundle_archive
+
+        expect(SendProductFilesArchiveEmailsJob).to have_enqueued_sidekiq_job(build.id)
+      end
+
+      it "waits for a failed build's Sidekiq retry instead of starting another build" do
+        redirect.request_bundle_archive
+        build = bundle.product_files_archives.alive.entity_archives.sole
+        build.mark_failed!
+        $redis.set(UpdateProductFilesArchiveWorker.progress_key(build.id), UpdateProductFilesArchiveWorker::RETRYING)
+
+        expect(redirect.request_bundle_archive).to eq([nil, { status: "preparing", progress: nil }])
+        expect(entity_archive_count).to eq(1)
+      end
+
+      it "leaves the buyer off the email waitlist under the email threshold" do
+        stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", redirect.bundle_archive_product_files.sum { _1.size.to_i })
+
+        expect(redirect.request_bundle_archive).to eq([nil, { status: "preparing", progress: nil }])
+        expect(bundle.product_files_archives.alive.entity_archives.sole.pop_email_waitlist).to be_nil
+      end
+
+      it "promises no email when the waitlist cannot be written" do
+        stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", -1)
+        allow($redis).to receive(:sadd?).and_raise(Redis::CannotConnectError)
+
+        expect(redirect.request_bundle_archive).to eq([nil, { status: "preparing", progress: nil }])
+      end
     end
   end
 

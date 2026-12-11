@@ -444,21 +444,21 @@ class LibraryPresenter
         files = redirect.bundle_archive_product_files
         next if files.empty?
 
-        archive = redirect.bundle_archive
+        # Rendering never starts a build: the buyer's click does, through zip_status_url.
+        matching = redirect.matching_bundle_archives(files)
+        archive = matching.select(&:ready?).last
         zip_unavailable_reason = nil
-        if archive.blank?
-          matching = redirect.matching_bundle_archives(files)
-          if matching.any? && matching.none? { |existing| existing.queueing? || existing.in_progress? }
-            # Retrying is over, so name the reason instead of dropping the row: a vanished ZIP block
-            # reads to the buyer as a missing file.
-            zip_unavailable_reason = matching.max_by(&:id).too_large? ? "too_large" : "failed"
-          end
+        if archive.blank? && matching.any? && matching.none?(&:building?) && !redirect.bundle_archive_buildable?(matching)
+          # Retrying is over, so name the reason instead of dropping the row: a vanished ZIP block
+          # reads to the buyer as a missing file.
+          zip_unavailable_reason = matching.max_by(&:id).too_large? ? "too_large" : "failed"
         end
 
         {
           id: link.external_id,
           label: link.name,
           download_url: archive.present? ? url_redirect_download_archive_path(redirect.token) : nil,
+          zip_status_url: archive.blank? && zip_unavailable_reason.nil? ? url_redirect_download_archive_path(redirect.token, format: :json) : nil,
           zip_unavailable_reason:,
           # The ZIP stays on offer because it is the only Library route to the bundle's own files.
           omits_granted_files: redirect.bundle_archive_omits_granted_files?,

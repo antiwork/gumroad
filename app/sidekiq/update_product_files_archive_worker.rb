@@ -11,12 +11,15 @@ class UpdateProductFilesArchiveWorker
     product_files_archive = ProductFilesArchive.find_by(id: product_files_archive_id)
     # A run takes the lock before it touches the row, so a lock seen under the row lock belongs to a
     # run that may still mark this row ready.
-    product_files_archive&.with_lock do
-      next if $redis.exists?(lock_key(product_files_archive_id))
+    final = product_files_archive&.with_lock do
+      next false if $redis.exists?(lock_key(product_files_archive_id))
 
       product_files_archive.mark_failed! if product_files_archive.in_progress?
+      true
     end
+    # Cleared first: while the retry marker is set, the email job reads this failure as one that may still heal.
     $redis.del(progress_key(product_files_archive_id))
+    product_files_archive.email_waitlist_later if final && product_files_archive.failed?
   end
 
   PRODUCT_FILES_ARCHIVE_FILE_SIZE_LIMIT = 500.megabytes
@@ -64,7 +67,7 @@ class UpdateProductFilesArchiveWorker
   LOCK_TTL = 30.minutes
   LOCK_RENEWAL_INTERVAL = 1.minute
   LOCKED_RETRY_DELAY = 1.minute
-  # Read by the download page's poll (ProductFilesArchive.folder_poll_status).
+  # Read by the ZIP polls and the email job (ProductFilesArchive#build_status, #build_finished?).
   PROGRESS_REPORT_INTERVAL = 2.seconds
   PROGRESS_TTL = 1.hour
   # Stored in place of progress while a failed build waits for its Sidekiq retry.
@@ -118,6 +121,7 @@ class UpdateProductFilesArchiveWorker
     end
 
     if product_files_archive.deleted?
+      product_files_archive.email_waitlist_later
       Rails.logger.info("UpdateProductFilesArchive Job #{product_files_archive.id} failed - Archive is deleted")
       return
     end
@@ -145,6 +149,7 @@ class UpdateProductFilesArchiveWorker
     end
     if entries.empty?
       product_files_archive.mark_failed!
+      product_files_archive.email_waitlist_later
       Rails.logger.info("UpdateProductFilesArchive Job #{product_files_archive.id} failed - No files to archive.")
       return
     end
@@ -156,6 +161,7 @@ class UpdateProductFilesArchiveWorker
     rescue Aws::S3::Errors::NotFound
       # If the file does not exist on S3 for any reason, abandon this job without raising an error.
       product_files_archive.mark_failed!
+      product_files_archive.email_waitlist_later
       Rails.logger.info("UpdateProductFilesArchive Job #{product_files_archive.id} failed - missing file #{product_file.id}")
       return
     end
@@ -164,7 +170,7 @@ class UpdateProductFilesArchiveWorker
       mark_too_large(product_files_archive)
       return
     end
-    start_progress(product_files_archive.id, sources.sum { |_, _, size, _| size }) if product_files_archive.folder_archive?
+    start_progress(product_files_archive.id, sources.sum { |_, _, size, _| size }) if product_files_archive.folder_archive? || bundle
 
     # The HEAD pass can outlast the lock. Confirm this run still owns it before aborting every
     # unfinished upload at the key, or a newer run's upload is destroyed.
@@ -195,6 +201,7 @@ class UpdateProductFilesArchiveWorker
     product_files_archive.with_lock do
       product_files_archive.mark_ready! if product_files_archive.in_progress?
     end
+    product_files_archive.email_waitlist_later if product_files_archive.ready?
     Rails.logger.info("UpdateProductFilesArchive job completed for id #{product_files_archive.id} " \
                       "(#{entries.size} files, #{zip.bytes_written} bytes).")
   rescue LockTakenError
@@ -245,6 +252,7 @@ class UpdateProductFilesArchiveWorker
 
     def mark_too_large(product_files_archive)
       product_files_archive.mark_too_large!
+      product_files_archive.email_waitlist_later
       Rails.logger.info("UpdateProductFilesArchive Job #{product_files_archive.id} failed - Archive is too large.")
     end
 
@@ -299,8 +307,8 @@ class UpdateProductFilesArchiveWorker
       @source_client ||= Aws::S3::Client.new
     end
 
-    # Only folder ZIPs are polled for progress, and they stay well under the 4 GiB inputs that
-    # StreamingZipWriter#deflated_size reads twice, so done never passes total.
+    # Folder and bundle ZIPs are polled for progress. A bundle input just under 4 GiB is read twice
+    # (StreamingZipWriter#deflated_size), so done can pass total; ProductFilesArchive#build_progress clamps it.
     def start_progress(product_files_archive_id, total_bytes)
       @progress_key = self.class.progress_key(product_files_archive_id)
       @progress_total = total_bytes

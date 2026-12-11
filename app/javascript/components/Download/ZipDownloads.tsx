@@ -1,4 +1,4 @@
-import { X, XCircle } from "@boxicons/react";
+import { Envelope, X, XCircle } from "@boxicons/react";
 import * as React from "react";
 import { createPortal } from "react-dom";
 
@@ -14,8 +14,11 @@ export const ZIP_POLL_INTERVAL_MS = 2000;
 // Progress moves fastest early on; after this the poll eases off to spare the servers during a launch.
 const FAST_POLL_DURATION_MS = 20_000;
 const SLOW_POLL_INTERVAL_MS = 5000;
+// A ZIP that will be emailed takes minutes, and the buyer doesn't need to stay for it.
+const EMAILED_POLL_INTERVAL_MS = 15_000;
 const MAX_RETRY_INTERVAL_MS = 30_000;
-// Counts queue time and Sidekiq retries as well as the build, which is capped at 500 MB.
+// Counts queue time and Sidekiq retries as well as the build. Folder ZIPs are capped at 500 MB; a bigger bundle ZIP is
+// also emailed, so at this limit its card hands over to the email instead of failing.
 export const ZIP_GIVE_UP_AFTER_MS = 15 * 60 * 1000;
 const DISMISS_AFTER_DOWNLOAD_MS = 8000;
 
@@ -25,16 +28,19 @@ type ZipDownloadRequest = {
   fetchStatus: () => Promise<FolderArchiveStatus>;
   // Where focus goes when the card it was in is removed.
   returnFocusTo?: HTMLElement | null;
+  failedMessage?: (status: FolderArchiveStatus) => string;
 };
 
 type ZipDownload = ZipDownloadRequest & {
   // Distinguishes a restarted download from the one its timers were started for.
   run: number;
-  state: "preparing" | "downloading" | "failed";
+  // "emailing": the card stopped waiting, and the link is on its way by email instead.
+  state: "preparing" | "downloading" | "failed" | "emailing";
   progress: number | null;
   url: string | null;
   // A folder that is too large stays that way, so it gets its own message and no retry.
   tooLarge: boolean;
+  email: boolean;
 };
 
 // Module-level so a download keeps going after the popover that started it closes.
@@ -47,7 +53,9 @@ const setDownloads = (next: ZipDownload[]) => {
   downloads = next;
   listeners.forEach((listener) => listener());
 };
-const isCurrent = (id: string, run: number) => downloads.some((download) => download.id === id && download.run === run);
+const findDownload = (id: string, run: number) =>
+  downloads.find((download) => download.id === id && download.run === run);
+const isCurrent = (id: string, run: number) => findDownload(id, run) !== undefined;
 const update = (id: string, run: number, changes: Partial<ZipDownload>) =>
   setDownloads(
     downloads.map((download) => (download.id === id && download.run === run ? { ...download, ...changes } : download)),
@@ -75,7 +83,7 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
   const run = ++runs;
   setDownloads([
     ...downloads.filter((download) => download.id !== id),
-    { ...request, run, state: "preparing", progress: null, url: null, tooLarge: false },
+    { ...request, run, state: "preparing", progress: null, url: null, tooLarge: false, email: false },
   ]);
 
   // Time spent waiting between polls. A hidden or sleeping tab adds nothing, so coming back to one asks the server
@@ -102,6 +110,13 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
     stop();
     update(id, run, { state: "failed", tooLarge });
   };
+  // A build the buyer will get by email is not a failure just because this card stopped waiting for it.
+  const giveUp = () => {
+    if (findDownload(id, run)?.email) {
+      stop();
+      update(id, run, { state: "emailing" });
+    } else fail();
+  };
   const poll = async () => {
     if (document.hidden) {
       pausedWhileHidden = true;
@@ -114,7 +129,7 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
       consecutiveErrors = 0;
     } catch {
       if (!isCurrent(id, run)) return;
-      if (polledForMs >= ZIP_GIVE_UP_AFTER_MS) fail();
+      if (polledForMs >= ZIP_GIVE_UP_AFTER_MS) giveUp();
       else pollIn(Math.min(ZIP_POLL_INTERVAL_MS * 2 ** consecutiveErrors++, MAX_RETRY_INTERVAL_MS));
       return;
     }
@@ -124,12 +139,22 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
       update(id, run, { state: "downloading", progress: 1, url: result.url });
       window.location.href = result.url;
       timer = setTimeout(() => dismiss(id, run), DISMISS_AFTER_DOWNLOAD_MS);
-    } else if (result.status === "failed" || polledForMs >= ZIP_GIVE_UP_AFTER_MS) {
-      fail(result.status === "failed" && result.reason === "too_large");
+    } else if (result.status === "failed") {
+      fail(result.reason === "too_large");
+    } else if (polledForMs >= ZIP_GIVE_UP_AFTER_MS) {
+      giveUp();
     } else {
       const progress = result.progress ?? null;
-      if (downloads.find((download) => download.id === id)?.progress !== progress) update(id, run, { progress });
-      pollIn(polledForMs < FAST_POLL_DURATION_MS ? ZIP_POLL_INTERVAL_MS : SLOW_POLL_INTERVAL_MS);
+      const email = result.email ?? false;
+      const current = findDownload(id, run);
+      if (current?.progress !== progress || current.email !== email) update(id, run, { progress, email });
+      pollIn(
+        email
+          ? EMAILED_POLL_INTERVAL_MS
+          : polledForMs < FAST_POLL_DURATION_MS
+            ? ZIP_POLL_INTERVAL_MS
+            : SLOW_POLL_INTERVAL_MS,
+      );
     }
   };
   stopByRun.set(run, stop);
@@ -197,6 +222,8 @@ const ZipDownloadCard = ({ item }: { item: ZipDownload }) => {
       <CardContent className="flex-nowrap gap-3 p-3">
         {item.state === "failed" ? (
           <XCircle pack="filled" className="size-8 shrink-0 text-danger" />
+        ) : item.state === "emailing" ? (
+          <Envelope className="size-8 shrink-0" />
         ) : progress === null ? (
           <LoadingSpinner className="size-8 shrink-0" aria-label={`Preparing ${fileName}`} />
         ) : (
@@ -209,14 +236,19 @@ const ZipDownloadCard = ({ item }: { item: ZipDownload }) => {
               <>
                 Zipping files...
                 {progress !== null ? <span aria-hidden="true"> {Math.round(progress * 100)}%</span> : null}
+                {item.email ? <span className="block">We'll also email you a link when it's ready.</span> : null}
               </>
+            ) : item.state === "emailing" ? (
+              "Still zipping. We'll email you a link when it's ready."
             ) : item.state === "downloading" && item.url ? (
               <>
                 Downloading. Not started? <a href={item.url}>Download</a>
               </>
             ) : (
               <span className="text-danger">
-                {folderArchiveFailedMessage(item.tooLarge ? { url: null, reason: "too_large" } : { url: null })}
+                {(item.failedMessage ?? folderArchiveFailedMessage)(
+                  item.tooLarge ? { url: null, reason: "too_large" } : { url: null },
+                )}
               </span>
             )}
           </div>

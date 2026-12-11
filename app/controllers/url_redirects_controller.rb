@@ -161,6 +161,8 @@ class UrlRedirectsController < ApplicationController
   end
 
   def download_archive
+    return download_bundle_archive if params[:folder_id].blank? && @url_redirect.purchase&.is_bundle_purchase?
+
     archive = params[:folder_id].present? ? @url_redirect.folder_archive(params[:folder_id]) : @url_redirect.entity_archive
 
     if request.format.json?
@@ -169,19 +171,8 @@ class UrlRedirectsController < ApplicationController
       render json: { url:, **status.to_h }
     else
       e404 if archive.nil?
-      begin
-        redirect_to(
-          signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.s3_filename),
-          allow_other_host: true
-        )
-        event_type = params[:folder_id].present? ? ConsumptionEvent::EVENT_TYPE_FOLDER_DOWNLOAD : ConsumptionEvent::EVENT_TYPE_DOWNLOAD_ALL
-        create_consumption_event!(event_type)
-      rescue Aws::S3::Errors::NotFound
-        archive.mark_in_progress!
-        archive.generate_zip_archive!
-        flash[:warning] = "We are preparing the file for download. Please try again shortly."
-        redirect_to(@url_redirect.download_page_url, allow_other_host: true)
-      end
+      event_type = params[:folder_id].present? ? ConsumptionEvent::EVENT_TYPE_FOLDER_DOWNLOAD : ConsumptionEvent::EVENT_TYPE_DOWNLOAD_ALL
+      redirect_to_archive(archive, event_type)
     end
   end
 
@@ -475,6 +466,42 @@ class UrlRedirectsController < ApplicationController
       @url_redirect.enqueue_job_to_regenerate_deleted_stamped_pdfs
     end
 
+    # A bundle ZIP is built when the buyer asks for it: the Library polls this as JSON, and the link in
+    # its email lands here as HTML.
+    def download_bundle_archive
+      archive, status = @url_redirect.request_bundle_archive
+      if request.format.json?
+        url = url_redirect_download_archive_url(params[:id]) if archive.present?
+        return render json: { url:, **status }
+      end
+      return redirect_to_archive(archive, ConsumptionEvent::EVENT_TYPE_DOWNLOAD_ALL) if archive.present?
+
+      bundle_name = @url_redirect.purchase.link.name
+      if status[:status] == "failed"
+        flash[:warning] = "We couldn't prepare a ZIP of #{bundle_name}. Please download its products one by one instead."
+      elsif status[:email]
+        flash[:notice] = "We're preparing a ZIP of #{bundle_name}. We'll email you a link when it's ready."
+      else
+        flash[:notice] = "We're preparing a ZIP of #{bundle_name}. Please try again in a minute."
+      end
+      # A guest checkout has no Library; its download page lists the bundle's products instead.
+      destination = @url_redirect.purchase.purchaser_id.nil? ? @url_redirect.download_page_url : bundle_library_url
+      redirect_to destination, allow_other_host: true
+    end
+
+    def redirect_to_archive(archive, event_type)
+      redirect_to(
+        signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.s3_filename),
+        allow_other_host: true
+      )
+      create_consumption_event!(event_type)
+    rescue Aws::S3::Errors::NotFound
+      archive.mark_in_progress!
+      archive.generate_zip_archive!
+      flash[:warning] = "We are preparing the file for download. Please try again shortly."
+      redirect_to(@url_redirect.download_page_url, allow_other_host: true)
+    end
+
     def redirect_bundle_purchase_to_library_if_needed
       purchase = @url_redirect.purchase
       return unless purchase&.is_bundle_purchase?
@@ -496,17 +523,15 @@ class UrlRedirectsController < ApplicationController
       sign_in_mobile_app_viewer
       return if performed?
 
-      # Build the library URL on the main app domain explicitly. This request can arrive on
-      # the seller's subdomain (or custom domain), and /library requires authentication. A
-      # signed-out buyer would get bounced to /login on the seller's host, which isn't routed
-      # there and 404s. Pinning the host to the app domain keeps the login redirect on a host
-      # that routes it.
-      redirect_to library_url(
-        bundles: @url_redirect.purchase.link.external_id,
-        purchase_id: params[:receipt] && @url_redirect.purchase.external_id,
-        host: DOMAIN,
-        protocol: PROTOCOL
-      ), allow_other_host: true
+      redirect_to bundle_library_url(purchase_id: params[:receipt] && @url_redirect.purchase.external_id), allow_other_host: true
+    end
+
+    # Built on the main app domain explicitly. This request can arrive on the seller's subdomain (or
+    # custom domain), and /library requires authentication. A signed-out buyer would get bounced to
+    # /login on the seller's host, which isn't routed there and 404s. Pinning the host to the app
+    # domain keeps the login redirect on a host that routes it.
+    def bundle_library_url(**params)
+      library_url(bundles: @url_redirect.purchase.link.external_id, host: DOMAIN, protocol: PROTOCOL, **params)
     end
 
     def sign_in_mobile_app_viewer

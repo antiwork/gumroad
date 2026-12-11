@@ -423,6 +423,17 @@ class CustomerMailer < ApplicationMailer
     )
   end
 
+  # Sent to a buyer who asked for a ZIP too large to wait on (see UrlRedirect#request_bundle_archive).
+  def zip_ready(url_redirect_id)
+    load_zip_email(url_redirect_id)
+    mail_buyer_from_seller("Your ZIP of #{@product.name} is ready")
+  end
+
+  def zip_failed(url_redirect_id)
+    load_zip_email(url_redirect_id)
+    mail_buyer_from_seller("We couldn't prepare your ZIP of #{@product.name}")
+  end
+
   def files_ready_for_download(purchase_id)
     # The sender locks the redirect row on the primary before it enqueues, so the row exists;
     # a replica can still miss one that is seconds old, and the render raises on the nil.
@@ -432,16 +443,27 @@ class CustomerMailer < ApplicationMailer
     @product = @purchase.link
     @url_redirect = @purchase.url_redirect
 
-    mail(
-      to: @purchase.email,
-      from: from_email_address_with_name(@product.user.name, "noreply@#{CUSTOMERS_MAIL_DOMAIN}"),
-      reply_to: @product.support_email_or_default,
-      subject: "Your files are ready for download!",
-      delivery_method_options: MailerInfo.random_delivery_method_options(domain: :customers, seller: @product.user, to: @purchase.email)
-    )
+    mail_buyer_from_seller("Your files are ready for download!")
   end
 
   private
+    def load_zip_email(url_redirect_id)
+      @url_redirect = UrlRedirect.find(url_redirect_id)
+      @purchase = @url_redirect.purchase
+      @product = @purchase.link
+    end
+
+    # Sent in the seller's name, with replies going to the seller.
+    def mail_buyer_from_seller(subject)
+      mail(
+        to: @purchase.email,
+        from: from_email_address_with_name(@product.user.name, "noreply@#{CUSTOMERS_MAIL_DOMAIN}"),
+        reply_to: @product.support_email_or_default,
+        subject:,
+        delivery_method_options: MailerInfo.random_delivery_method_options(domain: :customers, seller: @product.user, to: @purchase.email)
+      )
+    end
+
     # The invoice rides on the receipt. A PDF failure must never stop the receipt itself.
     def attach_invoice_pdf
       return unless AutoInvoiceEligibility.eligible?(@chargeable)

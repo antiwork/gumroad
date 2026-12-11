@@ -3,6 +3,7 @@ import { router, usePage } from "@inertiajs/react";
 import * as React from "react";
 
 import { deletePurchasedProduct, setPurchaseArchived } from "$app/data/library";
+import { bundleArchiveFailedMessage, getFolderArchiveDownloadUrl } from "$app/data/products";
 import { AssetPreview, ProductNativeType } from "$app/parsers/product";
 import { assertDefined } from "$app/utils/assert";
 import { cast } from "$app/utils/cast";
@@ -14,6 +15,7 @@ import { SellerAnalyticsProps, trackSellerPurchaseEvent } from "$app/utils/user_
 
 import { Button } from "$app/components/Button";
 import { useDiscoverUrl } from "$app/components/DomainSettings";
+import { startZipDownload, ZipDownloadTray } from "$app/components/Download/ZipDownloads";
 import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { Layout } from "$app/components/Library/Layout";
 import { Modal } from "$app/components/Modal";
@@ -264,6 +266,8 @@ type Props = {
     id: string;
     label: string;
     download_url: string | null;
+    // Set when the ZIP is not ready but can be built: clicking starts the build and polls this.
+    zip_status_url: string | null;
     zip_unavailable_reason: "too_large" | "failed" | null;
     omits_granted_files: boolean;
   }[];
@@ -522,12 +526,25 @@ export default function LibraryPage() {
                   Download all
                 </a>
               </Button>
-            ) : bundleDownload.zip_unavailable_reason ? null : (
-              <Button disabled>
+            ) : bundleDownload.zip_status_url ? (
+              <Button
+                color="accent"
+                onClick={(event) => {
+                  const statusUrl = bundleDownload.zip_status_url;
+                  if (!statusUrl) return;
+                  startZipDownload({
+                    id: `bundle-${bundleDownload.id}`,
+                    name: bundleDownload.label,
+                    fetchStatus: () => getFolderArchiveDownloadUrl(statusUrl),
+                    returnFocusTo: event.currentTarget,
+                    failedMessage: bundleArchiveFailedMessage,
+                  });
+                }}
+              >
                 <FileCode pack="filled" className="size-5" />
-                Preparing ZIP
+                Download all
               </Button>
-            )}
+            ) : null}
           </Alert>
         ))}
         <div
@@ -688,6 +705,7 @@ export default function LibraryPage() {
           }}
         />
       </section>
+      <ZipDownloadTray floating={isDesktop} />
     </Layout>
   );
 }

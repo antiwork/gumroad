@@ -474,6 +474,15 @@ describe ProductFilesArchive do
     expect(payment_jobs).not_to include(job["queue"])
   end
 
+  it "builds a bundle ZIP at once too, since a buyer asked for it" do
+    archive = create(:product, :bundle).product_files_archives.create!
+
+    job = UpdateProductFilesArchiveWorker.jobs.last
+    expect(job["args"]).to eq([archive.id])
+    expect(job["at"]).to be_nil
+    expect(job["queue"]).to eq("long")
+  end
+
   describe "#failed_rebuild_due?" do
     let(:product) { create(:product) }
     let(:folder_id) { SecureRandom.uuid }
@@ -557,6 +566,34 @@ describe ProductFilesArchive do
       $redis.set(GenerateProductFilesArchivesJob.cooldown_key(product.id, nil, folder_id), "token")
 
       expect(status).to eq(status: "preparing", progress: nil)
+    end
+  end
+
+  describe "email waitlist" do
+    let(:archive) { create(:product_files_archive) }
+    let(:url_redirects) { create_list(:url_redirect, 2) }
+
+    it "hands over each waiting buyer once" do
+      url_redirects.each { expect(archive.add_to_email_waitlist(_1)).to eq(true) }
+      archive.add_to_email_waitlist(url_redirects.first)
+
+      expect(Array.new(3) { archive.pop_email_waitlist }).to contain_exactly(*url_redirects.map(&:id), nil)
+    end
+
+    it "reports a waitlist it could not write, so the buyer is not promised an email" do
+      allow($redis).to receive(:sadd?).and_raise(Redis::CannotConnectError)
+      expect(ErrorNotifier).to receive(:notify).with(instance_of(Redis::CannotConnectError), product_files_archive_id: archive.id)
+
+      expect(archive.add_to_email_waitlist(url_redirects.first)).to eq(false)
+    end
+
+    it "queues the emails only when someone is waiting" do
+      archive.email_waitlist_later
+      expect(SendProductFilesArchiveEmailsJob.jobs.size).to eq(0)
+
+      archive.add_to_email_waitlist(url_redirects.first)
+      archive.email_waitlist_later
+      expect(SendProductFilesArchiveEmailsJob).to have_enqueued_sidekiq_job(archive.id)
     end
   end
 

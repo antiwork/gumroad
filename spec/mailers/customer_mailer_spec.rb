@@ -2730,6 +2730,36 @@ describe CustomerMailer do
     end
   end
 
+  describe "ZIP emails" do
+    let(:seller) { create(:named_seller) }
+    let(:bundle) { create(:product, :bundle, user: seller, name: "Big bundle") }
+    let(:purchase) { create(:purchase, link: bundle, seller:, email: "customer@example.com") }
+
+    before { purchase.create_url_redirect! }
+
+    it "sends the link to the ready ZIP" do
+      mail = CustomerMailer.zip_ready(purchase.url_redirect.id)
+
+      expect(mail.to).to eq(["customer@example.com"])
+      expect(mail.subject).to eq("Your ZIP of Big bundle is ready")
+      expect(mail[:from].value).to eq("#{seller.name} <noreply@#{CUSTOMERS_MAIL_DOMAIN}>")
+      expect(mail[:reply_to].value).to eq(bundle.support_email_or_default)
+      body = mail.html_body.encoded
+      expect(body).to include("Your ZIP is ready")
+      expect(body).to include(url_redirect_download_archive_url(purchase.url_redirect.token))
+    end
+
+    it "points to the Library when the ZIP could not be built" do
+      mail = CustomerMailer.zip_failed(purchase.url_redirect.id)
+
+      expect(mail.to).to eq(["customer@example.com"])
+      expect(mail.subject).to eq("We couldn't prepare your ZIP of Big bundle")
+      body = mail.html_body.encoded
+      expect(body).to include("You can still download each of its products from your Library.")
+      expect(body).to include(library_url(bundles: bundle.external_id))
+    end
+  end
+
   describe "#files_ready_for_download" do
     let(:seller) { create(:named_seller) }
     let(:product) { create(:product, user: seller) }

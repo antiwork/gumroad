@@ -1248,29 +1248,43 @@ describe LibraryPresenter do
         expect(props[:search][:bundles]).to eq([])
       end
 
-      it "prepares and returns a combined ZIP for the selected bundle purchase" do
+      def bundle_download(**overrides)
+        {
+          id: purchase1.link.external_id,
+          label: "Bundle",
+          download_url: nil,
+          zip_status_url: url_redirect_download_archive_path(purchase1.url_redirect.token, format: :json),
+          zip_unavailable_reason: nil,
+          omits_granted_files: false,
+        }.merge(overrides)
+      end
+
+      def request_zip = purchase1.url_redirect.request_bundle_archive
+
+      def bundle_archives = purchase1.link.product_files_archives.alive.entity_archives.order(:id)
+
+      it "offers to build the combined ZIP without building it, and links to it once it is ready" do
         props = library_props(bundle_ids: [purchase1.link.external_id])
 
-        expected_download = { id: purchase1.link.external_id, label: "Bundle", download_url: nil, zip_unavailable_reason: nil, omits_granted_files: false }
-        expect(props[:bundle_downloads]).to eq([expected_download])
-        archive = purchase1.link.product_files_archives.alive.entity_archives.sole
-        expect(archive.product_files.map(&:link_id).sort).to eq(purchase1.product_purchases.map(&:link_id).sort)
+        expect(props[:bundle_downloads]).to eq([bundle_download])
+        expect(bundle_archives).to be_empty
 
+        request_zip
+        archive = bundle_archives.sole
+        expect(archive.product_files.map(&:link_id).sort).to eq(purchase1.product_purchases.map(&:link_id).sort)
         archive.mark_in_progress!
         archive.mark_ready!
         props = library_props(bundle_ids: [purchase1.link.external_id])
 
-        expected_download[:download_url] = url_redirect_download_archive_path(purchase1.url_redirect.token)
-        expect(props[:bundle_downloads]).to eq([expected_download])
+        expect(props[:bundle_downloads]).to eq([bundle_download(download_url: url_redirect_download_archive_path(purchase1.url_redirect.token), zip_status_url: nil)])
       end
 
-      it "prepares the combined ZIP with the bundle's own files as well as the members'" do
+      it "builds the combined ZIP with the bundle's own files as well as the members'" do
         own_file = create(:product_file, link: purchase1.link, display_name: "bundle-own")
 
-        props = library_props(bundle_ids: [purchase1.link.external_id])
+        request_zip
 
-        expect(props[:bundle_downloads]).to eq([{ id: purchase1.link.external_id, label: "Bundle", download_url: nil, zip_unavailable_reason: nil, omits_granted_files: false }])
-        archive = purchase1.link.product_files_archives.alive.entity_archives.sole
+        archive = bundle_archives.sole
         expect(archive.product_files.map(&:id)).to include(own_file.id)
         expect(archive.product_files.map(&:link_id)).to include(*purchase1.product_purchases.map(&:link_id))
       end
@@ -1283,10 +1297,10 @@ describe LibraryPresenter do
         repeat_purchase = create(:purchase, purchaser: buyer, link: purchase1.link)
         repeat_purchase.create_artifacts_and_send_receipt!
 
-        library_props(bundle_ids: [purchase1.link.external_id])
+        status_url = library_props(bundle_ids: [purchase1.link.external_id])[:bundle_downloads].sole[:zip_status_url]
+        UrlRedirect.find_by!(token: status_url[%r{/zip/([^/.]+)}, 1]).request_bundle_archive
 
-        archive = purchase1.link.product_files_archives.alive.entity_archives.sole
-        archived_link_ids = archive.product_files.map(&:link_id)
+        archived_link_ids = bundle_archives.sole.product_files.map(&:link_id)
         expect(archived_link_ids).to include(new_bundle_product.product_id)
         expect(archived_link_ids).not_to include(removed_bundle_product.product_id)
       end
@@ -1295,56 +1309,50 @@ describe LibraryPresenter do
         stamped = create(:readable_document, pdf_stamp_enabled: true, link: purchase1.product_purchases.first.link)
 
         props = library_props(bundle_ids: [purchase1.link.external_id])
+        request_zip
 
         expect(props[:bundle_downloads].map { _1[:id] }).to eq([purchase1.link.external_id])
         expect(props[:bundle_downloads].first[:omits_granted_files]).to eq(true)
-        expect(purchase1.link.product_files_archives.alive.entity_archives.sole.product_files.map(&:id)).not_to include(stamped.id)
+        expect(bundle_archives.sole.product_files.map(&:id)).not_to include(stamped.id)
       end
 
-      it "queues a replacement ZIP when the matching archive has failed" do
-        library_props(bundle_ids: [purchase1.link.external_id])
-        archive = purchase1.link.product_files_archives.alive.entity_archives.sole
-        archive.mark_failed!
+      it "offers a replacement ZIP when the matching archive has failed" do
+        request_zip
+        bundle_archives.sole.mark_failed!
 
         props = library_props(bundle_ids: [purchase1.link.external_id])
 
-        expected_download = { id: purchase1.link.external_id, label: "Bundle", download_url: nil, zip_unavailable_reason: nil, omits_granted_files: false }
-        expect(props[:bundle_downloads]).to eq([expected_download])
-        archives = purchase1.link.product_files_archives.alive.entity_archives.order(:id)
-        expect(archives.map(&:product_files_archive_state)).to contain_exactly("failed", "queueing")
+        expect(props[:bundle_downloads]).to eq([bundle_download])
+        request_zip
+        expect(bundle_archives.map(&:product_files_archive_state)).to eq(["failed", "queueing"])
       end
 
-      it "stops automatically retrying after a replacement ZIP also failed" do
-        library_props(bundle_ids: [purchase1.link.external_id])
-        archive = purchase1.link.product_files_archives.alive.entity_archives.sole
-        archive.mark_failed!
-        library_props(bundle_ids: [purchase1.link.external_id])
-        replacement_archive = purchase1.link.product_files_archives.alive.entity_archives.where.not(id: archive.id).sole
-        replacement_archive.mark_failed!
+      it "stops offering the ZIP after a replacement also failed" do
+        request_zip
+        bundle_archives.sole.mark_failed!
+        request_zip
+        bundle_archives.last.mark_failed!
 
         props = library_props(bundle_ids: [purchase1.link.external_id])
 
-        expected_download = { id: purchase1.link.external_id, label: "Bundle", download_url: nil, zip_unavailable_reason: "failed", omits_granted_files: false }
-        expect(props[:bundle_downloads]).to eq([expected_download])
-        archives = purchase1.link.product_files_archives.alive.entity_archives.order(:id)
-        expect(archives.map(&:product_files_archive_state)).to eq(["failed", "failed"])
+        expect(props[:bundle_downloads]).to eq([bundle_download(zip_status_url: nil, zip_unavailable_reason: "failed")])
+        request_zip
+        expect(bundle_archives.map(&:product_files_archive_state)).to eq(["failed", "failed"])
       end
 
       it "keeps the bundle row with a too-large reason instead of dropping it" do
-        library_props(bundle_ids: [purchase1.link.external_id])
-        archive = purchase1.link.product_files_archives.alive.entity_archives.sole
-        archive.mark_too_large!
+        request_zip
+        bundle_archives.sole.mark_too_large!
 
         props = library_props(bundle_ids: [purchase1.link.external_id])
 
-        expected_download = { id: purchase1.link.external_id, label: "Bundle", download_url: nil, zip_unavailable_reason: "too_large", omits_granted_files: false }
-        expect(props[:bundle_downloads]).to eq([expected_download])
-        expect(purchase1.link.product_files_archives.alive.entity_archives.map(&:product_files_archive_state)).to eq(["too_large"])
+        expect(props[:bundle_downloads]).to eq([bundle_download(zip_status_url: nil, zip_unavailable_reason: "too_large")])
+        expect(bundle_archives.map(&:product_files_archive_state)).to eq(["too_large"])
       end
 
       it "names the latest attempt's reason when a failure follows an older too-large archive" do
-        library_props(bundle_ids: [purchase1.link.external_id])
-        archive = purchase1.link.product_files_archives.alive.entity_archives.sole
+        request_zip
+        archive = bundle_archives.sole
         archive.mark_too_large!
         archive.update_columns(updated_at: 8.days.ago)
         bundle_files = purchase1.url_redirect.bundle_archive_product_files
@@ -1352,77 +1360,61 @@ describe LibraryPresenter do
 
         props = library_props(bundle_ids: [purchase1.link.external_id])
 
-        expected_download = { id: purchase1.link.external_id, label: "Bundle", download_url: nil, zip_unavailable_reason: "failed", omits_granted_files: false }
-        expect(props[:bundle_downloads]).to eq([expected_download])
+        expect(props[:bundle_downloads]).to eq([bundle_download(zip_status_url: nil, zip_unavailable_reason: "failed")])
       end
 
-      it "allows another retry when the previous bundle ZIP failures are stale" do
-        library_props(bundle_ids: [purchase1.link.external_id])
-        archive = purchase1.link.product_files_archives.alive.entity_archives.sole
-        archive.mark_failed!
-        library_props(bundle_ids: [purchase1.link.external_id])
-        replacement_archive = purchase1.link.product_files_archives.alive.entity_archives.where.not(id: archive.id).sole
-        replacement_archive.mark_failed!
-        [archive, replacement_archive].each { _1.update_columns(updated_at: 25.hours.ago) }
+      it "offers another try when the previous bundle ZIP failures are stale" do
+        request_zip
+        bundle_archives.sole.mark_failed!
+        request_zip
+        bundle_archives.last.mark_failed!
+        bundle_archives.each { _1.update_columns(updated_at: 25.hours.ago) }
 
         props = library_props(bundle_ids: [purchase1.link.external_id])
 
-        expected_download = { id: purchase1.link.external_id, label: "Bundle", download_url: nil, zip_unavailable_reason: nil, omits_granted_files: false }
-        expect(props[:bundle_downloads]).to eq([expected_download])
-        archives = purchase1.link.product_files_archives.alive.entity_archives.order(:id)
-        expect(archives.map(&:product_files_archive_state)).to eq(["failed", "failed", "queueing"])
+        expect(props[:bundle_downloads]).to eq([bundle_download])
+        request_zip
+        expect(bundle_archives.map(&:product_files_archive_state)).to eq(["failed", "failed", "queueing"])
       end
 
-      it "stops retrying after the stale-failure recovery attempt also fails" do
-        library_props(bundle_ids: [purchase1.link.external_id])
-        archive = purchase1.link.product_files_archives.alive.entity_archives.sole
-        archive.mark_failed!
-        library_props(bundle_ids: [purchase1.link.external_id])
-        replacement_archive = purchase1.link.product_files_archives.alive.entity_archives.where.not(id: archive.id).sole
-        replacement_archive.mark_failed!
-        [archive, replacement_archive].each { _1.update_columns(updated_at: 25.hours.ago) }
-        library_props(bundle_ids: [purchase1.link.external_id])
-        stale_failure_recovery_archive = purchase1.link.product_files_archives.alive.entity_archives.where(product_files_archive_state: "queueing").sole
-        stale_failure_recovery_archive.mark_failed!
-        [archive, replacement_archive, stale_failure_recovery_archive].each { _1.update_columns(updated_at: 25.hours.ago) }
+      it "stops offering the ZIP after the stale-failure recovery attempt also fails" do
+        request_zip
+        bundle_archives.sole.mark_failed!
+        request_zip
+        bundle_archives.last.mark_failed!
+        bundle_archives.each { _1.update_columns(updated_at: 25.hours.ago) }
+        request_zip
+        bundle_archives.last.mark_failed!
+        bundle_archives.each { _1.update_columns(updated_at: 25.hours.ago) }
 
         props = library_props(bundle_ids: [purchase1.link.external_id])
 
-        expected_download = { id: purchase1.link.external_id, label: "Bundle", download_url: nil, zip_unavailable_reason: "failed", omits_granted_files: false }
-        expect(props[:bundle_downloads]).to eq([expected_download])
-        archives = purchase1.link.product_files_archives.alive.entity_archives.order(:id)
-        expect(archives.map(&:product_files_archive_state)).to eq(["failed", "failed", "failed"])
+        expect(props[:bundle_downloads]).to eq([bundle_download(zip_status_url: nil, zip_unavailable_reason: "failed")])
+        expect(bundle_archives.map(&:product_files_archive_state)).to eq(["failed", "failed", "failed"])
       end
 
-      it "queues a fresh ZIP when the matching bundle files keep the same ids but change paths" do
-        library_props(bundle_ids: [purchase1.link.external_id])
-        archive = purchase1.link.product_files_archives.alive.entity_archives.sole
-        archive.mark_in_progress!
-        archive.mark_ready!
-        product_file = purchase1.product_purchases.first.link.product_files.alive.sole
-        product_file.update!(display_name: "renamed-member-file")
+      it "offers a fresh ZIP when the matching bundle files keep the same ids but change paths" do
+        request_zip
+        bundle_archives.sole.tap(&:mark_in_progress!).mark_ready!
+        purchase1.product_purchases.first.link.product_files.alive.sole.update!(display_name: "renamed-member-file")
 
         props = library_props(bundle_ids: [purchase1.link.external_id])
 
-        expected_download = { id: purchase1.link.external_id, label: "Bundle", download_url: nil, zip_unavailable_reason: nil, omits_granted_files: false }
-        expect(props[:bundle_downloads]).to eq([expected_download])
-        archives = purchase1.link.product_files_archives.alive.entity_archives.order(:id)
-        expect(archives.map(&:product_files_archive_state)).to eq(["ready", "queueing"])
+        expect(props[:bundle_downloads]).to eq([bundle_download])
+        request_zip
+        expect(bundle_archives.map(&:product_files_archive_state)).to eq(["ready", "queueing"])
       end
 
-      it "queues a fresh ZIP when a member product rename changes a bundle archive path" do
-        library_props(bundle_ids: [purchase1.link.external_id])
-        archive = purchase1.link.product_files_archives.alive.entity_archives.sole
-        archive.mark_in_progress!
-        archive.mark_ready!
+      it "offers a fresh ZIP when a member product rename changes a bundle archive path" do
+        request_zip
+        bundle_archives.sole.tap(&:mark_in_progress!).mark_ready!
         purchase1.product_purchases.first.link.update!(name: "Renamed member product")
 
         props = library_props(bundle_ids: [purchase1.link.external_id])
 
-        expected_download = { id: purchase1.link.external_id, label: "Bundle", download_url: nil, zip_unavailable_reason: nil, omits_granted_files: false }
-        expect(props[:bundle_downloads]).to eq([expected_download])
-        archives = purchase1.link.product_files_archives.alive.entity_archives.order(:id)
-        expect(archives.map(&:product_files_archive_state)).to eq(["ready", "queueing"])
+        expect(props[:bundle_downloads]).to eq([bundle_download])
+        request_zip
+        expect(bundle_archives.map(&:product_files_archive_state)).to eq(["ready", "queueing"])
       end
 
       it "matches nothing when no selected bundle id resolves to a product" do
@@ -1467,12 +1459,12 @@ describe LibraryPresenter do
       context "when this buyer was granted a stream-only member file" do
         let(:member) { purchase1.product_purchases.first }
         let(:granted_file) { create(:readable_document, link: member.link, stream_only: true) }
-        let(:ready_download) { { id: purchase1.link.external_id, label: "Bundle", download_url: url_redirect_download_archive_path(purchase1.url_redirect.token), zip_unavailable_reason: nil, omits_granted_files: false } }
+        let(:ready_download) { bundle_download(download_url: url_redirect_download_archive_path(purchase1.url_redirect.token), zip_status_url: nil) }
 
         before do
           granted_file
-          library_props(bundle_ids: [purchase1.link.external_id])
-          archive = purchase1.link.product_files_archives.alive.entity_archives.sole
+          request_zip
+          archive = bundle_archives.sole
           archive.mark_in_progress!
           archive.mark_ready!
         end

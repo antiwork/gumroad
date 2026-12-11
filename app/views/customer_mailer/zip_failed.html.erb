@@ -1,0 +1,9 @@
+<%= header_section("We couldn't prepare your ZIP") %>
+
+<div>
+  <p>We couldn't put everything in <strong><%= @product.name %></strong> into one ZIP file. You can still download each of its products from your Library.</p>
+
+  <p><%= link_to "Go to Library", library_url(bundles: @product.external_id), class: "button primary" %></p>
+
+  <p>Have any questions? Contact the seller by replying to this email.</p>
+</div>
