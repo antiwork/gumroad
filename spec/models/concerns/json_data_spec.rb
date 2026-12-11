@@ -38,6 +38,35 @@ describe JsonData do
     it "returns an empty hash if not initialized" do
       expect(model.json_data).to eq({})
     end
+
+    context "when the stored column is NULL" do
+      let(:user) { create(:user) }
+      let(:stale) do
+        User.find(user.id).tap { |record| record.update_column(:json_data, nil) }
+      end
+
+      before { stale.reload }
+
+      it "does not leave the record dirty just because an accessor was read" do
+        stale.payout_threshold_cents
+
+        expect(stale.changed?).to be(false)
+      end
+
+      it "can still be locked after an accessor was read" do
+        stale.payout_threshold_cents
+
+        expect { stale.with_lock { stale.id } }.not_to raise_error
+      end
+
+      it "starts tracking the attribute again once a caller writes into it" do
+        stale.payout_threshold_cents = 7777
+
+        expect(stale.json_data_changed?).to be(true)
+        stale.save!
+        expect(User.find(user.id).payout_threshold_cents).to eq(7777)
+      end
+    end
   end
 
   describe "json_data_for_attr" do
