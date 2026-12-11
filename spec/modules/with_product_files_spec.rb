@@ -652,6 +652,75 @@ describe WithProductFiles do
         end
       end
 
+      describe "subtitle storage URL ownership" do
+        let(:product) { create(:product) }
+        let(:other_seller) { create(:user) }
+        let(:video) { create(:streamable_video, link: product, url: "#{S3_BASE_URL}attachments/#{product.user.external_id}/abc/original/video.mp4") }
+
+        def save_subtitles(*urls, file: video)
+          subtitle_files = urls.map { { url: _1, language: "English" } }
+          product.save_files!([{ external_id: file.external_id, url: file.url, subtitle_files: }], delete_missing: false)
+        end
+
+        it "accepts a subtitle uploaded to the owner's own folder" do
+          url = "#{S3_BASE_URL}attachments/#{product.user.external_id}/abc/original/own.srt"
+
+          expect { save_subtitles(url) }.to change { video.subtitle_files.alive.count }.by(1)
+          expect(video.subtitle_files.alive.sole.url).to eq(url)
+        end
+
+        it "rejects a subtitle under another seller's folder" do
+          url = "#{S3_BASE_URL}attachments/#{other_seller.external_id}/abc/original/theirs.srt"
+
+          expect { save_subtitles(url) }.to raise_error(ActiveRecord::RecordInvalid, /Please provide a valid file URL/)
+          expect(SubtitleFile.where(url:)).to be_empty
+          expect(product.errors.full_messages).to eq(["Please provide a valid file URL."])
+        end
+
+        it "rejects a subtitle key outside the attachments folders or one that climbs out of the owner's folder" do
+          own = "#{S3_BASE_URL}attachments/#{product.user.external_id}"
+
+          expect { save_subtitles("#{S3_BASE_URL}exports/z.srt") }.to raise_error(ActiveRecord::RecordInvalid)
+          expect { save_subtitles("#{own}/../#{other_seller.external_id}/abc/original/theirs.srt") }.to raise_error(ActiveRecord::RecordInvalid)
+          expect(video.subtitle_files.count).to eq(0)
+        end
+
+        it "rejects a subtitle another seller has on their file" do
+          url = "#{S3_BASE_URL}attachments/legacyguid/original/theirs.vtt"
+          create(:subtitle_file, product_file: create(:streamable_video, link: create(:product, user: other_seller)), url:)
+
+          expect { save_subtitles(url) }.to raise_error(ActiveRecord::RecordInvalid)
+        end
+
+        it "keeps a subtitle the file already has, whatever its key" do
+          legacy = create(:subtitle_file, product_file: video, url: "#{S3_BASE_URL}attachments/legacyguid/original/old.srt")
+          foreign = create(:subtitle_file, product_file: video, url: "#{S3_BASE_URL}attachments/#{other_seller.external_id}/abc/original/kept.srt")
+
+          expect do
+            product.save_files!([{ external_id: video.external_id, url: video.url, subtitle_files: [{ url: legacy.url, language: "Deutsch" }, { url: foreign.url, language: "English" }] }], delete_missing: false)
+          end.not_to raise_error
+          expect(legacy.reload).to have_attributes(language: "Deutsch", deleted_at: nil)
+          expect(foreign.reload.deleted_at).to be_nil
+        end
+
+        it "accepts a subtitle the owner already has on another file" do
+          url = "#{S3_BASE_URL}attachments/legacyguid/original/old.srt"
+          create(:subtitle_file, product_file: create(:streamable_video, link: create(:product, user: product.user)), url:)
+
+          expect { save_subtitles(url) }.to change { video.subtitle_files.alive.count }.by(1)
+        end
+
+        it "rejects another seller's subtitle on a post's file" do
+          post = create(:installment, seller: product.user, link: nil)
+          url = "#{S3_BASE_URL}attachments/#{other_seller.external_id}/abc/original/theirs.srt"
+          file_url = "#{S3_BASE_URL}attachments/#{product.user.external_id}/abc/original/post.mp4"
+
+          expect { post.save_files!([{ external_id: SecureRandom.uuid, url: file_url, subtitle_files: [{ url:, language: "English" }] }]) }
+            .to raise_error(ActiveRecord::RecordInvalid, /Please provide a valid file URL/)
+          expect(SubtitleFile.where(url:)).to be_empty
+        end
+      end
+
       it "updates file attributes" do
         product_files_params = product.product_files.each_with_object([]) { |file, acc| acc << { external_id: file.external_id, url: file.url } }
 
