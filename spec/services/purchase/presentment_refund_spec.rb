@@ -305,7 +305,7 @@ describe Purchase::PresentmentRefund do
       purchase.was_purchase_taxable = true
       purchase.gumroad_tax_cents = 20
       purchase.save!(validate: false)
-      invoiced_tax_cents = purchase.buyer_presentment_non_refunded_tax_cents
+      invoiced_tax_cents = purchase.document_non_refunded_tax_cents
       refund_amount_cents = described_class
                               .new(purchase:, canonical_gross_refund_cents: purchase.gumroad_tax_refundable_cents)
                               .tax_only_result
@@ -325,8 +325,8 @@ describe Purchase::PresentmentRefund do
       purchase.refunds << refund
       purchase.reload
 
-      expect(purchase.buyer_presentment_non_refunded_tax_cents).to eq(invoiced_tax_cents - refund_amount_cents)
-      expect(purchase.buyer_presentment_non_refunded_total_cents).to eq(135 - refund_amount_cents)
+      expect(purchase.document_non_refunded_tax_cents).to eq(invoiced_tax_cents - refund_amount_cents)
+      expect(purchase.document_non_refunded_total_cents).to eq(135 - refund_amount_cents)
     end
   end
 

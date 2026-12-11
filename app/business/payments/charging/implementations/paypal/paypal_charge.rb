@@ -5,6 +5,11 @@ class PaypalCharge < BaseProcessorCharge
 
   attr_accessor :paypal_payment_status, :card_visual
 
+  # The order's purchase unit this capture belongs to, as PayPal returned it: the charged
+  # amount with its breakdown and items, in the merchant account currency. Nil for the
+  # legacy express checkout API and for an order not yet captured.
+  attr_reader :purchase_unit
+
   def initialize(paypal_transaction_id:, order_api_used:, payment_details: {})
     self.charge_processor_id = PaypalChargeProcessor.charge_processor_id
     self.id = paypal_transaction_id
@@ -42,7 +47,8 @@ class PaypalCharge < BaseProcessorCharge
         return
       end
 
-      capture_details = fetch_capture_details(capture_id, order_details)
+      @purchase_unit = fetch_purchase_unit(capture_id, order_details)
+      capture_details = @purchase_unit["payments"]["captures"][0]
       if capture_details.dig("seller_receivable_breakdown", "paypal_fee").present?
         self.fee_currency = capture_details["seller_receivable_breakdown"]["paypal_fee"]["currency_code"]
         self.fee = fee_cents(capture_details["seller_receivable_breakdown"]["paypal_fee"]["value"],
@@ -73,10 +79,10 @@ class PaypalCharge < BaseProcessorCharge
       nil
     end
 
-    def fetch_capture_details(capture_id, order_details)
+    def fetch_purchase_unit(capture_id, order_details)
       order_details["purchase_units"].detect do |purchase_unit|
         purchase_unit["payments"]["captures"][0]["id"] == capture_id
-      end["payments"]["captures"][0]
+      end
     end
 
     def build_flow_of_funds(capture_details)

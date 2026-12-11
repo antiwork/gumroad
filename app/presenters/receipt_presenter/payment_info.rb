@@ -63,7 +63,7 @@ class ReceiptPresenter::PaymentInfo
         # Free lines have no presentment row to read from; they moved no money in
         # either currency, so they contribute zero to every document sum.
         next 0 if purchase.is_free_trial_purchase? || purchase.total_transaction_cents.to_i.zero?
-        presentment_currency.present? ? purchase.purchase_presentment.presentment_shipping_cents : purchase.shipping_cents
+        presentment_currency.present? ? purchase.document_shipping_cents : purchase.shipping_cents
       end
 
       {
@@ -80,7 +80,7 @@ class ReceiptPresenter::PaymentInfo
       next 0 if purchase.is_free_trial_purchase? || purchase.total_transaction_cents.to_i.zero?
       # Net of refunds in both currencies: a standalone VAT refund (valid VAT ID supplied
       # at invoice time) must not leave the invoice claiming we still hold that tax.
-      presentment_currency.present? ? purchase.buyer_presentment_non_refunded_tax_cents : purchase.non_refunded_tax_amount
+      presentment_currency.present? ? purchase.document_non_refunded_tax_cents : purchase.non_refunded_tax_amount
     end
     # Show zero for free trials, single-item purchases
     return if amount_cents.zero? && chargeable.multi_item_charge?
@@ -164,7 +164,21 @@ class ReceiptPresenter::PaymentInfo
     def usd_currency_note
       return if presentment_currency.present?
 
+      # A PayPal capture in the seller's non-USD PayPal currency, stated here in USD because it
+      # predates the charge-currency snapshot or has a refund without one: the amounts are USD,
+      # the charge was not.
+      charge_currencies = chargeable.successful_purchases.filter_map(&:paypal_charge_currency).uniq
+      if charge_currencies.any?
+        names = charge_currencies.map { currency_name(_1) }.to_sentence
+        return "This payment was charged in #{names}; the amounts above are shown in United States Dollars. Your bank or financial institution may apply their own fees for currency conversion."
+      end
+
       "All charges are processed in United States Dollars. Your bank or financial institution may apply their own fees for currency conversion."
+    end
+
+    def currency_name(currency)
+      name = Money::Currency.find(currency)&.name
+      name.present? ? "#{name} (#{currency.upcase})" : currency.upcase
     end
 
     def credit_card_note
@@ -197,7 +211,7 @@ class ReceiptPresenter::PaymentInfo
       amount_cents = 0
       if !purchase.is_free_trial_purchase?
         amount_cents = if presentment_currency.present?
-          purchase.buyer_presentment_price_cents
+          purchase.document_price_cents
         else
           get_usd_cents(
             purchase.displayed_price_currency_type,
@@ -262,7 +276,7 @@ class ReceiptPresenter::PaymentInfo
 
       amount_cents = chargeable.successful_purchases.sum do |purchase|
         next 0 if purchase.is_free_trial_purchase? || purchase.total_transaction_cents.to_i.zero?
-        presentment_currency.present? ? purchase.buyer_presentment_total_cents : purchase.total_transaction_cents
+        presentment_currency.present? ? purchase.document_total_cents : purchase.total_transaction_cents
       end
       {
         label: "Amount paid",

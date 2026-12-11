@@ -3,6 +3,10 @@
 # Shared by the receipt and invoice presenters: decides whether a document can be
 # stated in the buyer's own currency, and in which one.
 #
+# "The buyer's currency" here is the currency the charge was actually taken in when that
+# is not USD: a Stripe buyer-currency (presentment) charge, or a PayPal capture in the
+# seller's non-USD PayPal account currency (Purchase#document_presentment).
+#
 # The buyer's currency is used only when every purchase on the document can be stated
 # in it and they all agree on which currency that is. It is an all-or-nothing decision
 # because buyer-currency amounts are snapshots of what the buyer was actually charged:
@@ -41,9 +45,9 @@ module BuyerPresentmentDisplay
       # counting it would force a receipt for a charge genuinely processed in the
       # buyer's currency back to USD.
       purchases = purchases.reject { _1.total_transaction_cents.to_i.zero? }
-      return nil unless purchases.any? && purchases.all?(&:buyer_presentment_display?)
+      return nil unless purchases.any? && purchases.all?(&:document_presentment_display?)
 
-      currencies = purchases.filter_map(&:buyer_presentment_currency).uniq
+      currencies = purchases.filter_map(&:document_currency).uniq
       currencies.one? ? currencies.first : nil
     end
 

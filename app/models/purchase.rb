@@ -119,6 +119,8 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :direct_affiliate_credit_cents
   attr_json_data_accessor :direct_affiliate_basis_points
   attr_json_data_accessor :collaborator_basis_points
+  # What a non-USD PayPal capture charged, in that currency; see Purchase::PaypalChargeCurrencySnapshot.
+  attr_json_data_accessor :paypal_charge_currency_amounts
 
   CAN_CONTACT_REASON_BUYER_UNSUBSCRIBE = "buyer_unsubscribe"
   CAN_CONTACT_REASON_SPAM_REPORT = "spam_report"
@@ -1762,25 +1764,13 @@ class Purchase < ApplicationRecord
   def buyer_presentment_price_cents
     return unless buyer_presentment?
 
-    # The canonical displayed price is tip-inclusive (tips make the price "customizable"),
-    # and receipts render no separate tip line — so the presentment price line must include
-    # the tip too, or line items no longer sum to the charged total.
-    price_cents = purchase_presentment.presentment_price_cents + purchase_presentment.presentment_tip_cents
-    price_cents += purchase_presentment.presentment_seller_tax_cents unless was_tax_excluded_from_price
-    price_cents
-  end
-
-  def buyer_presentment_price_per_unit_cents
-    return unless buyer_presentment?
-
-    # Per-unit prices exclude the tip, mirroring formatted_total_display_price_per_unit.
-    (buyer_presentment_price_cents - purchase_presentment.presentment_tip_cents) / quantity
+    document_price_cents
   end
 
   def buyer_presentment_tax_cents
     return unless buyer_presentment?
 
-    purchase_presentment.presentment_seller_tax_cents + purchase_presentment.presentment_gumroad_tax_cents
+    document_tax_cents
   end
 
   def buyer_presentment_total_cents
@@ -1820,7 +1810,8 @@ class Purchase < ApplicationRecord
     (amount_cents.to_f / scaling_factor).round(2)
   end
 
-  # Whether buyer-currency amounts are safe to print on a receipt or invoice.
+  # Whether the document amounts (see document_presentment) are safe to print on a receipt
+  # or invoice.
   #
   # Every refund that actually moved money reduces what the buyer paid. Refunds on
   # buyer-currency purchases normally carry a buyer-currency snapshot (see
@@ -1830,50 +1821,108 @@ class Purchase < ApplicationRecord
   # figure derived from that state would overstate what the buyer is still out of pocket.
   # An invoice is the document a tax authority reads, so in that case receipts and
   # invoices fall back to canonical USD amounts for every line rather than print a
-  # confident buyer-currency number that is wrong.
-  def buyer_presentment_display?
-    buyer_presentment? && !buyer_presentment_refunded_cents_incomplete?
+  # confident buyer-currency number that is wrong. A PayPal refund records no
+  # charge-currency snapshot, so a refunded PayPal purchase falls back the same way.
+  def document_presentment_display?
+    document_presentment.present? && !buyer_presentment_refunded_cents_incomplete?
   end
 
-  # Buyer-currency tax still retained after refunds. A tax amount printed in the buyer's
+  # The amounts a receipt or an invoice states this purchase in when it is not stated in
+  # canonical USD: the buyer-currency presentment row of a Stripe charge or, for a PayPal
+  # capture in a non-USD merchant account currency, what PayPal charged (an unsaved,
+  # read-only PurchasePresentment built from paypal_charge_currency_amounts). For documents
+  # only: refunds, balances and every other money path read purchase_presentment.
+  def document_presentment
+    purchase_presentment || paypal_charge_currency_presentment
+  end
+
+  def document_currency
+    document_presentment&.presentment_currency
+  end
+
+  # The currency a native PayPal capture was taken in, when it is not USD — known from the
+  # merchant account even for purchases made before the charge-currency snapshot existed.
+  def paypal_charge_currency
+    return unless charge_processor_id == PaypalChargeProcessor.charge_processor_id
+
+    currency = paypal_charge_currency_amounts&.dig("currency").presence || merchant_account&.currency
+    currency = currency.to_s.downcase
+    currency if currency.present? && currency != Currency::USD
+  end
+
+  # The canonical displayed price is tip-inclusive (tips make the price "customizable"),
+  # and receipts render no separate tip line — so the document price line must include
+  # the tip too, or line items no longer sum to the charged total.
+  def document_price_cents
+    presentment = document_presentment
+    return if presentment.nil?
+
+    price_cents = presentment.presentment_price_cents + presentment.presentment_tip_cents
+    price_cents += presentment.presentment_seller_tax_cents unless was_tax_excluded_from_price
+    price_cents
+  end
+
+  # Per-unit prices exclude the tip, mirroring formatted_total_display_price_per_unit.
+  def document_price_per_unit_cents
+    return if document_presentment.nil?
+
+    (document_price_cents - document_presentment.presentment_tip_cents) / quantity
+  end
+
+  def document_tax_cents
+    presentment = document_presentment
+    return if presentment.nil?
+
+    presentment.presentment_seller_tax_cents + presentment.presentment_gumroad_tax_cents
+  end
+
+  def document_shipping_cents
+    document_presentment&.presentment_shipping_cents
+  end
+
+  def document_total_cents
+    document_presentment&.presentment_total_cents
+  end
+
+  # Document-currency tax still retained after refunds. A tax amount printed in the buyer's
   # currency is the figure a tax authority reads off the invoice, so it has to be net of
   # anything already returned: Gumroad-remitted tax (VAT/GST) can be refunded on its own
   # — for example when a buyer supplies a valid VAT ID while generating an invoice — and
   # a full or partial refund of the purchase returns a share of both tax components.
   # (Canonical non_refunded_tax_amount nets only the Gumroad-remitted side; here both
-  # sides are netted because both are printed as one buyer-currency tax line.)
-  def buyer_presentment_non_refunded_tax_cents
-    return unless buyer_presentment?
+  # sides are netted because both are printed as one tax line.)
+  def document_non_refunded_tax_cents
+    return if document_presentment.nil?
 
     refunded_tax_cents = refunds_that_moved_money.sum do |refund|
       refund.presentment_seller_tax_cents.to_i + refund.presentment_gumroad_tax_cents.to_i
     end
-    [buyer_presentment_tax_cents - refunded_tax_cents, 0].max
+    [document_tax_cents - refunded_tax_cents, 0].max
   end
 
-  # Buyer-currency amount the buyer has actually paid after refunds — the buyer-currency
-  # counterpart of non_refunded_total_transaction_amount, used for an invoice's payment
-  # total so it is denominated in the same currency as the line items above it.
-  def buyer_presentment_non_refunded_total_cents
-    return unless buyer_presentment?
+  # Document-currency amount the buyer has actually paid after refunds — the counterpart of
+  # non_refunded_total_transaction_amount, used for an invoice's payment total so it is
+  # denominated in the same currency as the line items above it.
+  def document_non_refunded_total_cents
+    return if document_presentment.nil?
 
-    [buyer_presentment_total_cents - buyer_presentment_refunded_cents, 0].max
+    [document_total_cents - buyer_presentment_refunded_cents, 0].max
+  end
+
+  def formatted_document_price_per_unit
+    format_document_amount(document_price_per_unit_cents)
+  end
+
+  def formatted_document_tip
+    format_document_amount(document_presentment.presentment_tip_cents)
   end
 
   def formatted_buyer_presentment_price
     format_buyer_presentment_amount(buyer_presentment_price_cents)
   end
 
-  def formatted_buyer_presentment_price_per_unit
-    format_buyer_presentment_amount(buyer_presentment_price_per_unit_cents)
-  end
-
   def formatted_buyer_presentment_tax
     format_buyer_presentment_amount(buyer_presentment_tax_cents)
-  end
-
-  def formatted_buyer_presentment_tip
-    format_buyer_presentment_amount(purchase_presentment.presentment_tip_cents)
   end
 
   def formatted_buyer_presentment_seller_tax(symbol: true)
@@ -1945,6 +1994,10 @@ class Purchase < ApplicationRecord
 
   def format_displayed_price_cents(displayed_price_cents)
     format_price_in_cents(displayed_price_cents)
+  end
+
+  def format_document_amount(amount_cents, symbol: true)
+    StripeChargeProcessor.format_charge_presentment_amount(amount_cents, document_currency, symbol:)
   end
 
   def format_buyer_presentment_amount(amount_cents, symbol: true)
@@ -4077,6 +4130,7 @@ class Purchase < ApplicationRecord
     self.card_expiry_month = processor_charge.card_expiry_month
     self.card_expiry_year = processor_charge.card_expiry_year
     self.was_zipcode_check_performed = !processor_charge.zip_check_result.nil?
+    record_paypal_charge_currency_amounts(processor_charge)
     save!
 
     record_stripe_payment_method_type(processor_charge)
@@ -4088,6 +4142,13 @@ class Purchase < ApplicationRecord
 
     load_flow_of_funds(processor_charge)
     true
+  end
+
+  def record_paypal_charge_currency_amounts(processor_charge)
+    return unless processor_charge.is_a?(PaypalCharge) && processor_charge.purchase_unit.present?
+
+    amounts = Purchase::PaypalChargeCurrencySnapshot.amounts_for(purchase: self, purchase_unit: processor_charge.purchase_unit)
+    self.paypal_charge_currency_amounts = amounts if amounts.present?
   end
 
   # The purchase_payment_flows row is written at checkout time with a "card" placeholder,
@@ -4693,6 +4754,29 @@ class Purchase < ApplicationRecord
   end
 
   private
+    # Unsaved and read-only, so nothing can persist it as a presentment row: a row would turn
+    # on the buyer-currency refund and balance paths, which PayPal does not use.
+    # Not linked to this purchase either, so building it never fills the purchase_presentment
+    # association.
+    def paypal_charge_currency_presentment
+      return unless charge_processor_id == PaypalChargeProcessor.charge_processor_id
+
+      amounts = paypal_charge_currency_amounts
+      return unless amounts.is_a?(Hash) && Purchase::PaypalChargeCurrencySnapshot::KEYS.all? { !amounts[_1].nil? }
+
+      PurchasePresentment.new(
+        processor: PaypalChargeProcessor.charge_processor_id,
+        presentment_currency: amounts["currency"],
+        presentment_price_cents: amounts["price_cents"].to_i,
+        presentment_tip_cents: amounts["tip_cents"].to_i,
+        presentment_seller_tax_cents: amounts["seller_tax_cents"].to_i,
+        presentment_gumroad_tax_cents: amounts["gumroad_tax_cents"].to_i,
+        presentment_shipping_cents: amounts["shipping_cents"].to_i,
+        presentment_total_cents: amounts["total_cents"].to_i,
+        presentment_gumroad_amount_cents: 0
+      ).tap(&:readonly!)
+    end
+
     # For presentment charges the processor-issued amount is in buyer currency, but the
     # "issued amount" booked to balances must stay the canonical seller/accounting amount;
     # this override is what the BalanceTransaction::Amount factories substitute in.
