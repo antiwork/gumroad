@@ -195,6 +195,46 @@ class DashboardProductsPagePresenterTest < ActiveSupport::TestCase
                  }, DashboardProductsPagePresenter.new(pundit_user: @read_only_pundit_user).products_table_props[:products].sole)
   end
 
+  test "loads prices and options for the whole page instead of per row (GUMROAD-2E7)" do
+    # Three shapes that read prices and options differently: a plain product with a SKU, a
+    # membership with a tier, and a product with one variant category.
+    products = 3.times.map { |i| create_product(user: @seller, name: "Plain #{i}", price_cents: 500) }
+    products.each { |product| create_sku(link: product, price_difference_cents: 100) }
+    2.times do |i|
+      products << create_membership_product(user: @seller, name: "Tier #{i}").tap do |product|
+        create_variant(variant_category: product.tier_category, name: "T1", price_difference_cents: 300)
+      end
+    end
+    products << create_product(user: @seller, name: "Varied", price_cents: 500).tap do |product|
+      create_variant(variant_category: create_variant_category(link: product, title: "Size"), name: "L", price_difference_cents: 200)
+    end
+
+    # A row's own read names its one id; the page-wide preload names a list.
+    per_row_queries = []
+    counter = lambda do |*, payload|
+      sql = payload[:sql].to_s
+      next unless sql.start_with?("SELECT")
+      next unless sql.match?(/`(?:link_id|product_id)` = \d+/)
+
+      per_row_queries << sql
+    end
+
+    page = nil
+    memberships_page = nil
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+      page = presenter.products_table_props[:products]
+      memberships_page = presenter.memberships_table_props[:memberships]
+    end
+
+    assert_equal 4, page.size
+    assert_equal 2, memberships_page.size
+    # Sorted, because rows created in the same second come back in an arbitrary order.
+    assert_equal ["$6", "$6", "$6", "$7"], page.map { |product| product["price_formatted"] }.sort
+    assert_equal ["$1+ a month", "$1+ a month"], memberships_page.map { |membership| membership["price_formatted"] }.sort
+    assert_empty per_row_queries,
+                 "Expected zero per-row SELECTs for prices and options, got:\n#{per_row_queries.join("\n")}"
+  end
+
   # --- #memberships_table_props ----------------------------------------------
 
   test "#memberships_table_props returns only the seller's visible non-archived memberships" do

@@ -249,7 +249,7 @@ class InvoicePresenter::OrderInfo
         amount_cents = purchases.sum do |purchase|
           # Free lines have no presentment row and moved no money; they contribute zero.
           next 0 if purchase.is_free_trial_purchase? || purchase.total_transaction_cents.to_i.zero?
-          purchase.buyer_presentment_non_refunded_total_cents
+          purchase.document_non_refunded_total_cents
         end
         StripeChargeProcessor.format_charge_presentment_amount(amount_cents, currency)
       else

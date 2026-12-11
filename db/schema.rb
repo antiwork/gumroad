@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_01_000002) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_01_000003) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -2677,6 +2677,7 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.datetime "deleted_at", precision: nil
     t.string "title"
     t.integer "position", default: 0, null: false
+    t.string "layout"
     t.index ["entity_id", "entity_type"], name: "index_rich_contents_on_entity_id_and_entity_type"
   end
 

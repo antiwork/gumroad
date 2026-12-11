@@ -39,6 +39,8 @@ type StreamProps = {
   purchase_id: string | null;
   should_show_transcoding_notice: boolean;
   transcode_on_first_sale: boolean;
+  video_casting_enabled: boolean;
+  token: string;
 };
 
 function Stream() {
@@ -49,6 +51,8 @@ function Stream() {
     purchase_id,
     should_show_transcoding_notice,
     transcode_on_first_sale,
+    video_casting_enabled,
+    token,
   } = cast<StreamProps>(usePage().props);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -85,6 +89,9 @@ function Stream() {
           })),
           tracks: video.tracks,
           title: video.title,
+          castSourceUrl: video_casting_enabled
+            ? Routes.url_redirect_cast_source_path(token, video.external_id)
+            : undefined,
         })),
       });
 

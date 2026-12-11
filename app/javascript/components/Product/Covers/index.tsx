@@ -119,8 +119,14 @@ export const Covers = ({
         style={frameStyle}
         onScroll={handleScroll}
       >
-        {covers.map((cover) => (
-          <CoverItem cover={cover} frameIsShaped={frameIsShaped} productName={productName} key={cover.id} />
+        {covers.map((cover, index) => (
+          <CoverItem
+            cover={cover}
+            index={index}
+            frameIsShaped={frameIsShaped}
+            productName={productName}
+            key={cover.id}
+          />
         ))}
       </div>
       {covers.length > 1 ? (
@@ -204,10 +210,14 @@ const PreviewArrow = ({ direction, onClick }: { direction: "previous" | "next"; 
 
 const CoverItem = ({
   cover,
+  index,
   frameIsShaped,
   productName,
 }: {
   cover: AssetPreview;
+  // Position in the gallery. Only the first cover is fetched eagerly: a gallery can hold
+  // up to 15 covers, and every one of them used to be downloaded on page load.
+  index: number;
   frameIsShaped: boolean;
   productName?: string | undefined;
 }) => {
@@ -238,7 +248,13 @@ const CoverItem = ({
           };
     if (cover.type === "image") {
       coverComponent = (
-        <Image cover={cover} dimensions={dimensions} frameIsShaped={frameIsShaped} productName={productName} />
+        <Image
+          cover={cover}
+          dimensions={dimensions}
+          frameIsShaped={frameIsShaped}
+          productName={productName}
+          loading={index === 0 ? "eager" : "lazy"}
+        />
       );
     } else if (cover.type === "oembed") {
       coverComponent = <Embed cover={cover} dimensions={dimensions} frameIsShaped={frameIsShaped} />;

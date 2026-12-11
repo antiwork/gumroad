@@ -12,7 +12,12 @@ module Workflow::AbandonedCartProducts
     return [] unless abandoned_cart_type?
 
     include_all_products = bought_products.blank? && bought_variants.blank?
-    query = seller.links.visible_and_not_archived.includes(:alive_variants)
+    # `.alive`, not just visible: a listing that was unpublished (or banned, or left a draft) still
+    # has no `deleted_at`, so it survives `visible_and_not_archived` and the reminder asks the buyer to
+    # finish buying something checkout refuses with `not_for_sale`. This single filter covers both the
+    # scheduler's match and the render-time product list, so a listing taken offline between the two
+    # drops out as well (gumroad-private#5746).
+    query = seller.links.alive.not_archived.includes(:alive_variants)
     query = query.includes(thumbnail_alive: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } }) if !only_product_and_variant_ids
     query.filter_map.filter_map do |product|
       next if not_bought_products&.include?(product.unique_permalink)

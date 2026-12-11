@@ -98,9 +98,26 @@ class Workflow < ApplicationRecord
     end
   end
 
+  # Moderates the emails a publish would send, with no lock taken. A workflow that is already
+  # published, or that #publish! would refuse for the seller's earnings, publishes nothing, so
+  # it is not moderated either.
+  def precheck_publish_moderation
+    return {} if published_at.present?
+    return {} if !abandoned_cart_type? && !seller.eligible_to_send_emails?
+
+    installments.alive.each_with_object({}) do |installment, prechecks|
+      precheck = installment.precheck_content_moderation
+      prechecks[installment.id] = precheck if precheck
+    end
+  end
+
   # `skip_content_moderation` reaches the installments this publish fans out to, for copy the
   # platform wrote itself (the always-on templates). See Installment#publish!.
-  def publish!(skip_content_moderation: false)
+  #
+  # `moderation_prechecks` maps installment ids to Installment#precheck_content_moderation results
+  # (see #precheck_publish_moderation), so the AI moderation runs before the caller's transaction
+  # takes this row, not while holding it.
+  def publish!(skip_content_moderation: false, moderation_prechecks: {})
     with_transition_lock do
       next true if published_at.present?
 
@@ -121,7 +138,7 @@ class Workflow < ApplicationRecord
       installments.alive.find_each do |installment|
         rule = installment.installment_rule
         rule&.advance_version!
-        installment.publish!(published_at:, skip_content_moderation:)
+        installment.publish!(published_at:, skip_content_moderation:, moderation_precheck: moderation_prechecks[installment.id])
         installments_to_schedule << [installment, rule.version] if rule.present? && !installment.abandoned_cart_type?
       end
       save!

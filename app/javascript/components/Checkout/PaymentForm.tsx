@@ -65,6 +65,7 @@ import {
   Product as CheckoutProduct,
   type State,
   paypalBillingAddressChangesTaxLocation,
+  normalizePayPalCountryCode,
   paymentElementCollectsFullBillingDetails,
   requiresPaymentElementReusablePaymentMethod,
   requiresReusablePaymentMethodForCardCollection,
@@ -97,6 +98,7 @@ import { Radio } from "$app/components/ui/Radio";
 import { Select } from "$app/components/ui/Select";
 import { useOnChangeSync } from "$app/components/useOnChange";
 import {
+  RECAPTCHA_CANCELLED_MESSAGE,
   RECAPTCHA_UNAVAILABLE_MESSAGE,
   RecaptchaCancelledError,
   RecaptchaDisclosure,
@@ -1489,7 +1491,7 @@ const NativePayPal = ({
               throw new Error("PayPal did not return a billing address");
             }
             const billingAddress = {
-              country: address.country_code,
+              country: normalizePayPalCountryCode(address.country_code),
               zipCode: address.postal_code,
               state: address.admin_area_1,
             };
@@ -1512,7 +1514,7 @@ const NativePayPal = ({
                 kind: "oneTime",
                 orderId: data.orderID,
                 email: payer?.email_address ?? "",
-                country: address.country_code,
+                country: normalizePayPalCountryCode(address.country_code),
               },
               keepOnFile: null,
             };
@@ -1534,7 +1536,7 @@ const NativePayPal = ({
             assert(data.billingToken != null, "Billing token missing");
             const result = await createBillingAgreement(data.billingToken);
             const billingAddress = {
-              country: result.payer.payer_info.billing_address.country_code,
+              country: normalizePayPalCountryCode(result.payer.payer_info.billing_address.country_code),
               zipCode: result.payer.payer_info.billing_address.postal_code,
               state: result.payer.payer_info.billing_address.state,
             };
@@ -1549,7 +1551,7 @@ const NativePayPal = ({
               const address = result.shipping_address;
               dispatch({
                 type: "set-value",
-                country: address.country_code,
+                country: normalizePayPalCountryCode(address.country_code),
                 state: address.state || address.city,
                 zipCode: address.postal_code,
                 city: address.city,
@@ -1568,7 +1570,7 @@ const NativePayPal = ({
                 billingToken: data.billingToken,
                 agreementId: result.id,
                 email: result.payer.payer_info.email,
-                country: result.payer.payer_info.billing_address.country_code,
+                country: normalizePayPalCountryCode(result.payer.payer_info.billing_address.country_code),
               },
               keepOnFile: null,
             };
@@ -2205,7 +2207,12 @@ export const PaymentForm = ({
             // strands them with no way to complete checkout (see gumroad-private#927).
             if (e instanceof RecaptchaUnavailableError) {
               showAlert(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
-            } else if (!(e instanceof RecaptchaCancelledError)) {
+            } else if (e instanceof RecaptchaCancelledError) {
+              // The buyer closed the image challenge. By now a new card may already be saved
+              // (the setup step runs before the check), so a silent reset looks like the payment
+              // went through or was declined, when nothing was sent (gumroad-private#5742).
+              showAlert(RECAPTCHA_CANCELLED_MESSAGE, "warning");
+            } else {
               // A provider exception must not strand checkout after the wallet sheet closes.
               showAlert("We couldn't complete the security check. Please try again to finish your purchase.", "error");
             }

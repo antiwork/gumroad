@@ -19,7 +19,7 @@ class UrlRedirectsController < ApplicationController
   before_action :check_permissions, only: %i[show stream download_page
                                              hls_playlist download_subtitle_file subtitle_file_vtt read
                                              download_archive download_product_files
-                                             save_last_content_page play]
+                                             save_last_content_page play cast_source]
   before_action :require_product_build_player, only: :play
   before_action :hide_layouts, only: %i[
     show download_product_files smil hls_playlist download_subtitle_file subtitle_file_vtt
@@ -391,6 +391,20 @@ class UrlRedirectsController < ApplicationController
     render inertia: "UrlRedirects/Stream", props: UrlRedirectPresenter.new(url_redirect: @url_redirect, logged_in_user:).stream_page_props(product_file:)
   end
 
+  # Where a cast device (Chromecast, AirPlay) plays one video from, asked for when the buyer starts
+  # casting. See UrlRedirect#cast_source_for.
+  def cast_source
+    return e404_json unless @url_redirect.video_casting_enabled?
+
+    product_file = @url_redirect.product_file(params[:product_file_id])
+    return e404_json unless product_file&.streamable?
+
+    source = @url_redirect.cast_source_for(product_file)
+    return e404_json if source.nil?
+
+    render json: source
+  end
+
   def media_urls
     return render json: {} if params[:file_ids].blank?
 
@@ -551,14 +565,7 @@ class UrlRedirectsController < ApplicationController
     end
 
     def require_access_not_ended
-      purchase = @url_redirect.purchase
-      access_ended = @url_redirect.rental_expired? ||
-        (purchase.present? &&
-          (purchase.stripe_refunded ||
-            (purchase.chargeback_date.present? && !purchase.chargeback_reversed) ||
-            purchase.is_access_revoked ||
-            (purchase.subscription.present? && !purchase.subscription.grant_access_to_product?)))
-      return unless access_ended
+      return unless @url_redirect.access_ended?
 
       action_name == "media_urls" ? e404_json : e404
     end

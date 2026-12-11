@@ -450,6 +450,11 @@ describe PaypalCharge do
                                        card_visual: "paypal-gr-integspecs@gumroad.com")
       end
 
+      it "keeps the captured purchase unit, with its amount breakdown" do
+        expect(subject.purchase_unit).to eq(order_details["purchase_units"][0])
+        expect(subject.purchase_unit.dig("amount", "value")).to eq("19.50")
+      end
+
       it "keeps a decimal PayPal fee in exact minor units" do
         order_details["purchase_units"][0]["payments"]["captures"][0]["seller_receivable_breakdown"]["paypal_fee"]["value"] = "1.15"
 

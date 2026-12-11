@@ -3441,6 +3441,32 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "#serr_missing_info" do
+    it "lists the missing fields and links to the payment settings page" do
+      creator = create(:user)
+
+      mail = ContactingCreatorMailer.serr_missing_info(creator.id, ["date of birth", "ABN or TIN"])
+
+      expect(mail.to).to eq [creator.email]
+      expect(mail.subject).to eq "Complete your payment settings for Australian tax reporting"
+      expect(mail.body.encoded).to include "Australian Taxation Office"
+      expect(mail.body.encoded).to include "Sharing Economy Reporting Regime"
+      expect(mail.body.encoded).to include "before our next report"
+      expect(mail.body.encoded).to include "<li>Date of birth</li>"
+      expect(mail.body.encoded).to include "<li>ABN or TIN</li>"
+      expect(mail.body.encoded).to include settings_payments_url
+    end
+
+    it "is not sent to a suspended seller" do
+      creator = create(:user)
+      creator.update!(user_risk_state: "suspended_for_fraud")
+
+      mail = ContactingCreatorMailer.serr_missing_info(creator.id, ["phone"])
+
+      expect(mail.message).to be_a(ActionMailer::Base::NullMail)
+    end
+  end
+
   describe "#singapore_identity_verification_reminder" do
     it "has the correct subject and body with payments settings page url included" do
       creator = create(:user)

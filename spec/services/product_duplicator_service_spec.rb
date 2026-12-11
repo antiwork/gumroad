@@ -20,8 +20,8 @@ describe ProductDuplicatorService do
   end
 
   it "duplicates the product and marks the duplicate product as draft" do
-    file_params = [{ external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png" },
-                   { external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/manual.pdf" }]
+    file_params = [{ external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{seller.external_id}/pencil.png" },
+                   { external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{seller.external_id}/manual.pdf" }]
     product.save_files!(file_params)
 
     variant_category = create(:variant_category, title: "sizes", link: product)
@@ -669,6 +669,14 @@ describe ProductDuplicatorService do
             ] }
         ]
       )
+    end
+
+    it "keeps a content page's grid layout" do
+      create(:product_rich_content, entity: product, layout: "grid")
+
+      duplicate_product = ProductDuplicatorService.new(product.id).duplicate
+
+      expect(duplicate_product.alive_rich_contents.sole.layout).to eq("grid")
     end
 
     it "prunes a file embed group whose only child is a stale dead foreign embed" do

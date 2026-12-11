@@ -82,7 +82,12 @@ module WithProductFiles
         client_external_id = file_params.delete(:external_id)
         client_id = file_params.delete(:id)
         external_id = client_external_id || client_id
-        product_file = existing_files_by_external_id[external_id] || reusable_product_file_for(file_params, existing_files - directly_addressed_files - unreusable_files) || product_files.build(url: file_params[:url])
+        addressed_file = existing_files_by_external_id[external_id]
+        product_file = addressed_file || reusable_product_file_for(file_params, existing_files - directly_addressed_files - unreusable_files)
+        # An editor tab keeps the URL it loaded, so after a rename moved the object it still sends the old one.
+        file_params[:url] = addressed_file.url if addressed_file && stale_storage_url?(file_params[:url], addressed_file)
+        ensure_storage_url_owned!(file_params[:url], product_file)
+        product_file ||= product_files.build(url: file_params[:url])
         files_to_keep << product_file
 
         # Defaults to true so that usage sites of this function continue
@@ -293,6 +298,72 @@ module WithProductFiles
   end
 
   private
+    FOREIGN_STORAGE_URL_MESSAGE = "Please provide a valid file URL."
+
+    # The bucket is shared by every seller, and ProductFile only checks that a URL is in it. A save may
+    # point a row at a storage URL only when the owner or a collaborator on the product uploaded it (their own attachments/ folder) or
+    # already holds it (a file on another of their products or posts, or a Dropbox import). Rows that
+    # keep the URL they have are not checked, so files saved before this check keep working.
+    def ensure_storage_url_owned!(url, product_file)
+      return unless url.is_a?(String) && url.start_with?(S3_BASE_URL)
+      return if product_file && same_storage_url?(product_file.url, url)
+
+      owner = is_a?(Installment) ? user : link&.user
+      return if owner.nil?
+      return if storage_url_owned_by?(owner, url)
+
+      product_file ||= ProductFile.new(url:)
+      product_file.errors.add(:base, FOREIGN_STORAGE_URL_MESSAGE)
+      link&.errors&.add(:base, FOREIGN_STORAGE_URL_MESSAGE)
+      raise ActiveRecord::RecordInvalid.new(product_file)
+    end
+
+    # ProductFile#rename_in_storage moves a file to a key under a random folder (attachments/<guid>/),
+    # which the row then holds and the old URL no longer names. A URL the owner cannot use, sent for a
+    # row named by its id, is such a leftover when its key is in no account's upload folder: the row
+    # keeps the URL it has and the rest of the save goes through. A key in another account's folder,
+    # or outside attachments/, is never left by a rename and is still rejected.
+    def stale_storage_url?(url, product_file)
+      return false unless url.is_a?(String) && url.start_with?(S3_BASE_URL)
+      return false if product_file.url.blank? || same_storage_url?(product_file.url, url)
+
+      owner = is_a?(Installment) ? user : link&.user
+      return false if owner.nil? || storage_url_owned_by?(owner, url)
+
+      folder = storage_upload_folder(url)
+      folder.present? && !User.exists?(external_id: folder)
+    end
+
+    # The second segment of a well-formed attachments/ key: the uploader's external id, or a random
+    # guid for transfers, renames and older uploads.
+    def storage_upload_folder(url)
+      key = url.delete_prefix(S3_BASE_URL)
+      segments = key.split("/", -1)
+      clean_key = segments.none? { _1.empty? || _1 == "." || _1 == ".." } && !key.match?(/%2f|%5c|\\/i)
+      segments.second if clean_key && segments.length > 2 && segments.first == "attachments"
+    end
+
+    def storage_url_owned_by?(owner, url)
+      uploader_external_id = storage_upload_folder(url)
+      if uploader_external_id
+        return true if uploader_external_id == owner.external_id
+        # A collaborator edits the product from their own account, so their uploads sit in their own folder.
+        return true if link && collaborator_upload?(uploader_external_id)
+      end
+
+      ProductFile.where(url:).where(link_id: owner.links.select(:id)).or(ProductFile.where(url:).where(installment_id: owner.installments.select(:id))).exists? ||
+        owner.dropbox_files.where(s3_url: url).exists?
+    end
+
+    def collaborator_upload?(uploader_external_id)
+      uploader = User.alive.find_by(external_id: uploader_external_id)
+      uploader.present? && uploader.collaborator_for?(link)
+    end
+
+    def same_storage_url?(current_url, url)
+      current_url.present? && current_url.unicode_normalize(:nfc) == url.unicode_normalize(:nfc)
+    end
+
     # A submitted URL whose key is not in storage but whose other Unicode normalization form is:
     # keep the form that exists, so a differently-encoded filename cannot leave the row pointing
     # at nothing. Plain-ASCII keys have no variants, so they cost no storage lookup.
@@ -350,10 +421,39 @@ module WithProductFiles
         errors.add(:base, "Subtitle files must be sent as a list.")
         raise Link::LinkInvalid
       end
-      product_file.save_subtitle_files!(entries || {})
-    rescue ActiveRecord::RecordInvalid => e
-      errors.add(:base, e.message)
-      raise e
+      ensure_subtitle_urls_owned!(product_file, entries) if entries
+      begin
+        product_file.save_subtitle_files!(entries || {})
+      rescue ActiveRecord::RecordInvalid => e
+        errors.add(:base, e.message)
+        raise e
+      end
+    end
+
+    # Subtitles sit in the same shared bucket as the files they caption, so a new subtitle URL has to
+    # pass the same rule as a new file URL (see ensure_storage_url_owned!), or be a subtitle the owner
+    # already has on another file. A subtitle the file already has keeps its URL unchecked.
+    def ensure_subtitle_urls_owned!(product_file, entries)
+      owner = is_a?(Installment) ? user : link&.user
+      return if owner.nil?
+
+      kept_urls = product_file.subtitle_files.alive.map(&:url)
+      entries.each do |entry|
+        url = entry[:url]
+        next unless url.is_a?(String) && url.start_with?(S3_BASE_URL)
+        next if kept_urls.include?(url)
+        next if storage_url_owned_by?(owner, url) || subtitle_url_held_by?(owner, url)
+
+        subtitle_file = SubtitleFile.new(url:)
+        subtitle_file.errors.add(:base, FOREIGN_STORAGE_URL_MESSAGE)
+        errors.add(:base, FOREIGN_STORAGE_URL_MESSAGE)
+        raise ActiveRecord::RecordInvalid.new(subtitle_file)
+      end
+    end
+
+    def subtitle_url_held_by?(owner, url)
+      owner_files = ProductFile.where(link_id: owner.links.select(:id)).or(ProductFile.where(installment_id: owner.installments.select(:id)))
+      SubtitleFile.where(url:, product_file_id: owner_files.select(:id)).exists?
     end
 
     def reusable_product_file_for(file_params, existing_files)

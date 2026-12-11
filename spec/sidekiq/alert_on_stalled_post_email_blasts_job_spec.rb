@@ -164,6 +164,79 @@ describe AlertOnStalledPostEmailBlastsJob do
     end
   end
 
+  describe "quick scan" do
+    before { Feature.activate(:auto_resume_stalled_post_blasts) }
+    after { Feature.deactivate(:auto_resume_stalled_post_blasts) }
+
+    # A blast killed mid-send: started an hour ago, silent past EMAIL_ACTIVITY_THRESHOLD, still owed.
+    def killed_mid_send(requested_minutes_ago: 60, silent_minutes: 40, post: self.post, **attrs)
+      requested_at = requested_minutes_ago.minutes.ago
+      create(:post_email_blast, post:, requested_at:, started_at: requested_at, completed_at: nil, delivery_count: 800,
+                                first_email_delivered_at: requested_at, last_email_delivered_at: silent_minutes.minutes.ago, **attrs)
+    end
+
+    it "resumes a blast that went silent mid-send long before the stall threshold, without emailing" do
+      blast = killed_mid_send
+      stub_sidekiq
+
+      described_class.new.perform(described_class::QUICK_MODE)
+
+      expect(SendPostBlastEmailsJob).to have_received(:perform_async).with(blast.id)
+      expect($redis.exists?(RedisKey.stalled_blast_auto_resumed(blast.id))).to be(true)
+      expect(InternalNotificationWorker).not_to have_received(:perform_async)
+    end
+
+    it "leaves a blast alone while it still delivers, while a sender is visible, or before it ever delivered" do
+      sending = killed_mid_send(silent_minutes: 5)
+      busy = killed_mid_send
+      queued = killed_mid_send
+      never_delivered = create(:post_email_blast, post:, requested_at: 2.hours.ago, started_at: nil, completed_at: nil,
+                                                  first_email_delivered_at: nil, last_email_delivered_at: nil)
+      stub_sidekiq(busy: [busy.id], queued: [queued.id])
+
+      described_class.new.perform(described_class::QUICK_MODE)
+
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
+      [sending, busy, queued, never_delivered].each do |blast|
+        expect($redis.exists?(RedisKey.stalled_blast_auto_resumed(blast.id))).to be(false)
+      end
+    end
+
+    it "does not resume past the resume window or a blast already resumed once" do
+      old = killed_mid_send(requested_minutes_ago: (described_class::AUTO_RESUME_WINDOW + 1.hour).in_minutes.to_i)
+      resumed = killed_mid_send
+      $redis.set(RedisKey.stalled_blast_auto_resumed(resumed.id), Time.current.iso8601)
+      stub_sidekiq
+
+      described_class.new.perform(described_class::QUICK_MODE)
+
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
+      expect(InternalNotificationWorker).not_to have_received(:perform_async)
+      expect($redis.exists?(RedisKey.stalled_blast_auto_resumed(old.id))).to be(false)
+    end
+
+    it "holds a non-opener resend with no dead entry, as the full scan does" do
+      blast = killed_mid_send(recipient_filter: "unopened")
+      stub_sidekiq
+
+      described_class.new.perform(described_class::QUICK_MODE)
+
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
+      expect(InternalNotificationWorker).not_to have_received(:perform_async)
+      expect($redis.exists?(RedisKey.stalled_blast_auto_resumed(blast.id))).to be(false)
+    end
+
+    it "does nothing while the flag is off" do
+      Feature.deactivate(:auto_resume_stalled_post_blasts)
+      killed_mid_send
+      stub_sidekiq
+
+      described_class.new.perform(described_class::QUICK_MODE)
+
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
+    end
+  end
+
   describe "auto-resume" do
     context "when :auto_resume_stalled_post_blasts is active" do
       before { Feature.activate(:auto_resume_stalled_post_blasts) }

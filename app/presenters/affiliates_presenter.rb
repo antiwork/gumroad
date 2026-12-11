@@ -8,6 +8,12 @@ class AffiliatesPresenter
 
   PER_PAGE = 100
 
+  # The newest product assignment decides which affiliate the seller touched last, so it breaks
+  # ties after the sort key. Read as a subquery on the affiliate's row, never as a join: joined
+  # next to the purchases the list collects many rows per affiliate, so a page repeats some
+  # affiliates and drops others.
+  LAST_ASSIGNMENT_SQL = "(SELECT MAX(affiliates_links.updated_at) FROM affiliates_links WHERE affiliates_links.affiliate_id = affiliates.id) DESC"
+
   def initialize(pundit_user, query: nil, page: nil, sort: nil, should_get_affiliate_requests: false)
     @pundit_user = pundit_user
     @seller = pundit_user.seller
@@ -119,10 +125,7 @@ class AffiliatesPresenter
                             .sorted_by(**sort.to_h.symbolize_keys)
 
       affiliates = affiliates.joins(:affiliate_user).where("users.username LIKE :query OR users.email LIKE :query OR users.name LIKE :query", query: "%#{query.strip}%") if query
-      affiliates
-        .left_outer_joins(:product_affiliates)
-        .group(:id)
-        .order("MAX(affiliates_links.updated_at) DESC")
+      affiliates.order(Arel.sql(LAST_ASSIGNMENT_SQL))
     end
 
     def fetch_affiliate_requests

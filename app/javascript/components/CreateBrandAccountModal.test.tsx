@@ -39,7 +39,7 @@ const user = (flags: PayoutFlags): LoggedInUser => ({
   },
   promotedNavItems: [],
   lazyLoadOffscreenDiscoverImages: false,
-  dashboardOmnibar: false,
+  headerNav: false,
   ...flags,
 });
 

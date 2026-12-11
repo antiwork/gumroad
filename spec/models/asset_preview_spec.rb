@@ -56,6 +56,22 @@ describe AssetPreview do
       expect(preview.file.filename.to_s).to eq("cover")
     end
 
+    it "accepts a fifteenth cover and refuses the sixteenth" do
+      product = create(:product)
+      Link::MAX_PREVIEW_COUNT.pred.times { create(:asset_preview, link: product) }
+
+      # `valid?` on an unsaved row also trips the analysis check that needs a stored file,
+      # so the count is asserted on its own error, not on `be_valid`.
+      under = build(:asset_preview, link: product)
+      under.valid?
+      expect(under.errors[:base].join).not_to include("limit of")
+
+      create(:asset_preview, link: product)
+      over = build(:asset_preview, link: product)
+      over.valid?
+      expect(over.errors[:base].join).to include("limit of #{Link::MAX_PREVIEW_COUNT} previews")
+    end
+
     it "refuses a host whose DNS label is longer than the wire format allows, without fetching it" do
       allow(SsrfFilter).to receive(:get)
       preview = build(:asset_preview, link: create(:product), attach: false)

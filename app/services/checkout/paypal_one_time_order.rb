@@ -61,7 +61,7 @@ class Checkout::PaypalOneTimeOrder
 
     def paypal_available_for_product?
       return false if Feature.active?(:disable_paypal_sales)
-      return false if Feature.active?(:disable_nsfw_paypal_connect_sales) && product.rated_as_adult?
+      return false if Feature.active?(:disable_nsfw_paypal_connect_sales) && product.hides_paypal_as_adult?
       return false if Feature.active?(:disable_paypal_connect_sales)
 
       product.user.native_paypal_payment_enabled?

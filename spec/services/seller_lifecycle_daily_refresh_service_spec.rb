@@ -245,6 +245,21 @@ describe SellerLifecycleDailyRefreshService do
     expect(pages.size).to be > 1
   end
 
+  it "walks only the sellers inside a user id range, ends included" do
+    other = create(:user)
+    create(:product, user: other)
+    buy!(days_ago: 10)
+    low, high = [seller.id, other.id].minmax
+
+    pages = []
+    described_class.new(now: now, user_id_range: high..high).send(:each_batch_of_sellers) { |ids| pages << ids }
+    expect(pages.flatten).to eq([high])
+
+    pages = []
+    described_class.new(now: now, user_id_range: low..high).send(:each_batch_of_sellers) { |ids| pages << ids }
+    expect(pages.flatten).to include(low, high)
+  end
+
   it "writes one row per seller however often it runs" do
     buy!(days_ago: 10)
 
@@ -367,6 +382,39 @@ describe SellerLifecycleDailyRefreshService do
     refresh!
 
     expect(Marketing::HoldoutAssignment.where(program: Marketing::HoldoutAssignment::RELAUNCH_V1).count).to eq(0)
+  end
+
+  # gp#5671: the upsert of one batch is a write, and mysql2_proxy sends every later read on the
+  # thread to the primary for proxy_delay. Left unpinned, 24 shards of the nightly pass held the
+  # primary's ReadIOPS at its 16,000 ceiling and paged the read-IOPS alarm on 2026-12-11, so both
+  # the seller walk and each batch's reads ask for the replica explicitly.
+  it "reads the seller walk and each batch on the replica, not the primary" do
+    allow(ApplicationRecord).to receive(:replica_roles_configured?).and_return(true)
+    role = nil
+    allow(ApplicationRecord).to receive(:connected_to).and_wrap_original do |_method, **options, &block|
+      previous = role
+      role = options[:role]
+      block.call
+    ensure
+      role = previous
+    end
+    reads = []
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      sql = payload[:sql].to_s
+      next unless sql.match?(/\ASELECT/i)
+      reads << [sql, role]
+    end
+    begin
+      # A range walk, so the id enumeration runs as well as the batch reads.
+      described_class.call(now: now, user_id_range: 0..seller.id)
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    walk_and_batch = reads.select { |sql, _| sql.match?(/FROM `?links`?/i) || sql.match?(/FROM purchases/i) }
+    expect(walk_and_batch.map(&:first).grep(/FROM `?links`?/i)).not_to be_empty
+    expect(walk_and_batch.map(&:first).grep(/FROM purchases/i)).not_to be_empty
+    expect(walk_and_batch.map(&:last).uniq).to eq([:reading])
   end
 
   # gp#5447: a batch of exactly BATCH_SIZE sellers is where the GMV read timed out in production.

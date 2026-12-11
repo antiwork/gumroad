@@ -167,6 +167,34 @@ class User
       merchant_accounts.alive.charge_processor_alive.paypal.exists?
     end
 
+    # Profile fields that count when deciding whether to hide PayPal on the seller's products.
+    # The bio is left out: it is free text about the seller, and one word in it would hide PayPal
+    # on every product of the store.
+    PAYPAL_ADULT_KEYWORD_PROFILE_FIELDS = %i[name username].freeze
+
+    # The first of the given profile fields that holds an adult keyword, with the keyword, or nil.
+    # With the default fields, one match rates every product of the seller as adult
+    # (Link#has_adult_keywords?).
+    def adult_keyword_profile_match(fields = %i[name username bio])
+      fields.each do |field|
+        keyword = AdultKeywordDetector.matched_keyword(public_send(field))
+        return { field:, keyword: } if keyword
+      end
+      nil
+    end
+
+    # Why checkout hides PayPal on every product of this seller because the store is rated as
+    # adult content, or nil. CheckoutPresenter#supports_paypal hides PayPal on a product where
+    # Link#hides_paypal_as_adult? is true while disable_nsfw_paypal_connect_sales is active, and
+    # these seller-level reasons make it true for every product.
+    def store_adult_paypal_block
+      return unless Feature.active?(:disable_nsfw_paypal_connect_sales)
+      return if Feature.active?(:disable_paypal_sales)
+      return { field: :all_adult_products, keyword: nil } if all_adult_products?
+
+      adult_keyword_profile_match(PAYPAL_ADULT_KEYWORD_PROFILE_FIELDS)
+    end
+
     def pay_with_card_enabled?
       return true unless check_merchant_account_is_linked?
 

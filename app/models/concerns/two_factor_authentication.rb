@@ -44,6 +44,10 @@ module TwoFactorAuthentication
   end
 
   def token_authenticated?(authentication_token)
+    # ROTP raises ArgumentError when the OTP is not a String, and a forged form body
+    # such as `token[]=1` or `token[a]=1` parses to an Array or a Hash, so refuse
+    # anything that is not a String here rather than 500 on the login endpoint.
+    return false unless authentication_token.is_a?(String)
     return true if authenticate_otp(authentication_token, drift: TOKEN_VALIDITY).present?
 
     # Allow 000000 as valid authentication token in all non-production environments

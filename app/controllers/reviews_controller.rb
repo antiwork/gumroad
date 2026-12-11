@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class ReviewsController < ApplicationController
-  share_omnibar_navigation only: :index
-
   layout "inertia"
   before_action :authenticate_user!
   after_action :verify_authorized

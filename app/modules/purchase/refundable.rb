@@ -164,9 +164,14 @@ class Purchase
         if charge_refund.flow_of_funds.nil? && StripeChargeProcessor.charge_processor_id != charge_processor_id
           charge_refund.flow_of_funds = FlowOfFunds.build_simple_flow_of_funds(Currency::USD, -(gross_amount_cents.presence || gross_amount_refundable_cents))
         end
+        # A PayPal capture in a non-USD merchant account is refunded in that currency; keep
+        # what PayPal returned so receipts and invoices can state the purchase net of the
+        # refund in the currency it was charged in. Documents only: the refund is still
+        # booked from the USD flow of funds above.
+        document_refund = presentment_refund || (paypal_charge_currency_refund_snapshot(charge_refund) if paypal_order_purchase_unit_refund)
         refunded = refund_purchase!(charge_refund.flow_of_funds, refunding_user_id, charge_refund.refund, is_for_fraud,
                                     canonical_gross_refund_cents: (presentment_refund ? (gross_amount_cents.presence || gross_amount_refundable_cents) : nil),
-                                    presentment_refund:,
+                                    presentment_refund: document_refund,
                                     note: reason)
         unless refunded
           ErrorNotifier.notify("Processor refund succeeded but no local refund was recorded",
@@ -339,7 +344,7 @@ class Purchase
         # settled facts on the refund so treasury can reconcile the per-refund FX delta
         # against the canonical balance debit.
         settled_amount = flow_of_funds&.settled_amount
-        if settled_amount.present?
+        if settled_amount.present? && buyer_presentment?
           refund.presentment_settled_currency = settled_amount.currency
           refund.presentment_settled_amount_cents = settled_amount.cents
         end
@@ -693,6 +698,24 @@ class Purchase
   end
 
   private
+    # The charge-currency snapshot of a PayPal order refund, in the units of the purchase's
+    # charge-currency snapshot (Stripe charge subunits, see Purchase::PaypalChargeCurrencySnapshot).
+    # nil when PayPal did not report the amount or it cannot be matched; never raises, since
+    # the money has already moved.
+    def paypal_charge_currency_refund_snapshot(charge_refund)
+      reported_amount = charge_refund.refund.try(:amount)
+      return unless reported_amount.respond_to?(:value) && reported_amount.respond_to?(:currency_code)
+
+      currency = reported_amount.currency_code.to_s.downcase
+      units = BigDecimal(reported_amount.value.to_s) * StripeChargeProcessor.charge_subunit_to_unit(currency)
+      return unless units.finite? && units == units.to_i
+
+      Purchase::PresentmentRefund.from_paypal_charge_currency_refund(purchase: self, currency:, amount_cents: units.to_i)
+    rescue StandardError => e
+      ErrorNotifier.notify("PayPal charge currency refund snapshot failed", context: { purchase_id: id, error_class: e.class.name, error: e.message })
+      nil
+    end
+
     # Stripe reports the refunded amount in minor units; a PayPal order refund returns a money
     # object instead (`value` is a decimal string), so scale it and report the currency it was
     # refunded in rather than passing the object off as cents.

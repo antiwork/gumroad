@@ -27,6 +27,7 @@ import {
   isSubmitDisabled,
   paymentMethodTypesForMountCurrency,
   quoteWillBeFree,
+  normalizePayPalCountryCode,
   reduceCheckoutState,
   requiresPaymentElementReusablePaymentMethod,
   requiresReusablePaymentMethodForCardCollection,
@@ -2951,6 +2952,23 @@ describe("reduceCheckoutState", () => {
 
         expect(next.surcharges).toEqual({ type: "pending" });
         expect(next.state).toBe("QC");
+      });
+
+      it("reads PayPal's C2 code for mainland China as CN, so the tax location does not change", () => {
+        const next = reduceCheckoutState(
+          state({ status: { type: "starting" }, paymentMethod: "paypal", country: "CN", zipCode: "" }),
+          {
+            type: "set-paypal-billing-address",
+            country: normalizePayPalCountryCode("C2"),
+            zipCode: "",
+            fullName: "PayPal Buyer",
+          },
+        );
+
+        expect(next.country).toBe("CN");
+        expect(next.warning).toBeNull();
+        expect(next.surcharges.type).not.toBe("pending");
+        expect(next.status).toEqual({ type: "starting" });
       });
 
       it("does not interrupt a same-location PayPal approval", () => {

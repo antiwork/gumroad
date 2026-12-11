@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class WishlistsController < ApplicationController
-  share_omnibar_navigation only: :index
-
   include CustomDomainConfig, DiscoverCuratedProducts
   include PageMeta::Favicon
   include PageMeta::Wishlist

@@ -64,6 +64,7 @@ const props = (giftingDisabled: boolean, user: Partial<FormPageProps["user"]> = 
     paypal_disconnect_removes_payout_rail: false,
     paypal_disconnect_blocks_publishing: false,
     payout_setup_method: "bank_account",
+    adult_content_paypal_block: null,
   },
   connect_account_fee_info: { summary: "", items: [] },
 });

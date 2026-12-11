@@ -61,7 +61,7 @@ class ReceiptPresenter::ItemInfo
       return @_show_buyer_presentment_amounts if defined?(@_show_buyer_presentment_amounts)
 
       @_show_buyer_presentment_amounts =
-        presentment_currency_or_decide([purchase]).present? && purchase.buyer_presentment?
+        presentment_currency_or_decide([purchase]).present? && purchase.document_presentment.present?
     end
 
     def product_props
@@ -202,7 +202,7 @@ class ReceiptPresenter::ItemInfo
 
       {
         label: purchase.link.native_type === Link::NATIVE_TYPE_COFFEE ? "Donation" : "Product price",
-        value: show_buyer_presentment_amounts? ? purchase.formatted_buyer_presentment_price_per_unit : purchase.formatted_total_display_price_per_unit
+        value: show_buyer_presentment_amounts? ? purchase.formatted_document_price_per_unit : purchase.formatted_total_display_price_per_unit
       }
     end
 
@@ -211,7 +211,7 @@ class ReceiptPresenter::ItemInfo
 
       {
         label: "Tip",
-        value: show_buyer_presentment_amounts? ? purchase.formatted_buyer_presentment_tip : format_just_price_in_cents(purchase.tip.value_cents, purchase.displayed_price_currency_type),
+        value: show_buyer_presentment_amounts? ? purchase.formatted_document_tip : format_just_price_in_cents(purchase.tip.value_cents, purchase.displayed_price_currency_type),
       }
     end
 

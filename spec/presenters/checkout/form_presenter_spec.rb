@@ -40,6 +40,7 @@ describe Checkout::FormPresenter do
               paypal_disconnect_removes_payout_rail: false,
               paypal_disconnect_blocks_publishing: false,
               payout_setup_method: "paypal_email",
+              adult_content_paypal_block: nil,
             },
             connect_account_fee_info: {
               summary: "Your fees depend on how buyers find your product:",
@@ -307,6 +308,55 @@ describe Checkout::FormPresenter do
 
             expect(owner_presenter.form_props[:paypal_connect][:paypal_disconnect_removes_payout_rail]).to eq(false)
           end
+        end
+      end
+
+      describe "adult_content_paypal_block" do
+        let(:block) { owner_presenter.form_props[:paypal_connect][:adult_content_paypal_block] }
+
+        context "when PayPal is hidden on adult products" do
+          before { Feature.activate(:disable_nsfw_paypal_connect_sales) }
+
+          it "names the profile field and keyword that hide PayPal on every product" do
+            seller.update!(name: "Boudoir Studio")
+            product = create(:product, user: seller, name: "Logo pack", description: "Vector logos")
+
+            expect(product.hides_paypal_as_adult?).to eq(true)
+            expect(block).to eq(field: :name, keyword: "boudoir")
+          end
+
+          it "is nil when only the bio holds an adult keyword, since the bio does not hide PayPal" do
+            seller.update!(bio: "Graphic design, Lingerie Manufacturer/sales, printing")
+            product = create(:product, user: seller, name: "Logo pack", description: "Vector logos")
+
+            expect(product.hides_paypal_as_adult?).to eq(false)
+            expect(block).to be_nil
+          end
+
+          it "says the whole store is rated adult when every product is marked adult" do
+            seller.update!(all_adult_products: true)
+
+            expect(block).to eq(field: :all_adult_products, keyword: nil)
+          end
+
+          it "is nil when only a product, not the store, is rated adult" do
+            create(:product, user: seller, is_adult: true)
+
+            expect(block).to be_nil
+          end
+
+          it "is nil when PayPal sales are off for everyone" do
+            Feature.activate(:disable_paypal_sales)
+            seller.update!(name: "Boudoir Studio")
+
+            expect(block).to be_nil
+          end
+        end
+
+        it "is nil when PayPal is not hidden on adult products" do
+          seller.update!(name: "Boudoir Studio")
+
+          expect(block).to be_nil
         end
       end
     end

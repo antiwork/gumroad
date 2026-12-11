@@ -741,6 +741,13 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "[Action Required] Complete the identity verification to avoid account closure"
   end
 
+  def serr_missing_info(user_id, missing)
+    @seller = User.find(user_id)
+    return do_not_send unless @seller.account_active?
+    @missing = missing
+    @subject = "Complete your payment settings for Australian tax reporting"
+  end
+
   def stripe_remediation(user_id)
     @seller = User.find(user_id)
     return do_not_send unless @seller.account_active?

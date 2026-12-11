@@ -83,7 +83,7 @@ module Gumroad
     config.active_support.cache_format_version = 7.1
     config.active_storage.variant_processor = :mini_magick
 
-    # Tax IDs and bank account numbers (see StrongboxRsaDecryptor). These settings override what Rails
+    # Keys for the encrypted tax IDs and bank account numbers. These settings override what Rails
     # reads from credentials, so the names nest under the active_record_encryption: block that
     # bin/rails db:encryption:init prints; development and test set them in .env.
     config.active_record.encryption.primary_key = GlobalConfig.get("ACTIVE_RECORD_ENCRYPTION__PRIMARY_KEY")

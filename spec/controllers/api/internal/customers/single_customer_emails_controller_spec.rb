@@ -391,7 +391,7 @@ describe Api::Internal::Customers::SingleCustomerEmailsController do
       end
 
       params = request_params.merge(
-        files: [{ external_id: SecureRandom.uuid, url: "#{S3_BASE_URL}attachments/12345/abcd12345/original/manual.pdf" }]
+        files: [{ external_id: SecureRandom.uuid, url: "#{S3_BASE_URL}attachments/#{seller.external_id}/abcd12345/original/manual.pdf" }]
       )
 
       post :create, params: params, as: :json

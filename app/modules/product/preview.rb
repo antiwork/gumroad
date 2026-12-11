@@ -3,7 +3,7 @@
 module Product::Preview
   extend ActiveSupport::Concern
 
-  MAX_PREVIEW_COUNT = 8
+  MAX_PREVIEW_COUNT = 15
 
   # If the preview height is not defined or too small we will default to this value, this makes sure we display a large enough preview
   # image in the users library

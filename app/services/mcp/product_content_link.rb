@@ -77,7 +77,7 @@ module Mcp
         return unless (price_order(owner) <=> price_order(holder)) <= 0
 
         holder.alive_rich_contents.order(:position).map do |page|
-          { title: page.title, description: page.description.deep_dup, position: page.position }
+          { title: page.title, description: page.description.deep_dup, position: page.position, layout: page.layout }
         end
       end
 

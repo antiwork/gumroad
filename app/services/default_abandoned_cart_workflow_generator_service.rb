@@ -18,6 +18,14 @@ class DefaultAbandonedCartWorkflowGeneratorService
   def generate
     return if seller.workflows.abandoned_cart_type.exists?
 
+    # Installment#publish! raises for a seller who has not confirmed their email address, and that
+    # raise rolled the whole creation back, so the seller got no abandoned cart workflow at any
+    # completed payout (GUMROAD-2E5). Nothing is created for them; their next completed payout after
+    # they confirm comes back through here and creates it as usual. A draft is not the answer: this
+    # service has no marker of its own, so a later publish could not tell the generated workflow
+    # from a draft the seller saved themselves and never published.
+    return unless seller.confirmed?
+
     ActiveRecord::Base.transaction do
       workflow = seller.workflows.abandoned_cart_type.create!(name: WORKFLOW_NAME)
       installment = workflow.installments.create!(

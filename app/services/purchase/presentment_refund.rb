@@ -86,11 +86,35 @@ class Purchase::PresentmentRefund
     DerivedRefund.new(canonical_gross_refund_cents:, presentment_refund:)
   end
 
+  # The charge-currency snapshot of a refund that PayPal took back from a capture in the
+  # seller's PayPal merchant account currency (see Purchase::PaypalChargeCurrencySnapshot).
+  # It is for receipts and invoices only: the refund is booked in canonical USD cents as
+  # before, and the snapshot records what PayPal actually returned to the buyer, so the
+  # documents can state the purchase net of refunds in the currency PayPal charged.
+  # Returns nil — and the documents fall back to USD — when the purchase has no charge-
+  # currency snapshot, PayPal refunded in another currency, a prior refund has no snapshot,
+  # or the amount exceeds what remains.
+  def self.from_paypal_charge_currency_refund(purchase:, currency:, amount_cents:)
+    return nil if purchase.buyer_presentment?
+
+    presentment = purchase.document_presentment
+    amount_cents = amount_cents.to_i
+    return nil if presentment.blank? || amount_cents <= 0
+    return nil unless currency.to_s.downcase == presentment.presentment_currency
+
+    prior_refunds = purchase.refunds.effective.to_a
+    return nil if prior_refunds.any? { _1.presentment_amount_cents.to_i <= 0 || _1.presentment_currency != presentment.presentment_currency }
+    return nil if amount_cents > presentment.presentment_total_cents - prior_refunds.sum { _1.presentment_amount_cents.to_i }
+
+    new(purchase:, canonical_gross_refund_cents: 0, presentment:).result_for_presentment_amount(amount_cents)
+  end
+
   attr_reader :purchase, :canonical_gross_refund_cents
 
-  def initialize(purchase:, canonical_gross_refund_cents:)
+  def initialize(purchase:, canonical_gross_refund_cents:, presentment: nil)
     @purchase = purchase
     @canonical_gross_refund_cents = canonical_gross_refund_cents.to_i
+    @presentment = presentment
   end
 
   def result
@@ -156,7 +180,7 @@ class Purchase::PresentmentRefund
 
   private
     def purchase_presentment
-      purchase.purchase_presentment
+      @presentment || purchase.purchase_presentment
     end
 
     def refunds_remaining_presentment_amount?

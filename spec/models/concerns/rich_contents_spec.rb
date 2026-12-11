@@ -22,6 +22,15 @@ describe RichContents do
                                                   ])
         end
 
+        it "adds the layout to a grid page only" do
+          rich_content1.update!(layout: "grid")
+
+          grid_page, list_page = product.rich_content_json.partition { _1[:id] == rich_content1.external_id }.map(&:sole)
+
+          expect(grid_page[:layout]).to eq("grid")
+          expect(list_page).not_to have_key(:layout)
+        end
+
         context "when `has_same_rich_content_for_all_variants` is true" do
           before do
             product.update!(has_same_rich_content_for_all_variants: true)

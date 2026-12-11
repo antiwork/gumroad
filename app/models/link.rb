@@ -1564,9 +1564,7 @@ class Link < ApplicationRecord
   end
 
   def has_adult_keywords?
-    [name, description, user.name, user.username, user.bio].any? do |text|
-      AdultKeywordDetector.adult?(text)
-    end
+    AdultKeywordDetector.adult?(name) || AdultKeywordDetector.adult?(description) || user.adult_keyword_profile_match.present?
   end
   alias_method :has_adult_keywords, :has_adult_keywords?
 
@@ -1629,6 +1627,17 @@ class Link < ApplicationRecord
 
   def rated_as_adult?
     is_adult? || user.all_adult_products? || has_adult_keywords?
+  end
+
+  # Whether checkout hides PayPal on this product while disable_nsfw_paypal_connect_sales is
+  # active. Same as rated_as_adult?, except that an adult keyword in the seller's bio does not
+  # count: the bio is about the seller, not the product, and would hide PayPal on every product.
+  def hides_paypal_as_adult?
+    is_adult? ||
+      user.all_adult_products? ||
+      AdultKeywordDetector.adult?(name) ||
+      AdultKeywordDetector.adult?(description) ||
+      user.adult_keyword_profile_match(User::PAYPAL_ADULT_KEYWORD_PROFILE_FIELDS).present?
   end
 
   def has_customizable_price_option?

@@ -96,6 +96,67 @@ describe "PurchaseInstallments", :vcr do
       expect(Purchase.product_installments(purchase_ids: [purchase.id])).to be_empty
     end
 
+    it "drives the emailed seller post reload from the buyer's email_infos rows" do
+      # `email_infos` carries one row per email sent, so a post with a large
+      # recipient list turns it into a fan-out table. Reached from
+      # `installments` the optimizer walks every recipient row of every
+      # candidate post and that reload dominates the request. The buyer's own
+      # rows are the small side, so the reload has to start from them.
+      purchase = create(:free_purchase)
+      post = create(:seller_installment, seller: purchase.seller, published_at: 10.minutes.ago,
+                                         message: "emailed message body")
+      create(:creator_contacting_customers_email_info_sent, purchase:, installment: post)
+
+      statements = []
+      callback = ->(*, payload) { statements << payload[:sql] if payload[:sql].to_s.match?(/\bemail_infos\b/) }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        Purchase.product_installments(purchase_ids: [purchase.id])
+      end
+
+      reload = statements.find { |sql| sql.include?("installments.*") && sql.include?("email_infos.sent_at") }
+      expect(reload).to be_present
+      expect(reload).to include("FROM (SELECT")
+    end
+
+    it "returns one post per (purchase, installment) pair in the emailed seller reload" do
+      # The reload reads the buyer's email_info rows, so a buyer who was emailed
+      # the same post for two of their purchases gets that post twice, exactly as
+      # when the query drove from `installments`. Nothing dedupes here: the
+      # caller keys the posts by purchase.
+      product = create(:product)
+      first_purchase = create(:free_purchase, link: product)
+      second_purchase = create(:free_purchase, link: product)
+      post = create(:seller_installment, seller: product.user, published_at: 10.minutes.ago)
+      [first_purchase, second_purchase].each do |purchase|
+        create(:creator_contacting_customers_email_info_sent, purchase:, installment: post)
+      end
+
+      posts = Purchase.product_installments(purchase_ids: [first_purchase.id, second_purchase.id])
+
+      expect(posts.map(&:id)).to eq([post.id, post.id])
+    end
+
+    it "drops an emailed seller post that was unpublished after the filter pass" do
+      # The reload re-asserts the scope's live predicates, so a post the buyer's
+      # filter pass accepted but which was unpublished in between cannot reach
+      # the sort with a stale published_at.
+      purchase = create(:free_purchase)
+      post = create(:seller_installment, seller: purchase.seller, published_at: 10.minutes.ago)
+      create(:creator_contacting_customers_email_info_sent, purchase:, installment: post)
+
+      # The scope serves both passes, so only unpublish on the second one: the
+      # post stays live for the filter pass and is gone when the reload runs,
+      # which is the race this example is about.
+      calls = 0
+      allow(Installment).to receive(:seller_posts_with_sent_emails).and_wrap_original do |original, *args|
+        calls += 1
+        post.update_columns(published_at: nil) if calls == 2
+        original.call(*args)
+      end
+
+      expect(Purchase.product_installments(purchase_ids: [purchase.id])).to be_empty
+    end
+
     it "loads each purchase's filter inputs once for the batch" do
       # The buyer filter reads `variant_attributes` and the license chain
       # (subscription -> original_purchase -> license for a renewal charge), so the
@@ -137,6 +198,40 @@ describe "PurchaseInstallments", :vcr do
       expect(per_purchase_lookups).to be_empty,
                                       "expected the batch to be preloaded, got per-purchase lookups:\n#{per_purchase_lookups.join("\n")}"
       expect(installments.map(&:id)).to eq([visible_post.id])
+    end
+
+    it "resolves 'hasn't bought' permalinks once for the whole batch instead of once per post" do
+      # Each seller post with a "hasn't bought X" filter needs those permalinks
+      # resolved to link ids before its exclusion probe can run. Resolving them
+      # inside the per-post filter pass issues one single-permalink `Link` read
+      # per (post, purchase) pair, which is what timed a mobile library read out
+      # at the 120s Rack::Timeout ceiling in production (97 identical single-
+      # permalink reads inside one request's last 100 SQL statements). One
+      # lookup for the batch is all it takes.
+      product = create(:product)
+      purchase = create(:free_purchase, link: product)
+      not_bought_products = Array.new(30) { create(:product, user: product.user).unique_permalink }
+      posts = Array.new(30) do |index|
+        post = create(:seller_installment, seller: product.user, published_at: (index + 1).minutes.ago,
+                                           not_bought_products: [not_bought_products[index]])
+        create(:creator_contacting_customers_email_info_sent, purchase:, installment: post)
+        post
+      end
+
+      permalink_lookups = []
+      counter = lambda do |*, payload|
+        sql = payload[:sql].to_s
+        permalink_lookups << sql if sql.include?("FROM `links` WHERE `links`.`unique_permalink`")
+      end
+
+      installments = nil
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+        installments = Purchase.product_installments(purchase_ids: [purchase.id])
+      end
+
+      expect(installments.map(&:id)).to match_array(posts.map(&:id))
+      expect(permalink_lookups.size).to be <= 1,
+                                        "expected the batch to resolve 'hasn't bought' permalinks once, got #{permalink_lookups.size} reads:\n#{permalink_lookups.first(5).join("\n")}"
     end
 
     context "when purchased product(s) have should_show_all_posts enabled" do
