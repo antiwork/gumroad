@@ -10,7 +10,7 @@ class ProductFilesArchive < ApplicationRecord
   belongs_to :variant, optional: true
   has_and_belongs_to_many :product_files
 
-  after_create_commit :generate_zip_archive!
+  after_create_commit :enqueue_initial_zip_archive!
 
   state_machine :product_files_archive_state, initial: :queueing do
     before_transition any => :in_progress, do: :set_digest
@@ -87,16 +87,19 @@ class ProductFilesArchive < ApplicationRecord
     case archive&.product_files_archive_state
     when "queueing", "in_progress" then { status: "preparing" }
     when "too_large" then { status: "failed", reason: "too_large" }
-    else { status: GenerateProductFilesArchivesJob.queued_for?(owner, folder_id) ? "preparing" : "failed" }
+    else
+      # The reservation can outlive the first build. Only a failed row due for a rebuild can use it.
+      pending = (archive.nil? || archive.failed_rebuild_due?) && GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
+      { status: pending ? "preparing" : "failed" }
     end
   end
 
-  def generate_zip_archive!
-    # Someone is waiting on a folder ZIP, so it skips the delay that debounces saves and the queues
-    # that payment jobs run on.
-    return UpdateProductFilesArchiveWorker.set(queue: FOLDER_ARCHIVE_QUEUE).perform_async(id) if folder_archive?
-
-    UpdateProductFilesArchiveWorker.perform_in(5.seconds, id)
+  def generate_zip_archive!(delay: nil)
+    if folder_archive?
+      UpdateProductFilesArchiveWorker.set(queue: FOLDER_ARCHIVE_QUEUE).perform_in(delay || 0, id)
+    else
+      UpdateProductFilesArchiveWorker.perform_in(delay || 5.seconds, id)
+    end
   end
 
   # A failed folder ZIP stops blocking a new build once its cooldown has passed.
@@ -169,6 +172,16 @@ class ProductFilesArchive < ApplicationRecord
   end
 
   private
+    def enqueue_initial_zip_archive!
+      generate_zip_archive!
+    rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
+      if folder_archive?
+        # The row has committed. Leave it eligible for a later poll if the worker did not start.
+        with_lock { mark_failed! if alive? && queueing? }
+      end
+      raise
+    end
+
     # The rich content digest names every embedded file, whether or not it can be zipped, so it
     # does not change when a file is switched to or from stream-only.
     def archivable_files_changed?(new_files)

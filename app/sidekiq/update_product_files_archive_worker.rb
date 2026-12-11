@@ -85,7 +85,9 @@ class UpdateProductFilesArchiveWorker
     @lock_key = self.class.lock_key(product_files_archive_id)
     @lock_token = SecureRandom.uuid
     unless $redis.set(@lock_key, @lock_token, nx: true, ex: LOCK_TTL.to_i)
-      self.class.perform_in(LOCKED_RETRY_DELAY, product_files_archive_id)
+      ApplicationRecord.connected_to(role: :writing) do
+        ProductFilesArchive.alive.find_by(id: product_files_archive_id)&.generate_zip_archive!(delay: LOCKED_RETRY_DELAY)
+      end
       return
     end
 
