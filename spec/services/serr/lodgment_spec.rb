@@ -14,9 +14,9 @@ describe Serr::Lodgment do
 
   before do
     [complete_seller, seller_without_phone].each do |seller|
-      create(:user_compliance_info, user: seller, country: "Australia", state: "Victoria", city: "Melbourne", zip_code: "3000",
+      create(:user_compliance_info, user: seller, created_at: Time.utc(2024, 12, 1), country: "Australia", state: "Victoria", city: "Melbourne", zip_code: "3000",
                                     phone: seller == complete_seller ? "0398765432" : nil)
-      create(:australian_bank_account, user: seller)
+      create(:australian_bank_account, user: seller, created_at: Time.utc(2024, 12, 1))
       create(:purchase, link: create(:product, user: seller), seller:, price_cents: 2_000, purchase_state: "successful",
                         created_at: Time.utc(2025, 2, 1))
     end

@@ -27,8 +27,9 @@ class Serr::ReportBuilder
   Phone = Data.define(:country_code, :area_code, :landline, :mobile)
   # kind is :domestic (BSB + account), :international (bank id + account) or :online (e.g. PayPal).
   FinancialAccount = Data.define(:kind, :name, :bank_identifier, :account_identifier)
-  # A quarter of the reporting period; amounts are already in AUD.
-  Transaction = Data.define(:period_start, :period_end, :gross_aud, :fees_aud, :activity_count)
+  # A quarter of the reporting period; amounts are already in AUD. gross_aud includes gst_aud, the
+  # Australian GST collected on the sales.
+  Transaction = Data.define(:period_start, :period_end, :gross_aud, :gst_aud, :fees_aud, :activity_count)
   Seller = Data.define(:id, :individual, :first_name, :last_name, :birthday, :organisation_name,
                        :abn, :tin, :tin_country_code, :email, :phone, :address,
                        :financial_account, :transactions)
@@ -190,6 +191,7 @@ class Serr::ReportBuilder
         xml.PeriodEndD(transaction.period_end.iso8601)
         xml.MiscellaneousFunctionalCurrencyC(CURRENCY)
         xml.IncomeGrossA(money(transaction.gross_aud))
+        xml.GoodsAndServicesTaxPayableA(money(transaction.gst_aud)) unless transaction.gst_aud.to_d.round(2).zero?
         xml.MiscellaneousActivityConductedCt(transaction.activity_count)
         xml.ExpenseFeesCommissionsA(money(transaction.fees_aud))
       end
