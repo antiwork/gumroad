@@ -1581,14 +1581,14 @@ describe("a finished upload that no submitted page embeds", () => {
     });
   };
 
-  it("says the file was not added to a page instead of reporting a plain save", async () => {
+  it("says the file is not on a page instead of reporting a plain save", async () => {
     await renderEditor();
     setTierA([uploadedFile], [body]);
 
     await save();
 
     expect(showAlert).toHaveBeenCalledWith(
-      "Changes saved, but 1 file was not added to a page. Add it to a page and save again to keep it.",
+      "Changes saved, except 1 file that isn't on a page. Add it to a page, then save again.",
       "warning",
     );
   });
@@ -1601,7 +1601,7 @@ describe("a finished upload that no submitted page embeds", () => {
     await save();
 
     expect(showAlert).toHaveBeenCalledWith(
-      "Changes saved, but 2 files were not added to a page. Add them to a page and save again to keep them. The following offer code is invalid: SAVE10.",
+      "Changes saved, except 2 files that aren't on a page. Add them to a page, then save again. The following offer code is invalid: SAVE10.",
       "warning",
     );
   });
@@ -1612,7 +1612,7 @@ describe("a finished upload that no submitted page embeds", () => {
 
     await save();
 
-    expect(showAlert).not.toHaveBeenCalledWith(expect.stringContaining("not added to a page"), "warning");
+    expect(showAlert).not.toHaveBeenCalledWith(expect.stringContaining("isn't on a page"), "warning");
   });
 
   it("keeps quiet about an upload still in flight, which holds Save anyway", async () => {

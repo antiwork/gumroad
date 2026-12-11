@@ -867,20 +867,24 @@ const ProductEditPage = (props: Props) => {
       });
 
       const sentPages = allScopedRichContentPages(productSent).map(({ page }) => page);
+      const fileCount = (count: number) => (count === 1 ? "1 file" : `${count} files`);
       const failedUploadCount = embeddedFailedUploadIds(productSent.files, sentPages).size;
-      const failedUploadNote =
-        failedUploadCount > 0
-          ? `Changes saved, except ${failedUploadCount === 1 ? "1 file" : `${failedUploadCount} files`} that did not upload.`
-          : null;
       // A finished upload whose block the save did not carry is dropped from the product; the seller
       // saw a complete file row, so this must never pass as a plain "Changes saved!" (gp#2502).
       const unsentUploadCount = unsentUploadFileIds(productSent).size;
-      const unsentUploadNote =
-        unsentUploadCount > 0
-          ? `Changes saved, but ${unsentUploadCount === 1 ? "1 file was" : `${unsentUploadCount} files were`} not added to a page. Add ${unsentUploadCount === 1 ? "it" : "them"} to a page and save again to keep ${unsentUploadCount === 1 ? "it" : "them"}.`
-          : null;
+      // One sentence for both shortfalls: two "Changes saved" clauses in a row read as two saves.
+      const uploadShortfalls = [
+        ...(failedUploadCount > 0 ? [`${fileCount(failedUploadCount)} that did not upload`] : []),
+        ...(unsentUploadCount > 0
+          ? [`${fileCount(unsentUploadCount)} that ${unsentUploadCount === 1 ? "isn't" : "aren't"} on a page`]
+          : []),
+      ];
       const uploadNote =
-        [failedUploadNote, unsentUploadNote].filter((note): note is string => note !== null).join(" ") || null;
+        uploadShortfalls.length > 0
+          ? `Changes saved, except ${uploadShortfalls.join(" and ")}.${
+              unsentUploadCount > 0 ? ` Add ${unsentUploadCount === 1 ? "it" : "them"} to a page, then save again.` : ""
+            }`
+          : null;
       if (response.warning_message)
         showAlert(uploadNote ? `${uploadNote} ${response.warning_message}` : response.warning_message, "warning");
       else {
