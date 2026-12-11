@@ -31,6 +31,7 @@ import json
 import os
 import re
 import sys
+import time
 
 TRAILER = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):[ \t]+(\S.*)$")
 PLACEHOLDER = re.compile(r"^<[^>]*>$|^(tbd|todo|n/a|na|\?+|-+|\.\.\.)$", re.I)
@@ -75,6 +76,14 @@ WORD = r"(?:[A-Z]?[a-z]+(?![a-z])|[A-Z]{2,}(?![A-Za-z])|[A-Z]{2,}(?=[A-Z][a-z])|
 SEGMENT = rf"[-_]*{WORD}(?:[-_]*{WORD})*[-_]*"
 PATH = re.compile(rf"/?{SEGMENT}(?:/{SEGMENT})+/?")
 
+# One letter and a pile of digits between two boundaries (`Z111111`, `a0004321`) is how a random
+# token looks after it is split by separators, and no path in this repository has one: of the 8663
+# tracked paths of 48 characters or more, a segment of a letter and three or more digits appears in
+# none (measured 2026-12-11). The density check alone does not catch it, because a run that repeats
+# a short piece (`Z111111` joined by `_`) changes between letters and digits on about 12% of its
+# characters, under the 15% line, and a run repeated often enough must not become a path.
+PILE = re.compile(r"(?:^|[/_.-])[A-Za-z]\d{3,}(?=$|[/_.-])")
+
 
 def reads_as_words(run):
     """True when the run is a path, and it changes between letters and digits or lower and upper
@@ -83,8 +92,12 @@ def reads_as_words(run):
     The shape alone is not enough: about 2% of random base64 tokens happen to split into word-shaped
     pieces (`8GxIsrtZAGIy_fQ1/oTw2t1VX5VvbEU4s`), and those must still be refused. The densest path
     in this repository scores 0.10 and the sparsest random token of sixty characters scores 0.19, so
-    the threshold sits in the middle of an empty band."""
+    the threshold sits in the middle of an empty band. A repeated short piece stays under that
+    threshold however often it repeats, which is why a segment of one letter and digits is refused
+    outright."""
     if not PATH.fullmatch(run):
+        return False
+    if PILE.search(run):
         return False
     changes = 0
     for before, after in zip(run, run[1:]):
@@ -233,7 +246,8 @@ def self_test():
         ("partial path is fine", f"Text.\n\n{block}\nAI-Prompt: Edit app/views/affiliate_mailer/_notify_affiliate_footer.html.erb.", True),
         ("no backtracking on a long word run", f"Text.\n\n{block}\nAI-Prompt: See app/{'a' * 80}1A.", False),
         ("wordy random token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {WORDY_RUN} now.", False),
-        ("ambiguous digit run", f"Text.\n\n{block}\nAI-Prompt: See app/{'A' + '1' * 200} now.", False),
+        ("ambiguous digit run", f"Text.\n\n{block}\nAI-Prompt: See app/{'Z' + '1' * 200} now.", False),
+        ("repeated short piece", f"Text.\n\n{block}\nAI-Prompt: Sign it with {'_'.join(['Z' + '1' * 6] * 12)} now.", False),
         ("long token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {RANDOM_RUN} now.", False),
         ("long token with slashes", f"Text.\n\n{block}\nAI-Prompt: Sign it with {SLASHED_RUN} now.", False),
         ("amount is fine", f"Text.\n\n{block}\nAI-Prompt: Cap the build at 500 MB and 25000 rows a day.", True),
@@ -241,6 +255,15 @@ def self_test():
     failed = [name for name, body, want in cases if check(body)[0] is not want]
     if not check("", draft=True)[0]:
         failed.append("draft is skipped")
+    # The path rule must stay linear: a run it has to refuse, made of a repeated piece that every
+    # alternative in WORD can split in many ways, has to come back at once. The old `[A-Z]\d+`
+    # without `(?!\d)` took over 120 s on this shape, which the case list above cannot see because
+    # it only asks yes or no.
+    started = time.perf_counter()
+    reads_as_words("app/" + "_".join(["Z" + "1" * 6] * 400))
+    elapsed = time.perf_counter() - started
+    if elapsed > 0.1:
+        failed.append(f"path rule took {elapsed:.3f} s on a long run")
     if failed:
         print("self-test FAILED: " + ", ".join(failed))
         return 1
