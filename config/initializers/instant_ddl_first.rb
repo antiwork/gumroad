@@ -105,7 +105,12 @@ module InstantDdlFirst
     rescue ActiveRecord::StatementInvalid => e
       raise unless not_instant?(e)
 
-      log("Not an instant operation (#{mysql_errno(e)}), falling back to pt-online-schema-change: ALTER TABLE #{table} #{updates}")
+      if mysql_errno(e) == ER_LOCK_WAIT_TIMEOUT
+        log("Metadata lock still unavailable after #{LOCK_TIMEOUT_ATTEMPTS} tries (#{ER_LOCK_WAIT_TIMEOUT}), " \
+            "falling back to pt-online-schema-change: ALTER TABLE #{table} #{updates}")
+      else
+        log("Not an instant operation (#{mysql_errno(e)}), falling back to pt-online-schema-change: ALTER TABLE #{table} #{updates}")
+      end
       false
     end
 

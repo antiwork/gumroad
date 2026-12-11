@@ -109,6 +109,23 @@ describe InstantDdlFirst do
       expect(columns_of(table)).not_to include("seller_notified_at")
     end
 
+    it "says the lock stayed unavailable, not that the operation cannot be instant, when it gives up" do
+      allow(connection).to receive(:execute).and_wrap_original do |original, *args|
+        raise lock_wait_timeout_error if args.first.to_s.include?("ALGORITHM=INSTANT")
+
+        original.call(*args)
+      end
+      messages = []
+      allow(described_class).to receive(:log) { |message| messages << message }
+
+      described_class.attempt(table, "ADD COLUMN seller_notified_at datetime(6)")
+
+      expect(messages.last).to start_with(
+        "Metadata lock still unavailable after #{InstantDdlFirst::LOCK_TIMEOUT_ATTEMPTS} tries (1205), falling back to pt-online-schema-change"
+      )
+      expect(messages).not_to include(a_string_including("Not an instant operation"))
+    end
+
     it "restores the session lock_wait_timeout even when every try times out" do
       before_value = connection.select_value("SELECT @@SESSION.lock_wait_timeout")
       allow(connection).to receive(:execute).and_wrap_original do |original, *args|
