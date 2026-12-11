@@ -426,6 +426,7 @@ const FileGroupDownloadAllButton = ({
   const downloadInfo = useFilesAndFoldersDownloadInfo();
   const { token } = usePurchaseInfo();
   const [isDownloading, setIsDownloading] = React.useState(false);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
 
   const firstDownloadableFile = files[0];
   const contentFiles = useContentFiles();
@@ -435,7 +436,7 @@ const FileGroupDownloadAllButton = ({
     <Popover>
       <PopoverAnchor>
         <PopoverTrigger disabled={isDownloading} contentEditable={false} asChild>
-          <Button>
+          <Button ref={triggerRef}>
             Download all
             <ChevronDown className="size-5" />
           </Button>
@@ -463,6 +464,7 @@ const FileGroupDownloadAllButton = ({
                     id: `${token}/${folderId}`,
                     name: folderName,
                     fetchStatus: () => downloadInfo.getFolderArchive(folderId),
+                    returnFocusTo: triggerRef.current,
                   })
                 }
               >

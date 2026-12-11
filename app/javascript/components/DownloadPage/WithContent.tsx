@@ -380,7 +380,7 @@ export const WithContent = ({
           </IsMobileAppViewProvider>
         </MediaUrlsProvider>
       </PurchaseInfoProvider>
-      <ZipDownloadTray />
+      <ZipDownloadTray floating={isDesktop} />
 
       {showPageList &&
       (!props.is_mobile_app_web_view || (typeof window !== "undefined" && !window.ReactNativeWebView)) ? (

@@ -75,7 +75,8 @@ export async function getFolderArchiveDownloadUrl(request_url: string): Promise<
     accept: "json",
     url: request_url,
   });
-  if (!res.ok) return { url: null };
+  // A 4xx, which asking again cannot fix. request() throws for a dropped request or a 5xx, which it can.
+  if (!res.ok) return { url: null, status: "failed" };
   return cast<FolderArchiveStatus>(await res.json());
 }
 
