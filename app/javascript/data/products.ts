@@ -65,6 +65,7 @@ export const isRecurringProductType = (type: unknown): type is RecurringProductT
 // `url` is set once the ZIP is ready; until then `status` says whether a build is still worth waiting for.
 export type FolderArchiveStatus = {
   url: string | null;
+  filename?: string | null;
   status?: "ready" | "preparing" | "failed";
   reason?: "too_large";
   progress?: number | null;

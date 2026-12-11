@@ -33,6 +33,7 @@ type ZipDownload = ZipDownloadRequest & {
   state: "preparing" | "downloading" | "failed";
   progress: number | null;
   url: string | null;
+  archiveFilename?: string | null;
   failureReason: "timeout" | "too_large" | "unavailable" | null;
 };
 
@@ -116,11 +117,11 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
 
     if (result.url) {
       stopPolling();
-      update(id, run, { state: "downloading", progress: 1, url: result.url });
+      update(id, run, { state: "downloading", progress: 1, url: result.url, archiveFilename: result.filename ?? null });
       // Each folder needs its own download request when several polls finish together.
       const link = document.createElement("a");
       link.href = result.url;
-      link.download = "";
+      link.download = result.filename ?? "";
       link.click();
       timer = setTimeout(() => dismiss(id, run), DISMISS_AFTER_DOWNLOAD_MS);
     } else if (result.status === "failed") {
@@ -200,7 +201,7 @@ export const ZipDownloadTray = ({ floating = false }: { floating?: boolean }) =>
 };
 
 const ZipDownloadCard = ({ item }: { item: ZipDownload }) => {
-  const fileName = `${item.name}.zip`;
+  const fileName = item.archiveFilename ?? `${item.name}.zip`;
   // The ZIP is still uploading once every byte is read, so the ring stops short of complete until it's ready.
   const progress = item.state === "preparing" && item.progress !== null ? Math.min(item.progress, 0.99) : item.progress;
   const closeButtonRef = React.useRef<HTMLButtonElement>(null);

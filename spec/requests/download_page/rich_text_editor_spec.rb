@@ -1492,7 +1492,7 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
 
         Dir.mktmpdir("folder-zips-", Rails.public_path) do |source_dir|
           zip_paths = archives.to_h do |archive|
-            path = File.join(source_dir, "#{archive.folder_id}.zip")
+            path = File.join(source_dir, archive.s3_filename)
             Zip::File.open(path, create: true) { |zip| zip.get_output_stream("folder.txt") { |file| file.write(archive.folder_id) } }
             [archive.s3_key, Pathname(path)]
           end
@@ -1509,7 +1509,10 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
               paths = Dir[File.join(download_dir, "*.zip")]
               paths if paths.size == archives.size
             end
-            expect(received.map { File.binread(_1) }).to match_array(zip_paths.values.map(&:binread))
+            expected_files = archives.to_h { |archive| [archive.s3_filename, zip_paths.fetch(archive.s3_key).binread] }
+            saved_files = received.to_h { |path| [File.basename(path), File.binread(path)] }
+            expect(saved_files).to eq(expected_files)
+            expect(find('[role="status"]').text).to include(*expected_files.keys)
             expect(page).to have_current_path(url, ignore_query: true)
           ensure
             browser.execute_cdp("Browser.setDownloadBehavior", behavior: "default")

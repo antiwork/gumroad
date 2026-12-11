@@ -1347,7 +1347,7 @@ describe UrlRedirectsController, inertia: true do
       get :download_archive, format: :json, params: { id: @token, folder_id: }
 
       expect(response).to have_http_status(:success)
-      expect(response.parsed_body).to eq("url" => url_redirect_download_archive_url(@token, folder_id:), "status" => "ready", "progress" => 1.0)
+      expect(response.parsed_body).to eq("url" => url_redirect_download_archive_url(@token, folder_id:), "status" => "ready", "progress" => 1.0, "filename" => folder_archive.s3_filename)
     end
 
     it "returns nil if the folder archive is not ready" do
