@@ -194,15 +194,39 @@ class SellerLifecycleDailyRefreshService
     # 2026-12-10 over the ~180 sellers of a batch with no sale in 365 days: 21.1s and 48.7s plain
     # against 0.41s and 0.91s forced, same 48 ids and the same timestamps. Ungrouped, this read put
     # the pass back on a ~4 minute pace per batch after gp#5447 fixed the GMV read (gp#5671).
+    #
+    # It reads one seller at a time, newest first, and stops at that seller's first qualifying row,
+    # rather than grouping a MAX over all of them together. The grouped form could not stop early:
+    # `counts_towards_volume` tests `stripe_refunded`, `chargeback_date` and `flags`, which are not
+    # in the composite index, so MySQL answered it by walking every index entry of every seller in
+    # the batch. For a seller with 1,957,518 purchases that was still a 300s statement timeout with
+    # the index forced and warm (gp#5860, 2026-12-11, seller 3417149), and it made the whole shard
+    # die, which left its id range on yesterday's rows. Per seller it is a backward index scan that
+    # returns on the first row: the same 175-seller batch took 0.18s, and the giant seller's row came
+    # back with the same timestamp MAX gave the sellers that could be measured.
     def last_sales_for(ids, windows)
       last_sales = windows.transform_values(&:last)
       older_ids = ids - last_sales.keys
       return last_sales if older_ids.empty?
 
-      last_sales.merge(
+      last_sales.merge(last_sale_per_seller(older_ids))
+    end
+
+    def last_sale_per_seller(older_ids)
+      selects = older_ids.map do |id|
         earned.from("purchases FORCE INDEX (#{GMV_INDEX})")
-              .where(seller_id: older_ids).group(:seller_id).maximum(:created_at)
-      )
+              .where(seller_id: id)
+              .select("#{id} AS seller_id", "created_at")
+              .order(created_at: :desc)
+              .limit(1)
+              .to_sql
+      end
+      rows = Purchase.connection.select_all("(#{selects.join(') UNION ALL (')})")
+      rows.each_with_object({}) do |row, result|
+        next if row["created_at"].nil?
+
+        result[row["seller_id"].to_i] = row["created_at"]
+      end
     end
 
     def arel_sum_since(time)

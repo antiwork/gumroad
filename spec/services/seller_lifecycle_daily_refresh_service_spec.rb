@@ -460,4 +460,44 @@ describe SellerLifecycleDailyRefreshService do
     expect(sql.size).to eq(2)
     expect(sql).to all(include("FORCE INDEX (#{described_class::GMV_INDEX})"))
   end
+
+  # gp#5860: the all-time read used to be one grouped MAX over the whole batch, which could not stop
+  # early. `counts_towards_volume` tests stripe_refunded, chargeback_date and flags, none of which
+  # are in the composite index, so MySQL walked every index entry of every seller: a seller with
+  # 1,957,518 purchases still hit the 300s statement timeout with the index forced and warm, which
+  # killed the shard and left its whole id range on yesterday's rows. Reading one seller at a time
+  # newest-first returns on that seller's first qualifying row.
+  it "reads the all-time last sale one seller at a time, newest first, so it can stop early" do
+    buy!(days_ago: 400)
+    other = create(:user)
+    create(:product, user: other)
+
+    sql = []
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+      sql << payload[:sql] if payload[:sql].to_s.match?(/FROM purchases/i)
+    end
+    begin
+      refresh!(seller_ids: [seller.id, other.id])
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    all_time = sql.grep(/UNION ALL/i)
+    expect(all_time).not_to be_empty
+    expect(sql).to all(include("FORCE INDEX (#{described_class::GMV_INDEX})"))
+    expect(all_time).to all(match(/ORDER BY .*created_at.* DESC LIMIT 1/i))
+  end
+
+  it "keeps the newest qualifying all-time sale per seller across a batch of several sellers" do
+    buy!(days_ago: 400)
+    newer = buy!(days_ago: 380)
+    other = create(:user)
+    other_sale = create(:purchase, link: create(:product, user: other))
+    other_sale.update_columns(created_at: now - 500.days)
+
+    described_class.call(now: now, seller_ids: [seller.id, other.id])
+
+    expect(lifecycle_for(seller).last_sale_at).to be_within(1.second).of(newer.created_at)
+    expect(lifecycle_for(other).last_sale_at).to be_within(1.second).of(other_sale.created_at)
+  end
 end
