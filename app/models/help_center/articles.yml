@@ -272,7 +272,7 @@
 - id: 190
   slug: "190-how-do-i-get-a-refund"
   title: "How do I get a refund?"
-  description: "In this article: Website purchases In-app purchases Website purchases Gumroad is the merchant of record for your purchase, so we sell you the product and send your receipt."
+  description: "To get a refund, contact the creator first: they set their own refund policy. Learn when Gumroad can refund you directly."
   category_id: <%= HelpCenter::Category::RECEIPTS_AND_REFUNDS.id %>
 - id: 191
   slug: "191-a-guide-to-buying-on-gumroad"
