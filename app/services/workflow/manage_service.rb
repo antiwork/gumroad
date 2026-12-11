@@ -32,35 +32,43 @@ class Workflow::ManageService
       end
     end
 
+    # Moderate before the transaction: the save below takes the workflow row, and holding it
+    # across the AI calls stalls every other save of this workflow (GUMROAD-2EH).
+    moderation_prechecks = publishing? ? workflow.precheck_publish_moderation : {}
+
     begin
-      ActiveRecord::Base.transaction do
-        was_just_created = workflow.new_record?
-        workflow.save!
+      Workflow::SaveLockWait.bound do
+        ActiveRecord::Base.transaction do
+          was_just_created = workflow.new_record?
+          workflow.save!
 
-        if workflow.abandoned_cart_type? && (was_just_created || workflow.installments.alive.where(installment_type: Installment::ABANDONED_CART_TYPE).none?)
-          workflow.installments.alive.find_each(&:mark_deleted!) unless was_just_created
+          if workflow.abandoned_cart_type? && (was_just_created || workflow.installments.alive.where(installment_type: Installment::ABANDONED_CART_TYPE).none?)
+            workflow.installments.alive.find_each(&:mark_deleted!) unless was_just_created
 
-          installment = workflow.installments.create!(
-            name: DefaultAbandonedCartWorkflowGeneratorService::DEFAULT_NAME,
-            message: DefaultAbandonedCartWorkflowGeneratorService.default_message(checkout_url: checkout_url(host: DOMAIN)),
-            installment_type: workflow.workflow_type,
-            json_data: workflow.json_data,
-            seller_id: workflow.seller_id,
-            send_emails: true,
-          )
-          installment.create_installment_rule!(time_period: InstallmentRule::HOUR, delayed_delivery_time: InstallmentRule::ABANDONED_CART_DELAYED_DELIVERY_TIME_IN_SECONDS)
-        end
+            installment = workflow.installments.create!(
+              name: DefaultAbandonedCartWorkflowGeneratorService::DEFAULT_NAME,
+              message: DefaultAbandonedCartWorkflowGeneratorService.default_message(checkout_url: checkout_url(host: DOMAIN)),
+              installment_type: workflow.workflow_type,
+              json_data: workflow.json_data,
+              seller_id: workflow.seller_id,
+              send_emails: true,
+            )
+            installment.create_installment_rule!(time_period: InstallmentRule::HOUR, delayed_delivery_time: InstallmentRule::ABANDONED_CART_DELAYED_DELIVERY_TIME_IN_SECONDS)
+          end
 
-        if !was_just_created && !workflow.abandoned_cart_type?
-          workflow.installments.alive.where(installment_type: Installment::ABANDONED_CART_TYPE).find_each(&:mark_deleted!)
-        end
+          if !was_just_created && !workflow.abandoned_cart_type?
+            workflow.installments.alive.where(installment_type: Installment::ABANDONED_CART_TYPE).find_each(&:mark_deleted!)
+          end
 
-        sync_installments! if workflow.has_never_been_published?
-        unless was_just_created
-          workflow.publish! if params[:save_action_name] == Workflow::SAVE_AND_PUBLISH_ACTION
-          workflow.unpublish! if params[:save_action_name] == Workflow::SAVE_AND_UNPUBLISH_ACTION
+          sync_installments! if workflow.has_never_been_published?
+          unless was_just_created
+            workflow.publish!(moderation_prechecks:) if publishing?
+            workflow.unpublish! if params[:save_action_name] == Workflow::SAVE_AND_UNPUBLISH_ACTION
+          end
         end
       end
+    rescue Workflow::SaveLockWait::Busy => e
+      @error = e.message
     rescue ActiveRecord::RecordInvalid => e
       @error = e.record.errors.full_messages.first
     rescue Installment::InstallmentInvalid => e
@@ -73,6 +81,10 @@ class Workflow::ManageService
 
   private
     attr_reader :params, :seller, :product
+
+    def publishing?
+      workflow.persisted? && params[:save_action_name] == Workflow::SAVE_AND_PUBLISH_ACTION
+    end
 
     def sync_installments!
       workflow.installments.alive.find_each do |installment|
