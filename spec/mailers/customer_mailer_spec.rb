@@ -2598,6 +2598,39 @@ describe CustomerMailer do
       end
     end
 
+    context "when PayPal charged the purchase in euros" do
+      let(:purchase) do
+        create(:purchase, link: product, seller:, price_cents: 56_31, charge_processor_id: PaypalChargeProcessor.charge_processor_id,
+                          merchant_account: create(:merchant_account_paypal, currency: "eur"),
+                          paypal_charge_currency_amounts: { "currency" => "eur", "price_cents" => 52_00, "tip_cents" => 0, "seller_tax_cents" => 0,
+                                                            "gumroad_tax_cents" => 0, "shipping_cents" => 0, "total_cents" => 52_00 })
+      end
+
+      it "states the refund and the purchase total in euros, with USD alongside each" do
+        mail = CustomerMailer.partial_refund("test@example.com", product.id, purchase.id, 28_15, "partially", 26_00, "eur")
+        expect(mail.html_body.encoded).to include("You received a partial refund of €26 ($28.15 USD) for your €52 ($56.31 USD) purchase of #{product.name}.")
+      end
+
+      it "keeps the canonical amounts when the refund has no charge-currency amount" do
+        mail = CustomerMailer.partial_refund("test@example.com", product.id, purchase.id, 28_15, "partially", nil, nil)
+        expect(mail.html_body.encoded).to include("You received a partial refund of $28.15 for your $56.31 purchase of #{product.name}.")
+      end
+    end
+
+    context "when the purchase was not charged by PayPal in another currency" do
+      it "leaves the Stripe presentment sentence unchanged" do
+        create(:purchase_presentment, purchase:, presentment_currency: Currency::CAD)
+        mail = CustomerMailer.partial_refund("test@example.com", product.id, purchase.id, 500, "partially", 7_15, Currency::CAD)
+        expect(mail.html_body.encoded).to include("You received a partial refund of CAD$7.15 ($5 USD) for your #{purchase.formatted_buyer_presentment_total} (#{purchase.formatted_total_transaction_amount} USD) purchase of #{product.name}. It may take up to 3-7 days to show up in your account.")
+      end
+
+      it "leaves the USD sentence unchanged" do
+        purchase.update!(charge_processor_id: PaypalChargeProcessor.charge_processor_id)
+        mail = CustomerMailer.partial_refund("test@example.com", product.id, purchase.id, 500, "partially", nil, nil)
+        expect(mail.html_body.encoded).to include("You received a partial refund of $5 for your #{purchase.formatted_total_transaction_amount} purchase of #{product.name}. It may take up to 3-7 days to show up in your account.")
+      end
+    end
+
     context "when the product's display currency is not USD" do
       let(:product) { create(:product, user: seller, price_currency_type: Currency::EUR) }
 
