@@ -161,25 +161,33 @@ class UrlRedirectsController < ApplicationController
   end
 
   def download_archive
-    archive = params[:folder_id].present? ? @url_redirect.folder_archive(params[:folder_id]) : @url_redirect.entity_archive
+    folder_id = params[:folder_id].presence
+    archive = folder_id ? @url_redirect.folder_archive(folder_id) : @url_redirect.entity_archive
 
     if request.format.json?
-      url = url_redirect_download_archive_url(params[:id], folder_id: params[:folder_id]) if archive.present?
-      status = ProductFilesArchive.folder_poll_status(@url_redirect.archive_owner, params[:folder_id], ready: archive.present?) if params[:folder_id].present?
+      url = url_redirect_download_archive_url(params[:id], folder_id:) if archive.present?
+      status = ProductFilesArchive.folder_poll_status(@url_redirect.archive_owner, folder_id, ready: archive.present?) if folder_id
       render json: { url:, **status.to_h }
     else
-      e404 if archive.nil?
+      if archive.nil?
+        e404 unless folder_id && ProductFilesArchive.folder_poll_status(@url_redirect.archive_owner, folder_id, ready: false)[:status] == "preparing"
+
+        flash[:warning] = ProductFilesArchive::PREPARING_DOWNLOAD_MESSAGE
+        return redirect_to(@url_redirect.download_page_url, allow_other_host: true)
+      end
+
       begin
         redirect_to(
           signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.s3_filename),
           allow_other_host: true
         )
-        event_type = params[:folder_id].present? ? ConsumptionEvent::EVENT_TYPE_FOLDER_DOWNLOAD : ConsumptionEvent::EVENT_TYPE_DOWNLOAD_ALL
+        event_type = folder_id ? ConsumptionEvent::EVENT_TYPE_FOLDER_DOWNLOAD : ConsumptionEvent::EVENT_TYPE_DOWNLOAD_ALL
         create_consumption_event!(event_type)
+        archive.record_download! if archive.folder_archive?
       rescue Aws::S3::Errors::NotFound
         archive.mark_in_progress!
         archive.generate_zip_archive!
-        flash[:warning] = "We are preparing the file for download. Please try again shortly."
+        flash[:warning] = ProductFilesArchive::PREPARING_DOWNLOAD_MESSAGE
         redirect_to(@url_redirect.download_page_url, allow_other_host: true)
       end
     end

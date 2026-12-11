@@ -47,6 +47,7 @@ class ProductFilesArchive < ApplicationRecord
   FAILED_REBUILD_WINDOW = 1.week
   # Its own worker process, shared with PDF stamping and file transfers but with no payment jobs.
   FOLDER_ARCHIVE_QUEUE = :long
+  PREPARING_DOWNLOAD_MESSAGE = "We are preparing the file for download. Please try again shortly."
 
   scope :ready, -> { where(product_files_archive_state: "ready") }
   scope :folder_archives, -> { where.not(folder_id: nil) }
@@ -76,6 +77,13 @@ class ProductFilesArchive < ApplicationRecord
 
   def with_product_files_owner
     link || installment || variant
+  end
+
+  # update_columns skips the PaperTrail version. Bookkeeping, so it never fails the download.
+  def record_download!
+    update_columns(last_downloaded_at: Time.current)
+  rescue StandardError => e
+    ErrorNotifier.notify(e, product_files_archive_id: id)
   end
 
   # What the download page and the editor poll for a folder ZIP. With no alive row, or a failed one,
