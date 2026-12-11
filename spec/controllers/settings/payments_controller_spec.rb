@@ -2623,7 +2623,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
 
       it "notifies error tracker if there is an error" do
         expect(ErrorNotifier).to receive(:notify).exactly(:once)
-        allow_any_instance_of(User).to receive(:update!).and_raise(StandardError)
+        allow_any_instance_of(User).to receive(:forfeit_unpaid_balance!).and_raise(StandardError)
 
         put :update, params: { user: { updated_country_code: "GB" } }
 
@@ -2678,7 +2678,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         it "tells the seller the PayPal payout address was not saved" do
           put :update, params: { user: { updated_country_code: "GB" }, payment_address: "barnabas@example.com" }
 
-          expect(user.reload.payment_address).to be_blank
+          expect(user.reload.payment_address).not_to eq("barnabas@example.com")
           expect(flash[:notice]).to include("nothing else on this page was saved")
         end
 

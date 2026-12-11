@@ -146,6 +146,58 @@ describe UpdateUserCountry do
       end
     end
 
+    it "clears the PayPal address of a seller paid by bank, so payouts do not fall back to it" do
+      expect(@user.active_bank_account).to be_present
+
+      UpdateUserCountry.new(new_country_code: "GB", user: @user).process
+
+      expect(@user.reload.payment_address).to eq("")
+    end
+
+    context "when the seller is paid by PayPal in a country with a native payout rail" do
+      before do
+        @user.bank_accounts.alive.each(&:mark_deleted!)
+        @user.alive_user_compliance_info.update_columns(country: "Germany")
+        @payment_address = @user.payment_address
+      end
+
+      it "keeps the PayPal address on a move to another country with a native payout rail" do
+        UpdateUserCountry.new(new_country_code: "CH", user: @user).process
+
+        @user.reload
+        expect(@user.payment_address).to eq(@payment_address)
+        expect(@user.native_payouts_supported?).to eq(true)
+        expect(@user.can_setup_paypal_payouts?).to eq(true)
+        expect(@user.can_publish_products?).to eq(true)
+      end
+
+      it "keeps the PayPal address on a move to a country without a native payout rail" do
+        UpdateUserCountry.new(new_country_code: "UG", user: @user).process
+
+        expect(@user.reload.payment_address).to eq(@payment_address)
+      end
+    end
+
+    context "when the seller moves from a country without a native payout rail into one with it" do
+      before do
+        @user.bank_accounts.alive.each(&:mark_deleted!)
+        @user.alive_user_compliance_info.update_columns(country: "Brazil")
+        @payment_address = @user.payment_address
+      end
+
+      it "keeps the PayPal address, so the seller can still be paid and publish" do
+        expect(@user.native_payouts_supported?).to eq(false)
+
+        UpdateUserCountry.new(new_country_code: "CH", user: @user).process
+
+        @user.reload
+        expect(@user.payment_address).to eq(@payment_address)
+        expect(@user.native_payouts_supported?).to eq(true)
+        expect(@user.can_setup_paypal_payouts?).to eq(true)
+        expect(@user.can_publish_products?).to eq(true)
+      end
+    end
+
     it "clears the record of an invalidated PayPal payout address along with the address" do
       @user.invalidated_paypal_payout_address = "refused@example.com"
       @user.save!(validate: false)

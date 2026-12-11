@@ -28,13 +28,13 @@ class UpdateUserCountry
       @old_country_code = user.alive_user_compliance_info.legal_entity_country_code
       raise PayoutInProcessingError if @user.payments.where(state: PAYOUT_IN_FLIGHT_STATES).exists?
 
-      keep_payment_address = !@user.native_payouts_supported? && !@user.native_payouts_supported?(country_code: @new_country_code)
+      keep_payment_address = keep_payment_address?
       # Dropping the address also drops the record of one we removed for a permanent PayPal refusal
       # (Payment#invalidate_paypal_payout_address). The seller is choosing a new payout setup here, so
       # the old rejection stops being their live situation — leaving it would resurrect it later.
       # Kept alongside the address in the other branch, on purpose: the marker only decides which
-      # explanation the seller reads, never whether a payout is refused, and PayPal is still their
-      # only rail here — saving an address clears it (UpdatePayoutMethod#process_payment_address_params).
+      # explanation the seller reads, never whether a payout is refused, and PayPal stays their
+      # rail here — saving an address clears it (UpdatePayoutMethod#process_payment_address_params).
       @user.update!(payment_address: "", invalidated_paypal_payout_address: nil) unless keep_payment_address
 
       @user.comments.create!(
@@ -57,4 +57,21 @@ class UpdateUserCountry
       end
     end
   end
+
+  private
+    # The PayPal address survives a country change unless the seller is paid by bank:
+    # - Both countries lack a native rail: PayPal stays their only way to be paid.
+    # - No bank account: PayPal is the rail they are paid on today. In a country with a native rail
+    #   they keep PayPal only while the address is on file (User#can_setup_paypal_payouts?), so
+    #   clearing it left them with neither rail, unable to publish, and with no form that offers
+    #   PayPal again. That holds whether they leave a native-rail country or move into one.
+    # A bank-paid seller loses the address, so their payouts never fall back to an old PayPal account
+    # once the bank account is deleted below.
+    def keep_payment_address?
+      old_country_native = @user.native_payouts_supported?
+      new_country_native = @user.native_payouts_supported?(country_code: @new_country_code)
+      return true if !old_country_native && !new_country_native
+
+      @user.active_bank_account.blank?
+    end
 end
