@@ -7,6 +7,7 @@ require "action_cable/engine"
 
 require "socket"
 require_relative "../lib/catch_bad_request_errors"
+require_relative "../lib/secure_cookies_on_https"
 
 # Require the gems listed in Gemfile, including any gems
 # you've limited to :test, :development, or :production.
@@ -116,6 +117,7 @@ module Gumroad
     config.eager_load_paths += Dir[Rails.root.join("app", "business", "**/")]
 
     config.middleware.insert_before(ActionDispatch::Cookies, Rack::SSL, exclude: ->(env) { env["HTTP_HOST"] != DOMAIN || Rails.env.test? || Rails.env.development? })
+    config.middleware.insert_before(ActionDispatch::Cookies, SecureCookiesOnHttps)
 
     config.action_view.sanitized_allowed_tags = ["div", "p", "a", "u", "strong", "b", "em", "i", "br"]
     config.action_view.sanitized_allowed_attributes = ["href", "class", "target"]
