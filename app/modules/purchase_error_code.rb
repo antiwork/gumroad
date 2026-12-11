@@ -302,8 +302,37 @@ module PurchaseErrorCode
       "This creator can't accept this PayPal payment. Your PayPal account was not charged.",
   }.freeze
 
-  def self.buyer_facing_message(error_code)
-    BUYER_MESSAGES_BY_ERROR_CODE.fetch(error_code, GENERIC_PROCESSOR_FAILURE_MESSAGE)
+  # PROCESSOR_INVALID_REQUEST stays one label for monitoring (see PROCESSOR_ERROR_CODE_MAP), but
+  # the processor's own code often says whose side the rejection is on, and the buyer's next step
+  # differs: a PayPal funding source PayPal refused will refuse again on a plain retry. These pick
+  # the buyer's copy only; the recorded error_code and the retry policy do not change.
+  PAYPAL_PAYER_DECLINED_ISSUES = %w[
+    INSTRUMENT_DECLINED
+    TRANSACTION_REFUSED
+    TRANSACTION_LIMIT_EXCEEDED
+    PAYER_CANNOT_PAY
+    PAYER_ACCOUNT_RESTRICTED
+    PAYER_ACCOUNT_LOCKED_OR_CLOSED
+  ].freeze
+  PAYPAL_PAYER_IS_PAYEE_ISSUES = %w[CANNOT_PAY_SELF].freeze
+  PAYPAL_PAYEE_CANNOT_RECEIVE_ISSUES = %w[PAYEE_ACCOUNT_LOCKED_OR_CLOSED PAYEE_ACCOUNT_RESTRICTED].freeze
+
+  PAYPAL_PAYER_DECLINED_MESSAGE = "PayPal couldn't complete this payment, and your PayPal account was not charged. Choose a different card or bank in PayPal, or use another payment method."
+  PAYPAL_PAYER_IS_PAYEE_MESSAGE = "This PayPal account belongs to the creator, so it can't be used to pay. It was not charged — please use a different PayPal account or another payment method."
+  PLATFORM_REQUEST_FAILURE_MESSAGE = "Something went wrong on our end, and you were not charged. Please try again in a moment — if it fails again, use a different payment method."
+
+  def self.buyer_facing_message(error_code, processor_error_code = nil)
+    return BUYER_MESSAGES_BY_ERROR_CODE.fetch(error_code, GENERIC_PROCESSOR_FAILURE_MESSAGE) unless error_code == PROCESSOR_INVALID_REQUEST
+
+    named_error_code = PROCESSOR_ERROR_CODE_MAP[processor_error_code.to_s]
+    return BUYER_MESSAGES_BY_ERROR_CODE.fetch(named_error_code) if named_error_code
+
+    case processor_error_code.to_s
+    when *PAYPAL_PAYER_DECLINED_ISSUES then PAYPAL_PAYER_DECLINED_MESSAGE
+    when *PAYPAL_PAYER_IS_PAYEE_ISSUES then PAYPAL_PAYER_IS_PAYEE_MESSAGE
+    when *PAYPAL_PAYEE_CANNOT_RECEIVE_ISSUES then BUYER_MESSAGES_BY_ERROR_CODE.fetch(PAYPAL_PAYEE_COMPLIANCE_VIOLATION)
+    else PLATFORM_REQUEST_FAILURE_MESSAGE
+    end
   end
 
   def self.customer_error_message(error = nil)

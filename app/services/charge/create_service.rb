@@ -132,7 +132,7 @@ class Charge::CreateService
     logger.error "Charge processor error: #{e.message} in charge: #{charge.external_id}"
     purchases.each do |purchase|
       purchase.error_code = PurchaseErrorCode.for_processor_error(e.processor_error_code)
-      purchase.errors.add :base, PurchaseErrorCode.buyer_facing_message(purchase.error_code)
+      purchase.errors.add :base, PurchaseErrorCode.buyer_facing_message(purchase.error_code, e.processor_error_code)
       purchase.stripe_error_code = e.processor_error_code if purchase.stripe_error_code.blank?
     end
     nil
