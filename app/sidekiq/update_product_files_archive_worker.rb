@@ -16,7 +16,6 @@ class UpdateProductFilesArchiveWorker
 
       product_files_archive.mark_failed! if product_files_archive.in_progress?
     end
-    $redis.del(progress_key(product_files_archive_id))
   end
 
   PRODUCT_FILES_ARCHIVE_FILE_SIZE_LIMIT = 500.megabytes
@@ -67,8 +66,6 @@ class UpdateProductFilesArchiveWorker
   # Read by the download page's poll (ProductFilesArchive.folder_poll_status).
   PROGRESS_REPORT_INTERVAL = 2.seconds
   PROGRESS_TTL = 1.hour
-  # Stored in place of progress while a failed build waits for its Sidekiq retry.
-  RETRYING = "retrying"
   RELEASE_LOCK_SCRIPT = <<~LUA
     if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) end
     return 0
@@ -124,7 +121,7 @@ class UpdateProductFilesArchiveWorker
 
     Rails.logger.info("Beginning UpdateProductFilesArchive Job for #{product_files_archive.id}")
     product_files_archive.mark_in_progress!
-    clear_progress(product_files_archive.id)
+    clear_progress(product_files_archive.id) if product_files_archive.folder_archive?
 
     # Recorded sizes rule out an oversize archive before any request; the HEAD sizes below decide.
     # A bundle whose members have no files still gets the bundle ZIP, built from the bundle's own
@@ -210,11 +207,15 @@ class UpdateProductFilesArchiveWorker
     ErrorNotifier.notify(e)
     raise e if holder.nil?
     reset_for_rebuild = product_files_archive.with_lock do
-      product_files_archive.mark_failed! if product_files_archive.in_progress?
+      if product_files_archive.folder_archive?
+        # The exhaustion hook sets the final failure. A buyer can keep polling between attempts.
+        clear_progress(product_files_archive.id)
+      elsif product_files_archive.in_progress?
+        product_files_archive.mark_failed!
+      end
       product_files_archive.queueing?
     end
     # The reset already enqueued the rebuild, so a retry here would only build the archive twice.
-    write_progress(self.class.progress_key(product_files_archive.id), RETRYING) unless reset_for_rebuild
     raise e unless reset_for_rebuild
   end
 
@@ -327,7 +328,6 @@ class UpdateProductFilesArchiveWorker
       Rails.logger.warn("UpdateProductFilesArchive progress report skipped: #{e.class}")
     end
 
-    # A rebuild must not show the previous run's percentage, or a stale retry marker.
     def clear_progress(product_files_archive_id)
       $redis.del(self.class.progress_key(product_files_archive_id))
     rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS => e

@@ -79,7 +79,7 @@ class ProductFilesArchive < ApplicationRecord
   end
 
   # What the download page and the editor poll for a folder ZIP. With no alive row, or a failed one,
-  # only a build that is queued or waiting for its Sidekiq retry is worth waiting for.
+  # only a build that was just enqueued is worth waiting for.
   def self.folder_poll_status(owner, folder_id, ready:)
     return { status: "ready", progress: 1.0 } if ready
 
@@ -89,7 +89,7 @@ class ProductFilesArchive < ApplicationRecord
     when "queueing" then { status: "preparing", progress: nil }
     when "too_large" then { status: "failed", reason: "too_large", progress: nil }
     else
-      preparing = (archive&.failed? && archive.build_retry_pending?) || GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
+      preparing = GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
       { status: preparing ? "preparing" : "failed", progress: nil }
     end
   end
@@ -100,11 +100,6 @@ class ProductFilesArchive < ApplicationRecord
     return if total.to_i <= 0
 
     (done.to_f / total).clamp(0.0, 1.0)
-  end
-
-  # The worker marks a row failed before Sidekiq retries it, so "failed" alone is not final.
-  def build_retry_pending?
-    build_progress_value == UpdateProductFilesArchiveWorker::RETRYING
   end
 
   def generate_zip_archive!
