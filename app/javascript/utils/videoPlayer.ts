@@ -217,9 +217,11 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   let failed = false;
   let removedAt: { state: VideoPlayerState; position: number } | null = null;
   // Set while the item plays on a Chromecast; the local video stays paused meanwhile.
-  let remote: { player: RemotePlayer; stop: () => void } | null = null;
+  let remote: { player: RemotePlayer; seek: (position: number) => void; stop: () => void } | null = null;
   let castFramework: CastFramework | null = null;
   let castButton: HTMLElement | null = null;
+  // Whether the item already moved to its cast source for AirPlay, or is on its way there.
+  let onAirPlaySource = false;
 
   const emit = <E extends VideoPlayerEvent>(event: E, payload: VideoPlayerEvents[E]) => {
     if (removedAt) return;
@@ -395,7 +397,9 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     wantsToPlay = false;
     video.pause();
     const { player: remotePlayer, controller } = framework.newRemotePlayer();
-    let wasPaused = remotePlayer.isPaused;
+    // The local video was just paused, so a device that is already playing still reports "play",
+    // which is what records the watch.
+    let wasPaused = true;
     const onChange = () => {
       if (remotePlayer.isPaused !== wasPaused) {
         wasPaused = remotePlayer.isPaused;
@@ -406,7 +410,15 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
       }
     };
     controller.addEventListener(framework.ANY_CHANGE, onChange);
-    remote = { player: remotePlayer, stop: () => controller.removeEventListener(framework.ANY_CHANGE, onChange) };
+    remote = {
+      player: remotePlayer,
+      seek: (position) => {
+        remotePlayer.currentTime = position;
+        controller.seek();
+        emit("seek", { offset: position });
+      },
+      stop: () => controller.removeEventListener(framework.ANY_CHANGE, onChange),
+    };
     castMessage = document.createElement("p");
     castMessage.setAttribute("role", "status");
     castMessage.textContent = `${CASTING_MESSAGE} ${deviceName}`;
@@ -475,7 +487,9 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   // moves to its cast source, from the same place, falling back to its own sources if that fails.
   const switchToAirPlaySource = (item: VideoPlayerItem) => {
     const castSourceUrl = item.castSourceUrl;
-    if (!castSourceUrl || isProgressive) return;
+    // Safari may report the device again once the source changes; switching again would loop.
+    if (!castSourceUrl || isProgressive || onAirPlaySource) return;
+    onAirPlaySource = true;
     const index = itemIndex;
     fetchCastSource(castSourceUrl).then(
       (source) => {
@@ -484,7 +498,9 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
         wantsToPlay ||= !video.paused;
         attachSource({ ...item, sources: [{ file: source.url, type: source.content_type }, ...item.sources] }, 0);
       },
-      () => undefined,
+      () => {
+        if (index === itemIndex) onAirPlaySource = false;
+      },
     );
   };
 
@@ -496,6 +512,7 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     itemIndex = index;
     started = false;
     failed = false;
+    onAirPlaySource = false;
     message?.remove();
     message = null;
     if (item.image) video.poster = item.image;
@@ -576,7 +593,8 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
       playIfWanted();
     },
     seek: (position) => {
-      if (video.readyState >= HAVE_METADATA) video.currentTime = position;
+      if (remote) remote.seek(position);
+      else if (video.readyState >= HAVE_METADATA) video.currentTime = position;
       else pendingSeek = position;
     },
     getDuration,

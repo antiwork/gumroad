@@ -759,7 +759,8 @@ describe("createPlayer", () => {
     };
 
     // Google's sender framework as the gstatic script would leave it, with one device to cast to.
-    const installCastFramework = () => {
+    const installCastFramework = ({ remoteIsPaused = true } = {}) => {
+      const remoteSeek = vi.fn();
       const sessionHandlers: ((event: { sessionState: string }) => void)[] = [];
       const remoteHandlers: (() => void)[] = [];
       class MediaInfo {
@@ -780,7 +781,7 @@ describe("createPlayer", () => {
       class FakeRemotePlayer {
         isConnected = true;
         isMediaLoaded = true;
-        isPaused = true;
+        isPaused = remoteIsPaused;
         currentTime = 0;
         duration = 600;
         constructor() {
@@ -834,6 +835,7 @@ describe("createPlayer", () => {
               remoteHandlers.push(handler);
             }
             removeEventListener() {}
+            seek = remoteSeek;
           },
           RemotePlayerEventType: { ANY_CHANGE: "anyChanged" },
         },
@@ -855,6 +857,8 @@ describe("createPlayer", () => {
         context,
         session,
         loadedScripts,
+        remoteSeek,
+        remotePlayers,
         startSession: () => {
           currentSession = session;
           sessionHandlers.forEach((handler) => handler({ sessionState: "SESSION_STARTED" }));
@@ -905,6 +909,26 @@ describe("createPlayer", () => {
       await settle();
 
       expect(fetchMock).toHaveBeenCalledWith(CAST_SOURCE_URL, expect.anything());
+      expect(video.getAttribute("src")).toBe(CAST_PLAYLIST);
+    });
+
+    it("asks for the cast source once when Safari reports the AirPlay device again after the move", async () => {
+      vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(SAFARI);
+      vi.stubGlobal("MediaSource", vi.fn());
+      vi.stubGlobal("WebKitPlaybackTargetAvailabilityEvent", vi.fn());
+      const fetchMock = serveCastSource({ url: CAST_PLAYLIST, content_type: "application/x-mpegurl" });
+      const { video } = await setUp([{ sources: [{ file: HLS }, { file: MP4 }], castSourceUrl: CAST_SOURCE_URL }]);
+      await settle();
+
+      Object.defineProperty(video, "webkitCurrentPlaybackTargetIsWireless", { configurable: true, value: true });
+      fire(video, "webkitcurrentplaybacktargetiswirelesschanged");
+      await settle();
+      expect(video.getAttribute("src")).toBe(CAST_PLAYLIST);
+      fire(video, "webkitcurrentplaybacktargetiswirelesschanged");
+      await settle();
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(video.getAttribute("src")).toBe(CAST_PLAYLIST);
     });
 
@@ -978,6 +1002,45 @@ describe("createPlayer", () => {
 
       expect(container.querySelector("[role='status']")).toBeNull();
       expect(video.currentTime).toBe(95);
+    });
+
+    it("reports play once when the device is already playing as the player starts to follow it", async () => {
+      const cast = installCastFramework({ remoteIsPaused: false });
+      serveCastSource({ url: CAST_PLAYLIST, content_type: "application/x-mpegurl" });
+      const { container, player } = await setUp([{ sources: [{ file: MP4 }], castSourceUrl: CAST_SOURCE_URL }]);
+      await settle();
+      const plays = vi.fn();
+      player.on("play", plays);
+
+      container.querySelector("google-cast-launcher")?.dispatchEvent(new MouseEvent("click"));
+      cast.startSession();
+      await settle();
+      cast.changeRemote({ currentTime: 1 });
+      cast.changeRemote({ currentTime: 2 });
+
+      expect(plays).toHaveBeenCalledTimes(1);
+    });
+
+    it("seeks on the device, not in the video here, while casting", async () => {
+      const cast = installCastFramework();
+      serveCastSource({ url: CAST_PLAYLIST, content_type: "application/x-mpegurl" });
+      const { container, player, video, media } = await setUp([
+        { sources: [{ file: MP4 }], castSourceUrl: CAST_SOURCE_URL },
+      ]);
+      await settle();
+      media.readyState = 4;
+      const seeks = vi.fn();
+      player.on("seek", seeks);
+
+      container.querySelector("google-cast-launcher")?.dispatchEvent(new MouseEvent("click"));
+      cast.startSession();
+      await settle();
+      player.seek(120);
+
+      expect(cast.remotePlayers[0]?.currentTime).toBe(120);
+      expect(cast.remoteSeek).toHaveBeenCalledTimes(1);
+      expect(video.currentTime).toBe(0);
+      expect(seeks).toHaveBeenCalledWith({ offset: 120 });
     });
 
     it("ends the session and plays on here when the cast source cannot be had", async () => {
