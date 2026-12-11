@@ -165,7 +165,8 @@ class UrlRedirectsController < ApplicationController
 
     if request.format.json?
       url = url_redirect_download_archive_url(params[:id], folder_id: params[:folder_id]) if archive.present?
-      render json: { url: }
+      status = ProductFilesArchive.folder_poll_status(@url_redirect.archive_owner, params[:folder_id], ready: archive.present?) if params[:folder_id].present?
+      render json: { url:, **status.to_h }
     else
       e404 if archive.nil?
       begin

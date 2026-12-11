@@ -93,7 +93,7 @@ class ProductFilesUtilityController < ApplicationController
       # in staging and production (which breaks the URL), so we instead return the
       # controller route that can be used to be redirected to the signed URL
       url = download_folder_archive_url(params[:folder_id], { variant_id: params[:variant_id], product_id: params[:product_id] }) if archive.present?
-      render json: { url: }
+      render json: { url:, **ProductFilesArchive.folder_poll_status(owner, params[:folder_id], ready: archive.present?) }
     else
       e404 if archive.nil?
       redirect_to(signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.s3_filename), allow_other_host: true)
