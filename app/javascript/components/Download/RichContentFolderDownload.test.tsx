@@ -54,6 +54,8 @@ const getFolderArchive = vi.fn<(folderId: string) => Promise<FolderArchiveStatus
 
 beforeEach(() => {
   vi.stubGlobal("SSR", false);
+  // restoreAllMocks only restores spies, so without this the calls of earlier tests are still counted.
+  getFolderArchive.mockReset();
   getFolderArchive.mockResolvedValue({ url: null });
 });
 
