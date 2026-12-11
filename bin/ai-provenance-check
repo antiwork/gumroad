@@ -49,11 +49,22 @@ SENSITIVE = (
             r"|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}"
             r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
             r"|\b(password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S{6,}"
-            r"|\b[A-Fa-f0-9]{40,}\b|\b[A-Za-z0-9+/_-]{48,}={0,2}(?![\w/+-])",
+            r"|\b[A-Fa-f0-9]{40,}\b",
             re.I,
         ),
     ),
 )
+
+# A long run of key characters is the shape of a base64 or random token, and also of a file path.
+# A path is exempt when every segment between the slashes reads as words (`ProductEdit`, `index`,
+# `test_helpers`, `2026`); a random token almost always holds a lone letter between a digit and a
+# change of case, which no word segment does.
+LONG_TOKEN = re.compile(r"\b[A-Za-z0-9+/_-]{48,}={0,2}(?![\w/+-])")
+# Each word can end at only one place (a lowercase run ends before a non-lowercase character, a
+# capital run before a non-letter or before the capital that starts the next word), so a long
+# run that is not a path fails in linear time instead of backtracking through every split.
+WORD = r"(?:[A-Z]?[a-z]{2,}(?![a-z])|[A-Z]{2,}(?![A-Za-z])|[A-Z]{2,}(?=[A-Z][a-z])|\d+(?!\d))"
+PATH = re.compile(rf"/?{WORD}(?:[-_]?{WORD})*(?:/{WORD}(?:[-_]?{WORD})*)+/?")
 
 # A date or a timestamp is ten or more digits and separators, which is also what a phone number is.
 ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?\b")
@@ -104,6 +115,8 @@ def sensitive(text):
     for label, pattern in SENSITIVE:
         if pattern.search(text):
             return label
+    if any(not PATH.fullmatch(m.group(0)) for m in LONG_TOKEN.finditer(text)):
+        return "something shaped like a credential"
     return ""
 
 
@@ -150,6 +163,8 @@ def check(body, draft=False):
 # on the test rather than on anything a model was asked.
 LIVE_KEY = "sk" "_live_abcdefghijklmnop1234"
 GITHUB_TOKEN = "gh" "p_abcdefghijklmnopqrstuvwx12"
+RANDOM_RUN = "".join(["Zk3qT9xV2mLp", "8RwY4bN7cH1s", "J6dF0gK5aE2u", "Q8iO3vX9tB4nM7"])
+SLASHED_RUN = "/".join(["Zk3qT9xV2mLp", "8RwY4bN7cH1s", "J6dF0gK5aE2uQ8i", "O3vX9tB4nM7"])
 
 
 def self_test():
@@ -179,6 +194,12 @@ def self_test():
         ("short sha is fine", f"Text.\n\n{block}\nAI-Prompt: Review PR 9548 at c3a826c309.", True),
         ("date is fine", f"Text.\n\n{block}\nAI-Prompt: Rerun the report for 2026-07-01 to 2026-12-31.", True),
         ("timestamp is fine", f"Text.\n\n{block}\nAI-Prompt: Why did the 2026-12-11T09:27:52Z save time out?", True),
+        ("long path is fine", f"Text.\n\n{block}\nAI-Prompt: Fix app/javascript/components/ProductEdit/ContentTab/index.test.tsx.", True),
+        ("long snake path is fine", f"Text.\n\n{block}\nAI-Prompt: Run spec/requests/purchases/product_purchase_with_shipping_spec.rb.", True),
+        ("acronym path is fine", f"Text.\n\n{block}\nAI-Prompt: Open app/javascript/components/HTMLParser/ReceiptPreviewFrame.tsx.", True),
+        ("no backtracking on a long word run", f"Text.\n\n{block}\nAI-Prompt: See app/{'a' * 80}1A.", False),
+        ("long token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {RANDOM_RUN} now.", False),
+        ("long token with slashes", f"Text.\n\n{block}\nAI-Prompt: Sign it with {SLASHED_RUN} now.", False),
         ("amount is fine", f"Text.\n\n{block}\nAI-Prompt: Cap the build at 500 MB and 25000 rows a day.", True),
     ]
     failed = [name for name, body, want in cases if check(body)[0] is not want]
