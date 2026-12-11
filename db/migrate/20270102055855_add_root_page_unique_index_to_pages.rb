@@ -8,7 +8,9 @@
 # allows any number of slugged pages and one root page per owner.
 class AddRootPageUniqueIndexToPages < ActiveRecord::Migration[8.1]
   def change
-    add_column :pages, :root_marker, :virtual, type: :boolean, as: "(CASE WHEN `slug` IS NULL THEN 1 END)", stored: false
-    add_index :pages, [:pageable_type, :pageable_id, :root_marker], unique: true, name: "index_pages_on_pageable_and_root_marker"
+    change_table :pages, bulk: true do |t|
+      t.virtual :root_marker, type: :boolean, as: "(CASE WHEN `slug` IS NULL THEN 1 END)", stored: false
+      t.index [:pageable_type, :pageable_id, :root_marker], unique: true, name: "index_pages_on_pageable_and_root_marker"
+    end
   end
 end
