@@ -455,6 +455,30 @@ describe ProductFilesArchive do
     end
   end
 
+  describe "#record_download!" do
+    let(:archive) { create(:product_files_archive) }
+
+    it "stamps the time of each download" do
+      archive.record_download!
+      first = archive.reload.last_downloaded_at
+      expect(first).to be_within(1.minute).of(Time.current)
+
+      travel_to(1.hour.from_now) { archive.record_download! }
+      expect(archive.reload.last_downloaded_at).to be > first
+    end
+
+    it "does not create a PaperTrail version" do
+      expect { archive.record_download! }.not_to change { archive.versions.count }
+    end
+
+    it "reports a failed write instead of raising, so the download still goes through" do
+      allow(archive).to receive(:update_columns).and_raise(ActiveRecord::ConnectionNotEstablished)
+      expect(ErrorNotifier).to receive(:notify).with(instance_of(ActiveRecord::ConnectionNotEstablished), product_files_archive_id: archive.id)
+
+      expect { archive.record_download! }.not_to raise_error
+    end
+  end
+
   it "keeps the delay and the low queue for a ZIP that is built on save" do
     freeze_time
     archive = create(:product).product_files_archives.create!

@@ -137,6 +137,10 @@ delete_unused_public_files:
   cron: "0 9 * * *" # UTC 09:00
   class: DeleteUnusedPublicFilesJob
   description: Deletes unused public files that are scheduled for deletion
+delete_unused_product_files_archives:
+  cron: "0 8 * * *" # UTC 08:00
+  class: DeleteUnusedProductFilesArchivesJob
+  description: Deletes folder ZIPs nobody has downloaded for 30 days; they are rebuilt on request
 remove_deleted_files_from_s3:
   cron: "0 10 * * *" # UTC 10:00
   class: RemoveDeletedFilesFromS3Job
