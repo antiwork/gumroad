@@ -1447,6 +1447,22 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
       let!(:url_redirect) { create(:url_redirect, link: product, purchase: create(:purchase, link: product, purchaser: @buyer)) }
       let!(:url) { "/d/#{url_redirect.token}" }
 
+      it "keeps the folder progress indicator round and the same size when the ZIP finishes" do
+        @page1_folder_archive.mark_in_progress!
+        allow_any_instance_of(UrlRedirectsController).to receive(:url_redirect_download_archive_url).and_return("data:application/zip,")
+        visit url
+        within_file_group("folder 1") { select_disclosure("Download all") { click_on "Download as ZIP" } }
+        spinner = find('[role="progressbar"][aria-label="Preparing folder 1.zip"]').native.size
+
+        $redis.set(UpdateProductFilesArchiveWorker.progress_key(@page1_folder_archive.id), "1/2")
+        progress = find('[role="progressbar"][aria-valuenow="50"]').native.size
+        @page1_folder_archive.mark_ready!
+        completed = find('[role="progressbar"][aria-valuenow="100"]').native.size
+
+        expect(completed.width).to eq(completed.height)
+        expect([progress, completed]).to all(eq(spinner))
+      end
+
       it "downloads both ZIP files when two folder polls return ready together" do
         archives = [@page1_folder_archive, @page2_folder_archive]
         archives.each(&:mark_in_progress!)

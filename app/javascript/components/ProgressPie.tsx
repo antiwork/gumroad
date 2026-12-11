@@ -19,17 +19,19 @@ export const ProgressPie = ({
   Z`;
   return (
     <div
-      className={classNames("rounded-full border border-border", className)}
+      className={classNames(
+        "grid size-8 place-items-center rounded-full border border-border",
+        progress === 1 && "bg-accent-with-text text-accent-foreground",
+        className,
+      )}
       role="progressbar"
       aria-valuenow={Math.round(progress * 10000) / 100}
       {...props}
     >
       {progress === 1 ? (
-        <div className="rounded-full bg-accent-with-text p-1 text-2xl/none text-accent-foreground">
-          <Check className="size-5" />
-        </div>
+        <Check className="size-5" />
       ) : (
-        <svg viewBox="0 0 1 1" className="w-8">
+        <svg viewBox="0 0 1 1" className="size-full">
           <path className="fill-accent" d={pathString} />
         </svg>
       )}
