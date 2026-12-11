@@ -3449,7 +3449,7 @@ describe ContactingCreatorMailer do
 
       expect(mail.to).to eq [creator.email]
       expect(mail.subject).to eq "Complete your payment settings for Australian tax reporting"
-      expect(mail.body.encoded).to include "Sharing Economy Reporting Regime"
+      expect(mail.body.encoded).to include "Australian Taxation Office"
       expect(mail.body.encoded).to include "<li>Date of birth</li>"
       expect(mail.body.encoded).to include "<li>ABN or TIN</li>"
       expect(mail.body.encoded).to include settings_payments_url
