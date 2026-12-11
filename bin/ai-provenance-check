@@ -60,7 +60,10 @@ SENSITIVE = (
 # `test_helpers`, `2026`); a random token almost always holds a lone letter between a digit and a
 # change of case, which no word segment does.
 LONG_TOKEN = re.compile(r"\b[A-Za-z0-9+/_-]{48,}={0,2}(?![\w/+-])")
-WORD = r"(?:[A-Z]?[a-z]{2,}|[A-Z]{2,}(?![a-z])|\d+)"
+# Each word can end at only one place (a lowercase run ends before a non-lowercase character, a
+# capital run before a non-letter or before the capital that starts the next word), so a long
+# run that is not a path fails in linear time instead of backtracking through every split.
+WORD = r"(?:[A-Z]?[a-z]{2,}(?![a-z])|[A-Z]{2,}(?![A-Za-z])|[A-Z]{2,}(?=[A-Z][a-z])|\d+(?!\d))"
 PATH = re.compile(rf"/?{WORD}(?:[-_]?{WORD})*(?:/{WORD}(?:[-_]?{WORD})*)+/?")
 
 # A date or a timestamp is ten or more digits and separators, which is also what a phone number is.
@@ -193,6 +196,8 @@ def self_test():
         ("timestamp is fine", f"Text.\n\n{block}\nAI-Prompt: Why did the 2026-12-11T09:27:52Z save time out?", True),
         ("long path is fine", f"Text.\n\n{block}\nAI-Prompt: Fix app/javascript/components/ProductEdit/ContentTab/index.test.tsx.", True),
         ("long snake path is fine", f"Text.\n\n{block}\nAI-Prompt: Run spec/requests/purchases/product_purchase_with_shipping_spec.rb.", True),
+        ("acronym path is fine", f"Text.\n\n{block}\nAI-Prompt: Open app/javascript/components/HTMLParser/ReceiptPreviewFrame.tsx.", True),
+        ("no backtracking on a long word run", f"Text.\n\n{block}\nAI-Prompt: See app/{'a' * 80}1A.", False),
         ("long token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {RANDOM_RUN} now.", False),
         ("long token with slashes", f"Text.\n\n{block}\nAI-Prompt: Sign it with {SLASHED_RUN} now.", False),
         ("amount is fine", f"Text.\n\n{block}\nAI-Prompt: Cap the build at 500 MB and 25000 rows a day.", True),
