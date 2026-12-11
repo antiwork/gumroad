@@ -82,7 +82,10 @@ module WithProductFiles
         client_external_id = file_params.delete(:external_id)
         client_id = file_params.delete(:id)
         external_id = client_external_id || client_id
-        product_file = existing_files_by_external_id[external_id] || reusable_product_file_for(file_params, existing_files - directly_addressed_files - unreusable_files)
+        addressed_file = existing_files_by_external_id[external_id]
+        product_file = addressed_file || reusable_product_file_for(file_params, existing_files - directly_addressed_files - unreusable_files)
+        # An editor tab keeps the URL it loaded, so after a rename moved the object it still sends the old one.
+        file_params[:url] = addressed_file.url if addressed_file && stale_storage_url?(file_params[:url], addressed_file)
         ensure_storage_url_owned!(file_params[:url], product_file)
         product_file ||= product_files.build(url: file_params[:url])
         files_to_keep << product_file
@@ -303,12 +306,34 @@ module WithProductFiles
       raise ActiveRecord::RecordInvalid.new(product_file)
     end
 
-    def storage_url_owned_by?(owner, url)
+    # ProductFile#rename_in_storage moves a file to a key under a random folder (attachments/<guid>/),
+    # which the row then holds and the old URL no longer names. A URL the owner cannot use, sent for a
+    # row named by its id, is such a leftover when its key is in no account's upload folder: the row
+    # keeps the URL it has and the rest of the save goes through. A key in another account's folder,
+    # or outside attachments/, is never left by a rename and is still rejected.
+    def stale_storage_url?(url, product_file)
+      return false unless url.is_a?(String) && url.start_with?(S3_BASE_URL)
+      return false if product_file.url.blank? || same_storage_url?(product_file.url, url)
+
+      owner = is_a?(Installment) ? user : link&.user
+      return false if owner.nil? || storage_url_owned_by?(owner, url)
+
+      folder = storage_upload_folder(url)
+      folder.present? && !User.exists?(external_id: folder)
+    end
+
+    # The second segment of a well-formed attachments/ key: the uploader's external id, or a random
+    # guid for transfers, renames and older uploads.
+    def storage_upload_folder(url)
       key = url.delete_prefix(S3_BASE_URL)
       segments = key.split("/", -1)
       clean_key = segments.none? { _1.empty? || _1 == "." || _1 == ".." } && !key.match?(/%2f|%5c|\\/i)
-      if clean_key && segments.length > 2 && segments.first == "attachments"
-        uploader_external_id = segments.second
+      segments.second if clean_key && segments.length > 2 && segments.first == "attachments"
+    end
+
+    def storage_url_owned_by?(owner, url)
+      uploader_external_id = storage_upload_folder(url)
+      if uploader_external_id
         return true if uploader_external_id == owner.external_id
         # A collaborator edits the product from their own account, so their uploads sit in their own folder.
         return true if link && collaborator_upload?(uploader_external_id)

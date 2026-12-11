@@ -623,6 +623,41 @@ describe WithProductFiles do
           expect(file.reload.display_name).to eq("Renamed")
         end
 
+        context "when a renamed file is saved again with the URL it had before the rename" do
+          let(:stale_url) { "#{S3_BASE_URL}attachments/legacyguid/original/old.pdf" }
+          let(:file) { create(:product_file, link: product, url: stale_url) }
+
+          before do
+            allow(MultipartTransfer).to receive(:transfer_to_s3).and_return("attachments/renamedguid/original/New name.pdf")
+            file.update!(display_name: "New name")
+            file.rename_in_storage
+          end
+
+          it "keeps the stored URL and saves the other changes" do
+            renamed_url = file.reload.url
+            expect(renamed_url).to eq("#{S3_BASE_URL}attachments/renamedguid/original/New name.pdf")
+
+            expect { product.save_files!([{ external_id: file.external_id, url: stale_url, description: "Updated" }], delete_missing: false) }
+              .not_to change { product.product_files.alive.count }
+            expect(file.reload.url).to eq(renamed_url)
+            expect(file.description).to eq("Updated")
+            expect(product.errors).to be_empty
+          end
+
+          it "still rejects the old URL for a new file" do
+            file
+
+            expect { save_url(stale_url) }.to raise_error(ActiveRecord::RecordInvalid, /Please provide a valid file URL/)
+          end
+        end
+
+        it "rejects a key outside the attachments folders for an existing file" do
+          file = create(:product_file, link: product, url: "#{S3_BASE_URL}attachments/#{product.user.external_id}/abc/original/own.pdf")
+
+          expect { product.save_files!([{ external_id: file.external_id, url: "#{S3_BASE_URL}exports/z.csv" }], delete_missing: false) }.to raise_error(ActiveRecord::RecordInvalid)
+          expect(file.reload.url).to end_with("/own.pdf")
+        end
+
         it "accepts a file the owner already has on another product or post" do
           url = "#{S3_BASE_URL}attachments/legacyguid/original/old.pdf"
           create(:product_file, link: create(:product, user: product.user), url:)
