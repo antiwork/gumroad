@@ -457,8 +457,9 @@ describe SellerLifecycleDailyRefreshService do
       ActiveSupport::Notifications.unsubscribe(subscriber)
     end
 
-    # One GMV read for the batch, then one last-sale scan for each seller with no sale in 365 days.
-    expect(sql.size).to eq(3)
+    # One GMV read for the batch, then one union of last-sale scans for the sellers with no sale in
+    # 365 days (one subquery each, one statement).
+    expect(sql.size).to eq(2)
     expect(sql).to all(include("FORCE INDEX (#{described_class::GMV_INDEX})"))
   end
 

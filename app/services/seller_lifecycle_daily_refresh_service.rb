@@ -222,15 +222,29 @@ class SellerLifecycleDailyRefreshService
       older_ids = ids - last_sales.keys
       return last_sales if older_ids.empty?
 
-      older_ids.each do |id|
-        last_sale_at = earned.from("purchases FORCE INDEX (#{GMV_INDEX})")
-                             .where(seller_id: id)
-                             .order(created_at: :desc)
-                             .limit(1)
-                             .pick(:created_at)
-        last_sales[id] = last_sale_at if last_sale_at
+      last_sales.merge(last_sale_per_seller(older_ids))
+    end
+
+    # One statement for the whole batch: a UNION ALL of one descending scan per seller, each of which
+    # stops at that seller's first row. One query per seller instead would put 200 round trips in a
+    # batch, which measured 3.52s against 0.34s for a single grouped read at that size (gp#5447,
+    # 2026-12-06); the union kept that shape at 0.18s for 175 sellers on the production replica
+    # (gp#5860, 2026-12-11).
+    def last_sale_per_seller(older_ids)
+      selects = older_ids.map do |id|
+        earned.from("purchases FORCE INDEX (#{GMV_INDEX})")
+              .where(seller_id: id)
+              .select("#{id} AS seller_id", "created_at")
+              .order(created_at: :desc)
+              .limit(1)
+              .to_sql
       end
-      last_sales
+      rows = Purchase.connection.select_all("(#{selects.join(') UNION ALL (')})")
+      rows.each_with_object({}) do |row, result|
+        next if row["created_at"].nil?
+
+        result[row["seller_id"].to_i] = row["created_at"]
+      end
     end
 
     def arel_sum_since(time)
