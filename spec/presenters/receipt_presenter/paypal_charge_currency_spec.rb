@@ -84,14 +84,56 @@ describe "Receipt and invoice for a PayPal charge in the seller's PayPal currenc
       expect(invoice.pdf_attributes).to include({ label: "Payment Total", value: "€52" })
     end
 
-    context "when the purchase was refunded" do
+    context "when the purchase was partly refunded through Gumroad" do
+      let(:paypal_refund_response) do
+        Struct.new(:id, :status, :amount).new("REFUND", "COMPLETED", Struct.new(:value, :currency_code).new("26.00", "EUR"))
+      end
+
+      before do
+        purchase.update!(paypal_order_id: "ORDER", stripe_transaction_id: "CAPTURE")
+        allow(ChargeProcessor).to receive(:refund!).and_return(PaypalOrderRefund.new(paypal_refund_response, "CAPTURE"))
+        expect(purchase.refund_and_save!(seller.id, amount_cents: 28_15)).to be(true)
+        purchase.reload
+      end
+
+      it "records what PayPal refunded, in EUR, on the refund" do
+        refund = purchase.refunds.last
+
+        expect(refund.amount_cents).to eq(28_15)
+        expect(refund.presentment_currency).to eq("eur")
+        expect(refund.presentment_amount_cents).to eq(26_00)
+        expect(refund.presentment_price_cents).to eq(26_00)
+        expect(refund.presentment_settled_amount_cents).to be_nil
+        expect(purchase.buyer_presentment?).to be(false)
+      end
+
+      it "keeps the documents in EUR, net of the refund" do
+        payment_info = ReceiptPresenter::PaymentInfo.new(purchase)
+
+        expect(payment_info.today_payment_attributes).to include({ label: "Digital product", value: "€52" })
+        expect(payment_info.notes).not_to include(fallback_note)
+        expect(invoice.pdf_attributes).to include({ label: "Payment Total", value: "€26" })
+      end
+
+      it "states a second refund against what is left in EUR, and refuses more than that" do
+        second = Struct.new(:id, :status, :amount).new("REFUND2", "COMPLETED", Struct.new(:value, :currency_code).new("27.00", "EUR"))
+        allow(ChargeProcessor).to receive(:refund!).and_return(PaypalOrderRefund.new(second, "CAPTURE"))
+        expect(purchase.refund_and_save!(seller.id, amount_cents: 28_16)).to be(true)
+
+        # PayPal reported more EUR than the capture had left: no snapshot, documents fall back to USD.
+        expect(purchase.reload.refunds.order(:id).last.presentment_amount_cents).to be_nil
+        expect(ReceiptPresenter::PaymentInfo.new(purchase).notes).to include(fallback_note)
+      end
+    end
+
+    context "when the purchase was refunded at PayPal (no EUR amount on the refund)" do
       before do
         create(:refund, purchase:, amount_cents: 10_00, total_transaction_cents: 10_00)
         purchase.reload
       end
 
-      # A PayPal refund keeps no EUR amount, so the remaining EUR is unknown: fall back to
-      # USD, and say which currency the charge was in.
+      # The remaining EUR is unknown: fall back to USD, and say which currency the charge
+      # was in.
       it "falls back to USD and names the charge currency" do
         payment_info = ReceiptPresenter::PaymentInfo.new(purchase)
 

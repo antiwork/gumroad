@@ -1827,8 +1827,9 @@ class Purchase < ApplicationRecord
   # figure derived from that state would overstate what the buyer is still out of pocket.
   # An invoice is the document a tax authority reads, so in that case receipts and
   # invoices fall back to canonical USD amounts for every line rather than print a
-  # confident buyer-currency number that is wrong. A PayPal refund records no
-  # charge-currency snapshot, so a refunded PayPal purchase falls back the same way.
+  # confident buyer-currency number that is wrong. A PayPal refund issued through Gumroad
+  # records a charge-currency snapshot (Purchase::PresentmentRefund.from_paypal_charge_currency_refund);
+  # one issued at PayPal does not, so that purchase falls back the same way.
   def document_presentment_display?
     document_presentment.present? && !buyer_presentment_refunded_cents_incomplete?
   end

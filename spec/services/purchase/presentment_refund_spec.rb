@@ -595,4 +595,50 @@ describe Purchase::PresentmentRefund do
       expect(eur_purchase.stripe_refunded?).to eq(false)
     end
   end
+
+  describe ".from_paypal_charge_currency_refund" do
+    let(:paypal_purchase) do
+      create(:purchase, price_cents: 56_31, charge_processor_id: PaypalChargeProcessor.charge_processor_id,
+                        merchant_account: create(:merchant_account_paypal, currency: "eur"),
+                        paypal_charge_currency_amounts: { "currency" => "eur", "price_cents" => 40_00, "tip_cents" => 0, "seller_tax_cents" => 0,
+                                                          "gumroad_tax_cents" => 10_00, "shipping_cents" => 2_00, "total_cents" => 52_00 })
+    end
+
+    def snapshot(amount_cents, currency: "EUR")
+      described_class.from_paypal_charge_currency_refund(purchase: paypal_purchase, currency:, amount_cents:)
+    end
+
+    it "splits a partial refund across the charge-currency components" do
+      result = snapshot(26_00)
+
+      expect(result.currency).to eq("eur")
+      expect(result.presentment_amount_cents).to eq(26_00)
+      expect([result.presentment_price_cents, result.presentment_gumroad_tax_cents, result.presentment_shipping_cents]).to eq([20_00, 5_00, 1_00])
+    end
+
+    it "takes the exact remaining components for a refund of what is left" do
+      create(:refund, purchase: paypal_purchase, amount_cents: 28_15, total_transaction_cents: 28_15,
+                      presentment_currency: "eur", presentment_amount_cents: 26_00, presentment_price_cents: 20_00,
+                      presentment_tip_cents: 0, presentment_seller_tax_cents: 0, presentment_gumroad_tax_cents: 5_00, presentment_shipping_cents: 1_00)
+      result = snapshot(26_00)
+
+      expect([result.presentment_price_cents, result.presentment_gumroad_tax_cents, result.presentment_shipping_cents]).to eq([20_00, 5_00, 1_00])
+    end
+
+    it "returns nil when it cannot be stated exactly" do
+      expect(snapshot(26_00, currency: "USD")).to be_nil
+      expect(snapshot(52_01)).to be_nil
+      expect(snapshot(0)).to be_nil
+
+      create(:refund, purchase: paypal_purchase, amount_cents: 1_00, total_transaction_cents: 1_00)
+      expect(snapshot(10_00)).to be_nil
+    end
+
+    it "returns nil without a charge-currency snapshot or for a buyer-currency purchase" do
+      paypal_purchase.update!(paypal_charge_currency_amounts: nil)
+      expect(snapshot(10_00)).to be_nil
+
+      expect(described_class.from_paypal_charge_currency_refund(purchase:, currency: "EUR", amount_cents: 10)).to be_nil
+    end
+  end
 end
