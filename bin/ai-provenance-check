@@ -184,7 +184,7 @@ def folded(trailers):
 def too_long(line):
     """A line GitHub would break: over WIDTH and with a space after its indent. A line that is one
     unbroken word (a long URL or path on a continuation line) is left whole by GitHub."""
-    return len(line.rstrip()) > WIDTH and " " in line.strip()
+    return len(line.rstrip()) > WIDTH and len(line.split()) > 1
 
 
 def check(body, draft=False, title=""):
@@ -330,6 +330,8 @@ def self_test():
     ok, detail = check(f"Text.\n\n{block}\nAI-Prompt: {url} please")
     if ok or "\n\n" in detail:
         failed.append("a value that starts with a long word gets a message, not a broken suggestion")
+    if check(f"Text.\n\n{block}\nAI-Prompt: Read\n {url}\tplease")[0]:
+        failed.append("a tab between words counts as a break")
     if check(f"Text.\n\n{block}", title="Sync data [skip ci]")[0]:
         failed.append("skip ci in the title")
     if failed:
