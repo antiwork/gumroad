@@ -65,6 +65,7 @@ import {
   Product as CheckoutProduct,
   type State,
   paypalBillingAddressChangesTaxLocation,
+  normalizePayPalCountryCode,
   paymentElementCollectsFullBillingDetails,
   requiresPaymentElementReusablePaymentMethod,
   requiresReusablePaymentMethodForCardCollection,
@@ -1490,7 +1491,7 @@ const NativePayPal = ({
               throw new Error("PayPal did not return a billing address");
             }
             const billingAddress = {
-              country: address.country_code,
+              country: normalizePayPalCountryCode(address.country_code),
               zipCode: address.postal_code,
               state: address.admin_area_1,
             };
@@ -1513,7 +1514,7 @@ const NativePayPal = ({
                 kind: "oneTime",
                 orderId: data.orderID,
                 email: payer?.email_address ?? "",
-                country: address.country_code,
+                country: normalizePayPalCountryCode(address.country_code),
               },
               keepOnFile: null,
             };
@@ -1535,7 +1536,7 @@ const NativePayPal = ({
             assert(data.billingToken != null, "Billing token missing");
             const result = await createBillingAgreement(data.billingToken);
             const billingAddress = {
-              country: result.payer.payer_info.billing_address.country_code,
+              country: normalizePayPalCountryCode(result.payer.payer_info.billing_address.country_code),
               zipCode: result.payer.payer_info.billing_address.postal_code,
               state: result.payer.payer_info.billing_address.state,
             };
@@ -1550,7 +1551,7 @@ const NativePayPal = ({
               const address = result.shipping_address;
               dispatch({
                 type: "set-value",
-                country: address.country_code,
+                country: normalizePayPalCountryCode(address.country_code),
                 state: address.state || address.city,
                 zipCode: address.postal_code,
                 city: address.city,
@@ -1569,7 +1570,7 @@ const NativePayPal = ({
                 billingToken: data.billingToken,
                 agreementId: result.id,
                 email: result.payer.payer_info.email,
-                country: result.payer.payer_info.billing_address.country_code,
+                country: normalizePayPalCountryCode(result.payer.payer_info.billing_address.country_code),
               },
               keepOnFile: null,
             };

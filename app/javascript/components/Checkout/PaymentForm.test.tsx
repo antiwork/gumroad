@@ -917,6 +917,65 @@ describe("PaymentForm validation-failure feedback", () => {
     );
   });
 
+  it("keeps a mainland-China buyer on China when PayPal answers C2", async () => {
+    const checkoutState = state({
+      countries: { US: "United States", CN: "China" },
+      country: "CN",
+      paymentMethod: "paypal",
+      paypalClientId: "paypal-client-id",
+      status: { type: "starting" },
+      products: state().products.map((product) => ({
+        ...product,
+        price: 1_000,
+        requirePayment: true,
+        supportsPaypal: "native" as const,
+        paypalCardFundingDisabled: false,
+      })),
+      surcharges: {
+        type: "loaded",
+        result: {
+          vat_id_valid: false,
+          has_vat_id_input: false,
+          shipping_rate_cents: 0,
+          tax_cents: 0,
+          tax_included_cents: 0,
+          subtotal: 1_000,
+          buyer_currency_quote: null,
+        },
+      },
+    });
+    paypalMock.createOneTimeOrder.mockResolvedValue({ id: "PAYPAL-ORDER-1", totalCents: 1_000 });
+    paypalMock.getPaymentMethodResult.mockResolvedValue({ type: "paypal", reusable: false });
+
+    const harness: CheckoutHarness = { dispatch: () => undefined, actions: [] };
+    render(<StatefulPaymentForm initial={checkoutState} harness={harness} />);
+
+    await waitFor(() => expect(paypalMock.buttonsConfig).not.toBeNull());
+    const order = {
+      payment_source: {
+        paypal: { email_address: "paypal-buyer@example.com", address: { country_code: "C2" } },
+      },
+    };
+    await paypalMock.buttonsConfig?.onApprove(
+      { orderID: "PAYPAL-ORDER-1" },
+      { order: { get: () => Promise.resolve(order) } },
+    );
+
+    // C2 is PayPal's code for mainland China; carried through unmapped it is not a country the
+    // checkout list has, and the buyer's country control fell through to Afghanistan.
+    const action = harness.actions.find((action) => action.type === "set-paypal-billing-address");
+    if (!action) throw new Error("Expected the PayPal billing address");
+    expect(action).toMatchObject({ country: "CN" });
+    expect(reduceCheckoutState(checkoutState, action).country).toBe("CN");
+    expect(reduceCheckoutState(checkoutState, action).warning).toBeNull();
+    expect(paypalMock.getPaymentMethodResult).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "paypal-native",
+        info: { kind: "oneTime", orderId: "PAYPAL-ORDER-1", email: "paypal-buyer@example.com", country: "CN" },
+      }),
+    );
+  });
+
   it.each(["wallet", "payer", "country change"])("approves an order with a %s response", async (shape) => {
     const checkoutState = state({
       country: "US",
