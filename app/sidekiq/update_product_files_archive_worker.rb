@@ -43,7 +43,8 @@ class UpdateProductFilesArchiveWorker
   MAX_FILENAME_BYTESIZE = 150
 
   # Bounds the HEAD requests and the central directory a bundle build keeps in memory. Other
-  # archives are held to PRODUCT_FILES_ARCHIVE_FILE_SIZE_LIMIT, and too_large is final for them.
+  # archives are held to PRODUCT_FILES_ARCHIVE_FILE_SIZE_LIMIT, and too_large stands for them until
+  # the content changes or DeleteUnusedProductFilesArchivesJob drops the row.
   MAX_ARCHIVE_ENTRIES = 10_000
   # Parts go to tempfiles: the SDK does not reuse in-memory part buffers, so memory grew with the archive.
   UPLOAD_PART_SIZE = 16.megabytes

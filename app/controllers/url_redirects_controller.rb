@@ -161,20 +161,27 @@ class UrlRedirectsController < ApplicationController
   end
 
   def download_archive
-    return download_bundle_archive if params[:folder_id].blank? && @url_redirect.purchase&.is_bundle_purchase?
+    folder_id = params[:folder_id].presence
+    return download_bundle_archive if !folder_id && @url_redirect.purchase&.is_bundle_purchase?
 
-    archive = params[:folder_id].present? ? @url_redirect.folder_archive(params[:folder_id]) : @url_redirect.entity_archive
+    archive = folder_id ? @url_redirect.folder_archive(folder_id) : @url_redirect.entity_archive
 
     if request.format.json?
-      url = url_redirect_download_archive_url(params[:id], folder_id: params[:folder_id]) if archive.present?
-      if params[:folder_id].present?
-        status = ProductFilesArchive.folder_poll_status(@url_redirect.archive_owner, params[:folder_id], ready: archive.present?)
+      url = url_redirect_download_archive_url(params[:id], folder_id:) if archive.present?
+      if folder_id
+        status = ProductFilesArchive.folder_poll_status(@url_redirect.archive_owner, folder_id, ready: archive.present?)
         status[:filename] = archive.s3_filename if archive
       end
       render json: { url:, **status.to_h }
     else
-      e404 if archive.nil?
-      event_type = params[:folder_id].present? ? ConsumptionEvent::EVENT_TYPE_FOLDER_DOWNLOAD : ConsumptionEvent::EVENT_TYPE_DOWNLOAD_ALL
+      if archive.nil?
+        e404 unless folder_id && ProductFilesArchive.folder_poll_status(@url_redirect.archive_owner, folder_id, ready: false)[:status] == "preparing"
+
+        flash[:warning] = ProductFilesArchive::PREPARING_DOWNLOAD_MESSAGE
+        return redirect_to(@url_redirect.download_page_url, allow_other_host: true)
+      end
+
+      event_type = folder_id ? ConsumptionEvent::EVENT_TYPE_FOLDER_DOWNLOAD : ConsumptionEvent::EVENT_TYPE_DOWNLOAD_ALL
       redirect_to_archive(archive, event_type)
     end
   end
@@ -501,10 +508,11 @@ class UrlRedirectsController < ApplicationController
         allow_other_host: true
       )
       create_consumption_event!(event_type)
+      archive.record_download! if archive.folder_archive?
     rescue Aws::S3::Errors::NotFound
       archive.mark_in_progress!
       archive.generate_zip_archive!
-      flash[:warning] = "We are preparing the file for download. Please try again shortly."
+      flash[:warning] = ProductFilesArchive::PREPARING_DOWNLOAD_MESSAGE
       redirect_to(@url_redirect.download_page_url, allow_other_host: true)
     end
 

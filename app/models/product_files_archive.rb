@@ -49,6 +49,7 @@ class ProductFilesArchive < ApplicationRecord
   FOLDER_ARCHIVE_QUEUE = :long
   # Outlasts the build and its Sidekiq retries; each buyer added renews it.
   EMAIL_WAITLIST_TTL = 1.day
+  PREPARING_DOWNLOAD_MESSAGE = "We are preparing the file for download. Please try again shortly."
 
   scope :ready, -> { where(product_files_archive_state: "ready") }
   scope :folder_archives, -> { where.not(folder_id: nil) }
@@ -82,6 +83,13 @@ class ProductFilesArchive < ApplicationRecord
 
   def with_product_files_owner
     link || installment || variant
+  end
+
+  # update_columns skips the PaperTrail version. Bookkeeping, so it never fails the download.
+  def record_download!
+    update_columns(last_downloaded_at: Time.current)
+  rescue StandardError => e
+    ErrorNotifier.notify(e, product_files_archive_id: id)
   end
 
   # What the download page and the editor poll for a folder ZIP. With no alive row, or a failed one,

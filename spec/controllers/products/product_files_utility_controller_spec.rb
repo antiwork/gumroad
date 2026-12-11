@@ -383,6 +383,27 @@ describe ProductFilesUtilityController, :vcr do
       get :download_folder_archive, format: :html, params: { product_id: product.external_id, folder_id: @archive.folder_id }
 
       expect(response).to redirect_to("https://example.com/zip-archive.zip")
+      expect(@archive.reload.last_downloaded_at).to be_within(1.minute).of(Time.current)
+    end
+
+    it "sends the seller back to the editor if cleanup expires a ready ZIP before download" do
+      files = create_list(:product_file, 2, link: product)
+      create(:rich_content, entity: product, description: [{
+               "type" => "fileEmbedGroup",
+               "attrs" => { "name" => "Files", "uid" => @archive.folder_id },
+               "content" => files.map { |file| { "type" => "fileEmbed", "attrs" => { "id" => file.external_id, "uid" => SecureRandom.uuid } } },
+             }])
+      @archive.update_columns(updated_at: 31.days.ago)
+      Feature.activate(DeleteUnusedProductFilesArchivesJob::FEATURE_FLAG)
+      $redis.set(DeleteUnusedProductFilesArchivesJob::TRACKING_STARTED_AT_KEY, 31.days.ago.to_i)
+      DeleteUnusedProductFilesArchivesJob.new.perform
+      expect(@archive.reload).to be_deleted
+
+      get :download_folder_archive, format: :html, params: { product_id: product.external_id, folder_id: @archive.folder_id }
+
+      expect(response).to redirect_to("#{edit_link_url(product.unique_permalink)}/content")
+      expect(flash[:warning]).to eq("We are preparing the file for download. Please try again shortly.")
+      expect(GenerateProductFilesArchivesJob).to have_enqueued_sidekiq_job(product.id, @archive.folder_id, nil)
     end
 
     context "with variants" do
