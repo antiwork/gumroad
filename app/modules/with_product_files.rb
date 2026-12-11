@@ -386,10 +386,39 @@ module WithProductFiles
         errors.add(:base, "Subtitle files must be sent as a list.")
         raise Link::LinkInvalid
       end
-      product_file.save_subtitle_files!(entries || {})
-    rescue ActiveRecord::RecordInvalid => e
-      errors.add(:base, e.message)
-      raise e
+      ensure_subtitle_urls_owned!(product_file, entries) if entries
+      begin
+        product_file.save_subtitle_files!(entries || {})
+      rescue ActiveRecord::RecordInvalid => e
+        errors.add(:base, e.message)
+        raise e
+      end
+    end
+
+    # Subtitles sit in the same shared bucket as the files they caption, so a new subtitle URL has to
+    # pass the same rule as a new file URL (see ensure_storage_url_owned!), or be a subtitle the owner
+    # already has on another file. A subtitle the file already has keeps its URL unchecked.
+    def ensure_subtitle_urls_owned!(product_file, entries)
+      owner = is_a?(Installment) ? user : link&.user
+      return if owner.nil?
+
+      kept_urls = product_file.subtitle_files.alive.map(&:url)
+      entries.each do |entry|
+        url = entry[:url]
+        next unless url.is_a?(String) && url.start_with?(S3_BASE_URL)
+        next if kept_urls.include?(url)
+        next if storage_url_owned_by?(owner, url) || subtitle_url_held_by?(owner, url)
+
+        subtitle_file = SubtitleFile.new(url:)
+        subtitle_file.errors.add(:base, FOREIGN_STORAGE_URL_MESSAGE)
+        errors.add(:base, FOREIGN_STORAGE_URL_MESSAGE)
+        raise ActiveRecord::RecordInvalid.new(subtitle_file)
+      end
+    end
+
+    def subtitle_url_held_by?(owner, url)
+      owner_files = ProductFile.where(link_id: owner.links.select(:id)).or(ProductFile.where(installment_id: owner.installments.select(:id)))
+      SubtitleFile.where(url:, product_file_id: owner_files.select(:id)).exists?
     end
 
     def reusable_product_file_for(file_params, existing_files)
