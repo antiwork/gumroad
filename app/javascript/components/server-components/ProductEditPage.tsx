@@ -23,6 +23,7 @@ import {
   saveProduct,
   scopedRichContentPageKey,
   storeSkippedFileRemovals,
+  unsentUploadFileIds,
   withoutFailedFileEmbeds,
   withSkippedFileRemovals,
 } from "$app/data/product_edit";
@@ -865,19 +866,27 @@ const ProductEditPage = (props: Props) => {
         if (current.description === productSent.description) current.description_changed = false;
       });
 
-      const failedUploadCount = embeddedFailedUploadIds(
-        productSent.files,
-        allScopedRichContentPages(productSent).map(({ page }) => page),
-      ).size;
-      const failedUploadNote =
-        failedUploadCount > 0
-          ? `Changes saved, except ${failedUploadCount === 1 ? "1 file" : `${failedUploadCount} files`} that did not upload.`
+      const sentPages = allScopedRichContentPages(productSent).map(({ page }) => page);
+      const fileCount = (count: number) => (count === 1 ? "1 file" : `${count} files`);
+      const failedUploadCount = embeddedFailedUploadIds(productSent.files, sentPages).size;
+      // A finished upload whose block the save did not carry is dropped from the product; the seller
+      // saw a complete file row, so this must never pass as a plain "Changes saved!" (gp#2502).
+      const unsentUploadCount = unsentUploadFileIds(productSent).size;
+      // One sentence for both shortfalls: two "Changes saved" clauses in a row read as two saves.
+      const uploadShortfalls = [
+        ...(failedUploadCount > 0 ? [`${fileCount(failedUploadCount)} that did not upload`] : []),
+        ...(unsentUploadCount > 0
+          ? [`${fileCount(unsentUploadCount)} that ${unsentUploadCount === 1 ? "isn't" : "aren't"} on a page`]
+          : []),
+      ];
+      const uploadNote =
+        uploadShortfalls.length > 0
+          ? `Changes saved, except ${uploadShortfalls.join(" and ")}.${
+              unsentUploadCount > 0 ? ` Add ${unsentUploadCount === 1 ? "it" : "them"} to a page, then save again.` : ""
+            }`
           : null;
       if (response.warning_message)
-        showAlert(
-          failedUploadNote ? `${failedUploadNote} ${response.warning_message}` : response.warning_message,
-          "warning",
-        );
+        showAlert(uploadNote ? `${uploadNote} ${response.warning_message}` : response.warning_message, "warning");
       else {
         const contentUpdated = sharedContentUpdated || contentUpdatedVariantIds.length > 0;
         const offerContentUpdateEmail = props.successful_sales_count > 0 && contentUpdated;
@@ -892,8 +901,8 @@ const ProductEditPage = (props: Props) => {
             uniquePermalinkOrVariantIds,
           });
         }
-        if (failedUploadNote) {
-          showAlert(failedUploadNote, "warning");
+        if (uploadNote) {
+          showAlert(uploadNote, "warning");
         } else if (!offerContentUpdateEmail) {
           showAlert("Changes saved!", "success");
         }

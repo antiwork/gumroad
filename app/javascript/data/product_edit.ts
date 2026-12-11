@@ -430,6 +430,19 @@ export const embeddedFailedUploadIds = (
   return new Set([...failedUploadFileIds(files)].filter((id) => embedded.has(id)));
 };
 
+// A finished upload whose block is missing from the pages this save submits never reaches the
+// server: the seller saw a complete row, so leaving it out has to be reported rather than dropped
+// without a word (gp#2502).
+export const unsentUploadFileIds = (product: Product) => {
+  const embedded = embeddedFileIds(submittedRichContent(product));
+  return new Set(
+    product.files
+      .filter((file) => file.status.type === "unsaved" && file.status.uploadStatus.type === "uploaded")
+      .filter((file) => !embedded.has(file.id))
+      .map((file) => file.id),
+  );
+};
+
 export const removeFileEmbedsFromRichContent = (description: object, fileIds: Set<string>): object => {
   const cleaned = removeFileEmbeds(description, fileIds);
   return isRecord(cleaned) ? cleaned : description;
