@@ -1,12 +1,11 @@
 <div>
-  <p>Your payment settings are missing some details we need for Australian tax reporting:</p>
+  <p>Add these details to your payment settings before our next report:</p>
   <ul>
     <% @missing.each do |field| %>
       <li><%= field.upcase_first %></li>
     <% end %>
   </ul>
-  <p>Twice a year, under Australia's Sharing Economy Reporting Regime, we report what Australian sellers earn to the Australian Taxation Office (ATO).</p>
-  <p>Add them before our next report.</p>
+  <p>Twice a year, under Australia's Sharing Economy Reporting Regime, Australian law requires us to report what Australian sellers earn to the Australian Taxation Office.</p>
 </div>
 <div>
   <p><%= link_to "Complete your payment settings", settings_payments_url, class: "button primary" %></p>
