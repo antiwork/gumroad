@@ -52,6 +52,96 @@ describe InstantDdlFirst do
     end
   end
 
+  describe "a metadata lock that is briefly unavailable" do
+    # A 1s lock_wait_timeout is a probe, not a verdict: it can lose a race with
+    # anything else touching the table's metadata and says nothing about whether
+    # the change itself is instant-capable. One lost race must not hand an
+    # instant-capable ALTER to pt-osc, because pt-osc copies the whole table.
+    def lock_wait_timeout_error
+      cause = Mysql2::Error.new("Lock wait timeout exceeded", nil, 1205, "HY000")
+      error = ActiveRecord::StatementInvalid.new(
+        "Mysql2::Error: Lock wait timeout exceeded; try restarting transaction"
+      )
+      error.set_backtrace(caller)
+      allow(error).to receive(:cause).and_return(cause)
+      error
+    end
+
+    def fail_first_instant_attempt(connection, times: 1)
+      remaining = times
+      allow(connection).to receive(:execute).and_wrap_original do |original, *args|
+        if args.first.to_s.include?("ALGORITHM=INSTANT") && remaining.positive?
+          remaining -= 1
+          raise lock_wait_timeout_error
+        end
+        original.call(*args)
+      end
+    end
+
+    before { allow(described_class).to receive(:sleep) }
+
+    it "still applies the change instantly instead of falling back to pt-osc" do
+      fail_first_instant_attempt(connection)
+
+      expect(described_class.attempt(table, "ADD COLUMN seller_notified_at datetime(6)")).to be(true)
+      expect(columns_of(table)).to include("seller_notified_at")
+    end
+
+    it "applies it instantly even after several lost races in a row" do
+      fail_first_instant_attempt(connection, times: InstantDdlFirst::LOCK_TIMEOUT_ATTEMPTS - 1)
+
+      expect(described_class.attempt(table, "ADD COLUMN seller_notified_at datetime(6)")).to be(true)
+      expect(columns_of(table)).to include("seller_notified_at")
+    end
+
+    it "gives up after a bounded number of tries and falls back" do
+      attempts = 0
+      allow(connection).to receive(:execute).and_wrap_original do |original, *args|
+        if args.first.to_s.include?("ALGORITHM=INSTANT")
+          attempts += 1
+          raise lock_wait_timeout_error
+        end
+        original.call(*args)
+      end
+
+      expect(described_class.attempt(table, "ADD COLUMN seller_notified_at datetime(6)")).to be(false)
+      expect(attempts).to eq(InstantDdlFirst::LOCK_TIMEOUT_ATTEMPTS)
+      expect(columns_of(table)).not_to include("seller_notified_at")
+    end
+
+    it "restores the session lock_wait_timeout even when every try times out" do
+      before_value = connection.select_value("SELECT @@SESSION.lock_wait_timeout")
+      allow(connection).to receive(:execute).and_wrap_original do |original, *args|
+        raise lock_wait_timeout_error if args.first.to_s.include?("ALGORITHM=INSTANT")
+
+        original.call(*args)
+      end
+
+      described_class.attempt(table, "ADD COLUMN seller_notified_at datetime(6)")
+
+      expect(connection.select_value("SELECT @@SESSION.lock_wait_timeout")).to eq(before_value)
+    end
+
+    # 1845/1846/4092 are answers, not races: retrying them would just repeat work
+    # and multiply the load on a table that already said no.
+    it "does not retry an operation MySQL says cannot be instant" do
+      attempts = 0
+      allow(connection).to receive(:execute).and_wrap_original do |original, *args|
+        if args.first.to_s.include?("ALGORITHM=INSTANT")
+          attempts += 1
+          cause = Mysql2::Error.new("ALGORITHM=INSTANT is not supported", nil, 1845, "HY000")
+          error = ActiveRecord::StatementInvalid.new("Mysql2::Error: 1845")
+          allow(error).to receive(:cause).and_return(cause)
+          raise error
+        end
+        original.call(*args)
+      end
+
+      expect(described_class.attempt(table, "ADD INDEX index_probe_on_rating (rating)")).to be(false)
+      expect(attempts).to eq(1)
+    end
+  end
+
   describe "an operation MySQL cannot do instantly" do
     it "falls back for ADD INDEX, without applying it" do
       expect(described_class.attempt(table, "ADD INDEX index_probe_on_rating (rating)")).to be(false)

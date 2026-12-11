@@ -36,8 +36,14 @@
 #
 # The attempt runs with a short lock_wait_timeout, matching pt-osc's
 # `--set-vars lock_wait_timeout=1`, so a busy table cannot make the probe itself
-# the thing that hangs a deploy. A timeout is treated as "could not do it
-# instantly" and falls through.
+# the thing that hangs a deploy. Losing that race (ERROR 1205) says nothing about
+# whether the change could be instant: it says something else held the table's
+# metadata lock at that moment. Without a retry, one lost race is the same failure
+# mode as above in a different shape: the ALTER goes to pt-osc, the copy runs for
+# tens of minutes and then fails on its swap, while the same statement retried
+# seconds later goes INSTANT. So the probe is retried for under half a minute
+# before it falls through. Errors that are real answers about instant-ness (1845,
+# 1846, 4092) still fall through on the first one.
 #
 # This does not replace the leftover guard or make pt-osc unnecessary. It removes
 # the class of migration that never needed pt-osc in the first place from the set
@@ -61,7 +67,17 @@ module InstantDdlFirst
   #   1846 ER_ALTER_OPERATION_NOT_SUPPORTED_REASON -- ... with a reason
   #   1205 ER_LOCK_WAIT_TIMEOUT                    -- could not get the metadata lock quickly
   #   4092 ER_INNODB_MAX_ROW_VERSION               -- instant-column budget exhausted
-  NOT_INSTANT_ERROR_CODES = [1845, 1846, 1205, 4092].freeze
+  ER_LOCK_WAIT_TIMEOUT = 1205
+
+  NOT_INSTANT_ERROR_CODES = [1845, 1846, ER_LOCK_WAIT_TIMEOUT, 4092].freeze
+
+  # A lost metadata-lock race is not an answer about instant-ness, so it is the one
+  # error worth asking again about. Twelve tries waiting at most 1s for the lock, a
+  # second apart, bound the whole probe to under half a minute: negligible beside the
+  # full table copy a wrong "not instant" verdict buys, and short enough that the
+  # probe still cannot be the thing that hangs a deploy.
+  LOCK_TIMEOUT_ATTEMPTS = 12
+  LOCK_TIMEOUT_RETRY_DELAY = 1
 
   class << self
     # Runs the ALTER with ALGORITHM=INSTANT. Returns true when it succeeded, false
@@ -76,7 +92,7 @@ module InstantDdlFirst
         previous = connection.select_value("SELECT @@SESSION.lock_wait_timeout")
         begin
           connection.execute("SET SESSION lock_wait_timeout = 1")
-          connection.execute(sql)
+          execute_with_lock_timeout_retry(connection, sql, table, updates)
         ensure
           # Restore rather than leave the whole migration session at 1s, which would
           # make unrelated later statements fail for a reason nothing explains.
@@ -107,6 +123,25 @@ module InstantDdlFirst
         return false if text.include?(",")
 
         true
+      end
+
+      # MySQL validates ALGORITHM=INSTANT while preparing the ALTER, so a statement
+      # that hits the lock wait returns with nothing changed and is safe to re-run.
+      # Once the tries are spent it re-raises, and the caller makes the same
+      # fallback decision it made before the retry existed.
+      def execute_with_lock_timeout_retry(connection, sql, table, updates)
+        attempt_number = 0
+        begin
+          attempt_number += 1
+          connection.execute(sql)
+        rescue ActiveRecord::StatementInvalid => e
+          raise unless mysql_errno(e) == ER_LOCK_WAIT_TIMEOUT && attempt_number < LOCK_TIMEOUT_ATTEMPTS
+
+          log("Metadata lock unavailable (#{mysql_errno(e)}), retrying instantly " \
+              "(#{attempt_number}/#{LOCK_TIMEOUT_ATTEMPTS}): ALTER TABLE #{table} #{updates}")
+          sleep(LOCK_TIMEOUT_RETRY_DELAY)
+          retry
+        end
       end
 
       def not_instant?(error)
