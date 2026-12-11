@@ -31,6 +31,7 @@ import json
 import os
 import re
 import sys
+import textwrap
 import time
 
 TRAILER = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):[ \t]+(\S.*)$")
@@ -109,6 +110,15 @@ def reads_as_words(run):
 
 
 # A date or a timestamp is ten or more digits and separators, which is also what a phone number is.
+# GitHub hard-wraps the description at 72 columns when it writes the squash commit, and the lines it
+# breaks off do not start with a space, so git stops reading the block as trailers (measured on this
+# repo's own squash commits). A block whose lines all fit is kept as written.
+WIDTH = 72
+
+# Words that make GitHub skip every push workflow when they reach the squash commit.
+# https://docs.github.com/en/actions/managing-workflow-runs/skipping-workflow-runs
+SKIP_CI = re.compile(r"\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks:\s*true", re.I | re.M)
+
 ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?\b")
 
 MESSAGE = """⛔ provenance/ready: {why}
@@ -162,12 +172,34 @@ def sensitive(text):
     return ""
 
 
+def folded(trailers):
+    """The block written so every line fits in WIDTH, a long value continuing on lines that start
+    with a space: what to paste in place of a block that GitHub would break."""
+    return "\n".join(
+        textwrap.fill(f"{k}: {v}", WIDTH, subsequent_indent=" ", break_long_words=False, break_on_hyphens=False)
+        for k, v in trailers
+    )
+
+
 def check(body, draft=False):
     """(ok, detail). A draft is skipped: it cannot merge, and the block is owed before it is
     presented for merge (the check re-runs on ready_for_review)."""
     if draft:
         return True, "draft — the provenance block is owed before this is presented for merge"
     trailers = trailer_block(body)
+    if SKIP_CI.search(body or ""):
+        return False, (
+            "the description holds a skip-CI phrase (such as [skip ci] or [ci skip]); in the squash commit"
+            " it makes GitHub skip every workflow of that push to main — reword it"
+        )
+    if trailers is not None:
+        block_lines = re.split(r"\n[ \t]*\n", (body or "").replace("\r\n", "\n").strip())[-1].split("\n")
+        if any(len(line.rstrip()) > WIDTH for line in block_lines):
+            return False, (
+                f"a line of the AI block is longer than {WIDTH} characters; GitHub wraps it in the squash"
+                " commit without the leading space, and git then reads no trailers. Write it as:\n\n"
+                + textwrap.indent(folded(trailers), "  ")
+            )
     if trailers is None:
         if re.search(r"^AI-Model:", body or "", re.M | re.I):
             return False, "the AI-Model block is not the end of the description, so git will not read it as trailers"
@@ -239,11 +271,11 @@ def self_test():
         ("short sha is fine", f"Text.\n\n{block}\nAI-Prompt: Review PR 9548 at c3a826c309.", True),
         ("date is fine", f"Text.\n\n{block}\nAI-Prompt: Rerun the report for 2026-07-01 to 2026-12-31.", True),
         ("timestamp is fine", f"Text.\n\n{block}\nAI-Prompt: Why did the 2026-12-11T09:27:52Z save time out?", True),
-        ("long path is fine", f"Text.\n\n{block}\nAI-Prompt: Fix app/javascript/components/ProductEdit/ContentTab/index.test.tsx.", True),
-        ("long snake path is fine", f"Text.\n\n{block}\nAI-Prompt: Run spec/requests/purchases/product_purchase_with_shipping_spec.rb.", True),
-        ("acronym path is fine", f"Text.\n\n{block}\nAI-Prompt: Open app/javascript/components/HTMLParser/ReceiptPreviewFrame.tsx.", True),
+        ("long path is fine", f"Text.\n\n{block}\nAI-Prompt: Fix\n app/javascript/components/ProductEdit/ContentTab/index.test.tsx.", True),
+        ("long snake path is fine", f"Text.\n\n{block}\nAI-Prompt: Run\n spec/requests/purchases/product_purchase_with_shipping_spec.rb.", True),
+        ("acronym path is fine", f"Text.\n\n{block}\nAI-Prompt: Open\n app/javascript/components/HTMLParser/ReceiptPreviewFrame.tsx.", True),
         ("versioned path is fine", f"Text.\n\n{block}\nAI-Prompt: Fix app/controllers/api/v2/bundle_contents_controller.rb.", True),
-        ("partial path is fine", f"Text.\n\n{block}\nAI-Prompt: Edit app/views/affiliate_mailer/_notify_affiliate_footer.html.erb.", True),
+        ("partial path is fine", f"Text.\n\n{block}\nAI-Prompt: Edit\n app/views/affiliate_mailer/_notify_affiliate_footer.html.erb.", True),
         ("no backtracking on a long word run", f"Text.\n\n{block}\nAI-Prompt: See app/{'a' * 80}1A.", False),
         ("wordy random token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {WORDY_RUN} now.", False),
         ("ambiguous digit run", f"Text.\n\n{block}\nAI-Prompt: See app/{'Z' + '1' * 200} now.", False),
@@ -252,10 +284,19 @@ def self_test():
         ("long token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {RANDOM_RUN} now.", False),
         ("long token with slashes", f"Text.\n\n{block}\nAI-Prompt: Sign it with {SLASHED_RUN} now.", False),
         ("amount is fine", f"Text.\n\n{block}\nAI-Prompt: Cap the build at 500 MB and 25000 rows a day.", True),
+        ("prompt over 72 columns", f"Text.\n\n{block}\nAI-Prompt: {'word ' * 14}end", False),
+        ("prompt folded at 72", f"Text.\n\n{block}\nAI-Prompt: {'word ' * 10}\n {'word ' * 4}end", True),
+        ("long prose line is fine", f"{'word ' * 30}\n\n{block}", True),
+        ("skip ci in the text", f"The sync commit says [skip ci].\n\n{block}", False),
+        ("ci skip in the text", f"Text [CI SKIP].\n\n{block}", False),
+        ("skip ci unbracketed is fine", f"The sync skips CI.\n\n{block}", True),
     ]
     failed = [name for name, body, want in cases if check(body)[0] is not want]
     if not check("", draft=True)[0]:
         failed.append("draft is skipped")
+    wrapped = textwrap.dedent(check(f"Text.\n\n{block}\nAI-Prompt: {'word ' * 30}end")[1].split("\n\n", 1)[1])
+    if trailer_block(wrapped) is None or max(map(len, wrapped.split("\n"))) > WIDTH:
+        failed.append("the folded block it suggests is a valid block that fits")
     # The path rule must stay linear: a run it has to refuse, made of a repeated piece that every
     # alternative in WORD can split in many ways, has to come back at once. The old `[A-Z]\d+`
     # without `(?!\d)` took over 120 s on this shape, which the case list above cannot see because
