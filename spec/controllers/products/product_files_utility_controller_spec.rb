@@ -401,7 +401,7 @@ describe ProductFilesUtilityController, :vcr do
 
       get :download_folder_archive, format: :html, params: { product_id: product.external_id, folder_id: @archive.folder_id }
 
-      expect(response).to redirect_to(edit_link_url(product.unique_permalink))
+      expect(response).to redirect_to("#{edit_link_url(product.unique_permalink)}/content")
       expect(flash[:warning]).to eq("We are preparing the file for download. Please try again shortly.")
       expect(GenerateProductFilesArchivesJob).to have_enqueued_sidekiq_job(product.id, @archive.folder_id, nil)
     end

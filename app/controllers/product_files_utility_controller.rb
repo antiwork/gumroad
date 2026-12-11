@@ -100,7 +100,7 @@ class ProductFilesUtilityController < ApplicationController
         e404 unless ProductFilesArchive.folder_poll_status(owner, folder_id, ready: false)[:status] == "preparing"
 
         flash[:warning] = ProductFilesArchive::PREPARING_DOWNLOAD_MESSAGE
-        return redirect_to(edit_link_url(@product.unique_permalink))
+        return redirect_to("#{edit_link_url(@product.unique_permalink)}/content")
       end
 
       redirect_to(signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.s3_filename), allow_other_host: true)
