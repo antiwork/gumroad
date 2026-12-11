@@ -37,6 +37,20 @@ describe Serr::SendMissingInfoRemindersJob do
     expect(ContactingCreatorMailer).to have_received(:serr_missing_info).with(seller_without_phone.id, ["phone"])
   end
 
+  it "does not email a seller again when the first job of a run is retried" do
+    sale(seller_without_phone, Time.utc(2026, 8, 1))
+
+    allow(ContactingCreatorMailer).to receive(:serr_missing_info).and_call_original
+
+    2.times do
+      job = described_class.new
+      job.jid = "first-job-of-the-run"
+      job.perform("2026-07-01")
+    end
+
+    expect(ContactingCreatorMailer).to have_received(:serr_missing_info).once
+  end
+
   it "looks back one year by default, starting at the half-year that holds that date" do
     old_seller = create(:user)
     australian_seller(old_seller, phone: nil, sold_at: Time.utc(2025, 3, 1))

@@ -26,7 +26,9 @@ class Serr::SendMissingInfoRemindersJob
   SENT_KEY_TTL = 60.days
 
   def perform(since = nil, period_start = nil, after_user_id = nil, run_id = nil)
-    run_id ||= SecureRandom.hex(8)
+    # The first job of a run has no run id yet. Its jid is the same on every Sidekiq retry, so a
+    # first chunk that fails partway does not email the sellers it already reached a second time.
+    run_id ||= jid || SecureRandom.hex(8)
     period_start = period_start.present? ? Date.parse(period_start) : self.class.half_year_start(since.present? ? Date.parse(since) : LOOKBACK.ago.to_date)
     return if period_start > self.class.half_year_start(Date.current)
 
