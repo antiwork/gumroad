@@ -85,6 +85,81 @@ describe GenerateProductFilesArchivesJob do
 
       expect(described_class.jobs.map { _1["args"] }).to eq([[product.id, folder_id, variant.id]])
     end
+
+    context "when the folder's last build failed" do
+      let(:files) { create_list(:product_file, 2, link: product) }
+      let(:cooldown_key) { described_class.cooldown_key(product.id, nil, folder_id) }
+
+      before do
+        create(:rich_content, entity: product, description: [folder_group(files, uid: folder_id)])
+        # travel_to drops the fraction of a second, so the failure is stamped on a whole one.
+        travel_to(Time.current) { product.product_files_archives.create!(folder_id:, product_files: files).mark_failed! }
+      end
+
+      it "does not enqueue until the failed archive's cooldown has passed, then enqueues one rebuild" do
+        3.times { described_class.enqueue_for(product, folder_id) }
+        travel_to((ProductFilesArchive::FAILED_REBUILD_COOLDOWN - 1.minute).from_now) { described_class.enqueue_for(product, folder_id) }
+        expect(described_class.jobs.size).to eq(0)
+
+        travel_to(ProductFilesArchive::FAILED_REBUILD_COOLDOWN.from_now) do
+          3.times { described_class.enqueue_for(Link.find(product.id), folder_id) }
+          expect(described_class.jobs.map { _1["args"] }).to eq([[product.id, folder_id, nil]])
+
+          described_class.drain
+          expect(product.product_files_archives.folder_archives.alive.where(folder_id:).map(&:product_files_archive_state)).to eq(["queueing"])
+        end
+      end
+
+      it "holds a folder that fails every time to one build per cooldown, however often it is polled" do
+        builds = 0
+        (0..(24.hours / 1.minute)).each do |minute|
+          travel_to(minute.minutes.from_now) do
+            $redis.del(cooldown_key)
+            described_class.enqueue_for(Link.find(product.id), folder_id)
+            next if described_class.jobs.empty?
+
+            described_class.drain
+            product.product_files_archives.folder_archives.alive.find_by!(folder_id:).mark_failed!
+            builds += 1
+          end
+        end
+
+        # 15, 30, 60, 120, 240 and 480 minutes after each failure in turn: 945 minutes in all.
+        expect(builds).to eq(6)
+      end
+    end
+
+    it "never enqueues for a folder whose ZIP is too large" do
+      files = create_list(:product_file, 2, link: product)
+      create(:rich_content, entity: product, description: [folder_group(files, uid: folder_id)])
+      product.product_files_archives.create!(folder_id:, product_files: files).mark_too_large!
+
+      travel_to(1.month.from_now) { described_class.enqueue_for(Link.find(product.id), folder_id) }
+
+      expect(described_class.jobs.size).to eq(0)
+    end
+  end
+
+  describe ".queued_for?" do
+    it "is true from the enqueue until the cooldown lapses, per folder and per owner" do
+      files = create_list(:product_file, 2, link: product)
+      create(:rich_content, entity: product, description: [folder_group(files, uid: folder_id)])
+      expect(described_class.queued_for?(product, folder_id)).to be(false)
+
+      described_class.enqueue_for(product, folder_id)
+
+      expect(described_class.queued_for?(product, folder_id)).to be(true)
+      expect(described_class.queued_for?(product, SecureRandom.uuid)).to be(false)
+      variant = create(:variant, variant_category: create(:variant_category, link: product))
+      expect(described_class.queued_for?(variant, folder_id)).to be(false)
+      expect(described_class.queued_for?(create(:installment), folder_id)).to be(false)
+    end
+
+    it "reads an unreachable Redis as queued" do
+      allow($redis).to receive(:exists?).and_raise(Redis::CannotConnectError)
+
+      expect(described_class.queued_for?(product, folder_id)).to be(true)
+    end
   end
 
   it "skips jobs without a folder, deleted products and missing products" do

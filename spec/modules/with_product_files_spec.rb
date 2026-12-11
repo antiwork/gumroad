@@ -787,12 +787,39 @@ describe WithProductFiles do
       expect { product.generate_folder_archive!(SecureRandom.uuid) }.not_to change { product.product_files_archives.count }
     end
 
-    it "does nothing while an alive archive exists for the folder, including a failed one" do
+    it "does nothing while an alive archive exists for the folder, including one that just failed" do
       files = create_list(:product_file, 2, link: product)
       create(:rich_content, entity: product, description: [folder_group(files, uid: folder_id)])
       product.product_files_archives.create!(folder_id:, product_files: files).mark_failed!
 
       expect { product.generate_folder_archive!(folder_id) }.not_to change { product.product_files_archives.count }
+    end
+
+    it "replaces a failed archive once its cooldown has passed" do
+      files = create_list(:product_file, 2, link: product)
+      create(:rich_content, entity: product, description: [folder_group(files, uid: folder_id)])
+      # travel_to drops the fraction of a second, so the failure is stamped on a whole one.
+      failed = travel_to(Time.current) { product.product_files_archives.create!(folder_id:, product_files: files).tap(&:mark_failed!) }
+
+      travel_to(ProductFilesArchive::FAILED_REBUILD_COOLDOWN.from_now) do
+        product.generate_folder_archive!(folder_id)
+
+        expect(failed.reload).to be_deleted
+        archive = product.product_files_archives.folder_archives.alive.find_by!(folder_id:)
+        expect(archive).to be_queueing
+        expect(archive.product_files).to match_array(files)
+        expect { product.generate_folder_archive!(folder_id) }.not_to change { product.product_files_archives.count }
+      end
+    end
+
+    it "never replaces an archive that is too large" do
+      files = create_list(:product_file, 2, link: product)
+      create(:rich_content, entity: product, description: [folder_group(files, uid: folder_id)])
+      product.product_files_archives.create!(folder_id:, product_files: files).mark_too_large!
+
+      travel_to(1.month.from_now) do
+        expect { product.generate_folder_archive!(folder_id) }.not_to change { product.product_files_archives.count }
+      end
     end
   end
 
@@ -816,6 +843,23 @@ describe WithProductFiles do
       expect { product.invalidate_stale_folder_archives! }.to_not change { archive.reload.deleted? }
       expect { product.invalidate_stale_folder_archives!(for_files: [file1]) }.to change { archive.reload.deleted? }.from(false).to(true)
       expect(product.product_files_archives.folder_archives.alive).to be_empty
+    end
+
+    it "deletes a ready archive that holds a file since switched to stream-only" do
+      product = create(:product)
+      files = create_list(:product_file, 3, link: product)
+      folder_id = SecureRandom.uuid
+      create(:rich_content, entity: product, description: [
+               { "type" => "fileEmbedGroup", "attrs" => { "name" => "folder 1", "uid" => folder_id }, "content" => files.map do |file|
+                 { "type" => "fileEmbed", "attrs" => { "id" => file.external_id, "uid" => SecureRandom.uuid } }
+               end }])
+      archive = product.product_files_archives.create!(folder_id:, product_files: files)
+      archive.mark_in_progress!
+      archive.mark_ready!
+
+      files.last.update!(stream_only: true)
+
+      expect { Link.find(product.id).invalidate_stale_folder_archives! }.to change { archive.reload.deleted? }.from(false).to(true)
     end
   end
 

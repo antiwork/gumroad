@@ -3,14 +3,13 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { FolderArchiveStatus } from "$app/data/products";
+import { FolderArchiveStatus, folderArchiveFailedMessage } from "$app/data/products";
 
 import { DomainSettingsProvider } from "$app/components/DomainSettings";
 import { FileItem } from "$app/components/Download/FileList";
 import { FilesAndFoldersDownloadInfoProvider, RichContentView } from "$app/components/Download/RichContent";
 import {
   resetZipDownloadsForTests,
-  ZIP_FAILED_MESSAGE,
   ZIP_POLL_INTERVAL_MS,
   ZipDownloadTray,
 } from "$app/components/Download/ZipDownloads";
@@ -50,6 +49,7 @@ const pdf = (id: string, { downloadable = true, archivable = true } = {}): FileI
 const granted = (id: string) => pdf(id, { archivable: false });
 const ungranted = (id: string) => pdf(id, { downloadable: false, archivable: false });
 
+const ZIP_FAILED_MESSAGE = folderArchiveFailedMessage({ url: null });
 const getFolderArchive = vi.fn<(folderId: string) => Promise<FolderArchiveStatus>>();
 
 beforeEach(() => {

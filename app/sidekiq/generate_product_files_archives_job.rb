@@ -20,6 +20,8 @@ class GenerateProductFilesArchivesJob
     return 0
   LUA
 
+  # Only inserts the row, so it stays on default for the buyer who is waiting. The build runs on
+  # ProductFilesArchive::FOLDER_ARCHIVE_QUEUE.
   sidekiq_options retry: 5, queue: :default, lock: :until_executing, on_conflict: :log, lock_ttl: LOCK_TTL.to_i
 
   def self.cooldown_key(product_id, variant_id, folder_id)
@@ -29,7 +31,7 @@ class GenerateProductFilesArchivesJob
   # Runs on every download poll, so the cheap checks come first.
   def self.enqueue_for(owner, folder_id)
     return if folder_id.blank? || !(owner.is_a?(Link) || owner.is_a?(BaseVariant))
-    return if owner.product_files_archives.folder_archives.alive.where(folder_id:).exists?
+    return if owner.folder_archive_build_blocked?(folder_id)
 
     product = owner.is_a?(BaseVariant) ? owner.owning_product : owner
     return if product.nil? || product.deleted?

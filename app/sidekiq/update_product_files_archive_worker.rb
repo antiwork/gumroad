@@ -100,7 +100,9 @@ class UpdateProductFilesArchiveWorker
     end
 
     begin
-      build_archive(product_files_archive_id)
+      # A folder build starts as soon as its row commits, before a replica is sure to have the row
+      # and its files.
+      ApplicationRecord.connected_to(role: :writing) { build_archive(product_files_archive_id) }
     ensure
       $redis.eval(RELEASE_LOCK_SCRIPT, keys: [@lock_key], argv: [@lock_token])
     end

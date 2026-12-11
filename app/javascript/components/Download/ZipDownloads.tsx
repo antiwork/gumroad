@@ -2,7 +2,7 @@ import { X, XCircle } from "@boxicons/react";
 import * as React from "react";
 import { createPortal } from "react-dom";
 
-import { FolderArchiveStatus } from "$app/data/products";
+import { FolderArchiveStatus, folderArchiveFailedMessage } from "$app/data/products";
 import { classNames } from "$app/utils/classNames";
 
 import { Button } from "$app/components/Button";
@@ -18,7 +18,6 @@ const MAX_RETRY_INTERVAL_MS = 30_000;
 // Counts queue time and Sidekiq retries as well as the build, which is capped at 500 MB.
 export const ZIP_GIVE_UP_AFTER_MS = 15 * 60 * 1000;
 const DISMISS_AFTER_DOWNLOAD_MS = 8000;
-export const ZIP_FAILED_MESSAGE = "We couldn't prepare this ZIP. Please download the files one by one instead.";
 
 type ZipDownloadRequest = {
   id: string;
@@ -34,6 +33,8 @@ type ZipDownload = ZipDownloadRequest & {
   state: "preparing" | "downloading" | "failed";
   progress: number | null;
   url: string | null;
+  // A folder that is too large stays that way, so it gets its own message and no retry.
+  tooLarge: boolean;
 };
 
 // Module-level so a download keeps going after the popover that started it closes.
@@ -74,7 +75,7 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
   const run = ++runs;
   setDownloads([
     ...downloads.filter((download) => download.id !== id),
-    { ...request, run, state: "preparing", progress: null, url: null },
+    { ...request, run, state: "preparing", progress: null, url: null, tooLarge: false },
   ]);
 
   // Time spent waiting between polls. A hidden or sleeping tab adds nothing, so coming back to one asks the server
@@ -97,9 +98,9 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
     polledForMs += interval;
     timer = setTimeout(() => void poll(), interval);
   };
-  const fail = () => {
+  const fail = (tooLarge = false) => {
     stop();
-    update(id, run, { state: "failed" });
+    update(id, run, { state: "failed", tooLarge });
   };
   const poll = async () => {
     if (document.hidden) {
@@ -124,7 +125,7 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
       window.location.href = result.url;
       timer = setTimeout(() => dismiss(id, run), DISMISS_AFTER_DOWNLOAD_MS);
     } else if (result.status === "failed" || polledForMs >= ZIP_GIVE_UP_AFTER_MS) {
-      fail();
+      fail(result.status === "failed" && result.reason === "too_large");
     } else {
       const progress = result.progress ?? null;
       if (downloads.find((download) => download.id === id)?.progress !== progress) update(id, run, { progress });
@@ -214,10 +215,12 @@ const ZipDownloadCard = ({ item }: { item: ZipDownload }) => {
                 Downloading. Not started? <a href={item.url}>Download</a>
               </>
             ) : (
-              <span className="text-danger">{ZIP_FAILED_MESSAGE}</span>
+              <span className="text-danger">
+                {folderArchiveFailedMessage(item.tooLarge ? { url: null, reason: "too_large" } : { url: null })}
+              </span>
             )}
           </div>
-          {item.state === "failed" ? (
+          {item.state === "failed" && !item.tooLarge ? (
             <Button
               size="sm"
               className="mt-2"

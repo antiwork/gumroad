@@ -66,8 +66,14 @@ export const isRecurringProductType = (type: unknown): type is RecurringProductT
 export type FolderArchiveStatus = {
   url: string | null;
   status?: "ready" | "preparing" | "failed";
+  reason?: "too_large";
   progress?: number | null;
 };
+
+export const folderArchiveFailedMessage = (archive: FolderArchiveStatus) =>
+  archive.reason === "too_large"
+    ? "This folder is too large to download as a ZIP. Please download the files one by one instead."
+    : "We couldn't prepare this ZIP. Please download the files one by one instead.";
 
 export async function getFolderArchiveDownloadUrl(request_url: string): Promise<FolderArchiveStatus> {
   const res = await request({

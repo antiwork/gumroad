@@ -347,6 +347,29 @@ describe ProductFilesUtilityController, :vcr do
       expect(GenerateProductFilesArchivesJob.jobs.map { _1["args"] }).to eq([[product.id, folder_id, nil]])
     end
 
+    it "tells the editor whether a missing folder archive is being built, failed or is too large" do
+      folder_id = SecureRandom.uuid
+      create(:rich_content, entity: product, description: [
+               { "type" => "fileEmbedGroup", "attrs" => { "name" => "Folder", "uid" => folder_id }, "content" => [file, pdf_file].map do |f|
+                 { "type" => "fileEmbed", "attrs" => { "id" => f.external_id, "uid" => SecureRandom.uuid } }
+               end }])
+      poll = -> do
+        get :download_folder_archive, format: :json, params: { product_id: product.external_id, folder_id: }
+        response.parsed_body
+      end
+
+      expect(poll.call).to eq("url" => nil, "status" => "preparing", "progress" => nil)
+
+      GenerateProductFilesArchivesJob.drain
+      archive = product.product_files_archives.folder_archives.alive.find_by!(folder_id:)
+      $redis.del(GenerateProductFilesArchivesJob.cooldown_key(product.id, nil, folder_id))
+      archive.mark_failed!
+      expect(poll.call).to eq("url" => nil, "status" => "failed", "progress" => nil)
+
+      archive.mark_too_large!
+      expect(poll.call).to eq("url" => nil, "status" => "failed", "reason" => "too_large", "progress" => nil)
+    end
+
     it "returns the download URL if the archive is ready" do
       expect_any_instance_of(SignedUrlHelper).to receive(:download_folder_archive_url).with(@archive.folder_id, { variant_id: nil, product_id: product.external_id }).and_return("https://example.com/zip-archive.zip")
       get :download_folder_archive, format: :json, params: { product_id: product.external_id, folder_id: @archive.folder_id }

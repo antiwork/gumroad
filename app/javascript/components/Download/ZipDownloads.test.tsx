@@ -3,17 +3,17 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { FolderArchiveStatus, getFolderArchiveDownloadUrl } from "$app/data/products";
+import { FolderArchiveStatus, folderArchiveFailedMessage, getFolderArchiveDownloadUrl } from "$app/data/products";
 
 import {
   resetZipDownloadsForTests,
   startZipDownload,
-  ZIP_FAILED_MESSAGE,
   ZIP_GIVE_UP_AFTER_MS,
   ZIP_POLL_INTERVAL_MS,
   ZipDownloadTray,
 } from "$app/components/Download/ZipDownloads";
 
+const ZIP_FAILED_MESSAGE = folderArchiveFailedMessage({ url: null });
 const READY_URL = "https://example.com/folder.zip";
 const preparing = (progress: number | null = null): FolderArchiveStatus => ({
   url: null,
@@ -127,6 +127,20 @@ it("gives up after the time limit, and starts over when the buyer asks to try ag
   expect(location.href).toBe(READY_URL);
   expect(screen.queryByText(ZIP_FAILED_MESSAGE)).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Dismiss Folder.zip" }));
+});
+
+it("says a folder is too large to zip, and offers no retry because that will not change", async () => {
+  render(<ZipDownloadTray />);
+  fetchStatus.mockResolvedValue({ url: null, status: "failed", reason: "too_large", progress: null });
+  start();
+  await flush();
+
+  const card = screen.getByRole("group", { name: "Folder.zip" });
+  expect(within(card).getByText(folderArchiveFailedMessage({ url: null, reason: "too_large" }))).toBeDefined();
+  expect(within(card).queryByText(ZIP_FAILED_MESSAGE)).toBeNull();
+  expect(within(card).queryByRole("button", { name: "Try again" })).toBeNull();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(fetchStatus).toHaveBeenCalledTimes(1);
 });
 
 it.each([403, 404])("stops after one request when the archive endpoint answers %i", async (status) => {

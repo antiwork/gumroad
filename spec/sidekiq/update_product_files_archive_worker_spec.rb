@@ -67,6 +67,13 @@ describe UpdateProductFilesArchiveWorker, :vcr do
         expect(@product_files_archive.s3_object.content_type).to eq("application/zip")
       end
 
+      it "builds on the primary, where a row that was just committed is sure to be" do
+        expect(ApplicationRecord).to receive(:connected_to).with(role: :writing).and_call_original
+        expect_any_instance_of(described_class).to receive(:build_archive).with(@product_files_archive.id)
+
+        described_class.new.perform(@product_files_archive.id)
+      end
+
       it "defers instead of overlapping a run already building the same archive" do
         # perform_in and the matcher each read the clock, and a second can pass between them.
         freeze_time
