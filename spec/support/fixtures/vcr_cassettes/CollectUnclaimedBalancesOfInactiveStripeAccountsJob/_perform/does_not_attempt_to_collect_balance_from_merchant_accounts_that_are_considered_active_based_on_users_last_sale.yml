@@ -112,7 +112,7 @@ http_interactions:
               "country": "US",
               "line1": "address_full_match",
               "line2": null,
-              "postal_code": "<STRONGBOX_GENERAL_PASSWORD>5",
+              "postal_code": "12345",
               "state": "NY"
             },
             "directors_provided": true,
@@ -209,7 +209,7 @@ http_interactions:
               "country": "US",
               "line1": "address_full_match",
               "line2": null,
-              "postal_code": "<STRONGBOX_GENERAL_PASSWORD>5",
+              "postal_code": "12345",
               "state": "NY"
             },
             "created": 1761852858,
