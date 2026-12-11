@@ -19,8 +19,8 @@ class UpdateProductFilesArchiveWorker
   end
 
   PRODUCT_FILES_ARCHIVE_FILE_SIZE_LIMIT = 500.megabytes
-  # Only bundle ZIPs go past the old limit. Product and folder ZIPs are rebuilt on every content
-  # change, and the download page hides their buttons above 500 MB (RichContent.tsx).
+  # Only bundle ZIPs go past the old limit. The download page hides product and folder ZIP
+  # buttons above 500 MB (RichContent.tsx).
   BUNDLE_ARCHIVE_FILE_SIZE_LIMIT = 8.gigabytes
   UNTITLED_FILENAME = "Untitled"
 
@@ -85,12 +85,16 @@ class UpdateProductFilesArchiveWorker
     @lock_key = self.class.lock_key(product_files_archive_id)
     @lock_token = SecureRandom.uuid
     unless $redis.set(@lock_key, @lock_token, nx: true, ex: LOCK_TTL.to_i)
-      self.class.perform_in(LOCKED_RETRY_DELAY, product_files_archive_id)
+      ApplicationRecord.connected_to(role: :writing) do
+        ProductFilesArchive.alive.find_by(id: product_files_archive_id)&.generate_zip_archive!(delay: LOCKED_RETRY_DELAY)
+      end
       return
     end
 
     begin
-      build_archive(product_files_archive_id)
+      # A folder build starts as soon as its row commits, before a replica is sure to have the row
+      # and its files.
+      ApplicationRecord.connected_to(role: :writing) { build_archive(product_files_archive_id) }
     ensure
       $redis.eval(RELEASE_LOCK_SCRIPT, keys: [@lock_key], argv: [@lock_token])
     end

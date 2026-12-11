@@ -26,8 +26,6 @@ class Product::DisableDownloadsForAllFiles
       end
     end
 
-    enqueue_archive_rebuild if disabled_files.any?
-
     result
   end
 
@@ -49,12 +47,5 @@ class Product::DisableDownloadsForAllFiles
       end
 
       [disabled_files, Result.new(disabled_file_ids: disabled_files.map(&:external_id), already_disabled_count:, ineligible_count:)]
-    end
-
-    # Best-effort: the flag writes are committed, so a queue outage must not fail the action.
-    def enqueue_archive_rebuild
-      GenerateProductFilesArchivesJob.perform_async(@product.id)
-    rescue StandardError => e
-      ErrorNotifier.notify(e, product_id: @product.id, seller_id: @product.user_id, archive_generation_enqueue_failed: true)
     end
 end

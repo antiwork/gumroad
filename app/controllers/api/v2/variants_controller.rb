@@ -60,7 +60,7 @@ class Api::V2::VariantsController < Api::V2::BaseController
         @product.content_updated_at = Time.current
         @product.save!
 
-        @product.generate_product_files_archives!
+        @product.invalidate_stale_product_files_archives!
       end
     end
 

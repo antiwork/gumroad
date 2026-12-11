@@ -237,7 +237,7 @@ class ProductBuild < ApplicationRecord
       reload
       if live? && product_file&.alive?
         swap_file_embed(nil, product_file)
-        product.generate_product_files_archives!
+        product.invalidate_stale_product_files_archives!
         next self
       end
 
@@ -254,7 +254,7 @@ class ProductBuild < ApplicationRecord
       )
       update!(status: "live", promoted_at: Time.current, product_file: file)
       swap_file_embed(replaced_file, file)
-      product.generate_product_files_archives!
+      product.invalidate_stale_product_files_archives!
       self
     end
 

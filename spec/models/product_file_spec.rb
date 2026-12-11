@@ -858,12 +858,12 @@ describe ProductFile do
                    { "type" => "fileEmbedGroup", "attrs" => { "name" => "Folder", "uid" => folder_id }, "content" => files.map do |file|
                      { "type" => "fileEmbed", "attrs" => { "id" => file.external_id, "uid" => SecureRandom.uuid } }
                    end }])
-          Link.find(files.first.link_id).generate_product_files_archives!
+          Link.find(files.first.link_id).generate_folder_archive!(folder_id)
           run_archive_jobs
           folder_id
         end
 
-        it "adds a file typed from its bytes to the product's folder ZIP, without serving the stale one meanwhile" do
+        it "adds a file typed from its bytes to the product's folder ZIP once requested, without serving the stale one" do
           product = create(:product)
           book = create(:product_file, link: product, url: put_object(pdf_bytes, "Synthetic Book"), display_name: "Synthetic Book")
           notes = create(:product_file, link: product, url: put_object("Synthetic notes", "notes.txt"), display_name: "notes")
@@ -875,8 +875,9 @@ describe ProductFile do
           book.reload.analyze
 
           expect(stale_archive.reload).to be_deleted
-          expect(GenerateProductFilesArchivesJob.jobs.map { _1["args"] }).to eq([[product.id]])
+          expect(GenerateProductFilesArchivesJob.jobs.size).to eq(0)
           expect(url_redirect.reload.folder_archive(folder_id)).to be_nil
+          expect(GenerateProductFilesArchivesJob.jobs.map { _1["args"] }).to eq([[product.id, folder_id, nil]])
           run_archive_jobs
           expect(zip_entries(url_redirect.reload.folder_archive(folder_id))).to eq(["Synthetic Book.pdf", "notes.txt"])
         end

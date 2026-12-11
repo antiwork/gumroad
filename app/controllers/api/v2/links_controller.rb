@@ -219,7 +219,7 @@ class Api::V2::LinksController < Api::V2::BaseController
         @product.save!
       end
 
-      @product.generate_product_files_archives! if params.key?(:files)
+      @product.invalidate_stale_product_files_archives! if params.key?(:files)
     end
 
     additional_info = {}
@@ -597,7 +597,7 @@ class Api::V2::LinksController < Api::V2::BaseController
           @product.save!
         end
 
-        @product.generate_product_files_archives! if !@normalized_files.nil? || rich_content_or_flag_changed
+        @product.invalidate_stale_product_files_archives! if !@normalized_files.nil? || rich_content_or_flag_changed
       end
     rescue ActiveRecord::Deadlocked
       raise if deadlock_retried || performed?

@@ -438,6 +438,99 @@ describe ProductFilesArchive do
     expect(UpdateProductFilesArchiveWorker).to have_enqueued_sidekiq_job(product_files_archive.id)
   end
 
+  it "keeps the delay and the low queue for a ZIP that is built on save" do
+    freeze_time
+    archive = create(:product).product_files_archives.create!
+
+    expect(UpdateProductFilesArchiveWorker).to have_enqueued_sidekiq_job(archive.id).in(5.seconds)
+    expect(UpdateProductFilesArchiveWorker.jobs.last["queue"]).to eq("low")
+  end
+
+  it "builds a folder ZIP at once, off the queues that payment jobs run on" do
+    archive = create(:product).product_files_archives.create!(folder_id: SecureRandom.uuid)
+
+    job = UpdateProductFilesArchiveWorker.jobs.last
+    expect(job["args"]).to eq([archive.id])
+    expect(job["at"]).to be_nil
+    expect(job["queue"]).to eq("long")
+    payment_jobs = [HandleStripeEventWorker, ExecuteScheduledPayoutsJob].map { _1.get_sidekiq_options["queue"].to_s }
+    expect(payment_jobs).not_to include(job["queue"])
+  end
+
+  describe "#failed_rebuild_due?" do
+    let(:product) { create(:product) }
+    let(:folder_id) { SecureRandom.uuid }
+
+    def failed_archive(at: Time.current)
+      travel_to(at) { product.product_files_archives.create!(folder_id:).tap(&:mark_failed!) }
+    end
+
+    it "is false until the cooldown has passed since the build failed" do
+      archive = failed_archive
+
+      travel_to((described_class::FAILED_REBUILD_COOLDOWN - 1.minute).from_now) { expect(archive.failed_rebuild_due?).to be(false) }
+      travel_to(described_class::FAILED_REBUILD_COOLDOWN.from_now) { expect(archive.failed_rebuild_due?).to be(true) }
+    end
+
+    it "doubles the cooldown with each recent failure of the folder, up to a day" do
+      failed_archive(at: 2.hours.ago).mark_deleted!
+      failed_archive(at: 1.hour.ago).mark_deleted!
+      archive = failed_archive
+
+      travel_to((described_class::FAILED_REBUILD_COOLDOWN * 4 - 1.minute).from_now) { expect(archive.failed_rebuild_due?).to be(false) }
+      travel_to((described_class::FAILED_REBUILD_COOLDOWN * 4).from_now) { expect(archive.failed_rebuild_due?).to be(true) }
+
+      20.times { failed_archive.mark_deleted! }
+      archive = failed_archive
+      travel_to((described_class::MAX_FAILED_REBUILD_COOLDOWN - 1.minute).from_now) { expect(archive.failed_rebuild_due?).to be(false) }
+      travel_to(described_class::MAX_FAILED_REBUILD_COOLDOWN.from_now) { expect(archive.failed_rebuild_due?).to be(true) }
+    end
+
+    it "is never true for a ZIP that is too large, is still building, or is not a folder's" do
+      too_large = product.product_files_archives.create!(folder_id:).tap(&:mark_too_large!)
+      building = product.product_files_archives.create!(folder_id: SecureRandom.uuid).tap(&:mark_in_progress!)
+      entity = product.product_files_archives.create!.tap(&:mark_failed!)
+
+      travel_to(1.month.from_now) do
+        expect([too_large, building, entity].map(&:failed_rebuild_due?)).to eq([false, false, false])
+      end
+    end
+  end
+
+  describe ".folder_poll_status" do
+    let(:product) { create(:product) }
+    let(:folder_id) { SecureRandom.uuid }
+
+    def status = described_class.folder_poll_status(product, folder_id, ready: false)
+
+    it "reports each state the download page has to tell apart" do
+      expect(described_class.folder_poll_status(product, folder_id, ready: true)).to eq(status: "ready")
+
+      archive = product.product_files_archives.create!(folder_id:)
+      expect(status).to eq(status: "preparing")
+      archive.mark_in_progress!
+      expect(status).to eq(status: "preparing")
+      archive.mark_failed!
+      expect(status).to eq(status: "failed")
+      archive.mark_too_large!
+      expect(status).to eq(status: "failed", reason: "too_large")
+    end
+
+    it "reports a folder with no archive as preparing only while a build is queued for it" do
+      expect(status).to eq(status: "failed")
+
+      $redis.set(GenerateProductFilesArchivesJob.cooldown_key(product.id, nil, folder_id), "token")
+      expect(status).to eq(status: "preparing")
+    end
+
+    it "reports a failed folder as preparing once its rebuild is queued" do
+      travel_to(1.day.ago) { product.product_files_archives.create!(folder_id:).mark_failed! }
+      $redis.set(GenerateProductFilesArchivesJob.cooldown_key(product.id, nil, folder_id), "token")
+
+      expect(status).to eq(status: "preparing")
+    end
+  end
+
   describe "#has_cdn_url?" do
     it "returns a truthy value when the CDN URL is in a specific format" do
       product_files_archive = create(:product_files_archive)
@@ -682,9 +775,35 @@ describe ProductFilesArchive do
       expect(@product_files_archive.reload.needs_updating?(@files)).to be(false)
     end
 
+    it "returns true when a file in the ZIP is switched to stream-only" do
+      @product_file4.update!(stream_only: true)
+
+      expect(@product_files_archive.reload.needs_updating?(@product.product_files.alive)).to be(true)
+    end
+
+    it "returns true when a stream-only file that the ZIP left out becomes downloadable" do
+      @product_file4.update!(stream_only: true)
+      archive = @product.product_files_archives.create!
+      archive.product_files = @product.product_files.alive.archivable
+      archive.mark_in_progress!
+      expect(archive.needs_updating?(@product.product_files.alive)).to be(false)
+
+      @product_file4.update!(stream_only: false)
+
+      expect(archive.reload.needs_updating?(@product.product_files.alive)).to be(true)
+    end
+
     context "folder archives" do
       it "returns false when no changes" do
         expect(@folder1_archive.reload.needs_updating?(@files)).to be(false)
+      end
+
+      it "returns true when a file in the folder is switched to stream-only, and false for a file outside it" do
+        @product_file4.update!(stream_only: true)
+        expect(@folder1_archive.reload.needs_updating?(@product.product_files.alive)).to be(false)
+
+        @product_file2.update!(stream_only: true)
+        expect(@folder1_archive.reload.needs_updating?(@product.product_files.alive)).to be(true)
       end
 
       it "returns false on page name changes" do

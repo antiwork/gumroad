@@ -5,6 +5,7 @@ import { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorContent, NodeViewContent, NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import * as React from "react";
 
+import { FolderArchiveStatus, folderArchiveFailedMessage } from "$app/data/products";
 import { RichContent, RichContentLayout } from "$app/parsers/richContent";
 import { assertDefined } from "$app/utils/assert";
 import { classNames } from "$app/utils/classNames";
@@ -347,7 +348,7 @@ type FilesAndFoldersDownloadInfo = {
   downloadableFiles: FileDownloadInfo[];
   isMobileAppWebView: boolean;
   pdfStampingEnabled: boolean;
-  getFolderArchive: (folderId: string) => Promise<{ url: string | null }>;
+  getFolderArchive: (folderId: string) => Promise<FolderArchiveStatus>;
   getDownloadUrlsForFiles: (ids: string[]) => Promise<{ url: string; filename: string | null }[]>;
   hasStreamable: (ids: string[]) => boolean;
 };
@@ -494,6 +495,9 @@ const FileGroupDownloadAllButton = ({ folderId, files }: { folderId: string; fil
                 { html: true },
               );
               clearInterval(archiveFetchIntervalRef.current);
+            } else if (archive.status === "failed") {
+              setIsArchiving(false);
+              showAlert(folderArchiveFailedMessage(archive), "error");
             }
           } catch (e) {
             setIsArchiving(false);
@@ -549,8 +553,9 @@ const FileGroupDownloadAllButton = ({ folderId, files }: { folderId: string; fil
                 setIsDownloading(true);
                 try {
                   const archive = await downloadInfo.getFolderArchive(folderId);
-                  if (!archive.url) setIsArchiving(true);
-                  else window.location.href = archive.url;
+                  if (archive.url) window.location.href = archive.url;
+                  else if (archive.status === "failed") showAlert(folderArchiveFailedMessage(archive), "error");
+                  else setIsArchiving(true);
                 } catch (e) {
                   assertResponseError(e);
                   showAlert(e.message, "error");

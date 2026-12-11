@@ -10,7 +10,7 @@ class ProductFilesArchive < ApplicationRecord
   belongs_to :variant, optional: true
   has_and_belongs_to_many :product_files
 
-  after_create_commit :generate_zip_archive!
+  after_create_commit :enqueue_initial_zip_archive!
 
   state_machine :product_files_archive_state, initial: :queueing do
     before_transition any => :in_progress, do: :set_digest
@@ -37,6 +37,16 @@ class ProductFilesArchive < ApplicationRecord
   validate :belongs_to_product_or_installment_or_variant
 
   has_s3_fields :url
+
+  # Longer than the gap before the build's last Sidekiq retry, so a failed row those retries may
+  # still turn ready is never replaced.
+  FAILED_REBUILD_COOLDOWN = 15.minutes
+  # The cooldown doubles with each failure in FAILED_REBUILD_WINDOW, so a folder that can never be
+  # built settles at one attempt a day however often it is polled.
+  MAX_FAILED_REBUILD_COOLDOWN = 24.hours
+  FAILED_REBUILD_WINDOW = 1.week
+  # Its own worker process, shared with PDF stamping and file transfers but with no payment jobs.
+  FOLDER_ARCHIVE_QUEUE = :long
 
   scope :ready, -> { where(product_files_archive_state: "ready") }
   scope :folder_archives, -> { where.not(folder_id: nil) }
@@ -68,8 +78,39 @@ class ProductFilesArchive < ApplicationRecord
     link || installment || variant
   end
 
-  def generate_zip_archive!
-    UpdateProductFilesArchiveWorker.perform_in(5.seconds, id)
+  # What the download page and the editor poll for a folder ZIP. With no alive row, or a failed one,
+  # only a build that was just enqueued is worth waiting for.
+  def self.folder_poll_status(owner, folder_id, ready:)
+    return { status: "ready" } if ready
+
+    archive = owner.product_files_archives.folder_archives.alive.where(folder_id:).last
+    case archive&.product_files_archive_state
+    when "queueing", "in_progress" then { status: "preparing" }
+    when "too_large" then { status: "failed", reason: "too_large" }
+    else
+      # The reservation can outlive the first build. Only a failed row due for a rebuild can use it.
+      pending = (archive.nil? || archive.failed_rebuild_due?) && GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
+      { status: pending ? "preparing" : "failed" }
+    end
+  end
+
+  def generate_zip_archive!(delay: nil)
+    if folder_archive?
+      UpdateProductFilesArchiveWorker.set(queue: FOLDER_ARCHIVE_QUEUE).perform_in(delay || 0, id)
+    else
+      UpdateProductFilesArchiveWorker.perform_in(delay || 5.seconds, id)
+    end
+  end
+
+  # A failed folder ZIP stops blocking a new build once its cooldown has passed.
+  def failed_rebuild_due?
+    return false unless failed? && folder_archive?
+    return false if updated_at > FAILED_REBUILD_COOLDOWN.ago
+
+    failures = self.class.where(link_id:, variant_id:, installment_id:, folder_id:, product_files_archive_state: "failed")
+                         .where(updated_at: FAILED_REBUILD_WINDOW.ago..).count
+    cooldown = [FAILED_REBUILD_COOLDOWN * 2**(failures.clamp(1, 10) - 1), MAX_FAILED_REBUILD_COOLDOWN].min
+    updated_at <= cooldown.ago
   end
 
   # Overrides S3Retrievable s3_directory_uri
@@ -87,6 +128,7 @@ class ProductFilesArchive < ApplicationRecord
     existing_files = product_files.archivable
 
     return true if rich_content_provider.nil? && (new_files.size != existing_files.size || new_files.in_order != existing_files.in_order)
+    return true if archivable_files_changed?(new_files)
 
     # Update if folder / file renamed or files re-arranged into different folders
     digest != digest_for_files(new_files)
@@ -130,6 +172,26 @@ class ProductFilesArchive < ApplicationRecord
   end
 
   private
+    def enqueue_initial_zip_archive!
+      generate_zip_archive!
+    rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
+      if folder_archive?
+        # The row has committed. Leave it eligible for a later poll if the worker did not start.
+        with_lock { mark_failed! if alive? && queueing? }
+      end
+      raise
+    end
+
+    # The rich content digest names every embedded file, whether or not it can be zipped, so it
+    # does not change when a file is switched to or from stream-only.
+    def archivable_files_changed?(new_files)
+      rich_content_files = rich_content_provider&.map_rich_content_files_and_folders
+      return false if rich_content_files.blank?
+
+      rich_content_files = rich_content_files.select { |_, info| info[:folder_id] == folder_id } if folder_archive?
+      (product_files.ids & rich_content_files.keys).sort != (new_files.map(&:id) & rich_content_files.keys).sort
+    end
+
     def set_digest
       self.digest = digest_for_files(product_files.archivable)
     end
