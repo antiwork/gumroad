@@ -55,8 +55,15 @@ export const GetOfferCodes = () => (
   <ApiEndpoint
     method="get"
     path="/products/:product_id/offer_codes"
-    description="Retrieve all of the existing offer codes for a product. Either amount_cents or percent_off will be returned depending if the offer code is a fixed amount off or a percentage off. A universal offer code is one that applies to all products."
+    description="Retrieve the existing offer codes for a product. Either amount_cents or percent_off will be returned depending if the offer code is a fixed amount off or a percentage off. A universal offer code is one that applies to all products."
   >
+    <p>
+      Results contain the product's own codes and the universal codes that apply to it, 10 codes per page, newest first.
+      Pass next_page_key as page_key until the response has no next_page_key.
+    </p>
+    <ApiParameters>
+      <ApiParameter name="page_key" description="(optional) The next_page_key from the previous response." />
+    </ApiParameters>
     <ApiResponseFields>
       {renderFields([
         { name: "success", type: "boolean", description: "Whether the request succeeded" },
@@ -65,6 +72,18 @@ export const GetOfferCodes = () => (
           type: "array",
           description: "Array of offer code objects",
           children: OFFER_CODE_FIELDS,
+        },
+        {
+          name: "next_page_key",
+          type: "string",
+          description: "Cursor for the next page",
+          condition: "present when more codes remain",
+        },
+        {
+          name: "next_page_url",
+          type: "string",
+          description: "Relative URL for the next page",
+          condition: "present when more codes remain",
         },
       ])}
     </ApiResponseFields>

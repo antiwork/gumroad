@@ -17,25 +17,34 @@ class Api::V2::OfferCodesController < Api::V2::BaseController
   before_action :parse_validity_period, only: %i[create update]
 
   def index
-    return success_with_object(:offer_codes, offer_codes_json(@product.product_and_universal_offer_codes)) if @product
+    if @product
+      # The product's own codes plus every universal code that applies to it. A seller can own
+      # thousands of universal codes, so this list is paged like the store-wide one below.
+      scopes = [@product.offer_codes.alive, @product.universal_offer_codes]
+    else
+      codes = current_resource_owner.offer_codes.alive
+      if params.key?(:auto_apply)
+        return error_400("auto_apply must be true or false.") unless params[:auto_apply].in?([true, false, "true", "false"])
 
-    codes = current_resource_owner.offer_codes.alive.order(created_at: :desc, id: :desc)
-    if params.key?(:auto_apply)
-      return error_400("auto_apply must be true or false.") unless params[:auto_apply].in?([true, false, "true", "false"])
-
-      codes = codes.where(auto_apply: true_param?(:auto_apply))
+        codes = codes.where(auto_apply: true_param?(:auto_apply))
+      end
+      scopes = [codes]
     end
     if params[:page_key].present?
       return error_400("Invalid page_key.") unless params[:page_key].is_a?(String)
 
       begin
-        created_at, id = decode_page_key(params[:page_key])
+        after = decode_page_key(params[:page_key])
       rescue ArgumentError
         return error_400("Invalid page_key.")
       end
-      codes = codes.where("created_at < ? OR (created_at = ? AND id < ?)", created_at, created_at, id)
     end
-    page = codes.limit(RESULTS_PER_PAGE + 1).to_a
+    # Each scope reads at most one page past the cursor; merging them keeps the newest-first order.
+    page = scopes.flat_map { |scope| newest_offer_codes(scope, after).to_a }
+                 .uniq(&:id)
+                 .sort_by { |code| [code.created_at, code.id] }
+                 .reverse
+                 .first(RESULTS_PER_PAGE + 1)
     additional = page.size > RESULTS_PER_PAGE ? pagination_info(page[RESULTS_PER_PAGE - 1]) : {}
     success_with_object(:offer_codes, offer_codes_json(page.first(RESULTS_PER_PAGE)), additional)
   end
@@ -95,6 +104,14 @@ class Api::V2::OfferCodesController < Api::V2::BaseController
   end
 
   private
+    def newest_offer_codes(scope, after)
+      if after
+        created_at, id = after
+        scope = scope.where("offer_codes.created_at < ? OR (offer_codes.created_at = ? AND offer_codes.id < ?)", created_at, created_at, id)
+      end
+      scope.order(created_at: :desc, id: :desc).limit(RESULTS_PER_PAGE + 1)
+    end
+
     # The API's `times_used` is a purchases aggregate per code; rendering a page reads it once per
     # usage mode for the whole page instead, so the query count no longer scales with the codes.
     def offer_codes_json(codes)
