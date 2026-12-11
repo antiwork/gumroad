@@ -258,11 +258,12 @@ def self_test():
     # The path rule must stay linear: a run it has to refuse, made of a repeated piece that every
     # alternative in WORD can split in many ways, has to come back at once. The old `[A-Z]\d+`
     # without `(?!\d)` took over 120 s on this shape, which the case list above cannot see because
-    # it only asks yes or no.
+    # it only asks yes or no. The limit is loose on purpose, so a loaded machine cannot fail it:
+    # the rule takes 0.07 ms here, so this looks only for the seconds a backtracking rule costs.
     started = time.perf_counter()
     reads_as_words("app/" + "_".join(["Z" + "1" * 6] * 400))
     elapsed = time.perf_counter() - started
-    if elapsed > 0.1:
+    if elapsed > 1:
         failed.append(f"path rule took {elapsed:.3f} s on a long run")
     if failed:
         print("self-test FAILED: " + ", ".join(failed))
