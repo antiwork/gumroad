@@ -70,7 +70,7 @@ class Guardian < ApplicationRecord
   # erasure would anonymize the other's guardian, leaving them silently unverifiable.
   belongs_to :user
 
-  encrypts :individual_tax_id, previous: { encryptor: StrongboxRsaDecryptor.new }
+  encrypts :individual_tax_id
 
   stripped_fields :first_name, :last_name, :street_address, :city, :zip_code
 
