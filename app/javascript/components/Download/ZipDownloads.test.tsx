@@ -85,6 +85,31 @@ it("starts the download when the buyer comes back to a tab that was hidden past 
   expect(screen.queryByText(ZIP_FAILED_MESSAGE)).toBeNull();
 });
 
+it("ends a stalled request when the visible time limit expires", async () => {
+  render(<ZipDownloadTray />);
+  fetchStatus.mockReturnValue(new Promise(() => {}));
+  start();
+  await vi.advanceTimersByTimeAsync(ZIP_GIVE_UP_AFTER_MS);
+
+  expect(screen.getByText(ZIP_FAILED_MESSAGE)).toBeDefined();
+});
+
+it("waits for the buyer to return before starting a download that finished in a hidden tab", async () => {
+  render(<ZipDownloadTray />);
+  let resolve!: (value: FolderArchiveStatus) => void;
+  fetchStatus.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+  start();
+  setHidden(true);
+  resolve(ready);
+  await flush();
+  expect(location.href).toBe("");
+
+  fetchStatus.mockResolvedValue(ready);
+  setHidden(false);
+  await flush();
+  expect(location.href).toBe(READY_URL);
+});
+
 it("keeps trying through a run of dropped requests, waiting longer between each", async () => {
   render(<ZipDownloadTray />);
   fetchStatus.mockRejectedValue(new Error("offline"));

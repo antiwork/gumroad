@@ -75,11 +75,15 @@ export const folderArchiveFailedMessage = (archive: FolderArchiveStatus) =>
     ? "This folder is too large to download as a ZIP. Please download the files one by one instead."
     : "We couldn't prepare this ZIP. Please download the files one by one instead.";
 
-export async function getFolderArchiveDownloadUrl(request_url: string): Promise<FolderArchiveStatus> {
+export async function getFolderArchiveDownloadUrl(
+  request_url: string,
+  abortSignal?: AbortSignal,
+): Promise<FolderArchiveStatus> {
   const res = await request({
     method: "GET",
     accept: "json",
     url: request_url,
+    abortSignal,
   });
   // A 4xx, which asking again cannot fix. request() throws for a dropped request or a 5xx, which it can.
   if (!res.ok) return { url: null, status: "failed" };

@@ -348,7 +348,7 @@ type FilesAndFoldersDownloadInfo = {
   downloadableFiles: FileDownloadInfo[];
   isMobileAppWebView: boolean;
   pdfStampingEnabled: boolean;
-  getFolderArchive: (folderId: string) => Promise<FolderArchiveStatus>;
+  getFolderArchive: (folderId: string, signal: AbortSignal) => Promise<FolderArchiveStatus>;
   getDownloadUrlsForFiles: (ids: string[]) => Promise<{ url: string; filename: string | null }[]>;
   hasStreamable: (ids: string[]) => boolean;
 };
@@ -528,7 +528,7 @@ const FileGroupDownloadAllButton = ({
                   startZipDownload({
                     id: `${token}/${folderId}`,
                     name: folderName,
-                    fetchStatus: () => downloadInfo.getFolderArchive(folderId),
+                    fetchStatus: (signal) => downloadInfo.getFolderArchive(folderId, signal),
                     returnFocusTo: triggerRef.current,
                   })
                 }

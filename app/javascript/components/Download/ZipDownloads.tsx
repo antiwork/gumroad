@@ -22,7 +22,7 @@ const DISMISS_AFTER_DOWNLOAD_MS = 8000;
 type ZipDownloadRequest = {
   id: string;
   name: string;
-  fetchStatus: () => Promise<FolderArchiveStatus>;
+  fetchStatus: (signal: AbortSignal) => Promise<FolderArchiveStatus>;
   // Where focus goes when the card it was in is removed.
   returnFocusTo?: HTMLElement | null;
 };
@@ -78,63 +78,73 @@ export const startZipDownload = (request: ZipDownloadRequest) => {
     { ...request, run, state: "preparing", progress: null, url: null, tooLarge: false },
   ]);
 
-  // Time spent waiting between polls. A hidden or sleeping tab adds nothing, so coming back to one asks the server
-  // again instead of giving up on a ZIP that may be ready.
-  let polledForMs = 0;
+  let remainingMs = ZIP_GIVE_UP_AFTER_MS;
+  let visibleSince = 0;
   let consecutiveErrors = 0;
-  let pausedWhileHidden = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const resume = () => {
-    if (document.hidden || !pausedWhileHidden) return;
-    pausedWhileHidden = false;
-    void poll();
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let requestController: AbortController | undefined;
+  const stopPolling = () => {
+    clearTimeout(timer);
+    clearTimeout(deadline);
+    requestController?.abort();
+    document.removeEventListener("visibilitychange", onVisibilityChange);
   };
   const stop = () => {
-    clearTimeout(timer);
-    document.removeEventListener("visibilitychange", resume);
+    stopPolling();
     stopByRun.delete(run);
-  };
-  const pollIn = (interval: number) => {
-    polledForMs += interval;
-    timer = setTimeout(() => void poll(), interval);
   };
   const fail = (tooLarge = false) => {
     stop();
     update(id, run, { state: "failed", tooLarge });
   };
+  const pollIn = (interval: number) => {
+    timer = setTimeout(() => void poll(), interval);
+  };
   const poll = async () => {
-    if (document.hidden) {
-      pausedWhileHidden = true;
-      return;
-    }
-
+    const controller = new AbortController();
+    requestController = controller;
     let result: FolderArchiveStatus;
     try {
-      result = await fetchStatus();
-      consecutiveErrors = 0;
+      result = await fetchStatus(controller.signal);
     } catch {
-      if (!isCurrent(id, run)) return;
-      if (polledForMs >= ZIP_GIVE_UP_AFTER_MS) fail();
-      else pollIn(Math.min(ZIP_POLL_INTERVAL_MS * 2 ** consecutiveErrors++, MAX_RETRY_INTERVAL_MS));
+      if (!controller.signal.aborted)
+        pollIn(Math.min(ZIP_POLL_INTERVAL_MS * 2 ** consecutiveErrors++, MAX_RETRY_INTERVAL_MS));
       return;
     }
-    if (!isCurrent(id, run)) return;
+    if (controller.signal.aborted) return;
+    consecutiveErrors = 0;
 
     if (result.url) {
+      stopPolling();
       update(id, run, { state: "downloading", progress: 1, url: result.url });
       window.location.href = result.url;
       timer = setTimeout(() => dismiss(id, run), DISMISS_AFTER_DOWNLOAD_MS);
-    } else if (result.status === "failed" || polledForMs >= ZIP_GIVE_UP_AFTER_MS) {
-      fail(result.status === "failed" && result.reason === "too_large");
+    } else if (result.status === "failed") {
+      fail(result.reason === "too_large");
     } else {
       const progress = result.progress ?? null;
       if (downloads.find((download) => download.id === id)?.progress !== progress) update(id, run, { progress });
-      pollIn(polledForMs < FAST_POLL_DURATION_MS ? ZIP_POLL_INTERVAL_MS : SLOW_POLL_INTERVAL_MS);
+      const elapsedMs = ZIP_GIVE_UP_AFTER_MS - remainingMs + performance.now() - visibleSince;
+      pollIn(elapsedMs < FAST_POLL_DURATION_MS ? ZIP_POLL_INTERVAL_MS : SLOW_POLL_INTERVAL_MS);
     }
   };
+  function onVisibilityChange() {
+    if (document.hidden) {
+      if (deadline !== undefined) remainingMs -= performance.now() - visibleSince;
+      clearTimeout(deadline);
+      deadline = undefined;
+      clearTimeout(timer);
+      requestController?.abort();
+    } else if (deadline === undefined) {
+      visibleSince = performance.now();
+      deadline = setTimeout(() => fail(), Math.max(0, remainingMs));
+      void poll();
+    }
+  }
   stopByRun.set(run, stop);
-  document.addEventListener("visibilitychange", resume);
-  void poll();
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  onVisibilityChange();
 };
 
 export const resetZipDownloadsForTests = clear;

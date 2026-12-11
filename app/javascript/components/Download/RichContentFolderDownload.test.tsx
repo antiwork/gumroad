@@ -153,7 +153,7 @@ it("offers the folder ZIP for two normal files", async () => {
   await openDownloadAll();
 
   fireEvent.click(screen.getByRole("button", { name: "Download as ZIP" }));
-  expect(getFolderArchive).toHaveBeenCalledWith("folder");
+  expect(getFolderArchive).toHaveBeenCalledWith("folder", expect.any(AbortSignal));
 });
 
 it("offers the folder ZIP to a buyer without the grant, whose disabled file is not downloadable", async () => {
