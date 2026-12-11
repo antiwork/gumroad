@@ -221,7 +221,7 @@ describe ReceiptPresenter do
         allow(charge).to receive(:unbundled_purchases).and_return(purchases)
         asked = Hash.new(0)
         purchases.each do |purchase_on_charge|
-          allow(purchase_on_charge).to receive(:buyer_presentment_display?).and_wrap_original do |original|
+          allow(purchase_on_charge).to receive(:document_presentment_display?).and_wrap_original do |original|
             asked[purchase_on_charge.id] += 1
             original.call
           end
