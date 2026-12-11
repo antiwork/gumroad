@@ -18,6 +18,7 @@ import {
   reconcileConfirmedRemovalIds,
   reconcileFileRemovalsWithEmbeds,
   removeFileEmbedsFromRichContent,
+  unsentUploadFileIds,
   removedFileEmbedIdsForPage,
   resolveServerIdMapping,
   richContentMoveSourceIds,
@@ -34,6 +35,8 @@ import {
 import { buildDeletionOperations } from "$app/data/product_save_contract";
 import { cast } from "$app/utils/cast";
 import { ResponseError } from "$app/utils/request";
+
+import type { Product } from "$app/components/ProductEdit/state";
 
 vi.mock("@tiptap/core", () => ({
   Editor: class {
@@ -71,6 +74,50 @@ describe("filesForSave", () => {
 
     // The legacy save deletes a file missing from the payload; sending this one would keep it attached.
     expect(filesForSave([kept, removed], new Set(), true)).toEqual([kept]);
+  });
+});
+
+describe("unsentUploadFileIds", () => {
+  const uploaded = { id: "uploaded", status: { type: "unsaved", uploadStatus: { type: "uploaded" }, url: "blob:x" } };
+  const inFlight = {
+    id: "in-flight",
+    status: {
+      type: "unsaved",
+      uploadStatus: { type: "uploading", progress: { percent: 10, bitrate: 0 } },
+      url: "blob:y",
+    },
+  };
+  const stored = { id: "stored", status: { type: "saved" } };
+  const embed = (id: string) => ({ description: { type: "doc", content: [{ type: "fileEmbed", attrs: { id } }] } });
+
+  it("names a finished upload that none of the submitted pages embed", () => {
+    expect([
+      ...unsentUploadFileIds(cast<Product>({ files: [uploaded, stored], rich_content: [], variants: [] })),
+    ]).toEqual(["uploaded"]);
+  });
+
+  it("leaves out an upload that is embedded, still uploading, or already stored", () => {
+    expect([
+      ...unsentUploadFileIds(
+        cast<Product>({ files: [uploaded, inFlight, stored], rich_content: [embed("uploaded")], variants: [] }),
+      ),
+    ]).toEqual([]);
+  });
+
+  it("reads the pages a save actually submits when a product has per-version content", () => {
+    const product = {
+      files: [uploaded, { ...uploaded, id: "variant-only" }],
+      rich_content: [],
+      variants: [{ rich_content: [embed("uploaded"), embed("variant-only")] }],
+      has_same_rich_content_for_all_variants: false,
+    };
+    expect([...unsentUploadFileIds(cast<Product>(product))]).toEqual([]);
+    // A per-version product submits its variant pages, not the shared ones, so a variant page that
+    // lost the blocks leaves both files unsent.
+    expect([...unsentUploadFileIds(cast<Product>({ ...product, variants: [{ rich_content: [] }] }))]).toEqual([
+      "uploaded",
+      "variant-only",
+    ]);
   });
 });
 

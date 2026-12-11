@@ -23,6 +23,7 @@ import {
   saveProduct,
   scopedRichContentPageKey,
   storeSkippedFileRemovals,
+  unsentUploadFileIds,
   withoutFailedFileEmbeds,
   withSkippedFileRemovals,
 } from "$app/data/product_edit";
@@ -865,19 +866,23 @@ const ProductEditPage = (props: Props) => {
         if (current.description === productSent.description) current.description_changed = false;
       });
 
-      const failedUploadCount = embeddedFailedUploadIds(
-        productSent.files,
-        allScopedRichContentPages(productSent).map(({ page }) => page),
-      ).size;
+      const sentPages = allScopedRichContentPages(productSent).map(({ page }) => page);
+      const failedUploadCount = embeddedFailedUploadIds(productSent.files, sentPages).size;
       const failedUploadNote =
         failedUploadCount > 0
           ? `Changes saved, except ${failedUploadCount === 1 ? "1 file" : `${failedUploadCount} files`} that did not upload.`
           : null;
+      // A finished upload whose block the save did not carry is dropped from the product; the seller
+      // saw a complete file row, so this must never pass as a plain "Changes saved!" (gp#2502).
+      const unsentUploadCount = unsentUploadFileIds(productSent).size;
+      const unsentUploadNote =
+        unsentUploadCount > 0
+          ? `Changes saved, but ${unsentUploadCount === 1 ? "1 file was" : `${unsentUploadCount} files were`} not added to a page. Add ${unsentUploadCount === 1 ? "it" : "them"} to a page and save again to keep ${unsentUploadCount === 1 ? "it" : "them"}.`
+          : null;
+      const uploadNote =
+        [failedUploadNote, unsentUploadNote].filter((note): note is string => note !== null).join(" ") || null;
       if (response.warning_message)
-        showAlert(
-          failedUploadNote ? `${failedUploadNote} ${response.warning_message}` : response.warning_message,
-          "warning",
-        );
+        showAlert(uploadNote ? `${uploadNote} ${response.warning_message}` : response.warning_message, "warning");
       else {
         const contentUpdated = sharedContentUpdated || contentUpdatedVariantIds.length > 0;
         const offerContentUpdateEmail = props.successful_sales_count > 0 && contentUpdated;
@@ -892,8 +897,8 @@ const ProductEditPage = (props: Props) => {
             uniquePermalinkOrVariantIds,
           });
         }
-        if (failedUploadNote) {
-          showAlert(failedUploadNote, "warning");
+        if (uploadNote) {
+          showAlert(uploadNote, "warning");
         } else if (!offerContentUpdateEmail) {
           showAlert("Changes saved!", "success");
         }
