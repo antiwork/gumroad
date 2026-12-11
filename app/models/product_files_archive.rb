@@ -47,6 +47,7 @@ class ProductFilesArchive < ApplicationRecord
   FAILED_REBUILD_WINDOW = 1.week
   # Its own worker process, shared with PDF stamping and file transfers but with no payment jobs.
   FOLDER_ARCHIVE_QUEUE = :long
+  PREPARING_DOWNLOAD_MESSAGE = "We are preparing the file for download. Please try again shortly."
 
   scope :ready, -> { where(product_files_archive_state: "ready") }
   scope :folder_archives, -> { where.not(folder_id: nil) }

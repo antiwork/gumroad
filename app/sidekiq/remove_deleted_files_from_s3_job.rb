@@ -60,7 +60,10 @@ class RemoveDeletedFilesFromS3Job
     def delete_s3_objects!(s3_keys)
       s3_keys.each_slice(1_000) do |keys_slice|
         s3_objects = keys_slice.map { { key: _1 } }
-        s3.client.delete_objects(bucket: S3_BUCKET, delete: { objects: s3_objects, quiet: true })
+        result = s3.client.delete_objects(bucket: S3_BUCKET, delete: { objects: s3_objects, quiet: true })
+        if (error = result.errors.first)
+          raise "S3 could not delete #{error.key}: #{error.code}"
+        end
       end
     end
 

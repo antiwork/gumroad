@@ -18,6 +18,29 @@ describe RemoveDeletedFilesFromS3Job do
     expect(subtitle_file.reload.deleted_from_cdn_at).to be_present
   end
 
+  it "retries a ZIP when S3 returned an error for its key" do
+    job = described_class.new
+    allow(job).to receive(:delete_s3_objects!).and_call_original
+    archive = create(:product_files_archive, deleted_at: 26.hours.ago)
+    client = Aws::S3::Client.new(stub_responses: true)
+    allow(job).to receive(:s3).and_return(Aws::S3::Resource.new(client:))
+    client.stub_responses(:delete_objects, [
+                            { errors: [{ key: archive.s3_key, code: "AccessDenied" }] },
+                            {},
+                          ])
+    allow(ErrorNotifier).to receive(:notify)
+
+    job.perform
+
+    expect(archive.reload.deleted_from_cdn_at).to be_nil
+    expect(ErrorNotifier).to have_received(:notify).with(an_object_having_attributes(message: include("AccessDenied")))
+
+    job.perform
+
+    expect(archive.reload.deleted_from_cdn_at).to be_present
+    expect(client.api_requests.map { _1[:params].dig(:delete, :objects) }).to eq([[{ key: archive.s3_key }]] * 2)
+  end
+
   it "does not remove older deleted files from S3" do
     product_file = create(:product_file, deleted_at: 1.year.ago)
     product_file_archive = create(:product_files_archive, deleted_at: 1.year.ago)
