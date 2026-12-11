@@ -6,6 +6,9 @@
 class DeleteUnusedProductFilesArchivesJob
   include Sidekiq::Job
   sidekiq_options retry: 1, queue: :low, lock: :until_executed
+  include RecurringLockTtl
+  # A full run is MAX_DELETIONS_PER_RUN / BATCH_SIZE small updates; the rest is ReplicaLagWatcher waiting.
+  recurring_lock_ttl max_attempt: 1.hour
 
   UNUSED_AFTER = 30.days
   # RemoveDeletedFilesFromS3Job sends one delete request per archive, so this bounds its next run.
