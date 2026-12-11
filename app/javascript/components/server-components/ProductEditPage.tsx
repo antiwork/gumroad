@@ -23,6 +23,7 @@ import {
   saveProduct,
   scopedRichContentPageKey,
   storeSkippedFileRemovals,
+  unsentUploadFileIds,
   withoutFailedFileEmbeds,
   withSkippedFileRemovals,
 } from "$app/data/product_edit";
@@ -100,6 +101,11 @@ type Props = {
   can_close_membership_tiers: boolean;
   is_listed_on_discover: boolean;
   discover_reasons: Record<string, boolean>;
+  // Whether a risk review is open on the seller's account, and its category if so. The Discover
+  // checklist's `user_compliant` line branches on these to tell "review is open" from "never
+  // reviewed", which `discover_reasons[:user_compliant]` alone cannot (gumroad-private#5705).
+  user_under_review: boolean;
+  risk_review_reason: string | null;
   is_physical: boolean;
   profile_sections: ProfileSection[];
   taxonomies: Taxonomy[];
@@ -149,6 +155,8 @@ const createContextValue = (props: Props) => ({
   canCloseMembershipTiers: props.can_close_membership_tiers,
   isListedOnDiscover: props.is_listed_on_discover,
   discoverReasons: props.discover_reasons,
+  accountUnderReview: props.user_under_review,
+  riskReviewReason: props.risk_review_reason,
   setDiscoverEligibility: () => {},
   isPhysical: props.is_physical,
   profileSections: props.profile_sections,
@@ -858,19 +866,27 @@ const ProductEditPage = (props: Props) => {
         if (current.description === productSent.description) current.description_changed = false;
       });
 
-      const failedUploadCount = embeddedFailedUploadIds(
-        productSent.files,
-        allScopedRichContentPages(productSent).map(({ page }) => page),
-      ).size;
-      const failedUploadNote =
-        failedUploadCount > 0
-          ? `Changes saved, except ${failedUploadCount === 1 ? "1 file" : `${failedUploadCount} files`} that did not upload.`
+      const sentPages = allScopedRichContentPages(productSent).map(({ page }) => page);
+      const fileCount = (count: number) => (count === 1 ? "1 file" : `${count} files`);
+      const failedUploadCount = embeddedFailedUploadIds(productSent.files, sentPages).size;
+      // A finished upload whose block the save did not carry is dropped from the product; the seller
+      // saw a complete file row, so this must never pass as a plain "Changes saved!" (gp#2502).
+      const unsentUploadCount = unsentUploadFileIds(productSent).size;
+      // One sentence for both shortfalls: two "Changes saved" clauses in a row read as two saves.
+      const uploadShortfalls = [
+        ...(failedUploadCount > 0 ? [`${fileCount(failedUploadCount)} that did not upload`] : []),
+        ...(unsentUploadCount > 0
+          ? [`${fileCount(unsentUploadCount)} that ${unsentUploadCount === 1 ? "isn't" : "aren't"} on a page`]
+          : []),
+      ];
+      const uploadNote =
+        uploadShortfalls.length > 0
+          ? `Changes saved, except ${uploadShortfalls.join(" and ")}.${
+              unsentUploadCount > 0 ? ` Add ${unsentUploadCount === 1 ? "it" : "them"} to a page, then save again.` : ""
+            }`
           : null;
       if (response.warning_message)
-        showAlert(
-          failedUploadNote ? `${failedUploadNote} ${response.warning_message}` : response.warning_message,
-          "warning",
-        );
+        showAlert(uploadNote ? `${uploadNote} ${response.warning_message}` : response.warning_message, "warning");
       else {
         const contentUpdated = sharedContentUpdated || contentUpdatedVariantIds.length > 0;
         const offerContentUpdateEmail = props.successful_sales_count > 0 && contentUpdated;
@@ -885,8 +901,8 @@ const ProductEditPage = (props: Props) => {
             uniquePermalinkOrVariantIds,
           });
         }
-        if (failedUploadNote) {
-          showAlert(failedUploadNote, "warning");
+        if (uploadNote) {
+          showAlert(uploadNote, "warning");
         } else if (!offerContentUpdateEmail) {
           showAlert("Changes saved!", "success");
         }

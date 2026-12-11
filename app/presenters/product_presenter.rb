@@ -366,6 +366,14 @@ class ProductPresenter
       # The gates behind is_listed_on_discover, so the Share tab can name the one the seller is
       # failing instead of only saying "not listed" (gumroad-private#5132).
       discover_reasons: product.recommendable_reasons,
+      # `compliance` alone cannot tell a never-reviewed account from one whose review is open:
+      # `compliant?` is false for both, so the checklist told a seller whose review had not
+      # started that it was "still under risk review" (gumroad-private#5705). A review is open
+      # exactly when the account is on probation or flagged, the same test
+      # SettingsPresenter#account_status_details uses. `risk_review_reason` is the category the
+      # seller already reads on the payments page, so both surfaces say the same thing.
+      user_under_review: product.user.on_probation? || product.user.flagged?,
+      risk_review_reason: product.user.risk_review_reason,
       is_physical: product.is_physical,
       profile_sections: profile_sections.map do |section|
         {

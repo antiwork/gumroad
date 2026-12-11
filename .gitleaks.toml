@@ -1,0 +1,21 @@
+# Secret scan for every push and PR (Tests workflow, job "Secret scan").
+# Uses gitleaks' default rules; the allowlist below covers values that are
+# public by design, so a real key anywhere else still fails the build.
+title = "gumroad"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Values that are public by design"
+# Stripe client secrets (pi_..._secret_..., seti_..._secret_...) are handed to the
+# browser by design; VCR cassettes record test-mode ones.
+regexes = [
+  '''\b(pi|seti|src|cs_test|cs_live)_[A-Za-z0-9]+_secret_[A-Za-z0-9]+\b''',
+]
+paths = [
+  # Development and test keys that are committed on purpose.
+  '''^\.env\.(development|test)$''',
+  # API documentation: example requests with placeholder tokens.
+  '''^app/javascript/components/ApiDocumentation/''',
+]

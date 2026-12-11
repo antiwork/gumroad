@@ -5,7 +5,7 @@ http_interactions:
     uri: https://api.stripe.com/v1/payment_methods
     body:
       encoding: UTF-8
-      string: type=card&card[token]=tok_visa&billing_details[address][postal_code]=<STRONGBOX_GENERAL_PASSWORD>5
+      string: type=card&card[token]=tok_visa&billing_details[address][postal_code]=12345
     headers:
       User-Agent:
       - Stripe/v1 RubyBindings/12.5.0
@@ -96,7 +96,7 @@ http_interactions:
               "country": null,
               "line1": null,
               "line2": null,
-              "postal_code": "<STRONGBOX_GENERAL_PASSWORD>5",
+              "postal_code": "12345",
               "state": null
             },
             "email": null,

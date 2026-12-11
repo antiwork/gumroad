@@ -6,6 +6,7 @@
 # users and purchases are frozen tables: nothing here may change them, and the whole pass is a
 # set of grouped reads over a bounded window plus one upsert per batch of BATCH_SIZE sellers.
 class SellerLifecycleDailyRefreshService
+  include DatabaseRoleRouting
   # Every grouped read is bounded by the rows of one batch: the session budget is 5 minutes per
   # statement, and 1,000 sellers with heavy histories did not fit (gp#5447).
   BATCH_SIZE = 200
@@ -29,13 +30,16 @@ class SellerLifecycleDailyRefreshService
   AT_RISK_FLOOR_CENTS = 10_000
   NET_GMV = "price_cents - fee_cents"
 
-  def self.call(now: Time.current, seller_ids: nil)
-    new(now: now, seller_ids: seller_ids).call
+  # `user_id_range` limits the keyset walk to sellers with a user id in the range (a shard of the
+  # nightly pass); `nil` walks every seller.
+  def self.call(now: Time.current, seller_ids: nil, user_id_range: nil)
+    new(now: now, seller_ids: seller_ids, user_id_range: user_id_range).call
   end
 
-  def initialize(now: Time.current, seller_ids: nil)
+  def initialize(now: Time.current, seller_ids: nil, user_id_range: nil)
     @now = now
     @seller_ids = seller_ids
+    @user_id_range = user_id_range
   end
 
   # Returns the number of rows written.
@@ -43,7 +47,12 @@ class SellerLifecycleDailyRefreshService
     written = 0
 
     each_batch_of_sellers do |ids|
-      rows = rows_for(ids)
+      # Every read of a batch is a grouped scan over frozen tables and tolerates a second of lag, so
+      # it runs on the replica. Without the pin the upsert of the previous batch is a recent write and
+      # mysql2_proxy sends the next batch's reads to the primary for proxy_delay. 24 shards running
+      # that way held the primary's ReadIOPS at its 16,000 ceiling and paged
+      # production-master-5-6-23-read-iops-at-ceiling on 2026-12-11 (gp#5671).
+      rows = with_replica_database { rows_for(ids) }
       next if rows.empty?
 
       # MySQL has no unique_by: the ON DUPLICATE KEY update keys off the unique index on user_id.
@@ -82,15 +91,19 @@ class SellerLifecycleDailyRefreshService
     # EXISTS keeps the old scope's meaning exactly — a link whose user row is gone is not a seller —
     # and costs nothing: it is a primary-key probe per row.
     def each_page_of_seller_ids
-      cursor = 0
+      cursor = @user_id_range ? @user_id_range.begin - 1 : 0
+      upper = @user_id_range&.end
       loop do
-        ids = Link.where.not(user_id: nil)
-                  .where("links.user_id > ?", cursor)
-                  .where("EXISTS (SELECT 1 FROM users WHERE users.id = links.user_id)")
-                  .distinct
-                  .order(:user_id)
-                  .limit(BATCH_SIZE)
-                  .pluck(:user_id)
+        ids = with_replica_database do
+          Link.where.not(user_id: nil)
+              .where("links.user_id > ?", cursor)
+              .where(upper ? ["links.user_id <= ?", upper] : nil)
+              .where("EXISTS (SELECT 1 FROM users WHERE users.id = links.user_id)")
+              .distinct
+              .order(:user_id)
+              .limit(BATCH_SIZE)
+              .pluck(:user_id)
+        end
         break if ids.empty?
 
         yield ids

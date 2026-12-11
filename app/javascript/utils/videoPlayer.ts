@@ -3,6 +3,8 @@
 // small interface below, which the six places that embed a video use.
 import type Hls from "hls.js";
 
+import { canUseCastFramework, loadCastFramework, type CastFramework, type RemotePlayer } from "$app/utils/castSender";
+import { readJson, request } from "$app/utils/request";
 import { toWebVtt } from "$app/utils/webVtt";
 
 export type VideoPlayerSource = { file: string; type?: string | undefined };
@@ -16,6 +18,10 @@ export type VideoPlayerItem = {
   title?: string | undefined;
   // The poster: the still shown until playback starts.
   image?: string | undefined;
+  // Where to ask for the URL a cast device (Chromecast, AirPlay) plays the item from
+  // (UrlRedirectsController#cast_source). The device fetches it without the buyer's session, which
+  // the item's own sources need, so an item without this cannot be cast.
+  castSourceUrl?: string | undefined;
 };
 
 // The player fills the box around its container, which every call site shapes to the video
@@ -136,6 +142,20 @@ const fetchCaptions = async (track: VideoPlayerTrack) => {
   return URL.createObjectURL(new Blob([toWebVtt(await response.text())], { type: "text/vtt" }));
 };
 
+type CastSource = { url: string; content_type: string };
+
+const fetchCastSource = async (url: string) =>
+  readJson<CastSource>(await request({ method: "GET", url, accept: "json" }));
+
+// Safari's AirPlay. Elsewhere the browser's own remote playback (Chrome's cast button) cannot play
+// an hls.js stream, so casting there goes through Google's framework instead (utils/castSender.ts).
+const hasAirPlay = () => "WebKitPlaybackTargetAvailabilityEvent" in window;
+
+// A page can show many players but cast from one: the one whose cast button was pressed last.
+let castingPlayer: VideoPlayer | null = null;
+
+const CASTING_MESSAGE = "Playing on";
+
 const players = new WeakMap<HTMLElement, VideoPlayer>();
 
 const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions): VideoPlayer => {
@@ -162,14 +182,18 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   video.controls = true;
   video.playsInline = true;
   video.preload = "metadata";
-  // Casting and AirPlay hand the stream to a device that fetches it without the buyer's session
-  // cookies, which a purchased stream needs (UrlRedirectsController#hls_playlist), so a purchased
-  // video would never play there.
-  video.disableRemotePlayback = true;
-  video.setAttribute("x-webkit-airplay", "deny");
-  video.setAttribute("controlslist", "nodownload noremoteplayback");
   frame.append(video);
   container.append(frame);
+
+  // AirPlay hands the stream to a device that fetches it without the buyer's session cookies, which
+  // the item's own sources need (UrlRedirectsController#hls_playlist), so it is on only for an item
+  // that has a source for such a device.
+  const setAirPlayAllowed = (allowed: boolean) => {
+    video.disableRemotePlayback = !allowed;
+    video.setAttribute("x-webkit-airplay", allowed ? "allow" : "deny");
+    video.setAttribute("controlslist", allowed ? "nodownload" : "nodownload noremoteplayback");
+  };
+  setAirPlayAllowed(false);
 
   const { playlist } = options;
   let itemIndex = -1;
@@ -192,6 +216,12 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   let started = false;
   let failed = false;
   let removedAt: { state: VideoPlayerState; position: number } | null = null;
+  // Set while the item plays on a Chromecast; the local video stays paused meanwhile.
+  let remote: { player: RemotePlayer; seek: (position: number) => void; stop: () => void } | null = null;
+  let castFramework: CastFramework | null = null;
+  let castButton: HTMLElement | null = null;
+  // Whether the item already moved to its cast source for AirPlay, or is on its way there.
+  let onAirPlaySource = false;
 
   const emit = <E extends VideoPlayerEvent>(event: E, payload: VideoPlayerEvents[E]) => {
     if (removedAt) return;
@@ -209,10 +239,11 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
 
   const getDuration = () => (Number.isFinite(video.duration) ? video.duration : 0);
 
-  const getPosition = () => removedAt?.position ?? pendingSeek ?? video.currentTime;
+  const getPosition = () => removedAt?.position ?? remote?.player.currentTime ?? pendingSeek ?? video.currentTime;
 
   const getState = (): VideoPlayerState => {
     if (removedAt) return removedAt.state;
+    if (remote) return remote.player.isPaused ? "paused" : "playing";
     if (failed) return "error";
     if (video.ended) return "complete";
     if (video.paused) return started ? "paused" : "idle";
@@ -222,7 +253,7 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   const playIfWanted = () => {
     // Rejected when the browser blocks playback with sound until the buyer interacts with the page.
     // The controls stay there to start it.
-    if (wantsToPlay && hasSource) video.play().catch(() => undefined);
+    if (wantsToPlay && hasSource && !remote) video.play().catch(() => undefined);
   };
 
   const detachSource = () => {
@@ -347,6 +378,132 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     });
   };
 
+  let castMessage: HTMLElement | null = null;
+
+  const stopRemote = () => {
+    if (!remote) return;
+    const position = remote.player.currentTime;
+    remote.stop();
+    remote = null;
+    castMessage?.remove();
+    castMessage = null;
+    if (removedAt) return;
+    // The buyer goes on here from where the device was.
+    if (video.readyState >= HAVE_METADATA) video.currentTime = position;
+    else pendingSeek = position;
+  };
+
+  const followRemote = (framework: CastFramework, deviceName: string) => {
+    wantsToPlay = false;
+    video.pause();
+    const { player: remotePlayer, controller } = framework.newRemotePlayer();
+    // The local video was just paused, so a device that is already playing still reports "play",
+    // which is what records the watch.
+    let wasPaused = true;
+    const onChange = () => {
+      if (remotePlayer.isPaused !== wasPaused) {
+        wasPaused = remotePlayer.isPaused;
+        emit(wasPaused ? "pause" : "play", undefined);
+      }
+      if (!remotePlayer.isPaused && remotePlayer.isMediaLoaded) {
+        emit("time", { position: remotePlayer.currentTime, duration: remotePlayer.duration });
+      }
+    };
+    controller.addEventListener(framework.ANY_CHANGE, onChange);
+    remote = {
+      player: remotePlayer,
+      seek: (position) => {
+        remotePlayer.currentTime = position;
+        controller.seek();
+        emit("seek", { offset: position });
+      },
+      stop: () => controller.removeEventListener(framework.ANY_CHANGE, onChange),
+    };
+    castMessage = document.createElement("p");
+    castMessage.setAttribute("role", "status");
+    castMessage.textContent = `${CASTING_MESSAGE} ${deviceName}`;
+    frame.append(castMessage);
+  };
+
+  // Plays the current item on the Chromecast the buyer picked, from where it is here.
+  const castItem = async (framework: CastFramework) => {
+    const item = playlist[itemIndex];
+    const session = framework.context.getCurrentSession();
+    if (!item?.castSourceUrl || !session) return;
+    const index = itemIndex;
+    // The buyer may move on, or the player go, while the source is fetched and the device loads it.
+    const isStale = () => removedAt !== null || index !== itemIndex;
+    // A new item while casting starts at its beginning; otherwise the device takes over from here.
+    const startAt = remote ? 0 : (pendingSeek ?? video.currentTime);
+    try {
+      const source = await fetchCastSource(item.castSourceUrl);
+      if (isStale()) return;
+      await session.loadMedia(
+        framework.newLoadRequest({
+          url: source.url,
+          contentType: source.content_type,
+          title: item.title,
+          image: item.image,
+          currentTime: startAt,
+        }),
+      );
+    } catch {
+      // The source could not be had (access ended, the network) or the device refused it: stop the
+      // session rather than leave the TV on a blank screen, and play here again.
+      stopRemote();
+      framework.context.endCurrentSession(true);
+      return;
+    }
+    if (isStale() || remote) return;
+    followRemote(framework, session.getCastDevice().friendlyName);
+  };
+
+  const onSessionState = ({ sessionState }: { sessionState: string }) => {
+    if (!castFramework) return;
+    if (sessionState === castFramework.SESSION_ENDED) stopRemote();
+    else if (sessionState === castFramework.SESSION_STARTED && castingPlayer === player) void castItem(castFramework);
+  };
+
+  let castButtonSetUp = false;
+  const setUpCastButton = async () => {
+    if (castButtonSetUp) return;
+    castButtonSetUp = true;
+    const framework = await loadCastFramework();
+    if (!framework || removedAt) return;
+    castFramework = framework;
+    // The framework's own button: it shows only while a cast device is on the network, and opens
+    // the browser's device picker.
+    castButton = document.createElement("google-cast-launcher");
+    castButton.title = "Cast";
+    castButton.hidden = !playlist[itemIndex]?.castSourceUrl;
+    castButton.addEventListener("click", () => {
+      castingPlayer = player;
+    });
+    frame.append(castButton);
+    framework.context.addEventListener(framework.SESSION_STATE_CHANGED, onSessionState);
+  };
+
+  // AirPlay plays the element's current source on the device, so once the buyer picks one the item
+  // moves to its cast source, from the same place, falling back to its own sources if that fails.
+  const switchToAirPlaySource = (item: VideoPlayerItem) => {
+    const castSourceUrl = item.castSourceUrl;
+    // Safari may report the device again once the source changes; switching again would loop.
+    if (!castSourceUrl || isProgressive || onAirPlaySource) return;
+    onAirPlaySource = true;
+    const index = itemIndex;
+    fetchCastSource(castSourceUrl).then(
+      (source) => {
+        if (removedAt || index !== itemIndex) return;
+        if (pendingSeek === null && video.currentTime > 0) pendingSeek = video.currentTime;
+        wantsToPlay ||= !video.paused;
+        attachSource({ ...item, sources: [{ file: source.url, type: source.content_type }, ...item.sources] }, 0);
+      },
+      () => {
+        if (index === itemIndex) onAirPlaySource = false;
+      },
+    );
+  };
+
   const load = (index: number) => {
     const item = playlist[index];
     if (!item || removedAt) return;
@@ -355,6 +512,7 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     itemIndex = index;
     started = false;
     failed = false;
+    onAirPlaySource = false;
     message?.remove();
     message = null;
     if (item.image) video.poster = item.image;
@@ -363,6 +521,15 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     else video.removeAttribute("aria-label");
     loadCaptions(item.tracks ?? []);
     attachSource(item, 0);
+
+    const castable = Boolean(item.castSourceUrl);
+    setAirPlayAllowed(castable && hasAirPlay());
+    if (castable && !hasAirPlay() && canUseCastFramework()) void setUpCastButton();
+    if (castButton) castButton.hidden = !castable;
+    if (remote && castFramework) {
+      if (castable) void castItem(castFramework);
+      else castFramework.context.endCurrentSession(true);
+    }
   };
 
   const listen = (event: keyof HTMLVideoElementEventMap, listener: () => void) =>
@@ -398,6 +565,10 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     load(itemIndex + 1);
   });
   listen("error", () => onSourceError?.());
+  video.addEventListener("webkitcurrentplaybacktargetiswirelesschanged", () => {
+    const item = playlist[itemIndex];
+    if (item && Reflect.get(video, "webkitCurrentPlaybackTargetIsWireless") === true) switchToAirPlaySource(item);
+  });
   // Keep the browser's menu out of a file's way, as its "Save video as" would download it, but not
   // out of a stream's: that one has nothing to save, and Firefox puts the playback speed there.
   video.addEventListener("contextmenu", (event) => {
@@ -422,7 +593,8 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
       playIfWanted();
     },
     seek: (position) => {
-      if (video.readyState >= HAVE_METADATA) video.currentTime = position;
+      if (remote) remote.seek(position);
+      else if (video.readyState >= HAVE_METADATA) video.currentTime = position;
       else pendingSeek = position;
     },
     getDuration,
@@ -437,6 +609,11 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     remove: () => {
       if (removedAt) return;
       removedAt = { state: getState(), position: getPosition() };
+      // A video already on the TV keeps playing there; this player just stops following it.
+      remote?.stop();
+      remote = null;
+      castFramework?.context.removeEventListener(castFramework.SESSION_STATE_CHANGED, onSessionState);
+      if (castingPlayer === player) castingPlayer = null;
       wantsToPlay = false;
       video.pause();
       detachSource();

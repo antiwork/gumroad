@@ -64,7 +64,6 @@ const CollaboratorsPage = () => {
   return (
     <Layout
       title="Collaborators"
-      inNav
       selectedTab="collaborators"
       showTabs={has_incoming_collaborators}
       empty={collaborators.length === 0}

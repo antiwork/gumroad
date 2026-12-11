@@ -18,6 +18,7 @@ import {
   reconcileConfirmedRemovalIds,
   reconcileFileRemovalsWithEmbeds,
   removeFileEmbedsFromRichContent,
+  unsentUploadFileIds,
   removedFileEmbedIdsForPage,
   resolveServerIdMapping,
   richContentMoveSourceIds,
@@ -34,6 +35,8 @@ import {
 import { buildDeletionOperations } from "$app/data/product_save_contract";
 import { cast } from "$app/utils/cast";
 import { ResponseError } from "$app/utils/request";
+
+import type { Product } from "$app/components/ProductEdit/state";
 
 vi.mock("@tiptap/core", () => ({
   Editor: class {
@@ -71,6 +74,50 @@ describe("filesForSave", () => {
 
     // The legacy save deletes a file missing from the payload; sending this one would keep it attached.
     expect(filesForSave([kept, removed], new Set(), true)).toEqual([kept]);
+  });
+});
+
+describe("unsentUploadFileIds", () => {
+  const uploaded = { id: "uploaded", status: { type: "unsaved", uploadStatus: { type: "uploaded" }, url: "blob:x" } };
+  const inFlight = {
+    id: "in-flight",
+    status: {
+      type: "unsaved",
+      uploadStatus: { type: "uploading", progress: { percent: 10, bitrate: 0 } },
+      url: "blob:y",
+    },
+  };
+  const stored = { id: "stored", status: { type: "saved" } };
+  const embed = (id: string) => ({ description: { type: "doc", content: [{ type: "fileEmbed", attrs: { id } }] } });
+
+  it("names a finished upload that none of the submitted pages embed", () => {
+    expect([
+      ...unsentUploadFileIds(cast<Product>({ files: [uploaded, stored], rich_content: [], variants: [] })),
+    ]).toEqual(["uploaded"]);
+  });
+
+  it("leaves out an upload that is embedded, still uploading, or already stored", () => {
+    expect([
+      ...unsentUploadFileIds(
+        cast<Product>({ files: [uploaded, inFlight, stored], rich_content: [embed("uploaded")], variants: [] }),
+      ),
+    ]).toEqual([]);
+  });
+
+  it("reads the pages a save actually submits when a product has per-version content", () => {
+    const product = {
+      files: [uploaded, { ...uploaded, id: "variant-only" }],
+      rich_content: [],
+      variants: [{ rich_content: [embed("uploaded"), embed("variant-only")] }],
+      has_same_rich_content_for_all_variants: false,
+    };
+    expect([...unsentUploadFileIds(cast<Product>(product))]).toEqual([]);
+    // A per-version product submits its variant pages, not the shared ones, so a variant page that
+    // lost the blocks leaves both files unsent.
+    expect([...unsentUploadFileIds(cast<Product>({ ...product, variants: [{ rich_content: [] }] }))]).toEqual([
+      "uploaded",
+      "variant-only",
+    ]);
   });
 });
 
@@ -522,6 +569,21 @@ describe("saveProduct with a refund policy", () => {
     });
   });
 
+  it("sends an approval switch flipped on its own", async () => {
+    const saved = {
+      title: "No refunds allowed",
+      max_refund_period_in_days: 0,
+      fine_print: null,
+      refund_approval_required: false,
+    };
+    const data = await save(
+      { product_refund_policy_enabled: true, refund_policy: { ...saved, refund_approval_required: true } },
+      { lastSavedProductRefundPolicyEnabled: true, lastSavedRefundPolicy: saved },
+    );
+    expect(data).not.toHaveProperty("product_refund_policy_enabled");
+    expect(data).toMatchObject({ refund_policy: { refund_approval_required: true } });
+  });
+
   it("sends the price baseline as an amount and a currency, and the amount on a currency switch", async () => {
     const data = await save({}, { lastSavedPriceCents: 100, lastSavedCurrencyType: "eur" });
     expect(data).toMatchObject({ expected_price_cents: 100, expected_price_currency_type: "eur", price_cents: 100 });
@@ -830,6 +892,45 @@ describe("scalarSettingsForSave", () => {
     ).toEqual({ refund_policy: edited });
   });
 
+  it("sends the policy when this session flipped only the approval switch", () => {
+    // The terms are unchanged, so without the switch in the check the save omitted
+    // the policy and the server never wrote the switch.
+    const saved = {
+      title: "7-day money back guarantee",
+      max_refund_period_in_days: 7,
+      fine_print: null,
+      refund_approval_required: false,
+    };
+    const flipped = { ...saved, refund_approval_required: true };
+    expect(
+      scalarSettingsForSave(
+        product({ product_refund_policy_enabled: true, refund_policy: flipped }),
+        lastSaved({ product_refund_policy_enabled: true, refund_policy: saved }),
+      ),
+    ).toEqual({ refund_policy: flipped });
+    expect(
+      scalarSettingsForSave(
+        product({ product_refund_policy_enabled: true, refund_policy: saved }),
+        lastSaved({ product_refund_policy_enabled: true, refund_policy: flipped }),
+      ),
+    ).toEqual({ refund_policy: saved });
+  });
+
+  it("omits the policy when the approval switch is unchanged", () => {
+    const policy = {
+      title: "7-day money back guarantee",
+      max_refund_period_in_days: 7,
+      fine_print: null,
+      refund_approval_required: true,
+    };
+    expect(
+      scalarSettingsForSave(
+        product({ product_refund_policy_enabled: true, refund_policy: policy }),
+        lastSaved({ product_refund_policy_enabled: true, refund_policy: { ...policy } }),
+      ),
+    ).toEqual({});
+  });
+
   it("sends the toggle-off this session made", () => {
     expect(
       scalarSettingsForSave(
@@ -848,6 +949,15 @@ describe("scalarSettingsForSave", () => {
 });
 
 describe("copyRichContentPages", () => {
+  it("copies a grid page as a grid page and leaves a list page without the key", () => {
+    const page = { id: "page", title: null, updated_at: "2026-07-28T00:00:00.000Z", description: { type: "doc" } };
+
+    const [grid, list] = copyRichContentPages([{ ...page, layout: "grid" }, page], () => "copy");
+
+    expect(grid?.layout).toBe("grid");
+    expect(list).not.toHaveProperty("layout");
+  });
+
   it("keeps stored source ids while assigning new page ids and clearing copied upsell ids", () => {
     const sourcePage = {
       id: "source-page",

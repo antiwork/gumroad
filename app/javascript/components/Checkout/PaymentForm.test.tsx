@@ -106,6 +106,7 @@ vi.mock("$app/components/useRecaptcha", () => ({
   useRecaptcha: () => ({ execute: executeRecaptcha, container: null }),
   RecaptchaDisclosure: () => null,
   RECAPTCHA_UNAVAILABLE_MESSAGE: "unavailable",
+  RECAPTCHA_CANCELLED_MESSAGE: "cancelled",
   RecaptchaUnavailableError: class extends Error {},
   RecaptchaCancelledError: class extends Error {},
 }));
@@ -302,6 +303,27 @@ describe("PaymentForm validation-failure feedback", () => {
       "We couldn't complete the security check. Please try again to finish your purchase.",
       "error",
     );
+    expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "set-recaptcha-response" }));
+  });
+
+  it("tells the buyer they were not charged when they close the security challenge", async () => {
+    const { RecaptchaCancelledError } = await import("$app/components/useRecaptcha");
+    executeRecaptcha.mockRejectedValueOnce(new RecaptchaCancelledError());
+    const dispatch = vi.fn();
+    const initial = state({
+      recaptchaKey: "test-key",
+      status: { type: "captcha", paymentMethod: { type: "saved" } },
+    });
+    render(
+      <LoggedInUserProvider value={null}>
+        <StateContext.Provider value={[initial, dispatch]}>
+          <PaymentForm />
+        </StateContext.Provider>
+      </LoggedInUserProvider>,
+    );
+
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ type: "cancel" }));
+    expect(showAlert).toHaveBeenCalledWith("cancelled", "warning");
     expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "set-recaptcha-response" }));
   });
 
@@ -891,6 +913,65 @@ describe("PaymentForm validation-failure feedback", () => {
     expect(paypalMock.getPaymentMethodResult).not.toHaveBeenCalledWith(
       expect.objectContaining({
         info: expect.objectContaining({ agreementId: "agreement-id-1" }),
+      }),
+    );
+  });
+
+  it("keeps a mainland-China buyer on China when PayPal answers C2", async () => {
+    const checkoutState = state({
+      countries: { US: "United States", CN: "China" },
+      country: "CN",
+      paymentMethod: "paypal",
+      paypalClientId: "paypal-client-id",
+      status: { type: "starting" },
+      products: state().products.map((product) => ({
+        ...product,
+        price: 1_000,
+        requirePayment: true,
+        supportsPaypal: "native" as const,
+        paypalCardFundingDisabled: false,
+      })),
+      surcharges: {
+        type: "loaded",
+        result: {
+          vat_id_valid: false,
+          has_vat_id_input: false,
+          shipping_rate_cents: 0,
+          tax_cents: 0,
+          tax_included_cents: 0,
+          subtotal: 1_000,
+          buyer_currency_quote: null,
+        },
+      },
+    });
+    paypalMock.createOneTimeOrder.mockResolvedValue({ id: "PAYPAL-ORDER-1", totalCents: 1_000 });
+    paypalMock.getPaymentMethodResult.mockResolvedValue({ type: "paypal", reusable: false });
+
+    const harness: CheckoutHarness = { dispatch: () => undefined, actions: [] };
+    render(<StatefulPaymentForm initial={checkoutState} harness={harness} />);
+
+    await waitFor(() => expect(paypalMock.buttonsConfig).not.toBeNull());
+    const order = {
+      payment_source: {
+        paypal: { email_address: "paypal-buyer@example.com", address: { country_code: "C2" } },
+      },
+    };
+    await paypalMock.buttonsConfig?.onApprove(
+      { orderID: "PAYPAL-ORDER-1" },
+      { order: { get: () => Promise.resolve(order) } },
+    );
+
+    // C2 is PayPal's code for mainland China; carried through unmapped it is not a country the
+    // checkout list has, and the buyer's country control fell through to Afghanistan.
+    const action = harness.actions.find((action) => action.type === "set-paypal-billing-address");
+    if (!action) throw new Error("Expected the PayPal billing address");
+    expect(action).toMatchObject({ country: "CN" });
+    expect(reduceCheckoutState(checkoutState, action).country).toBe("CN");
+    expect(reduceCheckoutState(checkoutState, action).warning).toBeNull();
+    expect(paypalMock.getPaymentMethodResult).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "paypal-native",
+        info: { kind: "oneTime", orderId: "PAYPAL-ORDER-1", email: "paypal-buyer@example.com", country: "CN" },
       }),
     );
   });

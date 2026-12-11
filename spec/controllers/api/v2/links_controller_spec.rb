@@ -1041,6 +1041,24 @@ describe Api::V2::LinksController do
         expect(product.alive_rich_contents.order(:position).last.title).to eq("Chapter 2")
       end
 
+      it "creates a content page with the grid layout" do
+        post @action, params: @params.merge(rich_content: [{ title: "Files", layout: "grid", description: { type: "doc", content: [] } }, { title: "Notes" }])
+
+        expect(response.parsed_body["success"]).to be(true)
+        pages = @user.links.last.alive_rich_contents.order(:position)
+        expect(pages.map(&:layout)).to eq(%w[grid list])
+        expect(response.parsed_body["product"]["rich_content"].map { _1["layout"] }).to eq(["grid", nil])
+      end
+
+      it "rejects a content page with an unknown layout" do
+        expect do
+          post @action, params: @params.merge(rich_content: [{ title: "Files", layout: "masonry" }])
+        end.not_to change { Link.count }
+
+        expect(response.parsed_body["success"]).to be(false)
+        expect(response.parsed_body["message"]).to eq("Layout must be one of: list, grid")
+      end
+
       it "creates a product with files" do
         s3_key = "attachments/#{@user.external_id}/test/original/course.pdf"
         Aws::S3::Resource.new.bucket(S3_BUCKET).object(s3_key).put(body: "test content")
@@ -2214,6 +2232,38 @@ describe Api::V2::LinksController do
         expect(pages.second.title).to eq("Page 2")
       end
 
+      it "sets a content page's layout, on a page sent with or without its id" do
+        existing_rc = create(:rich_content, entity: @product, title: "Page 1", description: [], position: 0)
+
+        put @action, params: @params.merge(rich_content: [{ id: existing_rc.external_id, title: "Page 1", layout: "grid" }, { title: "Page 2", layout: "grid" }])
+
+        expect(response.parsed_body["success"]).to be(true)
+        expect(@product.reload.alive_rich_contents.order(:position).map(&:layout)).to eq(%w[grid grid])
+
+        put @action, params: @params.merge(rich_content: [{ id: existing_rc.external_id, title: "Page 1", layout: "list" }])
+
+        expect(existing_rc.reload.layout).to eq("list")
+      end
+
+      it "keeps a content page's layout when the page is sent without the key" do
+        existing_rc = create(:rich_content, entity: @product, title: "Page 1", description: [], position: 0, layout: "grid")
+
+        put @action, params: @params.merge(rich_content: [{ id: existing_rc.external_id, title: "Renamed" }])
+
+        expect(response.parsed_body["success"]).to be(true)
+        expect(existing_rc.reload).to have_attributes(title: "Renamed", layout: "grid")
+      end
+
+      it "rejects a content page with an unknown layout" do
+        existing_rc = create(:rich_content, entity: @product, title: "Page 1", description: [], position: 0)
+
+        put @action, params: @params.merge(rich_content: [{ id: existing_rc.external_id, title: "Renamed", layout: "masonry" }])
+
+        expect(response.parsed_body["success"]).to be(false)
+        expect(response.parsed_body["message"]).to eq("Layout must be one of: list, grid")
+        expect(existing_rc.reload).to have_attributes(title: "Page 1", layout: "list")
+      end
+
       it "removes rich content pages not in the request" do
         create(:rich_content, entity: @product, title: "Will Be Removed", description: [], position: 0)
 
@@ -2541,6 +2591,30 @@ describe Api::V2::LinksController do
           expect(@product.reload.alive_rich_contents.sole.description).to eq([paragraph])
           expect(variant1.reload.alive_rich_contents).to be_empty
           expect(variant2.reload.alive_rich_contents).to be_empty
+        end
+
+        it "keeps the grid layout when copying variant content to shared content" do
+          variant1
+          create(:rich_content, entity: variant1, title: "Files", description: [], position: 0, layout: "grid")
+          @product.update!(has_same_rich_content_for_all_variants: false)
+
+          put @action, params: @params.merge(has_same_rich_content_for_all_variants: true)
+
+          expect(response.parsed_body["success"]).to be(true)
+          expect(@product.reload.alive_rich_contents.sole.layout).to eq("grid")
+        end
+
+        it "rejects switching to shared when variants differ only in page layout" do
+          variant1
+          variant2
+          @product.update!(has_same_rich_content_for_all_variants: false)
+          create(:rich_content, entity: variant1, title: "Files", description: [], position: 0, layout: "grid")
+          create(:rich_content, entity: variant2, title: "Files", description: [], position: 0)
+
+          put @action, params: @params.merge(has_same_rich_content_for_all_variants: true)
+
+          expect(response.parsed_body["success"]).to be(false)
+          expect(response.parsed_body["message"]).to include("multiple variants have distinct content")
         end
 
         it "rejects switching to shared when multiple variants have distinct content" do

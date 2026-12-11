@@ -2895,6 +2895,19 @@ class LinkTest < ActiveSupport::TestCase
     assert build_product(user: create_user(username: "futa123")).has_adult_keywords?
   end
 
+  test "hides_paypal_as_adult? counts product fields and the seller's name and username, not the bio" do
+    assert build_product(name: "abs punch product").hides_paypal_as_adult?
+    assert build_product(description: "NSFW product").hides_paypal_as_adult?
+    assert build_product(is_adult: true).hides_paypal_as_adult?
+    assert build_product(user: create_user(all_adult_products: true)).hides_paypal_as_adult?
+    assert build_product(user: create_user(name: "NsfwUser")).hides_paypal_as_adult?
+    assert build_product(user: create_user(username: "futa123")).hides_paypal_as_adult?
+
+    bio_only = build_product(user: create_user(bio: "Graphic design, Lingerie Manufacturer/sales, printing"))
+    assert bio_only.rated_as_adult?
+    assert_not bio_only.hides_paypal_as_adult?
+  end
+
   test "has_adult_keywords? classifies descriptions, avoiding false positives" do
     {
       "squirtle is a Pokémon" => false,

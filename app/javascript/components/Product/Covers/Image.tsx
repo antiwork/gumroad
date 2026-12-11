@@ -11,8 +11,12 @@ type Props = {
   // height, and only a shaped frame has one.
   frameIsShaped: boolean;
   productName?: string | undefined;
+  // Covers past the first are usually off-screen: the carousel is a horizontal snap
+  // track, so with a 15-cover gallery the browser would otherwise fetch every one on
+  // page load. The first stays eager because it is what the buyer lands on.
+  loading: "eager" | "lazy";
 };
-const Image = ({ cover, dimensions, frameIsShaped, productName }: Props) => (
+const Image = ({ cover, dimensions, frameIsShaped, productName, loading }: Props) => (
   <img
     // `w-full` alone derives the height from the width, which overflows a frame whose
     // height is capped — a tall poster or phone screenshot would be cropped top and
@@ -26,6 +30,7 @@ const Image = ({ cover, dimensions, frameIsShaped, productName }: Props) => (
     // context to name — the editor preview — because an unnamed img is announced by its filename.
     alt={productName ?? ""}
     itemProp="image"
+    loading={loading}
   />
 );
 

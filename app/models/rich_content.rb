@@ -24,6 +24,10 @@ class RichContent < ApplicationRecord
   COMMON_CONTAINER_NODE_TYPES = [ORDERED_LIST_NODE_TYPE, BULLET_LIST_NODE_TYPE, LIST_ITEM_NODE_TYPE, BLOCKQUOTE_NODE_TYPE].freeze
   FILE_EMBED_CONTAINER_NODE_TYPES = [FILE_EMBED_GROUP_NODE_TYPE, *COMMON_CONTAINER_NODE_TYPES].freeze
 
+  LAYOUT_LIST = "list"
+  LAYOUT_GRID = "grid"
+  LAYOUTS = [LAYOUT_LIST, LAYOUT_GRID].freeze
+
   # Nodes that occupy space in the editor but do not, by themselves, mean the
   # buyer receives anything. Each one is a single click to insert and costs the
   # seller no work, so their presence proves nothing about what was written or
@@ -116,11 +120,23 @@ class RichContent < ApplicationRecord
   validates :description, json: { schema: DESCRIPTION_JSON_SCHEMA, message: :invalid }
   validate :embedded_files_belong_to_product, if: :will_save_change_to_description?
   validate :link_hrefs_use_permitted_schemes, if: :will_save_change_to_description?
+  validate :layout_is_known
 
   # Link queues the backfill on the product's is_licensed false -> true transition, which a version
   # that gains the block after its siblings never sees — the product is already licensed. Queue it
   # from the page instead. The worker is idempotent and skips content without a block.
   after_commit :enqueue_license_backfill, on: %i[create update]
+
+  # Pages saved before the column existed hold NULL and keep the one-column list.
+  def layout = self[:layout] == LAYOUT_GRID ? LAYOUT_GRID : LAYOUT_LIST
+
+  # The default is stored as NULL, so an editor save that sends "list" for an untouched page leaves
+  # the row clean: no updated_at bump for the stale-write guard to trip on, no paper_trail version.
+  def layout=(value)
+    super(value.presence == LAYOUT_LIST ? nil : value.presence)
+  end
+
+  def grid? = layout == LAYOUT_GRID
 
   def embedded_product_file_ids_in_order
     embedded_product_file_ids_in(description)
@@ -305,6 +321,13 @@ class RichContent < ApplicationRecord
   end
 
   private
+    # Reads the stored value: #layout already folds anything unknown into the list.
+    def layout_is_known
+      return if self[:layout].nil? || self[:layout].in?(LAYOUTS)
+
+      errors.add(:layout, "must be one of: #{LAYOUTS.join(', ')}")
+    end
+
     def link_hrefs_use_permitted_schemes
       return unless description.is_a?(Array)
 

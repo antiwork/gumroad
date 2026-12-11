@@ -140,7 +140,7 @@ module PostBlastSending
       return
     end
     withheld, delivered = members.partition { withheld_emails.include?(_1.email) }
-    if @blast.to_non_openers?
+    if @blast.resend?
       mark_members_sent_in_this_blast(delivered)
     else
       store_recipients_as_sent(delivered)
@@ -312,12 +312,12 @@ module PostBlastSending
     rescue StandardError => e
       ErrorNotifier.notify(e, blast_id: @blast.id)
     end
-    # The blast is done, so the retry-resume snapshot, the non-opener checkpoint, the
+    # The blast is done, so the retry-resume snapshot, the resend checkpoint, the
     # pending-recipient count and the per-chunk completion set have served their purpose.
     # Also remove the temporary write-in-progress keys in case a previous attempt died
     # mid-write (they carry a TTL, but no reason to keep them around).
     snapshot_key = RedisKey.blast_audience_snapshot(@blast.id)
-    checkpoint_key = RedisKey.blast_non_opener_emails(@blast.id)
+    checkpoint_key = RedisKey.blast_resend_emails(@blast.id)
     active_partition_key = $redis.get(RedisKey.blast_active_slice_partition(@blast.id))
     partition_chunks_key = active_partition_key && RedisKey.blast_slice_partition_chunks(@blast.id, active_partition_key)
     # UNLINK, not DEL: a blast's snapshot, checkpoint and skip set can hold millions of members,
@@ -334,7 +334,7 @@ module PostBlastSending
   # of a slice that can take minutes, and another sender may have emailed some of these since.
   # Non-opener resends dedupe through their per-blast Redis set instead.
   def drop_members_already_sent(members)
-    return members if @blast.to_non_openers?
+    return members if @blast.resend?
 
     already_sent = @post.sent_post_emails.where(email: members.map(&:email)).pluck(:email).to_set
     return members if already_sent.empty?

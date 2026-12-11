@@ -554,6 +554,7 @@ class Product::VariantCategoryUpdaterService
           old_content: rich_content.description || []
         ).from_rich_content
         rich_content.assign_attributes(title: variant_rich_content[:title].presence, description: variant_rich_content[:description].presence || [], position: index)
+        rich_content.layout = variant_rich_content[:layout] if variant_rich_content.key?(:layout)
         legacy_source_id = variant_rich_content[:source_id].presence || variant_rich_content[:id]
         removed_file_embed_ids = rich_content.remove_stale_dead_cross_product_file_embeds(
           legacy_dead_file_ids: legacy_dead_file_embed_ids_by_rich_content_id[legacy_source_id]

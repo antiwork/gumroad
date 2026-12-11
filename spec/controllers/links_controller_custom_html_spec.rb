@@ -63,6 +63,24 @@ describe LinksController, :vcr, type: :controller do
       expect(response.body).to include(%(BASE_CHECKOUT = "/l/#{product.unique_permalink}?wanted=true\\u0026code=DISCOUNT20"))
     end
 
+    # The sandboxed document prices its own markers, so it needs the same code the wrapper
+    # carries into checkout; otherwise the page shows full price beside a discounted checkout.
+    it "passes the URL offer code to the sandboxed landing frame" do
+      get :show, params: { id: product.unique_permalink, code: "DISCOUNT20" }
+
+      expect(response.body).to include(%(src="/l/#{product.unique_permalink}/landing/embed?code=DISCOUNT20"))
+    end
+
+    # A reload swaps the frame's src to pick up an edited page; rebuilding it from the path alone
+    # dropped the code and raised every price back to full price mid-edit.
+    it "keeps the offer code when the frame reloads for an edited page" do
+      sign_in seller
+      get :show, params: { id: product.unique_permalink, code: "DISCOUNT20" }
+
+      expect(response.body).to include(%(url.searchParams.set("version", current)))
+      expect(response.body).not_to include(%(frame.src.split("#")[0].split("?")[0]))
+    end
+
     it "only honors selection-state keys the checkout actually accepts in the structured postMessage form" do
       get :show, params: { id: product.unique_permalink }
 
@@ -416,6 +434,39 @@ describe LinksController, :vcr, type: :controller do
       expect(response).to be_successful
       expect(response.body).to include("<h1>Live landing page</h1>")
       expect(response.body).to start_with("<!doctype html>")
+    end
+
+    context "with a discount code in the visitor's link" do
+      let(:offer_code) { seller.offer_codes.create!(code: "half", amount_percentage: 50, products: [product]) }
+      let(:product) { create(:product, user: seller, price_cents: 2000, custom_html: "<section><span data-gumroad-field=\"price\">$20</span><s data-gumroad-field=\"original-price\"></s></section>") }
+
+      it "prices the page's markers with the code, as the native page would" do
+        get :landing_iframe_content, params: { id: product.unique_permalink, code: offer_code.code }
+
+        expect(response).to be_successful
+        expect(response.body).to include(%(<span data-gumroad-field="price">$10</span>))
+        expect(response.body).to include(%(<s data-gumroad-field="original-price">$20</s>))
+      end
+
+      it "reads ?offer_code= the same way as ?code=" do
+        get :landing_iframe_content, params: { id: product.unique_permalink, offer_code: offer_code.code }
+
+        expect(response.body).to include(%(<span data-gumroad-field="price">$10</span>))
+      end
+
+      it "marks the response uncacheable, since its body depends on the visitor's code" do
+        get :landing_iframe_content, params: { id: product.unique_permalink, code: offer_code.code }
+
+        expect(response.headers["Cache-Control"]).to include("private")
+        expect(response.headers["Cache-Control"]).to include("no-store")
+      end
+
+      it "prices at full price when no code is in the URL" do
+        get :landing_iframe_content, params: { id: product.unique_permalink }
+
+        expect(response.body).to include(%(<span data-gumroad-field="price">$20</span>))
+        expect(response.body).to include(%(<s data-gumroad-field="original-price"></s>))
+      end
     end
 
     it "fetches the product for the landing page HTML on the primary" do

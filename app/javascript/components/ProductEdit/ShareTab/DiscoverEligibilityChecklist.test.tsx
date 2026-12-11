@@ -42,11 +42,40 @@ describe("DiscoverEligibilityChecklist", () => {
   });
 
   it("names the next step a seller can take while their account is under risk review", () => {
-    render(<DiscoverEligibilityChecklist reasons={{ user_compliant: false, sale_made: true }} />);
+    render(
+      <DiscoverEligibilityChecklist
+        reasons={{ user_compliant: false, sale_made: true }}
+        accountUnderReview
+        riskReviewReason="activity on your account matched a pattern we check before releasing payouts"
+      />,
+    );
 
     expect(screen.getByText(/Your account is still under risk review/u)).not.toBeNull();
     expect(screen.getByText(/Discover stays off until the review finishes/u)).not.toBeNull();
     expect(screen.getByText(/Connecting your largest social account in payouts settings/u)).not.toBeNull();
+    expect(
+      screen.getByText(/We're reviewing it because activity on your account matched a pattern we check/u),
+    ).not.toBeNull();
+    expect(screen.queryByText(/\$100/u)).toBeNull();
+  });
+
+  it("keeps the review line when the caller does not say whether a review is open", () => {
+    render(<DiscoverEligibilityChecklist reasons={{ user_compliant: false, sale_made: true }} />);
+
+    expect(screen.getByText(/Your account is still under risk review/u)).not.toBeNull();
+    expect(screen.queryByText(/\$100/u)).toBeNull();
+  });
+
+  it("names the $100 balance bar for an account whose review has not started", () => {
+    render(
+      <DiscoverEligibilityChecklist reasons={{ user_compliant: false, sale_made: true }} accountUnderReview={false} />,
+    );
+
+    expect(screen.getByText(/haven't reached the \$100 balance yet/u)).not.toBeNull();
+    expect(screen.getByText(/at least \$100 USD from genuine sales/u)).not.toBeNull();
+    expect(screen.getByText(/Payouts page/u)).not.toBeNull();
+    expect(screen.getByText(/the risk review starts after that/u)).not.toBeNull();
+    expect(screen.queryByText(/still under risk review/u)).toBeNull();
   });
 
   it("still reports a gate the client has no copy for", () => {

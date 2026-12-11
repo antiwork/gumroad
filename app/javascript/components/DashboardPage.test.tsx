@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CurrentSellerProvider, type CurrentSeller } from "$app/components/CurrentSeller";
 import { DashboardPage, type DashboardPageProps } from "$app/components/DashboardPage";
 import { DomainSettingsProvider } from "$app/components/DomainSettings";
+import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { LoggedInUserProvider, type LoggedInUser } from "$app/components/LoggedInUser";
-import { PageSearchProvider } from "$app/components/PageSearch";
 import { UserAgentProvider } from "$app/components/UserAgent";
 
 vi.mock("@inertiajs/react", () => ({
@@ -79,7 +79,8 @@ const loggedInUser: LoggedInUser = {
   },
   promotedNavItems: [],
   lazyLoadOffscreenDiscoverImages: false,
-  dashboardOmnibar: false,
+  headerNav: false,
+  dashboardTrial: false,
 };
 
 const minor: CurrentSeller = {
@@ -136,9 +137,9 @@ const renderDashboard = (
           }}
         >
           <UserAgentProvider value={{ isMobile: false, locale: "en-US" }}>
-            <PageSearchProvider enabled={user.dashboardOmnibar}>
+            <HeaderNavContext.Provider value={user.headerNav}>
               <DashboardPage {...props} {...overrides} />
-            </PageSearchProvider>
+            </HeaderNavContext.Provider>
           </UserAgentProvider>
         </DomainSettingsProvider>
       </CurrentSellerProvider>
@@ -246,6 +247,14 @@ describe("DashboardPage New product button", () => {
     expect(screen.getByRole("link", { name: "New product" })).toBeTruthy();
   });
 
+  // The header nav has its own on a wide screen. A phone's bar does not, so the page keeps it there.
+  it("shows on phones only under the header nav", () => {
+    renderDashboard(minor, {}, { ...creator, headerNav: true });
+
+    const wrapper = screen.getByRole("link", { name: "New product" }).parentElement;
+    expect(wrapper?.className.split(" ")).toContain("lg:hidden");
+  });
+
   const onboarding: Partial<DashboardPageProps> = {
     getting_started_dismissed: false,
     getting_started_stats: { first_product: false },
@@ -289,7 +298,7 @@ describe("DashboardPage New product button", () => {
   };
 
   it("gives the trial one guide in place of the path after a first sale, the checklist and the social card", () => {
-    renderDashboard(minor, onboarding, { ...creator, dashboardOmnibar: true });
+    renderDashboard(minor, onboarding, { ...creator, dashboardTrial: true });
 
     const guide = within(screen.getByRole("region", { name: "Getting started" }));
     expect(guide.getAllByRole("listitem")).toHaveLength(1);
@@ -297,8 +306,8 @@ describe("DashboardPage New product button", () => {
     expect(screen.queryByText("Your next steps after the first sale")).toBeNull();
     expect(screen.queryByText("Welcome aboard")).toBeNull();
     expect(screen.queryByText("Connect a social account (optional)")).toBeNull();
-    // The guide's first step is the one way to start a product, so the placeholder stays away.
-    expect(screen.getAllByRole("link", { name: /^(New product|Create your first product)$/u })).toHaveLength(1);
+    // The guide's first step starts a product, so the placeholder stays away.
+    expect(screen.queryByRole("link", { name: "Create your first product" })).toBeNull();
 
     // The same props without the trial keep all three blocks and never the guide.
     cleanup();
@@ -332,11 +341,11 @@ describe("DashboardPage New product button", () => {
     expect(screen.queryByTestId("relaunch-card")).toBeNull();
   });
 
-  it("keeps one first-product link when the checklist is dismissed and removes it after creation", () => {
-    renderDashboard(minor, { getting_started_stats: { first_product: false } }, { ...creator, dashboardOmnibar: true });
+  it("keeps the first-product placeholder when the trial's guide is dismissed and removes it after creation", () => {
+    renderDashboard(minor, { getting_started_stats: { first_product: false } }, { ...creator, dashboardTrial: true });
     expect(screen.getByRole("link", { name: "Create your first product" })).toBeTruthy();
     cleanup();
-    renderDashboard(minor, { getting_started_stats: { first_product: true } }, { ...creator, dashboardOmnibar: true });
-    expect(screen.queryByRole("link", { name: /^(New product|Create your first product)$/u })).toBeNull();
+    renderDashboard(minor, { getting_started_stats: { first_product: true } }, { ...creator, dashboardTrial: true });
+    expect(screen.queryByRole("link", { name: "Create your first product" })).toBeNull();
   });
 });

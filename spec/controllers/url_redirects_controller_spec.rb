@@ -4081,4 +4081,60 @@ describe UrlRedirectsController, inertia: true do
       end
     end
   end
+
+  describe "GET cast_source" do
+    let(:seller) { create(:named_seller) }
+    let(:product) { create(:product, user: seller) }
+    let!(:video) { create(:streamable_video, link: product) }
+    let(:url_redirect) { create(:url_redirect, link: product, purchase: nil) }
+
+    before { Feature.activate_user(:video_casting, seller) }
+
+    it "answers a cast playlist URL with a token for a video that has an HLS rendition" do
+      video.update!(is_transcoded_for_hls: true)
+
+      get :cast_source, params: { id: url_redirect.token, product_file_id: video.external_id }
+
+      expect(response).to be_successful
+      expect(response.parsed_body["content_type"]).to eq("application/x-mpegurl")
+      path = URI.parse(response.parsed_body["url"]).path
+      expect(path).to match(%r{\A/cast/[^/]+/#{video.external_id}/index\.m3u8\z})
+      token = path.split("/")[2]
+      expect(UrlRedirect.find_by_cast_token(token)).to eq(url_redirect)
+    end
+
+    it "answers the signed file URL for a video with no HLS rendition" do
+      get :cast_source, params: { id: url_redirect.token, product_file_id: video.external_id }
+
+      expect(response).to be_successful
+      expect(response.parsed_body["content_type"]).to eq("video/mp4")
+      expect(response.parsed_body["url"]).to be_present
+      expect(response.parsed_body["url"]).not_to include("/cast/")
+    end
+
+    it "answers 404 when the flag is off for the seller" do
+      Feature.deactivate_user(:video_casting, seller)
+
+      get :cast_source, params: { id: url_redirect.token, product_file_id: video.external_id }
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "answers 404 for a file that cannot be streamed" do
+      pdf = create(:product_file, link: product)
+
+      get :cast_source, params: { id: url_redirect.token, product_file_id: pdf.external_id }
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "goes through the same access checks as the page" do
+      purchase = create(:purchase, link: product, is_access_revoked: true)
+      url_redirect.update!(purchase:)
+
+      get :cast_source, params: { id: url_redirect.token, product_file_id: video.external_id }
+
+      expect(response).to redirect_to(url_redirect_expired_page_path(url_redirect.token))
+    end
+  end
 end

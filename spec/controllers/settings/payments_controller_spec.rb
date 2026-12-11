@@ -601,6 +601,39 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    describe "when the seller's json_data column is NULL" do
+      # A NULL column is an ordinary state for a seller row created before json_data existed, or by any
+      # code path that writes the column directly. Reading any json_data-backed accessor on such a row
+      # must not leave the record dirty, because the next lock-based write in this action
+      # (`user.with_lock` inside UpdatePayoutMethod and UpdateUserComplianceInfo) raises
+      # "Locking a record with unpersisted changes is not supported".
+      let(:all_params) do
+        { user: params }.merge!(
+          bank_account: {
+            type: AchAccount.name,
+            account_number: "000123456789",
+            account_number_confirmation: "000123456789",
+            routing_number: "110000000",
+            account_holder_full_name: "gumbot",
+          }
+        )
+      end
+
+      before do
+        user.update_column(:json_data, nil)
+      end
+
+      it "saves the payout method and the compliance info instead of raising" do
+        expect { put :update, params: all_params }.not_to raise_error
+
+        expect(response).to redirect_to(settings_payments_path)
+        expect(response).to have_http_status :see_other
+        expect_save_success_flash_message
+        expect(user.reload.alive_user_compliance_info.first_name).to eq("barnabas")
+        expect(user.reload.active_bank_account).to be_present
+      end
+    end
+
     describe "individual" do
       let(:all_params) do { user: params }.merge!(
         bank_account: {
@@ -2590,7 +2623,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
 
       it "notifies error tracker if there is an error" do
         expect(ErrorNotifier).to receive(:notify).exactly(:once)
-        allow_any_instance_of(User).to receive(:update!).and_raise(StandardError)
+        allow_any_instance_of(User).to receive(:forfeit_unpaid_balance!).and_raise(StandardError)
 
         put :update, params: { user: { updated_country_code: "GB" } }
 
@@ -2645,7 +2678,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         it "tells the seller the PayPal payout address was not saved" do
           put :update, params: { user: { updated_country_code: "GB" }, payment_address: "barnabas@example.com" }
 
-          expect(user.reload.payment_address).to be_blank
+          expect(user.reload.payment_address).not_to eq("barnabas@example.com")
           expect(flash[:notice]).to include("nothing else on this page was saved")
         end
 

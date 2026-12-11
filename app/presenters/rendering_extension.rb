@@ -66,8 +66,12 @@ module RenderingExtension
         policies: policies_props(pundit_user),
         promoted_nav_items: user.promoted_nav_item_keys,
         lazy_load_offscreen_discover_images: Feature.active?(:lazy_load_offscreen_discover_images, user),
-        dashboard_omnibar: Feature.active?(:dashboard_omnibar, user),
-        ask_agents: Feature.active?(:dashboard_omnibar, user) ? ask_agents(user) : [],
+        # The dashboard's horizontal header, on trial beside the sidebar.
+        header_nav: Feature.active?(:dashboard_header_nav, user),
+        ask_agents: Feature.active?(:dashboard_header_nav, user) ? ask_agents(user) : [],
+        # What is kept of the top bar trial, for its sellers: the phone bar (the wordmark, search, a
+        # create menu and the menu button) and the one-step "Getting started" guide on Home.
+        dashboard_trial: Feature.active?(:dashboard_omnibar, user),
       }
     end
 

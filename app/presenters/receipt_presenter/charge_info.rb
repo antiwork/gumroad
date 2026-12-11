@@ -57,6 +57,6 @@ class ReceiptPresenter::ChargeInfo
     end
 
     def presentment_total_cents
-      @_presentment_total_cents ||= chargeable.successful_purchases.sum { _1.buyer_presentment_total_cents.to_i }
+      @_presentment_total_cents ||= chargeable.successful_purchases.sum { _1.document_total_cents.to_i }
     end
 end

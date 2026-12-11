@@ -50,7 +50,7 @@ class BankAccount < ApplicationRecord
   has_many :payments
   belongs_to :credit_card, optional: true
 
-  encrypts :account_number, previous: { encryptor: StrongboxRsaDecryptor.new }
+  encrypts :account_number
 
   alias_attribute :stripe_external_account_id, :stripe_bank_account_id
 

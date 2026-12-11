@@ -1657,6 +1657,20 @@ describe CustomerMailer do
         end
       end
 
+      # Scheduling walks a month of windows, so a listing can go off sale between selection and
+      # delivery. Checkout refuses it with `not_for_sale`, so the reminder must drop the line rather
+      # than ask the buyer to buy it (gumroad-private#5746).
+      context "when the carted listing was unpublished after the mail was queued" do
+        before do
+          seller1.products.first.unpublish!
+        end
+
+        it "does not send an email" do
+          mail = CustomerMailer.abandoned_cart(cart.id, { seller1_workflow.id => [seller1.products.first.id] }.stringify_keys)
+          expect(mail.message).to be_a(ActionMailer::Base::NullMail)
+        end
+      end
+
       # `Workflow#mark_deleted!` leaves `published_at` set, so a workflow deleted after the scheduling
       # run queued this mail still matched the published scope with every email soft deleted.
       # `alive_installments.sole` then raised on zero rows inside the `filter_map`, which dropped the
@@ -2581,6 +2595,39 @@ describe CustomerMailer do
         mail = CustomerMailer.partial_refund("test@example.com", product.id, purchase.id, 500, "partially", nil, nil)
         expect(mail.html_body.encoded).to include("partial refund of $5 for your #{purchase.formatted_total_transaction_amount} purchase")
         expect(mail.html_body.encoded).not_to include("USD)")
+      end
+    end
+
+    context "when PayPal charged the purchase in euros" do
+      let(:purchase) do
+        create(:purchase, link: product, seller:, price_cents: 56_31, charge_processor_id: PaypalChargeProcessor.charge_processor_id,
+                          merchant_account: create(:merchant_account_paypal, currency: "eur"),
+                          paypal_charge_currency_amounts: { "currency" => "eur", "price_cents" => 52_00, "tip_cents" => 0, "seller_tax_cents" => 0,
+                                                            "gumroad_tax_cents" => 0, "shipping_cents" => 0, "total_cents" => 52_00 })
+      end
+
+      it "states the refund and the purchase total in euros, with USD alongside each" do
+        mail = CustomerMailer.partial_refund("test@example.com", product.id, purchase.id, 28_15, "partially", 26_00, "eur")
+        expect(mail.html_body.encoded).to include("You received a partial refund of €26 ($28.15 USD) for your €52 ($56.31 USD) purchase of #{product.name}.")
+      end
+
+      it "keeps the canonical amounts when the refund has no charge-currency amount" do
+        mail = CustomerMailer.partial_refund("test@example.com", product.id, purchase.id, 28_15, "partially", nil, nil)
+        expect(mail.html_body.encoded).to include("You received a partial refund of $28.15 for your $56.31 purchase of #{product.name}.")
+      end
+    end
+
+    context "when the purchase was not charged by PayPal in another currency" do
+      it "leaves the Stripe presentment sentence unchanged" do
+        create(:purchase_presentment, purchase:, presentment_currency: Currency::CAD)
+        mail = CustomerMailer.partial_refund("test@example.com", product.id, purchase.id, 500, "partially", 7_15, Currency::CAD)
+        expect(mail.html_body.encoded).to include("You received a partial refund of CAD$7.15 ($5 USD) for your #{purchase.formatted_buyer_presentment_total} (#{purchase.formatted_total_transaction_amount} USD) purchase of #{product.name}. It may take up to 3-7 days to show up in your account.")
+      end
+
+      it "leaves the USD sentence unchanged" do
+        purchase.update!(charge_processor_id: PaypalChargeProcessor.charge_processor_id)
+        mail = CustomerMailer.partial_refund("test@example.com", product.id, purchase.id, 500, "partially", nil, nil)
+        expect(mail.html_body.encoded).to include("You received a partial refund of $5 for your #{purchase.formatted_total_transaction_amount} purchase of #{product.name}. It may take up to 3-7 days to show up in your account.")
       end
     end
 

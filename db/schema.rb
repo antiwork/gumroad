@@ -2678,6 +2678,7 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.datetime "deleted_at", precision: nil
     t.string "title"
     t.integer "position", default: 0, null: false
+    t.string "layout"
     t.index ["entity_id", "entity_type"], name: "index_rich_contents_on_entity_id_and_entity_type"
   end
 

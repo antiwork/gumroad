@@ -39,6 +39,17 @@ class BestOfferCodeService
     comparison_amount(url_code_result[:discount]) > comparison_amount(default_code_result[:discount]) ? url_code_result : default_code_result
   end
 
+  # What the winning code leaves one unit at, for surfaces that quote a price instead of a cart
+  # (a custom landing page's price marker). Shares result's choice of code and its gates, so the
+  # number here and the native page's own can never name different codes; a code whose terms one
+  # unit cannot meet takes nothing off, exactly as the page shows it.
+  def discounted_unit_price_cents(base_price_cents)
+    result = self.result
+    return base_price_cents unless result&.dig(:valid)
+
+    [base_price_cents - comparison_amount(result[:discount]), 0].max
+  end
+
   # The buyer's own existing-customer default goes first, then the effective default (the shop-wide
   # sale, if one runs). evaluate_code does not check currency, so a fixed default left behind by a
   # product currency change is skipped here, including when no sale replaces it.

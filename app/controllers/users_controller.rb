@@ -124,7 +124,10 @@ class UsersController < ApplicationController
     if product_custom_html_visible?(product) && params[:wanted] != "true" && params[:native] != "true"
       coffee_url = custom_domain_coffee_url(host: custom_domain_host_for_meta(product) || @user.subdomain_with_protocol)
       nonce = SecureHeaders.content_security_policy_script_nonce(request)
-      return render html: product_custom_html_wrapper_document(product, nonce:, canonical_url: coffee_url).html_safe, layout: false
+      # /coffee is the product's canonical URL, so a ?code= on it means the same thing here as on
+      # /l/:permalink: the wrapper carries it into checkout and the frame prices the page with it.
+      offer_code = params[:offer_code].presence || params[:code].presence
+      return render html: product_custom_html_wrapper_document(product, nonce:, offer_code:, canonical_url: coffee_url).html_safe, layout: false
     end
 
     set_meta_tag(title: product.name)

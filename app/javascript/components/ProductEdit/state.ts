@@ -323,6 +323,12 @@ export const ProductEditContext = React.createContext<{
   // Explicit `| undefined` so a page that took a publish response's gates can spread them even
   // when that response named none (a server older than the fields).
   discoverReasons?: Record<string, boolean> | undefined;
+  // The `user_compliant` checklist line needs what the boolean gate cannot say: a review that is
+  // open (and why) versus one that has not started, which is the $100 balance bar instead
+  // (gumroad-private#5705). Optional so a page loaded from a server that predates them keeps the
+  // old copy rather than claiming the review has not begun.
+  accountUnderReview?: boolean | undefined;
+  riskReviewReason?: string | null | undefined;
   // Publishing flips a Discover gate (`Link#alive?`), so the snapshot these two came from in the
   // page load goes stale on the publish itself. The publish response carries the fresh gates; the
   // page stores them here so the Share tab stops telling a just-published seller the product they

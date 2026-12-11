@@ -44,8 +44,7 @@ export default function PagesIndex() {
   return (
     <>
       <PageHeader
-        sticky
-        inNav
+        className="sticky top-0 z-10 bg-body"
         title="Pages"
         actions={
           // Roles that can't create pages don't get a button whose request

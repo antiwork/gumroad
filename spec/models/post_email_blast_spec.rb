@@ -209,6 +209,36 @@ RSpec.describe PostEmailBlast do
     end
   end
 
+  describe "resend kinds" do
+    it "reads a non-opener resend and a last-day note as resends, and a plain send as not" do
+      post = create(:installment, :published)
+
+      expect(create(:post_email_blast, post:, recipient_filter: PostEmailBlast::RECIPIENT_FILTER_UNOPENED)).to be_resend
+      expect(create(:post_email_blast, post:, recipient_filter: PostEmailBlast::RECIPIENT_FILTER_OPENED_NO_CLICK)).to be_resend
+      expect(create(:post_email_blast, post:, recipient_filter: nil)).not_to be_resend
+    end
+
+    it "tells the two resend kinds apart, so each send resolves its own recipients" do
+      post = create(:installment, :published)
+
+      expect(create(:post_email_blast, post:, recipient_filter: PostEmailBlast::RECIPIENT_FILTER_UNOPENED)).not_to be_to_opened_non_clickers
+      expect(create(:post_email_blast, post:, recipient_filter: PostEmailBlast::RECIPIENT_FILTER_OPENED_NO_CLICK)).to be_to_opened_non_clickers
+    end
+
+    it "rejects an unknown recipient filter" do
+      expect(build(:post_email_blast, recipient_filter: "everyone")).not_to be_valid
+    end
+
+    it "finds both resend kinds, and no plain send, in the resends scope" do
+      post = create(:installment, :published)
+      unopened = create(:post_email_blast, post:, recipient_filter: PostEmailBlast::RECIPIENT_FILTER_UNOPENED)
+      note = create(:post_email_blast, post:, recipient_filter: PostEmailBlast::RECIPIENT_FILTER_OPENED_NO_CLICK)
+      create(:post_email_blast, post:, recipient_filter: nil)
+
+      expect(described_class.resends.ids).to contain_exactly(unopened.id, note.id)
+    end
+  end
+
   describe ".never_sent" do
     let(:post) { create(:installment) }
 

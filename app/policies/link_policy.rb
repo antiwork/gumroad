@@ -261,6 +261,7 @@ class LinkPolicy < ApplicationPolicy
         # stored content in this same product before repairing it.
         :source_id,
         :title,
+        :layout,
         :updated_at,
         { description: {} }
       ]

@@ -293,7 +293,7 @@ export default function Churn() {
   return (
     <AnalyticsLayout
       selectedTab="churn"
-      filters={
+      actions={
         hasProducts ? (
           <>
             <Select

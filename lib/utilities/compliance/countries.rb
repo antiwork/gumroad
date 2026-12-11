@@ -350,6 +350,8 @@ module Compliance
       CAN, # Canada
     ].map(&:alpha2).freeze
 
+    # Some countries are left out of these lists on purpose (e.g. Uganda): Gumroad registers only
+    # where it can do so directly. See "Where Gumroad Does Not Register" in docs/taxes.md.
     COUNTRIES_THAT_COLLECT_TAX_ON_ALL_PRODUCTS = [
       Compliance::Countries::ISL.alpha2, # Iceland
       Compliance::Countries::JPN.alpha2, # Japan
