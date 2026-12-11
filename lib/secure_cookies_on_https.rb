@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# Rack::SSL is skipped for hosts other than DOMAIN (custom domains and domains.gumroad.com), so
-# it never adds `Secure` to cookies set there. This adds it to every cookie of a response to a
-# request that arrived over HTTPS, and leaves plain-HTTP responses alone.
 class SecureCookiesOnHttps
   def initialize(app)
     @app = app
@@ -10,11 +7,18 @@ class SecureCookiesOnHttps
 
   def call(env)
     status, headers, body = @app.call(env)
-    flag_cookies!(headers) if Rack::Request.new(env).scheme == "https"
+    flag_cookies!(headers) if secure_request?(env)
     [status, headers, body]
   end
 
   private
+    def secure_request?(env)
+      return true if Rack::Request.new(env).scheme == "https"
+
+      # The production edge redirects HTTP for its own CNAME before proxying to Rails over HTTP.
+      Rails.env.production? && env["HTTP_HOST"] == CUSTOM_DOMAIN_CNAME
+    end
+
     def flag_cookies!(headers)
       cookies = headers["Set-Cookie"] || headers["set-cookie"]
       return if cookies.blank?
