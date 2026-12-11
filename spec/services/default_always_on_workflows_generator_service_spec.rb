@@ -115,6 +115,64 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     expect(installment.errors.full_messages.to_sentence).to include("looks like it contains adult content")
   end
 
+  describe "a draft the seller edited before it was published" do
+    let(:flagged) { Struct.new(:passed, :reasons, :empty_storefront).new(false, ["adult_content: flagged"], false) }
+    let(:passed) { Struct.new(:passed, :reasons, :empty_storefront).new(true, [], false) }
+
+    before do
+      allow_any_instance_of(User).to receive(:eligible_to_send_emails?).and_return(false)
+      described_class.new(seller:).generate
+      allow_any_instance_of(User).to receive(:eligible_to_send_emails?).and_return(true)
+    end
+
+    def edit_win_back_draft
+      installment = seller.workflows.find_by(name: "Win-back").installments.alive.first
+      # A draft email is saved without the moderation check, so this edit is not checked here.
+      installment.update!(message: "<p>now the seller's own words</p>")
+      installment
+    end
+
+    it "moderates the edited workflow at the later publish and keeps it a draft when the check refuses it" do
+      edited = edit_win_back_draft
+      allow(ContentModeration::ModerateRecordService).to receive(:check).and_return(flagged)
+
+      expect { described_class.new(seller:).generate }.not_to raise_error
+
+      expect(ContentModeration::ModerateRecordService).to have_received(:check).with(edited, :post)
+      expect(seller.workflows.find_by(name: "Win-back").reload.published_at).to be_nil
+      expect(Installment.where(workflow: seller.workflows.find_by(name: "Win-back")).alive.pluck(:published_at)).to all(be_nil)
+      # The unedited template still publishes with moderation skipped.
+      expect(seller.workflows.find_by(name: "Post-purchase cross-sell").reload.published_at).to be_present
+    end
+
+    it "publishes the edited workflow when the check passes it" do
+      edit_win_back_draft
+      allow(ContentModeration::ModerateRecordService).to receive(:check).and_return(passed)
+
+      expect { described_class.new(seller:).generate }.to change { seller.workflows.published.count }.from(0).to(2)
+      expect(ContentModeration::ModerateRecordService).to have_received(:check).twice
+    end
+
+    it "publishes the next time once the seller fixes a refused edit" do
+      edited = edit_win_back_draft
+      allow(ContentModeration::ModerateRecordService).to receive(:check).and_return(flagged)
+      described_class.new(seller:).generate
+
+      edited.reload.update!(message: "<p>a clean message</p>")
+      allow(ContentModeration::ModerateRecordService).to receive(:check).and_return(passed)
+      described_class.new(seller:).generate
+
+      expect(seller.workflows.published.count).to eq(2)
+    end
+
+    it "keeps skipping moderation for drafts the seller did not edit" do
+      allow(ContentModeration::ModerateRecordService).to receive(:check).and_return(flagged)
+
+      expect { described_class.new(seller:).generate }.to change { seller.workflows.published.count }.from(0).to(2)
+      expect(ContentModeration::ModerateRecordService).not_to have_received(:check)
+    end
+  end
+
   it "waits for the seller to confirm their email before it publishes, then publishes at a later payout" do
     # An unconfirmed seller can pass the email-eligibility gate on completed payouts alone, and
     # Installment#publish! refuses to publish for them. The raise rolled the whole generation back

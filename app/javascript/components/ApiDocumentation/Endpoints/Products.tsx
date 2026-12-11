@@ -514,7 +514,7 @@ export const CreateProduct = () => (
       />
       <ApiParameter
         name="rich_content"
-        description="(optional) array of { id, title, description } pages; description is a ProseMirror doc"
+        description='(optional) array of { id, title, description, layout } pages; description is a ProseMirror doc; layout is "list" (default) or "grid". Responses include layout only for grid pages'
       />
       <ApiParameter
         name="files"
@@ -633,7 +633,10 @@ export const UpdateProduct = () => (
         description="(optional) custom landing page HTML; null or empty string clears it"
       />
       <ApiParameter name="cover_ids" description="(optional) array of cover GUIDs in display order" />
-      <ApiParameter name="rich_content" description="(optional) array of pages; full replacement" />
+      <ApiParameter
+        name="rich_content"
+        description='(optional) array of pages; full replacement. Each page takes an optional layout, "list" or "grid"; a page sent with its id and no layout keeps the layout it has'
+      />
       <ApiParameter
         name="has_same_rich_content_for_all_variants"
         description="(optional, true or false) switches between product-level and per-variant rich content"

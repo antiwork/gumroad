@@ -47,6 +47,8 @@ export type RemotePlayer = {
 };
 
 type RemotePlayerController = {
+  // Moves the device to the `currentTime` set on the remote player.
+  seek: () => void;
   addEventListener: (type: string, handler: () => void) => void;
   removeEventListener: (type: string, handler: () => void) => void;
 };
