@@ -61,21 +61,24 @@ SENSITIVE = (
 # letters and digits or between lower and upper case only a few times (`api/v2/partner/
 # creators_controller`), while a random token does it on most characters (`8GxIsrtZAGIy_fQ1`).
 LONG_TOKEN = re.compile(r"\b[A-Za-z0-9+/_-]{48,}={0,2}(?![\w/+-])")
-# Each word can end at only one place (a lowercase run ends before a non-lowercase character, a
-# capital run before a non-letter or before the capital that starts the next word), so a long
-# run that is not a path fails in linear time instead of backtracking through every split.
-WORD = r"(?:[A-Z]?[a-z]+(?![a-z])|[A-Z]{2,}(?![A-Za-z])|[A-Z]{2,}(?=[A-Z][a-z])|[A-Z]\d+|\d+(?!\d))"
+# Each word consumes a fixed prefix and can end at only one place (a lowercase run ends before a
+# non-lowercase character, a capital run before a non-letter or before the capital that starts the
+# next word, a digit run before a non-digit), so a long run that is not a path fails in linear time
+# instead of backtracking through every split. Every alternative carries its own lookahead for
+# that reason: without `(?!\d)` on `[A-Z]\d+`, a run like `A1111…` could split its digits in many
+# ways and the match became superlinear (measured 2026-12-11 on a 340-character run).
+WORD = r"(?:[A-Z]?[a-z]+(?![a-z])|[A-Z]{2,}(?![A-Za-z])|[A-Z]{2,}(?=[A-Z][a-z])|[A-Z]\d+(?!\d)|\d+(?!\d))"
 # A segment is words joined by `_` or `-`, and may open or close with one: a Rails partial
 # (`_notify_table.html.erb`), a spec description that ends in a separator (`refund_`), and a
-# single lowercase letter (`a`, `s`) are all ordinary in this repository. A run of separators
-# alone (`StripeCharge/_/gives_access`) is a segment too.
+# single lowercase letter (`a`, `s`) are all ordinary in this repository. A segment of separators
+# alone (`StripeCharge/_/gives_access`) is NOT a segment: it needs at least one word.
 SEGMENT = rf"[-_]*{WORD}(?:[-_]*{WORD})*[-_]*"
 PATH = re.compile(rf"/?{SEGMENT}(?:/{SEGMENT})+/?")
 
 
 def reads_as_words(run):
     """True when the run is a path, and it changes between letters and digits or lower and upper
-    case on fewer than a fifth of its characters.
+    case on fewer than 15% of its characters.
 
     The shape alone is not enough: about 2% of random base64 tokens happen to split into word-shaped
     pieces (`8GxIsrtZAGIy_fQ1/oTw2t1VX5VvbEU4s`), and those must still be refused. The densest path
@@ -230,6 +233,7 @@ def self_test():
         ("partial path is fine", f"Text.\n\n{block}\nAI-Prompt: Edit app/views/affiliate_mailer/_notify_affiliate_footer.html.erb.", True),
         ("no backtracking on a long word run", f"Text.\n\n{block}\nAI-Prompt: See app/{'a' * 80}1A.", False),
         ("wordy random token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {WORDY_RUN} now.", False),
+        ("ambiguous digit run", f"Text.\n\n{block}\nAI-Prompt: See app/{'A' + '1' * 200} now.", False),
         ("long token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {RANDOM_RUN} now.", False),
         ("long token with slashes", f"Text.\n\n{block}\nAI-Prompt: Sign it with {SLASHED_RUN} now.", False),
         ("amount is fine", f"Text.\n\n{block}\nAI-Prompt: Cap the build at 500 MB and 25000 rows a day.", True),
