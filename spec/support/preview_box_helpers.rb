@@ -11,6 +11,12 @@ module PreviewBoxHelpers
     end
   end
 
+  # The receipt preview renders the mail in a sandboxed iframe so the email's own `body` rule
+  # cannot reach the editor, so its content is asserted inside that frame.
+  def in_receipt_preview(&block)
+    in_preview { within_frame(find("iframe[title='Receipt preview']"), &block) }
+  end
+
   def expect_current_step(step)
     if step === :product_preview
       expect(page).to have_selector(".product-main")

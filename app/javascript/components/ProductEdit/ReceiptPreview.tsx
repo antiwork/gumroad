@@ -77,4 +77,32 @@ export const useReceiptPreview = () => {
   return preview;
 };
 
-export const ReceiptPreview = ({ html }: { html: string }) => <div dangerouslySetInnerHTML={{ __html: html }} />;
+// The endpoint returns a whole email document, and Premailer keeps any rule it cannot inline in a
+// <style> tag (`preserve_reset` defaults to true, and its reset selectors match `body`). Rendered
+// inline, the email's `body` rule (color, font-family) applies to the product editor around it and
+// restyles the editor's title, tabs and labels. An iframe gives the email its own document, the way
+// a mail client does, so those rules cannot reach the page. Same approach as the cart recovery
+// preview in ShareTab/CartRecoveryCard.
+export const ReceiptPreview = ({ html }: { html: string }) => {
+  const [height, setHeight] = React.useState(0);
+  const observer = React.useRef<ResizeObserver | null>(null);
+  React.useEffect(() => () => observer.current?.disconnect(), []);
+
+  return (
+    <iframe
+      title="Receipt preview"
+      // Sandboxed without allow-scripts, forms, popups or top navigation: the receipt is inert HTML.
+      sandbox="allow-same-origin"
+      srcDoc={html}
+      className="block w-full border-0"
+      style={{ height }}
+      onLoad={(event) => {
+        observer.current?.disconnect();
+        const body = event.currentTarget.contentDocument?.body;
+        if (!body) return;
+        observer.current = new ResizeObserver(() => setHeight(body.scrollHeight));
+        observer.current.observe(body);
+      }}
+    />
+  );
+};
