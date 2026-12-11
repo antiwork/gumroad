@@ -64,7 +64,7 @@ class UpdateProductFilesArchiveWorker
   LOCK_TTL = 30.minutes
   LOCK_RENEWAL_INTERVAL = 1.minute
   LOCKED_RETRY_DELAY = 1.minute
-  # Read by the download page's poll (ProductFilesArchive.folder_poll_status).
+  # Read by the download page's poll (ProductFilesArchive.request_folder_archive).
   PROGRESS_REPORT_INTERVAL = 2.seconds
   PROGRESS_TTL = 1.hour
   RELEASE_LOCK_SCRIPT = <<~LUA

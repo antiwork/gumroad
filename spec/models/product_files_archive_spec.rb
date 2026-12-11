@@ -538,15 +538,13 @@ describe ProductFilesArchive do
     end
   end
 
-  describe ".folder_poll_status" do
+  describe ".request_folder_archive" do
     let(:product) { create(:product) }
     let(:folder_id) { SecureRandom.uuid }
 
-    def status = described_class.folder_poll_status(product, folder_id, ready: false)
+    def status = described_class.request_folder_archive(product, folder_id).last
 
     it "reports each state the download page has to tell apart" do
-      expect(described_class.folder_poll_status(product, folder_id, ready: true)).to eq(status: "ready", progress: 1.0)
-
       archive = product.product_files_archives.create!(folder_id:)
       expect(status).to eq(status: "preparing", progress: nil)
       archive.mark_in_progress!
@@ -554,6 +552,8 @@ describe ProductFilesArchive do
       $redis.set(UpdateProductFilesArchiveWorker.progress_key(archive.id), "1/4")
       expect(status).to eq(status: "preparing", progress: 0.25)
       $redis.del(UpdateProductFilesArchiveWorker.progress_key(archive.id))
+      archive.mark_ready!
+      expect(described_class.request_folder_archive(product, folder_id)).to eq([archive, { status: "ready", progress: 1.0 }])
       archive.mark_failed!
       expect(status).to eq(status: "failed", progress: nil)
       archive.mark_too_large!
