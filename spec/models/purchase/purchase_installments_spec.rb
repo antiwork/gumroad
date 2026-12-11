@@ -139,6 +139,40 @@ describe "PurchaseInstallments", :vcr do
       expect(installments.map(&:id)).to eq([visible_post.id])
     end
 
+    it "resolves 'hasn't bought' permalinks once for the whole batch instead of once per post" do
+      # Each seller post with a "hasn't bought X" filter needs those permalinks
+      # resolved to link ids before its exclusion probe can run. Resolving them
+      # inside the per-post filter pass issues one single-permalink `Link` read
+      # per (post, purchase) pair, which is what timed a mobile library read out
+      # at the 120s Rack::Timeout ceiling in production (97 identical single-
+      # permalink reads inside one request's last 100 SQL statements). One
+      # lookup for the batch is all it takes.
+      product = create(:product)
+      purchase = create(:free_purchase, link: product)
+      not_bought_products = Array.new(30) { create(:product, user: product.user).unique_permalink }
+      posts = Array.new(30) do |index|
+        post = create(:seller_installment, seller: product.user, published_at: (index + 1).minutes.ago,
+                                           not_bought_products: [not_bought_products[index]])
+        create(:creator_contacting_customers_email_info_sent, purchase:, installment: post)
+        post
+      end
+
+      permalink_lookups = []
+      counter = lambda do |*, payload|
+        sql = payload[:sql].to_s
+        permalink_lookups << sql if sql.include?("FROM `links` WHERE `links`.`unique_permalink`")
+      end
+
+      installments = nil
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+        installments = Purchase.product_installments(purchase_ids: [purchase.id])
+      end
+
+      expect(installments.map(&:id)).to match_array(posts.map(&:id))
+      expect(permalink_lookups.size).to be <= 1,
+                                        "expected the batch to resolve 'hasn't bought' permalinks once, got #{permalink_lookups.size} reads:\n#{permalink_lookups.first(5).join("\n")}"
+    end
+
     context "when purchased product(s) have should_show_all_posts enabled" do
       let(:enabled_product) { create(:product, should_show_all_posts: true) }
       let(:enabled_product_variant) { create(:variant, variant_category: create(:variant_category, link: enabled_product)) }

@@ -3424,21 +3424,44 @@ class Purchase < ApplicationRecord
     # batch's sellers in two queries and answers each probe in Ruby.
     seller_post_probe_batch = Purchase::SellerPostProbeBatch.new(purchases)
 
+    # A seller post with "hasn't bought X" targeting needs those permalinks
+    # resolved to link ids before its exclusion probe can run. With no map,
+    # WithFiltering#seller_post_passes_filters resolves them itself with a
+    # single-permalink `Link.where(unique_permalink: ...).pluck(:id)` on every
+    # evaluation, so a mobile library page (one buyer's purchases evaluated
+    # against every post of theirs the seller has) repeats the same lookups
+    # once per (post, purchase) pair and the read spends its time there.
+    # Resolve the batch's permalinks once and hand the same map to every filter
+    # pass. A permalink that resolves to no link is stored as nil, which is what
+    # the per-post query returned too, and `filter_map` drops it.
+    permalink_to_link_id = {}
+    resolve_permalink_to_link_id = lambda do |posts|
+      missing = posts.flat_map { |post| Array.wrap(post.not_bought_products) }.uniq - permalink_to_link_id.keys
+      next if missing.empty?
+
+      missing.each { |permalink| permalink_to_link_id[permalink] = nil }
+      Link.where(unique_permalink: missing).pluck(:unique_permalink, :id).each do |permalink, id|
+        permalink_to_link_id[permalink] = id
+      end
+    end
+
     check_filters = lambda do |posts|
+      resolve_permalink_to_link_id.call(posts)
       posts.select do |post|
         purchases.reduce(false) do |select_post, purchase|
-          select_post || post.purchase_passes_filters(purchase, seller_post_filter_cache:, seller_post_probe_batch:)
+          select_post || post.purchase_passes_filters(purchase, permalink_to_link_id:, seller_post_filter_cache:, seller_post_probe_batch:)
         end
       end
     end
 
     check_filters_for_past_posts = lambda do |posts|
+      resolve_permalink_to_link_id.call(posts)
       posts.select do |post|
         purchases.reduce(false) do |select_post, purchase|
           next true if select_post
 
           next false unless purchase.link.should_show_all_posts?
-          next false unless post.purchase_passes_filters(purchase, seller_post_filter_cache:, seller_post_probe_batch:)
+          next false unless post.purchase_passes_filters(purchase, permalink_to_link_id:, seller_post_filter_cache:, seller_post_probe_batch:)
           # A seller-wide post (no product/variant targeting) is not "targeted at
           # the purchased item", but a should_show_all_posts buyer (e.g. a member)
           # is entitled to the full post history regardless of individual email
