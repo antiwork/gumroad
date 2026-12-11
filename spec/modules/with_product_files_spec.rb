@@ -817,6 +817,23 @@ describe WithProductFiles do
       expect { product.invalidate_stale_folder_archives!(for_files: [file1]) }.to change { archive.reload.deleted? }.from(false).to(true)
       expect(product.product_files_archives.folder_archives.alive).to be_empty
     end
+
+    it "deletes a ready archive that holds a file since switched to stream-only" do
+      product = create(:product)
+      files = create_list(:product_file, 3, link: product)
+      folder_id = SecureRandom.uuid
+      create(:rich_content, entity: product, description: [
+               { "type" => "fileEmbedGroup", "attrs" => { "name" => "folder 1", "uid" => folder_id }, "content" => files.map do |file|
+                 { "type" => "fileEmbed", "attrs" => { "id" => file.external_id, "uid" => SecureRandom.uuid } }
+               end }])
+      archive = product.product_files_archives.create!(folder_id:, product_files: files)
+      archive.mark_in_progress!
+      archive.mark_ready!
+
+      files.last.update!(stream_only: true)
+
+      expect { Link.find(product.id).invalidate_stale_folder_archives! }.to change { archive.reload.deleted? }.from(false).to(true)
+    end
   end
 
   describe "#generate_entity_archive!" do

@@ -89,6 +89,7 @@ class ProductFilesArchive < ApplicationRecord
     existing_files = product_files.archivable
 
     return true if rich_content_provider.nil? && (new_files.size != existing_files.size || new_files.in_order != existing_files.in_order)
+    return true if archivable_files_changed?(new_files)
 
     # Update if folder / file renamed or files re-arranged into different folders
     digest != digest_for_files(new_files)
@@ -132,6 +133,16 @@ class ProductFilesArchive < ApplicationRecord
   end
 
   private
+    # The rich content digest names every embedded file, whether or not it can be zipped, so it
+    # does not change when a file is switched to or from stream-only.
+    def archivable_files_changed?(new_files)
+      rich_content_files = rich_content_provider&.map_rich_content_files_and_folders
+      return false if rich_content_files.blank?
+
+      rich_content_files = rich_content_files.select { |_, info| info[:folder_id] == folder_id } if folder_archive?
+      (product_files.ids & rich_content_files.keys).sort != (new_files.map(&:id) & rich_content_files.keys).sort
+    end
+
     def set_digest
       self.digest = digest_for_files(product_files.archivable)
     end

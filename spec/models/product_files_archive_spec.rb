@@ -682,9 +682,35 @@ describe ProductFilesArchive do
       expect(@product_files_archive.reload.needs_updating?(@files)).to be(false)
     end
 
+    it "returns true when a file in the ZIP is switched to stream-only" do
+      @product_file4.update!(stream_only: true)
+
+      expect(@product_files_archive.reload.needs_updating?(@product.product_files.alive)).to be(true)
+    end
+
+    it "returns true when a stream-only file that the ZIP left out becomes downloadable" do
+      @product_file4.update!(stream_only: true)
+      archive = @product.product_files_archives.create!
+      archive.product_files = @product.product_files.alive.archivable
+      archive.mark_in_progress!
+      expect(archive.needs_updating?(@product.product_files.alive)).to be(false)
+
+      @product_file4.update!(stream_only: false)
+
+      expect(archive.reload.needs_updating?(@product.product_files.alive)).to be(true)
+    end
+
     context "folder archives" do
       it "returns false when no changes" do
         expect(@folder1_archive.reload.needs_updating?(@files)).to be(false)
+      end
+
+      it "returns true when a file in the folder is switched to stream-only, and false for a file outside it" do
+        @product_file4.update!(stream_only: true)
+        expect(@folder1_archive.reload.needs_updating?(@product.product_files.alive)).to be(false)
+
+        @product_file2.update!(stream_only: true)
+        expect(@folder1_archive.reload.needs_updating?(@product.product_files.alive)).to be(true)
       end
 
       it "returns false on page name changes" do
