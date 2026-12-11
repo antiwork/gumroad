@@ -19,6 +19,7 @@ describe "Folder archive cleanup" do
     archive = create(:product_files_archive, link: product, folder_id:, product_files: files, product_files_archive_state: "ready")
     archive.update_columns(updated_at: 31.days.ago)
     Feature.activate(DeleteUnusedProductFilesArchivesJob::FEATURE_FLAG)
+    $redis.set(DeleteUnusedProductFilesArchivesJob::TRACKING_STARTED_AT_KEY, 31.days.ago.to_i)
 
     get url_redirect_download_archive_path(url_redirect.token, folder_id:, format: :json)
     download_url = response.parsed_body.fetch("url")

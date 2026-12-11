@@ -5,7 +5,10 @@ require "spec_helper"
 describe DeleteUnusedProductFilesArchivesJob do
   let(:product) { create(:product) }
 
-  before { Feature.activate(described_class::FEATURE_FLAG) }
+  before do
+    Feature.activate(described_class::FEATURE_FLAG)
+    $redis.set(described_class::TRACKING_STARTED_AT_KEY, 31.days.ago.to_i)
+  end
 
   def folder_archive(updated_at:, last_downloaded_at: nil, state: "ready", files: [])
     archive = product.product_files_archives.new(folder_id: SecureRandom.uuid, product_files_archive_state: state)
@@ -33,6 +36,28 @@ describe DeleteUnusedProductFilesArchivesJob do
 
     expect(downloaded_recently.reload).to be_alive
     expect(built_recently.reload).to be_alive
+  end
+
+  it "observes downloads for a full interval before expiring archives with no timestamp" do
+    $redis.del(described_class::TRACKING_STARTED_AT_KEY)
+    unused = folder_archive(updated_at: 90.days.ago)
+    downloaded_during_rollout = folder_archive(updated_at: 90.days.ago)
+
+    described_class.new.perform(true)
+    described_class.new.perform
+    expect(unused.reload).to be_alive
+
+    travel 29.days do
+      downloaded_during_rollout.record_download!
+      described_class.new.perform
+      expect(unused.reload).to be_alive
+    end
+
+    travel 30.days do
+      described_class.new.perform
+      expect(unused.reload).to be_deleted
+      expect(downloaded_during_rollout.reload).to be_alive
+    end
   end
 
   it "keeps post and bundle archives, which are not built on request yet" do
@@ -103,7 +128,7 @@ describe DeleteUnusedProductFilesArchivesJob do
     it "deletes nothing while the feature flag is off, and logs what it would have deleted" do
       Feature.deactivate(described_class::FEATURE_FLAG)
       expect(Rails.logger).to receive(:info).with(
-        "DeleteUnusedProductFilesArchivesJob dry_run=true never_downloaded=1 would_delete=1 deleted=0 cap_reached=false"
+        "DeleteUnusedProductFilesArchivesJob dry_run=true never_downloaded=1 would_delete=1 deleted=0 cap_reached=false tracking_window_complete=true"
       )
 
       described_class.new.perform
@@ -120,7 +145,7 @@ describe DeleteUnusedProductFilesArchivesJob do
     it "logs the counts of a live run" do
       folder_archive(updated_at: 90.days.ago, last_downloaded_at: 31.days.ago)
       expect(Rails.logger).to receive(:info).with(
-        "DeleteUnusedProductFilesArchivesJob dry_run=false never_downloaded=1 would_delete=2 deleted=2 cap_reached=false"
+        "DeleteUnusedProductFilesArchivesJob dry_run=false never_downloaded=1 would_delete=2 deleted=2 cap_reached=false tracking_window_complete=true"
       )
 
       described_class.new.perform

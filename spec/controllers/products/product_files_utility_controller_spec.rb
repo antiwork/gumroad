@@ -395,6 +395,7 @@ describe ProductFilesUtilityController, :vcr do
              }])
       @archive.update_columns(updated_at: 31.days.ago)
       Feature.activate(DeleteUnusedProductFilesArchivesJob::FEATURE_FLAG)
+      $redis.set(DeleteUnusedProductFilesArchivesJob::TRACKING_STARTED_AT_KEY, 31.days.ago.to_i)
       DeleteUnusedProductFilesArchivesJob.new.perform
       expect(@archive.reload).to be_deleted
 
