@@ -144,8 +144,13 @@ describe "PurchaseInstallments", :vcr do
       post = create(:seller_installment, seller: purchase.seller, published_at: 10.minutes.ago)
       create(:creator_contacting_customers_email_info_sent, purchase:, installment: post)
 
+      # The scope serves both passes, so only unpublish on the second one: the
+      # post stays live for the filter pass and is gone when the reload runs,
+      # which is the race this example is about.
+      calls = 0
       allow(Installment).to receive(:seller_posts_with_sent_emails).and_wrap_original do |original, *args|
-        post.update_columns(published_at: nil)
+        calls += 1
+        post.update_columns(published_at: nil) if calls == 2
         original.call(*args)
       end
 
