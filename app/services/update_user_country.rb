@@ -59,21 +59,19 @@ class UpdateUserCountry
   end
 
   private
-    # The PayPal address survives a country change unless the change takes it off the seller's
-    # payout rail on purpose:
+    # The PayPal address survives a country change unless the seller is paid by bank:
     # - Both countries lack a native rail: PayPal stays their only way to be paid.
-    # - PayPal is the rail they are paid on today (no bank account) in a country with a native rail:
-    #   they kept PayPal there only because the address was on file (User#can_setup_paypal_payouts?),
-    #   and the new country does not change that. Clearing it left them with neither rail, unable to
-    #   publish, and with no form that offers PayPal again.
+    # - No bank account: PayPal is the rail they are paid on today. In a country with a native rail
+    #   they keep PayPal only while the address is on file (User#can_setup_paypal_payouts?), so
+    #   clearing it left them with neither rail, unable to publish, and with no form that offers
+    #   PayPal again. That holds whether they leave a native-rail country or move into one.
     # A bank-paid seller loses the address, so their payouts never fall back to an old PayPal account
-    # once the bank account is deleted below. A seller moving from a country without a native rail
-    # into one with it loses it too: they now set up the native rail like any seller there.
+    # once the bank account is deleted below.
     def keep_payment_address?
       old_country_native = @user.native_payouts_supported?
       new_country_native = @user.native_payouts_supported?(country_code: @new_country_code)
       return true if !old_country_native && !new_country_native
 
-      old_country_native && @user.active_bank_account.blank?
+      @user.active_bank_account.blank?
     end
 end

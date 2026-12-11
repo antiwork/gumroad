@@ -179,14 +179,22 @@ describe UpdateUserCountry do
     end
 
     context "when the seller moves from a country without a native payout rail into one with it" do
-      it "clears the PayPal address" do
+      before do
         @user.bank_accounts.alive.each(&:mark_deleted!)
         @user.alive_user_compliance_info.update_columns(country: "Brazil")
+        @payment_address = @user.payment_address
+      end
+
+      it "keeps the PayPal address, so the seller can still be paid and publish" do
         expect(@user.native_payouts_supported?).to eq(false)
 
         UpdateUserCountry.new(new_country_code: "CH", user: @user).process
 
-        expect(@user.reload.payment_address).to eq("")
+        @user.reload
+        expect(@user.payment_address).to eq(@payment_address)
+        expect(@user.native_payouts_supported?).to eq(true)
+        expect(@user.can_setup_paypal_payouts?).to eq(true)
+        expect(@user.can_publish_products?).to eq(true)
       end
     end
 
