@@ -441,15 +441,12 @@ describe ProductFilesArchive do
   describe "#record_download!" do
     let(:archive) { create(:product_files_archive) }
 
-    it "stamps the download time, at most once a day" do
+    it "stamps the time of each download" do
       archive.record_download!
       first = archive.reload.last_downloaded_at
       expect(first).to be_within(1.minute).of(Time.current)
 
-      travel_to(23.hours.from_now) { archive.record_download! }
-      expect(archive.reload.last_downloaded_at).to eq(first)
-
-      travel_to(25.hours.from_now) { archive.record_download! }
+      travel_to(1.hour.from_now) { archive.record_download! }
       expect(archive.reload.last_downloaded_at).to be > first
     end
 
