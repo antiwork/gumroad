@@ -3568,15 +3568,40 @@ class Purchase < ApplicationRecord
     slim_emailed_seller_posts = emailed_seller_posts_scope
                                   .select(:id, :seller_id, :installment_type, :link_id, :base_variant_id, :flags, :published_at, :json_data)
     candidate_emailed_seller_post_ids = check_filters.call(slim_emailed_seller_posts).map(&:id).uniq
-    # Reload through the same scope (join included, so the `email_infos`
-    # timestamps the final sort reads come back with the row) restricted to the
-    # candidates. A post mutated between the two queries — unpublished, flipped
-    # to profile-only — drops out here rather than reaching the sort with a nil
+    # Reload the candidates with the `email_infos` timestamps the final sort
+    # reads. Same rows and same `installments.*` payload as reloading through
+    # `emailed_seller_posts_scope`, but driven from the buyer's own email_info
+    # rows instead of from `installments`.
+    #
+    # Driving from `installments` is what makes this query the slowest one in a
+    # mobile library read: `email_infos` holds one row per email sent, so a
+    # popular seller post fans out to hundreds of thousands of rows, while the
+    # optimizer estimates a small constant per post from the index. A range on
+    # `installments.id` wins and the join then walks every recipient row of
+    # every candidate post, which took over ten seconds for a batch of a few
+    # hundred posts. The buyer's email_info rows are a few hundred, so
+    # restricting those to the (purchase, installment) pairs first and joining
+    # the posts onto them returns the same rows, with the same values, in
+    # milliseconds. STRAIGHT_JOIN from `installments` does not help: it pins
+    # the same fan-out as the driving table.
+    # A post mutated between the two queries — unpublished, flipped to
+    # profile-only, or deleted — drops out here (its `installments` join
+    # matches nothing) rather than reaching the sort with a stale
     # published_at, matching the profile-only path's behavior.
-    emailed_seller_posts = candidate_emailed_seller_post_ids.any? ?
-      emailed_seller_posts_scope.where(installments: { id: candidate_emailed_seller_post_ids })
-                                .select("installments.*, email_infos.sent_at, email_infos.delivered_at, email_infos.opened_at").to_a :
+    emailed_seller_posts = if candidate_emailed_seller_post_ids.any?
+      emailed_email_info_pairs = EmailInfo
+                                   .where(purchase_id: purchase_ids + purchase_ids_with_same_email,
+                                          installment_id: candidate_emailed_seller_post_ids)
+                                   .select(:installment_id, :purchase_id, :sent_at, :delivered_at, :opened_at)
+      Installment.seller_posts_with_sent_emails
+                 .where(installments: { id: candidate_emailed_seller_post_ids })
+                 .from(emailed_email_info_pairs, :email_infos)
+                 .joins("INNER JOIN installments ON installments.id = email_infos.installment_id")
+                 .select("installments.*, email_infos.sent_at, email_infos.delivered_at, email_infos.opened_at")
+                 .to_a
+    else
       []
+    end
     # `profile_only_for_sellers` matches every profile-only seller post the
     # seller has ever published — for prolific sellers that's thousands of
     # rows, and `installments.*` drags in each post's LONGTEXT `message` body
