@@ -1,12 +1,12 @@
 <div>
-  <p>Gumroad has to report what sellers based in Australia earn to the Australian Taxation Office (ATO) twice a year, under Australia's Sharing Economy Reporting Regime.</p>
-  <p>Your account is missing details that report needs:</p>
+  <p>Your payment settings are missing some details we need for Australian tax reporting:</p>
   <ul>
     <% @missing.each do |field| %>
       <li><%= field.upcase_first %></li>
     <% end %>
   </ul>
-  <p>Please add them on your payment settings page before our next report, so that what the ATO receives about you is complete.</p>
+  <p>Twice a year, under Australia's Sharing Economy Reporting Regime, we report what Australian sellers earn to the Australian Taxation Office (ATO).</p>
+  <p>Add them before our next report.</p>
 </div>
 <div>
   <p><%= link_to "Complete your payment settings", settings_payments_url, class: "button primary" %></p>
