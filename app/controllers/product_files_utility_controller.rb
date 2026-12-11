@@ -86,18 +86,17 @@ class ProductFilesUtilityController < ApplicationController
     variant = @product.alive_variants.find_by_external_id(params[:variant_id]) if params[:variant_id].present?
     owner = variant || @product
     folder_id = params[:folder_id]
-    archive = owner.product_files_archives.latest_ready_folder_archive(folder_id)
-    GenerateProductFilesArchivesJob.enqueue_for(owner, folder_id) if archive.nil?
+    archive, status = ProductFilesArchive.request_folder_archive(owner, folder_id)
 
     if request.format.json?
       # The frontend appends Google Analytics query parameters to the signed S3 URL
       # in staging and production (which breaks the URL), so we instead return the
       # controller route that can be used to be redirected to the signed URL
       url = download_folder_archive_url(folder_id, { variant_id: params[:variant_id], product_id: params[:product_id] }) if archive.present?
-      render json: { url:, **ProductFilesArchive.folder_poll_status(owner, folder_id, ready: archive.present?) }
+      render json: { url:, **status }
     else
       if archive.nil?
-        e404 unless ProductFilesArchive.folder_poll_status(owner, folder_id, ready: false)[:status] == "preparing"
+        e404 unless status[:status] == "preparing"
 
         flash[:warning] = ProductFilesArchive::PREPARING_DOWNLOAD_MESSAGE
         return redirect_to("#{edit_link_url(@product.unique_permalink)}/content")

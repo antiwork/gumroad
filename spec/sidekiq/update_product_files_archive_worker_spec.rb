@@ -242,10 +242,10 @@ describe UpdateProductFilesArchiveWorker, :vcr do
 
         expect { described_class.new.perform(archive.id) }.to raise_error(error)
         $redis.del(described_class.progress_key(archive.id))
-        expect(ProductFilesArchive.folder_poll_status(product, "folder", ready: false)).to eq(status: "preparing", progress: nil)
+        expect(ProductFilesArchive.request_folder_archive(product, "folder").last).to eq(status: "preparing", progress: nil)
 
         described_class.sidekiq_retries_exhausted_block.call({ "args" => [archive.id] }, error)
-        expect(ProductFilesArchive.folder_poll_status(product, "folder", ready: false)).to eq(status: "failed", progress: nil)
+        expect(ProductFilesArchive.request_folder_archive(product, "folder").last).to eq(status: "failed", progress: nil)
       end
 
       it "stores every file byte for byte across bounded, concurrent upload parts" do

@@ -164,18 +164,19 @@ class UrlRedirectsController < ApplicationController
     folder_id = params[:folder_id].presence
     return download_bundle_archive if !folder_id && @url_redirect.purchase&.is_bundle_purchase?
 
-    archive = folder_id ? @url_redirect.folder_archive(folder_id) : @url_redirect.entity_archive
+    if folder_id
+      archive, status = @url_redirect.request_folder_archive(folder_id)
+    else
+      archive = @url_redirect.entity_archive
+    end
 
     if request.format.json?
       url = url_redirect_download_archive_url(params[:id], folder_id:) if archive.present?
-      if folder_id
-        status = ProductFilesArchive.folder_poll_status(@url_redirect.archive_owner, folder_id, ready: archive.present?)
-        status[:filename] = archive.s3_filename if archive
-      end
+      status[:filename] = archive.s3_filename if folder_id && archive
       render json: { url:, **status.to_h }
     else
       if archive.nil?
-        e404 unless folder_id && ProductFilesArchive.folder_poll_status(@url_redirect.archive_owner, folder_id, ready: false)[:status] == "preparing"
+        e404 unless status&.fetch(:status) == "preparing"
 
         flash[:warning] = ProductFilesArchive::PREPARING_DOWNLOAD_MESSAGE
         return redirect_to(@url_redirect.download_page_url, allow_other_host: true)

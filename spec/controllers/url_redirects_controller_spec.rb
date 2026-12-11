@@ -1412,6 +1412,22 @@ describe UrlRedirectsController, inertia: true do
         expect(GenerateProductFilesArchivesJob.jobs.size).to eq(0)
       end
 
+      it "returns the ZIP if it finishes between the first lookup and the status check" do
+        archive = product.product_files_archives.create!(folder_id:, product_files: files)
+        archive.mark_in_progress!
+        allow(GenerateProductFilesArchivesJob).to receive(:enqueue_for).and_wrap_original do |original, *args|
+          archive.mark_ready!
+          original.call(*args)
+        end
+
+        get :download_archive, format: :json, params: { id: url_redirect.token, folder_id: }
+
+        expect(response.parsed_body).to eq(
+          "url" => url_redirect_download_archive_url(url_redirect.token, folder_id:),
+          "filename" => archive.s3_filename, "status" => "ready", "progress" => 1.0
+        )
+      end
+
       it "enqueues for a version-level folder and the job builds the version's archive, not the product's" do
         variant = create(:variant, variant_category: create(:variant_category, link: product), product_files: files)
         variant_folder_id = SecureRandom.uuid

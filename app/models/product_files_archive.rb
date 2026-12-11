@@ -94,18 +94,22 @@ class ProductFilesArchive < ApplicationRecord
     ErrorNotifier.notify(e, product_files_archive_id: id)
   end
 
-  # What the download page and the editor poll for a folder ZIP. With no alive row, or a failed one,
-  # only a build that was just enqueued is worth waiting for.
-  def self.folder_poll_status(owner, folder_id, ready:)
-    return { status: "ready", progress: 1.0 } if ready
+  def self.request_folder_archive(owner, folder_id)
+    archives = owner.product_files_archives
+    archive = archives.latest_ready_folder_archive(folder_id)
+    unless archive
+      GenerateProductFilesArchivesJob.enqueue_for(owner, folder_id)
+      # The build can finish after the first lookup. Use this row for both the URL and the status.
+      archive = archives.folder_archives.alive.where(folder_id:).last
+    end
+    return [archive, { status: "ready", progress: 1.0 }] if archive&.ready?
 
-    archive = owner.product_files_archives.folder_archives.alive.where(folder_id:).last
     status = archive&.build_status
-    return status if status
+    return [nil, status] if status
 
     # The reservation can outlive a build that has already failed.
     pending = (archive.nil? || archive.failed_rebuild_due?) && GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
-    { status: pending ? "preparing" : "failed", progress: nil }
+    [nil, { status: pending ? "preparing" : "failed", progress: nil }]
   end
 
   # Where a build that has not produced a ZIP stands, for a poll. Nil when it is ready (the caller
