@@ -125,15 +125,15 @@ class UrlRedirect < ApplicationRecord
   # stands. A build over BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES of recorded file sizes also puts this buyer
   # on its email waitlist, and the status says so with `email: true`.
   # Returns [ready archive or nil, poll status].
-  def request_bundle_archive(email_promised: false, start_build: true)
+  def request_bundle_archive(email_promised: false, retry_failed: true)
     bundle_files = bundle_archive_product_files.load
     return [nil, { status: "failed", progress: nil }] if bundle_files.empty?
 
     archives = matching_bundle_archives(bundle_files)
     # ensure_bundle_archive_for checks again under the bundle's row lock; checking first keeps a
     # poll off that lock while a build runs.
-    if start_build && bundle_archive_buildable?(archives)
-      ensure_bundle_archive_for(bundle_files)
+    if bundle_archive_buildable?(archives, retry_failed:)
+      ensure_bundle_archive_for(bundle_files, retry_failed:)
       archives = matching_bundle_archives(bundle_files)
     end
     ready_archive = archives.select(&:ready?).last
@@ -253,7 +253,9 @@ class UrlRedirect < ApplicationRecord
 
   # Whether a new bundle ZIP build may start: none is running, waiting for a retry, or ready, and the
   # failed-attempt budget and retry cooldowns allow another.
-  def bundle_archive_buildable?(matching_archives)
+  def bundle_archive_buildable?(matching_archives, retry_failed: true)
+    # After a terminal failure, the email job can still start a ZIP for a new version of the bundle.
+    return matching_archives.empty? unless retry_failed
     return false if matching_archives.any? { |archive| archive.ready? || archive.building? }
 
     failed_archives = matching_archives.select(&:failed?)
@@ -275,10 +277,10 @@ class UrlRedirect < ApplicationRecord
     !(retry_cooldown_seconds && latest_attempt_at > retry_cooldown_seconds.seconds.ago)
   end
 
-  def ensure_bundle_archive_for(bundle_files)
+  def ensure_bundle_archive_for(bundle_files, retry_failed:)
     owner = rich_content_provider.presence || with_product_files
     owner.with_lock do
-      return unless bundle_archive_buildable?(matching_bundle_archives(bundle_files))
+      return unless bundle_archive_buildable?(matching_bundle_archives(bundle_files), retry_failed:)
 
       product_files_archive = product_files_archives.new(requested_by_buyer: true)
       product_files_archive.product_files = bundle_files

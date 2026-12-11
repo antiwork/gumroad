@@ -532,6 +532,26 @@ describe UrlRedirect do
           .to have_enqueued_mail(CustomerMailer, :zip_ready).with(redirect.id)
       end
 
+      %i[failed too_large].each do |state|
+        it "emails the updated bundle when the previous ZIP becomes #{state}" do
+          stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", -1)
+          expect(redirect.request_bundle_archive.last).to include(email: true)
+          old = bundle.product_files_archives.alive.entity_archives.sole
+          old.mark_in_progress!
+          redirect.bundle_archive_product_files.first.update!(display_name: "Updated file")
+          old.public_send("mark_#{state}!")
+
+          expect { SendProductFilesArchiveEmailsJob.new.perform(old.id) }
+            .to change { bundle.product_files_archives.count }.by(1)
+            .and have_enqueued_mail(CustomerMailer, :zip_failed).exactly(0).times
+          replacement = bundle.product_files_archives.alive.entity_archives.last
+          replacement.mark_in_progress!
+          replacement.mark_ready!
+          expect { SendProductFilesArchiveEmailsJob.new.perform(replacement.id) }
+            .to have_enqueued_mail(CustomerMailer, :zip_ready).with(redirect.id).once
+        end
+      end
+
       it "sends the ready link if another poll replaced a failed build before the email job ran" do
         stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", -1)
         expect(redirect.request_bundle_archive.last).to include(email: true)
