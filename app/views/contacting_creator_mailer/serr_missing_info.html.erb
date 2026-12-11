@@ -1,11 +1,10 @@
 <div>
-  <p>Australian law requires us to send these details to the Australian Taxation Office twice a year. Your account is missing:</p>
+  <p>Your account is missing details we have to send to the Australian Taxation Office:</p>
   <ul>
     <% @missing.each do |field| %>
       <li><%= field.upcase_first %></li>
     <% end %>
   </ul>
-  <p>Add them in your payment settings.</p>
 </div>
 <div>
   <p><%= link_to "Complete your payment settings", settings_payments_url, class: "button primary" %></p>
