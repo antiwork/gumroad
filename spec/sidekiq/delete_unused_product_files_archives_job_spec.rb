@@ -110,6 +110,14 @@ describe DeleteUnusedProductFilesArchivesJob do
       expect(failed.reload).to be_deleted
     end
 
+    # failed_rebuild_due? counts a folder's failed rows by updated_at, deleted ones included.
+    it "leaves updated_at alone on the rows it deletes" do
+      failed = folder_archive(updated_at: 40.days.ago, state: "failed")
+
+      expect { described_class.new.perform }.not_to change { failed.reload.updated_at }
+      expect(failed).to be_deleted
+    end
+
     it "does not use the kept ZIPs' share of the per-run cap" do
       stub_const("#{described_class}::MAX_DELETIONS_PER_RUN", 1)
       stub_const("#{described_class}::BATCH_SIZE", 1)
