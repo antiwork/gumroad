@@ -15,9 +15,9 @@ describe Serr::DryRun do
 
   before do
     [complete_seller, seller_without_phone].each do |seller|
-      create(:user_compliance_info, user: seller, country: "Australia", state: "Victoria", city: "Melbourne",
+      create(:user_compliance_info, user: seller, created_at: Time.utc(2024, 12, 1), country: "Australia", state: "Victoria", city: "Melbourne",
                                     zip_code: "3000", phone: seller == complete_seller ? "0398765432" : nil)
-      create(:australian_bank_account, user: seller)
+      create(:australian_bank_account, user: seller, created_at: Time.utc(2024, 12, 1))
       create(:purchase, link: create(:product, user: seller), seller:, price_cents: 2_000, purchase_state: "successful",
                         created_at: Time.utc(2025, 2, 1))
     end
@@ -55,9 +55,9 @@ describe Serr::DryRun do
     # a walk that trusted row order would reach the higher user_id seller first and, stopping at a
     # count there, move the cursor past the other one.
     [higher_id_seller, lower_id_seller].each do |seller|
-      create(:user_compliance_info, user: seller, country: "Australia", state: "Victoria", city: "Melbourne",
+      create(:user_compliance_info, user: seller, created_at: Time.utc(2024, 12, 1), country: "Australia", state: "Victoria", city: "Melbourne",
                                     zip_code: "3000", phone: nil)
-      create(:australian_bank_account, user: seller)
+      create(:australian_bank_account, user: seller, created_at: Time.utc(2024, 12, 1))
       create(:purchase, link: create(:product, user: seller), seller:, price_cents: 2_000,
                         purchase_state: "successful", created_at: Time.utc(2025, 2, 1))
     end
@@ -152,7 +152,7 @@ describe Serr::DryRun do
   it "moves the cursor past Australian candidates that have no sale in the period" do
     stub_const("Serr::SellerRecords::BATCH_SIZE", 1)
     idle_seller = create(:user)
-    create(:user_compliance_info, user: idle_seller, country: "Australia", state: "Victoria", city: "Melbourne",
+    create(:user_compliance_info, user: idle_seller, created_at: Time.utc(2024, 12, 1), country: "Australia", state: "Victoria", city: "Melbourne",
                                   zip_code: "3000")
     create(:purchase, link: create(:product, user: idle_seller), seller: idle_seller, price_cents: 2_000,
                       purchase_state: "successful", created_at: Time.utc(2020, 2, 1))
@@ -168,9 +168,9 @@ describe Serr::DryRun do
     Dir.mktmpdir do |directory|
       finished = dry_run.run(directory, max_sellers: 100)
       late_seller = create(:user)
-      create(:user_compliance_info, user: late_seller, country: "Australia", state: "Victoria", city: "Melbourne",
+      create(:user_compliance_info, user: late_seller, created_at: Time.utc(2024, 12, 1), country: "Australia", state: "Victoria", city: "Melbourne",
                                     zip_code: "3000", phone: nil)
-      create(:australian_bank_account, user: late_seller)
+      create(:australian_bank_account, user: late_seller, created_at: Time.utc(2024, 12, 1))
       create(:purchase, link: create(:product, user: late_seller), seller: late_seller, price_cents: 2_000,
                         purchase_state: "successful", created_at: Time.utc(2025, 2, 1))
 

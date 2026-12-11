@@ -18,7 +18,7 @@ describe Serr::ReportBuilder do
   end
   let(:transaction) do
     described_class::Transaction.new(period_start: Date.new(2024, 7, 1), period_end: Date.new(2024, 9, 30),
-                                     gross_aud: BigDecimal("150.456"), fees_aud: BigDecimal("15.1"), activity_count: 3)
+                                     gross_aud: BigDecimal("150.456"), gst_aud: BigDecimal("13.678"), fees_aud: BigDecimal("15.1"), activity_count: 3)
   end
   let(:individual) do
     described_class::Seller.new(
@@ -55,6 +55,7 @@ describe Serr::ReportBuilder do
     expect(document.at("DomesticFinancialIdentifiers/FinancialInstitutionAccountBankStateBranchN").text).to eq("062000")
     expect(document.at("Transaction/MiscellaneousFunctionalCurrencyC").text).to eq("AUD")
     expect(document.at("Transaction/IncomeGrossA").text).to eq("150.46")
+    expect(document.at("Transaction/GoodsAndServicesTaxPayableA").text).to eq("13.68")
     expect(document.at("Transaction/ExpenseFeesCommissionsA").text).to eq("15.10")
     expect(document.at("Transaction/FinancialInstitutionAccountFinancialInstitutionAccountN").text).to eq("12345678")
   end
