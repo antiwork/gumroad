@@ -31,6 +31,7 @@ import json
 import os
 import re
 import sys
+import time
 
 TRAILER = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):[ \t]+(\S.*)$")
 PLACEHOLDER = re.compile(r"^<[^>]*>$|^(tbd|todo|n/a|na|\?+|-+|\.\.\.)$", re.I)
@@ -57,14 +58,55 @@ SENSITIVE = (
 
 # A long run of key characters is the shape of a base64 or random token, and also of a file path.
 # A path is exempt when every segment between the slashes reads as words (`ProductEdit`, `index`,
-# `test_helpers`, `2026`); a random token almost always holds a lone letter between a digit and a
-# change of case, which no word segment does.
+# `test_helpers`, `2026`), and it reads as words rather than as noise: a real path changes between
+# letters and digits or between lower and upper case only a few times (`api/v2/partner/
+# creators_controller`), while a random token does it on most characters (`8GxIsrtZAGIy_fQ1`).
 LONG_TOKEN = re.compile(r"\b[A-Za-z0-9+/_-]{48,}={0,2}(?![\w/+-])")
-# Each word can end at only one place (a lowercase run ends before a non-lowercase character, a
-# capital run before a non-letter or before the capital that starts the next word), so a long
-# run that is not a path fails in linear time instead of backtracking through every split.
-WORD = r"(?:[A-Z]?[a-z]{2,}(?![a-z])|[A-Z]{2,}(?![A-Za-z])|[A-Z]{2,}(?=[A-Z][a-z])|\d+(?!\d))"
-PATH = re.compile(rf"/?{WORD}(?:[-_]?{WORD})*(?:/{WORD}(?:[-_]?{WORD})*)+/?")
+# Each word consumes a fixed prefix and can end at only one place (a lowercase run ends before a
+# non-lowercase character, a capital run before a non-letter or before the capital that starts the
+# next word, a digit run before a non-digit), so a long run that is not a path fails in linear time
+# instead of backtracking through every split. Every alternative carries its own lookahead for
+# that reason: without `(?!\d)` on `[A-Z]\d+`, a run like `A1111…` could split its digits in many
+# ways and the match became superlinear (measured 2026-12-11 on a 340-character run).
+WORD = r"(?:[A-Z]?[a-z]+(?![a-z])|[A-Z]{2,}(?![A-Za-z])|[A-Z]{2,}(?=[A-Z][a-z])|[A-Z]\d+(?!\d)|\d+(?!\d))"
+# A segment is words joined by `_` or `-`, and may open or close with one: a Rails partial
+# (`_notify_table.html.erb`), a spec description that ends in a separator (`refund_`), and a
+# single lowercase letter (`a`, `s`) are all ordinary in this repository. A segment of separators
+# alone (`StripeCharge/_/gives_access`) is NOT a segment: it needs at least one word.
+SEGMENT = rf"[-_]*{WORD}(?:[-_]*{WORD})*[-_]*"
+PATH = re.compile(rf"/?{SEGMENT}(?:/{SEGMENT})+/?")
+
+# One letter and a pile of digits between two boundaries (`Z111111`, `a0004321`) is how a random
+# token looks after it is split by separators, and no path in this repository has one: of the 8663
+# tracked paths of 48 characters or more, a segment of a letter and three or more digits appears in
+# none (measured 2026-12-11). The density check alone does not catch it, because a run that repeats
+# a short piece (`Z111111` joined by `_`) changes between letters and digits on about 12% of its
+# characters, under the 15% line, and a run repeated often enough must not become a path.
+PILE = re.compile(r"(?:^|[/_.-])[A-Za-z]\d{3,}(?=$|[/_.-])")
+
+
+def reads_as_words(run):
+    """True when the run is a path, and it changes between letters and digits or lower and upper
+    case on fewer than 15% of its characters.
+
+    The shape alone is not enough: about 2% of random base64 tokens happen to split into word-shaped
+    pieces (`8GxIsrtZAGIy_fQ1/oTw2t1VX5VvbEU4s`), and those must still be refused. The densest path
+    in this repository scores 0.10 and the sparsest random token of sixty characters scores 0.19, so
+    the threshold sits in the middle of an empty band. A repeated short piece stays under that
+    threshold however often it repeats, which is why a segment of one letter and digits is refused
+    outright."""
+    if not PATH.fullmatch(run):
+        return False
+    if PILE.search(run):
+        return False
+    changes = 0
+    for before, after in zip(run, run[1:]):
+        if (before.isdigit() and after.isalpha()) or (before.isalpha() and after.isdigit()):
+            changes += 1
+        elif before.islower() and after.isupper():
+            changes += 1
+    return changes < len(run) * 0.15
+
 
 # A date or a timestamp is ten or more digits and separators, which is also what a phone number is.
 ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?\b")
@@ -115,7 +157,7 @@ def sensitive(text):
     for label, pattern in SENSITIVE:
         if pattern.search(text):
             return label
-    if any(not PATH.fullmatch(m.group(0)) for m in LONG_TOKEN.finditer(text)):
+    if any(not reads_as_words(m.group(0)) for m in LONG_TOKEN.finditer(text)):
         return "something shaped like a credential"
     return ""
 
@@ -165,6 +207,9 @@ LIVE_KEY = "sk" "_live_abcdefghijklmnop1234"
 GITHUB_TOKEN = "gh" "p_abcdefghijklmnopqrstuvwx12"
 RANDOM_RUN = "".join(["Zk3qT9xV2mLp", "8RwY4bN7cH1s", "J6dF0gK5aE2u", "Q8iO3vX9tB4nM7"])
 SLASHED_RUN = "/".join(["Zk3qT9xV2mLp", "8RwY4bN7cH1s", "J6dF0gK5aE2uQ8i", "O3vX9tB4nM7"])
+# A random token whose every piece happens to be word-shaped: this one got through the shape rule
+# on its own, and the density check is what refuses it.
+WORDY_RUN = "/".join(["8GxIsrtZAGIy", "fQ1oTw2t1VX5VvbEU4s", "nkMe52spmVT4q7Bc"])
 
 
 def self_test():
@@ -197,7 +242,13 @@ def self_test():
         ("long path is fine", f"Text.\n\n{block}\nAI-Prompt: Fix app/javascript/components/ProductEdit/ContentTab/index.test.tsx.", True),
         ("long snake path is fine", f"Text.\n\n{block}\nAI-Prompt: Run spec/requests/purchases/product_purchase_with_shipping_spec.rb.", True),
         ("acronym path is fine", f"Text.\n\n{block}\nAI-Prompt: Open app/javascript/components/HTMLParser/ReceiptPreviewFrame.tsx.", True),
+        ("versioned path is fine", f"Text.\n\n{block}\nAI-Prompt: Fix app/controllers/api/v2/bundle_contents_controller.rb.", True),
+        ("partial path is fine", f"Text.\n\n{block}\nAI-Prompt: Edit app/views/affiliate_mailer/_notify_affiliate_footer.html.erb.", True),
         ("no backtracking on a long word run", f"Text.\n\n{block}\nAI-Prompt: See app/{'a' * 80}1A.", False),
+        ("wordy random token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {WORDY_RUN} now.", False),
+        ("ambiguous digit run", f"Text.\n\n{block}\nAI-Prompt: See app/{'Z' + '1' * 200} now.", False),
+        ("repeated short piece", f"Text.\n\n{block}\nAI-Prompt: See app/{'_'.join(['Z' + '1' * 6] * 12)} now.", False),
+        ("no slash is not a path", f"Text.\n\n{block}\nAI-Prompt: Sign it with {'zq' * 30} now.", False),
         ("long token", f"Text.\n\n{block}\nAI-Prompt: Sign it with {RANDOM_RUN} now.", False),
         ("long token with slashes", f"Text.\n\n{block}\nAI-Prompt: Sign it with {SLASHED_RUN} now.", False),
         ("amount is fine", f"Text.\n\n{block}\nAI-Prompt: Cap the build at 500 MB and 25000 rows a day.", True),
@@ -205,6 +256,16 @@ def self_test():
     failed = [name for name, body, want in cases if check(body)[0] is not want]
     if not check("", draft=True)[0]:
         failed.append("draft is skipped")
+    # The path rule must stay linear: a run it has to refuse, made of a repeated piece that every
+    # alternative in WORD can split in many ways, has to come back at once. The old `[A-Z]\d+`
+    # without `(?!\d)` took over 120 s on this shape, which the case list above cannot see because
+    # it only asks yes or no. The limit is loose on purpose, so a loaded machine cannot fail it:
+    # the rule takes 0.07 ms here, so this looks only for the seconds a backtracking rule costs.
+    started = time.perf_counter()
+    reads_as_words("app/" + "_".join(["Z" + "1" * 6] * 400))
+    elapsed = time.perf_counter() - started
+    if elapsed > 1:
+        failed.append(f"path rule took {elapsed:.3f} s on a long run")
     if failed:
         print("self-test FAILED: " + ", ".join(failed))
         return 1
