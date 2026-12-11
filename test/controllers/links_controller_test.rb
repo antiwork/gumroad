@@ -2696,7 +2696,7 @@ class LinksControllerUpdateTest < ActionController::TestCase
 
   test "PUT update sets content_updated_at when a new file is uploaded" do
     freeze_time do
-      url = "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png"
+      url = "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/pencil.png"
       post(:update, params: @params.merge!(files: [{ id: SecureRandom.uuid, url: }]), format: :json)
 
       @product.reload
@@ -3772,7 +3772,7 @@ class LinksControllerUpdateTest < ActionController::TestCase
     Feature.activate_user(Product::SaveContract::FEATURE_NAME, @seller)
     clear_setup_files
     rich_content = create_product_rich_content(entity: @product, description: [{ "type" => "paragraph" }])
-    url = "#{S3_BASE_URL}attachments/retry/original/guide.pdf"
+    url = "#{S3_BASE_URL}attachments/#{@seller.external_id}/retry/original/guide.pdf"
 
     5.times do
       temporary_id = SecureRandom.uuid
@@ -3794,7 +3794,7 @@ class LinksControllerUpdateTest < ActionController::TestCase
     Feature.activate_user(Product::SaveContract::FEATURE_NAME, @seller)
     clear_setup_files
     rich_content = create_product_rich_content(entity: @product, description: [{ "type" => "paragraph" }])
-    url = "#{S3_BASE_URL}attachments/consecutive/original/guide.pdf"
+    url = "#{S3_BASE_URL}attachments/#{@seller.external_id}/consecutive/original/guide.pdf"
     temporary_id = SecureRandom.uuid
 
     post :update, params: @params.merge(
@@ -3819,8 +3819,8 @@ class LinksControllerUpdateTest < ActionController::TestCase
 
   test "PUT update dedupes different urls when S3 ETag and size match" do
     clear_setup_files
-    original_url = "#{S3_BASE_URL}attachments/fingerprint/original/guide.pdf"
-    retried_url = "#{S3_BASE_URL}attachments/fingerprint-retry/original/guide.pdf"
+    original_url = "#{S3_BASE_URL}attachments/#{@seller.external_id}/fingerprint/original/guide.pdf"
+    retried_url = "#{S3_BASE_URL}attachments/#{@seller.external_id}/fingerprint-retry/original/guide.pdf"
     product_file = create_product_file(link: @product, url: original_url, size: 123, display_name: "Guide")
     temporary_id = SecureRandom.uuid
     requested_keys = stub_s3_etags(
@@ -3844,8 +3844,8 @@ class LinksControllerUpdateTest < ActionController::TestCase
 
   test "PUT update keeps same-name same-size files with different S3 fingerprints separate" do
     clear_setup_files
-    original_url = "#{S3_BASE_URL}attachments/fingerprint-a/original/guide.pdf"
-    new_url = "#{S3_BASE_URL}attachments/fingerprint-b/original/guide.pdf"
+    original_url = "#{S3_BASE_URL}attachments/#{@seller.external_id}/fingerprint-a/original/guide.pdf"
+    new_url = "#{S3_BASE_URL}attachments/#{@seller.external_id}/fingerprint-b/original/guide.pdf"
     product_file = create_product_file(link: @product, url: original_url, size: 123, display_name: "Guide")
     temporary_id = SecureRandom.uuid
     requested_keys = stub_s3_etags(
@@ -3873,7 +3873,7 @@ class LinksControllerUpdateTest < ActionController::TestCase
 
   test "PUT update keeps a deliberate second embed of an already-attached url" do
     clear_setup_files
-    url = "#{S3_BASE_URL}attachments/deliberate/original/guide.pdf"
+    url = "#{S3_BASE_URL}attachments/#{@seller.external_id}/deliberate/original/guide.pdf"
     product_file = create_product_file(link: @product, url:, size: 123, display_name: "Guide")
     temporary_id = SecureRandom.uuid
 
@@ -3894,42 +3894,42 @@ class LinksControllerUpdateTest < ActionController::TestCase
   end
 
   test "PUT update preserves correct s3 key for s3 files containing percent and ampersand" do
-    urls = ["#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/specs/test file %26 & ) %29.txt"]
+    urls = ["#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/specs/test file %26 & ) %29.txt"]
     post :update, params: @params.merge!(files: files_data_from_urls(urls)), format: :json
     assert_response :success
     product_file = @product.alive_product_files.first
-    assert_equal "specs/test file %26 & ) %29.txt", product_file.s3_key
+    assert_equal "attachments/#{@seller.external_id}/specs/test file %26 & ) %29.txt", product_file.s3_key
   end
 
   test "PUT update saves the files properly" do
-    urls = ["#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png", "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/manual.pdf"]
+    urls = ["#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/pencil.png", "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/manual.pdf"]
     post :update, params: @params.merge!(files: files_data_from_urls(urls)), format: :json
     assert_response :success
     assert_equal 2, @product.alive_product_files.count
-    assert_equal "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png", @product.alive_product_files[0].url
-    assert_equal "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/manual.pdf", @product.alive_product_files[1].url
+    assert_equal "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/pencil.png", @product.alive_product_files[0].url
+    assert_equal "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/manual.pdf", @product.alive_product_files[1].url
   end
 
   test "PUT update has pdf filetype" do
-    urls = ["#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png", "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/manual.pdf"]
+    urls = ["#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/pencil.png", "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/manual.pdf"]
     post :update, params: @params.merge!(files: files_data_from_urls(urls)), format: :json
     assert_equal true, @product.has_filetype?("pdf")
   end
 
   test "PUT update supports deleting and adding files" do
-    @product.product_files << create_product_file(link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png")
+    @product.product_files << create_product_file(link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/pencil.png")
     @product.save!
 
-    urls = ["#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/manual.pdf"]
+    urls = ["#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/manual.pdf"]
     post :update, params: @params.merge!(files: files_data_from_urls(urls)), format: :json
     assert_response :success
     assert_equal 1, @product.reload.alive_product_files.count
-    assert_equal "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/manual.pdf", @product.alive_product_files.first.url
+    assert_equal "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/manual.pdf", @product.alive_product_files.first.url
   end
 
   test "PUT update allows 0 files for unpublished product" do
     @product.purchase_disabled_at = Time.current
-    @product.product_files << create_product_file(link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png")
+    @product.product_files << create_product_file(link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/pencil.png")
     @product.save!
 
     post :update, params: @params.merge!(files: {}), format: :json
@@ -3937,7 +3937,7 @@ class LinksControllerUpdateTest < ActionController::TestCase
   end
 
   test "PUT update updates product's rich content when file embed IDs exist in product_rich_content" do
-    urls = %W[#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png #{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/manual.pdf]
+    urls = %W[#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/pencil.png #{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/manual.pdf]
     files_data = files_data_from_urls(urls)
     rich_content = create_product_rich_content(entity: @product, description: [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Hello" }] }])
     old_rich_content = rich_content.description
@@ -3997,7 +3997,7 @@ class LinksControllerUpdateTest < ActionController::TestCase
     version2_new_rich_content_description = [{ "type" => "fileEmbed", "attrs" => { "id" => external_id2, "uid" => "0c042930-2df1-4583-82ef-a6317213868d" } }]
 
     post :update, params: @params.merge!(
-      files: [{ id: external_id1, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/#{external_id1}/original/pencil.png" }, { id: external_id2, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/#{external_id2}/original/manual.pdf" }],
+      files: [{ id: external_id1, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/#{external_id1}/original/pencil.png" }, { id: external_id2, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/#{external_id2}/original/manual.pdf" }],
       variants: [{ id: version1.external_id, name: version1.name, rich_content: [{ id: version1_rich_content1.external_id, title: "Version 1 - Page 1", description: { type: "doc", content: version1_rich_content1_updated_description } }, { id: nil, title: "Version 1 - Page 2", description: { type: "doc", content: version1_new_rich_content_description } }] }, { id: version2.external_id, name: version2.name, rich_content: [{ id: nil, title: "Version 2 - Page 1", description: { type: "doc", content: version2_new_rich_content_description } }] }]
     ), format: :json
 
@@ -4379,7 +4379,7 @@ class LinksControllerUpdateTest < ActionController::TestCase
   # --- RenameProductFileWorker ------------------------------------------------
 
   test "PUT update enqueues a RenameProductFileWorker job" do
-    @product.product_files << create_product_file(link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png")
+    @product.product_files << create_product_file(link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@seller.external_id}/pencil.png")
     @product.save!
     post :update, params: {
       id: @product.unique_permalink,
@@ -4794,7 +4794,7 @@ class LinksControllerUpdateTest < ActionController::TestCase
       post :update, params: {
         id: @product.unique_permalink,
         rich_content: [{ id: page1.external_id, title: page1.title, description: { type: "doc", content: updated_page1_description } }],
-        files: [{ id: file1.external_id, url: file1.url }, { id: file2.external_id, url: file2.url }, { id: file3_id, display_name: "File 3", url: "#{S3_BASE_URL}specs/#{unique_suffix}.pdf" }, { id: file4_id, display_name: "File 4", url: "#{S3_BASE_URL}specs/#{unique_suffix}.pdf" }],
+        files: [{ id: file1.external_id, url: file1.url }, { id: file2.external_id, url: file2.url }, { id: file3_id, display_name: "File 3", url: "#{S3_BASE_URL}attachments/#{@seller.external_id}/specs/#{unique_suffix}.pdf" }, { id: file4_id, display_name: "File 4", url: "#{S3_BASE_URL}attachments/#{@seller.external_id}/specs/#{unique_suffix}.pdf" }],
       }, format: :json
       GenerateProductFilesArchivesJob.drain
     end

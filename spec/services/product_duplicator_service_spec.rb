@@ -20,8 +20,8 @@ describe ProductDuplicatorService do
   end
 
   it "duplicates the product and marks the duplicate product as draft" do
-    file_params = [{ external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png" },
-                   { external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/manual.pdf" }]
+    file_params = [{ external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{seller.external_id}/pencil.png" },
+                   { external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{seller.external_id}/manual.pdf" }]
     product.save_files!(file_params)
 
     variant_category = create(:variant_category, title: "sizes", link: product)

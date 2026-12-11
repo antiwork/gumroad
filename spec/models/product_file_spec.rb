@@ -698,8 +698,8 @@ describe ProductFile do
         expect(CGI.unescape(product_file.signed_url)).to include('filename="Synthetic Book.pdf"')
       end
 
-      def put_object(bytes, name)
-        key = "attachments/#{SecureRandom.hex}/original/#{name}"
+      def put_object(bytes, name, owner: nil)
+        key = "attachments/#{owner ? "#{owner.external_id}/" : ""}#{SecureRandom.hex}/original/#{name}"
         Aws::S3::Resource.new.bucket(S3_BUCKET).object(key).put(body: bytes)
         "#{S3_BASE_URL}#{key}"
       end
@@ -707,8 +707,8 @@ describe ProductFile do
       it "stays a stamped PDF when a re-upload of the same bytes without an extension reuses it" do
         bytes = fixture_bytes("billion-dollar-company-chapter-0.pdf")
         product = create(:product)
-        product_file = create(:product_file, link: product, url: put_object(bytes, "Book.pdf"), size: bytes.bytesize, pdf_stamp_enabled: true)
-        retried_url = put_object(bytes, "Book")
+        product_file = create(:product_file, link: product, url: put_object(bytes, "Book.pdf", owner: product.user), size: bytes.bytesize, pdf_stamp_enabled: true)
+        retried_url = put_object(bytes, "Book", owner: product.user)
         AnalyzeFileWorker.jobs.clear
 
         product.save_files!([{ external_id: SecureRandom.uuid, url: retried_url, size: bytes.bytesize }], delete_missing: false)
@@ -723,10 +723,10 @@ describe ProductFile do
       it "stays a stream-only video when a re-upload of the same bytes without an extension reuses it" do
         bytes = fixture_bytes("small.m4v")
         product = create(:product)
-        product_file = create(:product_file, link: product, url: put_object(bytes, "Lesson.m4v"), size: bytes.bytesize, stream_only: true)
+        product_file = create(:product_file, link: product, url: put_object(bytes, "Lesson.m4v", owner: product.user), size: bytes.bytesize, stream_only: true)
         allow(FFMPEG::Movie).to receive(:new).and_return(double(frame_rate: 60, duration: 13, width: 320, height: 240, bitrate: 125_779))
 
-        retried_url = put_object(bytes, "Lesson")
+        retried_url = put_object(bytes, "Lesson", owner: product.user)
 
         product.save_files!([{ external_id: SecureRandom.uuid, url: retried_url, size: bytes.bytesize }], delete_missing: false)
         expect(product_file.reload.url).to eq(retried_url)
@@ -1861,9 +1861,9 @@ describe ProductFile do
 
       context "when the same save makes the file a PDF" do
         it "checks it can be stamped once and starts one backfill" do
-          key = "attachments/#{SecureRandom.hex}/original/notes.pdf"
-          Aws::S3::Resource.new.bucket(S3_BUCKET).object(key).put(body: File.binread(Rails.root.join("spec/support/fixtures/billion-dollar-company-chapter-0.pdf")))
           text_file = create(:product_file, url: "#{S3_BASE_URL}attachments/#{SecureRandom.hex}/original/notes.txt")
+          key = "attachments/#{text_file.link.user.external_id}/#{SecureRandom.hex}/original/notes.pdf"
+          Aws::S3::Resource.new.bucket(S3_BUCKET).object(key).put(body: File.binread(Rails.root.join("spec/support/fixtures/billion-dollar-company-chapter-0.pdf")))
 
           text_file.link.save_files!([{ external_id: text_file.external_id, url: "#{S3_BASE_URL}#{key}", pdf_stamp_enabled: true }])
 

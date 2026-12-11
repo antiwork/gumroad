@@ -17,8 +17,8 @@ describe SaveFilesService do
     end
 
     it "updates files" do
-      file_1 = create(:product_file, link: @product, description: "pencil", url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png")
-      file_2 = create(:product_file, link: @product, description: "manual", url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/manual.pdf")
+      file_1 = create(:product_file, link: @product, description: "pencil", url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/pencil.png")
+      file_2 = create(:product_file, link: @product, description: "manual", url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/manual.pdf")
 
       @product.product_files << file_1
       @product.product_files << file_2
@@ -33,7 +33,7 @@ describe SaveFilesService do
                         },
                                 {
                                   external_id: SecureRandom.uuid,
-                                  url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/book.pdf",
+                                  url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/book.pdf",
                                   display_name: "new book",
                                   description: "new book description",
                                   position: 1
@@ -57,8 +57,8 @@ describe SaveFilesService do
       expect(manual_file.position).to eq(2)
 
       book_file = @product.product_files.alive[1].reload
-      expect(book_file.url).to eq("#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/book.pdf")
-      expect(book_file.unique_url_identifier).to eq("#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/book.pdf")
+      expect(book_file.url).to eq("#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/book.pdf")
+      expect(book_file.unique_url_identifier).to eq("#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/book.pdf")
       expect(book_file.display_name).to eq("new book")
       expect(book_file.description).to eq("new book description")
       expect(book_file.position).to eq(1)
@@ -128,7 +128,7 @@ describe SaveFilesService do
     end
 
     it "maps 'name' param to 'display_name' for product files" do
-      file = create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png")
+      file = create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/pencil.png")
       @product.product_files << file
 
       service.perform(@product, {
@@ -143,7 +143,7 @@ describe SaveFilesService do
     end
 
     it "prefers 'display_name' over 'name' when both are provided" do
-      file = create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png")
+      file = create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/pencil.png")
       @product.product_files << file
 
       service.perform(@product, {
@@ -159,7 +159,7 @@ describe SaveFilesService do
     end
 
     it "maps 'file_name' param to 'display_name' for product files round trips" do
-      file = create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png")
+      file = create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/pencil.png")
       @product.product_files << file
 
       service.perform(@product, {
@@ -174,7 +174,7 @@ describe SaveFilesService do
     end
 
     it "drops ProductFile.as_json-only keys from a Hash payload so update! does not raise (file_size etc.)" do
-      file = create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png", size: 1234)
+      file = create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/pencil.png", size: 1234)
       @product.product_files << file
 
       service.perform(@product, {
@@ -197,7 +197,7 @@ describe SaveFilesService do
     end
 
     it "drops serializer-only keys from ActionController::Parameters (editor PUT string keys)" do
-      file = create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png", size: 1234)
+      file = create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/pencil.png", size: 1234)
       @product.product_files << file
 
       service.perform(@product, ActionController::Parameters.new(
@@ -225,7 +225,7 @@ describe SaveFilesService do
                                     "id" => "client-guid",
                                     "display_name" => "lost-found-complete-with-video",
                                     "extension" => "ZIP",
-                                    "url" => "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/lost-found-complete-with-video.zip",
+                                    "url" => "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/lost-found-complete-with-video.zip",
                                     "file_size" => 1_746_035,
                                   }]
                                 ).permit!)
@@ -242,7 +242,7 @@ describe SaveFilesService do
                                     "id" => "client-guid",
                                     "display_name" => "empty",
                                     "extension" => "TXT",
-                                    "url" => "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/empty.txt",
+                                    "url" => "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/empty.txt",
                                     "file_size" => 0,
                                   }]
                                 ).permit!)
@@ -256,7 +256,7 @@ describe SaveFilesService do
                                     "id" => "client-guid",
                                     "display_name" => "no size",
                                     "extension" => "ZIP",
-                                    "url" => "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/no-size.zip",
+                                    "url" => "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/no-size.zip",
                                   }]
                                 ).permit!)
 
@@ -281,8 +281,8 @@ describe SaveFilesService do
 
     it "supports `files` param as an array" do
       installment = create(:installment, workflow: create(:workflow))
-      file1 = create(:product_file, installment:, link: nil, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png")
-      file2 = create(:product_file, installment:, link: nil, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/manual.pdf")
+      file1 = create(:product_file, installment:, link: nil, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/pencil.png")
+      file2 = create(:product_file, installment:, link: nil, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/manual.pdf")
       service.perform(installment, {
                         files: [
                           {
@@ -306,8 +306,8 @@ describe SaveFilesService do
     end
 
     describe "editor save contract (Product::SaveContract)" do
-      let!(:file_1) { create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png") }
-      let!(:file_2) { create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/manual.pdf") }
+      let!(:file_1) { create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/pencil.png") }
+      let!(:file_2) { create(:product_file, link: @product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/manual.pdf") }
 
       # A REAL token for the product's current state, not a placeholder: an
       # invented string is never fresh, so under the contract it authorises no
@@ -365,7 +365,7 @@ describe SaveFilesService do
         it "does not delete files omitted from a submitted payload, but still applies updates and creates" do
           files_params = [
             { external_id: file_1.external_id, url: file_1.url, display_name: "renamed pencil" },
-            { external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/book.pdf", display_name: "new book" },
+            { external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/book.pdf", display_name: "new book" },
           ]
           # file_2 is omitted — under the contract that is "no statement", not "delete me".
           service.perform(@product, { files: files_params }, contract: contract_for(files: files_params, editor_revision: current_revision))
@@ -431,7 +431,7 @@ describe SaveFilesService do
         end
 
         it "does not delete files created by the same request via clear-all" do
-          new_file_params = [{ external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/book.pdf", display_name: "new book" }]
+          new_file_params = [{ external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/book.pdf", display_name: "new book" }]
           contract = contract_for(
             files: new_file_params,
             editor_revision: current_revision,
@@ -450,7 +450,7 @@ describe SaveFilesService do
           # without a contract; the flag being on for the seller must not
           # change them.
           installment = create(:installment, link: @product, seller: @product.user)
-          installment_file = create(:product_file, installment:, link: nil, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png")
+          installment_file = create(:product_file, installment:, link: nil, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{@product.user.external_id}/pencil.png")
 
           service.perform(installment, { files: [] })
 
