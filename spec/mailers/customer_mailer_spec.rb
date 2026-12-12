@@ -2730,6 +2730,60 @@ describe CustomerMailer do
     end
   end
 
+  describe "ZIP emails" do
+    let(:seller) { create(:named_seller) }
+    let(:bundle) { create(:product, :bundle, user: seller, name: "Big bundle") }
+    let(:purchase) { create(:purchase, link: bundle, seller:, email: "customer@example.com") }
+
+    before { purchase.create_url_redirect! }
+
+    it "sends the link to the ready ZIP" do
+      mail = CustomerMailer.zip_ready(purchase.url_redirect.id)
+
+      expect(mail.to).to eq(["customer@example.com"])
+      expect(mail.subject).to eq("Your ZIP of Big bundle is ready")
+      expect(mail[:from].value).to eq("#{seller.name} <noreply@#{CUSTOMERS_MAIL_DOMAIN}>")
+      expect(mail[:reply_to].value).to eq(bundle.support_email_or_default)
+      body = mail.html_body.encoded
+      expect(body).to include("Your ZIP is ready")
+      expect(body).to include("Your ZIP of <strong>Big bundle</strong> is ready to download.")
+      expect(body).to include(url_redirect_download_archive_url(purchase.url_redirect.token))
+    end
+
+    it "loads the ZIP email records on the primary" do
+      redirect_id = purchase.url_redirect.id
+      tables = []
+      capture = ->(event) { tables.concat(event.payload[:sql].scan(/FROM `(url_redirects|purchases|links)`/).flatten) }
+      allow(ApplicationRecord).to receive(:connected_to).and_wrap_original do |original, **args, &block|
+        next original.call(**args, &block) unless args[:role] == :writing
+
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { original.call(**args, &block) }
+      end
+
+      CustomerMailer.zip_failed(redirect_id).html_body.encoded
+      expect(tables).to include("url_redirects", "purchases", "links")
+    end
+
+    it "links guest buyers to the download page for their purchase" do
+      purchase.update!(purchaser: nil)
+      body = CustomerMailer.zip_failed(purchase.url_redirect.id).html_body.encoded
+
+      expect(body).to include(purchase.url_redirect.download_page_url)
+      expect(body).not_to include(library_url(bundles: bundle.external_id))
+    end
+
+    it "points to the Library when the ZIP could not be built" do
+      purchase.update!(purchaser: create(:user))
+      mail = CustomerMailer.zip_failed(purchase.url_redirect.id)
+
+      expect(mail.to).to eq(["customer@example.com"])
+      expect(mail.subject).to eq("We couldn't prepare your ZIP of Big bundle")
+      body = mail.html_body.encoded
+      expect(body).to include("You can still download each product separately.")
+      expect(body).to include(library_url(bundles: bundle.external_id))
+    end
+  end
+
   describe "#files_ready_for_download" do
     let(:seller) { create(:named_seller) }
     let(:product) { create(:product, user: seller) }

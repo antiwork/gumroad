@@ -69,12 +69,19 @@ export type FolderArchiveStatus = {
   status?: "ready" | "preparing" | "failed";
   reason?: "too_large";
   progress?: number | null;
+  // The build is large enough that the buyer will also get the link by email.
+  email?: boolean;
 };
 
 export const folderArchiveFailedMessage = (archive: FolderArchiveStatus) =>
   archive.reason === "too_large"
     ? "This folder is too large to download as a ZIP. Please download the files one by one instead."
     : "We couldn't prepare this ZIP. Please download the files one by one instead.";
+
+export const bundleArchiveFailedMessage = (archive: FolderArchiveStatus) =>
+  archive.reason === "too_large"
+    ? "This bundle is too large to download as one ZIP. Please download its products one by one instead."
+    : "We couldn't prepare this ZIP. Please download the bundle's products one by one instead.";
 
 export async function getFolderArchiveDownloadUrl(
   request_url: string,

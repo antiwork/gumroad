@@ -10,6 +10,8 @@ class ProductFilesArchive < ApplicationRecord
   belongs_to :variant, optional: true
   has_and_belongs_to_many :product_files
 
+  attr_writer :requested_by_buyer
+
   after_create_commit :enqueue_initial_zip_archive!
 
   state_machine :product_files_archive_state, initial: :queueing do
@@ -20,7 +22,7 @@ class ProductFilesArchive < ApplicationRecord
     end
 
     # Distinct from :failed so a deterministic "too large" is not charged against the bundle's
-    # retry budget in UrlRedirect#ensure_bundle_archive_for, and support can see the reason on the row.
+    # retry budget in UrlRedirect#bundle_archive_buildable?, and support can see the reason on the row.
     event :mark_too_large do
       transition all => :too_large
     end
@@ -47,6 +49,8 @@ class ProductFilesArchive < ApplicationRecord
   FAILED_REBUILD_WINDOW = 1.week
   # Its own worker process, shared with PDF stamping and file transfers but with no payment jobs.
   FOLDER_ARCHIVE_QUEUE = :long
+  # Outlasts the build and its Sidekiq retries; each buyer added renews it.
+  EMAIL_WAITLIST_TTL = 1.day
   PREPARING_DOWNLOAD_MESSAGE = "We are preparing the file for download. Please try again shortly."
 
   scope :ready, -> { where(product_files_archive_state: "ready") }
@@ -75,6 +79,10 @@ class ProductFilesArchive < ApplicationRecord
     folder_id.present?
   end
 
+  def on_demand?
+    folder_archive? || link&.is_bundle?
+  end
+
   def with_product_files_owner
     link || installment || variant
   end
@@ -96,16 +104,61 @@ class ProductFilesArchive < ApplicationRecord
     end
     return [archive, { status: "ready", progress: 1.0 }] if archive&.ready?
 
-    status = case archive&.product_files_archive_state
-             when "in_progress" then { status: "preparing", progress: archive.build_progress }
-             when "queueing" then { status: "preparing", progress: nil }
-             when "too_large" then { status: "failed", reason: "too_large", progress: nil }
-             else
-               # The reservation can outlive the first build. Only a failed row due for a rebuild can use it.
-               pending = (archive.nil? || archive.failed_rebuild_due?) && GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
-               { status: pending ? "preparing" : "failed", progress: nil }
+    status = archive&.build_status
+    return [nil, status] if status
+
+    # The reservation can outlive a build that has already failed.
+    pending = (archive.nil? || archive.failed_rebuild_due?) && GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
+    [nil, { status: pending ? "preparing" : "failed", progress: nil }]
+  end
+
+  # Where a build that has not produced a ZIP stands, for a poll. Nil when it is ready (the caller
+  # serves it) or failed with no Sidekiq retry coming.
+  def build_status
+    case product_files_archive_state
+    when "in_progress" then { status: "preparing", progress: build_progress }
+    when "queueing" then { status: "preparing", progress: nil }
+    when "too_large" then { status: "failed", reason: "too_large", progress: nil }
     end
-    [nil, status]
+  end
+
+  # Queued, running, or failed with a Sidekiq retry still to come.
+  def building?
+    queueing? || in_progress?
+  end
+
+  # What the email waitlist waits for: ready, too large, or failed with no retry coming.
+  def build_finished?
+    ready? || too_large? || failed?
+  end
+
+  # Buyers told their ZIP will be emailed. False when Redis is unreachable, so nobody is promised an
+  # email that will not come.
+  def add_to_email_waitlist(url_redirect)
+    $redis.sadd?(email_waitlist_key, url_redirect.id)
+    $redis.expire(email_waitlist_key, EMAIL_WAITLIST_TTL.to_i)
+    SendProductFilesArchiveEmailsJob.ensure_delivery_check(id)
+  rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS => e
+    ErrorNotifier.notify(e, product_files_archive_id: id)
+    false
+  end
+
+  # Called once the build has finished, or its row was deleted (see SendProductFilesArchiveEmailsJob).
+  def email_waitlist_later
+    return true unless $redis.exists?(email_waitlist_key)
+
+    SendProductFilesArchiveEmailsJob.perform_async(id).present?
+  rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS => e
+    ErrorNotifier.notify(e, product_files_archive_id: id)
+    false
+  end
+
+  def waiting_buyer_ids(limit)
+    $redis.srandmember(email_waitlist_key, limit).map(&:to_i)
+  end
+
+  def remove_waiting_buyer(url_redirect_id)
+    $redis.srem(email_waitlist_key, url_redirect_id)
   end
 
   # Share of the source bytes streamed into the ZIP so far; nil until the build reports.
@@ -117,7 +170,7 @@ class ProductFilesArchive < ApplicationRecord
   end
 
   def generate_zip_archive!(delay: nil)
-    if folder_archive?
+    if on_demand?
       UpdateProductFilesArchiveWorker.set(queue: FOLDER_ARCHIVE_QUEUE).perform_in(delay || 0, id)
     else
       UpdateProductFilesArchiveWorker.perform_in(delay || 5.seconds, id)
@@ -194,6 +247,10 @@ class ProductFilesArchive < ApplicationRecord
   end
 
   private
+    def email_waitlist_key
+      "product_files_archive:email_waitlist:#{id}"
+    end
+
     def build_progress_value
       $redis.get(UpdateProductFilesArchiveWorker.progress_key(id))
     rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
@@ -203,8 +260,8 @@ class ProductFilesArchive < ApplicationRecord
     def enqueue_initial_zip_archive!
       generate_zip_archive!
     rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
-      if folder_archive?
-        # The row has committed. Leave it eligible for a later poll if the worker did not start.
+      if folder_archive? || @requested_by_buyer
+        # Buyer polls retry failed rows. A bundle edit retries its own queueing row after commit.
         with_lock { mark_failed! if alive? && queueing? }
       end
       raise

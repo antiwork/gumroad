@@ -128,6 +128,14 @@ describe UpdateProductFilesArchiveWorker, :vcr do
             expect(described_class.new.perform(@product_files_archive.id)).to be_nil
           end.not_to change { @product_files_archive.reload.product_files_archive_state }
         end
+
+        it "hands its email waitlist on, so buyers waiting on it are not left without an email" do
+          @product_files_archive.add_to_email_waitlist(create(:url_redirect))
+
+          described_class.new.perform(@product_files_archive.id)
+
+          expect(SendProductFilesArchiveEmailsJob).to have_enqueued_sidekiq_job(@product_files_archive.id)
+        end
       end
     end
 
@@ -619,6 +627,16 @@ describe UpdateProductFilesArchiveWorker, :vcr do
         expect(archive.reload).to be_failed
       end
 
+      it "emails the waitlist once a failed build's retries run out" do
+        archive = archive_for(installment, [add_file(installment, "bytes", display_name: "Notes")])
+        archive.mark_failed!
+        archive.add_to_email_waitlist(create(:url_redirect))
+
+        described_class.sidekiq_retries_exhausted_block.call({ "args" => [archive.id] }, described_class::LockLostError.new)
+
+        expect(SendProductFilesArchiveEmailsJob).to have_enqueued_sidekiq_job(archive.id)
+      end
+
       it "leaves an archive in progress when another run takes its lock just as its retries run out" do
         archive = archive_for(installment, [add_file(installment, "bytes", display_name: "Notes")])
         archive.mark_in_progress!
@@ -635,11 +653,14 @@ describe UpdateProductFilesArchiveWorker, :vcr do
       it "leaves an archive in progress when its retries run out while another run holds its lock" do
         archive = archive_for(installment, [add_file(installment, "bytes", display_name: "Notes")])
         archive.mark_in_progress!
+        archive.add_to_email_waitlist(create(:url_redirect))
         $redis.set(described_class.lock_key(archive.id), "other-run")
 
         described_class.sidekiq_retries_exhausted_block.call({ "args" => [archive.id] }, described_class::LockLostError.new)
 
         expect(archive.reload).to be_in_progress
+        expect(SendProductFilesArchiveEmailsJob.jobs.map { _1["args"] }).to eq([[archive.id, true]])
+        expect { SendProductFilesArchiveEmailsJob.perform_one }.not_to have_enqueued_mail(CustomerMailer)
       end
 
       it "aborts an unfinished upload a killed run left on the archive key, and no other" do
@@ -731,6 +752,53 @@ describe UpdateProductFilesArchiveWorker, :vcr do
             add_file(product, bytes, display_name: "Part")
           end
           archive_for(bundle, files)
+        end
+
+        it "reports progress for the Library's poll and emails the waitlist once the ZIP is ready" do
+          stub_const("#{described_class}::PROGRESS_REPORT_INTERVAL", 0)
+          archive = bundle_archive(["one", "two"])
+          archive.add_to_email_waitlist(create(:url_redirect))
+          reports = []
+          allow($redis).to receive(:set).and_wrap_original do |original, key, value, **options|
+            reports << value if key == described_class.progress_key(archive.id)
+            original.call(key, value, **options)
+          end
+
+          described_class.new.perform(archive.id)
+
+          expect(archive.reload).to be_ready
+          expect([reports.first, reports.last]).to eq(["0/6", "6/6"])
+          expect(SendProductFilesArchiveEmailsJob).to have_enqueued_sidekiq_job(archive.id)
+        end
+
+        it "emails the waitlist when the ZIP turns out too large" do
+          stub_const("#{described_class}::MAX_ARCHIVE_ENTRIES", 1)
+          archive = bundle_archive(["one", "two"])
+          archive.add_to_email_waitlist(create(:url_redirect))
+
+          described_class.new.perform(archive.id)
+
+          expect(archive.reload).to be_too_large
+          expect(SendProductFilesArchiveEmailsJob).to have_enqueued_sidekiq_job(archive.id)
+        end
+
+        it "emails no one while a failed build waits for its retry" do
+          archive = bundle_archive(["one", "two"])
+          archive.add_to_email_waitlist(create(:url_redirect))
+          allow_any_instance_of(StreamingZipWriter).to receive(:close).and_raise(Aws::S3::Errors::ServiceError.new(nil, "boom"))
+          allow(ErrorNotifier).to receive(:notify)
+
+          expect { described_class.new.perform(archive.id) }.to raise_error(Aws::S3::Errors::ServiceError)
+
+          $redis.del(described_class.progress_key(archive.id))
+          expect(archive.reload).to be_in_progress
+          expect(archive.build_status).to eq(status: "preparing", progress: nil)
+          expect(SendProductFilesArchiveEmailsJob.jobs.map { _1["args"] }).to eq([[archive.id, true]])
+          expect { SendProductFilesArchiveEmailsJob.perform_one }.not_to have_enqueued_mail(CustomerMailer)
+
+          described_class.sidekiq_retries_exhausted_block.call({ "args" => [archive.id] }, described_class::LockLostError.new)
+          expect(archive.reload).to be_failed
+          expect(SendProductFilesArchiveEmailsJob).to have_enqueued_sidekiq_job(archive.id)
         end
 
         it "builds a ZIP whose recorded size is over the product archive limit" do

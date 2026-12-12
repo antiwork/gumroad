@@ -1944,6 +1944,69 @@ describe UrlRedirectsController, inertia: true do
       expect(response).to redirect_to("https://example.com/matching-bundle-zip")
     end
 
+    context "with a bundle ZIP that is built on request" do
+      let(:bundle) { create(:product, :bundle, name: "Big bundle") }
+      let(:bundle_redirect) do
+        bundle.bundle_products.each_with_index { |bundle_product, index| create(:product_file, link: bundle_product.product, display_name: "member-#{index}", size: member_file_size) }
+        purchase = create(:purchase, purchaser: create(:user), link: bundle)
+        purchase.create_artifacts_and_send_receipt!
+        purchase.url_redirect
+      end
+      let(:member_file_size) { 1.megabyte }
+      let(:build) { bundle.product_files_archives.alive.entity_archives.sole }
+
+      it "starts the build on the first poll and serves the ZIP once it is ready" do
+        get :download_archive, format: :json, params: { id: bundle_redirect.token }
+
+        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing", "progress" => nil)
+        build.mark_in_progress!
+        build.mark_ready!
+
+        get :download_archive, format: :json, params: { id: bundle_redirect.token }
+
+        expect(response.parsed_body).to eq("url" => url_redirect_download_archive_url(bundle_redirect.token), "status" => "ready", "progress" => 1.0, "filename" => build.s3_filename)
+      end
+
+      it "tells a buyer waiting on a large ZIP that it will be emailed" do
+        stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", 1.megabyte)
+
+        get :download_archive, format: :json, params: { id: bundle_redirect.token }
+
+        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing", "progress" => nil, "email" => true)
+        expect(build.waiting_buyer_ids(2)).to eq([bundle_redirect.id])
+      end
+
+      it "starts the build for a buyer following a ZIP link and sends them to the Library to wait for the email" do
+        stub_const("UrlRedirect::BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES", 1.megabyte)
+
+        get :download_archive, format: :html, params: { id: bundle_redirect.token }
+
+        expect(response).to redirect_to(library_url(bundles: bundle.external_id, host: DOMAIN, protocol: PROTOCOL))
+        expect(flash[:notice]).to eq("We're preparing a ZIP of Big bundle. We'll email you a link when it's ready.")
+        expect(build).to be_queueing
+        expect(build.waiting_buyer_ids(2)).to eq([bundle_redirect.id])
+      end
+
+      it "sends a guest, who has no Library, to the bundle's download page" do
+        bundle_redirect.purchase.update_column(:purchaser_id, nil)
+
+        get :download_archive, format: :html, params: { id: bundle_redirect.token }
+
+        expect(response).to redirect_to(bundle_redirect.download_page_url)
+        expect(flash[:notice]).to eq("We're preparing a ZIP of Big bundle. Please try again in a minute.")
+      end
+
+      it "says so when the ZIP cannot be built" do
+        bundle_redirect.request_bundle_archive
+        build.mark_too_large!
+
+        get :download_archive, format: :html, params: { id: bundle_redirect.token }
+
+        expect(response).to redirect_to(library_url(bundles: bundle.external_id, host: DOMAIN, protocol: PROTOCOL))
+        expect(flash[:warning]).to eq("We couldn't prepare a ZIP of Big bundle. Please download its products one by one instead.")
+      end
+    end
+
     it "redirects to the download URL for the requested folder archive when the format is HTML" do
       folder_id = SecureRandom.uuid
       folder_archive = @url_redirect.product_files_archives.new(folder_id:, product_files_archive_state: "ready")

@@ -44,6 +44,9 @@ class UrlRedirect < ApplicationRecord
   BUNDLE_ARCHIVE_FAILED_RETRY_COOLDOWN = 24.hours
   BUNDLE_ARCHIVE_MAX_TOO_LARGE_RETRY_COOLDOWN = 1.week
   BUNDLE_ARCHIVE_MAX_FAILED_ATTEMPTS = 3
+  # A bundle ZIP over the folder ZIP cap takes minutes to build, longer than a buyer will watch the
+  # progress card, so its link is emailed as well. Decided from recorded file sizes.
+  BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES = UpdateProductFilesArchiveWorker::PRODUCT_FILES_ARCHIVE_FILE_SIZE_LIMIT
   # Public: If one exists, returns the product that this UrlRedirect is associated to, directly or indirectly. Otherwise nil is returned.
   def referenced_link
     if purchase.present?
@@ -108,14 +111,46 @@ class UrlRedirect < ApplicationRecord
     product_files_archives.latest_ready_entity_archive
   end
 
+  # The bundle's ready ZIP, if there is one. Reading it never starts a build: request_bundle_archive does.
   def bundle_archive
     return unless purchase&.is_bundle_purchase?
 
     bundle_files = bundle_archive_product_files
     return if bundle_files.empty?
 
-    ensure_bundle_archive_for(bundle_files)
     matching_bundle_archives(bundle_files).select(&:ready?).last
+  end
+
+  # A buyer asked for the bundle ZIP: start a build if none is ready or running, and say where it
+  # stands. A build over BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES of recorded file sizes also puts this buyer
+  # on its email waitlist, and the status says so with `email: true`.
+  # Returns [ready archive or nil, poll status].
+  def request_bundle_archive(email_promised: false, retry_failed: true)
+    bundle_files = bundle_archive_product_files.load
+    return [nil, { status: "failed", progress: nil }] if bundle_files.empty?
+
+    archives = matching_bundle_archives(bundle_files)
+    # ensure_bundle_archive_for checks again under the bundle's row lock; checking first keeps a
+    # poll off that lock while a build runs.
+    if bundle_archive_buildable?(archives, retry_failed:)
+      ensure_bundle_archive_for(bundle_files, retry_failed:)
+      archives = matching_bundle_archives(bundle_files)
+    end
+    ready_archive = archives.select(&:ready?).last
+    return [ready_archive, { status: "ready", progress: 1.0 }] if ready_archive
+
+    build = archives.max_by(&:id)
+    status = build&.build_status || { status: "failed", progress: nil }
+    if status[:status] == "preparing" && (email_promised || bundle_files.sum { _1.size.to_i } > BUNDLE_ARCHIVE_EMAIL_AFTER_BYTES)
+      return [nil, status] unless build.add_to_email_waitlist(self)
+
+      # A worker can finish or replace the build before the buyer joins its waitlist.
+      build.reload
+      build.email_waitlist_later if build.build_finished? || build.deleted?
+
+      status = status.merge(email: true)
+    end
+    [nil, status]
   end
 
   def folder_archive(folder_id)
@@ -216,31 +251,38 @@ class UrlRedirect < ApplicationRecord
     end
   end
 
-  def ensure_bundle_archive_for(bundle_files)
+  # Whether a new bundle ZIP build may start: none is running, waiting for a retry, or ready, and the
+  # failed-attempt budget and retry cooldowns allow another.
+  def bundle_archive_buildable?(matching_archives, retry_failed: true)
+    # After a terminal failure, the email job can still start a ZIP for a new version of the bundle.
+    return matching_archives.empty? unless retry_failed
+    return false if matching_archives.any? { |archive| archive.ready? || archive.building? }
+
+    failed_archives = matching_archives.select(&:failed?)
+    return false if failed_archives.size >= BUNDLE_ARCHIVE_MAX_FAILED_ATTEMPTS
+
+    # Too-large archives stay off the failure budget so a raised cap can heal the bundle, but their
+    # retry window doubles per attempt up to a week. Only a too-large LATEST attempt picks that window,
+    # so an old oversized row cannot hold back a later build that failed for another reason.
+    too_large_archives = matching_archives.select(&:too_large?)
+    latest_attempt = (failed_archives + too_large_archives).max_by(&:id)
+    latest_attempt_at = (failed_archives + too_large_archives).map(&:updated_at).compact.max
+    return true if latest_attempt_at.nil?
+
+    retry_cooldown_seconds = if latest_attempt&.too_large?
+      [BUNDLE_ARCHIVE_FAILED_RETRY_COOLDOWN.to_i * 2**(too_large_archives.size - 1), BUNDLE_ARCHIVE_MAX_TOO_LARGE_RETRY_COOLDOWN.to_i].min
+    elsif failed_archives.size >= 2
+      BUNDLE_ARCHIVE_FAILED_RETRY_COOLDOWN.to_i
+    end
+    !(retry_cooldown_seconds && latest_attempt_at > retry_cooldown_seconds.seconds.ago)
+  end
+
+  def ensure_bundle_archive_for(bundle_files, retry_failed:)
     owner = rich_content_provider.presence || with_product_files
     owner.with_lock do
-      matching_archives = matching_bundle_archives(bundle_files)
-      return if matching_archives.any? { |archive| !archive.failed? && !archive.too_large? }
+      return unless bundle_archive_buildable?(matching_bundle_archives(bundle_files), retry_failed:)
 
-      failed_archives = matching_archives.select(&:failed?)
-      return if failed_archives.size >= BUNDLE_ARCHIVE_MAX_FAILED_ATTEMPTS
-
-      # Too-large archives stay off the failure budget so a raised cap can heal the bundle, but their
-      # retry window doubles per attempt up to a week. Only a too-large LATEST attempt picks that window,
-      # so an old oversized row cannot hold back a later build that failed for another reason.
-      too_large_archives = matching_archives.select(&:too_large?)
-      latest_attempt = (failed_archives + too_large_archives).max_by(&:id)
-      latest_attempt_at = (failed_archives + too_large_archives).map(&:updated_at).compact.max
-      if latest_attempt_at.present?
-        retry_cooldown_seconds = if latest_attempt&.too_large?
-          [BUNDLE_ARCHIVE_FAILED_RETRY_COOLDOWN.to_i * 2**(too_large_archives.size - 1), BUNDLE_ARCHIVE_MAX_TOO_LARGE_RETRY_COOLDOWN.to_i].min
-        elsif failed_archives.size >= 2
-          BUNDLE_ARCHIVE_FAILED_RETRY_COOLDOWN.to_i
-        end
-        return if retry_cooldown_seconds && latest_attempt_at > retry_cooldown_seconds.seconds.ago
-      end
-
-      product_files_archive = product_files_archives.new
+      product_files_archive = product_files_archives.new(requested_by_buyer: true)
       product_files_archive.product_files = bundle_files
       product_files_archive.digest = product_files_archive.digest_for_files(bundle_files)
       product_files_archive.save!
