@@ -20,7 +20,7 @@ describe("product additional details in the API documentation", () => {
     const { container } = render(<CreateProduct />);
 
     expect(container.textContent).toContain(
-      "additional_details (optional) array of { name, value } rows for the product page's Additional details section, in display order; each row needs a name. Send the whole list to change it: the list you send replaces the rows that are there, and an empty array clears them",
+      "additional_details (optional) array of { name, value } rows for the product page's Additional details section, in display order; each row needs a name",
     );
   });
 
@@ -28,7 +28,7 @@ describe("product additional details in the API documentation", () => {
     const { container } = render(<UpdateProduct />);
 
     expect(container.textContent).toContain(
-      "additional_details (optional) array of { name, value } rows for the product page's Additional details section; full replacement, so omit it to leave the rows alone, send the list without a row to delete that row, and send an empty array to clear them all",
+      "additional_details (optional) array of { name, value } rows for the product page's Additional details section, in display order; each row needs a name, and the list replaces the current rows. Omit it to keep them, or send an empty array to clear them",
     );
   });
 

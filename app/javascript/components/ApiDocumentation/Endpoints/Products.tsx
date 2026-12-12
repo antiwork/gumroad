@@ -507,7 +507,7 @@ export const CreateProduct = () => (
       <ApiParameter name="tags" description="(optional) array of tag strings" />
       <ApiParameter
         name="additional_details"
-        description="(optional) array of { name, value } rows for the product page's Additional details section, in display order; each row needs a name. Send the whole list to change it: the list you send replaces the rows that are there, and an empty array clears them"
+        description="(optional) array of { name, value } rows for the product page's Additional details section, in display order; each row needs a name"
       />
       <ApiParameter name="custom_summary" description="(optional)" />
       <ApiParameter
@@ -615,7 +615,7 @@ export const UpdateProduct = () => (
       <ApiParameter name="tags" description="(optional) array of tag strings; full replacement" />
       <ApiParameter
         name="additional_details"
-        description="(optional) array of { name, value } rows for the product page's Additional details section; full replacement, so omit it to leave the rows alone, send the list without a row to delete that row, and send an empty array to clear them all"
+        description="(optional) array of { name, value } rows for the product page's Additional details section, in display order; each row needs a name, and the list replaces the current rows. Omit it to keep them, or send an empty array to clear them"
       />
       <ApiParameter
         name="custom_receipt"
