@@ -116,7 +116,12 @@ class Purchases::InvoicesController < ApplicationController
     render inertia: "Purchases/Invoices/New", props: {
       form_data: -> { new_invoice_presenter.invoice_generation_form_data_props },
       form_metadata: -> { new_invoice_presenter.invoice_generation_form_metadata_props },
-      invoice_file_url: InertiaRails.optional { flash[:invoice_file_url] },
+      # Not an optional prop: the redirect from create lands on this render, which consumes the
+      # flash, so the URL must go out with it. An optional prop is only sent when the request
+      # names it, and a browser does not always repeat the partial-reload headers on the
+      # redirected request; a plain render that consumed the flash would then lose the URL and
+      # the PDF would never download.
+      invoice_file_url: flash[:invoice_file_url],
       payment_id: @purchase.external_id,
       payments: -> { payment_options },
     }
