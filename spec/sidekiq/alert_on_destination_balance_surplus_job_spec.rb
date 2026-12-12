@@ -54,7 +54,7 @@ describe AlertOnDestinationBalanceSurplusJob do
       expect(message).to include("1 Gumroad-managed Stripe account balance holds more than the ledger records.")
       expect(message).to include(seller.email)
       expect(message).to include(merchant_account.charge_processor_merchant_id)
-      expect(message).to include("holds 4441 usd cents, ledger 77: gap 4364 usd cents")
+      expect(message).to include("holds 4441 usd minor units, ledger 77: gap 4364 (~4364 USD cents)")
       expect(message).to include("last payout never")
     end
   end
@@ -69,10 +69,23 @@ describe AlertOnDestinationBalanceSurplusJob do
     expect(InternalNotificationWorker).not_to have_received(:perform_async)
   end
 
-  it "ignores a gap of a few cents" do
+  it "counts a three-decimal currency in thousandths" do
+    skip_notes(10)
+    # 9.000 OMR is about 23 USD; read as hundredths it would be about 234 USD.
+    allow_any_instance_of(described_class).to receive(:get_rate).with("omr").and_return(0.385)
+    stripe_holds(available: 9_000, currency: "omr")
+
+    described_class.new.perform
+
+    expect(InternalNotificationWorker).to have_received(:perform_async) do |_room, _subject, message|
+      expect(message).to include("gap 9000 (~2337 USD cents)")
+    end
+  end
+
+  it "ignores a gap of a few dollars" do
     skip_notes(10)
     ledger_row(77)
-    stripe_holds(available: 1_20)
+    stripe_holds(available: 15_00)
 
     described_class.new.perform
 

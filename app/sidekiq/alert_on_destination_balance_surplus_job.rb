@@ -30,8 +30,13 @@ class AlertOnDestinationBalanceSurplusJob
   # Seller ids per notes query.
   NOTE_LOOKUP_BATCH_SIZE = 1_000
 
-  # FX rounding leaves a few cents on accounts routinely; those are not news.
-  MIN_GAP_USD_CENTS = 5_00
+  # Accounts that had a payout returned routinely keep a few dollars of FX residue; those are not
+  # worth a repair each. Above this the gap is a seller's money worth booking.
+  MIN_GAP_USD_CENTS = 20_00
+
+  # Stripe counts these in thousandths, not hundredths, so their figures convert to USD at a tenth.
+  # https://docs.stripe.com/currencies#three-decimal
+  STRIPE_THREE_DECIMAL_CURRENCIES = %w[bhd jod kwd omr tnd].freeze
 
   # The bound on Stripe calls per run. Sellers past it are not checked and the report says so.
   MAX_SELLERS_CHECKED = 3_000
@@ -132,6 +137,7 @@ class AlertOnDestinationBalanceSurplusJob
         next unless gap_cents.positive?
 
         gap_usd_cents = get_usd_cents(currency, gap_cents)
+        gap_usd_cents /= 10 if STRIPE_THREE_DECIMAL_CURRENCIES.include?(currency)
         next if gap_usd_cents < MIN_GAP_USD_CENTS
 
         { user:, merchant_account:, currency:, stripe_cents:, ledger_cents:, gap_cents:, gap_usd_cents: }
@@ -162,8 +168,8 @@ class AlertOnDestinationBalanceSurplusJob
       user = entry[:user]
       last_payout = user.payments.completed.order(:created_at).last&.created_at&.to_date
       "• #{user.email} (user #{user.id}) — #{entry[:merchant_account].charge_processor_merchant_id} holds " \
-        "#{entry[:stripe_cents]} #{entry[:currency]} cents, ledger #{entry[:ledger_cents]}: " \
-        "gap #{entry[:gap_cents]} #{entry[:currency]} cents (~#{entry[:gap_usd_cents]} USD cents). " \
+        "#{entry[:stripe_cents]} #{entry[:currency]} minor units, ledger #{entry[:ledger_cents]}: " \
+        "gap #{entry[:gap_cents]} (~#{entry[:gap_usd_cents]} USD cents). " \
         "Unpaid #{user.unpaid_balance_cents} USD cents against a #{user.minimum_payout_amount_cents} minimum, " \
         "last payout #{last_payout || "never"}"
     end
