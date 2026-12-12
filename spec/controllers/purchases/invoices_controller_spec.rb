@@ -166,11 +166,26 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
         end
 
         describe "when user is issuing an invoice" do
+          it "delivers the presigned URL on the render the redirect lands on, before any partial reload" do
+            allow_any_instance_of(PDFKit).to receive(:to_pdf).and_return("%PDF-1.4")
+
+            post :create, params: payload
+            expect(response).to redirect_to(new_purchase_invoice_path(purchase.external_id, email: purchase.email))
+
+            # The browser does not always repeat the partial-reload headers on the request that
+            # follows the redirect, so the render that consumes the flash has to carry the URL.
+            request.headers["X-Inertia"] = "true"
+            get :new, params: { purchase_id: purchase.external_id, email: purchase.email }
+
+            expect(response).to have_http_status(:ok)
+            expect(inertia.props["invoice_file_url"]).to eq(@s3_obj_public_url)
+          end
+
           it "redirects to invoice page with success notice" do
             post :create, params: payload
 
             expect(response).to redirect_to(new_purchase_invoice_path(purchase.external_id, email: purchase.email))
-            expect(session["invoice_file_url_#{purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
 
             request.headers["X-Inertia"] = "true"
             request.headers["X-Inertia-Partial-Component"] = "Purchases/Invoices/New"
@@ -179,7 +194,28 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
             expect(inertia.props["invoice_file_url"]).to eq(@s3_obj_public_url)
-            expect(session["invoice_file_url_#{purchase.external_id}"]).to be_nil
+          end
+
+          it "carries the presigned invoice URL in the flash instead of the session cookie" do
+            allow_any_instance_of(PDFKit).to receive(:to_pdf).and_return("%PDF-1.4")
+
+            post :create, params: payload
+
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
+            expect(session.keys.grep(/\Ainvoice_file_url_/)).to be_empty
+          end
+
+          it "drops invoice URLs that earlier builds left in the session so the cookie cannot overflow" do
+            allow_any_instance_of(PDFKit).to receive(:to_pdf).and_return("%PDF-1.4")
+            5.times do |index|
+              session["invoice_file_url_legacy-payment-#{index}"] = "#{@s3_obj_public_url}?X-Amz-Signature=#{'a' * 380}"
+            end
+
+            post :create, params: payload
+
+            expect(response).to redirect_to(new_purchase_invoice_path(purchase.external_id, email: purchase.email))
+            expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
+            expect(session.keys.grep(/\Ainvoice_file_url_/)).to be_empty
           end
 
           it "redirects with error alert if the process fails" do
@@ -310,7 +346,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(@purchase.external_id, email: @purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically. VAT has also been refunded.")
-            expect(session["invoice_file_url_#{@purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             expect(Refund.last.total_transaction_cents).to be(20)
           end
 
@@ -329,7 +365,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(@purchase.external_id, email: @purchase.email))
             expect(flash[:alert]).to eq(Purchase::Refundable::BUYER_PRESENTMENT_REFUND_ERROR_MESSAGE)
-            expect(session["invoice_file_url_#{@purchase.external_id}"]).to be_nil
+            expect(flash[:invoice_file_url]).to be_nil
             expect(ErrorNotifier).to have_received(:notify).with("Buyer-presentment refund blocked: no presentment refund amount computable",
                                                                  context: hash_including(purchase_id: @purchase.id))
           end
@@ -339,7 +375,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(@purchase.external_id, email: @purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
-            expect(session["invoice_file_url_#{@purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             expect(Refund.last).to eq nil
           end
 
@@ -352,7 +388,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(@purchase.external_id, email: @purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
-            expect(session["invoice_file_url_#{@purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             expect(Refund.last).to eq nil
 
             reader = PDF::Reader.new(StringIO.new(@generated_pdf))
@@ -376,7 +412,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
               expect(Refund.last).to eq nil
               expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
-              expect(session["invoice_file_url_#{@purchase.external_id}"]).to eq(@s3_obj_public_url)
+              expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
 
               pdf_text = PDF::Reader.new(StringIO.new(@generated_pdf)).page(1).text.squish
               expect(pdf_text).to include("Reverse Charge - You are required to account for the VAT")
@@ -401,7 +437,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(@purchase.external_id, email: @purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically. GST has also been refunded.")
-            expect(session["invoice_file_url_#{@purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             expect(Refund.last.total_transaction_cents).to be(20)
           end
 
@@ -413,7 +449,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(@purchase.external_id, email: @purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
-            expect(session["invoice_file_url_#{@purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             expect(Refund.last).to eq nil
           end
 
@@ -425,7 +461,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(@purchase.external_id, email: @purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically. GST has also been refunded.")
-            expect(session["invoice_file_url_#{@purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             expect(Refund.last.total_transaction_cents).to be(20)
           end
 
@@ -437,7 +473,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(@purchase.external_id, email: @purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
-            expect(session["invoice_file_url_#{@purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             expect(Refund.last).to eq nil
           end
 
@@ -449,7 +485,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(@purchase.external_id, email: @purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically. QST has also been refunded.")
-            expect(session["invoice_file_url_#{@purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             expect(Refund.last.total_transaction_cents).to be(20)
           end
 
@@ -461,7 +497,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(@purchase.external_id, email: @purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
-            expect(session["invoice_file_url_#{@purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             expect(Refund.last).to eq nil
           end
 
@@ -473,7 +509,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(@purchase.external_id, email: @purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically. VAT has also been refunded.")
-            expect(session["invoice_file_url_#{@purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             expect(Refund.count).to be(1)
           end
         end
@@ -527,7 +563,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
             post :create, params: payload
 
             expect(response).to redirect_to(new_purchase_invoice_path(purchase.external_id, email: purchase.email))
-            expect(session["invoice_file_url_#{purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
 
             request.headers["X-Inertia"] = "true"
             request.headers["X-Inertia-Partial-Component"] = "Purchases/Invoices/New"
@@ -536,7 +572,6 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
             expect(inertia.props["invoice_file_url"]).to eq(@s3_obj_public_url)
-            expect(session["invoice_file_url_#{purchase.external_id}"]).to be_nil
           end
 
           it "redirects with error alert if the process fails" do
@@ -615,7 +650,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(purchase.external_id, email: purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically. VAT has also been refunded.")
-            expect(session["invoice_file_url_#{purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             expect(Refund.last(2).sum(&:total_transaction_cents)).to be(40)
           end
 
@@ -626,7 +661,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
             expect(response).to redirect_to(new_purchase_invoice_path(purchase.external_id, email: purchase.email))
             expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
-            expect(session["invoice_file_url_#{purchase.external_id}"]).to eq(@s3_obj_public_url)
+            expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
           end
 
           context "with a valid ABN id" do
@@ -643,7 +678,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
               expect(response).to redirect_to(new_purchase_invoice_path(purchase.external_id, email: purchase.email))
               expect(flash[:notice]).to include("The invoice will be downloaded automatically.")
-              expect(session["invoice_file_url_#{purchase.external_id}"]).to eq(@s3_obj_public_url)
+              expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
               expect(Refund.last(2).sum(&:total_transaction_cents)).to be(40)
             end
 
@@ -655,7 +690,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
                 expect(response).to redirect_to(new_purchase_invoice_path(purchase.external_id, email: purchase.email))
                 expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
-                expect(session["invoice_file_url_#{purchase.external_id}"]).to eq(@s3_obj_public_url)
+                expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
               end
             end
           end
@@ -673,7 +708,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
               expect(response).to redirect_to(new_purchase_invoice_path(purchase.external_id, email: purchase.email))
               expect(flash[:notice]).to eq("The invoice will be downloaded automatically. GST has also been refunded.")
-              expect(session["invoice_file_url_#{purchase.external_id}"]).to eq(@s3_obj_public_url)
+              expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
               expect(Refund.last(2).sum(&:total_transaction_cents)).to be(40)
             end
 
@@ -685,7 +720,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
                 expect(response).to redirect_to(new_purchase_invoice_path(purchase.external_id, email: purchase.email))
                 expect(flash[:notice]).to eq("The invoice will be downloaded automatically.")
-                expect(session["invoice_file_url_#{purchase.external_id}"]).to eq(@s3_obj_public_url)
+                expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
               end
             end
           end
@@ -704,7 +739,7 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
 
               expect(response).to redirect_to(new_purchase_invoice_path(purchase.external_id, email: purchase.email))
               expect(flash[:notice]).to eq("The invoice will be downloaded automatically. VAT has also been refunded.")
-              expect(session["invoice_file_url_#{purchase.external_id}"]).to eq(@s3_obj_public_url)
+              expect(flash[:invoice_file_url]).to eq(@s3_obj_public_url)
             end
           end
 
