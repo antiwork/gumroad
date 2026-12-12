@@ -33,6 +33,9 @@ class Payouts
   # so it has to get past the dedupe. A combined pattern would let the stale note suppress it.
   GUARDIAN_REQUIRED_NOTE_REGEX = /\AYour payout on .+ was skipped because sellers under 18 need a legal guardian/
   GUARDIAN_UNSUPPORTED_NOTE_REGEX = /\AYour payout on .+ was skipped because our payment partner cannot verify a seller under 18/
+  # SQL LIKE shape of the "below the minimum" note `add_below_minimum_payout_note` writes, so a scan
+  # can count a seller's skipped cycles without loading the notes.
+  BELOW_MINIMUM_NOTE_LIKE = "Your payout on % was skipped because your balance of % was below the % minimum.%"
 
   def self.is_user_payable(user, date, processor_type: nil, add_comment: false, from_admin: false, bypass_minimum_payout: false, payout_type: Payouts::PAYOUT_TYPE_STANDARD)
     payout_date = Time.current.to_fs(:formatted_date_full_month)
