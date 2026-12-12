@@ -304,6 +304,7 @@ export const GetProducts = () => (
     "custom_view_content_button_text": "Open it",
     "custom_summary": "You'll get one PSD file.",
     "custom_fields": [],
+    "additional_details": [{ "name": "Format", "value": "PSD" }, { "name": "Pages", "value": "12" }],
     "customizable_price": null,
     "description": "I made this for fun.",
     "deleted": false,
@@ -388,6 +389,7 @@ export const GetProduct = () => (
     "custom_summary": "You'll get one PSD file.",
     "custom_html": null,
     "custom_fields": [],
+    "additional_details": [{ "name": "Format", "value": "PSD" }, { "name": "Pages", "value": "12" }],
     "customizable_price": null,
     "description": "I made this for fun.",
     "deleted": false,
@@ -503,6 +505,10 @@ export const CreateProduct = () => (
         description="(optional) numeric category ID; alias for category, cannot be sent with category"
       />
       <ApiParameter name="tags" description="(optional) array of tag strings" />
+      <ApiParameter
+        name="additional_details"
+        description="(optional) array of { name, value } rows for the product page's Additional details section, in display order; each row needs a name. Send the whole list to change it: the list you send replaces the rows that are there, and an empty array clears them"
+      />
       <ApiParameter name="custom_summary" description="(optional)" />
       <ApiParameter
         name="refund_period"
@@ -607,6 +613,10 @@ export const UpdateProduct = () => (
         description="(optional) numeric category ID; alias for category, cannot be sent with category"
       />
       <ApiParameter name="tags" description="(optional) array of tag strings; full replacement" />
+      <ApiParameter
+        name="additional_details"
+        description="(optional) array of { name, value } rows for the product page's Additional details section; full replacement, so omit it to leave the rows alone, send the list without a row to delete that row, and send an empty array to clear them all"
+      />
       <ApiParameter
         name="custom_receipt"
         description="(optional, deprecated) legacy receipt text field, no longer shown on receipts; use custom_receipt_text"
@@ -727,6 +737,7 @@ export const EnableProduct = () => (
     "custom_view_content_button_text": "Open it",
     "custom_summary": "You'll get one PSD file.",
     "custom_fields": [],
+    "additional_details": [{ "name": "Format", "value": "PSD" }, { "name": "Pages", "value": "12" }],
     "customizable_price": null,
     "description": "I made this for fun.",
     "deleted": false,
@@ -807,6 +818,7 @@ export const DisableProduct = () => (
     "custom_view_content_button_text": "Open it",
     "custom_summary": "You'll get one PSD file.",
     "custom_fields": [],
+    "additional_details": [{ "name": "Format", "value": "PSD" }, { "name": "Pages", "value": "12" }],
     "customizable_price": null,
     "description": "I made this for fun.",
     "deleted": false,
