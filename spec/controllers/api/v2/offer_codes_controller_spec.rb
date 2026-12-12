@@ -75,6 +75,54 @@ describe Api::V2::OfferCodesController do
         # One grouped aggregate per usage mode for the whole page, not three reads per code.
         expect(query_counts.fetch("purchases", 0)).to eq(3)
       end
+
+      it "pages the product's own and universal codes newest first" do
+        other_product = create(:product, user: @user)
+        own = Array.new(4) { |index| create(:offer_code, user: @user, products: [@product], code: "own#{index}", created_at: (20 - index).minutes.ago) }
+        universal = Array.new(8) { |index| create(:universal_offer_code, user: @user, code: "uni#{index}", created_at: (10 - index).minutes.ago) }
+        create(:offer_code, user: @user, products: [other_product], code: "other")
+        create(:universal_offer_code, user: @user, code: "excluded", excluded_products: [@product])
+        create(:universal_offer_code, user: @user, code: "euro", currency_type: "eur")
+        create(:offer_code, user: @user, products: [@product], code: "deleted", deleted_at: Time.current)
+        expected = (own + universal).sort_by(&:created_at).reverse.map(&:code)
+
+        get @action, params: @params
+
+        first_page = response.parsed_body
+        expect(first_page["offer_codes"].map { _1["name"] }).to eq(expected.first(10))
+        expect(first_page["next_page_key"]).to be_present
+        expect(first_page["next_page_url"]).to include("page_key=")
+
+        get @action, params: @params.merge(page_key: first_page["next_page_key"])
+
+        second_page = response.parsed_body
+        expect(second_page["offer_codes"].map { _1["name"] }).to eq(expected.last(2))
+        expect(second_page).not_to have_key("next_page_key")
+      end
+
+      it "counts usage only for the codes on the page" do
+        Array.new(12) { |index| create(:universal_offer_code, user: @user, code: "many#{index}") }
+        expect(OfferCode).to receive(:times_used_by_id).with(satisfy { _1.size == 10 }).and_call_original
+
+        get @action, params: @params
+
+        expect(response.parsed_body["offer_codes"].size).to eq(10)
+      end
+
+      it "returns no cursor when the codes fit on one page" do
+        create(:offer_code, user: @user, products: [@product], code: "only")
+
+        get @action, params: @params
+
+        expect(response.parsed_body["offer_codes"].map { _1["name"] }).to eq(["only"])
+        expect(response.parsed_body).not_to have_key("next_page_key")
+      end
+
+      it "rejects an invalid page_key" do
+        get @action, params: @params.merge(page_key: "not-a-key")
+
+        expect(response).to have_http_status(:bad_request)
+      end
     end
 
     it "counts a page of the seller's own codes' usage in a fixed number of queries" do
