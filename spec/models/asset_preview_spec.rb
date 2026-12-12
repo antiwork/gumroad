@@ -81,4 +81,24 @@ describe AssetPreview do
       expect(SsrfFilter).not_to have_received(:get)
     end
   end
+  describe "cover file size limits" do
+    it "refuses a video cover larger than MAX_VIDEO_FILE_SIZE and names the content tab path" do
+      stub_const("AssetPreview::MAX_VIDEO_FILE_SIZE", 10)
+
+      expect { create(:asset_preview_mov, link: create(:product)) }.to raise_error(
+        ActiveRecord::RecordInvalid,
+        /Cover videos must be smaller than 0 MB\. To share a larger video, add it in the Content tab\./
+      )
+    end
+
+    it "accepts a video cover within MAX_VIDEO_FILE_SIZE" do
+      expect(create(:asset_preview_mov, link: create(:product))).to be_persisted
+    end
+
+    it "does not apply the video limit to an image cover" do
+      stub_const("AssetPreview::MAX_VIDEO_FILE_SIZE", 10)
+
+      expect(create(:asset_preview, link: create(:product))).to be_persisted
+    end
+  end
 end

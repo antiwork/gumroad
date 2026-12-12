@@ -14,6 +14,11 @@ class AssetPreview < ApplicationRecord
   # downloading and processing them, blowing the 120-second request timeout
   # and locking the seller out of their own product editor.
   MAX_IMAGE_FILE_SIZE = 50.megabytes
+  # Video covers play inline on the product page, so a multi-GB file is never
+  # a sensible cover; the browser also hashes the whole file before the first
+  # byte is sent, which reads as a hang. Large videos belong in the product's
+  # content, which has its own multipart uploader.
+  MAX_VIDEO_FILE_SIZE = 500.megabytes
   # Covers render at most RETINA_DISPLAY_WIDTH (1005px) wide, so anything
   # bigger than this is wasted pixels; images above the limit are resized
   # down in the background (see resize_oversized_image!).
@@ -46,6 +51,7 @@ class AssetPreview < ApplicationRecord
   validate :duration_presence_for_video
   validate :max_preview_count, on: :create
   validate :image_file_size_within_limit, on: :create
+  validate :video_file_size_within_limit, on: :create
   validate :oembed_has_width_and_height
   validate :oembed_url_presence, on: :create, if: -> { oembed.present? }
   validates :link, presence: :true
@@ -520,6 +526,14 @@ class AssetPreview < ApplicationRecord
       return if file.blob.byte_size.to_i <= MAX_IMAGE_FILE_SIZE
 
       errors.add(:base, "Cover images must be smaller than #{MAX_IMAGE_FILE_SIZE / 1.megabyte} MB. Please resize or compress the image and try again.")
+    end
+
+    def video_file_size_within_limit
+      return if deleted?
+      return unless file.attached? && file.video?
+      return if file.blob.byte_size.to_i <= MAX_VIDEO_FILE_SIZE
+
+      errors.add(:base, "Cover videos must be smaller than #{MAX_VIDEO_FILE_SIZE / 1.megabyte} MB. To share a larger video, add it in the Content tab.")
     end
 
     def valid_file_type?
