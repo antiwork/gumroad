@@ -9,21 +9,26 @@
 # it, the seller's own money sits on Stripe while their Gumroad balance reads below the payout
 # minimum. Nothing fails; the only sign is a weekly "below the minimum" note (gumroad-private#5903).
 #
-# Checking every managed account against Stripe would be too many API calls for one run, so the scan
-# starts from that sign: sellers who keep getting the below-minimum skip note, still have a bank
-# account and are not paused. Only those accounts are read on Stripe.
+# Checking every managed account against Stripe would be too many API calls for one run, and the
+# below-minimum note alone is far too common to narrow it. So the scan starts from the cause: sellers
+# with a Stripe payout that came back as returned, who are still being skipped below the minimum,
+# have a bank account and are not paused. Only those accounts are read on Stripe.
 #
 # Reports only; correcting a gap moves real money and stays a human decision.
 class AlertOnDestinationBalanceSurplusJob
   include Sidekiq::Job
   include CurrencyHelper
+  include DatabaseRoleRouting
   sidekiq_options retry: 1, queue: :low
 
-  # A seller qualifies after this many below-minimum skip notes inside LOOKBACK, the newest of them
-  # inside RECENT (still skipping, not a seller who has since been paid).
-  LOOKBACK = 84.days
-  MIN_SKIP_NOTES = 8
+  # A seller qualifies with a returned Stripe payout inside RETURNED_LOOKBACK and a below-minimum skip
+  # note inside RECENT (still skipping, not a seller who has since been paid). An unledgered return
+  # can sit for many months behind weekly skip notes, so the lookback is long.
+  RETURNED_LOOKBACK = 2.years
   RECENT = 14.days
+
+  # Seller ids per notes query.
+  NOTE_LOOKUP_BATCH_SIZE = 1_000
 
   # FX rounding leaves a few cents on accounts routinely; those are not news.
   MIN_GAP_USD_CENTS = 5_00
@@ -68,18 +73,25 @@ class AlertOnDestinationBalanceSurplusJob
       { surpluses: surpluses.sort_by { |entry| -entry[:gap_usd_cents] }, checked:, errors:, truncated: }
     end
 
-    # Sellers with MIN_SKIP_NOTES or more below-minimum notes in LOOKBACK, newest inside RECENT.
-    # Ordered by note count so the longest-stuck sellers are checked first when the cap cuts in.
+    # Sellers with a returned Stripe payout in RETURNED_LOOKBACK and a below-minimum skip note in
+    # RECENT, newest sellers first. Both reads are lag-tolerant, so they stay on the replica.
     def candidate_user_ids
-      Comment.alive
-             .with_type_payout_note
-             .where(commentable_type: "User", author_id: GUMROAD_ADMIN_ID)
-             .where("created_at >= ?", LOOKBACK.ago)
-             .where("content LIKE ?", Payouts::BELOW_MINIMUM_NOTE_LIKE)
-             .group(:commentable_id)
-             .having("COUNT(*) >= ? AND MAX(created_at) >= ?", MIN_SKIP_NOTES, RECENT.ago)
-             .order(Arel.sql("COUNT(*) DESC"), :commentable_id)
-             .pluck(:commentable_id)
+      with_replica_database do
+        returned = Payment.where(state: "returned", processor: PayoutProcessorType::STRIPE)
+                          .where("created_at >= ?", RETURNED_LOOKBACK.ago)
+                          .distinct
+                          .pluck(:user_id)
+
+        returned.each_slice(NOTE_LOOKUP_BATCH_SIZE).flat_map do |user_ids|
+          Comment.alive
+                 .with_type_payout_note
+                 .where(commentable_type: "User", commentable_id: user_ids, author_id: GUMROAD_ADMIN_ID)
+                 .where("created_at >= ?", RECENT.ago)
+                 .where("content LIKE ?", Payouts::BELOW_MINIMUM_NOTE_LIKE)
+                 .distinct
+                 .pluck(:commentable_id)
+        end.sort.reverse
+      end
     end
 
     # A payout to a paused seller or one without a bank account would not go out anyway, and a seller
@@ -133,7 +145,7 @@ class AlertOnDestinationBalanceSurplusJob
 
       [
         headline(surpluses.size),
-        "Checked #{scan[:checked]} account#{"s" if scan[:checked] != 1} of sellers skipped below the payout minimum at least #{MIN_SKIP_NOTES} times in #{LOOKBACK.in_days.to_i} days.",
+        "Checked #{scan[:checked]} account#{"s" if scan[:checked] != 1} of sellers with a returned Stripe payout who are still skipped below the payout minimum.",
         (scan[:truncated] ? "The scan stopped at #{MAX_SELLERS_CHECKED} sellers, so others are not checked here." : nil),
         (scan[:errors].positive? ? "#{scan[:errors]} Stripe balance read#{"s" if scan[:errors] != 1} failed; those accounts are not in this report." : nil),
         "",

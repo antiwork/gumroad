@@ -9,6 +9,11 @@ describe AlertOnDestinationBalanceSurplusJob do
                               currency: Currency::USD, country: "US")
   end
 
+  def returned_payout(at: 200.days.ago)
+    create(:payment_returned, user: seller, processor: PayoutProcessorType::STRIPE, created_at: at,
+                              stripe_connect_account_id: merchant_account.charge_processor_merchant_id, stripe_transfer_id: "tr_returned")
+  end
+
   def skip_notes(count, newest_at: 3.days.ago)
     count.times do |i|
       travel_to(newest_at - (i * 7).days) do
@@ -33,6 +38,7 @@ describe AlertOnDestinationBalanceSurplusJob do
   before do
     allow(InternalNotificationWorker).to receive(:perform_async)
     create(:ach_account, user: seller)
+    returned_payout
   end
 
   it "reports a stuck seller whose Connect account holds more than the ledger" do
@@ -73,13 +79,30 @@ describe AlertOnDestinationBalanceSurplusJob do
     expect(InternalNotificationWorker).not_to have_received(:perform_async)
   end
 
-  it "does not call Stripe for a seller with too few skip notes" do
-    skip_notes(described_class::MIN_SKIP_NOTES - 1)
+  it "does not call Stripe for a skipping seller who never had a Stripe payout returned" do
+    skip_notes(10)
+    Payment.where(user: seller).update_all(state: "completed")
     expect(Stripe::Balance).not_to receive(:retrieve)
 
     described_class.new.perform
 
     expect(InternalNotificationWorker).not_to have_received(:perform_async)
+  end
+
+  it "does not call Stripe for a seller whose only return is older than the lookback" do
+    skip_notes(10)
+    Payment.where(user: seller).update_all(created_at: (described_class::RETURNED_LOOKBACK + 1.day).ago)
+    expect(Stripe::Balance).not_to receive(:retrieve)
+
+    described_class.new.perform
+  end
+
+  it "does not call Stripe for a return on PayPal" do
+    skip_notes(10)
+    Payment.where(user: seller).update_all(processor: PayoutProcessorType::PAYPAL)
+    expect(Stripe::Balance).not_to receive(:retrieve)
+
+    described_class.new.perform
   end
 
   it "does not call Stripe for a seller who stopped skipping" do
