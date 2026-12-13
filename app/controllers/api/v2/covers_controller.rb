@@ -39,7 +39,9 @@ class Api::V2::CoversController < Api::V2::BaseController
   def destroy
     asset_preview = @product.asset_previews.alive.find_by(guid: params[:id])
 
-    if asset_preview&.mark_deleted!
+    # Product row first, as the product save takes it before cover writes; the
+    # cover's `touch: true` would otherwise take it second and invert the order.
+    if asset_preview && @product.with_lock { asset_preview.mark_deleted! }
       success_with_covers
     else
       render_response(false, message: "The cover was not found.")
