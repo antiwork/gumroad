@@ -4,6 +4,7 @@ import * as React from "react";
 import { classNames } from "$app/utils/classNames";
 import FileUtils from "$app/utils/file";
 import { isLikelyImageFile, prepareImageForUpload, heicDecodingLikely } from "$app/utils/prepareImageForUpload";
+import { snapshotPickedFile } from "$app/utils/snapshotPickedFile";
 
 import { Button, buttonVariants } from "$app/components/Button";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
@@ -71,10 +72,17 @@ export const ImageUploader = ({
       id={id}
       accept={accept}
       onChange={(evt) => {
-        const file = evt.target.files?.[0];
-        evt.target.value = "";
-        if (!file) return;
-        void handleFile(file).catch(() => showAlert("Could not process that image.", "error"));
+        const input = evt.currentTarget;
+        const picked = input.files?.[0];
+        if (!picked) return;
+        // Resetting the input revokes the picked file in Chromium (on Android the read then
+        // fails with "Error reading <name>"), so copy it first and reset once it is handled.
+        void snapshotPickedFile(picked)
+          .then(handleFile, () => showAlert("Could not read the selected file.", "error"))
+          .catch(() => showAlert("Could not process that image.", "error"))
+          .finally(() => {
+            input.value = "";
+          });
       }}
       disabled={disabled}
     />

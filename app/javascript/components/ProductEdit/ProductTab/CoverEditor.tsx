@@ -11,6 +11,7 @@ import { between } from "$app/utils/math";
 import { isLikelyImageFile, prepareImageForUpload, heicDecodingLikely } from "$app/utils/prepareImageForUpload";
 import { asyncVoid } from "$app/utils/promise";
 import { assertResponseError } from "$app/utils/request";
+import { snapshotPickedFiles } from "$app/utils/snapshotPickedFile";
 
 import { Button } from "$app/components/Button";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
@@ -219,68 +220,83 @@ const CoverUploader = ({
                 disabled={isUploading}
                 onChange={asyncVoid(async (event) => {
                   const input = event.currentTarget;
-                  const files = input.files;
-                  if (!files?.length) return;
+                  const picked = input.files ? [...input.files] : [];
+                  if (picked.length === 0) return;
 
-                  const validFiles: File[] = [];
-                  for (const file of Array.from(files)) {
-                    if (isLikelyImageFile(file)) {
-                      try {
-                        const prepared = await prepareImageForUpload(file, { maxBytes: MAX_IMAGE_FILE_SIZE });
-                        if (prepared.size > MAX_IMAGE_FILE_SIZE) {
-                          showAlert(
-                            `Cover images must be smaller than ${MAX_IMAGE_FILE_SIZE / MEGABYTE} MB. Please try another image.`,
-                            "error",
-                          );
-                          continue;
-                        }
-                        validFiles.push(prepared);
-                      } catch {
-                        showAlert("Could not process that image.", "error");
-                      }
-                      continue;
-                    }
-                    if (!FileUtils.isFileNameExtensionAllowed(file.name, ALLOWED_EXTENSIONS)) {
-                      showAlert("Invalid file type.", "error");
-                      continue;
-                    }
-                    if (file.size > MAX_VIDEO_FILE_SIZE) {
-                      showAlert(
-                        `Cover videos must be smaller than ${MAX_VIDEO_FILE_SIZE / MEGABYTE} MB. To share a larger video, add it in the Content tab.`,
-                        "error",
-                      );
-                      continue;
-                    }
-                    validFiles.push(file);
-                  }
-                  input.value = "";
-                  if (validFiles.length === 0) {
-                    setIsSelecting(false);
+                  // Resetting the input revokes the picked files in Chromium; on Android the
+                  // later read in DirectUpload then fails with "Error reading <name>". Copy the
+                  // files first and reset only once every upload has settled.
+                  let files: File[];
+                  try {
+                    files = await snapshotPickedFiles(picked);
+                  } catch {
+                    input.value = "";
+                    showAlert("Could not read the selected file.", "error");
                     return;
                   }
 
-                  setIsUploading(true);
-                  for (const file of validFiles) {
-                    // TODO change the relevant endpoint(s) to allow uploading multiple files at once
+                  try {
+                    const validFiles: File[] = [];
+                    for (const file of files) {
+                      if (isLikelyImageFile(file)) {
+                        try {
+                          const prepared = await prepareImageForUpload(file, { maxBytes: MAX_IMAGE_FILE_SIZE });
+                          if (prepared.size > MAX_IMAGE_FILE_SIZE) {
+                            showAlert(
+                              `Cover images must be smaller than ${MAX_IMAGE_FILE_SIZE / MEGABYTE} MB. Please try another image.`,
+                              "error",
+                            );
+                            continue;
+                          }
+                          validFiles.push(prepared);
+                        } catch {
+                          showAlert("Could not process that image.", "error");
+                        }
+                        continue;
+                      }
+                      if (!FileUtils.isFileNameExtensionAllowed(file.name, ALLOWED_EXTENSIONS)) {
+                        showAlert("Invalid file type.", "error");
+                        continue;
+                      }
+                      if (file.size > MAX_VIDEO_FILE_SIZE) {
+                        showAlert(
+                          `Cover videos must be smaller than ${MAX_VIDEO_FILE_SIZE / MEGABYTE} MB. To share a larger video, add it in the Content tab.`,
+                          "error",
+                        );
+                        continue;
+                      }
+                      validFiles.push(file);
+                    }
+                    if (validFiles.length === 0) {
+                      setIsSelecting(false);
+                      return;
+                    }
+
+                    setIsUploading(true);
+                    for (const file of validFiles) {
+                      // TODO change the relevant endpoint(s) to allow uploading multiple files at once
+                      setUploadProgress(null);
+                      await new Promise<void>((resolve) => {
+                        uploadFileWithRetry(
+                          file,
+                          "/rails/active_storage/direct_uploads",
+                          undefined,
+                          setUploadProgress,
+                        ).then(
+                          (blob) => void saveCover({ type: "file", signedBlobId: blob.signed_id }).finally(resolve),
+                          (error: unknown) => {
+                            showAlert(uploadErrorMessage(error), "error");
+                            resolve();
+                          },
+                        );
+                      });
+                    }
+                    setIsUploading(false);
                     setUploadProgress(null);
-                    await new Promise<void>((resolve) => {
-                      uploadFileWithRetry(
-                        file,
-                        "/rails/active_storage/direct_uploads",
-                        undefined,
-                        setUploadProgress,
-                      ).then(
-                        (blob) => void saveCover({ type: "file", signedBlobId: blob.signed_id }).finally(resolve),
-                        (error: unknown) => {
-                          showAlert(uploadErrorMessage(error), "error");
-                          resolve();
-                        },
-                      );
-                    });
+                    setIsSelecting(false);
+                  } finally {
+                    input.value = "";
                   }
-                  setIsUploading(false);
-                  setUploadProgress(null);
-                  setIsSelecting(false);
                 })}
               />
               <TabIcon>

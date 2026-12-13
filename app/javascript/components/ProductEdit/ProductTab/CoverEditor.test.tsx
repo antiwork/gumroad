@@ -57,11 +57,28 @@ vi.mock("$app/utils/directUpload", async (importOriginal) => ({
 const showAlert = vi.hoisted(() => vi.fn());
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert }));
 
+// Record what DirectUpload is handed and whether the input was already reset.
+const uploadCalls = vi.hoisted(() => {
+  const calls: { file: File; inputValueAtUpload: string }[] = [];
+  return calls;
+});
+const pickerState = vi.hoisted(() => ({ value: "" }));
+vi.mock("$app/data/covers", () => ({
+  createCover: () => Promise.resolve([]),
+  deleteCover: () => Promise.resolve([]),
+}));
+vi.mock("$app/utils/prepareImageForUpload", () => ({
+  isLikelyImageFile: (file: File) => file.type.startsWith("image/"),
+  prepareImageForUpload: (file: File) => Promise.resolve(file),
+  heicDecodingLikely: () => false,
+}));
+
 afterEach(() => {
   cleanup();
   uploadFileWithRetry.mockReset();
   showAlert.mockReset();
   sortableProps.current = null;
+  uploadCalls.length = 0;
 });
 
 const cover = (overrides: Partial<AssetPreview> = {}): AssetPreview => ({
@@ -175,5 +192,41 @@ describe("CoverEditor video upload", () => {
     expect(screen.getByLabelText("Upload progress")).toBeTruthy();
     act(() => reportProgress?.(1));
     expect(screen.getByText("Saving cover…")).toBeTruthy();
+  });
+});
+
+describe("CoverEditor file uploads", () => {
+  // Resetting <input type="file"> revokes the picked File in Chromium. On Android the
+  // checksum read inside DirectUpload then failed with "Error reading <name>" and the
+  // seller never got a cover (gp#5925). Upload a copy, and keep the input until it settles.
+  it("uploads a copy of the picked file and resets the input only after the upload", async () => {
+    uploadFileWithRetry.mockImplementation((file: File) => {
+      uploadCalls.push({ file, inputValueAtUpload: pickerState.value });
+      return Promise.resolve({ signed_id: "signed-blob" });
+    });
+    renderEditor([]);
+    fireEvent.click(screen.getByText("Upload images or videos"));
+
+    const input = document.querySelector('input[type="file"]');
+    if (!(input instanceof HTMLInputElement)) throw new Error("Expected a file input");
+    pickerState.value = "C:\\fakepath\\cover.jpg";
+    Object.defineProperty(input, "value", {
+      configurable: true,
+      get: () => pickerState.value,
+      set: (value: string) => {
+        pickerState.value = value;
+      },
+    });
+    const picked = new File(["jpeg bytes"], "cover.jpg", { type: "image/jpeg" });
+    Object.defineProperty(input, "files", { configurable: true, value: [picked] });
+    fireEvent.change(input);
+
+    await waitFor(() => expect(uploadCalls).toHaveLength(1));
+    const [call] = uploadCalls;
+    expect(call?.file).not.toBe(picked);
+    expect(call?.file.name).toBe("cover.jpg");
+    expect(await call?.file.text()).toBe("jpeg bytes");
+    expect(call?.inputValueAtUpload).toBe("C:\\fakepath\\cover.jpg");
+    await waitFor(() => expect(pickerState.value).toBe(""));
   });
 });
