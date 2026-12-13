@@ -57,6 +57,7 @@ describe "User profile settings page", type: :system, js: true do
     describe "avatar" do
       def upload_logo(file)
         within_fieldset "Avatar" do
+          click_on "Edit"
           click_on "Remove"
           attach_file("Upload", file_fixture(file), visible: false)
         end
@@ -92,6 +93,7 @@ describe "User profile settings page", type: :system, js: true do
         expect(@user.reload.avatar_url).to match("#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/#{@user.avatar_variant.key}")
 
         within_fieldset "Avatar" do
+          click_on "Edit"
           click_on "Remove"
           expect(page).to have_field("Upload", visible: false)
         end
@@ -129,6 +131,7 @@ describe "User profile settings page", type: :system, js: true do
     it "rejects avatar if file type is unsupported" do
       visit profile_path
       within_fieldset "Avatar" do
+        click_on "Edit"
         click_on "Remove"
         attach_file("Upload", file_fixture("test-small.gif"), visible: false)
       end

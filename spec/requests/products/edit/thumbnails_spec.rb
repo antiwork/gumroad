@@ -95,6 +95,7 @@ describe("Product Edit Thumbnail Scenario", type: :system, js: true) do
 
     it "allows user to remove the thumbnail and persists the removal immediately" do
       within_section "Thumbnail", section_element: :section do
+        click_on "Edit"
         click_on "Remove"
       end
       wait_for_ajax
