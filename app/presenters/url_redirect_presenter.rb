@@ -50,8 +50,12 @@ class UrlRedirectPresenter
     }.merge(download_page_layout_props).merge(extra_props)
   end
 
-  def download_page_without_content_props(extra_props = {})
-    download_page_layout_props(email_confirmation_required: extra_props[:content_unavailability_reason_code] == CONTENT_UNAVAILABILITY_REASON_CODES[:email_confirmation_required]).merge(extra_props)
+  # `buyer_verified:` says whether the request has cleared the email gate. The confirm page never
+  # has; the expired, rental-expired and inactive-membership pages are reached by the token alone,
+  # so their caller passes what the gate would decide.
+  def download_page_without_content_props(extra_props = {}, buyer_verified: nil)
+    buyer_verified = extra_props[:content_unavailability_reason_code] != CONTENT_UNAVAILABILITY_REASON_CODES[:email_confirmation_required] if buyer_verified.nil?
+    download_page_layout_props(buyer_verified:).merge(extra_props)
   end
 
   def stream_page_props(product_file:)
@@ -89,7 +93,7 @@ class UrlRedirectPresenter
       PurchaseSellerAnalyticsPresenter.new(purchase).props
     end
 
-    def download_page_layout_props(email_confirmation_required: false)
+    def download_page_layout_props(buyer_verified: true)
       review = purchase&.original_product_review
       call = purchase&.call
 
@@ -103,10 +107,12 @@ class UrlRedirectPresenter
           id: purchase.external_id,
           # The purchase the receipt and invoice links point at; equal to `id` for a one-off purchase.
           receipt_purchase_id: receipt_purchase&.external_id,
-          email: email_confirmation_required ? nil : purchase.email,
+          # The email and the digest derived from it stay off the page until the request proves
+          # it is the buyer's: the digest authorises writing the buyer's review.
+          email: buyer_verified ? purchase.email : nil,
           free: purchase.free_purchase?,
           seller_name: purchase.seller.name_or_username,
-          email_digest: purchase.email_digest,
+          email_digest: buyer_verified ? purchase.email_digest : nil,
           created_at: purchase.created_at,
           is_archived: purchase.is_archived,
           # Whether an invoice can be produced at all for the purchase the receipt/invoice links
