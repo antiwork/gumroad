@@ -1330,7 +1330,8 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
                       <PageListItem asChild className="tailwind-override text-left">
                         <button className="cursor-pointer all-unset" onClick={() => setPagesExpanded(!pagesExpanded)}>
                           <span className="flex-1">
-                            <strong>Table of contents:</strong> {titleWithFallback(selectedPage?.title)}
+                            <strong>Table of contents:</strong>{" "}
+                            <span dir="auto">{titleWithFallback(selectedPage?.title)}</span>
                           </span>
 
                           {pagesExpanded ? <ChevronDown className="size-5" /> : <ChevronRight className="size-5" />}

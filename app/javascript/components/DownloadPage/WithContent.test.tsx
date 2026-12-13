@@ -196,6 +196,21 @@ describe("DownloadPage content navigation", () => {
     expect(firstCall?.[0].dataset.contentPageId).toBe("page-c");
   });
 
+  // An Arabic or Hebrew title has to pick its own direction, or a number in it lands on the wrong
+  // side of the words.
+  it("lets each page title pick its own text direction", () => {
+    renderPage({
+      ...content(null),
+      rich_content_pages: [page("page-a", "تقديم 1"), page("page-b", "Lesson 2")],
+    });
+
+    const rtlTitle = screen.getByText("تقديم 1");
+    expect(rtlTitle.getAttribute("dir")).toBe("auto");
+
+    const ltrTitle = screen.getByText("Lesson 2");
+    expect(ltrTitle.getAttribute("dir")).toBe("auto");
+  });
+
   // On mobile the list lives in a popover that mounts closed, so opening it is the moment the buyer
   // needs the checked page in view.
   it("opens the mobile table of contents on the page it opened on", async () => {
