@@ -117,6 +117,12 @@ const SHARED_PRODUCT_FIELDS: FieldDefinition[] = [
     type: "array",
     description: "Combined list of the seller's global checkout custom fields and the product's own custom fields",
   },
+  {
+    name: "additional_details",
+    type: "array",
+    description:
+      "Name and value rows shown under Additional details on the product page, in display order; rows with neither a name nor a value are left out",
+  },
   { name: "customizable_price", type: "boolean | null", description: "Whether pay-what-you-want pricing is enabled" },
   { name: "description", type: "string | null", description: "Product description" },
   { name: "deleted", type: "boolean", description: "Whether the product has been deleted" },
