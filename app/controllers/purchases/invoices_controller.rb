@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 class Purchases::InvoicesController < ApplicationController
+  LEGACY_INVOICE_FILE_URL_SESSION_KEY_PREFIX = "invoice_file_url_"
+
   layout "inertia", only: [:new, :confirm]
 
+  before_action :drop_stale_invoice_file_url_session_keys, only: [:new, :create]
   before_action :set_purchase, except: [:confirm]
   before_action :set_noindex_header, only: [:new, :confirm]
   before_action :require_email_confirmation, except: [:confirm]
@@ -96,7 +99,7 @@ class Purchases::InvoicesController < ApplicationController
           end
         message << " " << notice
       end
-      session[invoice_file_url_session_key] = s3_obj.presigned_url(:get, expires_in: SignedUrlHelper::SIGNED_S3_URL_VALID_FOR_MAXIMUM.to_i)
+      flash[:invoice_file_url] = s3_obj.presigned_url(:get, expires_in: SignedUrlHelper::SIGNED_S3_URL_VALID_FOR_MAXIMUM.to_i)
       redirect_to new_purchase_invoice_path(@purchase.external_id, email: invoice_params[:email]), notice: message
     rescue StandardError => e
       Rails.logger.error("Chargeable #{@chargeable.class.name} (#{@chargeable.external_id}) invoice generation failed due to: #{e.inspect}")
@@ -113,7 +116,12 @@ class Purchases::InvoicesController < ApplicationController
     render inertia: "Purchases/Invoices/New", props: {
       form_data: -> { new_invoice_presenter.invoice_generation_form_data_props },
       form_metadata: -> { new_invoice_presenter.invoice_generation_form_metadata_props },
-      invoice_file_url: InertiaRails.optional { session.delete(invoice_file_url_session_key) },
+      # Not an optional prop: the redirect from create lands on this render, which consumes the
+      # flash, so the URL must go out with it. An optional prop is only sent when the request
+      # names it, and a browser does not always repeat the partial-reload headers on the
+      # redirected request; a plain render that consumed the flash would then lose the URL and
+      # the PDF would never download.
+      invoice_file_url: flash[:invoice_file_url],
       payment_id: @purchase.external_id,
       payments: -> { payment_options },
     }
@@ -136,8 +144,15 @@ class Purchases::InvoicesController < ApplicationController
       end
     end
 
-    def invoice_file_url_session_key
-      "invoice_file_url_#{@purchase.external_id}"
+    # Older builds kept a presigned invoice URL in the session under one key per payment and only
+    # deleted it when that payment's page was reopened with the invoice_file_url partial reload.
+    # Every generation that was not followed by that reload left another ~424-byte URL in the
+    # cookie, and about five of them push past Rails' 4096-byte cookie limit, which raises
+    # ActionDispatch::Cookies::CookieOverflow on every request that writes the session afterwards.
+    # The URL now travels in the flash and is consumed by the next render, but a buyer whose cookie
+    # already holds those keys keeps overflowing until they are dropped, so drop them on the way in.
+    def drop_stale_invoice_file_url_session_keys
+      session.keys.select { |key| key.start_with?(LEGACY_INVOICE_FILE_URL_SESSION_KEY_PREFIX) }.each { |key| session.delete(key) }
     end
 
     def new_invoice_presenter
