@@ -36,6 +36,20 @@ describe("PreviewSidebar", () => {
     expect(screen.queryByRole("tab", { name: "Preview" })).toBeNull();
   });
 
+  it("reserves the scrollbar gutter so the pane width does not depend on overflow", () => {
+    // A preview whose height follows its width can flip the pane in and out of overflow every frame
+    // when the scrollbar takes space (Windows), which shakes the preview. A stable gutter breaks it.
+    isAboveBreakpoint.current = true;
+    render(
+      <WithPreviewSidebar>
+        <div>the edit form</div>
+        <PreviewSidebar>{preview()}</PreviewSidebar>
+      </WithPreviewSidebar>,
+    );
+
+    expect(screen.getByRole("complementary", { name: "Preview" }).className).toContain("[scrollbar-gutter:stable]");
+  });
+
   it("does not mount the preview below lg while the seller is editing", () => {
     isAboveBreakpoint.current = false;
     render(
