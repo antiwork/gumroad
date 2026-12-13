@@ -98,12 +98,18 @@ class Workflow < ApplicationRecord
     end
   end
 
-  # Moderates the emails a publish would send, with no lock taken. A workflow that is already
-  # published, or that #publish! would refuse for the seller's earnings, publishes nothing, so
-  # it is not moderated either.
+  # Whether #publish! would moderate this workflow's emails. A workflow that is already published,
+  # or that #publish! would refuse for the seller's earnings, publishes nothing, so there is
+  # nothing to moderate ahead of it.
+  def publish_needs_moderation?
+    return false if published_at.present?
+
+    abandoned_cart_type? || seller.eligible_to_send_emails?
+  end
+
+  # Moderates the emails a publish would send, with no lock taken.
   def precheck_publish_moderation
-    return {} if published_at.present?
-    return {} if !abandoned_cart_type? && !seller.eligible_to_send_emails?
+    return {} unless publish_needs_moderation?
 
     installments.alive.each_with_object({}) do |installment, prechecks|
       precheck = installment.precheck_content_moderation

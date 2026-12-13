@@ -336,6 +336,44 @@ describe Workflow::SaveInstallmentsService do
         expect(workflow.reload.published_at).to be_nil
       end
 
+      it "moderates each submitted email once, before the save, when publishing" do
+        params[:save_action_name] = Workflow::SAVE_AND_PUBLISH_ACTION
+        params[:installments] = [
+          default_installment_params.merge(id: SecureRandom.uuid, name: "Clean email"),
+          default_installment_params.merge(id: SecureRandom.uuid, name: "Another clean email"),
+        ]
+
+        success, _ = described_class.new(seller:, params:, workflow:, preview_email_recipient:).process
+
+        expect(success).to be(true)
+        expect(workflow.reload.published_at).to be_present
+        expect(ContentModeration::ModerateRecordService).to have_received(:check).twice
+      end
+
+      it "moderates the saved email again, and refuses a flagged result, when it differs from what was checked before the save" do
+        upsell_product = create(:product, user: seller, price_cents: 1000)
+        # A new upsell card gets its id while saving, so the stored message is not the one checked up front.
+        message = %(<p>Lorem ipsum</p><upsell-card productid="#{upsell_product.external_id}"></upsell-card>)
+        checked_messages = []
+        allow(ContentModeration::ModerateRecordService).to receive(:check) do |record, _entity_type|
+          checked_messages << record.message
+          ContentModeration::ModerateRecordService::CheckResult.new(passed: checked_messages.size == 1, reasons: ["spam"])
+        end
+        params[:save_action_name] = Workflow::SAVE_AND_PUBLISH_ACTION
+        params[:installments] = [default_installment_params.merge(id: SecureRandom.uuid, name: "Upsell email", message:)]
+
+        success, errors = described_class.new(seller:, params:, workflow:, preview_email_recipient:).process
+
+        expect(success).to be(false)
+        expect(errors.full_messages.first).to include('The email "Upsell email"')
+        expect(checked_messages.size).to eq(2)
+        expect(checked_messages.first).not_to include(" id=")
+        expect(checked_messages.last).to include(" id=")
+        expect(workflow.reload.published_at).to be_nil
+        expect(workflow.installments.alive).to be_empty
+        expect(seller.upsells.count).to eq(0)
+      end
+
       it "rolls back a flagged partial create on a published workflow" do
         published_at = 2.days.ago.change(usec: 0)
         workflow.update!(published_at:, first_published_at: published_at)
