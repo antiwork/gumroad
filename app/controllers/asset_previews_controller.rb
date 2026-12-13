@@ -51,7 +51,7 @@ class AssetPreviewsController < ApplicationController
 
     authorize asset_preview
 
-    if asset_preview.mark_deleted!
+    if mark_preview_deleted_under_product_lock(asset_preview)
       render(json: { success: true, asset_previews: @product.display_asset_previews, active_preview_id: @product.main_preview && @product.main_preview.guid })
     else
       render(json: { success: false })
@@ -59,6 +59,14 @@ class AssetPreviewsController < ApplicationController
   end
 
   private
+    # The product save locks the product row, then writes cover positions. The
+    # delete writes the cover, then `touch: true` writes the product row: the
+    # reverse order, so the two deadlock when they overlap. Take the product row
+    # first here too.
+    def mark_preview_deleted_under_product_lock(asset_preview)
+      @product.with_lock { asset_preview.mark_deleted! }
+    end
+
     def find_product
       e404 unless user_signed_in?
       fetch_product_and_enforce_access

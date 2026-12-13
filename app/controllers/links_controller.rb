@@ -462,6 +462,12 @@ class LinksController < ApplicationController
 
   def update
     authorize @product
+    # Every memo this save builds (permitted params it edits in place, the save
+    # contract, id mappings) is an ivar set after this line; a deadlock replay
+    # drops them so the second attempt starts from the request, not from the
+    # rolled-back attempt.
+    ivars_before_save = instance_variables
+    deadlock_retried = false
     begin
       if custom_html_removal_update?
         with_editor_save_lock_wait_bound do
@@ -817,6 +823,25 @@ class LinksController < ApplicationController
     rescue Link::PermalinkChangedDuringLock
       # Another save changed this product's permalink while ours waited; nothing was written. No lock was
       # contended, so it is not counted as contention.
+      return render_product_save_busy
+    rescue ActiveRecord::Deadlocked => e
+      # MySQL rolled the whole transaction back, so nothing was written. The save
+      # touches many rows (covers, profile sections, pages) that other paths lock
+      # in a different order, so per-table ordering cannot rule a deadlock out.
+      # Replay once, as the API save does; a second deadlock gets the retryable
+      # busy answer instead of the generic "refresh" card.
+      unless deadlock_retried || performed?
+        deadlock_retried = true
+        Rails.logger.info(
+          "[product_editor_save_deadlock_replay] product_id=#{@product.id} seller_id=#{@product.user_id} " \
+          "request_id=#{request.request_id}"
+        )
+        reset_editor_save_attempt!(ivars_before_save)
+        retry
+      end
+      return if performed?
+
+      ErrorNotifier.notify(e, product_id: @product.id, seller_id: @product.user_id, deadlock_replayed: true)
       return render_product_save_busy
     rescue => e
       # Catch-all so an unanticipated failure never leaves the editor's save
@@ -1356,6 +1381,14 @@ class LinksController < ApplicationController
       yield
     ensure
       connection.execute("SET SESSION innodb_lock_wait_timeout = #{previous.to_i}") if previous.present?
+    end
+
+    # Undo what a deadlocked attempt left in memory: reload drops the attributes it
+    # assigned (lock! refuses a dirty record) and the association caches it built,
+    # and every ivar it memoized goes, so the replay recomputes them from params.
+    def reset_editor_save_attempt!(ivars_before_save)
+      (instance_variables - ivars_before_save).each { remove_instance_variable(_1) }
+      @product.reload
     end
 
     def render_product_save_busy

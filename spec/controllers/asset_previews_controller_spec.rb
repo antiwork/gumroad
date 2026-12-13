@@ -175,6 +175,23 @@ describe AssetPreviewsController do
       expect(product.main_preview).to be(nil)
     end
 
+    it "locks the product row before writing the preview, in the order the product save takes them" do
+      statements = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql] }
+      begin
+        delete(:destroy, params: { link_id: product.unique_permalink, id: product.main_preview.guid })
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      product_lock = statements.index { _1.match?(/FROM `links`.*FOR UPDATE/m) }
+      preview_write = statements.index { _1.start_with?("UPDATE `asset_previews`") }
+      expect(product_lock).to be_present
+      expect(preview_write).to be_present
+      expect(product_lock).to be < preview_write
+      expect(product.asset_previews.alive.count).to eq(0)
+    end
+
     it "returns a failed result when the preview does not belong to the product" do
       delete(:destroy, params: { link_id: product.unique_permalink, id: SecureRandom.hex(16), format: :json })
 
