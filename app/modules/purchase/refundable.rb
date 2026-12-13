@@ -11,6 +11,9 @@ class Purchase
     INSUFFICIENT_FUNDS_STRIPE_BALANCE_ERROR_MESSAGE = "The Stripe account holding the funds does not have sufficient funds to process this refund. Try again later or contact support."
     INSUFFICIENT_FUNDS_CREATOR_STRIPE_BALANCE_ERROR_MESSAGE = "Your connected Stripe account does not have sufficient funds to process this refund."
     INSUFFICIENT_FUNDS_PAYPAL_BALANCE_ERROR_MESSAGE = "Your PayPal account does not have sufficient funds to make this refund."
+    INSUFFICIENT_FUNDS_DISCONNECTED_PAYPAL_BALANCE_ERROR_MESSAGE = "This sale was paid into a PayPal account that is no longer connected to Gumroad " \
+                                                                   "(PayPal merchant ID %{merchant_id}). PayPal takes the refund from that account, " \
+                                                                   "so it needs enough funds to cover the refund. Connecting a different PayPal account does not change this."
     ALREADY_REFUNDED_ERROR_MESSAGE = "The payment processor reports this purchase as already refunded. " \
                                      "If the refund is not reflected here, contact support."
     PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE = "The payment processor rejected this refund. " \
@@ -794,7 +797,7 @@ class Purchase
     end
 
     def insufficient_funds_refund_error_message
-      return INSUFFICIENT_FUNDS_PAYPAL_BALANCE_ERROR_MESSAGE unless charge_processor_id == StripeChargeProcessor.charge_processor_id
+      return insufficient_funds_paypal_refund_error_message unless charge_processor_id == StripeChargeProcessor.charge_processor_id
 
       case merchant_account&.holder_of_funds
       when HolderOfFunds::CREATOR
@@ -804,6 +807,17 @@ class Purchase
       else
         INSUFFICIENT_FUNDS_GUMROAD_BALANCE_ERROR_MESSAGE
       end
+    end
+
+    # A PayPal order refund is drawn from the merchant account that received the capture (the
+    # purchase's merchant_account), never from whichever PayPal account the seller has connected now.
+    # When that account has since been disconnected, say so: reconnecting a different account
+    # cannot fund the refund, and "your PayPal account" would point the seller at the wrong one.
+    def insufficient_funds_paypal_refund_error_message
+      return INSUFFICIENT_FUNDS_PAYPAL_BALANCE_ERROR_MESSAGE if merchant_account.nil?
+      return INSUFFICIENT_FUNDS_PAYPAL_BALANCE_ERROR_MESSAGE if merchant_account.alive? && merchant_account.charge_processor_alive?
+
+      format(INSUFFICIENT_FUNDS_DISCONNECTED_PAYPAL_BALANCE_ERROR_MESSAGE, merchant_id: merchant_account.charge_processor_merchant_id)
     end
 
     def reverse_excess_amount_from_stripe_transfer(refund:)
