@@ -149,7 +149,7 @@ describe DeleteUnusedProductFilesArchivesJob do
     it "deletes nothing while the feature flag is off, and logs what it would have deleted" do
       Feature.deactivate(described_class::FEATURE_FLAG)
       expect(Rails.logger).to receive(:info).with(
-        "DeleteUnusedProductFilesArchivesJob dry_run=true never_downloaded=1 would_delete=1 deleted=0 cap_reached=false tracking_window_complete=true"
+        "DeleteUnusedProductFilesArchivesJob dry_run=true never_downloaded=1 would_delete=1 deleted=0 cap_reached=false tracking_window_complete=true post_tracking_window_complete=true"
       )
 
       described_class.new.perform
@@ -166,7 +166,7 @@ describe DeleteUnusedProductFilesArchivesJob do
     it "logs the counts of a live run" do
       folder_archive(updated_at: 90.days.ago, last_downloaded_at: 31.days.ago)
       expect(Rails.logger).to receive(:info).with(
-        "DeleteUnusedProductFilesArchivesJob dry_run=false never_downloaded=1 would_delete=2 deleted=2 cap_reached=false tracking_window_complete=true"
+        "DeleteUnusedProductFilesArchivesJob dry_run=false never_downloaded=1 would_delete=2 deleted=2 cap_reached=false tracking_window_complete=true post_tracking_window_complete=true"
       )
 
       described_class.new.perform

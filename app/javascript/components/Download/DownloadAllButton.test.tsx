@@ -18,11 +18,13 @@ vi.mock("$app/data/products", async (importOriginal) => ({
 }));
 
 const ZIP_PATH = "/d/token/zip";
+const getDropboxFiles = vi.fn<() => Promise<{ url: string; filename: string | null }[]>>();
 
 beforeEach(() => {
   vi.stubGlobal("SSR", false);
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.mocked(getFolderArchiveDownloadUrl).mockReset();
+  getDropboxFiles.mockReset();
 });
 
 afterEach(() => {
@@ -35,7 +37,7 @@ afterEach(() => {
 const renderButton = () =>
   render(
     <>
-      <DownloadAllButton name="Launch files" zip_path={ZIP_PATH} files={[]} />
+      <DownloadAllButton name="Launch files" zip_path={ZIP_PATH} getDropboxFiles={getDropboxFiles} />
       <ZipDownloadTray />
     </>,
   );
@@ -65,4 +67,18 @@ it("says the post's files are too large when the build refuses them", async () =
   fireEvent.click(await screen.findByRole("button", { name: "Download as ZIP" }));
 
   expect(await screen.findByText(postArchiveFailedMessage({ url: null, reason: "too_large" }))).toBeDefined();
+});
+
+it("signs the post's files for Dropbox only when the buyer saves them", async () => {
+  const save = vi.fn();
+  vi.stubGlobal("Dropbox", { save });
+  const files = [{ url: "https://example.com/notes.txt", filename: "notes.txt" }];
+  getDropboxFiles.mockResolvedValue(files);
+  renderButton();
+
+  fireEvent.click(screen.getByRole("button", { name: "Download all" }));
+  expect(getDropboxFiles).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox" }));
+
+  await vi.waitFor(() => expect(save).toHaveBeenCalledWith({ files }));
 });

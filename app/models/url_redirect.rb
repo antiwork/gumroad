@@ -209,21 +209,6 @@ class UrlRedirect < ApplicationRecord
     @_cached_product_files_archives ||= archive_owner.product_files_archives
   end
 
-  # Public: used to pass the list of downloadable files to Dropbox.
-  def product_files_hash
-    alive_product_files.filter_map do |product_file|
-      next if product_file.stream_only?
-
-      url = signed_location_for_file(product_file)
-      next if url.blank?
-
-      {
-        url:,
-        filename: product_file.filename_with_extension
-      }
-    end.to_json
-  end
-
   # The bundle's own files live on the parent link, and the library drops the parent card as soon as
   # a member row survives, so this ZIP is the only surface left that can deliver them.
   def bundle_archive_product_files

@@ -187,7 +187,7 @@ class UrlRedirectPresenter
         android_app_url: ANDROID_APP_STORE_URL,
         download_all_button: product_files.any? && url_redirect.with_product_files.is_a?(Installment) && url_redirect.with_product_files.post_archive_buildable? ? {
           name: url_redirect.with_product_files.name,
-          files: JSON.parse(url_redirect.product_files_hash),
+          file_ids: product_files.filter_map { _1.external_id if _1.archivable? },
         } : nil,
       }
     end

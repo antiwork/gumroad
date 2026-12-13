@@ -567,10 +567,7 @@ describe UrlRedirectPresenter do
         expect(installment.product_files_archives).to be_empty
         expect(instance.download_page_with_content_props[:content][:download_all_button]).to eq(
           name: installment.name,
-          files: [
-            { "filename" => file1.s3_filename, "url" => url_redirect.signed_location_for_file(file1) },
-            { "filename" => file2.s3_filename, "url" => url_redirect.signed_location_for_file(file2) }
-          ]
+          file_ids: [file1.external_id, file2.external_id],
         )
       end
     end
