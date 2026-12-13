@@ -284,6 +284,48 @@ describe Pages::ProfileData do
 
         expect(five_products).to eq(one_product)
       end
+
+      it "does not issue a variant lookup per cover or thumbnail as the catalogue grows" do
+        product = create(:product, user: seller, price_cents: 1000)
+        create(:thumbnail, product:)
+        create(:asset_preview, link: product)
+        warm_variants(seller)
+        one_product = variant_reads { Pages::ProfileData.products(seller.reload) }
+
+        create_list(:product, 4, user: seller, price_cents: 1000).each do |extra|
+          create(:thumbnail, product: extra)
+          create(:asset_preview, link: extra)
+        end
+        warm_variants(seller)
+        five_products = variant_reads { Pages::ProfileData.products(seller.reload) }
+
+        expect(five_products).to eq(one_product)
+      end
+
+      # Rendering a cover asks whether its resized variant has already been processed, which is
+      # one row lookup per image unless the blob arrives with its variant records loaded.
+      def variant_reads(&block)
+        count = 0
+        counter = lambda do |_name, _start, _finish, _id, payload|
+          next if payload[:name] == "SCHEMA" || payload[:cached]
+          count += 1 if payload[:sql].match?(/\bFROM `active_storage_variant_records`/)
+        end
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &block)
+        count
+      end
+
+      # A cover's first render processes its variant, which writes; that one-time cost is not
+      # the N+1 this example is about, so pay it before counting. The retina variant is built
+      # by a worker, so run the worker the way production would.
+      def warm_variants(seller)
+        seller.reload.products.each do |product|
+          product.thumbnail_alive&.url
+          product.display_asset_previews.each do |preview|
+            preview.url
+            ProcessAssetPreviewRetinaWorker.new.perform(preview.id) if preview.should_post_process?
+          end
+        end
+      end
     end
 
     context "product images" do
