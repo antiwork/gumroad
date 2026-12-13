@@ -69,11 +69,11 @@ describe Onetime::ReclassifyOldBundleArchiveSizeFailures do
     archive_count = -> { bundle.product_files_archives.alive.entity_archives.count }
     travel_to(before_cutoff + UrlRedirect::BUNDLE_ARCHIVE_MAX_TOO_LARGE_RETRY_COOLDOWN + 1.hour)
 
-    expect { UrlRedirect.find(purchase.url_redirect.id).bundle_archive }.not_to change { archive_count.call }
+    expect { UrlRedirect.find(purchase.url_redirect.id).request_bundle_archive }.not_to change { archive_count.call }
 
     described_class.process
 
-    expect { UrlRedirect.find(purchase.url_redirect.id).bundle_archive }.to change { archive_count.call }.by(1)
+    expect { UrlRedirect.find(purchase.url_redirect.id).request_bundle_archive }.to change { archive_count.call }.by(1)
   end
 
   it "reads an unrecorded size from S3, as the old worker did" do

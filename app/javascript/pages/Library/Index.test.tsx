@@ -11,6 +11,7 @@ import { UserAgentProvider } from "$app/components/UserAgent";
 import LibraryPage, { Result, SearchParams } from "./Index";
 
 const mocks = vi.hoisted(() => ({
+  getArchiveStatus: vi.fn(),
   routerGet: vi.fn(),
   routerReload: vi.fn(),
   routerReplace: vi.fn(),
@@ -24,6 +25,10 @@ vi.mock("@inertiajs/react", () => ({
 }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 vi.mock("$app/data/library", () => ({ deletePurchasedProduct: vi.fn(), setPurchaseArchived: vi.fn() }));
+vi.mock("$app/data/products", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/data/products")>()),
+  getFolderArchiveDownloadUrl: mocks.getArchiveStatus,
+}));
 // Filters live behind a breakpoint check that reads CSS variables happy-dom doesn't have.
 vi.mock("$app/components/useIsAboveBreakpoint", () => ({ useIsAboveBreakpoint: () => true }));
 
@@ -69,6 +74,7 @@ const defaultProps = (): {
     id: string;
     label: string;
     download_url: string | null;
+    zip_status_url: string | null;
     zip_unavailable_reason: "too_large" | "failed" | null;
     omits_granted_files: boolean;
   }[];
@@ -308,7 +314,7 @@ describe("LibraryPage", () => {
   it("hides the archived-purchases banner as soon as the archived filter is clicked", () => {
     renderPage();
 
-    expect(screen.getByRole("status").textContent).toContain("You have 2 archived purchases");
+    expect(screen.getByText(/You have 2 archived purchases/u).closest("[role=status]")).not.toBeNull();
 
     const archivedLabel = screen.getByText("Show archived only").closest("label");
     if (!archivedLabel) throw new Error("expected the archived filter label");
@@ -316,7 +322,7 @@ describe("LibraryPage", () => {
 
     // The banner invites you into the archive, so it must not survive alongside a ticked
     // "Show archived only" while the request is in flight.
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByText(/You have 2 archived purchases/u)).toBeNull();
   });
 
   it("keeps the newer click's params when a superseded visit settles", () => {
@@ -380,6 +386,7 @@ describe("LibraryPage", () => {
         id: "b1",
         label: "Bundle One",
         download_url: "/d/bundle-token/download_archive",
+        zip_status_url: null,
         zip_unavailable_reason: null,
         omits_granted_files: false,
       },
@@ -393,16 +400,27 @@ describe("LibraryPage", () => {
     expect(link.getAttribute("href")).toBe("/d/bundle-token/download_archive");
   });
 
-  it("shows the bundle ZIP preparation state while the archive is being generated", () => {
+  it("builds the bundle ZIP on click and shows it in the download tray, promising an email for a large one", async () => {
+    mocks.getArchiveStatus.mockResolvedValue({ url: null, status: "preparing", progress: 0.4, email: true });
     const props = defaultProps();
     props.bundle_downloads = [
-      { id: "b1", label: "Bundle One", download_url: null, zip_unavailable_reason: null, omits_granted_files: false },
+      {
+        id: "b1",
+        label: "Bundle One",
+        download_url: null,
+        zip_status_url: "/zip/bundle-token.json",
+        zip_unavailable_reason: null,
+        omits_granted_files: false,
+      },
     ];
     renderPage(props);
 
-    const button = screen.getByRole("button", { name: /Preparing ZIP/u });
-    if (!(button instanceof HTMLButtonElement)) throw new Error("expected a button");
-    expect(button.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /Download all/u }));
+
+    const card = await screen.findByRole("group", { name: "Bundle One.zip" });
+    await waitFor(() => expect(card.textContent).toContain("40%"));
+    expect(card.textContent).toContain("We'll also email you a link when it's ready.");
+    expect(mocks.getArchiveStatus).toHaveBeenCalledWith("/zip/bundle-token.json", expect.any(AbortSignal));
   });
 
   it("explains a ZIP that is too large instead of dropping the block or promising a ZIP", () => {
@@ -412,6 +430,7 @@ describe("LibraryPage", () => {
         id: "b1",
         label: "Bundle One",
         download_url: null,
+        zip_status_url: null,
         zip_unavailable_reason: "too_large",
         omits_granted_files: false,
       },
@@ -419,7 +438,7 @@ describe("LibraryPage", () => {
     renderPage(props);
 
     expect(screen.getByText(/too large to download as one ZIP file/u)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Preparing ZIP/u })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Download all/u })).toBeNull();
     expect(screen.queryByRole("link", { name: /Download all/u })).toBeNull();
   });
 
@@ -430,6 +449,7 @@ describe("LibraryPage", () => {
         id: "b1",
         label: "Bundle One",
         download_url: null,
+        zip_status_url: null,
         zip_unavailable_reason: "failed",
         omits_granted_files: false,
       },
@@ -437,7 +457,7 @@ describe("LibraryPage", () => {
     renderPage(props);
 
     expect(screen.getByText(/We could not prepare a ZIP file for/u)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Preparing ZIP/u })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Download all/u })).toBeNull();
   });
 
   it("keeps the Download all link and says some files are only on the products", () => {
@@ -447,6 +467,7 @@ describe("LibraryPage", () => {
         id: "b1",
         label: "Bundle One",
         download_url: "/d/bundle-token/download_archive",
+        zip_status_url: null,
         zip_unavailable_reason: null,
         omits_granted_files: true,
       },

@@ -139,4 +139,12 @@ class CustomerMailerPreview < ActionMailer::Preview
     purchase = Purchase.joins(:url_redirect).last
     CustomerMailer.files_ready_for_download(purchase&.id)
   end
+
+  def zip_ready
+    CustomerMailer.zip_ready(UrlRedirect.where.not(purchase_id: nil).last&.id)
+  end
+
+  def zip_failed
+    CustomerMailer.zip_failed(UrlRedirect.where.not(purchase_id: nil).last&.id)
+  end
 end

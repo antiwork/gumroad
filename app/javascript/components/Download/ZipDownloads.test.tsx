@@ -138,6 +138,33 @@ it("keeps trying through a run of dropped requests, waiting longer between each"
   expect(requestedUrls).toEqual([READY_URL]);
 });
 
+it("says a large ZIP will also be emailed, and hands over to the email instead of failing at the time limit", async () => {
+  fetchStatus.mockResolvedValue({ ...preparing(0.2), email: true });
+  render(<ZipDownloadTray />);
+  start();
+  await flush();
+
+  const card = screen.getByRole("group", { name: "Folder.zip" });
+  expect(card.textContent).toContain("We'll also email you a link when it's ready.");
+
+  await vi.advanceTimersByTimeAsync(ZIP_GIVE_UP_AFTER_MS + 10_000);
+
+  expect(card.textContent).toContain("Still zipping. We'll email you a link when it's ready.");
+  expect(within(card).queryByRole("button", { name: "Try again" })).toBeNull();
+  const callsAfterHandover = fetchStatus.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(fetchStatus).toHaveBeenCalledTimes(callsAfterHandover);
+});
+
+it("shows the failure message the caller passes", async () => {
+  fetchStatus.mockResolvedValue({ url: null, status: "failed", reason: "too_large" });
+  render(<ZipDownloadTray />);
+  start({ failedMessage: (status) => (status.reason === "too_large" ? "Bundle too large" : "Bundle failed") });
+  await flush();
+
+  expect(screen.getByRole("group", { name: "Folder.zip" }).textContent).toContain("Bundle too large");
+});
+
 it("gives up after the time limit, and starts over when the buyer asks to try again", async () => {
   render(<ZipDownloadTray />);
   start();
