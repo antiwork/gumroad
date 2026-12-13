@@ -43,7 +43,7 @@ class ProductFilesArchive < ApplicationRecord
   # Longer than the gap before the build's last Sidekiq retry, so a failed row those retries may
   # still turn ready is never replaced.
   FAILED_REBUILD_COOLDOWN = 15.minutes
-  # The cooldown doubles with each failure in FAILED_REBUILD_WINDOW, so a folder that can never be
+  # The cooldown doubles with each failure in FAILED_REBUILD_WINDOW, so a ZIP that can never be
   # built settles at one attempt a day however often it is polled.
   MAX_FAILED_REBUILD_COOLDOWN = 24.hours
   FAILED_REBUILD_WINDOW = 1.week
@@ -56,6 +56,7 @@ class ProductFilesArchive < ApplicationRecord
   scope :ready, -> { where(product_files_archive_state: "ready") }
   scope :folder_archives, -> { where.not(folder_id: nil) }
   scope :entity_archives, -> { where(folder_id: nil) }
+  scope :post_archives, -> { where.not(installment_id: nil) }
 
   delegate :user, to: :with_product_files_owner
 
@@ -79,8 +80,12 @@ class ProductFilesArchive < ApplicationRecord
     folder_id.present?
   end
 
+  def post_archive?
+    installment_id.present?
+  end
+
   def on_demand?
-    folder_archive? || link&.is_bundle?
+    folder_archive? || post_archive? || link&.is_bundle?
   end
 
   def with_product_files_owner
@@ -95,12 +100,25 @@ class ProductFilesArchive < ApplicationRecord
   end
 
   def self.request_folder_archive(owner, folder_id)
-    archives = owner.product_files_archives
-    archive = archives.latest_ready_folder_archive(folder_id)
+    request_archive(owner, folder_id, owner.product_files_archives.folder_archives.alive.where(folder_id:))
+  end
+
+  # A post save takes no lock on the post, so it can race a build and leave a ZIP of the old files.
+  # Saves don't drop a post's ZIP; a stale one is caught here, before it is served.
+  def self.request_post_archive(post)
+    alive_archives = post.product_files_archives.entity_archives.alive
+    ready = alive_archives.ready.last
+    ready.mark_deleted! if ready&.needs_updating?(post.product_files.alive)
+    request_archive(post, nil, alive_archives)
+  end
+
+  # Returns [ready archive or nil, poll status].
+  def self.request_archive(owner, folder_id, alive_archives)
+    archive = alive_archives.ready.last
     unless archive
       GenerateProductFilesArchivesJob.enqueue_for(owner, folder_id)
       # The build can finish after the first lookup. Use this row for both the URL and the status.
-      archive = archives.folder_archives.alive.where(folder_id:).last
+      archive = alive_archives.last
     end
     return [archive, { status: "ready", progress: 1.0 }] if archive&.ready?
 
@@ -111,6 +129,7 @@ class ProductFilesArchive < ApplicationRecord
     pending = (archive.nil? || archive.failed_rebuild_due?) && GenerateProductFilesArchivesJob.queued_for?(owner, folder_id)
     [nil, { status: pending ? "preparing" : "failed", progress: nil }]
   end
+  private_class_method :request_archive
 
   # Where a build that has not produced a ZIP stands, for a poll. Nil when it is ready (the caller
   # serves it) or failed with no Sidekiq retry coming.
@@ -177,9 +196,9 @@ class ProductFilesArchive < ApplicationRecord
     end
   end
 
-  # A failed folder ZIP stops blocking a new build once its cooldown has passed.
+  # A failed folder or post ZIP stops blocking a new build once its cooldown has passed.
   def failed_rebuild_due?
-    return false unless failed? && folder_archive?
+    return false unless failed? && (folder_archive? || post_archive?)
     return false if updated_at > FAILED_REBUILD_COOLDOWN.ago
 
     failures = self.class.where(link_id:, variant_id:, installment_id:, folder_id:, product_files_archive_state: "failed")
@@ -260,7 +279,7 @@ class ProductFilesArchive < ApplicationRecord
     def enqueue_initial_zip_archive!
       generate_zip_archive!
     rescue *ProductFile::EXPECTED_ENQUEUE_ERRORS
-      if folder_archive? || @requested_by_buyer
+      if folder_archive? || post_archive? || @requested_by_buyer
         # Buyer polls retry failed rows. A bundle edit retries its own queueing row after commit.
         with_lock { mark_failed! if alive? && queueing? }
       end

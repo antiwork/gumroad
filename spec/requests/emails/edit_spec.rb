@@ -508,7 +508,7 @@ describe("Email Editing Flow", :js, :elasticsearch_wait_for_refresh, type: :syst
     new_window.close
   end
 
-  it "generates a new product files archive when the email name is changed" do
+  it "builds no ZIP on save, and names the one built on request after the post's new title" do
     follower_installment = create(:follower_installment, seller: seller, published_at: "2021-01-02 12:00")
     create(:active_follower, user: seller)
 
@@ -517,8 +517,12 @@ describe("Email Editing Flow", :js, :elasticsearch_wait_for_refresh, type: :syst
     expect(page).to have_radio_button("Followers only", checked: true)
     fill_in "Title", with: "Updated Follower Post", fill_options: { clear: :backspace }
     click_on "Save"
-    wait_until_true { follower_installment.reload.product_files_archives.alive.any? }
-    expect(follower_installment.reload.product_files_archives.alive.sole.url.split("/").last).to eq("Updated_Follower_Post.zip")
+    expect(page).to have_alert(text: "Changes saved!")
+    expect(follower_installment.reload.product_files_archives.alive).to be_empty
+
+    ProductFilesArchive.request_post_archive(follower_installment)
+    GeneratePostArchiveJob.drain
+    expect(follower_installment.product_files_archives.alive.sole.url.split("/").last).to eq("Updated_Follower_Post.zip")
   end
 
   it "allows choosing which profile post sections to show an audience post in" do

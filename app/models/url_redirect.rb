@@ -157,6 +157,14 @@ class UrlRedirect < ApplicationRecord
     request_folder_archive(folder_id).first
   end
 
+  # Returns [ready archive or nil, poll status], like request_folder_archive.
+  def request_post_archive
+    post = with_product_files
+    return [nil, { status: "failed", progress: nil }] unless post.is_a?(Installment) && post.post_archive_buildable?
+
+    ProductFilesArchive.request_post_archive(post)
+  end
+
   def request_folder_archive(folder_id)
     return [nil, { status: "failed", progress: nil }] if with_product_files.has_stampable_pdfs?
 

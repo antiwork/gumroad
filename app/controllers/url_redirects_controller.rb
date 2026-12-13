@@ -166,13 +166,15 @@ class UrlRedirectsController < ApplicationController
 
     if folder_id
       archive, status = @url_redirect.request_folder_archive(folder_id)
+    elsif @url_redirect.with_product_files.is_a?(Installment)
+      archive, status = @url_redirect.request_post_archive
     else
       archive = @url_redirect.entity_archive
     end
 
     if request.format.json?
       url = url_redirect_download_archive_url(params[:id], folder_id:) if archive.present?
-      status[:filename] = archive.s3_filename if folder_id && archive
+      status[:filename] = archive.s3_filename if status && archive
       render json: { url:, **status.to_h }
     else
       if archive.nil?
@@ -509,7 +511,7 @@ class UrlRedirectsController < ApplicationController
         allow_other_host: true
       )
       create_consumption_event!(event_type)
-      archive.record_download! if archive.folder_archive?
+      archive.record_download! if archive.on_demand?
     rescue Aws::S3::Errors::NotFound
       archive.mark_in_progress!
       archive.generate_zip_archive!

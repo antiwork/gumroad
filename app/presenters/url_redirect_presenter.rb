@@ -185,7 +185,8 @@ class UrlRedirectPresenter
         community_chat_url:,
         ios_app_url: IOS_APP_STORE_URL,
         android_app_url: ANDROID_APP_STORE_URL,
-        download_all_button: product_files.any? && url_redirect.with_product_files&.is_a?(Installment) && url_redirect.with_product_files&.is_downloadable? && url_redirect.entity_archive ? {
+        download_all_button: product_files.any? && url_redirect.with_product_files.is_a?(Installment) && url_redirect.with_product_files.post_archive_buildable? ? {
+          name: url_redirect.with_product_files.name,
           files: JSON.parse(url_redirect.product_files_hash),
         } : nil,
       }

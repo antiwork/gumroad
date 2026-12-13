@@ -1323,9 +1323,11 @@ describe UrlRedirectsController, inertia: true do
     it "redirects to the download URL for the requested installment archive when the format is HTML" do
       installment = create(:follower_installment, seller: create(:follower, follower_user_id: create(:user).id).user)
       token = create(:installment_url_redirect, installment:).token
-      archive = installment.product_files_archives.new(product_files_archive_state: "ready")
+      archive = installment.product_files_archives.new(product_files: installment.product_files.alive.to_a)
       archive.set_url_if_not_present
       archive.save!
+      archive.mark_in_progress!
+      archive.mark_ready!
 
       allow(controller).to(
         receive(:signed_download_url_for_s3_key_and_filename)
@@ -1336,6 +1338,41 @@ describe UrlRedirectsController, inertia: true do
 
       expect(response).to redirect_to("https://example.com/the-entity-zip-url")
       expect(ConsumptionEvent.where(event_type: ConsumptionEvent::EVENT_TYPE_DOWNLOAD_ALL).count).to eq(1)
+    end
+
+    # A post's ZIP is built only when asked for, like a folder's.
+    context "for a post with files" do
+      let(:seller_post) { create(:follower_installment, seller: create(:follower, follower_user_id: create(:user).id).user) }
+      let(:token) { create(:installment_url_redirect, installment: seller_post).token }
+
+      it "starts the build on the first poll and serves the ZIP once it is ready" do
+        get :download_archive, format: :json, params: { id: token }
+        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing", "progress" => nil)
+        expect(GeneratePostArchiveJob.jobs.map { _1["args"] }).to eq([[seller_post.id]])
+
+        GeneratePostArchiveJob.drain
+        archive = seller_post.product_files_archives.alive.sole
+        archive.mark_in_progress!
+        archive.mark_ready!
+
+        get :download_archive, format: :json, params: { id: token }
+        expect(response.parsed_body).to eq("url" => url_redirect_download_archive_url(token), "status" => "ready", "progress" => 1.0, "filename" => archive.s3_filename)
+
+        allow(controller).to receive(:signed_download_url_for_s3_key_and_filename).with(archive.s3_key, archive.s3_filename).and_return("https://example.com/post.zip")
+        get :download_archive, format: :html, params: { id: token }
+        expect(response).to redirect_to("https://example.com/post.zip")
+        expect(archive.reload.last_downloaded_at).to be_present
+      end
+
+      it "fails the poll when none of the post's files can be zipped" do
+        seller_post.product_files.each(&:mark_deleted!)
+        create(:streamable_video, link: nil, installment: seller_post, stream_only: true)
+
+        get :download_archive, format: :json, params: { id: token }
+
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
+        expect(GeneratePostArchiveJob.jobs.size).to eq(0)
+      end
     end
 
     it "returns the download URL for the requested folder archive" do

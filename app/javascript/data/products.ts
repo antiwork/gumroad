@@ -78,6 +78,11 @@ export const folderArchiveFailedMessage = (archive: FolderArchiveStatus) =>
     ? "This folder is too large to download as a ZIP. Please download the files one by one instead."
     : "We couldn't prepare this ZIP. Please download the files one by one instead.";
 
+export const postArchiveFailedMessage = (archive: FolderArchiveStatus) =>
+  archive.reason === "too_large"
+    ? "These files are too large to download as a ZIP. Please download them one by one instead."
+    : folderArchiveFailedMessage(archive);
+
 export const bundleArchiveFailedMessage = (archive: FolderArchiveStatus) =>
   archive.reason === "too_large"
     ? "This bundle is too large to download as one ZIP. Please download its products one by one instead."
