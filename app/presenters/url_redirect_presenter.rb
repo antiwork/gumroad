@@ -14,8 +14,12 @@ class UrlRedirectPresenter
 
   attr_reader :url_redirect, :logged_in_user, :product, :purchase
 
-  def initialize(url_redirect:, logged_in_user: nil)
+  # `buyer_verified:` says whether the request has cleared the email gate. The confirm page never
+  # has; the expired, rental-expired and inactive-membership pages are reached by the token alone,
+  # so their caller passes what the gate would decide. Left nil, it follows the reason code.
+  def initialize(url_redirect:, logged_in_user: nil, buyer_verified: nil)
     @url_redirect = url_redirect
+    @buyer_verified = buyer_verified
     @logged_in_user = logged_in_user
     @product = url_redirect.referenced_link
     @purchase = url_redirect.purchase
@@ -50,10 +54,8 @@ class UrlRedirectPresenter
     }.merge(download_page_layout_props).merge(extra_props)
   end
 
-  # `buyer_verified:` says whether the request has cleared the email gate. The confirm page never
-  # has; the expired, rental-expired and inactive-membership pages are reached by the token alone,
-  # so their caller passes what the gate would decide.
-  def download_page_without_content_props(extra_props = {}, buyer_verified: nil)
+  def download_page_without_content_props(extra_props = {})
+    buyer_verified = @buyer_verified
     buyer_verified = extra_props[:content_unavailability_reason_code] != CONTENT_UNAVAILABILITY_REASON_CODES[:email_confirmation_required] if buyer_verified.nil?
     download_page_layout_props(buyer_verified:).merge(extra_props)
   end

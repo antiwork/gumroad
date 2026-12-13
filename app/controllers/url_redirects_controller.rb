@@ -793,7 +793,7 @@ class UrlRedirectsController < ApplicationController
       extra_props = common_props.merge(content_unavailability_reason_code:)
       purchase = @url_redirect.purchase
       buyer_verified = purchase&.is_test_purchase? ? test_purchase_viewer? : buyer_email_gate_cleared?(purchase)
-      UrlRedirectPresenter.new(url_redirect: @url_redirect, logged_in_user:).download_page_without_content_props(extra_props, buyer_verified:)
+      UrlRedirectPresenter.new(url_redirect: @url_redirect, logged_in_user:, buyer_verified:).download_page_without_content_props(extra_props)
     end
 
     def common_props
