@@ -345,6 +345,73 @@ describe SslCertificates::Generate do
       end
     end
 
+    context "when a name points to Gumroad but did not resolve to Gumroad yet" do
+      before do
+        allow(@obj).to receive(:can_order_certificates?).and_return(true)
+        allow_any_instance_of(CustomDomainVerificationService)
+          .to receive(:domains_pointed_to_gumroad)
+          .and_return(["example.com", "www.example.com"])
+        allow_any_instance_of(CustomDomainVerificationService)
+          .to receive(:domains_resolving_to_gumroad)
+          .and_return(["www.example.com"])
+        allow(@obj).to receive(:generate_certificate).with("www.example.com").and_return(true)
+      end
+
+      it "schedules another order to cover the name once it resolves" do
+        allow_any_instance_of(CustomDomainVerificationService)
+          .to receive(:has_valid_ssl_certificate_for?).with("example.com").and_return(false)
+
+        @obj.process
+
+        expect(@custom_domain.reload.ssl_certificate_issued_at).to be_present
+        job = GenerateSslCertificate.jobs.last
+        expect(job["args"]).to eq([@custom_domain.id])
+        expect(job["at"]).to be_within(5).of(described_class::UNRESOLVED_NAME_RECHECK_DELAY.from_now.to_f)
+      end
+
+      it "schedules nothing when that name already has a certificate" do
+        allow_any_instance_of(CustomDomainVerificationService)
+          .to receive(:has_valid_ssl_certificate_for?).with("example.com").and_return(true)
+
+        expect { @obj.process }.not_to change { GenerateSslCertificate.jobs.size }
+      end
+
+      it "on the follow-up, orders the name that now resolves" do
+        allow_any_instance_of(CustomDomainVerificationService)
+          .to receive(:has_valid_ssl_certificate_for?).with("example.com").and_return(false)
+        @obj.process
+
+        follow_up = described_class.new(@custom_domain.reload)
+        allow_any_instance_of(CustomDomainVerificationService)
+          .to receive(:domains_resolving_to_gumroad)
+          .and_return(["example.com", "www.example.com"])
+        allow_any_instance_of(CustomDomainVerificationService)
+          .to receive(:has_valid_ssl_certificate_for?).with("www.example.com").and_return(true)
+        expect(follow_up).to receive(:generate_certificate).with("example.com").and_return(true)
+        allow(follow_up).to receive(:generate_certificate).with("www.example.com").and_return(true)
+
+        expect { follow_up.process }.not_to change { GenerateSslCertificate.jobs.size }
+        expect(@custom_domain.reload).to be_routable
+      end
+    end
+
+    context "when every name that points to Gumroad resolves to Gumroad" do
+      before do
+        allow(@obj).to receive(:can_order_certificates?).and_return(true)
+        allow_any_instance_of(CustomDomainVerificationService)
+          .to receive(:domains_pointed_to_gumroad)
+          .and_return(["example.com", "www.example.com"])
+        allow_any_instance_of(CustomDomainVerificationService)
+          .to receive(:domains_resolving_to_gumroad)
+          .and_return(["example.com", "www.example.com"])
+        allow(@obj).to receive(:generate_certificate).and_return(true)
+      end
+
+      it "schedules no follow-up order" do
+        expect { @obj.process }.not_to change { GenerateSslCertificate.jobs.size }
+      end
+    end
+
     context "when the certificate generation fails" do
       before do
         allow_any_instance_of(described_class).to receive(:can_order_certificates?).and_return(true)
