@@ -325,7 +325,9 @@ export const WithContent = ({
               >
                 <PageIcon iconKey={pageIcons[index] ?? "text-only"} />
                 {/* dir="auto" lets an RTL page title pick its own direction. */}
-                <span className="flex-1" dir="auto">{page.title ?? "Untitled"}</span>
+                <span className="flex-1" dir="auto">
+                  {page.title ?? "Untitled"}
+                </span>
               </PageListItem>
             ))}
           </PageList>
