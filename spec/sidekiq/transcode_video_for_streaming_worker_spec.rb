@@ -458,6 +458,37 @@ describe TranscodeVideoForStreamingWorker do
               expect(copy.reload.is_transcoded_for_hls).to be(true)
             end
 
+            it "keeps the fallback for an overlapping submission that GRMC accepted" do
+              described_class.new.perform(product_file.id)
+              submitted = create(:transcoded_video, streamable: product_file, original_video_key: product_file.s3_key,
+                                                    state: "processing", via_grmc: true, job_id: "accepted")
+              described_class.perform_in(24.hours, product_file.id, ProductFile.name, described_class::MEDIACONVERT, true)
+
+              travel(described_class::GRMC_RETRY_DELAY)
+              described_class.perform_one
+              expect(product_file.transcoded_videos.sole).to eq(submitted)
+              expect(submitted.reload).to be_processing
+
+              travel(24.hours)
+              described_class.perform_one
+              expect(submitted.reload).to be_error
+              expect(TranscodedVideo.processing.sole.job_id).to eq("abc-123")
+            end
+
+            it "keeps retrying when an overlapping submission still has no job ID" do
+              described_class.new.perform(product_file.id)
+              create(:transcoded_video, streamable: product_file, original_video_key: product_file.s3_key,
+                                        state: "processing", job_id: nil)
+              travel(described_class::GRMC_RETRY_DELAY)
+              described_class.perform_one
+
+              expect(described_class.jobs.size).to eq(1)
+              stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status: 200, body: { job_id: "recovered" }.to_json)
+              travel(described_class::GRMC_RETRY_DELAY)
+              described_class.perform_one
+              expect(TranscodedVideo.last!.job_id).to eq("recovered")
+            end
+
             it "ignores the old MediaConvert fallback while a replacement video waits" do
               stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status: 200, body: { job_id: "old" }.to_json)
               described_class.new.perform(product_file.id)

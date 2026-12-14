@@ -48,20 +48,24 @@ class TranscodeVideoForStreamingWorker
 
       return if streamable.deleted?
 
-      waits = streamable.transcoded_videos.alive.where(state: "waiting_for_grmc")
+      videos = streamable.transcoded_videos.alive
+      current = videos.where(original_video_key: streamable.s3_key)
       if transcoder.is_a?(Hash)
-        waiting = waits.find_by(id: transcoder.fetch("grmc_retry_id"))
+        waiting = videos.find_by(id: transcoder.fetch("grmc_retry_id"), state: "waiting_for_grmc")
         return unless waiting
         return waiting.mark_error if waiting.original_video_key != streamable.s3_key
+
+        # Only a confirmed submission can take over this retry. A provisional row still needs the grace check below.
+        return waiting.destroy! if current.completed.exists? || current.processing.where.not(job_id: nil).exists?
 
         transcoder = waiting.created_at <= GRMC_WAIT_LIMIT.ago ? MEDIACONVERT : GRMC
       else
         # A previous source can still have a 24-hour MediaConvert fallback in the queue.
-        return if waits.exists?(original_video_key: streamable.s3_key)
+        return if current.exists?(state: "waiting_for_grmc")
+        return unless streamable.attempt_to_transcode?(allowed_when_processing:)
       end
 
-      return unless streamable.attempt_to_transcode?(allowed_when_processing:)
-      streamable.transcoded_videos.alive.processing.find_each(&:mark_error) if allowed_when_processing
+      videos.processing.find_each(&:mark_error) if allowed_when_processing
 
       if streamable.transcodable?
         result = create_hls_transcode_job(streamable, streamable.s3_key, streamable.height, transcoder, waiting:)
