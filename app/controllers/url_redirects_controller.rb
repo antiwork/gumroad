@@ -356,13 +356,7 @@ class UrlRedirectsController < ApplicationController
     if purchase && user_signed_in? && purchase.purchaser.present? && logged_in_user != purchase.purchaser && !viewer_owns_subscription?(purchase) && !logged_in_user.is_team_member?
       return e404_json
     end
-    if purchase.present? && @url_redirect.has_been_seen && @url_redirect.imported_customer.blank?
-      identity_verified = cookies.encrypted[:confirmed_redirect] == @url_redirect.token ||
-                          viewer_owns_subscription?(purchase) ||
-                          (purchase.purchaser.present? && purchase.purchaser == logged_in_user) ||
-                          purchase.ip_address == request.remote_ip
-      return e404_json if !identity_verified
-    end
+    return e404_json if !buyer_email_gate_cleared?(purchase)
 
     @product_file = @url_redirect.product_file(params[:file_external_id])
     return render json: { success: false, error: "File not found" }, status: :not_found if @product_file.nil?
@@ -687,13 +681,7 @@ class UrlRedirectsController < ApplicationController
       # Confirmation asks for the purchase's own email, which a transferred membership's new owner
       # does not have — so clearing the gate above without clearing this one would only move them
       # from one dead end to another on any renewal the previous owner had already opened.
-      if cookies.encrypted[:confirmed_redirect] == @url_redirect.token || viewer_owns_subscription ||
-         (purchase && ((purchase.purchaser && purchase.purchaser == logged_in_user) || purchase.ip_address == request.remote_ip))
-        return
-      end
-
-      return if @url_redirect.imported_customer.present?
-      return if !@url_redirect.has_been_seen || @url_redirect.purchase.nil?
+      return if buyer_email_gate_cleared?(purchase)
 
       forwardable_query_params = { id: @url_redirect.token, destination: params[:action] }
       forwardable_query_params[:display] = params[:display] if params[:display].present?
@@ -815,10 +803,27 @@ class UrlRedirectsController < ApplicationController
       content_name.present? ? "#{content_name} - #{suffix}" : suffix
     end
 
+    # True once the request has shown it comes from the buyer: the confirmed-email cookie, the
+    # signed-in purchaser or subscription owner, or the purchase's IP. A link that has never been
+    # opened, an imported customer and a url_redirect without a purchase need no proof.
+    def buyer_email_gate_cleared?(purchase)
+      return true if purchase.nil? || !@url_redirect.has_been_seen || @url_redirect.imported_customer.present?
+
+      cookies.encrypted[:confirmed_redirect] == @url_redirect.token ||
+        viewer_owns_subscription?(purchase) ||
+        (purchase.purchaser.present? && purchase.purchaser == logged_in_user) ||
+        purchase.ip_address == request.remote_ip
+    end
+
+    # The expired, rental-expired and inactive-membership pages are reached by the token alone,
+    # before the email gate, so they hold back the buyer's email and its digest unless the request
+    # would clear the gate.
     def unavailable_page_props(reason_code)
       content_unavailability_reason_code = UrlRedirectPresenter::CONTENT_UNAVAILABILITY_REASON_CODES[reason_code]
       extra_props = common_props.merge(content_unavailability_reason_code:)
-      UrlRedirectPresenter.new(url_redirect: @url_redirect, logged_in_user:).download_page_without_content_props(extra_props)
+      purchase = @url_redirect.purchase
+      buyer_verified = purchase&.is_test_purchase? ? test_purchase_viewer? : buyer_email_gate_cleared?(purchase)
+      UrlRedirectPresenter.new(url_redirect: @url_redirect, logged_in_user:, buyer_verified:).download_page_without_content_props(extra_props)
     end
 
     def common_props
