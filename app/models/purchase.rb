@@ -690,6 +690,10 @@ class Purchase < ApplicationRecord
             34 => :indian_card_mandate_missing,
             35 => :indian_card_mandate_inactive,
             36 => :indian_card_mandate_pending,
+            # Set on an original subscription purchase whose offer code was applied by a plan change or
+            # restart, not carried over from the previous plan. A limited-duration code counts its billing
+            # cycles from this purchase (see Subscription#discount_applies_to_next_charge?).
+            37 => :is_discount_duration_start,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false

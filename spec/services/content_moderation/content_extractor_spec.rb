@@ -39,7 +39,9 @@ RSpec.describe ContentModeration::ContentExtractor do
     it "extracts product text and image URLs" do
       result = extractor.extract_from_product(product)
 
-      expect(result.text).to include("Name: Moderated Product")
+      expect(result.text).to start_with("Moderated Product ")
+      expect(result.text).not_to include("Name:")
+      expect(result.text).not_to include("Description:")
       expect(result.text).to include("Main description")
       expect(result.text).to include("Rich content body")
       expect(result.image_urls).to include(cover_preview.url(style: :original))

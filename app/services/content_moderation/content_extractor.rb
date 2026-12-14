@@ -54,7 +54,12 @@ class ContentModeration::ContentExtractor
 
   def extract_from_product(product)
     description_text = Nokogiri::HTML(product.description.to_s).text
-    text = "Name: #{product.name} Description: #{description_text} " + rich_content_text(product.alive_rich_contents)
+    # Unlabelled on purpose: wrapping benign copy in "Name: ... Description: ..."
+    # was enough on its own to push the moderation classifier over the
+    # sexual/minors threshold for a listing whose name and description were each
+    # compliant, alone and joined plainly. The labels add nothing a classifier
+    # needs, so the parts are joined as the buyer reads them.
+    text = [product.name, description_text, rich_content_text(product.alive_rich_contents)].map(&:to_s).reject(&:blank?).join(" ")
     text = strip_seller_first_party_urls(text, product.user)
     Result.new(text: text, image_urls: product_image_urls(product))
   end

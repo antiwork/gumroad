@@ -83,8 +83,13 @@ class Pages::ProfileData
     seller.products.alive.not_archived.not_draft
           # Prices resolve through prices and variants, so the same preload the price map uses
           # keeps `price_formatted_verbose` from costing a query per product on an uncached rebuild.
-          .includes(:thumbnail_alive, :alive_prices, :skus,
-                    display_asset_previews: { file_attachment: :blob },
+          # The variant_records leg is the same kind of load: `AssetPreview#url` asks whether the
+          # retina variant has been processed and `Thumbnail#url` asks for its resized variant, and
+          # each of those is one row lookup unless the blob's variant records came with the blob.
+          # SitemapService carries the identical preload for the identical reason.
+          .includes(:alive_prices, :skus,
+                    thumbnail_alive: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } },
+                    display_asset_previews: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } },
                     tiers: :alive_prices,
                     variant_categories_alive: :alive_variants, alive_variants: :alive_prices)
           .order(created_at: :desc, id: :desc).offset(offset).limit(limit).map do |product|

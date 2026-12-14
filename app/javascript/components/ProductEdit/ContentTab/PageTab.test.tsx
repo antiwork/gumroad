@@ -45,3 +45,23 @@ describe("PageTab move handle", () => {
     expect(renderHandle().matches("[aria-grabbed]")).toBe(true);
   });
 });
+
+describe("PageTab title", () => {
+  it("lets the title pick its own text direction, so an RTL title keeps its numbers in place", () => {
+    const { container } = render(
+      <PageTab
+        page={{ ...page, title: "بناء العلامة الشخصية 1" }}
+        selected={false}
+        dragging={false}
+        renaming={false}
+        setRenaming={() => {}}
+        icon="text-only"
+        onClick={() => {}}
+        onUpdate={() => {}}
+        onDelete={() => {}}
+      />,
+    );
+
+    expect(container.querySelector("[dir='auto']")?.textContent).toBe("بناء العلامة الشخصية 1");
+  });
+});

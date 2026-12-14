@@ -1,4 +1,4 @@
-import { Blob, DirectUpload } from "@rails/activestorage";
+import { Blob, DirectUpload, DirectUploadDelegate } from "@rails/activestorage";
 
 // `DirectUpload` gives up on the first failure and, in its store-file step, calls back with a plain
 // string (`Error storing "cover.png". Status: 0`) rather than an Error — so `error.message` reads as
@@ -14,20 +14,40 @@ export const uploadErrorMessage = (error: unknown): string => {
   return FALLBACK_MESSAGE;
 };
 
-const uploadOnce = (file: File, url: string): Promise<Blob> =>
+// Fraction of the file's bytes sent to storage, from 0 to 1. `DirectUpload` first hashes the whole
+// file in the browser and reports nothing while it does, so the first call comes when the bytes start
+// to move.
+export type UploadProgressHandler = (fraction: number) => void;
+
+const uploadOnce = (file: File, url: string, onProgress?: UploadProgressHandler): Promise<Blob> =>
   new Promise((resolve, reject) => {
-    new DirectUpload(file, url).create((error, blob) => {
+    const delegate: DirectUploadDelegate | undefined = onProgress
+      ? {
+          directUploadWillStoreFileWithXHR: (xhr: XMLHttpRequest) => {
+            onProgress(0);
+            xhr.upload.addEventListener("progress", (event) => {
+              if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+            });
+          },
+        }
+      : undefined;
+    new DirectUpload(file, url, delegate).create((error, blob) => {
       if (error) reject(error);
       else resolve(blob);
     });
   });
 
-export const uploadFileWithRetry = async (file: File, url: string, attempts = DEFAULT_ATTEMPTS): Promise<Blob> => {
+export const uploadFileWithRetry = async (
+  file: File,
+  url: string,
+  attempts = DEFAULT_ATTEMPTS,
+  onProgress?: UploadProgressHandler,
+): Promise<Blob> => {
   const total = Math.max(1, attempts);
   let lastError: unknown = null;
   for (let attempt = 1; attempt <= total; attempt += 1) {
     try {
-      return await uploadOnce(file, url);
+      return await uploadOnce(file, url, onProgress);
     } catch (error) {
       lastError = error;
     }

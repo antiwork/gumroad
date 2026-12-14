@@ -457,7 +457,89 @@ describe SellerLifecycleDailyRefreshService do
       ActiveSupport::Notifications.unsubscribe(subscriber)
     end
 
+    # One GMV read for the batch, then one union of last-sale scans for the sellers with no sale in
+    # 365 days (one subquery each, one statement).
     expect(sql.size).to eq(2)
     expect(sql).to all(include("FORCE INDEX (#{described_class::GMV_INDEX})"))
+  end
+
+  # gp#5860: a grouped MAX(created_at) through counts_towards_volume walked every purchase of one
+  # seller with a very long purchase history and timed out at 300s alone. The read is a descending scan
+  # that stops at the newest sale that still counts.
+  describe "the all-time last sale" do
+    it "reads it as a descending scan that stops at one row" do
+      buy!(days_ago: 400)
+
+      sql = []
+      subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        sql << payload[:sql] if payload[:sql].to_s.match?(/FROM purchases/i)
+      end
+      begin
+        refresh!
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      last_sale_read = sql.last
+      expect(last_sale_read).to match(/ORDER BY .*created_at.* DESC/i)
+      expect(last_sale_read).to match(/LIMIT 1/i)
+      expect(last_sale_read).not_to match(/MAX\(/i)
+      expect(lifecycle_for(seller).last_sale_at).to be_within(1.second).of(now - 400.days)
+    end
+
+    it "skips newer refunded and lost-chargeback sales to the newest sale that counts" do
+      buy!(days_ago: 500)
+      buy!(days_ago: 420).update_columns(stripe_refunded: true)
+      buy!(days_ago: 410).update_columns(chargeback_date: now - 405.days)
+
+      refresh!
+
+      expect(lifecycle_for(seller).last_sale_at).to be_within(1.second).of(now - 500.days)
+    end
+
+    it "leaves last_sale_at empty for a seller who never sold" do
+      refresh!
+
+      expect(lifecycle_for(seller).last_sale_at).to be_nil
+    end
+  end
+
+  # gp#5860: one oversized seller made a whole batch hit the statement budget, and the job's single
+  # retry ran the same read again, so the shard lost its range. A timed-out batch is read again one
+  # seller at a time, and only a seller who still times out alone is skipped.
+  describe "a batch read that times out" do
+    let(:other) { create(:user) }
+
+    before do
+      create(:product, user: other)
+      allow(ErrorNotifier).to receive(:notify)
+    end
+
+    it "writes every other seller of the batch and reports the one that timed out" do
+      buy!(days_ago: 10)
+      service = described_class.new(now:, seller_ids: [seller.id, other.id])
+      allow(service).to receive(:rows_for).and_call_original
+      allow(service).to receive(:rows_for).with(match_array([seller.id, other.id]))
+        .and_raise(ActiveRecord::StatementTimeout)
+      allow(service).to receive(:rows_for).with([other.id])
+        .and_raise(ActiveRecord::StatementTimeout)
+
+      expect(service.call).to eq(1)
+
+      expect(lifecycle_for(seller).state).to eq("active")
+      expect(lifecycle_for(other)).to be_nil
+      expect(ErrorNotifier).to have_received(:notify).once
+        .with(instance_of(ActiveRecord::StatementTimeout), hash_including(read: "seller_batch", seller_id: other.id))
+    end
+
+    it "does not split a batch that does not time out" do
+      service = described_class.new(now:, seller_ids: [seller.id, other.id])
+      allow(service).to receive(:rows_for).and_call_original
+
+      expect(service.call).to eq(2)
+
+      expect(service).to have_received(:rows_for).once
+      expect(ErrorNotifier).not_to have_received(:notify)
+    end
   end
 end
