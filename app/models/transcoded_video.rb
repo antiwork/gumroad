@@ -22,24 +22,30 @@ class TranscodedVideo < ApplicationRecord
             check_for_column: false
 
   state_machine(:state, initial: :processing) do
+    # Another file with the same source can finish while this file waits to retry.
     event :mark_completed do
-      transition processing: :completed
+      transition [:processing, :waiting_for_grmc] => :completed
     end
 
     event :mark_error do
-      transition processing: :error
+      transition [:processing, :waiting_for_grmc] => :error
     end
   end
 
-  # A row only lacks a job_id for the seconds between submitting and the transcoder's response. One that is
+  # A processing row lacks a job_id until the transcoder responds. One that is
   # still without a job_id long after that never submitted — the request raised, or the process died mid-call —
   # but it stays in "processing" because nothing settles it, and the same-key guards read it as a job in flight.
   UNSUBMITTED_GRACE_PERIOD = 15.minutes
 
+  scope :pending,       -> { where(state: %w[processing waiting_for_grmc]) }
   scope :completed,     -> { where(state: "completed") }
   scope :processing,    -> { where(state: "processing") }
   scope :in_flight,     -> { processing.where("job_id IS NOT NULL OR created_at >= ?", UNSUBMITTED_GRACE_PERIOD.ago) }
   scope :s3, -> { } # assume they're all on S3 (needed for CdnDeletable)
+
+  def waiting_for_previous_source?
+    waiting_for_grmc? && original_video_key != streamable&.s3_key
+  end
 
   def mark(state)
     send("mark_#{state}")

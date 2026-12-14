@@ -157,6 +157,14 @@ class UrlRedirect < ApplicationRecord
     request_folder_archive(folder_id).first
   end
 
+  # Returns [ready archive or nil, poll status], like request_folder_archive.
+  def request_post_archive
+    post = with_product_files
+    return [nil, { status: "failed", progress: nil }] unless post.is_a?(Installment) && post.post_archive_buildable?
+
+    ProductFilesArchive.request_post_archive(post)
+  end
+
   def request_folder_archive(folder_id)
     return [nil, { status: "failed", progress: nil }] if with_product_files.has_stampable_pdfs?
 
@@ -199,21 +207,6 @@ class UrlRedirect < ApplicationRecord
 
   def product_files_archives
     @_cached_product_files_archives ||= archive_owner.product_files_archives
-  end
-
-  # Public: used to pass the list of downloadable files to Dropbox.
-  def product_files_hash
-    alive_product_files.filter_map do |product_file|
-      next if product_file.stream_only?
-
-      url = signed_location_for_file(product_file)
-      next if url.blank?
-
-      {
-        url:,
-        filename: product_file.filename_with_extension
-      }
-    end.to_json
   end
 
   # The bundle's own files live on the parent link, and the library drops the parent card as soon as
@@ -687,9 +680,10 @@ class UrlRedirect < ApplicationRecord
     videos_ids = alive_product_files.select { _1.filegroup == "video" }.map(&:id)
     return if videos_ids.empty?
 
+    # Only a completed stream can be used. Page views must not keep stalled attempts alive forever.
     now = Time.current
     videos_ids.each_slice(1_000) do |slice|
-      TranscodedVideo.alive
+      TranscodedVideo.alive.completed
         .product_files
         .where(streamable_id: slice)
         .update_all(last_accessed_at: now)
@@ -700,8 +694,10 @@ class UrlRedirect < ApplicationRecord
     videos_ids = alive_product_files.select { _1.filegroup == "video" }.map(&:id)
     return if videos_ids.empty?
 
+    # The cap can leave failed or abandoned attempts behind. Use the worker's grace period for submissions.
+    active = TranscodedVideo.where(state: %w[completed waiting_for_grmc]).or(TranscodedVideo.in_flight)
     alive = videos_ids.each_slice(1_000).flat_map do |slice|
-      TranscodedVideo.alive
+      active.alive
         .product_files
         .where(streamable_id: slice)
         .pluck(:streamable_id)

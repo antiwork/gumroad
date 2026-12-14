@@ -836,6 +836,24 @@ class Installment < ApplicationRecord
     alive_product_files.all?(&:stream_only?)
   end
 
+  # Posts have no stamped PDFs, so a file that can be zipped also makes the post downloadable.
+  def post_archive_buildable?
+    files = alive_product_files.select(&:archivable?)
+    files.any? && files.sum { _1.size.to_i } <= UpdateProductFilesArchiveWorker::PRODUCT_FILES_ARCHIVE_FILE_SIZE_LIMIT
+  end
+
+  # Any alive row (queued, building, ready, too large) means there is nothing to build, except a
+  # failed one whose cooldown has passed.
+  def post_archive_build_blocked?
+    product_files_archives.entity_archives.alive.any? { !_1.failed_rebuild_due? }
+  end
+
+  def generate_post_archive!
+    return if post_archive_build_blocked? || !post_archive_buildable?
+
+    generate_entity_archive!
+  end
+
   def targeted_at_purchased_item?(purchase)
     return true if product_type? && link_id == purchase.link_id
     return true if variant_type? && purchase.variant_attributes.pluck(:id).include?(base_variant_id)

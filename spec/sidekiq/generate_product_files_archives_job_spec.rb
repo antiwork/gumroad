@@ -140,6 +140,39 @@ describe GenerateProductFilesArchivesJob do
     end
   end
 
+  describe "post ZIPs" do
+    let(:post) { create(:installment) }
+    let(:post_key) { described_class.post_cooldown_key(post.id) }
+
+    before { create(:product_file, link: nil, installment: post) }
+
+    it "enqueues once for a post with files and builds its ZIP" do
+      described_class.enqueue_for(post, nil)
+      described_class.enqueue_for(post, nil)
+
+      expect(GeneratePostArchiveJob.jobs.map { _1["args"] }).to eq([[post.id]])
+      expect(described_class.jobs.size).to eq(0)
+      expect(described_class.queued_for?(post, nil)).to be(true)
+
+      GeneratePostArchiveJob.drain
+      archive = post.product_files_archives.alive.sole
+      expect(archive.folder_id).to be_nil
+      expect(archive.product_files).to eq(post.product_files.alive.to_a)
+    end
+
+    it "does not enqueue while the post's ZIP is alive, or for a post with nothing to zip" do
+      post.product_files_archives.create!(product_files: post.product_files)
+      described_class.enqueue_for(post, nil)
+
+      stream_only_post = create(:installment)
+      create(:streamable_video, link: nil, installment: stream_only_post, stream_only: true)
+      described_class.enqueue_for(stream_only_post, nil)
+
+      expect(GeneratePostArchiveJob.jobs.size).to eq(0)
+      expect($redis.exists?(post_key)).to be(false)
+    end
+  end
+
   describe ".queued_for?" do
     it "is true from the enqueue until the cooldown lapses, per folder and per owner" do
       files = create_list(:product_file, 2, link: product)

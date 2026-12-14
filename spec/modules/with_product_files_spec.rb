@@ -16,75 +16,6 @@ describe WithProductFiles do
     end
   end
 
-  describe "#needs_updated_entity_archive?" do
-    it "returns false when irrelevant changes are made to a product's rich content" do
-      product_file1 = create(:product_file, display_name: "First file")
-      product = create(:product, product_files: [product_file1])
-
-      page1 = create(:rich_content, entity: product, title: "Page 1", description: [
-                       { "type" => "fileEmbed", "attrs" => { "id" => product_file1.external_id, "uid" => SecureRandom.uuid } },
-                     ])
-
-      archive = product.product_files_archives.create!(product_files: product.product_files)
-      archive.mark_in_progress!
-      archive.mark_ready!
-
-      expect(product.needs_updated_entity_archive?).to eq(false)
-
-      page1.description << { "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Irrelevant change" }] }
-      page1.save!
-
-      expect(product.needs_updated_entity_archive?).to eq(false)
-    end
-
-    it "returns false when the product contains only stream-only files" do
-      product = create(:product, product_files: [create(:streamable_video, stream_only: true), create(:streamable_video, stream_only: true)])
-
-      expect(product.needs_updated_entity_archive?).to eq(false)
-    end
-
-    it "returns false when the product contains stampable PDFs" do
-      product = create(:product, product_files: [create(:product_file), create(:readable_document, pdf_stamp_enabled: true)])
-
-      expect(product.needs_updated_entity_archive?).to eq(false)
-    end
-
-    it "returns true when an entity archive has not been created yet" do
-      product_file1 = create(:product_file, display_name: "First file")
-      product = create(:product, product_files: [product_file1])
-
-      create(:rich_content, entity: product, title: "Page 1", description: [
-               { "type" => "fileEmbed", "attrs" => { "id" => product_file1.external_id, "uid" => SecureRandom.uuid } },
-             ])
-
-      expect(product.needs_updated_entity_archive?).to eq(true)
-    end
-
-    it "returns true when relevant changes have been made to an entity's rich content" do
-      file1 = create(:product_file, display_name: "First file")
-      file2 = create(:product_file, display_name: "Second file")
-      product = create(:product, product_files: [file1, file2])
-
-      description = [
-        { "type" => "fileEmbedGroup", "attrs" => { "name" => "folder 1", "uid" => SecureRandom.uuid }, "content" => [
-          { "type" => "fileEmbed", "attrs" => { "id" => file1.external_id, "uid" => SecureRandom.uuid } },
-          { "type" => "fileEmbed", "attrs" => { "id" => file2.external_id, "uid" => SecureRandom.uuid } },
-        ] }]
-      page1 = create(:rich_content, entity: product, title: "Page 1", description:)
-
-      expect(product.needs_updated_entity_archive?).to eq(true)
-
-      archive = product.product_files_archives.create!(product_files: product.product_files)
-      archive.mark_in_progress!
-      archive.mark_ready!
-
-      page1.description.first["attrs"]["name"] = "New folder name!"
-      page1.save!
-
-      expect(Link.find(product.id).needs_updated_entity_archive?).to eq(true)
-    end
-  end
-
   describe "#map_rich_content_files_and_folders" do
     context "when there is no rich content provider" do
       it "returns an empty hash" do
@@ -894,14 +825,13 @@ describe WithProductFiles do
         expect(PdfUnstampableNotifierJob.jobs.size).to eq(0)
       end
 
-      it "generates the product files archive" do
+      it "does not build a ZIP of the post's files" do
         expect do
           installment.save_files!([{ external_id: SecureRandom.uuid, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/#{installment.user.external_id}/pic.jpg" }])
         end.to change { installment.product_files.alive.count }.by(1)
 
-        expect(installment.product_files_archives.size).to eq(1)
-        expect(installment.product_files_archives.alive.size).to eq(1)
-        expect(installment.product_files_archives.alive.first.url.split("/").last).to include(installment.name.split(" ").first)
+        expect(installment.product_files_archives.count).to eq(0)
+        expect(UpdateProductFilesArchiveWorker.jobs.size).to eq(0)
       end
     end
   end

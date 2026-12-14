@@ -1323,9 +1323,11 @@ describe UrlRedirectsController, inertia: true do
     it "redirects to the download URL for the requested installment archive when the format is HTML" do
       installment = create(:follower_installment, seller: create(:follower, follower_user_id: create(:user).id).user)
       token = create(:installment_url_redirect, installment:).token
-      archive = installment.product_files_archives.new(product_files_archive_state: "ready")
+      archive = installment.product_files_archives.new(product_files: installment.product_files.alive.to_a)
       archive.set_url_if_not_present
       archive.save!
+      archive.mark_in_progress!
+      archive.mark_ready!
 
       allow(controller).to(
         receive(:signed_download_url_for_s3_key_and_filename)
@@ -1336,6 +1338,78 @@ describe UrlRedirectsController, inertia: true do
 
       expect(response).to redirect_to("https://example.com/the-entity-zip-url")
       expect(ConsumptionEvent.where(event_type: ConsumptionEvent::EVENT_TYPE_DOWNLOAD_ALL).count).to eq(1)
+    end
+
+    # A post's ZIP is built only when asked for, like a folder's.
+    context "for a post with files" do
+      let(:seller_post) { create(:follower_installment, seller: create(:follower, follower_user_id: create(:user).id).user) }
+      let(:token) { create(:installment_url_redirect, installment: seller_post).token }
+
+      it "starts the build on the first poll and serves the ZIP once it is ready" do
+        get :download_archive, format: :json, params: { id: token }
+        expect(response.parsed_body).to eq("url" => nil, "status" => "preparing", "progress" => nil)
+        expect(GeneratePostArchiveJob.jobs.map { _1["args"] }).to eq([[seller_post.id]])
+
+        GeneratePostArchiveJob.drain
+        archive = seller_post.product_files_archives.alive.sole
+        archive.mark_in_progress!
+        archive.mark_ready!
+
+        get :download_archive, format: :json, params: { id: token }
+        expect(response.parsed_body).to eq("url" => url_redirect_download_archive_url(token), "status" => "ready", "progress" => 1.0, "filename" => archive.s3_filename)
+
+        allow(controller).to receive(:signed_download_url_for_s3_key_and_filename).with(archive.s3_key, archive.s3_filename).and_return("https://example.com/post.zip")
+        get :download_archive, format: :html, params: { id: token }
+        expect(response).to redirect_to("https://example.com/post.zip")
+        expect(archive.reload.last_downloaded_at).to be_present
+      end
+
+      it "downloads the existing ZIP under the current post title" do
+        get :download_archive, format: :json, params: { id: token }
+        GeneratePostArchiveJob.drain
+        archive = seller_post.product_files_archives.alive.sole
+        archive.mark_in_progress!
+        archive.mark_ready!
+        seller_post.update!(name: "Updated title")
+
+        get :download_archive, format: :json, params: { id: token }
+        expect(response.parsed_body["filename"]).to eq("Updated_title.zip")
+
+        stub_const("USING_MINIO", false)
+        stub_const("FILE_DOWNLOAD_DISTRIBUTION_URL", "https://files.example.com/")
+        allow_any_instance_of(Aws::S3::Object).to receive(:content_length).and_return(1000)
+        get :download_archive, format: :html, params: { id: token }
+
+        location = URI(response.location)
+        expect(CGI.unescape(location.path)).to end_with("/#{archive.s3_filename}")
+        expect(CGI.parse(location.query).fetch("response-content-disposition").sole).to include('filename="Updated_title.zip"')
+        expect(GeneratePostArchiveJob.jobs).to be_empty
+      end
+
+      it "signs the current downloadable post files without listing every ID in the URL" do
+        file = seller_post.product_files.sole
+        external = create(:external_link, link: nil, installment: seller_post, url: "https://example.com/notes.pdf")
+        create(:streamable_video, link: nil, installment: seller_post, stream_only: true)
+        create(:product_file, link: nil, installment: seller_post, deleted_at: Time.current)
+        allow_any_instance_of(UrlRedirect).to receive(:signed_location_for_file).with(file).and_return("https://example.com/post.pdf")
+
+        get :download_product_files, format: :json, params: { id: token, all_post_files: true }
+
+        expect(response.parsed_body.fetch("files")).to match_array([
+                                                                     { "url" => "https://example.com/post.pdf", "filename" => file.filename_with_extension },
+                                                                     { "url" => external.url, "filename" => nil },
+                                                                   ])
+      end
+
+      it "fails the poll when none of the post's files can be zipped" do
+        seller_post.product_files.each(&:mark_deleted!)
+        create(:streamable_video, link: nil, installment: seller_post, stream_only: true)
+
+        get :download_archive, format: :json, params: { id: token }
+
+        expect(response.parsed_body).to eq("url" => nil, "status" => "failed", "progress" => nil)
+        expect(GeneratePostArchiveJob.jobs.size).to eq(0)
+      end
     end
 
     it "returns the download URL for the requested folder archive" do
@@ -3588,6 +3662,70 @@ describe UrlRedirectsController, inertia: true do
       expect(response).to be_successful
       expect(inertia.component).to eq("UrlRedirects/Expired")
       expect(inertia.props[:content_unavailability_reason_code]).to eq("access_expired")
+    end
+  end
+
+  describe "buyer email and email digest on pages served before the email gate", inertia: true do
+    let(:purchase) { @url_redirect.purchase }
+
+    before do
+      purchase.update!(ip_address: "198.51.100.7")
+      @url_redirect.update!(has_been_seen: true)
+    end
+
+    it "withholds both on the confirm page" do
+      get :confirm_page, params: { id: @url_redirect.token }
+
+      expect(inertia.props[:purchase][:email]).to be_nil
+      expect(inertia.props[:purchase][:email_digest]).to be_nil
+    end
+
+    %i[expired rental_expired_page membership_inactive_page].each do |action|
+      context "on #{action}" do
+        it "withholds both from a visitor holding only the token" do
+          get action, params: { id: @url_redirect.token }
+
+          expect(response).to be_successful
+          expect(inertia.props[:purchase][:email]).to be_nil
+          expect(inertia.props[:purchase][:email_digest]).to be_nil
+        end
+
+        it "serves both once the email gate is cleared by the confirmed-email cookie" do
+          cookies.encrypted[:confirmed_redirect] = @url_redirect.token
+
+          get action, params: { id: @url_redirect.token }
+
+          expect(inertia.props[:purchase][:email]).to eq(purchase.email)
+          expect(inertia.props[:purchase][:email_digest]).to eq(purchase.email_digest)
+        end
+
+        it "serves both to the signed-in purchaser" do
+          purchaser = create(:user)
+          purchase.update!(purchaser:)
+          sign_in purchaser
+
+          get action, params: { id: @url_redirect.token }
+
+          expect(inertia.props[:purchase][:email_digest]).to eq(purchase.email_digest)
+        end
+
+        it "serves both on a link that has never been opened" do
+          @url_redirect.update!(has_been_seen: false)
+
+          get action, params: { id: @url_redirect.token }
+
+          expect(inertia.props[:purchase][:email_digest]).to eq(purchase.email_digest)
+        end
+      end
+    end
+
+    it "withholds both from a signed-in seller viewing its own sale without clearing the gate" do
+      sign_in purchase.seller
+
+      get :expired, params: { id: @url_redirect.token }
+
+      expect(inertia.props[:purchase][:email]).to be_nil
+      expect(inertia.props[:purchase][:email_digest]).to be_nil
     end
   end
 

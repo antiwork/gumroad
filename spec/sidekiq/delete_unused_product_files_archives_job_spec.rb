@@ -8,6 +8,7 @@ describe DeleteUnusedProductFilesArchivesJob do
   before do
     Feature.activate(described_class::FEATURE_FLAG)
     $redis.set(described_class::TRACKING_STARTED_AT_KEY, 31.days.ago.to_i)
+    $redis.set(described_class::POST_TRACKING_STARTED_AT_KEY, 31.days.ago.to_i)
   end
 
   def folder_archive(updated_at:, last_downloaded_at: nil, state: "ready", files: [])
@@ -60,15 +61,35 @@ describe DeleteUnusedProductFilesArchivesJob do
     end
   end
 
-  it "keeps post and bundle archives, which are not built on request yet" do
-    post_archive = create(:installment).product_files_archives.create!(product_files_archive_state: "ready")
+  it "deletes unused post archives and keeps product ones" do
+    post = create(:installment)
+    unused_post_archive = post.product_files_archives.create!(product_files_archive_state: "ready")
+    downloaded_post_archive = post.product_files_archives.create!(product_files_archive_state: "ready")
     entity_archive = product.product_files_archives.create!(product_files_archive_state: "ready")
-    [post_archive, entity_archive].each { _1.update_columns(updated_at: 90.days.ago) }
+    [unused_post_archive, downloaded_post_archive, entity_archive].each { _1.update_columns(updated_at: 90.days.ago) }
+    downloaded_post_archive.update_columns(last_downloaded_at: 2.days.ago)
 
     described_class.new.perform
 
-    expect(post_archive.reload).to be_alive
+    expect(unused_post_archive.reload).to be_deleted
+    expect(downloaded_post_archive.reload).to be_alive
     expect(entity_archive.reload).to be_alive
+  end
+
+  it "keeps post archives until post downloads have been observed for a full interval" do
+    $redis.del(described_class::POST_TRACKING_STARTED_AT_KEY)
+    post_archive = create(:installment).product_files_archives.create!(product_files_archive_state: "ready")
+    post_archive.update_columns(updated_at: 90.days.ago)
+    folder = folder_archive(updated_at: 90.days.ago)
+
+    described_class.new.perform
+    expect(post_archive.reload).to be_alive
+    expect(folder.reload).to be_deleted
+
+    travel 30.days do
+      described_class.new.perform
+      expect(post_archive.reload).to be_deleted
+    end
   end
 
   it "stops at the per-run cap and picks up the rest on the next run" do
@@ -128,7 +149,7 @@ describe DeleteUnusedProductFilesArchivesJob do
     it "deletes nothing while the feature flag is off, and logs what it would have deleted" do
       Feature.deactivate(described_class::FEATURE_FLAG)
       expect(Rails.logger).to receive(:info).with(
-        "DeleteUnusedProductFilesArchivesJob dry_run=true never_downloaded=1 would_delete=1 deleted=0 cap_reached=false tracking_window_complete=true"
+        "DeleteUnusedProductFilesArchivesJob dry_run=true never_downloaded=1 would_delete=1 deleted=0 cap_reached=false tracking_window_complete=true post_tracking_window_complete=true"
       )
 
       described_class.new.perform
@@ -145,7 +166,7 @@ describe DeleteUnusedProductFilesArchivesJob do
     it "logs the counts of a live run" do
       folder_archive(updated_at: 90.days.ago, last_downloaded_at: 31.days.ago)
       expect(Rails.logger).to receive(:info).with(
-        "DeleteUnusedProductFilesArchivesJob dry_run=false never_downloaded=1 would_delete=2 deleted=2 cap_reached=false tracking_window_complete=true"
+        "DeleteUnusedProductFilesArchivesJob dry_run=false never_downloaded=1 would_delete=2 deleted=2 cap_reached=false tracking_window_complete=true post_tracking_window_complete=true"
       )
 
       described_class.new.perform

@@ -251,6 +251,70 @@ describe UtmLink do
         expect(duplicate).to be_valid
       end
 
+      it "saves a new link whose UTM parameters match a soft-deleted one" do
+        # The validation above already passes on main, but the database index does not
+        # know about deleted_at: the deleted row keeps holding the key, so this insert
+        # raised RecordNotUnique and the visit was dropped (and re-creating the link from
+        # the dashboard returned a 500). All eight key columns are non-NULL here on
+        # purpose — with a NULL in the key MySQL treats the rows as distinct and the
+        # collision disappears.
+        create(:utm_link,
+               seller:,
+               target_resource_type: "product_page",
+               target_resource_id: product.id,
+               utm_source: "facebook",
+               utm_medium: "social",
+               utm_campaign: "spring",
+               utm_term: "sale",
+               utm_content: "banner",
+               deleted_at: Time.current
+        )
+
+        duplicate = build(:utm_link,
+                          seller:,
+                          target_resource_type: "product_page",
+                          target_resource_id: product.id,
+                          utm_source: "facebook",
+                          utm_medium: "social",
+                          utm_campaign: "spring",
+                          utm_term: "sale",
+                          utm_content: "banner"
+        )
+
+        expect { duplicate.save! }.not_to raise_error
+        expect(duplicate.reload).to be_persisted
+        expect(duplicate).not_to be_deleted
+      end
+
+      it "still lets the database refuse a second alive link with the same UTM parameters" do
+        create(:utm_link,
+               seller:,
+               target_resource_type: "product_page",
+               target_resource_id: product.id,
+               utm_source: "facebook",
+               utm_medium: "social",
+               utm_campaign: "spring",
+               utm_term: "sale",
+               utm_content: "banner"
+        )
+
+        # validate: false bypasses the model guard, so this can only be stopped by the
+        # index itself: the migration must not trade the constraint away for the fix.
+        duplicate = build(:utm_link,
+                          seller:,
+                          target_resource_type: "product_page",
+                          target_resource_id: product.id,
+                          utm_source: "facebook",
+                          utm_medium: "social",
+                          utm_campaign: "spring",
+                          utm_term: "sale",
+                          utm_content: "banner",
+                          permalink: UtmLink.generate_permalink
+        )
+
+        expect { duplicate.save!(validate: false) }.to raise_error(ActiveRecord::RecordNotUnique)
+      end
+
       it "allows updating a UTM link without triggering UTM parameters' uniqueness validation" do
         utm_link = create(:utm_link,
                           seller:,

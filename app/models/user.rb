@@ -309,8 +309,8 @@ class User < ApplicationRecord
     json_data_for_attr("high_volume_fee_month")
   end
 
-  # Deletes the key when nil so the nightly LIKE scan set does not accumulate
-  # sellers who fell below the threshold months ago.
+  # Deletes the key when nil so json_data does not keep a marker for a seller
+  # who fell below the threshold.
   def high_volume_fee_month=(value)
     if value.nil?
       json_data.delete("high_volume_fee_month")

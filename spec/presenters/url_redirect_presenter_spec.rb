@@ -548,7 +548,7 @@ describe UrlRedirectPresenter do
       expect(instance.download_page_with_content_props[:content][:discord]).to eq(connected: true)
     end
 
-    it "includes 'download_all_button' in props for installments with files" do
+    it "includes 'download_all_button' in props for installments with files, before any ZIP exists" do
       freeze_time do
         installment = create(:installment, link: @product)
 
@@ -564,20 +564,19 @@ describe UrlRedirectPresenter do
         url_redirect = create(:url_redirect, installment:)
         instance = described_class.new(url_redirect:, logged_in_user: @user)
 
-        expect(instance.download_page_with_content_props[:content][:download_all_button]).to be_nil
-
-        installment.product_files_archives.create!(product_files: installment.product_files, product_files_archive_state: "ready")
-
-        url_redirect = create(:url_redirect, installment:)
-        instance = described_class.new(url_redirect:, logged_in_user: @user)
-
+        expect(installment.product_files_archives).to be_empty
         expect(instance.download_page_with_content_props[:content][:download_all_button]).to eq(
-          files: [
-            { "filename" => file1.s3_filename, "url" => url_redirect.signed_location_for_file(file1) },
-            { "filename" => file2.s3_filename, "url" => url_redirect.signed_location_for_file(file2) }
-          ]
+          name: installment.name,
         )
       end
+    end
+
+    it "returns nil for `download_all_button` when an installment's files cannot be zipped" do
+      installment = create(:installment, link: @product)
+      create(:streamable_video, link: nil, installment:, stream_only: true)
+
+      instance = described_class.new(url_redirect: create(:url_redirect, installment:), logged_in_user: @user)
+      expect(instance.download_page_with_content_props[:content][:download_all_button]).to be_nil
     end
 
     it "returns nil for `download_all_button` when the URL redirect is not for an installment" do
