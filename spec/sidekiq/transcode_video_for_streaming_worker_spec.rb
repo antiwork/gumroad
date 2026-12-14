@@ -535,6 +535,27 @@ describe TranscodeVideoForStreamingWorker do
               expect(described_class.jobs.size).to eq(1)
             end
 
+            %w[GRMC MediaConvert].each do |provider|
+              it "ignores a shared #{provider} callback after the waiting file changes source" do
+                described_class.new.perform(product_file.id)
+                other = create(:streamable_video, url: product_file.url, width: 854, height: 480)
+                video = create(:transcoded_video, streamable: other, original_video_key: other.s3_key, state: "processing", job_id: "shared")
+                product_file.update!(url: "#{S3_BASE_URL}specs/replacement.mov")
+
+                if provider == "GRMC"
+                  HandleGrmcCallbackJob.new.perform("job_id" => "shared", "status" => "success")
+                else
+                  detail = { "jobId" => "shared", "status" => "COMPLETE",
+                             "outputGroupDetails" => [{ "playlistFilePaths" => ["s3://#{S3_BUCKET}/specs/ScreenRecording/hls/index.m3u8"] }] }
+                  HandleSnsMediaconvertEventWorker.new.perform("Type" => "Notification", "Message" => { detail: }.to_json)
+                end
+
+                expect(video.reload).to be_completed
+                expect(product_file.reload.is_transcoded_for_hls).to be(false)
+                expect(product_file.transcoded_videos.sole).to be_error
+              end
+            end
+
             it "does not start a second retry for a replacement video" do
               described_class.new.perform(product_file.id)
               travel(1.minute)

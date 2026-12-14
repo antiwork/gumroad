@@ -10,6 +10,8 @@ class HandleGrmcCallbackJob
       return if transcoded_video_from_job.nil?
 
       TranscodedVideo.pending.where(original_video_key: transcoded_video_from_job.original_video_key).find_each do |transcoded_video|
+        next transcoded_video.mark_error if transcoded_video.waiting_for_previous_source?
+
         if notification["status"] == "success"
           transcoded_video.streamable.update!(is_transcoded_for_hls: true)
           transcoded_video.update!(transcoded_video_key: transcoded_video.transcoded_video_key + "index.m3u8")

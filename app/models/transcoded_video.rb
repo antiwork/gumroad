@@ -43,6 +43,10 @@ class TranscodedVideo < ApplicationRecord
   scope :in_flight,     -> { processing.where("job_id IS NOT NULL OR created_at >= ?", UNSUBMITTED_GRACE_PERIOD.ago) }
   scope :s3, -> { } # assume they're all on S3 (needed for CdnDeletable)
 
+  def waiting_for_previous_source?
+    waiting_for_grmc? && original_video_key != streamable&.s3_key
+  end
+
   def mark(state)
     send("mark_#{state}")
   end
