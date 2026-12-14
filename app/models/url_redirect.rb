@@ -687,9 +687,10 @@ class UrlRedirect < ApplicationRecord
     videos_ids = alive_product_files.select { _1.filegroup == "video" }.map(&:id)
     return if videos_ids.empty?
 
+    # Only a completed stream can be used. Page views must not keep stalled attempts alive forever.
     now = Time.current
     videos_ids.each_slice(1_000) do |slice|
-      TranscodedVideo.alive
+      TranscodedVideo.alive.completed
         .product_files
         .where(streamable_id: slice)
         .update_all(last_accessed_at: now)
@@ -700,10 +701,10 @@ class UrlRedirect < ApplicationRecord
     videos_ids = alive_product_files.select { _1.filegroup == "video" }.map(&:id)
     return if videos_ids.empty?
 
-    # The expiry cap can leave a failed attempt after it removes the only playable stream.
+    # The cap can leave failed or abandoned attempts behind. Use the worker's grace period for submissions.
+    active = TranscodedVideo.where(state: %w[completed waiting_for_grmc]).or(TranscodedVideo.in_flight)
     alive = videos_ids.each_slice(1_000).flat_map do |slice|
-      TranscodedVideo.alive
-        .where.not(state: "error")
+      active.alive
         .product_files
         .where(streamable_id: slice)
         .pluck(:streamable_id)

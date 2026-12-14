@@ -102,21 +102,45 @@ describe ExpireTranscodedVideosJob do
       end
     end
 
-    it "lets a buyer regenerate the expired stream when the cap leaves a failed attempt behind" do
-      stub_const("#{described_class}::MAX_EXPIRATIONS_PER_RUN", 1)
-      file = create(:streamable_video, :analyze)
-      completed = create(:transcoded_video, streamable: file, original_video_key: file.s3_key)
-      completed.update_column(:last_accessed_at, nil)
-      failed = create(:transcoded_video, streamable: file, original_video_key: file.s3_key, state: "error", last_accessed_at: 6.months.ago)
-      redirect = create(:url_redirect, link: file.link)
+    context "when the cap expires a completed stream but leaves another attempt" do
+      let(:file) { create(:streamable_video, :analyze) }
+      let(:redirect) { create(:url_redirect, link: file.link) }
 
-      described_class.new.perform
-      expect(completed.reload).to be_deleted
-      expect(failed.reload).to be_alive
+      def open_after_expiry(state:, job_id: nil, created_at: 6.months.ago)
+        stub_const("#{described_class}::MAX_EXPIRATIONS_PER_RUN", 1)
+        completed = create(:transcoded_video, streamable: file, original_video_key: file.s3_key)
+        completed.update_column(:last_accessed_at, nil)
+        other = create(:transcoded_video, streamable: file, original_video_key: file.s3_key, state:, job_id:, created_at:, last_accessed_at: created_at)
 
-      redirect.update_transcoded_videos_last_accessed_at
-      redirect.enqueue_job_to_regenerate_deleted_transcoded_videos
-      expect(TranscodeVideoForStreamingWorker).to have_enqueued_sidekiq_job(file.id, ProductFile.name)
+        described_class.new.perform
+        expect(completed.reload).to be_deleted
+        expect(other.reload).to be_alive
+
+        redirect.update_transcoded_videos_last_accessed_at
+        redirect.enqueue_job_to_regenerate_deleted_transcoded_videos
+        other.reload
+      end
+
+      %w[error processing].each do |state|
+        it "regenerates the stream after an abandoned #{state} attempt" do
+          open_after_expiry(state:)
+          expect(TranscodeVideoForStreamingWorker).to have_enqueued_sidekiq_job(file.id, ProductFile.name)
+        end
+      end
+
+      %w[processing waiting_for_grmc].each do |state|
+        it "does not duplicate a recent #{state} attempt" do
+          open_after_expiry(state:, created_at: 1.minute.ago)
+          expect(TranscodeVideoForStreamingWorker.jobs).to be_empty
+        end
+      end
+
+      it "does not extend a stalled job's lifetime on each page view" do
+        attempt = open_after_expiry(state: "processing", job_id: "submitted")
+        expect(TranscodeVideoForStreamingWorker.jobs).to be_empty
+        described_class.new.perform
+        expect(attempt.reload).to be_deleted
+      end
     end
 
     it "expires at most MAX_EXPIRATIONS_PER_RUN per run, least recently accessed first" do
