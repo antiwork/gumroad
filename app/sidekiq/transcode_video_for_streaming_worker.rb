@@ -8,6 +8,8 @@ class TranscodeVideoForStreamingWorker
 
   MEDIACONVERT = "mediaconvert"
   GRMC = "grmc"
+  # Keep the existing argument count so older workers can fall back to MediaConvert during a rollback.
+  GRMC_RETRY = "grmc_retry"
   GRMC_ENDPOINT = "https://production-mediaconverter.gumroad.net/convert"
   GRMC_VIDEO_URL_VALID_FOR = 24.hours
   MEDIACONVERT_OUTPUT_FILENAME = "index"
@@ -18,12 +20,9 @@ class TranscodeVideoForStreamingWorker
     Net::OpenTimeout, Net::ReadTimeout, SocketError,
   ].freeze
   GRMC_RETRY_DELAY = 10.minutes
-  # While GRMC is busy or can't be reached, a video waits up to this long, asking again every GRMC_RETRY_DELAY or
-  # so, before it goes to MediaConvert. A read timeout can mean GRMC took the job anyway; the next attempt then
-  # makes a second GRMC job for the same files, which is harmless.
   GRMC_WAIT_LIMIT = 4.hours
 
-  def perform(id, klass_name = ProductFile.name, transcoder = GRMC, allowed_when_processing = false, grmc_unavailable_since = nil)
+  def perform(id, klass_name = ProductFile.name, transcoder = GRMC, allowed_when_processing = false)
     ApplicationRecord.connected_to(role: :writing) do
       Rails.logger.info "TranscodeVideoForStreamingWorker: performing for id=#{id}, klass_name=#{klass_name}, transcoder=#{transcoder}"
 
@@ -36,18 +35,32 @@ class TranscodeVideoForStreamingWorker
       return if streamable.deleted?
 
       return unless streamable.attempt_to_transcode?(allowed_when_processing:)
+
+      waiting = streamable.transcoded_videos.alive.find_by(original_video_key: streamable.s3_key, state: "waiting_for_grmc")
+      return if transcoder == GRMC_RETRY && !waiting
+
+      if waiting && waiting.created_at <= GRMC_WAIT_LIMIT.ago
+        transcoder = MEDIACONVERT
+      elsif waiting && transcoder == GRMC
+        return
+      elsif transcoder == GRMC_RETRY
+        transcoder = GRMC
+      end
+
       streamable.transcoded_videos.alive.processing.find_each(&:mark_error) if allowed_when_processing
 
       if streamable.transcodable?
-        create_hls_transcode_job(streamable, streamable.s3_key, streamable.height, transcoder, grmc_unavailable_since:)
+        result = create_hls_transcode_job(streamable, streamable.s3_key, streamable.height, transcoder, waiting:)
+        waiting&.destroy! unless result == :waiting_for_grmc
       else
         Rails.logger.warn "ProductFile with ID #{id} is not transcodable"
+        waiting&.mark_error
         streamable.transcoding_failed
       end
     end
   end
 
-  def create_hls_transcode_job(streamable, original_video_key, input_video_height, transcoder, grmc_unavailable_since: nil)
+  def create_hls_transcode_job(streamable, original_video_key, input_video_height, transcoder, waiting: nil)
     # Every video gets transcoded to 480p regardless of its height. HD Videos get transcoded to at most one more preset depending on their resolution:
     presets = ["hls_480p"]
 
@@ -88,52 +101,21 @@ class TranscodeVideoForStreamingWorker
       return
     end
 
-    if TranscodedVideo.alive.in_flight.where(original_video_key:).where.not(id: transcoded_video.id).exists?
-      # If the video currently being transcoded by another TranscodedVideo record, there is no need to do anything:
-      # when its transcoding is done, all TranscodedVideo records referring to the same S3 key (including this `transcoded_video`)
-      # will be marked as completed / error (see TranscodeEventHandler and HandleGrmcCallbackJob).
-      return
-    end
+    other_jobs = TranscodedVideo.alive.in_flight.where(original_video_key:).where.not(id: transcoded_video.id)
+    if other_jobs.exists?
+      # A file that joined the first request can still look active during the grace period.
+      # Only a submitted job can settle both files through its callback.
+      return if !waiting || other_jobs.where.not(job_id: nil).exists?
 
-    if transcoder == GRMC
-      begin
-        uri = URI.parse(GRMC_ENDPOINT)
-        request = Net::HTTP::Post.new(uri)
-        request.basic_auth(GlobalConfig.get("GRMC_API_KEY"), "")
-        request.content_type = "application/json"
-        request.body = {
-          # TODO(kyle): Verify that it's safe to use global ID here.
-          id: streamable.id.to_s,
-          s3_video_uri: "s3://#{S3_BUCKET}/#{original_video_key}",
-          video_url: (grmc_source_video_link(original_video_key) if Feature.active?(:grmc_cloudfront_source)),
-          s3_hls_dir_uri: "s3://#{S3_BUCKET}/#{output_key_prefix}",
-          presets:,
-          callback_url: api_internal_grmc_webhook_url(host: API_DOMAIN)
-        }.compact.to_json
-
-        response = Net::HTTP.start(uri.hostname, uri.port, use_ssl: uri.scheme == "https") do |http|
-          http.request(request)
-        end
-
-        if response.code == "200"
-          transcoded_video.update!(
-            job_id: JSON.parse(response.body)["job_id"],
-            via_grmc: true
-          )
-
-          # In case GRMC silently fails to convert video (without calling the callback_url), we want to automatically retry with AWS MediaConvert after a large enough delay
-          TranscodeVideoForStreamingWorker.perform_in(24.hours, streamable.id, streamable.class.name, MEDIACONVERT, true)
-
-          return
-        end
-
-        Rails.logger.warn("Failed request to GRMC (#{streamable.class.name} ID #{streamable.id}): #{response.code} => #{response.body}")
-        return if GRMC_UNAVAILABLE_STATUSES.include?(response.code) && wait_for_grmc(streamable, transcoded_video, grmc_unavailable_since)
-      rescue *GRMC_UNREACHABLE_ERRORS => e
-        Rails.logger.warn("GRMC unreachable (#{streamable.class.name} ID #{streamable.id}): #{e.class} => #{e.message}")
-        return if wait_for_grmc(streamable, transcoded_video, grmc_unavailable_since)
-      rescue => e
-        Rails.logger.warn("Failed attempt to request GRMC: #{e.class} => #{e.message}")
+      return :waiting_for_grmc if transcoder == GRMC && wait_for_grmc(streamable, transcoded_video, waiting)
+    elsif transcoder == GRMC
+      job_id = request_grmc(streamable, original_video_key, output_key_prefix, presets)
+      if job_id == :unavailable
+        return :waiting_for_grmc if wait_for_grmc(streamable, transcoded_video, waiting)
+      elsif job_id.present?
+        transcoded_video.update!(job_id:, via_grmc: true)
+        TranscodeVideoForStreamingWorker.perform_in(24.hours, streamable.id, streamable.class.name, MEDIACONVERT, true)
+        return
       end
     end
 
@@ -150,14 +132,49 @@ class TranscodeVideoForStreamingWorker
   end
 
   private
-    def wait_for_grmc(streamable, transcoded_video, grmc_unavailable_since)
-      grmc_unavailable_since ||= Time.current.to_i
-      return false if Time.current.to_i - grmc_unavailable_since >= GRMC_WAIT_LIMIT
-      # Jittered, so videos that found GRMC unavailable together don't all ask again at once.
+    def request_grmc(streamable, original_video_key, output_key_prefix, presets)
+      uri = URI.parse(GRMC_ENDPOINT)
+      request = Net::HTTP::Post.new(uri)
+      request.basic_auth(GlobalConfig.get("GRMC_API_KEY"), "")
+      request.content_type = "application/json"
+      request.body = {
+        # TODO(kyle): Verify that it's safe to use global ID here.
+        id: streamable.id.to_s,
+        s3_video_uri: "s3://#{S3_BUCKET}/#{original_video_key}",
+        video_url: (grmc_source_video_link(original_video_key) if Feature.active?(:grmc_cloudfront_source)),
+        s3_hls_dir_uri: "s3://#{S3_BUCKET}/#{output_key_prefix}",
+        presets:,
+        callback_url: api_internal_grmc_webhook_url(host: API_DOMAIN)
+      }.compact.to_json
+
+      response = Net::HTTP.start(uri.hostname, uri.port, use_ssl: uri.scheme == "https") do |http|
+        http.request(request)
+      end
+
+      return JSON.parse(response.body)["job_id"] if response.code == "200"
+
+      Rails.logger.warn("Failed request to GRMC (#{streamable.class.name} ID #{streamable.id}): #{response.code} => #{response.body}")
+      :unavailable if GRMC_UNAVAILABLE_STATUSES.include?(response.code)
+    rescue *GRMC_UNREACHABLE_ERRORS => e
+      Rails.logger.warn("GRMC unreachable (#{streamable.class.name} ID #{streamable.id}): #{e.class} => #{e.message}")
+      :unavailable
+    rescue => e
+      Rails.logger.warn("Failed attempt to request GRMC: #{e.class} => #{e.message}")
+      nil
+    end
+
+    def wait_for_grmc(streamable, transcoded_video, waiting)
+      remaining = (waiting || transcoded_video).created_at + GRMC_WAIT_LIMIT - Time.current
+      return false if remaining <= 0
+
       delay = GRMC_RETRY_DELAY + rand(GRMC_RETRY_DELAY.to_i)
-      TranscodeVideoForStreamingWorker.perform_in(delay, streamable.id, streamable.class.name, GRMC, false, grmc_unavailable_since)
-      # Never submitted, and the next attempt makes its own row, so keeping it would only pile up failed rows.
-      transcoded_video.destroy!
+      TranscodeVideoForStreamingWorker.perform_in([delay.to_i, remaining].min, streamable.id, streamable.class.name, GRMC_RETRY)
+      # Keep the first row for the editor and the deadline. Only the submitted attempt starts the callback clock.
+      if waiting
+        transcoded_video.destroy!
+      else
+        transcoded_video.update!(state: "waiting_for_grmc")
+      end
       true
     end
 

@@ -4,26 +4,51 @@ require "spec_helper"
 
 describe AlertOnStalledGrmcTranscodesJob, :freeze_time do
   def create_grmc_transcodes(count, state:, created_at: 4.hours.ago)
-    create_list(:transcoded_video, count, via_grmc: true, state:, created_at:)
+    count.times { create(:transcoded_video, via_grmc: true, job_id: SecureRandom.uuid, state:, created_at:) }
   end
 
-  it "alerts when none of the videos GRMC accepted hours ago has finished" do
-    create_grmc_transcodes(4, state: "processing")
-    create_grmc_transcodes(1, state: "error")
+  it "alerts when five jobs stall just after a successful job" do
+    create_grmc_transcodes(1, state: "completed", created_at: 4.hours.ago - 5.minutes)
+    create_grmc_transcodes(5, state: "processing")
 
     described_class.new.perform
 
     expect(InternalNotificationWorker).to have_enqueued_sidekiq_job(
       "internals_log",
       "GRMC transcodes stalled",
-      "None of the 5 videos GRMC accepted 3 hours to 24 hours ago has finished (error: 1, processing: 4). " \
-      "Each goes to MediaConvert a day after GRMC accepted it."
+      "5 videos have waited at least 3 hours for a GRMC callback. MediaConvert takes over after 24 hours."
     )
+  end
+
+  it "excludes failed jobs that already triggered MediaConvert" do
+    create_grmc_transcodes(4, state: "processing")
+    create_grmc_transcodes(1, state: "error")
+
+    described_class.new.perform
+
+    expect(InternalNotificationWorker.jobs).to be_empty
+  end
+
+  it "stops alerting as soon as a newer job finishes" do
+    create_grmc_transcodes(5, state: "processing")
+    create_grmc_transcodes(1, state: "completed", created_at: 1.minute.ago)
+
+    described_class.new.perform
+
+    expect(InternalNotificationWorker.jobs).to be_empty
   end
 
   it "does not alert while GRMC still finishes some of them" do
     create_grmc_transcodes(5, state: "processing")
     create_grmc_transcodes(1, state: "completed")
+
+    described_class.new.perform
+
+    expect(InternalNotificationWorker.jobs).to be_empty
+  end
+
+  it "counts copies of the same job only once" do
+    create_list(:transcoded_video, 5, via_grmc: true, job_id: "shared", state: "processing", created_at: 4.hours.ago)
 
     described_class.new.perform
 

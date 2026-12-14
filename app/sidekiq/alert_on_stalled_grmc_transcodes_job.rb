@@ -17,19 +17,18 @@ class AlertOnStalledGrmcTranscodesJob
     # transcoded_videos has no created_at index. Ids rise with created_at, so walking the primary key back from the
     # newest row to the first one older than LOOKBACK bounds the query to the last day's rows.
     first_id = TranscodedVideo.where(created_at: ...LOOKBACK.ago).order(id: :desc).pick(:id).to_i + 1
-    counts = TranscodedVideo.via_grmc
-      .where(id: first_id..)
-      .where(created_at: LOOKBACK.ago..CALLBACK_EXPECTED_WITHIN.ago)
-      .group(:state)
-      .count
-    total = counts.values.sum
-    return if total < MIN_VIDEOS || counts["completed"].to_i > 0
+    recent = TranscodedVideo.via_grmc.where(id: first_id..).where(created_at: LOOKBACK.ago..)
+    # A success before the outage must not hide later stalls. A newer success indicates recovery.
+    last_success = recent.completed.maximum(:id) || 0
+    # Duplicating a product copies its transcodes with the same job ID.
+    stalled = recent.alive.processing.where(id: (last_success + 1).., created_at: ..CALLBACK_EXPECTED_WITHIN.ago).distinct.count(:job_id)
+    return if stalled < MIN_VIDEOS
 
     InternalNotificationWorker.perform_async(
       "internals_log",
       "GRMC transcodes stalled",
-      "None of the #{total} videos GRMC accepted #{CALLBACK_EXPECTED_WITHIN.inspect} to #{LOOKBACK.inspect} ago " \
-      "has finished (#{counts.sort.map { "#{_1}: #{_2}" }.join(", ")}). Each goes to MediaConvert a day after GRMC accepted it."
+      "#{stalled} videos have waited at least #{CALLBACK_EXPECTED_WITHIN.inspect} for a GRMC callback. " \
+      "MediaConvert takes over after #{LOOKBACK.inspect}."
     )
   end
 end
