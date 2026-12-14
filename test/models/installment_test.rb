@@ -91,6 +91,46 @@ class InstallmentTest < ActiveSupport::TestCase
     assert_equal true, @installment.is_downloadable?
   end
 
+  # --- post ZIPs -------------------------------------------------------------
+
+  test "post_archive_buildable? needs a file that can be zipped, within the ZIP size limit" do
+    assert_equal false, @installment.post_archive_buildable?
+
+    file = create_installment_file(:readable_document, installment: @installment)
+    assert_equal true, Installment.find(@installment.id).post_archive_buildable?
+
+    file.update!(size: UpdateProductFilesArchiveWorker::PRODUCT_FILES_ARCHIVE_FILE_SIZE_LIMIT + 1)
+    assert_equal false, Installment.find(@installment.id).post_archive_buildable?
+  end
+
+  test "generate_post_archive! creates one ZIP of the post's files and leaves a building one alone" do
+    file = create_installment_file(:readable_document, installment: @installment)
+
+    @installment.generate_post_archive!
+    archive = @installment.product_files_archives.alive.sole
+    assert_equal [file], archive.product_files.to_a
+    assert_nil archive.folder_id
+
+    @installment.generate_post_archive!
+    assert_equal [archive], @installment.product_files_archives.alive.to_a
+  end
+
+  test "generate_post_archive! replaces a failed ZIP once its rebuild cooldown has passed" do
+    create_installment_file(:readable_document, installment: @installment)
+    @installment.generate_post_archive!
+    failed = @installment.product_files_archives.alive.sole
+    failed.mark_failed!
+
+    @installment.generate_post_archive!
+    assert_equal [failed], @installment.product_files_archives.alive.to_a
+
+    travel ProductFilesArchive::FAILED_REBUILD_COOLDOWN + 1.minute do
+      @installment.generate_post_archive!
+    end
+    assert failed.reload.deleted?
+    assert_not_equal failed, @installment.product_files_archives.alive.sole
+  end
+
   # --- #display_type ---------------------------------------------------------
 
   test "display_type returns published for a published post" do

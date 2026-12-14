@@ -22,7 +22,7 @@ class UpdateProductFilesArchiveWorker
 
   PRODUCT_FILES_ARCHIVE_FILE_SIZE_LIMIT = 500.megabytes
   # Only bundle ZIPs go past the old limit. The download page hides product and folder ZIP
-  # buttons above 500 MB (RichContent.tsx).
+  # buttons above 500 MB (RichContent.tsx), and post ones (Installment#post_archive_buildable?).
   BUNDLE_ARCHIVE_FILE_SIZE_LIMIT = 8.gigabytes
   UNTITLED_FILENAME = "Untitled"
 
@@ -169,7 +169,7 @@ class UpdateProductFilesArchiveWorker
       mark_too_large(product_files_archive)
       return
     end
-    start_progress(product_files_archive.id, sources.sum { |_, _, size, _| size }) if product_files_archive.folder_archive? || bundle
+    start_progress(product_files_archive.id, sources.sum { |_, _, size, _| size }) if product_files_archive.on_demand?
 
     # The HEAD pass can outlast the lock. Confirm this run still owns it before aborting every
     # unfinished upload at the key, or a newer run's upload is destroyed.

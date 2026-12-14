@@ -840,6 +840,7 @@ describe ProductFile do
         def run_archive_jobs
           allow(Rails).to receive(:env).and_return(ActiveSupport::StringInquirer.new("production"))
           GenerateProductFilesArchivesJob.drain
+          GeneratePostArchiveJob.drain
           UpdateProductFilesArchiveWorker.drain
         ensure
           allow(Rails).to receive(:env).and_call_original
@@ -882,18 +883,20 @@ describe ProductFile do
           expect(zip_entries(url_redirect.reload.folder_archive(folder_id))).to eq(["Synthetic Book.pdf", "notes.txt"])
         end
 
-        it "adds a file typed from its bytes to an installment's ZIP" do
+        it "adds a file typed from its bytes to a post's ZIP once requested, without serving the stale one" do
           installment = create(:installment)
           book = create(:product_file, link: nil, installment:, url: put_object(pdf_bytes, "Synthetic Book"), display_name: "Synthetic Book")
           create(:product_file, link: nil, installment:, url: put_object("Synthetic notes", "notes.txt"), display_name: "notes")
-          installment.generate_entity_archive!
+          installment.generate_post_archive!
           run_archive_jobs
           stale_archive = installment.product_files_archives.latest_ready_entity_archive
           expect(zip_entries(stale_archive)).to eq(["notes.txt"])
 
           book.reload.analyze
 
+          expect(ProductFilesArchive.request_post_archive(installment.reload).first).to be_nil
           expect(stale_archive.reload).to be_deleted
+          expect(GeneratePostArchiveJob.jobs.map { _1["args"] }).to eq([[installment.id]])
           run_archive_jobs
           expect(zip_entries(installment.product_files_archives.latest_ready_entity_archive)).to eq(["Synthetic Book.pdf", "notes.txt"])
         end

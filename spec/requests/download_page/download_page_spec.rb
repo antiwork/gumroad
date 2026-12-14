@@ -290,6 +290,22 @@ describe("Download Page", type: :system, js: true) do
       expect(page).not_to have_link("Download", exact: true)
       expect(page).not_to have_disclosure_button("Download all")
     end
+
+    it "builds the post's ZIP when the buyer asks for it, and downloads it once it is ready" do
+      @post.product_files_archives.each(&:mark_deleted!)
+      allow_any_instance_of(UrlRedirectsController).to receive(:url_redirect_download_archive_url).and_return("data:application/zip,")
+      visit("/d/#{@url_redirect.token}")
+
+      select_disclosure("Download all") { click_on "Download as ZIP" }
+      expect(page).to have_selector('[role="progressbar"][aria-label="Preparing Thank you!.zip"]')
+      wait_until_true { GeneratePostArchiveJob.jobs.size == 1 }
+      GeneratePostArchiveJob.drain
+      archive = @post.product_files_archives.alive.sole
+      archive.mark_in_progress!
+      archive.mark_ready!
+
+      expect(page).to have_text("Downloading. Not started?")
+    end
   end
 
   describe "physical" do

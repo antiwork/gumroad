@@ -192,6 +192,14 @@ describe UpdateProductFilesArchiveWorker, :vcr do
         archive
       end
 
+      # A post ZIP is built on request, so a failed run leaves the row for Sidekiq's retry and the
+      # retries-exhausted hook marks it failed.
+      def exhaust_retries(archive)
+        expect(archive.reload).to be_in_progress
+        described_class.sidekiq_retries_exhausted_block.call({ "args" => [archive.id] }, nil)
+        archive.reload
+      end
+
       def zip_entries(archive)
         body = s3_client.get_object(bucket: S3_BUCKET, key: archive.s3_key).body.read
         entries = {}
@@ -347,7 +355,7 @@ describe UpdateProductFilesArchiveWorker, :vcr do
         expect { described_class.new.perform(archive.id) }.to raise_error(Seahorse::Client::NetworkingError)
 
         expect(reads).to eq(described_class::SOURCE_READ_ATTEMPTS)
-        expect(archive.reload).to be_failed
+        expect(exhaust_retries(archive)).to be_failed
         expect(aborted_upload_ids.size).to eq(1)
         expect(open_uploads(archive)).to be_empty
         expect(archive.s3_object.exists?).to be(false)
@@ -391,7 +399,7 @@ describe UpdateProductFilesArchiveWorker, :vcr do
         expect { described_class.new.perform(archive.id) }.to raise_error(Seahorse::Client::NetworkingError, /more than 5 reads/)
 
         expect(reads).to eq(5)
-        expect(archive.reload).to be_failed
+        expect(exhaust_retries(archive)).to be_failed
       end
 
       it "fails and aborts the upload when a source read completes without bytes" do
@@ -407,7 +415,7 @@ describe UpdateProductFilesArchiveWorker, :vcr do
         expect { described_class.new.perform(archive.id) }.to raise_error(Seahorse::Client::NetworkingError)
 
         expect(reads).to eq(described_class::SOURCE_READ_ATTEMPTS)
-        expect(archive.reload).to be_failed
+        expect(exhaust_retries(archive)).to be_failed
         expect(aborted_upload_ids.size).to eq(1)
         expect(open_uploads(archive)).to be_empty
         expect(archive.s3_object.exists?).to be(false)
@@ -446,7 +454,7 @@ describe UpdateProductFilesArchiveWorker, :vcr do
 
         expect { described_class.new.perform(archive.id) }.to raise_error(Aws::S3::Errors::PreconditionFailed)
 
-        expect(archive.reload).to be_failed
+        expect(exhaust_retries(archive)).to be_failed
         expect(aborted_upload_ids.size).to eq(1)
         expect(open_uploads(archive)).to be_empty
         expect(archive.s3_object.exists?).to be(false)
@@ -612,7 +620,7 @@ describe UpdateProductFilesArchiveWorker, :vcr do
         expect { described_class.new.perform(archive.id) }.to raise_error(Seahorse::Client::NetworkingError, /part lost/)
 
         expect(reads).to eq([files.first.s3_key])
-        expect(archive.reload).to be_failed
+        expect(exhaust_retries(archive)).to be_failed
         expect(aborted_upload_ids.size).to eq(1)
         expect(open_uploads(archive)).to be_empty
         expect(archive.s3_object.exists?).to be(false)
@@ -719,7 +727,7 @@ describe UpdateProductFilesArchiveWorker, :vcr do
         expect { described_class.new.perform(archive.id) }.to raise_error(Aws::S3::Errors::PreconditionFailed)
 
         expect(reads).to eq(2)
-        expect(archive.reload).to be_failed
+        expect(exhaust_retries(archive)).to be_failed
         expect(aborted_upload_ids.size).to eq(1)
         expect(open_uploads(archive)).to be_empty
         expect(archive.s3_object.exists?).to be(false)

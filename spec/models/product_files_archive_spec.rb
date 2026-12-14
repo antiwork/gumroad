@@ -498,6 +498,15 @@ describe ProductFilesArchive do
     expect(payment_jobs).not_to include(job["queue"])
   end
 
+  it "builds a post ZIP at once too, since someone asked for it" do
+    archive = create(:installment).product_files_archives.create!
+
+    job = UpdateProductFilesArchiveWorker.jobs.last
+    expect(job["args"]).to eq([archive.id])
+    expect(job["at"]).to be_nil
+    expect(job["queue"]).to eq("long")
+  end
+
   it "builds a bundle ZIP at once too, since a buyer asked for it" do
     archive = create(:product, :bundle).product_files_archives.create!
 
@@ -536,7 +545,7 @@ describe ProductFilesArchive do
       travel_to(described_class::MAX_FAILED_REBUILD_COOLDOWN.from_now) { expect(archive.failed_rebuild_due?).to be(true) }
     end
 
-    it "is never true for a ZIP that is too large, is still building, or is not a folder's" do
+    it "is never true for a ZIP that is too large, is still building, or is not a folder's or a post's" do
       too_large = product.product_files_archives.create!(folder_id:).tap(&:mark_too_large!)
       building = product.product_files_archives.create!(folder_id: SecureRandom.uuid).tap(&:mark_in_progress!)
       entity = product.product_files_archives.create!.tap(&:mark_failed!)
@@ -544,6 +553,77 @@ describe ProductFilesArchive do
       travel_to(1.month.from_now) do
         expect([too_large, building, entity].map(&:failed_rebuild_due?)).to eq([false, false, false])
       end
+    end
+
+    it "is true for a failed post ZIP once its cooldown has passed" do
+      archive = travel_to(Time.current) { create(:installment).product_files_archives.create!.tap(&:mark_failed!) }
+
+      travel_to(described_class::FAILED_REBUILD_COOLDOWN.from_now) { expect(archive.failed_rebuild_due?).to be(true) }
+    end
+  end
+
+  describe ".request_post_archive" do
+    let(:post) { create(:installment) }
+    let!(:file) { create(:readable_document, link: nil, installment: post) }
+
+    def ready_archive
+      post.product_files_archives.create!(product_files: [file]).tap do |archive|
+        archive.mark_in_progress!
+        archive.mark_ready!
+      end
+    end
+
+    it "serves a ready ZIP of the post's current files without starting a build" do
+      archive = ready_archive
+
+      expect(described_class.request_post_archive(post)).to eq([archive, { status: "ready", progress: 1.0 }])
+      expect(GeneratePostArchiveJob.jobs.size).to eq(0)
+    end
+
+    it "rebuilds a ZIP when the seller replaces a file with one of the same name" do
+      archive = ready_archive
+      expect { file.update!(url: "#{S3_BASE_URL}specs/new/#{file.s3_filename}") }.not_to change { file.name_displayable }
+
+      expect(described_class.request_post_archive(post.reload)).to eq([nil, { status: "preparing", progress: nil }])
+      expect(archive.reload).to be_deleted
+      expect(GeneratePostArchiveJob.jobs.map { _1["args"] }).to eq([[post.id]])
+    end
+
+    it "checks the files of a ZIP that finishes during the poll" do
+      archive = post.product_files_archives.create!(product_files: [file])
+      archive.mark_in_progress!
+      create(:product_file, link: nil, installment: post)
+      allow(GenerateProductFilesArchivesJob).to receive(:enqueue_for).and_wrap_original do |original, *args|
+        archive.mark_ready! if archive.in_progress?
+        original.call(*args)
+      end
+
+      expect(described_class.request_post_archive(post.reload)).to eq([nil, { status: "preparing", progress: nil }])
+      expect(archive.reload).to be_deleted
+      expect(GeneratePostArchiveJob.jobs.map { _1["args"] }).to eq([[post.id]])
+    end
+
+    %i[mark_too_large! mark_failed!].each do |failure|
+      it "rebuilds a ZIP after #{failure} when the seller removes the problem file" do
+        removed = create(:product_file, link: nil, installment: post)
+        archive = post.product_files_archives.create!(product_files: [file, removed])
+        archive.mark_in_progress!
+        archive.public_send(failure)
+        removed.mark_deleted!
+
+        expect(described_class.request_post_archive(post.reload)).to eq([nil, { status: "preparing", progress: nil }])
+        expect(archive.reload).to be_deleted
+        expect(GeneratePostArchiveJob.jobs.map { _1["args"] }).to eq([[post.id]])
+      end
+    end
+
+    it "drops a ready ZIP that misses a file added since its build, and starts a new one" do
+      archive = ready_archive
+      create(:product_file, link: nil, installment: post)
+
+      expect(described_class.request_post_archive(post.reload)).to eq([nil, { status: "preparing", progress: nil }])
+      expect(archive.reload).to be_deleted
+      expect(GeneratePostArchiveJob.jobs.map { _1["args"] }).to eq([[post.id]])
     end
   end
 

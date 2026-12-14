@@ -129,8 +129,16 @@ class UrlRedirectsController < ApplicationController
   end
 
   def download_product_files
-    product_files = @url_redirect.alive_product_files.by_external_ids(params[:product_file_ids])
-    e404 unless product_files.present? && product_files.all? { @url_redirect.is_file_downloadable?(_1) }
+    external_links = []
+    if params[:all_post_files] == "true"
+      e404 unless request.format.json? && @url_redirect.with_product_files.is_a?(Installment)
+      # Dropbox can fetch a post's public links directly. Only sign files that pass the download check.
+      external_links, product_files = @url_redirect.alive_product_files.reject(&:stream_only?).partition(&:external_link?)
+    else
+      product_files = @url_redirect.alive_product_files.by_external_ids(params[:product_file_ids])
+    end
+    e404 if product_files.blank? && external_links.empty?
+    e404 unless product_files.all? { @url_redirect.is_file_downloadable?(_1) }
 
     if product_files.any? { _1.must_be_pdf_stamped? && @url_redirect.missing_stamped_pdf?(_1) }
       enqueue_stamp_and_notify_buyer!
@@ -144,7 +152,9 @@ class UrlRedirectsController < ApplicationController
     end
 
     if request.format.json?
-      render(json: { files: product_files.map { { url: @url_redirect.signed_location_for_file(_1), filename: _1.filename_with_extension } } })
+      files = product_files.map { { url: @url_redirect.signed_location_for_file(_1), filename: _1.filename_with_extension } }
+      files.concat(external_links.map { { url: _1.url, filename: nil } })
+      render json: { files: }
     else
       # Non-JSON requests to this controller route pass an array with a single product file ID for `product_file_ids`
       @product_file = product_files.first
@@ -166,13 +176,15 @@ class UrlRedirectsController < ApplicationController
 
     if folder_id
       archive, status = @url_redirect.request_folder_archive(folder_id)
+    elsif @url_redirect.with_product_files.is_a?(Installment)
+      archive, status = @url_redirect.request_post_archive
     else
       archive = @url_redirect.entity_archive
     end
 
     if request.format.json?
       url = url_redirect_download_archive_url(params[:id], folder_id:) if archive.present?
-      status[:filename] = archive.s3_filename if folder_id && archive
+      status[:filename] = archive.download_filename if status && archive
       render json: { url:, **status.to_h }
     else
       if archive.nil?
@@ -477,7 +489,7 @@ class UrlRedirectsController < ApplicationController
       archive, status = @url_redirect.request_bundle_archive
       if request.format.json?
         if archive
-          status = status.merge(filename: archive.s3_filename)
+          status = status.merge(filename: archive.download_filename)
           url = url_redirect_download_archive_url(params[:id])
         end
         return render json: { url:, **status }
@@ -499,11 +511,11 @@ class UrlRedirectsController < ApplicationController
 
     def redirect_to_archive(archive, event_type)
       redirect_to(
-        signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.s3_filename),
+        signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.download_filename),
         allow_other_host: true
       )
       create_consumption_event!(event_type)
-      archive.record_download! if archive.folder_archive?
+      archive.record_download! if archive.on_demand?
     rescue Aws::S3::Errors::NotFound
       archive.mark_in_progress!
       archive.generate_zip_archive!
