@@ -94,7 +94,18 @@ class User
       active_bank_account.present? && !active_bank_account.is_a?(CardBankAccount) && !can_create_bank_payout_rail?
     end
 
+    # A connected PayPal account counts too: User#paypal_payout_email falls back to it, so such a
+    # seller is already paid by PayPal with no address on file. Without this leg, a native-bank
+    # country hides the PayPal form from them, so they can neither see nor change where their
+    # payouts go, and saving their own address grandfathers them like any other PayPal payee.
     def can_setup_paypal_payouts?
+      can_setup_paypal_payouts_without_paypal_connect? || has_paypal_account_connected?
+    end
+
+    # What can_setup_paypal_payouts? answers once PayPal Connect is disconnected. Anything that
+    # tells a seller what to set up after a disconnect must ask this, since the Connect leg goes
+    # away with it.
+    def can_setup_paypal_payouts_without_paypal_connect?
       # `invalidated_paypal_payout_address` grandfathers the same way `payment_address` does: these
       # sellers qualified only because they had an address on file, and we are the ones who took it
       # off (Payment#invalidate_paypal_payout_address). Without this, invalidating revokes the PayPal

@@ -742,7 +742,7 @@ describe SettingsPresenter do
           account_number_visual: nil,
           bank_account: nil,
         },
-        paypal_address: seller.payment_address,
+        paypal_address: nil,
         fee_info: {
           merchant_account_fee_info: {
             summary: "Your fees depend on how buyers find your product:",
@@ -1898,6 +1898,29 @@ describe SettingsPresenter do
 
         seller.update!(payment_address: "")
         expect(presenter.payments_props[:bank_account_details][:show_paypal]).to eq(false)
+      end
+
+      context "when the seller is paid through a connected PayPal account with no saved address" do
+        before do
+          create(:user_compliance_info, user: seller, country: "Norway")
+          seller.update!(payment_address: "")
+          create(:merchant_account_paypal, user: seller, charge_processor_merchant_id: "B66YJBBNCRW6L")
+          allow_any_instance_of(MerchantAccount).to receive(:paypal_account_details).and_return({ "primary_email" => "connected@example.com" })
+        end
+
+        it "offers the PayPal form, filled with the address payouts go to" do
+          expect(seller.native_payouts_supported?).to eq(true)
+
+          props = presenter.payments_props
+          expect(props[:bank_account_details][:show_paypal]).to eq(true)
+          expect(props[:paypal_address]).to eq("connected@example.com")
+        end
+
+        it "shows the saved address once the seller sets their own" do
+          seller.update!(payment_address: "payme@example.com")
+
+          expect(presenter.payments_props[:paypal_address]).to eq("payme@example.com")
+        end
       end
 
       it "returns true for show_paypal if user country is Egypt" do

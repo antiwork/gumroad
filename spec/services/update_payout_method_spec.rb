@@ -631,6 +631,26 @@ describe UpdatePayoutMethod do
       end
     end
 
+    describe "saving a PayPal address in a native-bank country" do
+      let(:user) { create(:named_user, payment_address: "") }
+      let(:params) { ActionController::Parameters.new(payment_address: "paypal@example.com") }
+
+      before { create(:user_compliance_info, user:, country: "Norway") }
+
+      it "is refused when nothing grandfathers the seller into PayPal" do
+        expect(described_class.new(user_params: params, seller: user).process).to eq(error: :paypal_payouts_not_supported)
+        expect(user.reload.payment_address).to eq("")
+      end
+
+      it "is saved when the seller is paid through a connected PayPal account" do
+        create(:merchant_account_paypal, user:, charge_processor_merchant_id: "B66YJBBNCRW6L")
+
+        expect(described_class.new(user_params: params, seller: user).process).to eq(success: true)
+        expect(user.reload.payment_address).to eq("paypal@example.com")
+        expect(user.paypal_payout_email).to eq("paypal@example.com")
+      end
+    end
+
     describe "saving a PayPal address PayPal has permanently refused" do
       let(:user) { create(:named_user) }
       let(:params) { ActionController::Parameters.new(payment_address: "refused@example.com") }

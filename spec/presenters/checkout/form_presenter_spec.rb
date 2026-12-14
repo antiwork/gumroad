@@ -288,7 +288,10 @@ describe Checkout::FormPresenter do
 
           it "points sellers in a native bank payout country at their bank account" do
             expect(seller.can_setup_bank_payouts?).to eq(true)
-            expect(seller.can_setup_paypal_payouts?).to eq(false)
+            # The connected account opens the PayPal form only while it stays connected, and this
+            # copy is about what is left after the disconnect.
+            expect(seller.can_setup_paypal_payouts?).to eq(true)
+            expect(seller.can_setup_paypal_payouts_without_paypal_connect?).to eq(false)
 
             expect(owner_presenter.form_props[:paypal_connect][:payout_setup_method]).to eq("bank_account")
           end
@@ -299,7 +302,7 @@ describe Checkout::FormPresenter do
 
             presenter = described_class.new(pundit_user: SellerContext.new(user: seller, seller: seller.reload))
             expect(seller.reload.native_payouts_supported?).to eq(false)
-            expect(seller.can_setup_paypal_payouts?).to eq(true)
+            expect(seller.can_setup_paypal_payouts_without_paypal_connect?).to eq(true)
             expect(presenter.form_props[:paypal_connect][:payout_setup_method]).to eq("paypal_email")
           end
 

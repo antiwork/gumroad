@@ -68,8 +68,10 @@ class Checkout::FormPresenter
         # Which payout method the seller should be pointed at if disconnecting would leave them
         # with none. Sellers in countries we can pay out to a local bank account only get the bank
         # account option; everyone else sets a PayPal payout email. This mirrors what payout
-        # settings will actually offer them (User#can_setup_bank_payouts? / #can_setup_paypal_payouts?).
-        payout_setup_method: seller.can_setup_bank_payouts? && !seller.can_setup_paypal_payouts? ? "bank_account" : "paypal_email",
+        # settings will offer them once Connect is gone (User#can_setup_bank_payouts? /
+        # #can_setup_paypal_payouts_without_paypal_connect?): the connected account itself makes
+        # PayPal available while it is connected, and this copy is read before a disconnect.
+        payout_setup_method: seller.can_setup_bank_payouts? && !seller.can_setup_paypal_payouts_without_paypal_connect? ? "bank_account" : "paypal_email",
         adult_content_paypal_block: seller.store_adult_paypal_block,
       }
     end
