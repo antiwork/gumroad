@@ -22,6 +22,17 @@ class TranscodeVideoForStreamingWorker
   GRMC_RETRY_DELAY = 10.minutes
   GRMC_WAIT_LIMIT = 4.hours
 
+  sidekiq_retries_exhausted do |job, _error|
+    id, klass_name, transcoder = job.fetch("args")
+    next unless transcoder == GRMC_RETRY
+
+    # A later upload on the same file can already have its own retry.
+    ApplicationRecord.connected_to(role: :writing) do
+      TranscodedVideo.alive.where(streamable_type: klass_name, streamable_id: id, state: "waiting_for_grmc",
+                                  created_at: ..Time.at(job.fetch("created_at"))).find_each(&:mark_error)
+    end
+  end
+
   def self.schedule_grmc_retry(streamable, remaining: GRMC_WAIT_LIMIT)
     delay = GRMC_RETRY_DELAY + rand(GRMC_RETRY_DELAY.to_i)
     perform_in([delay.to_i, remaining.to_f].min, streamable.id, streamable.class.name, GRMC_RETRY)
@@ -108,10 +119,9 @@ class TranscodeVideoForStreamingWorker
 
     other_jobs = TranscodedVideo.alive.in_flight.where(original_video_key:).where.not(id: transcoded_video.id)
     if other_jobs.exists?
-      # A file that joined the first request can still look active during the grace period.
-      # Only a submitted job can settle both files through its callback.
-      return if !waiting || other_jobs.where.not(job_id: nil).exists?
-
+      # Until the other request has a job ID, it can still fail or lose its file before it retries.
+      return if other_jobs.where.not(job_id: nil).exists?
+      return if transcoder == MEDIACONVERT && !waiting
       return :waiting_for_grmc if transcoder == GRMC && wait_for_grmc(streamable, transcoded_video, waiting)
     elsif transcoder == GRMC
       job_id = request_grmc(streamable, original_video_key, output_key_prefix, presets)

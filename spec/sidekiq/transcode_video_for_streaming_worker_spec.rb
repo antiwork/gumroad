@@ -458,24 +458,53 @@ describe TranscodeVideoForStreamingWorker do
               expect(copy.reload.is_transcoded_for_hls).to be(true)
             end
 
-            it "finishes both files when another file joined the rejected submission" do
-              other = create(:streamable_video, url: product_file.url, width: 854, height: 480)
-              stub_request(:post, described_class::GRMC_ENDPOINT).to_return do
-                described_class.new.perform(other.id)
-                { status: 429 }
-              end
+            it "stops reporting progress after the final MediaConvert attempt fails" do
               described_class.new.perform(product_file.id)
+              retry_job = described_class.jobs.sole
+              travel(described_class::GRMC_WAIT_LIMIT)
+              error = Aws::MediaConvert::Errors::BadRequestException.new(nil, "Invalid input")
+              allow_any_instance_of(Aws::MediaConvert::Client).to receive(:create_job).and_raise(error)
 
-              stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status: 200, body: { job_id: "grmc-123" }.to_json)
-              travel(described_class::GRMC_RETRY_DELAY)
-              described_class.perform_one
-              expect(described_class.jobs.size).to eq(1)
-              travel(described_class::GRMC_RETRY_DELAY)
-              described_class.perform_one
+              expect { described_class.perform_one }.to raise_error(error)
+              expect(product_file.reload.transcoding_in_progress?).to be(true)
+              described_class.sidekiq_retries_exhausted_block.call(retry_job, error)
 
-              HandleGrmcCallbackJob.new.perform("job_id" => "grmc-123", "status" => "success")
-              expect(TranscodedVideo.completed.pluck(:streamable_id)).to match_array([product_file.id, other.id])
-              expect(TranscodedVideo.count).to eq(2)
+              expect(product_file.reload.transcoding_in_progress?).to be(false)
+              expect(product_file.transcoded_videos.pluck(:state)).to eq(%w[error error])
+            end
+
+            context "when another file joins the rejected submission" do
+              let!(:other) { create(:streamable_video, url: product_file.url, width: 854, height: 480) }
+
+              before do
+                stub_request(:post, described_class::GRMC_ENDPOINT).to_return do
+                  described_class.new.perform(other.id)
+                  { status: 429 }
+                end
+                described_class.new.perform(product_file.id)
+                stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status: 200, body: { job_id: "grmc-123" }.to_json)
+              end
+
+              it "finishes both files with a single submission" do
+                expect(described_class.jobs.size).to eq(2)
+                travel(described_class::GRMC_RETRY_DELAY)
+                2.times { described_class.perform_one }
+
+                expect(described_class.jobs.sole.fetch("args")[2]).to eq(described_class::MEDIACONVERT)
+                HandleGrmcCallbackJob.new.perform("job_id" => "grmc-123", "status" => "success")
+                expect(TranscodedVideo.completed.pluck(:streamable_id)).to match_array([product_file.id, other.id])
+                expect(TranscodedVideo.count).to eq(2)
+              end
+
+              it "retries the second file when the seller deletes the first" do
+                product_file.delete!
+                travel(described_class::GRMC_RETRY_DELAY)
+                described_class.jobs.size.times { described_class.perform_one }
+
+                expect(other.transcoded_videos.alive.sole.job_id).to eq("grmc-123")
+                HandleGrmcCallbackJob.new.perform("job_id" => "grmc-123", "status" => "success")
+                expect(other.reload.is_transcoded_for_hls).to be(true)
+              end
             end
           end
 
