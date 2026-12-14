@@ -170,6 +170,12 @@ class LinksController < ApplicationController
 
       unless (@product.customizable_price || cart_item[:option]&.[](:is_pwyw)) &&
              (params[:price].blank? || params[:price] < cart_item[:price])
+        # A signed-in member who already holds this subscription (active or lapsed) is offered
+        # "Start a new subscription" vs "Resume subscription" by SubscriptionChoiceModal on the
+        # product page. A ?wanted=true link (the custom HTML page's buy button, or a seller's own
+        # link) would skip that page, so send the member to it with the choice opened instead.
+        return redirect_to_subscription_choice if offers_subscription_choice_on_wanted?
+
         discount_result = BestOfferCodeService.new(
           product: @product,
           url_code: params[:offer_code] || params[:code],
@@ -2502,6 +2508,19 @@ class LinksController < ApplicationController
       rescue => e
         ErrorNotifier.notify(e)
       end
+    end
+
+    def offers_subscription_choice_on_wanted?
+      return false unless logged_in_user && @product.is_recurring_billing?
+      return false if params[:force_new_subscription] == "true"
+
+      # SubscriptionChoiceModal renders only for a purchase that carries membership info.
+      @product.purchase_info_for_product_page(logged_in_user, nil)&.dig(:membership).present?
+    end
+
+    def redirect_to_subscription_choice
+      query = request.query_parameters.except("wanted").merge("native" => "true", "subscription_choice" => "true")
+      redirect_to "#{request.path}?#{query.to_query}"
     end
 
     def render_custom_html_if_present
