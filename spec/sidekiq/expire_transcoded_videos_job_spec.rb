@@ -47,6 +47,8 @@ describe ExpireTranscodedVideosJob do
       it "holds both the product file and the stream while it expires the stream" do
         video = create(:transcoded_video, last_accessed_at: 9.months.ago)
         file = video.streamable
+        product = file.link
+        seller = product.user
         allow_any_instance_of(TranscodedVideo).to receive(:mark_deleted!).and_wrap_original do |original|
           # Use a second connection so the probe cannot take a lock that the expiry job already holds.
           available = Thread.new do
@@ -66,6 +68,14 @@ describe ExpireTranscodedVideosJob do
       ensure
         video&.delete
         file&.delete
+        Price.where(link_id: product.id).delete_all if product
+        product&.delete
+        if seller
+          RefundPolicy.where(seller_id: seller.id).delete_all
+          UserComplianceInfo.where(user_id: seller.id).delete_all
+          GlobalAffiliate.where(affiliate_user_id: seller.id).delete_all
+          seller.delete
+        end
       end
     end
 
