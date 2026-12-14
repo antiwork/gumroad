@@ -108,7 +108,7 @@ class ProductFilesArchive < ApplicationRecord
   def self.request_post_archive(post)
     alive_archives = post.product_files_archives.entity_archives.alive
     ready = alive_archives.ready.last
-    ready.mark_deleted! if ready&.needs_updating?(post.product_files.alive)
+    ready.mark_deleted! if ready&.needs_updating?(post.product_files.alive.includes(:folder))
     request_archive(post, nil, alive_archives)
   end
 
