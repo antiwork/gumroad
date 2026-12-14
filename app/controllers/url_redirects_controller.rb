@@ -129,7 +129,12 @@ class UrlRedirectsController < ApplicationController
   end
 
   def download_product_files
-    product_files = @url_redirect.alive_product_files.by_external_ids(params[:product_file_ids])
+    product_files = if params[:all_post_files] == "true"
+      e404 unless request.format.json? && @url_redirect.with_product_files.is_a?(Installment)
+      @url_redirect.alive_product_files.select(&:archivable?)
+    else
+      @url_redirect.alive_product_files.by_external_ids(params[:product_file_ids])
+    end
     e404 unless product_files.present? && product_files.all? { @url_redirect.is_file_downloadable?(_1) }
 
     if product_files.any? { _1.must_be_pdf_stamped? && @url_redirect.missing_stamped_pdf?(_1) }

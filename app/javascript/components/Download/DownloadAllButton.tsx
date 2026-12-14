@@ -56,6 +56,7 @@ export const DownloadAllButton = ({ name, zip_path, getDropboxFiles }: Props) =>
               try {
                 const files = await getDropboxFiles();
                 if (files.length > 0) Dropbox.save({ files });
+                else showAlert("We couldn't get the files for Dropbox. Please try again.", "error");
               } catch (e) {
                 assertResponseError(e);
                 showAlert(e.message, "error");

@@ -103,13 +103,8 @@ class ProductFilesArchive < ApplicationRecord
     request_archive(owner, folder_id, owner.product_files_archives.folder_archives.alive.where(folder_id:))
   end
 
-  # A post save takes no lock on the post, so it can race a build and leave a ZIP of the old files.
-  # Saves don't drop a post's ZIP; a stale one is caught here, before it is served.
   def self.request_post_archive(post)
-    alive_archives = post.product_files_archives.entity_archives.alive
-    ready = alive_archives.ready.last
-    ready.mark_deleted! if ready&.needs_updating?(post.product_files.alive.includes(:folder))
-    request_archive(post, nil, alive_archives)
+    request_archive(post, nil, post.product_files_archives.entity_archives.alive)
   end
 
   # Returns [ready archive or nil, poll status].
@@ -119,6 +114,14 @@ class ProductFilesArchive < ApplicationRecord
       GenerateProductFilesArchivesJob.enqueue_for(owner, folder_id)
       # The build can finish after the first lookup. Use this row for both the URL and the status.
       archive = alive_archives.last
+    end
+
+    # A post can change during a build. Check the exact ZIP we will serve, including one that finished during this poll.
+    if archive&.post_archive? && archive.build_finished? && (archive.ready? || archive.digest.present?) &&
+       archive.needs_updating?(owner.product_files.alive.includes(:folder))
+      archive.mark_deleted!
+      GenerateProductFilesArchivesJob.enqueue_for(owner, folder_id)
+      archive = nil
     end
     return [archive, { status: "ready", progress: 1.0 }] if archive&.ready?
 

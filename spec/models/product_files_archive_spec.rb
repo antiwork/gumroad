@@ -580,6 +580,34 @@ describe ProductFilesArchive do
       expect(GeneratePostArchiveJob.jobs.size).to eq(0)
     end
 
+    it "checks the files of a ZIP that finishes during the poll" do
+      archive = post.product_files_archives.create!(product_files: [file])
+      archive.mark_in_progress!
+      create(:product_file, link: nil, installment: post)
+      allow(GenerateProductFilesArchivesJob).to receive(:enqueue_for).and_wrap_original do |original, *args|
+        archive.mark_ready! if archive.in_progress?
+        original.call(*args)
+      end
+
+      expect(described_class.request_post_archive(post.reload)).to eq([nil, { status: "preparing", progress: nil }])
+      expect(archive.reload).to be_deleted
+      expect(GeneratePostArchiveJob.jobs.map { _1["args"] }).to eq([[post.id]])
+    end
+
+    %i[mark_too_large! mark_failed!].each do |failure|
+      it "rebuilds a ZIP after #{failure} when the seller removes the problem file" do
+        removed = create(:product_file, link: nil, installment: post)
+        archive = post.product_files_archives.create!(product_files: [file, removed])
+        archive.mark_in_progress!
+        archive.public_send(failure)
+        removed.mark_deleted!
+
+        expect(described_class.request_post_archive(post.reload)).to eq([nil, { status: "preparing", progress: nil }])
+        expect(archive.reload).to be_deleted
+        expect(GeneratePostArchiveJob.jobs.map { _1["args"] }).to eq([[post.id]])
+      end
+    end
+
     it "drops a ready ZIP that misses a file added since its build, and starts a new one" do
       archive = ready_archive
       create(:product_file, link: nil, installment: post)

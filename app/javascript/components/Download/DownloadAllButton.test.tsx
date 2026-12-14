@@ -11,6 +11,9 @@ import {
   ZIP_POLL_INTERVAL_MS,
   ZipDownloadTray,
 } from "$app/components/Download/ZipDownloads";
+import { showAlert } from "$app/components/server-components/Alert";
+
+vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 
 vi.mock("$app/data/products", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/data/products")>()),
@@ -81,4 +84,15 @@ it("signs the post's files for Dropbox only when the buyer saves them", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox" }));
 
   await vi.waitFor(() => expect(save).toHaveBeenCalledWith({ files }));
+});
+
+it("shows an error when no Dropbox links are available", async () => {
+  getDropboxFiles.mockResolvedValue([]);
+  renderButton();
+  fireEvent.click(screen.getByRole("button", { name: "Download all" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox" }));
+
+  await vi.waitFor(() =>
+    expect(showAlert).toHaveBeenCalledWith("We couldn't get the files for Dropbox. Please try again.", "error"),
+  );
 });

@@ -567,7 +567,6 @@ describe UrlRedirectPresenter do
         expect(installment.product_files_archives).to be_empty
         expect(instance.download_page_with_content_props[:content][:download_all_button]).to eq(
           name: installment.name,
-          file_ids: [file1.external_id, file2.external_id],
         )
       end
     end

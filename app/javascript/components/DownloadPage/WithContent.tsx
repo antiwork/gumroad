@@ -108,7 +108,7 @@ export type ContentProps = {
   discord: { connected: boolean } | null;
   ios_app_url: string;
   android_app_url: string;
-  download_all_button: { name: string; file_ids: string[] } | null;
+  download_all_button: { name: string } | null;
   community_chat_url: string | null;
 };
 
@@ -310,9 +310,7 @@ export const WithContent = ({
               zip_path={Routes.url_redirect_download_archive_path(props.token)}
               getDropboxFiles={() =>
                 getProductFileDownloadInfos(
-                  Routes.url_redirect_download_product_files_path(props.token, {
-                    product_file_ids: content.download_all_button?.file_ids ?? [],
-                  }),
+                  Routes.url_redirect_download_product_files_path(props.token, { all_post_files: true }),
                 )
               }
             />
