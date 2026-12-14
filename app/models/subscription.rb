@@ -1414,9 +1414,11 @@ class Subscription < ApplicationRecord
       if once_per_cart_discount_allocation.present?
         new_purchase.offer_code = offer_code
         new_purchase.purchase_offer_code_discount = nil
+        new_purchase.is_discount_duration_start = true
       elsif offer_code.present?
         new_purchase.offer_code = offer_code
         new_purchase.purchase_offer_code_discount = nil
+        new_purchase.is_discount_duration_start = true
       elsif clear_discount && new_purchase.offer_code == original_purchase.offer_code && !new_purchase.offer_code&.tiered?
         new_purchase.offer_code = nil
         new_purchase.purchase_offer_code_discount = nil
@@ -1965,7 +1967,20 @@ class Subscription < ApplicationRecord
     return true if is_installment_plan
 
     duration = original_purchase.purchase_offer_code_discount&.duration_in_billing_cycles
-    duration.blank? || purchases.successful.count < duration
+    duration.blank? || charges_under_current_discount_count < duration
+  end
+
+  # Charges made since the current offer code was applied. A code applied when the membership
+  # changed plan or restarted starts its count on that plan's original purchase; a code carried over
+  # from the first purchase counts every charge.
+  def charges_under_current_discount_count
+    scope = purchases.successful
+    discount_start = purchases.is_original_subscription_purchase
+      .is_discount_duration_start
+      .where(id: ..original_purchase.id)
+      .order(:id)
+      .last
+    discount_start ? scope.where(id: discount_start.id..).count : scope.count
   end
 
   def cookie_key

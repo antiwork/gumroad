@@ -734,6 +734,38 @@ describe Subscription::RestartAtCheckoutService do
           expect(subscription.original_purchase.country).to eq("Germany")
         end
       end
+
+      context "when the buyer enters a code limited to one billing cycle", :vcr do
+        let(:product) { create(:membership_product, user: seller, price_cents: 600) }
+        let(:credit_card) { create(:credit_card, user: buyer) }
+        let!(:subscription) do
+          travel_to(6.months.ago) do
+            create(:subscription, link: product, user: buyer, credit_card:).tap do |subscription|
+              create(:purchase, link: product, purchaser: buyer, email:, subscription:, is_original_subscription_purchase: true, credit_card:,
+                                price_cents: 600, variant_attributes: product.tiers.to_a)
+              create(:purchase, link: product, purchaser: buyer, email:, subscription:, credit_card:,
+                                price_cents: 600, variant_attributes: product.tiers.to_a)
+            end
+          end.tap { _1.update!(cancelled_at: 1.month.ago, cancelled_by_buyer: true, deactivated_at: 1.month.ago) }
+        end
+
+        before do
+          create(:percentage_offer_code, user: seller, products: [product], code: "once50", amount_percentage: 50, duration_in_billing_cycles: 1)
+        end
+
+        it "charges the discounted price at restart and the full price on the next renewal" do
+          checkout_params = base_params.deep_merge(purchase: { perceived_price_cents: 300, discount_code: "once50" })
+
+          result = described_class.new(subscription:, product:, params: checkout_params, buyer:).perform
+
+          expect(result).to include(success: true, restarted_subscription: true)
+          subscription.reload
+          expect(subscription).to be_alive
+          expect(subscription.purchases.successful.last).to have_attributes(price_cents: 300, is_original_subscription_purchase: false)
+          expect(subscription.discount_applies_to_next_charge?).to be(false)
+          expect(subscription.current_subscription_price_cents).to eq(600)
+        end
+      end
     end
   end
 end
