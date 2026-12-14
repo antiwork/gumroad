@@ -41,19 +41,23 @@ describe ExpireTranscodedVideosJob do
       expect(record.reload.deleted?).to be(false)
     end
 
-    context "when a buyer opens the download page during the batch" do
+    context "when a buyer opens the page or a seller deletes the file during the batch" do
       self.use_transactional_tests = false
 
-      it "locks the row between the access check and deletion" do
-        video = create(:transcoded_video, streamable: nil, last_accessed_at: 9.months.ago)
+      it "holds both the product file and the stream while it expires the stream" do
+        video = create(:transcoded_video, last_accessed_at: 9.months.ago)
+        file = video.streamable
         allow_any_instance_of(TranscodedVideo).to receive(:mark_deleted!).and_wrap_original do |original|
           # Use a second connection so the probe cannot take a lock that the expiry job already holds.
           available = Thread.new do
             ApplicationRecord.connection_pool.with_connection do
-              TranscodedVideo.alive.lock("FOR UPDATE SKIP LOCKED").find_by(id: video.id)
+              [
+                TranscodedVideo.alive.lock("FOR UPDATE SKIP LOCKED").find_by(id: video.id),
+                ProductFile.lock("FOR UPDATE SKIP LOCKED").find_by(id: file.id),
+              ]
             end
           end.value
-          expect(available).to be_nil
+          expect(available).to eq([nil, nil])
           original.call
         end
 
@@ -61,6 +65,7 @@ describe ExpireTranscodedVideosJob do
         expect(video.reload).to be_deleted
       ensure
         video&.delete
+        file&.delete
       end
     end
 

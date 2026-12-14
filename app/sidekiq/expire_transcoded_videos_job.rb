@@ -19,12 +19,15 @@ class ExpireTranscodedVideosJob
 
     # Expired rows keep their access date and stay at the front of its index, so walking it once per run is far
     # cheaper than once per batch. Each batch re-applies the condition, in case a download page bumped a row since.
-    ids = expired.order(:last_accessed_at).limit(MAX_EXPIRATIONS_PER_RUN).ids
-    ids.each_slice(BATCH_SIZE) do |batch_ids|
+    candidates = expired.order(:last_accessed_at).limit(MAX_EXPIRATIONS_PER_RUN).pluck(:id, :streamable_id)
+    candidates.each_slice(BATCH_SIZE) do |batch|
       ReplicaLagWatcher.watch
-      # A download can update the access date between the batch read and the delete. Leave busy rows for tomorrow.
+      video_ids, file_ids = batch.transpose
       TranscodedVideo.transaction do
-        expired.where(id: batch_ids).lock("FOR UPDATE SKIP LOCKED").preload(:streamable).each(&:mark_deleted!)
+        # File deletion locks the file before its videos. Take the same locks in the same order.
+        ProductFile.where(id: file_ids.compact).order(:id).lock.ids
+        # A download can update the access date between the batch read and deletion. Leave busy rows for tomorrow.
+        expired.where(id: video_ids).lock("FOR UPDATE SKIP LOCKED").preload(:streamable).each(&:mark_deleted!)
       end
     end
   end
