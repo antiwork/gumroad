@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PLACEHOLDER_CART_ITEM } from "$app/utils/cart";
 
@@ -23,8 +23,27 @@ const line = (
 
 const cartOf = (...items: CartItem[]): CartState => ({ ...newCartState(), items });
 
+// Vitest runs in a node environment with no sessionStorage, so install a minimal in-memory
+// implementation that behaves like the browser API for these tests.
+const installSessionStorage = () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => store.set(key, value),
+    removeItem: (key: string) => store.delete(key),
+    clear: () => store.clear(),
+  });
+};
+
 describe("restart intent store", () => {
-  beforeEach(() => sessionStorage.clear());
+  beforeEach(() => {
+    installSessionStorage();
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
   it("gives a reloaded page's membership line the intent its arrival was given", () => {
     rememberRestartIntents(cartOf(line("fqhgoy", { intent: "signed-intent" })), sessionStorage, 1_000);
