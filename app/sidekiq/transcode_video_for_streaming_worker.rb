@@ -17,10 +17,15 @@ class TranscodeVideoForStreamingWorker
   GRMC_UNAVAILABLE_STATUSES = %w[429 502 503 504].freeze
   GRMC_UNREACHABLE_ERRORS = [
     Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::EHOSTUNREACH, Errno::ENETUNREACH, Errno::ETIMEDOUT,
-    Net::OpenTimeout, Net::ReadTimeout, SocketError,
+    Errno::ECONNABORTED, Errno::EPIPE, EOFError, Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout, SocketError,
   ].freeze
   GRMC_RETRY_DELAY = 10.minutes
   GRMC_WAIT_LIMIT = 4.hours
+
+  def self.schedule_grmc_retry(streamable, remaining: GRMC_WAIT_LIMIT)
+    delay = GRMC_RETRY_DELAY + rand(GRMC_RETRY_DELAY.to_i)
+    perform_in([delay.to_i, remaining.to_f].min, streamable.id, streamable.class.name, GRMC_RETRY)
+  end
 
   def perform(id, klass_name = ProductFile.name, transcoder = GRMC, allowed_when_processing = false)
     ApplicationRecord.connected_to(role: :writing) do
@@ -167,8 +172,7 @@ class TranscodeVideoForStreamingWorker
       remaining = (waiting || transcoded_video).created_at + GRMC_WAIT_LIMIT - Time.current
       return false if remaining <= 0
 
-      delay = GRMC_RETRY_DELAY + rand(GRMC_RETRY_DELAY.to_i)
-      TranscodeVideoForStreamingWorker.perform_in([delay.to_i, remaining].min, streamable.id, streamable.class.name, GRMC_RETRY)
+      self.class.schedule_grmc_retry(streamable, remaining:)
       # Keep the first row for the editor and the deadline. Only the submitted attempt starts the callback clock.
       if waiting
         transcoded_video.destroy!

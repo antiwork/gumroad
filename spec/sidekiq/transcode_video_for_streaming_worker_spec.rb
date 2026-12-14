@@ -346,7 +346,7 @@ describe TranscodeVideoForStreamingWorker do
             before do
               stub_request(:post, described_class::GRMC_ENDPOINT)
                 .to_return(status: 429)
-              allow_any_instance_of(described_class).to receive(:rand).and_return(0)
+              allow(described_class).to receive(:rand).and_return(0)
             end
 
             it "asks GRMC again later instead of creating a MediaConvert job" do
@@ -426,6 +426,21 @@ describe TranscodeVideoForStreamingWorker do
               expect(WebMock).to have_requested(:post, described_class::GRMC_ENDPOINT).once
             end
 
+            it "retries a copied video if the seller deletes the original during the wait" do
+              described_class.new.perform(product_file.id)
+              copy = ProductDuplicatorService.new(product.id).duplicate.product_files.sole
+              product_file.delete!
+              stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status: 200, body: { job_id: "grmc-copy" }.to_json)
+
+              travel(2 * described_class::GRMC_RETRY_DELAY)
+              described_class.perform_one
+              described_class.perform_one
+
+              expect(copy.transcoded_videos.alive.sole.job_id).to eq("grmc-copy")
+              HandleGrmcCallbackJob.new.perform("job_id" => "grmc-copy", "status" => "success")
+              expect(copy.reload.is_transcoded_for_hls).to be(true)
+            end
+
             it "settles a copy of a waiting video when MediaConvert finishes the source" do
               described_class.new.perform(product_file.id)
               copy = ProductDuplicatorService.new(product.id).duplicate.product_files.sole
@@ -466,7 +481,7 @@ describe TranscodeVideoForStreamingWorker do
 
           context "when GRMC can't be reached" do
             before do
-              allow_any_instance_of(described_class).to receive(:rand).and_return(0)
+              allow(described_class).to receive(:rand).and_return(0)
               expect_any_instance_of(Aws::MediaConvert::Client).not_to receive(:create_job)
             end
 
@@ -481,7 +496,7 @@ describe TranscodeVideoForStreamingWorker do
               end
             end
 
-            [Errno::ECONNREFUSED, Net::OpenTimeout, Net::ReadTimeout].each do |error|
+            [Errno::ECONNREFUSED, Errno::ECONNABORTED, Errno::EPIPE, EOFError, Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout].each do |error|
               it "asks GRMC again later after #{error}" do
                 stub_request(:post, described_class::GRMC_ENDPOINT).to_raise(error)
 

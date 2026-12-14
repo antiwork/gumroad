@@ -178,9 +178,16 @@ class ProductDuplicatorService
 
         product_file.transcoded_videos.alive.each do |transcoded_video|
           new_transcoded_video = transcoded_video.dup
+          # Only the original submission counts toward the GRMC stall alert.
+          new_transcoded_video.via_grmc = false
           new_transcoded_video.streamable = new_product_file
           new_transcoded_video.link = duplicated_product
           new_transcoded_video.save!
+
+          # The original file can disappear before its retry runs.
+          if new_transcoded_video.waiting_for_grmc?
+            ActiveRecord.after_all_transactions_commit { TranscodeVideoForStreamingWorker.schedule_grmc_retry(new_product_file) }
+          end
         end
 
         product_file.subtitle_files.each do |subtitle_file|

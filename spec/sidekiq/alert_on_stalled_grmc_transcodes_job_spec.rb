@@ -20,6 +20,17 @@ describe AlertOnStalledGrmcTranscodesJob, :freeze_time do
     )
   end
 
+  it "does not treat a copy of a completed video as recovery" do
+    file = create(:streamable_video)
+    create(:transcoded_video, streamable: file, via_grmc: true, state: "completed", created_at: 6.hours.ago)
+    create_grmc_transcodes(5, state: "processing")
+    ProductDuplicatorService.new(file.link_id).duplicate
+
+    described_class.new.perform
+
+    expect(InternalNotificationWorker.jobs.size).to eq(1)
+  end
+
   it "excludes failed jobs that already triggered MediaConvert" do
     create_grmc_transcodes(4, state: "processing")
     create_grmc_transcodes(1, state: "error")
