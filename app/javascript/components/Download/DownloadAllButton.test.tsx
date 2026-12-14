@@ -146,3 +146,47 @@ it("saves large posts in groups of at most 100 files and retries a cancelled gro
   expect(save.mock.calls[2]?.[0].files).toEqual(files.slice(100));
   expect(getDropboxFiles).toHaveBeenCalledTimes(1);
 });
+
+it("refreshes signed links for the next group after a long save", async () => {
+  const save = vi.fn<typeof Dropbox.save>();
+  vi.stubGlobal("Dropbox", { save });
+  const files = Array.from({ length: 101 }, (_, i) => ({
+    url: `https://example.com/${i}.txt?old`,
+    filename: `${i}.txt`,
+  }));
+  const fresh = files.map((file) => ({ ...file, url: file.url.replace("?old", "?fresh") }));
+  getDropboxFiles.mockResolvedValueOnce(files).mockResolvedValueOnce(fresh);
+  renderButton();
+
+  fireEvent.click(screen.getByRole("button", { name: "Download all" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox (1 of 2)" }));
+  vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+  save.mock.calls[0]?.[0].success?.();
+  fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox (2 of 2)" }));
+
+  await vi.waitFor(() => expect(save.mock.calls[1]?.[0].files).toEqual(fresh.slice(100)));
+  expect(getDropboxFiles).toHaveBeenCalledTimes(2);
+});
+
+it("does not resume at the wrong file if the post changed while the buyer waited", async () => {
+  const save = vi.fn<typeof Dropbox.save>();
+  vi.stubGlobal("Dropbox", { save });
+  vi.stubGlobal("navigator", { userActivation: { isActive: false } });
+  getDropboxFiles
+    .mockResolvedValueOnce([{ url: "https://example.com/a/notes.txt", filename: "notes.txt" }])
+    .mockResolvedValueOnce([{ url: "https://example.com/b/notes.txt", filename: "notes.txt" }]);
+  renderButton();
+
+  fireEvent.click(screen.getByRole("button", { name: "Download all" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox" }));
+  const button = await screen.findByRole("button", { name: "Continue to Dropbox" });
+  vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+  fireEvent.click(button);
+
+  await vi.waitFor(() =>
+    expect(showAlert).toHaveBeenCalledWith("The post's files changed. Please start the Dropbox save again.", "error"),
+  );
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Save to Dropbox" })).toBeDefined();
+});

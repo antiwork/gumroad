@@ -306,6 +306,7 @@ export const WithContent = ({
           <OpenInAppButton iosAppUrl={content.ios_app_url} androidAppUrl={content.android_app_url} />
           {content.download_all_button ? (
             <DownloadAllButton
+              key={props.token}
               name={content.download_all_button.name}
               zip_path={Routes.url_redirect_download_archive_path(props.token)}
               getDropboxFiles={() =>

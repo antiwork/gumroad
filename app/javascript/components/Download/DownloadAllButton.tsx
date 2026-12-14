@@ -63,7 +63,17 @@ export const DownloadAllButton = ({ name, zip_path, getDropboxFiles }: Props) =>
 
 // https://docs.dropboxapi.com/dropbox-api/docs/pre-built-components/saver
 const DROPBOX_FILE_LIMIT = 100;
-type DropboxBatch = { files: FileLink[]; index: number };
+// SignedUrlHelper grants at least ten minutes. Leave Dropbox time to fetch the files.
+const REFRESH_AFTER_MS = 5 * 60 * 1000;
+type DropboxBatch = { files: FileLink[]; index: number; requestedAt: number };
+
+const sameFiles = (previous: FileLink[], current: FileLink[]) =>
+  previous.length === current.length &&
+  previous.every(({ filename, url }, i) => {
+    const file = current[i];
+    if (!file || file.filename !== filename) return false;
+    return filename === null ? url === file.url : url.split("?")[0] === file.url.split("?")[0];
+  });
 
 const useDropboxSave = (getDropboxFiles: Props["getDropboxFiles"]) => {
   const button = React.useRef<HTMLButtonElement>(null);
@@ -79,28 +89,35 @@ const useDropboxSave = (getDropboxFiles: Props["getDropboxFiles"]) => {
     setBusy(true);
     try {
       const clicked = button.current;
-      const files = batch?.files ?? (await getDropboxFiles());
+      const now = Date.now();
+      const cached = batch && now - batch.requestedAt < REFRESH_AFTER_MS ? batch : null;
+      const requestedAt = cached?.requestedAt ?? now;
+      const files = cached?.files ?? (await getDropboxFiles());
       if (button.current !== clicked) {
         setBusy(false);
         return;
+      }
+      if (batch && !cached && !sameFiles(batch.files, files)) {
+        setBatch(null);
+        throw new ResponseError("The post's files changed. Please start the Dropbox save again.");
       }
       if (!files.length) throw new ResponseError("We couldn't get the files for Dropbox. Please try again.");
 
       // Each group needs a click. A slow request can also outlast the click that started it.
       const active = "userActivation" in navigator && navigator.userActivation.isActive;
-      if (!batch && (!active || files.length > DROPBOX_FILE_LIMIT)) {
-        setBatch({ files, index: 0 });
+      const index = batch?.index ?? 0;
+      if ((!cached && !active) || (!batch && files.length > DROPBOX_FILE_LIMIT)) {
+        setBatch({ files, index, requestedAt });
         setBusy(false);
         return;
       }
 
-      const index = batch?.index ?? 0;
       const start = index * DROPBOX_FILE_LIMIT;
       const end = start + DROPBOX_FILE_LIMIT;
       Dropbox.save({
         files: files.slice(start, end),
         success: () => {
-          setBatch(end < files.length ? { files, index: index + 1 } : null);
+          setBatch(end < files.length ? { files, index: index + 1, requestedAt } : null);
           setBusy(false);
         },
         cancel: () => setBusy(false),
