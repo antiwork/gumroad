@@ -1916,6 +1916,15 @@ describe SettingsPresenter do
           expect(props[:paypal_address]).to eq("connected@example.com")
         end
 
+        it "still renders the page when PayPal cannot be reached" do
+          allow_any_instance_of(MerchantAccount).to receive(:paypal_account_details).and_raise(StandardError, "PayPal is down")
+          expect(ErrorNotifier).to receive(:notify).with(instance_of(StandardError))
+
+          props = presenter.payments_props
+          expect(props[:paypal_address]).to be_nil
+          expect(props[:bank_account_details][:show_paypal]).to eq(true)
+        end
+
         it "shows the saved address once the seller sets their own" do
           seller.update!(payment_address: "payme@example.com")
 

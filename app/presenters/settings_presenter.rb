@@ -279,9 +279,7 @@ class SettingsPresenter
       representative_countries: Compliance::Countries.for_select_for_business_representative.to_h,
       ip_country_code: GeoIp.lookup(remote_ip)&.country_code,
       bank_account_details:,
-      # The address PayPal payouts go to, including the connected PayPal account's email when no
-      # address is saved, so the form shows the real destination instead of a blank field.
-      paypal_address: seller.paypal_payout_email,
+      paypal_address:,
       fee_info: fee_info(user_compliance_info),
       user: user_details(user_compliance_info),
       compliance_info: compliance_info_details(user_compliance_info),
@@ -771,6 +769,18 @@ class SettingsPresenter
         dob_day: user_compliance_info.birthday.try(:day).to_i,
         dob_year: user_compliance_info.birthday.try(:year).to_i,
       }
+    end
+
+    # The address PayPal payouts go to, including the connected PayPal account's email when no
+    # address is saved, so the form shows the real destination instead of a blank field. That
+    # fallback is a live PayPal API call, so a PayPal failure shows the saved address (blank)
+    # rather than taking down the whole settings page.
+    def paypal_address
+      seller.paypal_payout_email
+    rescue => e
+      Rails.logger.error("SettingsPresenter PayPal payout email lookup failed for seller #{seller.id}: #{e.class}: #{e.message}")
+      ErrorNotifier.notify(e)
+      seller.payment_address.presence
     end
 
     def bank_account_details
