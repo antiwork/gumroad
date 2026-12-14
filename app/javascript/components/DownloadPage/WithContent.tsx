@@ -324,7 +324,10 @@ export const WithContent = ({
                 data-content-page-id={page.page_id}
               >
                 <PageIcon iconKey={pageIcons[index] ?? "text-only"} />
-                <span className="flex-1">{page.title ?? "Untitled"}</span>
+                {/* dir="auto" lets an RTL page title pick its own direction. */}
+                <span className="flex-1" dir="auto">
+                  {page.title ?? "Untitled"}
+                </span>
               </PageListItem>
             ))}
           </PageList>
@@ -422,7 +425,7 @@ export const WithContent = ({
                         data-content-page-id={page.page_id}
                       >
                         <PageIcon iconKey={pageIcons[index] ?? "text-only"} />
-                        {page.title ?? "Untitled"}
+                        <span dir="auto">{page.title ?? "Untitled"}</span>
                       </MenuItemRadio>
                     </PopoverClose>
                   ))}

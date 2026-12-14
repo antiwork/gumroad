@@ -109,7 +109,9 @@ export const PageTab = ({
         />
       ) : null}
       <PageIcon className="size-5" aria-label={PAGE_ICON_LABELS[icon]} />
-      <span className="flex-1">
+      {/* dir="auto" lets an RTL page title (Arabic, Hebrew) pick its own direction, so the
+          number a seller types into the title stays on the correct side of it. */}
+      <span className="flex-1" dir="auto">
         {renaming ? <EditorContent editor={editor} className="cursor-text" /> : titleWithFallback(page.title)}
       </span>
       {renaming || disabled ? null : (
