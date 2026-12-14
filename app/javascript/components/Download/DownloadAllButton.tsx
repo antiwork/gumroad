@@ -21,6 +21,7 @@ type Props = {
 
 export const DownloadAllButton = ({ name, zip_path, getDropboxFiles }: Props) => {
   const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const dropbox = useDropboxSave(getDropboxFiles);
 
   return (
     <Popover>
@@ -50,7 +51,10 @@ export const DownloadAllButton = ({ name, zip_path, getDropboxFiles }: Props) =>
               Download as ZIP
             </Button>
           </PopoverClose>
-          <SaveToDropboxButton getDropboxFiles={getDropboxFiles} />
+          <Button ref={dropbox.button} disabled={dropbox.busy} onClick={dropbox.save}>
+            <DropboxIcon pack="brands" className="size-5" />
+            {dropbox.label}
+          </Button>
         </div>
       </PopoverContent>
     </Popover>
@@ -61,7 +65,7 @@ export const DownloadAllButton = ({ name, zip_path, getDropboxFiles }: Props) =>
 const DROPBOX_FILE_LIMIT = 100;
 type DropboxBatch = { files: FileLink[]; index: number };
 
-const SaveToDropboxButton = ({ getDropboxFiles }: Pick<Props, "getDropboxFiles">) => {
+const useDropboxSave = (getDropboxFiles: Props["getDropboxFiles"]) => {
   const button = React.useRef<HTMLButtonElement>(null);
   const [batch, setBatch] = React.useState<DropboxBatch | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -74,8 +78,12 @@ const SaveToDropboxButton = ({ getDropboxFiles }: Pick<Props, "getDropboxFiles">
 
     setBusy(true);
     try {
+      const clicked = button.current;
       const files = batch?.files ?? (await getDropboxFiles());
-      if (!button.current) return;
+      if (button.current !== clicked) {
+        setBusy(false);
+        return;
+      }
       if (!files.length) throw new ResponseError("We couldn't get the files for Dropbox. Please try again.");
 
       // Each group needs a click. A slow request can also outlast the click that started it.
@@ -108,14 +116,7 @@ const SaveToDropboxButton = ({ getDropboxFiles }: Pick<Props, "getDropboxFiles">
   });
 
   const total = batch ? Math.ceil(batch.files.length / DROPBOX_FILE_LIMIT) : 0;
-  return (
-    <Button ref={button} disabled={busy} onClick={save}>
-      <DropboxIcon pack="brands" className="size-5" />
-      {batch
-        ? total > 1
-          ? `Save to Dropbox (${batch.index + 1} of ${total})`
-          : "Continue to Dropbox"
-        : "Save to Dropbox"}
-    </Button>
-  );
+  let label = "Save to Dropbox";
+  if (batch) label = total > 1 ? `Save to Dropbox (${batch.index + 1} of ${total})` : "Continue to Dropbox";
+  return { button, busy, save, label };
 };

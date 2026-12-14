@@ -1375,9 +1375,14 @@ describe UrlRedirectsController, inertia: true do
         get :download_archive, format: :json, params: { id: token }
         expect(response.parsed_body["filename"]).to eq("Updated_title.zip")
 
-        allow(controller).to receive(:signed_download_url_for_s3_key_and_filename).with(archive.s3_key, "Updated_title.zip").and_return("https://example.com/post.zip")
+        stub_const("USING_MINIO", false)
+        stub_const("FILE_DOWNLOAD_DISTRIBUTION_URL", "https://files.example.com/")
+        allow_any_instance_of(Aws::S3::Object).to receive(:content_length).and_return(1000)
         get :download_archive, format: :html, params: { id: token }
-        expect(response).to redirect_to("https://example.com/post.zip")
+
+        location = URI(response.location)
+        expect(CGI.unescape(location.path)).to end_with("/#{archive.s3_filename}")
+        expect(CGI.parse(location.query).fetch("response-content-disposition").sole).to include('filename="Updated_title.zip"')
         expect(GeneratePostArchiveJob.jobs).to be_empty
       end
 

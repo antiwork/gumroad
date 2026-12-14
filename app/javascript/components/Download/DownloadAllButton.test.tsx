@@ -138,7 +138,10 @@ it("saves large posts in groups of at most 100 files and retries a cancelled gro
   await vi.waitFor(() => expect(first.hasAttribute("disabled")).toBe(false));
   fireEvent.click(first);
   expect(save.mock.calls[1]?.[0].files).toEqual(files.slice(0, 100));
+  fireEvent.click(screen.getByRole("button", { name: "Download all" }));
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Save to Dropbox (1 of 2)" })).toBeNull());
   save.mock.calls[1]?.[0].success?.();
+  fireEvent.click(screen.getByRole("button", { name: "Download all" }));
   fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox (2 of 2)" }));
   expect(save.mock.calls[2]?.[0].files).toEqual(files.slice(100));
   expect(getDropboxFiles).toHaveBeenCalledTimes(1);
