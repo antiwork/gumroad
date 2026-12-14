@@ -1848,7 +1848,7 @@ describe OfferCode do
     end
   end
 
-  describe "search_by_name" do
+  describe "search_by_name_or_code" do
     let(:seller) { create(:user) }
     let(:product) { create(:product, user: seller) }
 
@@ -1861,55 +1861,70 @@ describe OfferCode do
     end
 
     it "filters by name and returns matching offer codes" do
-      codes = OfferCode.search_by_name("Black Friday")
+      codes = OfferCode.search_by_name_or_code("Black Friday")
 
       expect(codes).to include(@offer_code1, @universal_code1)
       expect(codes).not_to include(@offer_code2, @offer_code3, @universal_code2)
       expect(codes.size).to eq(2)
     end
 
-    it "does not match by code, only by name" do
-      codes = OfferCode.search_by_name("BF2025")
+    it "matches by code when the name does not contain it" do
+      codes = OfferCode.search_by_name_or_code("BF2025")
 
-      # Should not find any codes even though "BF2025" matches the code
-      # because search is now by name only
-      expect(codes).to be_empty
+      expect(codes).to contain_exactly(@offer_code1)
+    end
+
+    it "matches codes case-insensitively and partially" do
+      codes = OfferCode.search_by_name_or_code("summer2")
+
+      expect(codes).to contain_exactly(@offer_code2)
+    end
+
+    it "finds a discount that has no name by its code" do
+      nameless = create(:offer_code, user: seller, products: [product], name: "", code: "NONAME10")
+
+      expect(OfferCode.search_by_name_or_code("NONAME")).to contain_exactly(nameless)
+    end
+
+    it "treats LIKE wildcards in the query as literal characters" do
+      expect(OfferCode.search_by_name_or_code("UNI_")).to contain_exactly(@universal_code1, @universal_code2)
+      expect(OfferCode.search_by_name_or_code("%")).to be_empty
     end
 
     it "matches case-insensitively" do
-      codes = OfferCode.search_by_name("black friday")
+      codes = OfferCode.search_by_name_or_code("black friday")
 
       expect(codes).to include(@offer_code1, @universal_code1)
       expect(codes.size).to eq(2)
     end
 
     it "matches partial names" do
-      codes = OfferCode.search_by_name("Summer")
+      codes = OfferCode.search_by_name_or_code("Summer")
 
       expect(codes).to include(@offer_code2, @universal_code2)
       expect(codes.size).to eq(2)
     end
 
     it "returns empty relation when no codes match the query" do
-      codes = OfferCode.search_by_name("No Match")
+      codes = OfferCode.search_by_name_or_code("No Match")
 
       expect(codes).to be_empty
     end
 
     it "handles nil query" do
-      codes = OfferCode.search_by_name(nil)
+      codes = OfferCode.search_by_name_or_code(nil)
 
       expect(codes).to be_empty
     end
 
     it "handles empty string query" do
-      codes = OfferCode.search_by_name("")
+      codes = OfferCode.search_by_name_or_code("")
 
       expect(codes).to be_empty
     end
 
     it "strips whitespace from query" do
-      codes = OfferCode.search_by_name("  Black Friday  ")
+      codes = OfferCode.search_by_name_or_code("  Black Friday  ")
 
       expect(codes).to include(@offer_code1, @universal_code1)
       expect(codes.size).to eq(2)

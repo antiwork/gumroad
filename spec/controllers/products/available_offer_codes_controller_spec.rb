@@ -91,6 +91,13 @@ describe Products::AvailableOfferCodesController do
           expect(parsed_body.length).to eq(1)
           expect(parsed_body.first["name"]).to eq("Summer Sale")
         end
+
+        it "finds an offer code by its code when the name does not contain it" do
+          get :index, format: :json, params: { product_id: product.unique_permalink, query: "wintercode" }
+
+          expect(response).to be_successful
+          expect(response.parsed_body.map { _1["name"] }).to eq(["Winter Discount"])
+        end
       end
 
       context "with empty search results" do

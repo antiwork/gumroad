@@ -1353,8 +1353,8 @@ class Link < ApplicationRecord
     end
 
     if query.present?
-      product_codes = product_codes.search_by_name(query, reverse:)
-      universal_codes = universal_codes.search_by_name(query, reverse:)
+      product_codes = product_codes.search_by_name_or_code(query, reverse:)
+      universal_codes = universal_codes.search_by_name_or_code(query, reverse:)
     end
 
     combined_codes = (product_codes + universal_codes).sort_by(&:created_at)
