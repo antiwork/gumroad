@@ -11,8 +11,12 @@ class TranscodeVideoForStreamingWorker
   GRMC_ENDPOINT = "https://production-mediaconverter.gumroad.net/convert"
   GRMC_VIDEO_URL_VALID_FOR = 24.hours
   MEDIACONVERT_OUTPUT_FILENAME = "index"
+  GRMC_BUSY_RETRY_DELAY = 10.minutes
+  # GRMC answers busy while its queue is full. A video waits up to this long for a free slot, asking again every
+  # GRMC_BUSY_RETRY_DELAY or so, before it goes to MediaConvert.
+  GRMC_BUSY_WAIT_LIMIT = 4.hours
 
-  def perform(id, klass_name = ProductFile.name, transcoder = GRMC, allowed_when_processing = false)
+  def perform(id, klass_name = ProductFile.name, transcoder = GRMC, allowed_when_processing = false, grmc_busy_since = nil)
     ApplicationRecord.connected_to(role: :writing) do
       Rails.logger.info "TranscodeVideoForStreamingWorker: performing for id=#{id}, klass_name=#{klass_name}, transcoder=#{transcoder}"
 
@@ -28,7 +32,7 @@ class TranscodeVideoForStreamingWorker
       streamable.transcoded_videos.alive.processing.find_each(&:mark_error) if allowed_when_processing
 
       if streamable.transcodable?
-        create_hls_transcode_job(streamable, streamable.s3_key, streamable.height, transcoder)
+        create_hls_transcode_job(streamable, streamable.s3_key, streamable.height, transcoder, grmc_busy_since:)
       else
         Rails.logger.warn "ProductFile with ID #{id} is not transcodable"
         streamable.transcoding_failed
@@ -36,7 +40,7 @@ class TranscodeVideoForStreamingWorker
     end
   end
 
-  def create_hls_transcode_job(streamable, original_video_key, input_video_height, transcoder)
+  def create_hls_transcode_job(streamable, original_video_key, input_video_height, transcoder, grmc_busy_since: nil)
     # Every video gets transcoded to 480p regardless of its height. HD Videos get transcoded to at most one more preset depending on their resolution:
     presets = ["hls_480p"]
 
@@ -116,6 +120,7 @@ class TranscodeVideoForStreamingWorker
           return
         elsif response.code == "429"
           Rails.logger.warn("GRMC is busy (#{streamable.class.name} ID #{streamable.id})")
+          return if wait_for_grmc(streamable, transcoded_video, grmc_busy_since || Time.current.to_i)
         else
           Rails.logger.warn("Failed request to GRMC (#{streamable.class.name} ID #{streamable.id}): #{response.code} => #{response.body}")
         end
@@ -137,6 +142,15 @@ class TranscodeVideoForStreamingWorker
   end
 
   private
+    def wait_for_grmc(streamable, transcoded_video, grmc_busy_since)
+      return false if Time.current.to_i - grmc_busy_since >= GRMC_BUSY_WAIT_LIMIT
+      fail_unsubmitted_transcode(transcoded_video)
+      # Jittered, so videos that found GRMC busy together don't all ask again at once.
+      delay = GRMC_BUSY_RETRY_DELAY + rand(GRMC_BUSY_RETRY_DELAY.to_i)
+      TranscodeVideoForStreamingWorker.perform_in(delay, streamable.id, streamable.class.name, GRMC, false, grmc_busy_since)
+      true
+    end
+
     def fail_unsubmitted_transcode(transcoded_video)
       transcoded_video.reload
       transcoded_video.mark_error if transcoded_video.job_id.nil?
