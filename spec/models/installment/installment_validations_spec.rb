@@ -37,6 +37,27 @@ describe "InstallmentValidations" do
           expect(@installment.errors.full_messages.to_sentence).to eq("Sorry, you cannot send out more than 2 emails until you have $100 in total earnings.")
         end
 
+        context "when the sending limit is skipped for a platform-written template" do
+          it "returns true with no errors" do
+            installment = build(:seller_post, seller: @seller)
+            installment.skip_sending_limit = true
+            allow(installment).to receive(:audience_members_count).and_return(Installment::SENDING_LIMIT + 1)
+
+            expect(installment).to be_valid
+            expect(installment.errors.size).to eq(0)
+          end
+        end
+
+        context "for a workflow installment the seller saved for new customers only" do
+          it "keeps the limit" do
+            installment = build(:seller_post, seller: @seller, is_for_new_customers_of_workflow: true)
+            allow(installment).to receive(:audience_members_count).and_return(Installment::SENDING_LIMIT + 1)
+
+            expect(installment).not_to be_valid
+            expect(installment.errors.full_messages.to_sentence).to include("you cannot send out more than 2 emails")
+          end
+        end
+
         context "for an abandoned cart workflow installment" do
           it "returns true with no errors" do
             @installment.installment_type = Installment::ABANDONED_CART_TYPE

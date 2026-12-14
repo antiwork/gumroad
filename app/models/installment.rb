@@ -80,6 +80,10 @@ class Installment < ApplicationRecord
   friendly_id :slug_candidates, use: :slugged
 
   attr_accessor :publishing
+  # Skips validate_sending_limit_for_sellers for this record only: the always-on workflow templates
+  # the platform creates at a seller's payout are new-customers-only (they never mail the seller's
+  # existing audience), so their size must not stop the drafts from being created or published.
+  attr_accessor :skip_sending_limit
   attr_writer :dynamo_engagement_summary
 
   validates :name, length: { maximum: 255 }
@@ -787,7 +791,7 @@ class Installment < ApplicationRecord
   # `moderation_precheck` is a result from #precheck_content_moderation, taken before the caller
   # locked anything. It is used only while the name and message still match what was checked;
   # any other content is checked again here.
-  def publish!(published_at: nil, skip_content_moderation: false, moderation_precheck: nil)
+  def publish!(published_at: nil, skip_content_moderation: false, moderation_precheck: nil, skip_sending_limit: false)
     enforce_user_email_confirmation!
     transcode_videos!
     self.published_at = published_at.presence || Time.current
@@ -795,12 +799,15 @@ class Installment < ApplicationRecord
     self.publishing = true
     @skip_content_moderation = skip_content_moderation
     @moderation_precheck = moderation_precheck
+    previous_skip_sending_limit = self.skip_sending_limit
+    self.skip_sending_limit = skip_sending_limit if skip_sending_limit
     begin
       save!
     ensure
       self.publishing = false
       @skip_content_moderation = false
       @moderation_precheck = nil
+      self.skip_sending_limit = previous_skip_sending_limit if skip_sending_limit
     end
   end
 
@@ -1427,6 +1434,7 @@ class Installment < ApplicationRecord
       return if abandoned_cart_type?
       return if single_recipient_email?
       return if user.email_sending_override_active?
+      return if skip_sending_limit
 
       if audience_members_count(SENDING_LIMIT + 1) > SENDING_LIMIT && user.sales_cents_total < MINIMUM_SALES_CENTS_VALUE
         # Plain text only: this message is shown in surfaces that render it as text (the Inertia
