@@ -288,6 +288,42 @@ describe TranscodeVideoForStreamingWorker do
                                                                    { "grmc_fallback_id" => transcoded_video.id }).in(24.hours)
             end
 
+            it "leaves a newer job for the same source intact when the old fallback runs" do
+              described_class.new.perform(product_file.id)
+              product_file.delete!
+              travel(23.hours)
+              other = create(:streamable_video, url: product_file.url, width: 854, height: 480)
+              stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status: 200, body: { job_id: "new" }.to_json)
+              described_class.new.perform(other.id)
+
+              travel(1.hour)
+              described_class.perform_one
+              expect(other.transcoded_videos.processing.sole.job_id).to eq("new")
+              HandleGrmcCallbackJob.new.perform("job_id" => "new", "status" => "success")
+              expect(other.transcoded_videos.sole).to be_completed
+            end
+
+            it "defers a shared fallback until a newer submission gets its job ID" do
+              described_class.new.perform(product_file.id)
+              follower = create(:streamable_video, url: product_file.url, width: 854, height: 480)
+              described_class.new.perform(follower.id)
+              product_file.delete!
+              travel(24.hours)
+              other = create(:streamable_video, url: product_file.url, width: 854, height: 480)
+              stub_request(:post, described_class::GRMC_ENDPOINT).to_return do
+                described_class.perform_one
+                { status: 200, body: { job_id: "new" }.to_json }
+              end
+
+              expect_any_instance_of(Aws::MediaConvert::Client).not_to receive(:create_job)
+              described_class.new.perform(other.id)
+              travel(1.minute)
+              described_class.perform_one
+              HandleGrmcCallbackJob.new.perform("job_id" => "new", "status" => "success")
+
+              expect(TranscodedVideo.completed.pluck(:streamable_id)).to include(follower.id, other.id)
+            end
+
             it "keeps the fallback retryable until MediaConvert exhausts its retries" do
               described_class.new.perform(product_file.id)
               fallback = described_class.jobs.sole

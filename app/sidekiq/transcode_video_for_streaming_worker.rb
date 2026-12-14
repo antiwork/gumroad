@@ -43,6 +43,10 @@ class TranscodeVideoForStreamingWorker
     perform_in([delay.to_i, remaining.to_f].min, video.streamable_id, video.streamable_type, { "grmc_retry_id" => video.id })
   end
 
+  def self.schedule_grmc_fallback(video, delay: 24.hours)
+    perform_in(delay, video.streamable_id, video.streamable_type, MEDIACONVERT, { "grmc_fallback_id" => video.id })
+  end
+
   def perform(id, klass_name = ProductFile.name, transcoder = GRMC, allowed_when_processing = false)
     ApplicationRecord.connected_to(role: :writing) do
       Rails.logger.info "TranscodeVideoForStreamingWorker: performing for id=#{id}, klass_name=#{klass_name}, transcoder=#{transcoder}"
@@ -87,7 +91,9 @@ class TranscodeVideoForStreamingWorker
 
       if streamable.transcodable?
         result = create_hls_transcode_job(streamable, streamable.s3_key, streamable.height, transcoder, waiting:, submission:)
-        waiting&.destroy! unless result == :waiting_for_grmc
+        return if result == :retry_scheduled
+
+        waiting&.destroy!
       else
         Rails.logger.warn "ProductFile with ID #{id} is not transcodable"
         waiting&.mark_error
@@ -95,7 +101,9 @@ class TranscodeVideoForStreamingWorker
       end
 
       # Keep the timed-out job until MediaConvert accepts the request so Sidekiq can retry a failed submission.
-      TranscodedVideo.processing.where(id: [submission.id, target.id]).find_each(&:mark_error) if submission
+      if submission
+        TranscodedVideo.processing.where(id: [submission.id, target.id], job_id: [nil, submission.job_id]).find_each(&:mark_error)
+      end
     end
   end
 
@@ -141,27 +149,32 @@ class TranscodeVideoForStreamingWorker
     end
 
     other_jobs = TranscodedVideo.alive.in_flight.where(original_video_key:).where.not(id: transcoded_video.id)
-    # Copies can carry the same GRMC job ID. Only a different accepted job can replace this fallback.
-    other_jobs = other_jobs.where.not(job_id: submission.job_id) if submission
+    # Ignore copies of the timed-out job, but keep submissions that have no job ID yet.
+    other_jobs = other_jobs.where.not(job_id: submission.job_id).or(other_jobs.where(job_id: nil)) if submission
     if other_jobs.exists?
       # Until the other request has a job ID, it can still fail or lose its file before it retries.
       return if other_jobs.where.not(job_id: nil).exists?
+      if submission
+        self.class.schedule_grmc_fallback(submission, delay: 1.minute)
+        transcoded_video.destroy!
+        return :retry_scheduled
+      end
       return if transcoder == MEDIACONVERT && !waiting
-      return :waiting_for_grmc if transcoder == GRMC && wait_for_grmc(transcoded_video, waiting)
+      return :retry_scheduled if transcoder == GRMC && wait_for_grmc(transcoded_video, waiting)
 
       # At the deadline, let the oldest attempt submit. Recheck in case it fails before getting a job ID.
       if waiting && other_jobs.exists?(id: ...transcoded_video.id)
         self.class.schedule_grmc_retry(waiting, remaining: 1.minute)
         transcoded_video.destroy!
-        return :waiting_for_grmc
+        return :retry_scheduled
       end
     elsif transcoder == GRMC
       job_id = request_grmc(streamable, original_video_key, output_key_prefix, presets)
       if job_id == :unavailable
-        return :waiting_for_grmc if wait_for_grmc(transcoded_video, waiting)
+        return :retry_scheduled if wait_for_grmc(transcoded_video, waiting)
       elsif job_id.present?
         transcoded_video.update!(job_id:, via_grmc: true)
-        TranscodeVideoForStreamingWorker.perform_in(24.hours, streamable.id, streamable.class.name, MEDIACONVERT, { "grmc_fallback_id" => transcoded_video.id })
+        self.class.schedule_grmc_fallback(transcoded_video)
         return
       end
     end
@@ -184,7 +197,7 @@ class TranscodeVideoForStreamingWorker
       return submission if submission.alive? && submission.streamable&.s3_key == key && !submission.streamable.deleted?
 
       # One fallback covers every file that joined this job, even if the seller removed the first file.
-      TranscodedVideo.alive.processing.where(original_video_key: key).find_each.find do |video|
+      TranscodedVideo.alive.processing.where(original_video_key: key, job_id: [nil, submission.job_id]).find_each.find do |video|
         video.streamable&.s3_key == key && !video.streamable.deleted?
       end
     end
