@@ -29,6 +29,11 @@ describe "Product builds API" do
     s3.get_object(bucket: S3_BUCKET, key: product.product_files.alive.sole.s3_key).body.read
   end
 
+  def remove_deleted_files_from_s3
+    RemoveDeletedFilesFromS3Job.new.perform
+    RemoveDeletedFilesFromS3Job.drain
+  end
+
   # File ids the buyer's download page lists, after checking the download endpoint serves each one.
   def buyer_file_ids(purchase)
     redirect_token = purchase.url_redirect.token
@@ -309,7 +314,7 @@ describe "Product builds API" do
       end
       ProductFile.where(id: first.product_file_id).update_all(deleted_at: 2.days.ago)
 
-      RemoveDeletedFilesFromS3Job.new.perform
+      remove_deleted_files_from_s3
 
       expect { s3.head_object(bucket: S3_BUCKET, key: first.storage_key) }.not_to raise_error
       post "/api/v2/products/#{product.external_id}/builds/#{first.public_id}/promote", params: { access_token: token.token }
@@ -324,7 +329,7 @@ describe "Product builds API" do
       [first, second].each { promote(_1) }
       ProductFile.where(id: first.reload.product_file_id).update_all(deleted_at: 2.days.ago)
 
-      RemoveDeletedFilesFromS3Job.new.perform
+      remove_deleted_files_from_s3
       promote(first)
 
       expect(product.product_builds.live.pluck(:number)).to eq([1])
@@ -340,7 +345,7 @@ describe "Product builds API" do
       DeleteProductFilesWorker.new.perform(product.id)
       product.product_files.update_all(deleted_at: 2.days.ago)
 
-      RemoveDeletedFilesFromS3Job.new.perform
+      remove_deleted_files_from_s3
 
       [first, second].each do |build|
         expect { s3.head_object(bucket: S3_BUCKET, key: build.storage_key) }.to raise_error(Aws::S3::Errors::NotFound)
@@ -376,7 +381,7 @@ describe "Product builds API" do
         expect(product.product_builds.live.pluck(:number)).to eq([1])
         expect(buyer_file_ids(buyer)).to eq([build.reload.product_file.external_id])
         product.product_files.deleted.update_all(deleted_at: 2.days.ago)
-        RemoveDeletedFilesFromS3Job.new.perform
+        remove_deleted_files_from_s3
         expect(live_download_bytes).to eq("one")
       end
 
