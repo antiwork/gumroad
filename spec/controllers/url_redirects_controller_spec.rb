@@ -1383,14 +1383,17 @@ describe UrlRedirectsController, inertia: true do
 
       it "signs the current downloadable post files without listing every ID in the URL" do
         file = seller_post.product_files.sole
-        create(:external_link, link: nil, installment: seller_post)
+        external = create(:external_link, link: nil, installment: seller_post, url: "https://example.com/notes.pdf")
         create(:streamable_video, link: nil, installment: seller_post, stream_only: true)
         create(:product_file, link: nil, installment: seller_post, deleted_at: Time.current)
         allow_any_instance_of(UrlRedirect).to receive(:signed_location_for_file).with(file).and_return("https://example.com/post.pdf")
 
         get :download_product_files, format: :json, params: { id: token, all_post_files: true }
 
-        expect(response.parsed_body.fetch("files")).to eq([{ "url" => "https://example.com/post.pdf", "filename" => file.filename_with_extension }])
+        expect(response.parsed_body.fetch("files")).to match_array([
+                                                                     { "url" => "https://example.com/post.pdf", "filename" => file.filename_with_extension },
+                                                                     { "url" => external.url, "filename" => nil },
+                                                                   ])
       end
 
       it "fails the poll when none of the post's files can be zipped" do

@@ -3,23 +3,24 @@ import * as React from "react";
 
 import { getFolderArchiveDownloadUrl, postArchiveFailedMessage } from "$app/data/products";
 import { asyncVoid } from "$app/utils/promise";
-import { assertResponseError } from "$app/utils/request";
+import { ResponseError } from "$app/utils/request";
 
 import { Button } from "$app/components/Button";
 import { startZipDownload } from "$app/components/Download/ZipDownloads";
 import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { showAlert } from "$app/components/server-components/Alert";
 
+type FileLink = { url: string; filename: string | null };
+
 type Props = {
   name: string;
   zip_path: string;
   // Signed when asked for, so a page view signs nothing.
-  getDropboxFiles: () => Promise<{ url: string; filename: string | null }[]>;
+  getDropboxFiles: () => Promise<FileLink[]>;
 };
 
 export const DownloadAllButton = ({ name, zip_path, getDropboxFiles }: Props) => {
   const triggerRef = React.useRef<HTMLButtonElement>(null);
-  const [isSaving, setIsSaving] = React.useState(false);
 
   return (
     <Popover>
@@ -49,27 +50,72 @@ export const DownloadAllButton = ({ name, zip_path, getDropboxFiles }: Props) =>
               Download as ZIP
             </Button>
           </PopoverClose>
-          <Button
-            disabled={isSaving}
-            onClick={asyncVoid(async () => {
-              setIsSaving(true);
-              try {
-                const files = await getDropboxFiles();
-                if (files.length > 0) Dropbox.save({ files });
-                else showAlert("We couldn't get the files for Dropbox. Please try again.", "error");
-              } catch (e) {
-                assertResponseError(e);
-                showAlert(e.message, "error");
-              } finally {
-                setIsSaving(false);
-              }
-            })}
-          >
-            <DropboxIcon pack="brands" className="size-5" />
-            Save to Dropbox
-          </Button>
+          <SaveToDropboxButton getDropboxFiles={getDropboxFiles} />
         </div>
       </PopoverContent>
     </Popover>
+  );
+};
+
+// https://docs.dropboxapi.com/dropbox-api/docs/pre-built-components/saver
+const DROPBOX_FILE_LIMIT = 100;
+type DropboxBatch = { files: FileLink[]; index: number };
+
+const SaveToDropboxButton = ({ getDropboxFiles }: Pick<Props, "getDropboxFiles">) => {
+  const button = React.useRef<HTMLButtonElement>(null);
+  const [batch, setBatch] = React.useState<DropboxBatch | null>(null);
+  const [busy, setBusy] = React.useState(false);
+
+  const save = asyncVoid(async () => {
+    if (typeof Dropbox === "undefined") {
+      showAlert("Dropbox is unavailable. Please try again.", "error");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const files = batch?.files ?? (await getDropboxFiles());
+      if (!button.current) return;
+      if (!files.length) throw new ResponseError("We couldn't get the files for Dropbox. Please try again.");
+
+      // Each group needs a click. A slow request can also outlast the click that started it.
+      const active = "userActivation" in navigator && navigator.userActivation.isActive;
+      if (!batch && (!active || files.length > DROPBOX_FILE_LIMIT)) {
+        setBatch({ files, index: 0 });
+        setBusy(false);
+        return;
+      }
+
+      const index = batch?.index ?? 0;
+      const start = index * DROPBOX_FILE_LIMIT;
+      const end = start + DROPBOX_FILE_LIMIT;
+      Dropbox.save({
+        files: files.slice(start, end),
+        success: () => {
+          setBatch(end < files.length ? { files, index: index + 1 } : null);
+          setBusy(false);
+        },
+        cancel: () => setBusy(false),
+        error: () => {
+          setBusy(false);
+          showAlert("Dropbox couldn't save the files. Please try again.", "error");
+        },
+      });
+    } catch (e) {
+      setBusy(false);
+      showAlert(e instanceof ResponseError ? e.message : "Dropbox couldn't save the files. Please try again.", "error");
+    }
+  });
+
+  const total = batch ? Math.ceil(batch.files.length / DROPBOX_FILE_LIMIT) : 0;
+  return (
+    <Button ref={button} disabled={busy} onClick={save}>
+      <DropboxIcon pack="brands" className="size-5" />
+      {batch
+        ? total > 1
+          ? `Save to Dropbox (${batch.index + 1} of ${total})`
+          : "Continue to Dropbox"
+        : "Save to Dropbox"}
+    </Button>
   );
 };

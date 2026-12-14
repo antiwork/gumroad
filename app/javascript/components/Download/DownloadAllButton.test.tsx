@@ -25,6 +25,7 @@ const getDropboxFiles = vi.fn<() => Promise<{ url: string; filename: string | nu
 
 beforeEach(() => {
   vi.stubGlobal("SSR", false);
+  vi.stubGlobal("navigator", { userActivation: { isActive: true } });
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.mocked(getFolderArchiveDownloadUrl).mockReset();
   getDropboxFiles.mockReset();
@@ -73,7 +74,7 @@ it("says the post's files are too large when the build refuses them", async () =
 });
 
 it("signs the post's files for Dropbox only when the buyer saves them", async () => {
-  const save = vi.fn();
+  const save = vi.fn<typeof Dropbox.save>();
   vi.stubGlobal("Dropbox", { save });
   const files = [{ url: "https://example.com/notes.txt", filename: "notes.txt" }];
   getDropboxFiles.mockResolvedValue(files);
@@ -83,10 +84,15 @@ it("signs the post's files for Dropbox only when the buyer saves them", async ()
   expect(getDropboxFiles).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox" }));
 
-  await vi.waitFor(() => expect(save).toHaveBeenCalledWith({ files }));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0]?.[0].files).toEqual(files);
+  expect(save.mock.calls[0]?.[0].success).toBeTypeOf("function");
+  expect(save.mock.calls[0]?.[0].cancel).toBeTypeOf("function");
+  expect(save.mock.calls[0]?.[0].error).toBeTypeOf("function");
 });
 
 it("shows an error when no Dropbox links are available", async () => {
+  vi.stubGlobal("Dropbox", { save: vi.fn() });
   getDropboxFiles.mockResolvedValue([]);
   renderButton();
   fireEvent.click(screen.getByRole("button", { name: "Download all" }));
@@ -95,4 +101,45 @@ it("shows an error when no Dropbox links are available", async () => {
   await vi.waitFor(() =>
     expect(showAlert).toHaveBeenCalledWith("We couldn't get the files for Dropbox. Please try again.", "error"),
   );
+});
+
+it("waits for another click if the request outlasts the click that started it", async () => {
+  const save = vi.fn<typeof Dropbox.save>();
+  vi.stubGlobal("Dropbox", { save });
+  vi.stubGlobal("navigator", { userActivation: { isActive: false } });
+  const files = [{ url: "https://example.com/notes.txt", filename: "notes.txt" }];
+  getDropboxFiles.mockResolvedValue(files);
+  renderButton();
+
+  fireEvent.click(screen.getByRole("button", { name: "Download all" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox" }));
+  const button = await screen.findByRole("button", { name: "Continue to Dropbox" });
+
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ files }));
+  expect(getDropboxFiles).toHaveBeenCalledTimes(1);
+});
+
+it("saves large posts in groups of at most 100 files and retries a cancelled group", async () => {
+  const save = vi.fn<typeof Dropbox.save>();
+  vi.stubGlobal("Dropbox", { save });
+  const files = Array.from({ length: 101 }, (_, i) => ({ url: `https://example.com/${i}.txt`, filename: `${i}.txt` }));
+  getDropboxFiles.mockResolvedValue(files);
+  renderButton();
+
+  fireEvent.click(screen.getByRole("button", { name: "Download all" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox" }));
+  const first = await screen.findByRole("button", { name: "Save to Dropbox (1 of 2)" });
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(first);
+  expect(save.mock.calls[0]?.[0].files).toEqual(files.slice(0, 100));
+  save.mock.calls[0]?.[0].cancel?.();
+  await vi.waitFor(() => expect(first.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(first);
+  expect(save.mock.calls[1]?.[0].files).toEqual(files.slice(0, 100));
+  save.mock.calls[1]?.[0].success?.();
+  fireEvent.click(await screen.findByRole("button", { name: "Save to Dropbox (2 of 2)" }));
+  expect(save.mock.calls[2]?.[0].files).toEqual(files.slice(100));
+  expect(getDropboxFiles).toHaveBeenCalledTimes(1);
 });

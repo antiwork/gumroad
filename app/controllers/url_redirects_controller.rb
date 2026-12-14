@@ -129,13 +129,16 @@ class UrlRedirectsController < ApplicationController
   end
 
   def download_product_files
-    product_files = if params[:all_post_files] == "true"
+    external_links = []
+    if params[:all_post_files] == "true"
       e404 unless request.format.json? && @url_redirect.with_product_files.is_a?(Installment)
-      @url_redirect.alive_product_files.select(&:archivable?)
+      # Dropbox can fetch a post's public links directly. Only sign files that pass the download check.
+      external_links, product_files = @url_redirect.alive_product_files.reject(&:stream_only?).partition(&:external_link?)
     else
-      @url_redirect.alive_product_files.by_external_ids(params[:product_file_ids])
+      product_files = @url_redirect.alive_product_files.by_external_ids(params[:product_file_ids])
     end
-    e404 unless product_files.present? && product_files.all? { @url_redirect.is_file_downloadable?(_1) }
+    e404 if product_files.blank? && external_links.empty?
+    e404 unless product_files.all? { @url_redirect.is_file_downloadable?(_1) }
 
     if product_files.any? { _1.must_be_pdf_stamped? && @url_redirect.missing_stamped_pdf?(_1) }
       enqueue_stamp_and_notify_buyer!
@@ -149,7 +152,9 @@ class UrlRedirectsController < ApplicationController
     end
 
     if request.format.json?
-      render(json: { files: product_files.map { { url: @url_redirect.signed_location_for_file(_1), filename: _1.filename_with_extension } } })
+      files = product_files.map { { url: @url_redirect.signed_location_for_file(_1), filename: _1.filename_with_extension } }
+      files.concat(external_links.map { { url: _1.url, filename: nil } })
+      render json: { files: }
     else
       # Non-JSON requests to this controller route pass an array with a single product file ID for `product_file_ids`
       @product_file = product_files.first
