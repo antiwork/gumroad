@@ -18,17 +18,19 @@ class RemoveDeletedFilesFromS3Job
   # RemoveDeletedFilesFromS3Job.perform_async(60)
   # RemoveDeletedFilesFromS3Job.perform_async(60, "TranscodedVideo")
 
+  # Keep the window fixed so the oldest rows cannot age out while the next job waits in the queue.
   # `start` is the [deleted_at, id] cursor of the first row a follow-up job handles.
-  def perform(max_deletion_age_in_days = MAX_DELETION_AGE_IN_DAYS, model_name = nil, start = nil)
+  def perform(max_deletion_age_in_days = MAX_DELETION_AGE_IN_DAYS, model_name = nil, as_of = Time.current.iso8601(6), start = nil)
     # One job per model, so a burst of one kind of file can't hold up the others.
-    return MODEL_NAMES.each { self.class.perform_async(max_deletion_age_in_days, _1) } if model_name.nil?
+    return MODEL_NAMES.each { self.class.perform_async(max_deletion_age_in_days, _1, as_of) } if model_name.nil?
     raise ArgumentError, "Unknown model: #{model_name}" unless MODEL_NAMES.include?(model_name)
 
-    files = model_name.constantize.where(deleted_at: max_deletion_age_in_days.days.ago .. 24.hours.ago).cdn_deletable
+    run_time = Time.iso8601(as_of)
+    files = model_name.constantize.where(deleted_at: max_deletion_age_in_days.days.ago(run_time) .. 24.hours.ago(run_time)).cdn_deletable
     # Walks the deleted_at index. Ordered by id, MySQL scans the primary key instead once the window is this wide.
     files.find_each(cursor: [:deleted_at, :id], start:).with_index do |file, index|
       if index == ROWS_PER_JOB
-        self.class.perform_async(max_deletion_age_in_days, model_name, [file.deleted_at.iso8601(6), file.id])
+        self.class.perform_async(max_deletion_age_in_days, model_name, as_of, [file.deleted_at.iso8601(6), file.id])
         break
       end
       remove_file(file)

@@ -71,7 +71,8 @@ class TranscodedVideo < ApplicationRecord
   def mark_deleted!
     super
 
-    if streamable&.is_transcoded_for_hls? && !has_alive_duplicate_files?
+    # An unfinished transcode protects the shared folder but cannot serve a playlist.
+    if streamable&.is_transcoded_for_hls? && !streamable.completed_hls_rendition?
       streamable.update!(is_transcoded_for_hls: false)
     end
   end

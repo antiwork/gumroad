@@ -103,7 +103,7 @@ describe ExpireTranscodedVideosJob do
     end
 
     context "when the cap allows only one expiry for a file with two attempts" do
-      let(:file) { create(:streamable_video, :analyze) }
+      let(:file) { create(:streamable_video, :analyze, is_transcoded_for_hls: true) }
       let(:redirect) { create(:url_redirect, link: file.link) }
       let(:completed) { create(:transcoded_video, streamable: file, original_video_key: file.s3_key, is_hls: true) }
 
@@ -113,11 +113,14 @@ describe ExpireTranscodedVideosJob do
       end
 
       def open_after_expiry(state:, created_at:)
-        other = create(:transcoded_video, streamable: file, original_video_key: file.s3_key, state:, job_id: nil, created_at:, last_accessed_at: created_at)
+        other = create(:transcoded_video, streamable: file, original_video_key: file.s3_key, is_hls: true,
+                                          transcoded_video_key: completed.transcoded_video_key.delete_suffix("index.m3u8"),
+                                          state:, job_id: nil, created_at:, last_accessed_at: created_at)
 
         described_class.new.perform
         expect(completed.reload).to be_deleted
         expect(other.reload).to be_alive
+        expect(redirect.hls_rendition_available?(file.reload)).to be(false)
 
         redirect.update_transcoded_videos_last_accessed_at
         redirect.enqueue_job_to_regenerate_deleted_transcoded_videos

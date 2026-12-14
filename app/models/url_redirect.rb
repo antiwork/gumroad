@@ -461,8 +461,7 @@ class UrlRedirect < ApplicationRecord
   # rendition completed without the completion callbacks (see create_hls_transcode_job) leaves it false,
   # and the legacy SMIL fallback it selects never plays. Ask the rendition itself, as the mobile API does.
   def hls_rendition_available?(product_file)
-    product_file.is_transcoded_for_hls ||
-      product_file.transcoded_videos.alive.is_hls.completed.exists?(original_video_key: product_file.s3_key)
+    product_file.is_transcoded_for_hls || product_file.completed_hls_rendition?
   end
 
   # Casting (Chromecast, AirPlay) hands the stream to a device that fetches it itself, with none of

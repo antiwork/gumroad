@@ -13,9 +13,10 @@ describe RemoveDeletedFilesFromS3Job do
   end
 
   it "enqueues one job per model" do
+    freeze_time
     described_class.new.perform
 
-    expect(described_class.jobs.map { _1["args"] }).to eq(described_class::MODEL_NAMES.map { [described_class::MAX_DELETION_AGE_IN_DAYS, _1] })
+    expect(described_class.jobs.map { _1["args"] }).to eq(described_class::MODEL_NAMES.map { [described_class::MAX_DELETION_AGE_IN_DAYS, _1, Time.current.iso8601(6)] })
   end
 
   it "removes recently deleted files from S3" do
@@ -60,6 +61,7 @@ describe RemoveDeletedFilesFromS3Job do
   end
 
   it "hands the rest of a model's files to a new job after ROWS_PER_JOB rows" do
+    freeze_time
     stub_const("#{described_class}::ROWS_PER_JOB", 2)
     archives = create_list(:product_files_archive, 3, deleted_at: 26.hours.ago)
 
@@ -67,10 +69,35 @@ describe RemoveDeletedFilesFromS3Job do
 
     expect(archives.map { _1.reload.deleted_from_cdn_at.present? }).to eq([true, true, false])
     next_start = [archives.last.reload.deleted_at.iso8601(6), archives.last.id]
-    expect(described_class.jobs.map { _1["args"] }).to eq([[described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFilesArchive", next_start]])
+    expect(described_class.jobs.map { _1["args"] }).to eq([[described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFilesArchive", Time.current.iso8601(6), next_start]])
 
     described_class.drain
     expect(archives.last.reload.deleted_from_cdn_at).to be_present
+  end
+
+  it "keeps both ends of the window when a follow-up job starts late" do
+    stub_const("#{described_class}::ROWS_PER_JOB", 1)
+    archives = create_list(:product_files_archive, 2, deleted_at: 14.days.ago + 1.minute)
+    recent = create(:product_files_archive, deleted_at: 24.hours.ago + 1.minute)
+
+    described_class.new.perform(14, "ProductFilesArchive")
+    travel 2.minutes do
+      described_class.drain
+    end
+
+    expect(archives.map { _1.reload.deleted_from_cdn_at }).to all(be_present)
+    expect(recent.reload.deleted_from_cdn_at).to be_nil
+  end
+
+  it "keeps the daily window when the first job for a model starts late" do
+    archive = create(:product_files_archive, deleted_at: 14.days.ago + 1.minute)
+
+    described_class.new.perform
+    travel 2.minutes do
+      described_class.drain
+    end
+
+    expect(archive.reload.deleted_from_cdn_at).to be_present
   end
 
   it "moves past files it skips when handing the rest to a new job" do
@@ -163,7 +190,7 @@ describe RemoveDeletedFilesFromS3Job do
 
   it "keeps the HLS files of an alive stream when a deleted row for the same folder stored only the folder" do
     product_file = create(:streamable_video, is_transcoded_for_hls: true)
-    stream = create(:transcoded_video, streamable: product_file, original_video_key: product_file.s3_key)
+    stream = create(:transcoded_video, streamable: product_file, original_video_key: product_file.s3_key, is_hls: true)
     hls_folder = stream.transcoded_video_key.delete_suffix("index.m3u8")
     unfinished = create(:transcoded_video, streamable: product_file, original_video_key: stream.original_video_key, transcoded_video_key: hls_folder, state: "error")
     unfinished.mark_deleted!
