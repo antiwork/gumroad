@@ -189,7 +189,10 @@ class TranscodeVideoForStreamingWorker
       if waiting
         transcoded_video.destroy!
       else
-        transcoded_video.update!(state: "waiting_for_grmc")
+        # A callback for the same source can finish this row while GRMC responds.
+        transcoded_video.with_lock do
+          transcoded_video.update!(state: "waiting_for_grmc") if transcoded_video.processing?
+        end
       end
       true
     end

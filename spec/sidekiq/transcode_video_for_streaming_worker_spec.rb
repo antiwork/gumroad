@@ -426,6 +426,36 @@ describe TranscodeVideoForStreamingWorker do
               expect(WebMock).to have_requested(:post, described_class::GRMC_ENDPOINT).once
             end
 
+            it "keeps a shared playlist when the callback arrives during the GRMC request" do
+              stub_request(:post, described_class::GRMC_ENDPOINT).to_return do
+                other = create(:streamable_video, url: product_file.url, width: 854, height: 480)
+                create(:transcoded_video, streamable: other, original_video_key: other.s3_key, state: "processing", job_id: "shared")
+                HandleGrmcCallbackJob.new.perform("job_id" => "shared", "status" => "success")
+                { status: 429 }
+              end
+
+              described_class.new.perform(product_file.id)
+
+              expect(product_file.transcoded_videos.sole).to be_completed
+              expect(product_file.reload.is_transcoded_for_hls).to be(true)
+            end
+
+            it "retries a waiting file when MediaConvert fails for another file with the same source" do
+              other = create(:streamable_video, url: product_file.url, width: 854, height: 480)
+              video = create(:transcoded_video, streamable: other, original_video_key: other.s3_key, state: "processing", job_id: nil)
+              described_class.new.perform(product_file.id)
+              video.update!(job_id: "shared")
+              detail = { "jobId" => "shared", "status" => "ERROR" }
+              HandleSnsMediaconvertEventWorker.new.perform("Type" => "Notification", "Message" => { detail: }.to_json)
+              expect(video.reload).to be_error
+
+              stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status: 200, body: { job_id: "recovered" }.to_json)
+              travel(described_class::GRMC_RETRY_DELAY)
+              described_class.perform_one
+
+              expect(product_file.transcoded_videos.sole.job_id).to eq("recovered")
+            end
+
             it "retries a copied video if the seller deletes the original during the wait" do
               described_class.new.perform(product_file.id)
               copy = ProductDuplicatorService.new(product.id).duplicate.product_files.sole

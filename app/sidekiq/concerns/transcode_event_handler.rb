@@ -6,7 +6,9 @@ module TranscodeEventHandler
       transcoded_video_from_job = TranscodedVideo.find_by(job_id:)
       return if transcoded_video_from_job.nil?
 
-      TranscodedVideo.pending.where(original_video_key: transcoded_video_from_job.original_video_key).find_each do |transcoded_video|
+      # A shared playlist satisfies a waiting file. A failed job leaves its GRMC retry intact.
+      videos = state == "COMPLETED" ? TranscodedVideo.pending : TranscodedVideo.processing
+      videos.where(original_video_key: transcoded_video_from_job.original_video_key).find_each do |transcoded_video|
         transcoded_video.update!(transcoded_video_key:) if transcoded_video_key.present?
         transcoded_video.mark(state.downcase)
 
