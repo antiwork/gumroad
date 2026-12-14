@@ -351,9 +351,10 @@ describe TranscodeVideoForStreamingWorker do
             it "asks GRMC again later instead of creating a MediaConvert job" do
               expect_any_instance_of(Aws::MediaConvert::Client).not_to receive(:create_job)
 
-              described_class.new.perform(product_file.id)
+              expect do
+                described_class.new.perform(product_file.id)
+              end.not_to change { TranscodedVideo.count }
 
-              expect(TranscodedVideo.last!.state).to eq("error")
               expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::GRMC, false, Time.current.to_i)
                 .in(described_class::GRMC_BUSY_RETRY_DELAY)
             end

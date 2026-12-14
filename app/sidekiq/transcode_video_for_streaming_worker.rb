@@ -144,10 +144,11 @@ class TranscodeVideoForStreamingWorker
   private
     def wait_for_grmc(streamable, transcoded_video, grmc_busy_since)
       return false if Time.current.to_i - grmc_busy_since >= GRMC_BUSY_WAIT_LIMIT
-      fail_unsubmitted_transcode(transcoded_video)
       # Jittered, so videos that found GRMC busy together don't all ask again at once.
       delay = GRMC_BUSY_RETRY_DELAY + rand(GRMC_BUSY_RETRY_DELAY.to_i)
       TranscodeVideoForStreamingWorker.perform_in(delay, streamable.id, streamable.class.name, GRMC, false, grmc_busy_since)
+      # Never submitted, and the next attempt makes its own row, so keeping it would only pile up failed rows.
+      transcoded_video.destroy!
       true
     end
 
