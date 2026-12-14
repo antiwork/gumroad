@@ -33,6 +33,14 @@ describe ExpireTranscodedVideosJob do
       expect(record.reload.deleted?).to be(true)
     end
 
+    it "keeps a stream whose download page was opened after the run picked it" do
+      record = create(:transcoded_video, last_accessed_at: 9.months.ago)
+      allow(ReplicaLagWatcher).to receive(:watch) { record.update_column(:last_accessed_at, Time.current) }
+
+      described_class.new.perform
+      expect(record.reload.deleted?).to be(false)
+    end
+
     it "expires nothing while no limit is set" do
       $redis.del(RedisKey.transcoded_videos_recentness_limit_in_months)
       record_1 = create_transcoded_video_without_access_date

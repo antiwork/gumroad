@@ -14,19 +14,15 @@ class ExpireTranscodedVideosJob
     recentness_limit_in_months = $redis.get(RedisKey.transcoded_videos_recentness_limit_in_months)
     return if recentness_limit_in_months.blank?
 
-    cutoff = recentness_limit_in_months.to_i.months.ago
     # A row with no access date was created before saves filled it in, and no download page has bumped it since.
-    expired = TranscodedVideo.alive.where(last_accessed_at: nil)
-      .or(TranscodedVideo.alive.where(last_accessed_at: ..cutoff))
-      .order(:last_accessed_at)
+    expired = TranscodedVideo.alive.where(last_accessed_at: [nil, ..recentness_limit_in_months.to_i.months.ago])
 
-    expired_count = 0
-    while expired_count < MAX_EXPIRATIONS_PER_RUN
+    # Expired rows keep their access date and stay at the front of its index, so walking it once per run is far
+    # cheaper than once per batch. Each batch re-applies the condition, in case a download page bumped a row since.
+    ids = expired.order(:last_accessed_at).limit(MAX_EXPIRATIONS_PER_RUN).ids
+    ids.each_slice(BATCH_SIZE) do |batch_ids|
       ReplicaLagWatcher.watch
-      records = expired.limit([BATCH_SIZE, MAX_EXPIRATIONS_PER_RUN - expired_count].min).load
-      break if records.empty?
-      records.each(&:mark_deleted!)
-      expired_count += records.size
+      expired.where(id: batch_ids).preload(:streamable).each(&:mark_deleted!)
     end
   end
 end
