@@ -66,7 +66,8 @@ describe RemoveDeletedFilesFromS3Job do
     described_class.new.perform(described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFilesArchive")
 
     expect(archives.map { _1.reload.deleted_from_cdn_at.present? }).to eq([true, true, false])
-    expect(described_class.jobs.map { _1["args"] }).to eq([[described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFilesArchive", archives.last.id]])
+    next_start = [archives.last.reload.deleted_at.iso8601(6), archives.last.id]
+    expect(described_class.jobs.map { _1["args"] }).to eq([[described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFilesArchive", next_start]])
 
     described_class.drain
     expect(archives.last.reload.deleted_from_cdn_at).to be_present
@@ -79,7 +80,7 @@ describe RemoveDeletedFilesFromS3Job do
     lone_file = create(:product_file, deleted_at: 26.hours.ago)
 
     described_class.new.perform(described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFile")
-    expect(described_class.jobs.map { _1["args"].last }).to eq([lone_file.id])
+    expect(described_class.jobs.map { _1["args"].last }).to eq([[lone_file.reload.deleted_at.iso8601(6), lone_file.id]])
 
     described_class.drain
     expect(shared_file.reload.deleted_from_cdn_at).to be_nil
@@ -106,7 +107,7 @@ describe RemoveDeletedFilesFromS3Job do
     create(:product_files_archive, deleted_at: 26.hours.ago, deleted_from_cdn_at: 26.hours.ago)
     create(:subtitle_file, deleted_at: 26.hours.ago, deleted_from_cdn_at: 26.hours.ago)
 
-    expect_any_instance_of(described_class).not_to receive(:delete_s3_object!)
+    expect_any_instance_of(described_class).not_to receive(:delete_s3_objects!)
     run_daily_job
   end
 
@@ -158,6 +159,25 @@ describe RemoveDeletedFilesFromS3Job do
 
     expect(deleted_keys).not_to include("#{hls_dir}index.m3u8")
     expect(transcoded_video.reload.deleted_from_cdn_at).to be_nil
+  end
+
+  it "keeps the HLS files of an alive stream when a deleted row for the same folder stored only the folder" do
+    product_file = create(:streamable_video, is_transcoded_for_hls: true)
+    stream = create(:transcoded_video, streamable: product_file, original_video_key: product_file.s3_key)
+    hls_folder = stream.transcoded_video_key.delete_suffix("index.m3u8")
+    unfinished = create(:transcoded_video, streamable: product_file, original_video_key: stream.original_video_key, transcoded_video_key: hls_folder, state: "error")
+    unfinished.mark_deleted!
+    allow_any_instance_of(described_class).to receive(:gather_transcoded_video_keys).and_return(["#{hls_folder}index.m3u8", "#{hls_folder}index_480p.m3u8"])
+    deleted_keys = []
+    allow_any_instance_of(described_class).to receive(:delete_s3_objects!) { |_, keys| deleted_keys.concat(keys) }
+
+    travel 26.hours do
+      run_daily_job
+    end
+
+    expect(deleted_keys).to be_empty
+    expect(unfinished.reload.deleted_from_cdn_at).to be_nil
+    expect(product_file.reload.is_transcoded_for_hls?).to be(true)
   end
 
   it "notifies error tracker and continues when there's an error removing a file" do

@@ -18,25 +18,31 @@ class RemoveDeletedFilesFromS3Job
   # RemoveDeletedFilesFromS3Job.perform_async(60)
   # RemoveDeletedFilesFromS3Job.perform_async(60, "TranscodedVideo")
 
-  def perform(max_deletion_age_in_days = MAX_DELETION_AGE_IN_DAYS, model_name = nil, start_id = nil)
+  # `start` is the [deleted_at, id] cursor of the first row a follow-up job handles.
+  def perform(max_deletion_age_in_days = MAX_DELETION_AGE_IN_DAYS, model_name = nil, start = nil)
     # One job per model, so a burst of one kind of file can't hold up the others.
     return MODEL_NAMES.each { self.class.perform_async(max_deletion_age_in_days, _1) } if model_name.nil?
     raise ArgumentError, "Unknown model: #{model_name}" unless MODEL_NAMES.include?(model_name)
 
     files = model_name.constantize.where(deleted_at: max_deletion_age_in_days.days.ago .. 24.hours.ago).cdn_deletable
-    files.find_each(start: start_id).with_index do |file, index|
+    # Walks the deleted_at index. Ordered by id, MySQL scans the primary key instead once the window is this wide.
+    files.find_each(cursor: [:deleted_at, :id], start:).with_index do |file, index|
       if index == ROWS_PER_JOB
-        self.class.perform_async(max_deletion_age_in_days, model_name, file.id)
+        self.class.perform_async(max_deletion_age_in_days, model_name, [file.deleted_at.iso8601(6), file.id])
         break
       end
-      next if file.has_alive_duplicate_files?
-      remove_record_files(file)
-    rescue => e
-      ErrorNotifier.notify(e) { _1.add_tab(:file, model: file.class.name, id: file.id, url: file.try(:url)) }
+      remove_file(file)
     end
   end
 
   private
+    def remove_file(file)
+      return if file.has_alive_duplicate_files?
+      remove_record_files(file)
+    rescue => e
+      ErrorNotifier.notify(e) { _1.add_tab(:file, model: file.class.name, id: file.id, url: file.try(:url)) }
+    end
+
     def remove_record_files(file)
       s3_keys = if file.is_a?(TranscodedVideo)
         gather_transcoded_video_keys(file)
