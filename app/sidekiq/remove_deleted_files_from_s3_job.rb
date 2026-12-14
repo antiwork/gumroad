@@ -4,37 +4,39 @@ class RemoveDeletedFilesFromS3Job
   include Sidekiq::Job
   sidekiq_options retry: 1, queue: :low
 
-  # There is no need to try to remove S3 objects from records that were marked as deleted years ago, and whose removal failed:
-  # those will need to be dealt with manually.
-  # Because this job is called every day, it ensures we'll try to remove objects at least once, but not much more than that.
-  MAX_DELETION_AGE_IN_DAYS = 3
+  MODEL_NAMES = %w[ProductFile ProductFilesArchive SubtitleFile StampedPdf TranscodedVideo].freeze
 
-  # If there's a need to run this job over a larger period of time than just the last 3 days of deleted files,
-  # you can enqueue it like this:
-  # RemoveDeletedFilesFromS3Job.perform_async(60) # => all records marked as deleted up to 60 days ago will be considered
+  # Each daily run retries every row deleted within this window that is still in S3, so rows an earlier run
+  # never reached are caught up. Rows that still fail after that need to be dealt with manually.
+  MAX_DELETION_AGE_IN_DAYS = 14
 
-  def perform(max_deletion_age_in_days = MAX_DELETION_AGE_IN_DAYS)
-    [
-      ProductFile,
-      ProductFilesArchive,
-      SubtitleFile,
-      StampedPdf,
-      TranscodedVideo,
-    ].each do |model|
-      remove_records_files(model.where(deleted_at: max_deletion_age_in_days.days.ago .. 24.hours.ago))
+  # A job stops after this many rows and hands the rest to a new one: worker restarts cut long jobs short, so a
+  # single job a day can't get through a burst of deletions.
+  ROWS_PER_JOB = 2_000
+
+  # To go further back than the window, for every model or for one:
+  # RemoveDeletedFilesFromS3Job.perform_async(60)
+  # RemoveDeletedFilesFromS3Job.perform_async(60, "TranscodedVideo")
+
+  def perform(max_deletion_age_in_days = MAX_DELETION_AGE_IN_DAYS, model_name = nil, start_id = nil)
+    # One job per model, so a burst of one kind of file can't hold up the others.
+    return MODEL_NAMES.each { self.class.perform_async(max_deletion_age_in_days, _1) } if model_name.nil?
+    raise ArgumentError, "Unknown model: #{model_name}" unless MODEL_NAMES.include?(model_name)
+
+    files = model_name.constantize.where(deleted_at: max_deletion_age_in_days.days.ago .. 24.hours.ago).cdn_deletable
+    files.find_each(start: start_id).with_index do |file, index|
+      if index == ROWS_PER_JOB
+        self.class.perform_async(max_deletion_age_in_days, model_name, file.id)
+        break
+      end
+      next if file.has_alive_duplicate_files?
+      remove_record_files(file)
+    rescue => e
+      ErrorNotifier.notify(e) { _1.add_tab(:file, model: file.class.name, id: file.id, url: file.try(:url)) }
     end
   end
 
   private
-    def remove_records_files(scoped_model)
-      scoped_model.cdn_deletable.find_each do |file|
-        next if file.has_alive_duplicate_files?
-        remove_record_files(file)
-      rescue => e
-        ErrorNotifier.notify(e) { _1.add_tab(:file, model: file.class.name, id: file.id, url: file.try(:url)) }
-      end
-    end
-
     def remove_record_files(file)
       s3_keys = if file.is_a?(TranscodedVideo)
         gather_transcoded_video_keys(file)

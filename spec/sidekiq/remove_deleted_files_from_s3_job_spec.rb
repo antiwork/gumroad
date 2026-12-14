@@ -7,12 +7,23 @@ describe RemoveDeletedFilesFromS3Job do
     allow_any_instance_of(described_class).to receive(:delete_s3_objects!)
   end
 
+  def run_daily_job
+    described_class.new.perform
+    described_class.drain
+  end
+
+  it "enqueues one job per model" do
+    described_class.new.perform
+
+    expect(described_class.jobs.map { _1["args"] }).to eq(described_class::MODEL_NAMES.map { [described_class::MAX_DELETION_AGE_IN_DAYS, _1] })
+  end
+
   it "removes recently deleted files from S3" do
     product_file = create(:product_file, deleted_at: 26.hours.ago)
     product_file_archive = create(:product_files_archive, deleted_at: 26.hours.ago)
     subtitle_file = create(:subtitle_file, deleted_at: 26.hours.ago)
 
-    described_class.new.perform
+    run_daily_job
     expect(product_file.reload.deleted_from_cdn_at).to be_present
     expect(product_file_archive.reload.deleted_from_cdn_at).to be_present
     expect(subtitle_file.reload.deleted_from_cdn_at).to be_present
@@ -30,15 +41,53 @@ describe RemoveDeletedFilesFromS3Job do
                           ])
     allow(ErrorNotifier).to receive(:notify)
 
-    job.perform
+    job.perform(described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFilesArchive")
 
     expect(archive.reload.deleted_from_cdn_at).to be_nil
     expect(ErrorNotifier).to have_received(:notify).with(an_object_having_attributes(message: include("AccessDenied")))
 
-    job.perform
+    job.perform(described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFilesArchive")
 
     expect(archive.reload.deleted_from_cdn_at).to be_present
     expect(client.api_requests.map { _1[:params].dig(:delete, :objects) }).to eq([[{ key: archive.s3_key }]] * 2)
+  end
+
+  it "removes files deleted earlier in the window that a previous run didn't reach" do
+    product_file = create(:product_file, deleted_at: 10.days.ago)
+
+    run_daily_job
+    expect(product_file.reload.deleted_from_cdn_at).to be_present
+  end
+
+  it "hands the rest of a model's files to a new job after ROWS_PER_JOB rows" do
+    stub_const("#{described_class}::ROWS_PER_JOB", 2)
+    archives = create_list(:product_files_archive, 3, deleted_at: 26.hours.ago)
+
+    described_class.new.perform(described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFilesArchive")
+
+    expect(archives.map { _1.reload.deleted_from_cdn_at.present? }).to eq([true, true, false])
+    expect(described_class.jobs.map { _1["args"] }).to eq([[described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFilesArchive", archives.last.id]])
+
+    described_class.drain
+    expect(archives.last.reload.deleted_from_cdn_at).to be_present
+  end
+
+  it "moves past files it skips when handing the rest to a new job" do
+    stub_const("#{described_class}::ROWS_PER_JOB", 1)
+    shared_file = create(:product_file, deleted_at: 26.hours.ago)
+    create(:product_file, url: shared_file.url)
+    lone_file = create(:product_file, deleted_at: 26.hours.ago)
+
+    described_class.new.perform(described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFile")
+    expect(described_class.jobs.map { _1["args"].last }).to eq([lone_file.id])
+
+    described_class.drain
+    expect(shared_file.reload.deleted_from_cdn_at).to be_nil
+    expect(lone_file.reload.deleted_from_cdn_at).to be_present
+  end
+
+  it "refuses a model it doesn't know" do
+    expect { described_class.new.perform(described_class::MAX_DELETION_AGE_IN_DAYS, "User") }.to raise_error(ArgumentError)
   end
 
   it "does not remove older deleted files from S3" do
@@ -46,7 +95,7 @@ describe RemoveDeletedFilesFromS3Job do
     product_file_archive = create(:product_files_archive, deleted_at: 1.year.ago)
     subtitle_file = create(:subtitle_file, deleted_at: 1.year.ago)
 
-    described_class.new.perform
+    run_daily_job
     expect(product_file.reload.deleted_from_cdn_at).to be_nil
     expect(product_file_archive.reload.deleted_from_cdn_at).to be_nil
     expect(subtitle_file.reload.deleted_from_cdn_at).to be_nil
@@ -58,7 +107,7 @@ describe RemoveDeletedFilesFromS3Job do
     create(:subtitle_file, deleted_at: 26.hours.ago, deleted_from_cdn_at: 26.hours.ago)
 
     expect_any_instance_of(described_class).not_to receive(:delete_s3_object!)
-    described_class.new.perform
+    run_daily_job
   end
 
   it "does not remove files with existing alive duplicate files from S3" do
@@ -68,7 +117,7 @@ describe RemoveDeletedFilesFromS3Job do
     subtitle_file_2 = create(:subtitle_file, url: subtitle_file_1.url)
     # product file archives can't have duplicate urls
 
-    described_class.new.perform
+    run_daily_job
     expect(product_file_1.reload.deleted_from_cdn_at).to be_nil
     expect(product_file_2.reload.deleted_from_cdn_at).to be_nil
     expect(subtitle_file_1.reload.deleted_from_cdn_at).to be_nil
@@ -85,7 +134,7 @@ describe RemoveDeletedFilesFromS3Job do
     allow_any_instance_of(described_class).to receive(:delete_s3_objects!) { |_, keys| deleted_keys.concat(keys) }
 
     travel 26.hours do
-      described_class.new.perform
+      run_daily_job
     end
 
     expect(deleted_keys).to include("#{hls_dir}index.m3u8", "#{hls_dir}index_480p.m3u8")
@@ -104,7 +153,7 @@ describe RemoveDeletedFilesFromS3Job do
     expect(transcoded_video.reload).to be_deleted
 
     travel 26.hours do
-      described_class.new.perform
+      run_daily_job
     end
 
     expect(deleted_keys).not_to include("#{hls_dir}index.m3u8")
@@ -120,7 +169,7 @@ describe RemoveDeletedFilesFromS3Job do
     allow(instance).to receive(:remove_record_files).with(satisfy { _1.id == product_file_1.id }).and_raise(RuntimeError.new)
     expect(ErrorNotifier).to receive(:notify).with(an_instance_of(RuntimeError))
 
-    instance.perform
+    instance.perform(described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFile")
     expect(product_file_1.deleted_from_cdn_at).to be_nil
     expect(product_file_2.reload.deleted_from_cdn_at).to be_present
   end
