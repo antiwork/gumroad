@@ -53,6 +53,51 @@ describe CheckoutController, type: :controller, inertia: true do
       end
     end
 
+    describe "cart_share_url" do
+      let(:browser_guid) { SecureRandom.uuid }
+
+      before { cookies[:_gumroad_guid] = browser_guid }
+
+      it "is a cart_id link that resolves to the browser's cart and expires" do
+        cart = create(:cart, :guest, browser_guid:)
+        create(:cart_product, cart:, product: create(:product))
+
+        get :show
+
+        url = URI.parse(inertia.props[:cart_share_url])
+        expect(url.path).to eq("/checkout")
+        token = Rack::Utils.parse_query(url.query).fetch("cart_id")
+        expect(Cart.find_by_secure_external_id(token, scope: "cart_login")).to eq(cart)
+        travel_to(CheckoutController::CART_SHARE_URL_TTL.from_now + 1.minute) do
+          expect(Cart.find_by_secure_external_id(token, scope: "cart_login")).to be_nil
+        end
+      end
+
+      it "is nil when the browser has no cart" do
+        get :show
+
+        expect(inertia.props[:cart_share_url]).to be_nil
+      end
+
+      it "is nil when the cart has no lines" do
+        create(:cart, :guest, browser_guid:)
+
+        get :show
+
+        expect(inertia.props[:cart_share_url]).to be_nil
+      end
+
+      it "comes back on the partial reload the cart save makes" do
+        create(:cart, :guest, browser_guid:).tap { create(:cart_product, cart: _1, product: create(:product)) }
+        request.headers["X-Inertia-Partial-Component"] = "Checkout/Show"
+        request.headers["X-Inertia-Partial-Data"] = "cart,cart_share_url"
+
+        get :show
+
+        expect(inertia.props[:cart_share_url]).to include("cart_id=")
+      end
+    end
+
     it "return inertia component with correct props and force enables analytics" do
       browser_guid = SecureRandom.uuid
       cookies[:_gumroad_guid] = browser_guid

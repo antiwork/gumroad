@@ -37,7 +37,9 @@ const copyText = async (text: string) => {
   }
 };
 
-export const InAppBrowserNotice = () => {
+// `url` carries the cart into the browser the buyer pastes it in. The address bar cannot: the
+// checkout strips its query string after the first render, so it is a bare /checkout by then.
+export const InAppBrowserNotice = ({ url = null }: { url?: string | null }) => {
   const [status, setStatus] = React.useState<"initial" | "copied" | "failed">("initial");
   const resetTimeout = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -50,7 +52,7 @@ export const InAppBrowserNotice = () => {
 
   const copyLink = async () => {
     if (resetTimeout.current) clearTimeout(resetTimeout.current);
-    if (await copyText(window.location.href)) {
+    if (await copyText(url ?? window.location.href)) {
       setStatus("copied");
       resetTimeout.current = setTimeout(() => setStatus("initial"), COPIED_RESET_MS);
     } else {

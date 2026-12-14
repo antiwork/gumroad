@@ -37,6 +37,19 @@ describe("InAppBrowserNotice", () => {
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
   });
 
+  it("copies the cart link it is given rather than the stripped page URL", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    setClipboard({ writeText });
+    render(<InAppBrowserNotice url="https://gumroad.com/checkout?cart_id=token" />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+      await Promise.resolve();
+    });
+
+    expect(writeText).toHaveBeenCalledWith("https://gumroad.com/checkout?cart_id=token");
+  });
+
   it("falls back to execCommand copy when the webview has no clipboard API", async () => {
     setClipboard(undefined);
     const copy = vi.spyOn(ClipboardJS, "copy").mockImplementation((text) => {
