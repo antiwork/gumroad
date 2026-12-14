@@ -320,10 +320,10 @@ describe TranscodeVideoForStreamingWorker do
             end
           end
 
-          context "when request to GRMC is not successful" do
+          context "when GRMC rejects the request" do
             before do
               stub_request(:post, described_class::GRMC_ENDPOINT)
-                .to_return(status: 503)
+                .to_return(status: 500)
             end
 
             it "creates MediaConvert job and a TranscodedVideo object" do
@@ -356,7 +356,7 @@ describe TranscodeVideoForStreamingWorker do
               end.not_to change { TranscodedVideo.count }
 
               expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::GRMC, false, Time.current.to_i)
-                .in(described_class::GRMC_BUSY_RETRY_DELAY)
+                .in(described_class::GRMC_RETRY_DELAY)
             end
 
             it "submits the video to GRMC once it has room" do
@@ -371,22 +371,53 @@ describe TranscodeVideoForStreamingWorker do
               expect(transcoded_video.via_grmc).to be(true)
             end
 
-            it "keeps the time GRMC was first busy across attempts" do
-              busy_since = 1.hour.ago.to_i
+            it "keeps the time GRMC was first unavailable across attempts" do
+              unavailable_since = 1.hour.ago.to_i
 
-              described_class.new.perform(product_file.id, ProductFile.name, described_class::GRMC, false, busy_since)
+              described_class.new.perform(product_file.id, ProductFile.name, described_class::GRMC, false, unavailable_since)
 
-              expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::GRMC, false, busy_since)
+              expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::GRMC, false, unavailable_since)
             end
 
-            it "creates a MediaConvert job once the video has waited GRMC_BUSY_WAIT_LIMIT" do
+            it "creates a MediaConvert job once the video has waited GRMC_WAIT_LIMIT" do
               expect_any_instance_of(Aws::MediaConvert::Client).to receive(:create_job).with(@mediaconvert_job_params)
-              busy_since = described_class::GRMC_BUSY_WAIT_LIMIT.ago.to_i
+              unavailable_since = described_class::GRMC_WAIT_LIMIT.ago.to_i
 
-              described_class.new.perform(product_file.id, ProductFile.name, described_class::GRMC, false, busy_since)
+              described_class.new.perform(product_file.id, ProductFile.name, described_class::GRMC, false, unavailable_since)
 
               expect(TranscodedVideo.last!.job_id).to eq("abc-123")
               expect(described_class.jobs).to be_empty
+            end
+          end
+
+          context "when GRMC can't be reached" do
+            before do
+              allow_any_instance_of(described_class).to receive(:rand).and_return(0)
+              expect_any_instance_of(Aws::MediaConvert::Client).not_to receive(:create_job)
+            end
+
+            [502, 503, 504].each do |status|
+              it "asks GRMC again later when kamal-proxy answers #{status}" do
+                stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status:)
+
+                described_class.new.perform(product_file.id)
+
+                expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::GRMC, false, Time.current.to_i)
+                  .in(described_class::GRMC_RETRY_DELAY)
+              end
+            end
+
+            [Errno::ECONNREFUSED, Net::OpenTimeout, Net::ReadTimeout].each do |error|
+              it "asks GRMC again later after #{error}" do
+                stub_request(:post, described_class::GRMC_ENDPOINT).to_raise(error)
+
+                expect do
+                  described_class.new.perform(product_file.id)
+                end.not_to change { TranscodedVideo.count }
+
+                expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::GRMC, false, Time.current.to_i)
+                  .in(described_class::GRMC_RETRY_DELAY)
+              end
             end
           end
 
