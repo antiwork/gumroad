@@ -21,12 +21,19 @@ class TranscodeVideoForStreamingWorker
   GRMC_WAIT_LIMIT = 4.hours
 
   sidekiq_retries_exhausted do |job, _error|
-    transcoder = job.fetch("args")[2]
-    next unless transcoder.is_a?(Hash)
+    _, _, transcoder, fallback = job.fetch("args")
 
     ApplicationRecord.connected_to(role: :writing) do
-      waiting = TranscodedVideo.alive.find_by(id: transcoder.fetch("grmc_retry_id"))
-      waiting&.with_lock { waiting.mark_error if waiting.waiting_for_grmc? }
+      if transcoder.is_a?(Hash)
+        waiting = TranscodedVideo.alive.find_by(id: transcoder.fetch("grmc_retry_id"))
+        waiting&.with_lock { waiting.mark_error if waiting.waiting_for_grmc? }
+      elsif fallback.is_a?(Hash)
+        submission = TranscodedVideo.processing.find_by(id: fallback.fetch("grmc_fallback_id"))
+        next unless submission
+
+        TranscodedVideo.processing.where(original_video_key: submission.original_video_key, job_id: [nil, submission.job_id])
+                       .where(created_at: ..TranscodedVideo::UNSUBMITTED_GRACE_PERIOD.ago).find_each(&:mark_error)
+      end
     end
   end
 
@@ -44,8 +51,19 @@ class TranscodeVideoForStreamingWorker
         Rails.logger.warn "TranscodeVideoForStreamingWorker called for Link ID #{id}. We don't transcode Links anymore."
         return
       end
-      streamable = klass_name.constantize.find(id)
 
+      if allowed_when_processing.is_a?(Hash)
+        submission = TranscodedVideo.processing.find_by(id: allowed_when_processing.fetch("grmc_fallback_id"))
+        return unless submission
+
+        target = fallback_target(submission)
+        return submission.mark_error unless target
+
+        streamable = target.streamable
+        allowed_when_processing = true
+      else
+        streamable = klass_name.constantize.find(id)
+      end
       return if streamable.deleted?
 
       videos = streamable.transcoded_videos.alive
@@ -65,20 +83,23 @@ class TranscodeVideoForStreamingWorker
         return unless streamable.attempt_to_transcode?(allowed_when_processing:)
       end
 
-      videos.processing.find_each(&:mark_error) if allowed_when_processing
+      current.processing.find_each(&:mark_error) if allowed_when_processing && !submission
 
       if streamable.transcodable?
-        result = create_hls_transcode_job(streamable, streamable.s3_key, streamable.height, transcoder, waiting:)
+        result = create_hls_transcode_job(streamable, streamable.s3_key, streamable.height, transcoder, waiting:, submission:)
         waiting&.destroy! unless result == :waiting_for_grmc
       else
         Rails.logger.warn "ProductFile with ID #{id} is not transcodable"
         waiting&.mark_error
         streamable.transcoding_failed
       end
+
+      # Keep the timed-out job until MediaConvert accepts the request so Sidekiq can retry a failed submission.
+      TranscodedVideo.processing.where(id: [submission.id, target.id]).find_each(&:mark_error) if submission
     end
   end
 
-  def create_hls_transcode_job(streamable, original_video_key, input_video_height, transcoder, waiting: nil)
+  def create_hls_transcode_job(streamable, original_video_key, input_video_height, transcoder, waiting: nil, submission: nil)
     # Every video gets transcoded to 480p regardless of its height. HD Videos get transcoded to at most one more preset depending on their resolution:
     presets = ["hls_480p"]
 
@@ -120,6 +141,8 @@ class TranscodeVideoForStreamingWorker
     end
 
     other_jobs = TranscodedVideo.alive.in_flight.where(original_video_key:).where.not(id: transcoded_video.id)
+    # Copies can carry the same GRMC job ID. Only a different accepted job can replace this fallback.
+    other_jobs = other_jobs.where.not(job_id: submission.job_id) if submission
     if other_jobs.exists?
       # Until the other request has a job ID, it can still fail or lose its file before it retries.
       return if other_jobs.where.not(job_id: nil).exists?
@@ -131,7 +154,7 @@ class TranscodeVideoForStreamingWorker
         return :waiting_for_grmc if wait_for_grmc(transcoded_video, waiting)
       elsif job_id.present?
         transcoded_video.update!(job_id:, via_grmc: true)
-        TranscodeVideoForStreamingWorker.perform_in(24.hours, streamable.id, streamable.class.name, MEDIACONVERT, true)
+        TranscodeVideoForStreamingWorker.perform_in(24.hours, streamable.id, streamable.class.name, MEDIACONVERT, { "grmc_fallback_id" => transcoded_video.id })
         return
       end
     end
@@ -149,6 +172,16 @@ class TranscodeVideoForStreamingWorker
   end
 
   private
+    def fallback_target(submission)
+      key = submission.original_video_key
+      return submission if submission.alive? && submission.streamable&.s3_key == key && !submission.streamable.deleted?
+
+      # One fallback covers every file that joined this job, even if the seller removed the first file.
+      TranscodedVideo.alive.processing.where(original_video_key: key).find_each.find do |video|
+        video.streamable&.s3_key == key && !video.streamable.deleted?
+      end
+    end
+
     def request_grmc(streamable, original_video_key, output_key_prefix, presets)
       uri = URI.parse(GRMC_ENDPOINT)
       request = Net::HTTP::Post.new(uri)

@@ -284,7 +284,23 @@ describe TranscodeVideoForStreamingWorker do
               expect(transcoded_video.via_grmc).to be(true)
               expect(transcoded_video.streamable).to eq(product_file)
 
-              expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::MEDIACONVERT, true).in(24.hours)
+              expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::MEDIACONVERT,
+                                                                   { "grmc_fallback_id" => transcoded_video.id }).in(24.hours)
+            end
+
+            it "keeps the fallback retryable until MediaConvert exhausts its retries" do
+              described_class.new.perform(product_file.id)
+              fallback = described_class.jobs.sole
+              travel(24.hours)
+              error = Aws::MediaConvert::Errors::BadRequestException.new(nil, "Invalid input")
+              allow_any_instance_of(Aws::MediaConvert::Client).to receive(:create_job).and_raise(error)
+
+              expect { described_class.perform_one }.to raise_error(error)
+              expect(product_file.reload.transcoding_in_progress?).to be(true)
+              expect { described_class.new.perform(*fallback.fetch("args")) }.to raise_error(error)
+              described_class.sidekiq_retries_exhausted_block.call(fallback, error)
+
+              expect(product_file.reload.transcoding_in_progress?).to be(false)
             end
 
             it "sends only the S3 URI of the source video" do
@@ -438,6 +454,21 @@ describe TranscodeVideoForStreamingWorker do
 
               expect(product_file.transcoded_videos.sole).to be_completed
               expect(product_file.reload.is_transcoded_for_hls).to be(true)
+            end
+
+            it "keeps the retry if the file with a failed GRMC job disappears before MediaConvert runs" do
+              described_class.new.perform(product_file.id)
+              other = create(:streamable_video, url: product_file.url, width: 854, height: 480)
+              create(:transcoded_video, streamable: other, original_video_key: other.s3_key, state: "processing", job_id: "shared")
+              HandleGrmcCallbackJob.new.perform("job_id" => "shared", "status" => "failure")
+              other.delete!
+
+              expect(product_file.transcoded_videos.sole).to be_waiting_for_grmc
+              expect(described_class.jobs.size).to eq(2)
+              stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status: 200, body: { job_id: "recovered" }.to_json)
+              travel(described_class::GRMC_RETRY_DELAY)
+              2.times { described_class.perform_one }
+              expect(product_file.transcoded_videos.sole.job_id).to eq("recovered")
             end
 
             it "retries a waiting file when MediaConvert fails for another file with the same source" do
@@ -607,6 +638,27 @@ describe TranscodeVideoForStreamingWorker do
                 HandleGrmcCallbackJob.new.perform("job_id" => "grmc-123", "status" => "success")
                 expect(TranscodedVideo.completed.pluck(:streamable_id)).to match_array([product_file.id, other.id])
                 expect(TranscodedVideo.count).to eq(2)
+              end
+
+              %w[deletes replaces].each do |action|
+                it "keeps one fallback if the seller #{action} the file that submitted the shared job" do
+                  travel(described_class::GRMC_RETRY_DELAY)
+                  2.times { described_class.perform_one }
+                  owner = TranscodedVideo.via_grmc.sole.streamable
+                  follower = owner == product_file ? other : product_file
+                  if action == "deletes"
+                    owner.delete!
+                  else
+                    owner.update!(url: "#{S3_BASE_URL}specs/replacement.mov")
+                  end
+
+                  expect(described_class.jobs.size).to eq(1)
+                  travel(24.hours)
+                  described_class.perform_one
+
+                  expect(follower.transcoded_videos.processing.sole.job_id).to eq("abc-123")
+                  expect(TranscodedVideo.where(job_id: "abc-123").sole.original_video_key).to eq(follower.s3_key)
+                end
               end
 
               it "retries the second file when the seller deletes the first" do
