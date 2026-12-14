@@ -1364,6 +1364,23 @@ describe UrlRedirectsController, inertia: true do
         expect(archive.reload.last_downloaded_at).to be_present
       end
 
+      it "downloads the existing ZIP under the current post title" do
+        get :download_archive, format: :json, params: { id: token }
+        GeneratePostArchiveJob.drain
+        archive = seller_post.product_files_archives.alive.sole
+        archive.mark_in_progress!
+        archive.mark_ready!
+        seller_post.update!(name: "Updated title")
+
+        get :download_archive, format: :json, params: { id: token }
+        expect(response.parsed_body["filename"]).to eq("Updated_title.zip")
+
+        allow(controller).to receive(:signed_download_url_for_s3_key_and_filename).with(archive.s3_key, "Updated_title.zip").and_return("https://example.com/post.zip")
+        get :download_archive, format: :html, params: { id: token }
+        expect(response).to redirect_to("https://example.com/post.zip")
+        expect(GeneratePostArchiveJob.jobs).to be_empty
+      end
+
       it "signs the current downloadable post files without listing every ID in the URL" do
         file = seller_post.product_files.sole
         create(:external_link, link: nil, installment: seller_post)

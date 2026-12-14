@@ -580,6 +580,15 @@ describe ProductFilesArchive do
       expect(GeneratePostArchiveJob.jobs.size).to eq(0)
     end
 
+    it "rebuilds a ZIP when the seller replaces a file with one of the same name" do
+      archive = ready_archive
+      expect { file.update!(url: "#{S3_BASE_URL}specs/new/#{file.s3_filename}") }.not_to change { file.name_displayable }
+
+      expect(described_class.request_post_archive(post.reload)).to eq([nil, { status: "preparing", progress: nil }])
+      expect(archive.reload).to be_deleted
+      expect(GeneratePostArchiveJob.jobs.map { _1["args"] }).to eq([[post.id]])
+    end
+
     it "checks the files of a ZIP that finishes during the poll" do
       archive = post.product_files_archives.create!(product_files: [file])
       archive.mark_in_progress!

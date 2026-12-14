@@ -179,7 +179,7 @@ class UrlRedirectsController < ApplicationController
 
     if request.format.json?
       url = url_redirect_download_archive_url(params[:id], folder_id:) if archive.present?
-      status[:filename] = archive.s3_filename if status && archive
+      status[:filename] = archive.download_filename if status && archive
       render json: { url:, **status.to_h }
     else
       if archive.nil?
@@ -484,7 +484,7 @@ class UrlRedirectsController < ApplicationController
       archive, status = @url_redirect.request_bundle_archive
       if request.format.json?
         if archive
-          status = status.merge(filename: archive.s3_filename)
+          status = status.merge(filename: archive.download_filename)
           url = url_redirect_download_archive_url(params[:id])
         end
         return render json: { url:, **status }
@@ -506,7 +506,7 @@ class UrlRedirectsController < ApplicationController
 
     def redirect_to_archive(archive, event_type)
       redirect_to(
-        signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.s3_filename),
+        signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.download_filename),
         allow_other_host: true
       )
       create_consumption_event!(event_type)

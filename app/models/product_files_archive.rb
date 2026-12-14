@@ -220,6 +220,11 @@ class ProductFilesArchive < ApplicationRecord
     self.url ||= construct_url
   end
 
+  def download_filename
+    # A post rename changes the download name without moving the ZIP in storage.
+    post_archive? ? File.basename(construct_url) : s3_filename
+  end
+
   def needs_updating?(new_product_files)
     new_files = new_product_files.archivable
     existing_files = product_files.archivable
@@ -236,6 +241,7 @@ class ProductFilesArchive < ApplicationRecord
     file_list = if rich_content_files.blank?
       files.map do |file|
         parts = []
+        parts << file.url if post_archive?
         parts.concat([file.link&.external_id, file.link&.name]) if bundle_purchase_archive?
         parts.concat([file.folder&.external_id, file.folder&.name, file.external_id, file.name_displayable&.then { "#{_1}#{file.detected_extension}" }])
         parts.compact.join("/")
