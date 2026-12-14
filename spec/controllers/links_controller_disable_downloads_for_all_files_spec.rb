@@ -85,6 +85,19 @@ describe LinksController, type: :controller do
     expect(archive.reload.deleted?).to eq(true)
   end
 
+  # GUMROAD-2F2: the action re-saves every eligible file, so a row holding an ISBN stored before
+  # the grammar guard made IsbnValidator reject it (antiwork/gumroad#6102) 422'd the whole product.
+  it "turns downloads off for a file whose stored ISBN the validator rejects" do
+    pdf.update_column(:isbn, "NOT-APPLICABLE")
+
+    disable_downloads
+
+    expect(response).to be_successful
+    expect(pdf.reload.stream_only?).to eq(true)
+    # The legacy value is left as it is; only the flag this action owns changes.
+    expect(pdf.isbn).to eq("NOT-APPLICABLE")
+  end
+
   it "does nothing when no file can change" do
     product.product_files.each { |file| file.update!(stream_only: true) }
 
