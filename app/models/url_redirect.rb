@@ -700,8 +700,10 @@ class UrlRedirect < ApplicationRecord
     videos_ids = alive_product_files.select { _1.filegroup == "video" }.map(&:id)
     return if videos_ids.empty?
 
+    # The expiry cap can leave a failed attempt after it removes the only playable stream.
     alive = videos_ids.each_slice(1_000).flat_map do |slice|
       TranscodedVideo.alive
+        .where.not(state: "error")
         .product_files
         .where(streamable_id: slice)
         .pluck(:streamable_id)

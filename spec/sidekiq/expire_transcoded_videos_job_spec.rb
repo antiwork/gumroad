@@ -41,6 +41,29 @@ describe ExpireTranscodedVideosJob do
       expect(record.reload.deleted?).to be(false)
     end
 
+    context "when a buyer opens the download page during the batch" do
+      self.use_transactional_tests = false
+
+      it "locks the row between the access check and deletion" do
+        video = create(:transcoded_video, streamable: nil, last_accessed_at: 9.months.ago)
+        allow_any_instance_of(TranscodedVideo).to receive(:mark_deleted!).and_wrap_original do |original|
+          # Use a second connection so the probe cannot take a lock that the expiry job already holds.
+          available = Thread.new do
+            ApplicationRecord.connection_pool.with_connection do
+              TranscodedVideo.alive.lock("FOR UPDATE SKIP LOCKED").find_by(id: video.id)
+            end
+          end.value
+          expect(available).to be_nil
+          original.call
+        end
+
+        described_class.new.perform
+        expect(video.reload).to be_deleted
+      ensure
+        video&.delete
+      end
+    end
+
     it "expires nothing while no limit is set" do
       $redis.del(RedisKey.transcoded_videos_recentness_limit_in_months)
       record_1 = create_transcoded_video_without_access_date
@@ -49,6 +72,36 @@ describe ExpireTranscodedVideosJob do
       described_class.new.perform
       expect(record_1.reload.deleted?).to be(false)
       expect(record_2.reload.deleted?).to be(false)
+    end
+
+    %w[invalid 0 -1].each do |limit|
+      it "leaves streams alone when the limit is #{limit}" do
+        $redis.set(RedisKey.transcoded_videos_recentness_limit_in_months, limit)
+        legacy = create_transcoded_video_without_access_date
+        recent = create(:transcoded_video, last_accessed_at: 1.day.ago)
+
+        described_class.new.perform
+
+        expect(legacy.reload).to be_alive
+        expect(recent.reload).to be_alive
+      end
+    end
+
+    it "lets a buyer regenerate the expired stream when the cap leaves a failed attempt behind" do
+      stub_const("#{described_class}::MAX_EXPIRATIONS_PER_RUN", 1)
+      file = create(:streamable_video, :analyze)
+      completed = create(:transcoded_video, streamable: file, original_video_key: file.s3_key)
+      completed.update_column(:last_accessed_at, nil)
+      failed = create(:transcoded_video, streamable: file, original_video_key: file.s3_key, state: "error", last_accessed_at: 6.months.ago)
+      redirect = create(:url_redirect, link: file.link)
+
+      described_class.new.perform
+      expect(completed.reload).to be_deleted
+      expect(failed.reload).to be_alive
+
+      redirect.update_transcoded_videos_last_accessed_at
+      redirect.enqueue_job_to_regenerate_deleted_transcoded_videos
+      expect(TranscodeVideoForStreamingWorker).to have_enqueued_sidekiq_job(file.id, ProductFile.name)
     end
 
     it "expires at most MAX_EXPIRATIONS_PER_RUN per run, least recently accessed first" do
