@@ -1,0 +1,47 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require "temporalio/testing"
+
+describe TemporalWorker do
+  around do |example|
+    Temporalio::Testing::WorkflowEnvironment.start_local do |env|
+      @env = env
+      example.run
+    end
+  end
+
+  def run_workflow(workflow)
+    task_queue = "test-#{SecureRandom.uuid}"
+    TemporalWorker.new(client: @env.client, task_queue:).build.run do
+      @env.client.execute_workflow(workflow, id: "test-#{SecureRandom.uuid}", task_queue:)
+    end
+  end
+
+  it "runs the ping workflow's activity and returns where it ran" do
+    expect(run_workflow(PingWorkflow)).to eq("revision" => REVISION, "hostname" => Socket.gethostname)
+  end
+
+  it "runs activities inside the Rails executor" do
+    stub_const("ExecutorCheckActivity", Class.new(Temporalio::Activity::Definition) do
+      def execute
+        Rails.application.executor.active?
+      end
+    end)
+    stub_const("ExecutorCheckWorkflow", Class.new(Temporalio::Workflow::Definition) do
+      def execute
+        Temporalio::Workflow.execute_activity(ExecutorCheckActivity, start_to_close_timeout: 10)
+      end
+    end)
+    stub_const("TemporalWorker::WORKFLOWS", [ExecutorCheckWorkflow])
+    stub_const("TemporalWorker::ACTIVITIES", [ExecutorCheckActivity])
+
+    expect(run_workflow(ExecutorCheckWorkflow)).to be(true)
+  end
+
+  it "runs no more activities at once than the database pool has connections" do
+    worker = TemporalWorker.new(client: @env.client, task_queue: "test").build
+
+    expect(worker.options.tuner.activity_slot_supplier.slots).to eq(ActiveRecord::Base.connection_pool.size)
+  end
+end

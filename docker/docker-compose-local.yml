@@ -41,6 +41,17 @@ services:
     volumes:
       - dynamodb_data:/home/dynamodblocal/data
 
+  temporal:
+    image: temporalio/temporal:1.10.2
+    # Root because the named volume mounts in root-owned.
+    user: root
+    command: [ "server", "start-dev", "--ip", "0.0.0.0", "--namespace", "gumroad", "--db-filename", "/data/temporal.db" ]
+    ports:
+      - "7233:7233" # gRPC
+      - "8233:8233" # Web UI
+    volumes:
+      - temporal_data:/data
+
   elasticsearch:
     image: elasticsearch:7.9.3
     ports:
@@ -129,3 +140,4 @@ volumes:
   redis_data:
   dynamodb_data:
   minio_data:
+  temporal_data:

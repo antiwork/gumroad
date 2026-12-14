@@ -1,0 +1,49 @@
+# frozen_string_literal: true
+
+require "temporalio/worker"
+
+class TemporalWorker
+  WORKFLOWS = [PingWorkflow].freeze
+  ACTIVITIES = [PingActivity].freeze
+
+  # Nomad's kill_timeout for the worker job has to stay above this.
+  GRACEFUL_SHUTDOWN_PERIOD = 25.seconds
+
+  def initialize(client: TemporalClient.instance, task_queue: TemporalClient.task_queue)
+    @client = client
+    @task_queue = task_queue
+  end
+
+  def run
+    build.run(shutdown_signals: %w[SIGINT SIGTERM])
+  end
+
+  def build
+    Temporalio::Worker.new(
+      client: @client,
+      task_queue: @task_queue,
+      workflows: WORKFLOWS,
+      activities: ACTIVITIES,
+      interceptors: [RailsExecutorInterceptor.new],
+      # Each running activity can hold a database connection.
+      tuner: Temporalio::Worker::Tuner.create_fixed(activity_slots: ActiveRecord::Base.connection_pool.size),
+      graceful_shutdown_period: GRACEFUL_SHUTDOWN_PERIOD.to_i
+    )
+  end
+
+  # Activities run on SDK-owned threads. The executor returns their database
+  # connections to the pool and resets per-unit state such as CurrentAttributes.
+  class RailsExecutorInterceptor
+    include Temporalio::Worker::Interceptor::Activity
+
+    def intercept_activity(next_interceptor)
+      Inbound.new(next_interceptor)
+    end
+
+    class Inbound < Temporalio::Worker::Interceptor::Activity::Inbound
+      def execute(input)
+        Rails.application.executor.wrap { super }
+      end
+    end
+  end
+end
