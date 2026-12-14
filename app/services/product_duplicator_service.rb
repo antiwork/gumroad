@@ -186,7 +186,7 @@ class ProductDuplicatorService
 
           # The original file can disappear before its retry runs.
           if new_transcoded_video.waiting_for_grmc?
-            ActiveRecord.after_all_transactions_commit { TranscodeVideoForStreamingWorker.schedule_grmc_retry(new_product_file) }
+            ActiveRecord.after_all_transactions_commit { TranscodeVideoForStreamingWorker.schedule_grmc_retry(new_transcoded_video) }
           end
         end
 

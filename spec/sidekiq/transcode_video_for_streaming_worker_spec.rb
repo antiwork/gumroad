@@ -360,7 +360,7 @@ describe TranscodeVideoForStreamingWorker do
               expect(product_file.reload.transcoding_in_progress?).to be(true)
               expect(product_file.transcoded_videos.load).to be_present
               expect(product_file.transcoding_in_progress?).to be(true)
-              expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::GRMC_RETRY)
+              expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, { "grmc_retry_id" => TranscodedVideo.sole.id })
                 .in(described_class::GRMC_RETRY_DELAY)
             end
 
@@ -385,7 +385,7 @@ describe TranscodeVideoForStreamingWorker do
               described_class.perform_one
 
               expect(TranscodedVideo.sole).to eq(waiting)
-              expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::GRMC_RETRY).in(1.minute)
+              expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, { "grmc_retry_id" => TranscodedVideo.sole.id }).in(1.minute)
 
               travel(1.minute)
               expect_any_instance_of(Aws::MediaConvert::Client).to receive(:create_job).with(@mediaconvert_job_params)
@@ -458,6 +458,37 @@ describe TranscodeVideoForStreamingWorker do
               expect(copy.reload.is_transcoded_for_hls).to be(true)
             end
 
+            it "ignores the old MediaConvert fallback while a replacement video waits" do
+              stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status: 200, body: { job_id: "old" }.to_json)
+              described_class.new.perform(product_file.id)
+              travel(24.hours - 1.minute)
+              product_file.update!(url: "#{S3_BASE_URL}specs/replacement.mov")
+              stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status: 429)
+              described_class.new.perform(product_file.id)
+
+              travel(1.minute)
+              expect_any_instance_of(Aws::MediaConvert::Client).not_to receive(:create_job)
+              described_class.perform_one
+
+              expect(TranscodedVideo.last!).to be_waiting_for_grmc
+              expect(described_class.jobs.size).to eq(1)
+            end
+
+            it "does not start a second retry for a replacement video" do
+              described_class.new.perform(product_file.id)
+              travel(1.minute)
+              product_file.update!(url: "#{S3_BASE_URL}specs/replacement.mov")
+              described_class.new.perform(product_file.id)
+
+              travel(described_class::GRMC_RETRY_DELAY - 1.minute)
+              described_class.perform_one
+
+              expect(described_class.jobs.size).to eq(1)
+              expect(TranscodedVideo.first).to be_error
+              expect(TranscodedVideo.last).to be_waiting_for_grmc
+              expect(WebMock).to have_requested(:post, described_class::GRMC_ENDPOINT).twice
+            end
+
             it "stops reporting progress after the final MediaConvert attempt fails" do
               described_class.new.perform(product_file.id)
               retry_job = described_class.jobs.sole
@@ -520,7 +551,7 @@ describe TranscodeVideoForStreamingWorker do
 
                 described_class.new.perform(product_file.id)
 
-                expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::GRMC_RETRY)
+                expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, { "grmc_retry_id" => TranscodedVideo.sole.id })
                   .in(described_class::GRMC_RETRY_DELAY)
               end
             end
@@ -534,7 +565,7 @@ describe TranscodeVideoForStreamingWorker do
                 end.to change { TranscodedVideo.count }.by(1)
 
                 expect(TranscodedVideo.last!).to be_waiting_for_grmc
-                expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, described_class::GRMC_RETRY)
+                expect(described_class).to have_enqueued_sidekiq_job(product_file.id, ProductFile.name, { "grmc_retry_id" => TranscodedVideo.sole.id })
                   .in(described_class::GRMC_RETRY_DELAY)
               end
             end

@@ -8,8 +8,6 @@ class TranscodeVideoForStreamingWorker
 
   MEDIACONVERT = "mediaconvert"
   GRMC = "grmc"
-  # Keep the existing argument count so older workers can fall back to MediaConvert during a rollback.
-  GRMC_RETRY = "grmc_retry"
   GRMC_ENDPOINT = "https://production-mediaconverter.gumroad.net/convert"
   GRMC_VIDEO_URL_VALID_FOR = 24.hours
   MEDIACONVERT_OUTPUT_FILENAME = "index"
@@ -23,19 +21,19 @@ class TranscodeVideoForStreamingWorker
   GRMC_WAIT_LIMIT = 4.hours
 
   sidekiq_retries_exhausted do |job, _error|
-    id, klass_name, transcoder = job.fetch("args")
-    next unless transcoder == GRMC_RETRY
+    transcoder = job.fetch("args")[2]
+    next unless transcoder.is_a?(Hash)
 
-    # A later upload on the same file can already have its own retry.
     ApplicationRecord.connected_to(role: :writing) do
-      TranscodedVideo.alive.where(streamable_type: klass_name, streamable_id: id, state: "waiting_for_grmc",
-                                  created_at: ..Time.at(job.fetch("created_at"))).find_each(&:mark_error)
+      waiting = TranscodedVideo.alive.find_by(id: transcoder.fetch("grmc_retry_id"))
+      waiting&.with_lock { waiting.mark_error if waiting.waiting_for_grmc? }
     end
   end
 
-  def self.schedule_grmc_retry(streamable, remaining: GRMC_WAIT_LIMIT)
+  def self.schedule_grmc_retry(video, remaining: GRMC_WAIT_LIMIT)
     delay = GRMC_RETRY_DELAY + rand(GRMC_RETRY_DELAY.to_i)
-    perform_in([delay.to_i, remaining.to_f].min, streamable.id, streamable.class.name, GRMC_RETRY)
+    # The file can change sources. Pin the retry to its row and keep the argument count compatible with older workers.
+    perform_in([delay.to_i, remaining.to_f].min, video.streamable_id, video.streamable_type, { "grmc_retry_id" => video.id })
   end
 
   def perform(id, klass_name = ProductFile.name, transcoder = GRMC, allowed_when_processing = false)
@@ -50,19 +48,19 @@ class TranscodeVideoForStreamingWorker
 
       return if streamable.deleted?
 
-      return unless streamable.attempt_to_transcode?(allowed_when_processing:)
+      waits = streamable.transcoded_videos.alive.where(state: "waiting_for_grmc")
+      if transcoder.is_a?(Hash)
+        waiting = waits.find_by(id: transcoder.fetch("grmc_retry_id"))
+        return unless waiting
+        return waiting.mark_error if waiting.original_video_key != streamable.s3_key
 
-      waiting = streamable.transcoded_videos.alive.find_by(original_video_key: streamable.s3_key, state: "waiting_for_grmc")
-      return if transcoder == GRMC_RETRY && !waiting
-
-      if waiting && waiting.created_at <= GRMC_WAIT_LIMIT.ago
-        transcoder = MEDIACONVERT
-      elsif waiting && transcoder == GRMC
-        return
-      elsif transcoder == GRMC_RETRY
-        transcoder = GRMC
+        transcoder = waiting.created_at <= GRMC_WAIT_LIMIT.ago ? MEDIACONVERT : GRMC
+      else
+        # A previous source can still have a 24-hour MediaConvert fallback in the queue.
+        return if waits.exists?(original_video_key: streamable.s3_key)
       end
 
+      return unless streamable.attempt_to_transcode?(allowed_when_processing:)
       streamable.transcoded_videos.alive.processing.find_each(&:mark_error) if allowed_when_processing
 
       if streamable.transcodable?
@@ -122,11 +120,11 @@ class TranscodeVideoForStreamingWorker
       # Until the other request has a job ID, it can still fail or lose its file before it retries.
       return if other_jobs.where.not(job_id: nil).exists?
       return if transcoder == MEDIACONVERT && !waiting
-      return :waiting_for_grmc if transcoder == GRMC && wait_for_grmc(streamable, transcoded_video, waiting)
+      return :waiting_for_grmc if transcoder == GRMC && wait_for_grmc(transcoded_video, waiting)
     elsif transcoder == GRMC
       job_id = request_grmc(streamable, original_video_key, output_key_prefix, presets)
       if job_id == :unavailable
-        return :waiting_for_grmc if wait_for_grmc(streamable, transcoded_video, waiting)
+        return :waiting_for_grmc if wait_for_grmc(transcoded_video, waiting)
       elsif job_id.present?
         transcoded_video.update!(job_id:, via_grmc: true)
         TranscodeVideoForStreamingWorker.perform_in(24.hours, streamable.id, streamable.class.name, MEDIACONVERT, true)
@@ -178,11 +176,11 @@ class TranscodeVideoForStreamingWorker
       nil
     end
 
-    def wait_for_grmc(streamable, transcoded_video, waiting)
+    def wait_for_grmc(transcoded_video, waiting)
       remaining = (waiting || transcoded_video).created_at + GRMC_WAIT_LIMIT - Time.current
       return false if remaining <= 0
 
-      self.class.schedule_grmc_retry(streamable, remaining:)
+      self.class.schedule_grmc_retry(waiting || transcoded_video, remaining:)
       # Keep the first row for the editor and the deadline. Only the submitted attempt starts the callback clock.
       if waiting
         transcoded_video.destroy!
