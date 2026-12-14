@@ -3591,6 +3591,70 @@ describe UrlRedirectsController, inertia: true do
     end
   end
 
+  describe "buyer email and email digest on pages served before the email gate", inertia: true do
+    let(:purchase) { @url_redirect.purchase }
+
+    before do
+      purchase.update!(ip_address: "198.51.100.7")
+      @url_redirect.update!(has_been_seen: true)
+    end
+
+    it "withholds both on the confirm page" do
+      get :confirm_page, params: { id: @url_redirect.token }
+
+      expect(inertia.props[:purchase][:email]).to be_nil
+      expect(inertia.props[:purchase][:email_digest]).to be_nil
+    end
+
+    %i[expired rental_expired_page membership_inactive_page].each do |action|
+      context "on #{action}" do
+        it "withholds both from a visitor holding only the token" do
+          get action, params: { id: @url_redirect.token }
+
+          expect(response).to be_successful
+          expect(inertia.props[:purchase][:email]).to be_nil
+          expect(inertia.props[:purchase][:email_digest]).to be_nil
+        end
+
+        it "serves both once the email gate is cleared by the confirmed-email cookie" do
+          cookies.encrypted[:confirmed_redirect] = @url_redirect.token
+
+          get action, params: { id: @url_redirect.token }
+
+          expect(inertia.props[:purchase][:email]).to eq(purchase.email)
+          expect(inertia.props[:purchase][:email_digest]).to eq(purchase.email_digest)
+        end
+
+        it "serves both to the signed-in purchaser" do
+          purchaser = create(:user)
+          purchase.update!(purchaser:)
+          sign_in purchaser
+
+          get action, params: { id: @url_redirect.token }
+
+          expect(inertia.props[:purchase][:email_digest]).to eq(purchase.email_digest)
+        end
+
+        it "serves both on a link that has never been opened" do
+          @url_redirect.update!(has_been_seen: false)
+
+          get action, params: { id: @url_redirect.token }
+
+          expect(inertia.props[:purchase][:email_digest]).to eq(purchase.email_digest)
+        end
+      end
+    end
+
+    it "withholds both from a signed-in seller viewing its own sale without clearing the gate" do
+      sign_in purchase.seller
+
+      get :expired, params: { id: @url_redirect.token }
+
+      expect(inertia.props[:purchase][:email]).to be_nil
+      expect(inertia.props[:purchase][:email_digest]).to be_nil
+    end
+  end
+
   describe "download_page polling", inertia: true do
     let(:polling_headers) do
       {
