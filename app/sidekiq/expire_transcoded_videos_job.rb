@@ -25,7 +25,10 @@ class ExpireTranscodedVideosJob
       video_ids, file_ids = batch.transpose
       TranscodedVideo.transaction do
         # File deletion locks the file before its videos. Take the same locks in the same order.
-        ProductFile.where(id: file_ids.compact).order(:id).lock.ids
+        file_ids = ProductFile.where(id: file_ids.compact).order(:id).lock.ids
+        # A stalled job blocks regeneration. Retire it before spending the last slot on a playable stream.
+        stalled_ids = expired.product_files.pending.where(streamable_id: file_ids).limit(batch.size).ids
+        video_ids = (stalled_ids | video_ids).first(batch.size)
         # A download can update the access date between the batch read and deletion. Leave busy rows for tomorrow.
         expired.where(id: video_ids).lock("FOR UPDATE SKIP LOCKED").preload(:streamable).each(&:mark_deleted!)
       end
