@@ -148,6 +148,13 @@ class TranscodeVideoForStreamingWorker
       return if other_jobs.where.not(job_id: nil).exists?
       return if transcoder == MEDIACONVERT && !waiting
       return :waiting_for_grmc if transcoder == GRMC && wait_for_grmc(transcoded_video, waiting)
+
+      # At the deadline, let the oldest attempt submit. Recheck in case it fails before getting a job ID.
+      if waiting && other_jobs.exists?(id: ...transcoded_video.id)
+        self.class.schedule_grmc_retry(waiting, remaining: 1.minute)
+        transcoded_video.destroy!
+        return :waiting_for_grmc
+      end
     elsif transcoder == GRMC
       job_id = request_grmc(streamable, original_video_key, output_key_prefix, presets)
       if job_id == :unavailable

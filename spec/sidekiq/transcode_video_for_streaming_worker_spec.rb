@@ -629,6 +629,29 @@ describe TranscodeVideoForStreamingWorker do
                 stub_request(:post, described_class::GRMC_ENDPOINT).to_return(status: 200, body: { job_id: "grmc-123" }.to_json)
               end
 
+              it "submits one MediaConvert job when both files reach the deadline together" do
+                calls = 0
+                allow_any_instance_of(Aws::MediaConvert::Client).to receive(:create_job) do
+                  calls += 1
+                  described_class.perform_one if calls == 1
+                  OpenStruct.new(job: OpenStruct.new(id: "shared-fallback"))
+                end
+
+                travel(described_class::GRMC_WAIT_LIMIT)
+                described_class.perform_one
+                expect(calls).to eq(1)
+                expect(TranscodedVideo.where(state: "waiting_for_grmc").count).to eq(1)
+
+                travel(1.minute)
+                described_class.perform_one
+                expect(calls).to eq(1)
+                expect(described_class.jobs).to be_empty
+                detail = { "jobId" => "shared-fallback", "status" => "COMPLETE",
+                           "outputGroupDetails" => [{ "playlistFilePaths" => ["s3://#{S3_BUCKET}/specs/ScreenRecording/hls/index.m3u8"] }] }
+                HandleSnsMediaconvertEventWorker.new.perform("Type" => "Notification", "Message" => { detail: }.to_json)
+                expect(TranscodedVideo.completed.pluck(:streamable_id)).to match_array([product_file.id, other.id])
+              end
+
               it "finishes both files with a single submission" do
                 expect(described_class.jobs.size).to eq(2)
                 travel(described_class::GRMC_RETRY_DELAY)
