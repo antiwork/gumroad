@@ -907,6 +907,7 @@ export const Product = ({
                 showInstallmentPlanNotes
                 setSelection={setSelection}
                 configurationSelectorRef={configurationSelectorRef}
+                openSubscriptionChoiceFromUrl
               />
               {purchaseRecoveryLink}
               {product.sales_count !== null ? (
