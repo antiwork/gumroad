@@ -49,7 +49,8 @@ export type LayoutProps = {
     email: string | null;
     free: boolean;
     seller_name: string;
-    email_digest: string;
+    // Null until the request clears the email gate; the review form needs it to save.
+    email_digest: string | null;
     is_archived: boolean;
     has_invoice: boolean;
     product_id: string | null;
@@ -128,7 +129,7 @@ export const Layout = ({
     <>
       {content_unavailability_reason_code !== "email_confirmation_required" ? (
         <>
-          {(purchase?.allows_review || disabledStatus) && purchase?.product_permalink ? (
+          {(purchase?.allows_review || disabledStatus) && purchase?.product_permalink && purchase.email_digest ? (
             <Card>
               <ReviewForm
                 permalink={purchase.product_permalink}
