@@ -61,8 +61,9 @@ class CustomersController < Sellers::BaseController
 
   def paged
     params[:page] = scalar_page_param.to_i - 1
-    sort_field = SORT_KEY_TO_SEARCH_FIELD[params.dig(:sort, :key)]
-    sort_direction = params.dig(:sort, :direction) == "asc" ? "asc" : "desc"
+    sort = scalar_sort_param
+    sort_field = SORT_KEY_TO_SEARCH_FIELD[sort&.dig(:key)]
+    sort_direction = sort&.dig(:direction) == "asc" ? "asc" : "desc"
     sales = fetch_sales(
       query: params[:query],
       sort: sort_field ? { sort_field => { order: sort_direction } } : nil,
@@ -72,12 +73,12 @@ class CustomersController < Sellers::BaseController
       excluded_variants: BaseVariant.by_external_ids(params[:excluded_variants]),
       minimum_amount_cents: params[:minimum_amount_cents],
       maximum_amount_cents: params[:maximum_amount_cents],
-      created_after: params[:created_after],
-      created_before: params[:created_before],
+      created_after: scalar_date_param(:created_after),
+      created_before: scalar_date_param(:created_before),
       country: params[:country],
       active_customers_only: ActiveModel::Type::Boolean.new.cast(params[:active_customers_only]),
       failure_pending_only: ActiveModel::Type::Boolean.new.cast(params[:failure_pending_only]),
-      minimum_license_uses: Feature.active?(:license_uses_sales_filter, current_seller) ? params[:minimum_license_uses] : nil,
+      minimum_license_uses: Feature.active?(:license_uses_sales_filter, current_seller) ? scalar_param(:minimum_license_uses) : nil,
     )
     customers_presenter = CustomersPresenter.new(
       pundit_user:,
@@ -143,6 +144,27 @@ class CustomersController < Sellers::BaseController
     def scalar_page_param
       page = params[:page]
       page if page.is_a?(String) || page.is_a?(Integer)
+    end
+
+    # Date and number filters arrive as user-controlled strings; a nested or repeated query
+    # (`?created_after[]=x`, `?minimum_license_uses[]=5`) arrives as an Array or
+    # ActionController::Parameters, where `TimeZone#parse` and `#to_i` raise. Only a scalar
+    # carries a filter value, so anything else is treated as absent.
+    def scalar_param(key)
+      value = params[key]
+      value if value.is_a?(String) || value.is_a?(Integer)
+    end
+
+    def scalar_date_param(key)
+      value = params[key]
+      value if value.is_a?(String)
+    end
+
+    # `sort` is read as `{ key:, direction: }`; a string or array shape has no `dig`, so only a
+    # nested hash shape is read as a sort.
+    def scalar_sort_param
+      sort = params[:sort]
+      sort if sort.is_a?(ActionController::Parameters)
     end
 
     def total_pages(total)
