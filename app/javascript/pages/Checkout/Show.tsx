@@ -86,6 +86,11 @@ import {
   StateContext,
 } from "$app/components/Checkout/payment";
 import { Receipt } from "$app/components/Checkout/Receipt";
+import {
+  rememberRestartIntents,
+  restoreRestartIntents,
+  sessionStorageOrNull,
+} from "$app/components/Checkout/restartIntentStore";
 import { TemporaryLibrary } from "$app/components/Checkout/TemporaryLibrary";
 import { type OfferedUpsell, UpsellModal } from "$app/components/Checkout/UpsellModal";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
@@ -233,14 +238,19 @@ const CheckoutIndexPage = () => {
   // one-time tracking intentions in a ref (runs once) and pass a plain value to
   // useForm; the side effects are flushed from a single `useRunOnce` below.
   const initialCheckoutRef = React.useRef<InitialCheckout | null>(null);
-  initialCheckoutRef.current ??= computeInitialCheckout({
-    cart: props.cart ?? null,
-    clearCart: clear_cart,
-    addProducts: add_products,
-    maxAllowedCartProducts: max_allowed_cart_products,
-    url: new URL(window.location.href),
-    documentReferrer: document.referrer,
-  });
+  if (!initialCheckoutRef.current) {
+    const computed = computeInitialCheckout({
+      cart: props.cart ?? null,
+      clearCart: clear_cart,
+      addProducts: add_products,
+      maxAllowedCartProducts: max_allowed_cart_products,
+      url: new URL(window.location.href),
+      documentReferrer: document.referrer,
+    });
+    // A reload of this tab gets back the restart intent its arrival was given (a read, no side effect).
+    restoreRestartIntents(computed.cart, sessionStorageOrNull());
+    initialCheckoutRef.current = computed;
+  }
   const initialCheckout = initialCheckoutRef.current;
   const cartForm = useForm<{ cart: CartState }>({ cart: initialCheckout.cart });
 
@@ -1066,6 +1076,7 @@ const CheckoutIndexPage = () => {
     router.replace({ url: url.toString(), preserveState: true, preserveScroll: true });
   });
   React.useEffect(() => {
+    rememberRestartIntents(cartForm.data.cart, sessionStorageOrNull());
     debouncedSaveCartState();
     if (state.status.type === "input") {
       dispatch({ type: "update-products", products: getProducts(cartForm.data.cart) });
