@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_03_000001) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_03_000001) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1671,8 +1671,8 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_03_000001) do
     t.index ["link_id"], name: "index_offer_codes_on_link_id"
     t.index ["name", "link_id"], name: "index_offer_codes_on_name_and_link_id", length: { name: 191 }
     t.index ["universal"], name: "index_offer_codes_on_universal"
-    t.index ["user_id"], name: "index_offer_codes_on_user_id"
     t.index ["user_id", "auto_apply", "deleted_at"], name: "index_offer_codes_on_user_id_and_auto_apply_and_deleted_at"
+    t.index ["user_id"], name: "index_offer_codes_on_user_id"
   end
 
   create_table "offer_codes_excluded_products", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
@@ -1754,19 +1754,6 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_03_000001) do
     t.index ["pageable_type", "pageable_id", "slug"], name: "index_pages_on_pageable_and_slug", unique: true
   end
 
-  create_table "partner_sellers", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
-    t.integer "oauth_application_id", null: false
-    t.bigint "user_id", null: false
-    t.string "external_user_id", null: false, collation: "utf8mb4_0900_bin"
-    t.datetime "migrated_at"
-    t.datetime "deleted_at"
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["oauth_application_id", "external_user_id"], name: "index_partner_sellers_on_application_and_external_user", unique: true
-    t.index ["oauth_application_id", "user_id"], name: "index_partner_sellers_on_application_and_user", unique: true
-    t.index ["user_id"], name: "index_partner_sellers_on_user_id"
-  end
-
   create_table "partner_migrations", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "oauth_application_id", null: false
     t.string "external_user_id", null: false, collation: "utf8mb4_0900_bin"
@@ -1804,6 +1791,19 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_03_000001) do
     t.index ["public_id"], name: "index_partner_migrations_on_public_id", unique: true
     t.index ["status", "updated_at"], name: "index_partner_migrations_on_status_and_updated_at"
     t.index ["user_id"], name: "index_partner_migrations_on_user_id"
+  end
+
+  create_table "partner_sellers", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.integer "oauth_application_id", null: false
+    t.bigint "user_id", null: false
+    t.string "external_user_id", null: false, collation: "utf8mb4_0900_bin"
+    t.datetime "migrated_at"
+    t.datetime "deleted_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["oauth_application_id", "external_user_id"], name: "index_partner_sellers_on_application_and_external_user", unique: true
+    t.index ["oauth_application_id", "user_id"], name: "index_partner_sellers_on_application_and_user", unique: true
+    t.index ["user_id"], name: "index_partner_sellers_on_user_id"
   end
 
   create_table "payment_options", id: :integer, charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
@@ -1854,7 +1854,7 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_03_000001) do
     t.index ["payment_id"], name: "index_payments_balances_on_payment_id"
   end
 
-create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+  create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "attempt", default: 1, null: false
     t.datetime "created_at", null: false
     t.string "error_class"
@@ -2745,23 +2745,23 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
   end
 
   create_table "seller_lifecycle_daily", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
-    t.datetime "computed_at", null: false
-    t.datetime "created_at", null: false
-    t.datetime "demand_signal_at"
-    t.json "demand_signals"
-    t.datetime "last_installment_sent_at"
+    t.bigint "user_id", null: false
+    t.string "state", null: false
     t.datetime "last_sale_at"
-    t.datetime "last_sign_in_at"
-    t.integer "lapsed_buyer_count", default: 0, null: false
     t.bigint "net_gmv_30d_cents", default: 0, null: false
-    t.bigint "net_gmv_365d_cents", default: 0, null: false
     t.bigint "net_gmv_90d_cents", default: 0, null: false
+    t.bigint "net_gmv_365d_cents", default: 0, null: false
     t.bigint "net_gmv_prior_90d_cents", default: 0, null: false
     t.integer "reachable_audience_count", default: 0, null: false
+    t.datetime "last_installment_sent_at"
+    t.datetime "last_sign_in_at"
     t.boolean "send_eligible", default: false, null: false
-    t.string "state", null: false
+    t.datetime "demand_signal_at"
+    t.json "demand_signals"
+    t.datetime "computed_at", null: false
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.bigint "user_id", null: false
+    t.integer "lapsed_buyer_count", default: 0, null: false
     t.index ["state", "net_gmv_365d_cents"], name: "index_seller_lifecycle_daily_on_state_and_gmv"
     t.index ["user_id"], name: "index_seller_lifecycle_daily_on_user_id", unique: true
   end
