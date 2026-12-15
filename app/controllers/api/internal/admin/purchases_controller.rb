@@ -7,7 +7,10 @@ class Api::Internal::Admin::PurchasesController < Api::Internal::Admin::BaseCont
   MAX_SEARCH_RESULTS = 25
   VALID_PURCHASE_STATUSES = %w[successful failed not_charged chargeback refunded].freeze
   LOOKUP_FIELDS = %w[stripe_fingerprint browser_guid ip_address].freeze
-  private_constant :LOOKUP_FIELDS
+  # Parameter names that read like a partial-refund amount but that this endpoint does not read.
+  # A request naming any of them would otherwise refund the whole purchase (see #refund).
+  PARTIAL_AMOUNT_ALIASES = %w[amount refund_amount refund_amount_cents].freeze
+  private_constant :LOOKUP_FIELDS, :PARTIAL_AMOUNT_ALIASES
 
   def show
     purchase = fetch_purchase
@@ -170,6 +173,18 @@ class Api::Internal::Admin::PurchasesController < Api::Internal::Admin::BaseCont
 
       if purchase.stripe_transaction_id.blank? || purchase.amount_refundable_cents <= 0
         return render json: { success: false, message: "Purchase has no charge to refund" }, status: :unprocessable_entity
+      end
+
+      # A partial-refund amount must arrive as amount_cents. An unrecognised name for it used to
+      # pass silently: the endpoint refunded the WHOLE purchase and answered success, which cannot
+      # be undone (#2502, 2026-12-13: a request sent amount: "18.50" and took back the full $37).
+      # It runs before the approval hold so a malformed request cannot open a seller request.
+      unsupported_amount_key = PARTIAL_AMOUNT_ALIASES.find { |key| params[key].present? }
+      if unsupported_amount_key
+        return render json: {
+          success: false,
+          message: "Send a partial refund amount as amount_cents (a positive integer, in the purchase's listed currency); #{unsupported_amount_key} is not read, and a refund request without amount_cents refunds the whole purchase"
+        }, status: :unprocessable_entity
       end
 
       # The seller asked to approve refunds on this product (gp#5420). The refund becomes a
