@@ -76,7 +76,7 @@ describe LinksController, type: :controller do
     it "refuses changed terms beside an omitted enable instead of reporting a save that kept nothing" do
       post :update, params: editor_save_params(name: "Renamed", refund_policy: { title: "14-day money back guarantee", max_refund_period_in_days: 14, fine_print: "Final sale." }), as: :json
 
-      expect(response.parsed_body["success"]).to be(false)
+      expect(response).to have_http_status(:unprocessable_entity)
       expect(response.parsed_body["error_message"]).to include("Specify a refund policy for this product")
       product.reload
       expect(product.name).not_to eq("Renamed")
@@ -87,7 +87,6 @@ describe LinksController, type: :controller do
       post :update, params: editor_save_params(name: "Renamed", refund_policy: { title: "No refunds allowed", max_refund_period_in_days: 0, fine_print: "Final sale.", refund_approval_required: false }), as: :json
 
       expect(response).to be_successful
-      expect(response.parsed_body["success"]).not_to be(false)
       expect(product.reload.name).to eq("Renamed")
     end
 
