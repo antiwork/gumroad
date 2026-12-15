@@ -655,7 +655,7 @@ class LinksController < ApplicationController
           elsif refund_policy_terms_changed_while_off?
             # Terms of a policy that stays off are never written, so refuse the save
             # instead of answering "Changes saved!" for a write that kept nothing.
-            @product.errors.add(:base, "Turn on \"Specify a refund policy for this product\" to change its refund period, fine print or approval setting.")
+            @product.errors.add(:base, "Your changes weren't saved. To change the refund policy, turn on \"Specify a refund policy for this product\".")
             raise Link::LinkInvalid
           end
         end
