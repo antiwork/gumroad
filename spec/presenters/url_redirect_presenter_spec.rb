@@ -201,6 +201,27 @@ describe UrlRedirectPresenter do
       expect(oversized_props&.fetch(:read_url)).to be_nil
       expect(oversized_props&.fetch(:download_url)).to be_present
     end
+
+    it "leaves out a subtitle file whose S3 object is missing instead of failing the page" do
+      product = create(:product)
+      file = create(:streamable_video, link: product)
+      present = create(:subtitle_file, product_file: file, language: "English")
+      missing = create(:subtitle_file, product_file: file, language: "Spanish")
+      purchase = create(:free_purchase, link: product)
+      url_redirect = create(:url_redirect, purchase:)
+
+      allow_any_instance_of(SignedUrlHelper).to receive(:signed_download_url_for_s3_key_and_filename).and_return("https://example.com/present.srt")
+      allow_any_instance_of(SignedUrlHelper).to(
+        receive(:signed_download_url_for_s3_key_and_filename)
+          .with(missing.s3_key, missing.s3_filename, is_video: true)
+          .and_raise(Aws::S3::Errors::NotFound.new(nil, "Not Found")))
+
+      content_items = described_class.new(url_redirect:, logged_in_user: purchase.purchaser).download_attributes[:content_items]
+      subtitles = content_items.find { _1[:id] == file.external_id }.fetch(:subtitle_files)
+
+      expect(subtitles.map { _1[:language] }).to eq([present.language])
+      expect(subtitles.sole[:signed_url]).to eq("https://example.com/present.srt")
+    end
   end
 
   describe "#download_page_with_content_props" do
