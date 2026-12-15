@@ -14,8 +14,12 @@ class UrlRedirectPresenter
 
   attr_reader :url_redirect, :logged_in_user, :product, :purchase
 
-  def initialize(url_redirect:, logged_in_user: nil)
+  # `buyer_verified:` says whether the request has cleared the email gate. The confirm page never
+  # has; the expired, rental-expired and inactive-membership pages are reached by the token alone,
+  # so their caller passes what the gate would decide. Left nil, it follows the reason code.
+  def initialize(url_redirect:, logged_in_user: nil, buyer_verified: nil)
     @url_redirect = url_redirect
+    @buyer_verified = buyer_verified
     @logged_in_user = logged_in_user
     @product = url_redirect.referenced_link
     @purchase = url_redirect.purchase
@@ -51,7 +55,9 @@ class UrlRedirectPresenter
   end
 
   def download_page_without_content_props(extra_props = {})
-    download_page_layout_props(email_confirmation_required: extra_props[:content_unavailability_reason_code] == CONTENT_UNAVAILABILITY_REASON_CODES[:email_confirmation_required]).merge(extra_props)
+    buyer_verified = @buyer_verified
+    buyer_verified = extra_props[:content_unavailability_reason_code] != CONTENT_UNAVAILABILITY_REASON_CODES[:email_confirmation_required] if buyer_verified.nil?
+    download_page_layout_props(buyer_verified:).merge(extra_props)
   end
 
   def stream_page_props(product_file:)
@@ -89,7 +95,7 @@ class UrlRedirectPresenter
       PurchaseSellerAnalyticsPresenter.new(purchase).props
     end
 
-    def download_page_layout_props(email_confirmation_required: false)
+    def download_page_layout_props(buyer_verified: true)
       review = purchase&.original_product_review
       call = purchase&.call
 
@@ -103,10 +109,12 @@ class UrlRedirectPresenter
           id: purchase.external_id,
           # The purchase the receipt and invoice links point at; equal to `id` for a one-off purchase.
           receipt_purchase_id: receipt_purchase&.external_id,
-          email: email_confirmation_required ? nil : purchase.email,
+          # The email and the digest derived from it stay off the page until the request proves
+          # it is the buyer's: the digest authorises writing the buyer's review.
+          email: buyer_verified ? purchase.email : nil,
           free: purchase.free_purchase?,
           seller_name: purchase.seller.name_or_username,
-          email_digest: purchase.email_digest,
+          email_digest: buyer_verified ? purchase.email_digest : nil,
           created_at: purchase.created_at,
           is_archived: purchase.is_archived,
           # Whether an invoice can be produced at all for the purchase the receipt/invoice links
@@ -185,8 +193,8 @@ class UrlRedirectPresenter
         community_chat_url:,
         ios_app_url: IOS_APP_STORE_URL,
         android_app_url: ANDROID_APP_STORE_URL,
-        download_all_button: product_files.any? && url_redirect.with_product_files&.is_a?(Installment) && url_redirect.with_product_files&.is_downloadable? && url_redirect.entity_archive ? {
-          files: JSON.parse(url_redirect.product_files_hash),
+        download_all_button: product_files.any? && url_redirect.with_product_files.is_a?(Installment) && url_redirect.with_product_files.post_archive_buildable? ? {
+          name: url_redirect.with_product_files.name,
         } : nil,
       }
     end

@@ -597,7 +597,6 @@ class ProductFile < ApplicationRecord
 
     def invalidate_archives_for_detected_type
       link&.invalidate_stale_product_files_archives!(for_files: [self])
-      installment.generate_entity_archive! if installment&.needs_updated_entity_archive?
     end
 
     def update_product_filetypes_index

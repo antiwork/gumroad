@@ -125,10 +125,13 @@ module SignedUrlHelper
       end
     end
 
-    # Browsers name a CDN download after the key's last segment. Only a name whose extension the key
-    # lacks is sent along, so every other URL, and its cache entry, stays as it was.
+    # Browsers use the key's last segment by default. Keep existing cache entries unless the
+    # download needs a new extension or a renamed post still uses its original ZIP.
     def content_disposition_param(s3_key, s3_filename)
-      return "attachment" if s3_filename.blank? || File.extname(s3_filename) == File.extname(s3_key)
+      return "attachment" if s3_filename.blank?
+
+      renamed_archive = s3_key.start_with?("attachments_zipped/") && File.basename(s3_key) != s3_filename
+      return "attachment" if !renamed_archive && File.extname(s3_filename) == File.extname(s3_key)
 
       CGI.escape(ActionDispatch::Http::ContentDisposition.format(disposition: "attachment", filename: s3_filename))
     end

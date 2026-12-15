@@ -129,8 +129,16 @@ class UrlRedirectsController < ApplicationController
   end
 
   def download_product_files
-    product_files = @url_redirect.alive_product_files.by_external_ids(params[:product_file_ids])
-    e404 unless product_files.present? && product_files.all? { @url_redirect.is_file_downloadable?(_1) }
+    external_links = []
+    if params[:all_post_files] == "true"
+      e404 unless request.format.json? && @url_redirect.with_product_files.is_a?(Installment)
+      # Dropbox can fetch a post's public links directly. Only sign files that pass the download check.
+      external_links, product_files = @url_redirect.alive_product_files.reject(&:stream_only?).partition(&:external_link?)
+    else
+      product_files = @url_redirect.alive_product_files.by_external_ids(params[:product_file_ids])
+    end
+    e404 if product_files.blank? && external_links.empty?
+    e404 unless product_files.all? { @url_redirect.is_file_downloadable?(_1) }
 
     if product_files.any? { _1.must_be_pdf_stamped? && @url_redirect.missing_stamped_pdf?(_1) }
       enqueue_stamp_and_notify_buyer!
@@ -144,7 +152,9 @@ class UrlRedirectsController < ApplicationController
     end
 
     if request.format.json?
-      render(json: { files: product_files.map { { url: @url_redirect.signed_location_for_file(_1), filename: _1.filename_with_extension } } })
+      files = product_files.map { { url: @url_redirect.signed_location_for_file(_1), filename: _1.filename_with_extension } }
+      files.concat(external_links.map { { url: _1.url, filename: nil } })
+      render json: { files: }
     else
       # Non-JSON requests to this controller route pass an array with a single product file ID for `product_file_ids`
       @product_file = product_files.first
@@ -166,13 +176,15 @@ class UrlRedirectsController < ApplicationController
 
     if folder_id
       archive, status = @url_redirect.request_folder_archive(folder_id)
+    elsif @url_redirect.with_product_files.is_a?(Installment)
+      archive, status = @url_redirect.request_post_archive
     else
       archive = @url_redirect.entity_archive
     end
 
     if request.format.json?
       url = url_redirect_download_archive_url(params[:id], folder_id:) if archive.present?
-      status[:filename] = archive.s3_filename if folder_id && archive
+      status[:filename] = archive.download_filename if status && archive
       render json: { url:, **status.to_h }
     else
       if archive.nil?
@@ -354,13 +366,7 @@ class UrlRedirectsController < ApplicationController
     if purchase && user_signed_in? && purchase.purchaser.present? && logged_in_user != purchase.purchaser && !viewer_owns_subscription?(purchase) && !logged_in_user.is_team_member?
       return e404_json
     end
-    if purchase.present? && @url_redirect.has_been_seen && @url_redirect.imported_customer.blank?
-      identity_verified = cookies.encrypted[:confirmed_redirect] == @url_redirect.token ||
-                          viewer_owns_subscription?(purchase) ||
-                          (purchase.purchaser.present? && purchase.purchaser == logged_in_user) ||
-                          purchase.ip_address == request.remote_ip
-      return e404_json if !identity_verified
-    end
+    return e404_json if !buyer_email_gate_cleared?(purchase)
 
     @product_file = @url_redirect.product_file(params[:file_external_id])
     return render json: { success: false, error: "File not found" }, status: :not_found if @product_file.nil?
@@ -483,7 +489,7 @@ class UrlRedirectsController < ApplicationController
       archive, status = @url_redirect.request_bundle_archive
       if request.format.json?
         if archive
-          status = status.merge(filename: archive.s3_filename)
+          status = status.merge(filename: archive.download_filename)
           url = url_redirect_download_archive_url(params[:id])
         end
         return render json: { url:, **status }
@@ -505,11 +511,11 @@ class UrlRedirectsController < ApplicationController
 
     def redirect_to_archive(archive, event_type)
       redirect_to(
-        signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.s3_filename),
+        signed_download_url_for_s3_key_and_filename(archive.s3_key, archive.download_filename),
         allow_other_host: true
       )
       create_consumption_event!(event_type)
-      archive.record_download! if archive.folder_archive?
+      archive.record_download! if archive.on_demand?
     rescue Aws::S3::Errors::NotFound
       archive.mark_in_progress!
       archive.generate_zip_archive!
@@ -685,13 +691,7 @@ class UrlRedirectsController < ApplicationController
       # Confirmation asks for the purchase's own email, which a transferred membership's new owner
       # does not have — so clearing the gate above without clearing this one would only move them
       # from one dead end to another on any renewal the previous owner had already opened.
-      if cookies.encrypted[:confirmed_redirect] == @url_redirect.token || viewer_owns_subscription ||
-         (purchase && ((purchase.purchaser && purchase.purchaser == logged_in_user) || purchase.ip_address == request.remote_ip))
-        return
-      end
-
-      return if @url_redirect.imported_customer.present?
-      return if !@url_redirect.has_been_seen || @url_redirect.purchase.nil?
+      return if buyer_email_gate_cleared?(purchase)
 
       forwardable_query_params = { id: @url_redirect.token, destination: params[:action] }
       forwardable_query_params[:display] = params[:display] if params[:display].present?
@@ -813,10 +813,27 @@ class UrlRedirectsController < ApplicationController
       content_name.present? ? "#{content_name} - #{suffix}" : suffix
     end
 
+    # True once the request has shown it comes from the buyer: the confirmed-email cookie, the
+    # signed-in purchaser or subscription owner, or the purchase's IP. A link that has never been
+    # opened, an imported customer and a url_redirect without a purchase need no proof.
+    def buyer_email_gate_cleared?(purchase)
+      return true if purchase.nil? || !@url_redirect.has_been_seen || @url_redirect.imported_customer.present?
+
+      cookies.encrypted[:confirmed_redirect] == @url_redirect.token ||
+        viewer_owns_subscription?(purchase) ||
+        (purchase.purchaser.present? && purchase.purchaser == logged_in_user) ||
+        purchase.ip_address == request.remote_ip
+    end
+
+    # The expired, rental-expired and inactive-membership pages are reached by the token alone,
+    # before the email gate, so they hold back the buyer's email and its digest unless the request
+    # would clear the gate.
     def unavailable_page_props(reason_code)
       content_unavailability_reason_code = UrlRedirectPresenter::CONTENT_UNAVAILABILITY_REASON_CODES[reason_code]
       extra_props = common_props.merge(content_unavailability_reason_code:)
-      UrlRedirectPresenter.new(url_redirect: @url_redirect, logged_in_user:).download_page_without_content_props(extra_props)
+      purchase = @url_redirect.purchase
+      buyer_verified = purchase&.is_test_purchase? ? test_purchase_viewer? : buyer_email_gate_cleared?(purchase)
+      UrlRedirectPresenter.new(url_redirect: @url_redirect, logged_in_user:, buyer_verified:).download_page_without_content_props(extra_props)
     end
 
     def common_props

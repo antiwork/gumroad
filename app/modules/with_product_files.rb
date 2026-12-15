@@ -147,7 +147,6 @@ module WithProductFiles
 
     (existing_files - files_to_keep).each(&:mark_deleted) if delete_missing
     self.cached_alive_product_files = nil
-    generate_entity_archive! if is_a?(Installment) && needs_updated_entity_archive?
 
     link.content_updated_at = Time.current if new_product_files.any?(&:link_id?)
     PdfUnstampableNotifierJob.perform_in(5.seconds, link.id, backfill_enqueued) if is_a?(Link) && should_check_pdf_stampability
@@ -287,14 +286,6 @@ module WithProductFiles
     return false if stream_only?
 
     true
-  end
-
-  def needs_updated_entity_archive?
-    return false unless is_downloadable?
-
-    archive = product_files_archives.latest_ready_entity_archive
-
-    archive.nil? || archive.needs_updating?(product_files.alive)
   end
 
   private

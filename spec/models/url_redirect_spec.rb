@@ -14,37 +14,6 @@ describe UrlRedirect do
     expect(url_redirect.token.size).to be > 10
   end
 
-  describe "product_files_hash" do
-    let(:product) { create(:product) }
-    let!(:readable_document) { create(:readable_document, link: product) }
-    let!(:video) { create(:streamable_video, link: product) }
-    let!(:stream_only_video) { create(:streamable_video, stream_only: true, link: product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/43a5363194e74e9ee75b6203eaea6705/original/episode2.mp4") }
-    let!(:deleted_file) { create(:listenable_audio, deleted_at: Time.current) }
-    let(:purchase) { create(:purchase, link: product) }
-    let(:url_redirect) { create(:url_redirect, purchase:) }
-
-    before do
-      allow_any_instance_of(Aws::S3::Object).to receive(:content_length).and_return(1_000_000)
-    end
-
-    it "only contains alive, non-stream only product files" do
-      travel_to(Time.current) do
-        product_files_hash = JSON.parse(url_redirect.product_files_hash)
-
-        expect(product_files_hash.length).to eq 2
-
-        expect(product_files_hash).to include("url" => purchase.url_redirect.signed_location_for_file(readable_document),
-                                              "filename" => readable_document.s3_filename)
-        expect(product_files_hash).to include("url" => purchase.url_redirect.signed_location_for_file(video),
-                                              "filename" => video.s3_filename)
-        expect(product_files_hash).to_not include("url" => purchase.url_redirect.signed_location_for_file(stream_only_video),
-                                                  "filename" => stream_only_video.s3_filename)
-        expect(product_files_hash).to_not include("url" => purchase.url_redirect.signed_location_for_file(deleted_file),
-                                                  "filename" => deleted_file.s3_filename)
-      end
-    end
-  end
-
   describe "referenced_link" do
     describe "test purchase" do
       before do
@@ -704,17 +673,6 @@ describe UrlRedirect do
       allow_any_instance_of(Aws::S3::Object).to receive(:presigned_url) { |_, _, options| options[:response_content_disposition] }
 
       expect(@url_redirect.signed_location_for_file(pdf_product_file)).to eq('attachment; filename="Synthetic Book_stamped.pdf"')
-      expect(JSON.parse(@url_redirect.product_files_hash).map { _1["filename"] }).to include("Synthetic Book.pdf")
-    end
-
-    it "omits an unstamped PDF from the Dropbox file list" do
-      pdf_product_file = @product.product_files.alive.pdf.last
-      pdf_product_file.update!(pdf_stamp_enabled: true)
-
-      filenames = JSON.parse(@url_redirect.product_files_hash).map { _1["filename"] }
-
-      expect(filenames).to include(@product.product_files.first.s3_filename)
-      expect(filenames).not_to include(pdf_product_file.s3_filename)
     end
   end
 

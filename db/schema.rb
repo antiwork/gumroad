@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_02_055855) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_03_000001) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -3611,9 +3611,10 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.datetime "disabled_at", precision: nil
     t.string "ip_address"
     t.string "browser_guid"
+    t.virtual "alive_marker", type: :boolean, as: "(case when (`deleted_at` is null) then 1 end)"
     t.index ["deleted_at"], name: "index_utm_links_on_deleted_at"
     t.index ["permalink"], name: "index_utm_links_on_permalink", unique: true
-    t.index ["seller_id", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "target_resource_type", "target_resource_id"], name: "index_utm_links_on_utm_fields_and_target_resource", unique: true, length: { utm_source: 100, utm_medium: 100, utm_campaign: 100, utm_term: 100, utm_content: 100 }
+    t.index ["seller_id", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "target_resource_type", "target_resource_id", "alive_marker"], name: "index_utm_links_on_utm_fields_and_target_resource", unique: true, length: { utm_source: 100, utm_medium: 100, utm_campaign: 100, utm_term: 100, utm_content: 100 }
     t.index ["seller_id"], name: "index_utm_links_on_seller_id"
     t.index ["target_resource_type", "target_resource_id"], name: "index_utm_links_on_target_resource_type_and_target_resource_id"
     t.index ["utm_campaign"], name: "index_utm_links_on_utm_campaign"

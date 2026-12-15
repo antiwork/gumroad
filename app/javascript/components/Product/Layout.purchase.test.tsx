@@ -23,9 +23,8 @@ vi.mock("$app/utils/user_analytics", () => ({
 vi.mock("$app/components/LoggedInUser", () => ({ useLoggedInUser: () => (session.loggedIn ? { id: "buyer" } : null) }));
 vi.mock("$app/components/RichTextEditor", () => ({ useRichTextEditor: () => null }));
 vi.mock("$app/components/useAddThirdPartyAnalytics", () => ({ useAddThirdPartyAnalytics: () => vi.fn() }));
-vi.mock("$app/components/useOriginalLocation", () => ({
-  useOriginalLocation: () => "https://example.com/products/bundle",
-}));
+const originalLocation = vi.hoisted(() => ({ href: "https://example.com/products/bundle" }));
+vi.mock("$app/components/useOriginalLocation", () => ({ useOriginalLocation: () => originalLocation.href }));
 vi.mock("$app/components/useRunOnce", () => ({ useRunOnce: vi.fn() }));
 vi.mock("$app/components/DomainSettings", () => ({
   useAppDomain: () => "example.com",
@@ -166,7 +165,8 @@ const renderLayout = (p: ProductData, discountCode: ProductDiscount = null, purc
       }}
     />,
   );
-  const bar = screen.getByRole("region", { name: "Product information bar" });
+  // hidden: an open subscription choice dialog hides the page behind it.
+  const bar = screen.getByRole("region", { name: "Product information bar", hidden: true });
   act(() => setInlineVisible(false));
   return { ...view, bar };
 };
@@ -292,6 +292,69 @@ for (const surface of ["sticky", "inline"] as const) {
     });
   });
 }
+
+describe("subscription choice opened from the URL", () => {
+  const membershipProduct = (): ProductData => ({
+    ...product,
+    is_recurring_billing: true,
+    is_tiered_membership: true,
+    recurrences: { default: "monthly", enabled: [{ recurrence: "monthly", price_cents: 1000, id: "monthly" }] },
+    options: ["standard", "deluxe"].map((id) => ({
+      ...option(id),
+      recurrence_price_values: { monthly: { price_cents: 1000, suggested_price_cents: null } },
+    })),
+  });
+  const lapsedPurchase: Purchase = {
+    id: "purchase",
+    email_digest: "",
+    created_at: "2026-01-01",
+    review: null,
+    review_account_name: null,
+    should_show_receipt: false,
+    was_paid: true,
+    is_gift_receiver_purchase: false,
+    content_url: null,
+    show_view_content_button_on_product_page: false,
+    total_price_including_tax_and_shipping: "$10",
+    subscription_has_lapsed: true,
+    membership: { tier_name: "standard", tier_description: null, manage_url: "https://example.com/subscription" },
+  };
+  afterEach(() => {
+    originalLocation.href = "https://example.com/products/bundle";
+  });
+
+  it("opens one choice for the selection a ?wanted=true link carried", () => {
+    session.loggedIn = true;
+    originalLocation.href = "https://example.com/l/product?option=deluxe&recurrence=monthly&subscription_choice=true";
+    renderLayout(membershipProduct(), null, lapsedPurchase);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const dialog = screen.getByRole("dialog", { name: "Resume your previous subscription?" });
+    const params = checkoutParams(within(dialog).getByRole("link", { name: "Start a new subscription" }));
+    expect(params.get("force_new_subscription")).toBe("true");
+    expect(params.get("option")).toBe("deluxe");
+    expect(within(dialog).getByRole("link", { name: "Resume subscription" }).getAttribute("href")).toBe(
+      lapsedPurchase.membership?.manage_url,
+    );
+  });
+
+  it("waits for the buyer's click when the link did not pick a tier", () => {
+    session.loggedIn = true;
+    originalLocation.href = "https://example.com/l/product?subscription_choice=true";
+    renderLayout(membershipProduct(), null, lapsedPurchase);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not open without the flag or for a signed-out visitor", () => {
+    originalLocation.href = "https://example.com/l/product?option=deluxe&subscription_choice=true";
+    renderLayout(membershipProduct(), null, lapsedPurchase);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    cleanup();
+    session.loggedIn = true;
+    originalLocation.href = "https://example.com/l/product?option=deluxe";
+    renderLayout(membershipProduct(), null, lapsedPurchase);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
 
 it("updates sticky height after selecting a SKU and resizing, then disconnects observers", () => {
   let extraHeight = 0;

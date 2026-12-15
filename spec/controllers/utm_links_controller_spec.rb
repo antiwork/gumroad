@@ -284,6 +284,21 @@ describe UtmLinksController, type: :controller, inertia: true do
       expect(response).to redirect_to(new_dashboard_utm_link_path)
     end
 
+    it "re-creates a link whose UTM parameters match a soft-deleted one instead of erroring" do
+      create(:utm_link, seller:, utm_source: "facebook", utm_medium: "social", utm_campaign: "summer",
+                        utm_term: "sale", utm_content: "banner",
+                        target_resource_type: "product_page", target_resource_id: product.id, deleted_at: 1.day.ago)
+      params[:utm_link][:utm_term] = "sale"
+      params[:utm_link][:utm_content] = "banner"
+
+      expect do
+        post :create, params: params
+      end.to change { seller.utm_links.alive.count }.by(1)
+
+      expect(response).to redirect_to(dashboard_utm_links_path)
+      expect(flash[:notice]).to eq("Link created!")
+    end
+
     it "raises error for missing required utm_link param" do
       expect do
         post :create, params: {}

@@ -52,6 +52,27 @@ describe "Subscription restart at checkout", :js, type: :system do
       expect(@subscription.cancelled_at).to be_nil
       expect(@product.subscriptions.count).to eq(1)
     end
+
+    it "still restarts after the buyer reloads the checkout page they arrived on" do
+      login_as @buyer
+      visit "/checkout?product=#{@product.unique_permalink}&option=#{@tier.external_id}&quantity=1"
+
+      expect(page).to have_cart_item(@product.name)
+      Timeout.timeout(30) { sleep 0.1 until @buyer.reload.alive_cart&.alive_cart_products&.map(&:product) == [@product] }
+
+      # The reload is a bare /checkout: the page is rebuilt from the saved cart, which never
+      # holds the restart intent, so only this tab's copy of it can let the payment through.
+      refresh
+      expect(page).to have_current_path("/checkout")
+      expect(page).to have_cart_item(@product.name)
+      fill_checkout_form(@product, logged_in_user: @buyer, email: @buyer.email)
+
+      click_on "Pay", text: CheckoutHelpers::PAY_BUTTON_TEXT
+      expect(page).to have_text("Your purchase was successful!")
+
+      expect(@subscription.reload).to be_alive
+      expect(@product.subscriptions.count).to eq(1)
+    end
   end
 
   context "with the India mandate feature" do
