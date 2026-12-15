@@ -54,7 +54,16 @@ const ACH_PAYMENT_METHOD_TYPE = "us_bank_account";
 
 const CONTACT_PREFILL_DEBOUNCE_MS = 800;
 
-export const PaymentElementInput = ({
+const stripeAccountIdFor = (options: CheckoutPaymentElementOptions) =>
+  "stripe_connect_account_id" in options ? options.stripe_connect_account_id : null;
+
+// Stripe binds Elements to one account. Reset the cached amount and currency with it
+// so a new account never starts with the previous account's quote.
+export const PaymentElementInput = (props: React.ComponentProps<typeof AccountPaymentElementInput>) => (
+  <AccountPaymentElementInput key={stripeAccountIdFor(props.elementsOptions) ?? "platform"} {...props} />
+);
+
+const AccountPaymentElementInput = ({
   amount,
   mountCurrency,
   elementsOptions,
@@ -396,11 +405,7 @@ const StripePaymentElementProvider = ({
   flatLayout: boolean;
   children: React.ReactNode;
 }) => {
-  const [stripePromise] = React.useState(() =>
-    getCheckoutStripeInstance(
-      "stripe_connect_account_id" in elementsOptions ? elementsOptions.stripe_connect_account_id : null,
-    ),
-  );
+  const [stripePromise] = React.useState(() => getCheckoutStripeInstance(stripeAccountIdFor(elementsOptions)));
   const currency = currencyOverride ?? elementsOptions.currency;
   const paymentMethodTypes = React.useMemo(
     () => paymentMethodTypesForMountCurrency(elementsOptions, currency, amount),

@@ -1,7 +1,11 @@
 // @vitest-environment happy-dom
+import type { Stripe } from "@stripe/stripe-js";
 import { act, cleanup, render } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { cast } from "$app/utils/cast";
+import { getCheckoutStripeInstance } from "$app/utils/stripe_loader";
 
 import { type CheckoutTheme, CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import {
@@ -16,11 +20,13 @@ const elementsMounts = vi.hoisted<{
   currencies: string[];
   amounts: (number | undefined)[];
   paymentMethodTypes: (string[] | undefined)[];
+  stripes: unknown[];
   unmounts: number;
 }>(() => ({
   currencies: [],
   amounts: [],
   paymentMethodTypes: [],
+  stripes: [],
   unmounts: 0,
 }));
 
@@ -61,8 +67,10 @@ vi.mock("@stripe/react-stripe-js", async () => {
     Elements: ({
       children,
       options,
+      stripe,
     }: {
       children: React.ReactNode;
+      stripe?: unknown;
       options: {
         currency: string;
         amount?: number;
@@ -81,6 +89,7 @@ vi.mock("@stripe/react-stripe-js", async () => {
         elementsMounts.currencies.push(options.currency);
         elementsMounts.amounts.push(options.amount);
         elementsMounts.paymentMethodTypes.push(options.paymentMethodTypes);
+        elementsMounts.stripes.push(stripe);
         return () => {
           elementsMounts.unmounts += 1;
         };
@@ -158,6 +167,16 @@ const methodForcedElementsOptions: PaymentElementClientConfirmConfig = {
   stripe_connect_account_id: null,
 };
 
+const connectOptions: PaymentElementClientConfirmConfig = {
+  ...methodForcedElementsOptions,
+  currency: "usd",
+  presentment_amount_cents: null,
+  listed_currency_display: null,
+  payment_method_types: ["card", "klarna"],
+  payment_method_max_amount_cents: { klarna: 4_000_00 },
+  stripe_connect_account_id: "acct_test",
+};
+
 const stripeFontsCssSource =
   "https://fonts.googleapis.com/css2?family=Domine:wght@400;600&family=Inter:wght@400;600&family=Merriweather:wght@400;600&family=Roboto%20Mono:wght@400;600&family=Roboto%20Slab:wght@400;600&display=swap";
 const sellerTheme: CheckoutTheme = {
@@ -198,7 +217,9 @@ describe("PaymentElementInput", () => {
     elementsMounts.currencies = [];
     elementsMounts.amounts = [];
     elementsMounts.paymentMethodTypes = [];
+    elementsMounts.stripes = [];
     elementsMounts.unmounts = 0;
+    vi.mocked(getCheckoutStripeInstance).mockReset();
     elementsRender.options = null;
     props.onReady.mockClear();
     vi.mocked(showAlert).mockClear();
@@ -802,5 +823,74 @@ describe("PaymentElementInput", () => {
     render(<PaymentElementInput {...props} amount={1_700} />);
 
     expect(elementsRender.options?.paymentMethodOptions).toBeUndefined();
+  });
+
+  it("remounts Elements on the platform Stripe instance when a direct-charge cart leaves the client-confirm lane", async () => {
+    const platformStripe = cast<Stripe>({});
+    const connectStripe = cast<Stripe>({});
+    vi.mocked(getCheckoutStripeInstance).mockImplementation((accountId) =>
+      Promise.resolve(accountId ? connectStripe : platformStripe),
+    );
+
+    const { rerender } = render(
+      <PaymentElementInput {...props} elementsOptions={connectOptions} amount={1_725} mountCurrency="usd" />,
+    );
+
+    expect(getCheckoutStripeInstance).toHaveBeenLastCalledWith(connectOptions.stripe_connect_account_id);
+    expect(elementsMounts.stripes).toHaveLength(1);
+    expect(await elementsMounts.stripes[0]).toBe(connectStripe);
+
+    rerender(<PaymentElementInput {...props} amount={3_450} mountCurrency="usd" />);
+
+    expect(getCheckoutStripeInstance).toHaveBeenLastCalledWith(null);
+    expect(elementsMounts.unmounts).toBe(1);
+    expect(elementsMounts.amounts).toEqual([1_725, 3_450]);
+    expect(elementsMounts.stripes).toHaveLength(2);
+    expect(await elementsMounts.stripes[1]).toBe(platformStripe);
+    expect(props.onReady.mock.lastCall?.[0]).toMatchObject({ mountCurrency: "usd" });
+  });
+
+  it("uses the updated total when a cart edit makes a connected account eligible for Klarna", () => {
+    const { rerender } = render(<PaymentElementInput {...props} amount={4_100_00} mountCurrency="usd" />);
+
+    rerender(<PaymentElementInput {...props} amount={100_00} mountCurrency="usd" />);
+    rerender(<PaymentElementInput {...props} elementsOptions={connectOptions} amount={100_00} mountCurrency="usd" />);
+
+    expect(getCheckoutStripeInstance).toHaveBeenLastCalledWith(connectOptions.stripe_connect_account_id);
+    expect(elementsMounts.amounts).toEqual([4_100_00, 100_00]);
+    expect(elementsMounts.paymentMethodTypes).toEqual([["card"], ["card", "klarna"]]);
+  });
+
+  it("waits for the new quote when the Stripe account changes during a refresh", () => {
+    const { rerender } = render(<PaymentElementInput {...props} amount={1_625} mountCurrency="cad" />);
+
+    rerender(<PaymentElementInput {...props} elementsOptions={connectOptions} amount={null} mountCurrency={null} />);
+
+    expect(props.onReady.mock.lastCall?.[0]).toBeNull();
+    expect(elementsMounts.amounts).toEqual([1_625]);
+
+    rerender(<PaymentElementInput {...props} elementsOptions={connectOptions} amount={1_300} mountCurrency="usd" />);
+
+    expect(elementsMounts.amounts).toEqual([1_625, 1_300]);
+    expect(elementsMounts.currencies).toEqual(["cad", "usd"]);
+    expect(elementsMounts.unmounts).toBe(1);
+  });
+
+  it("does not remount Elements when the connect account id is unchanged", () => {
+    const { rerender } = render(
+      <PaymentElementInput {...props} elementsOptions={connectOptions} amount={1_725} mountCurrency="usd" />,
+    );
+
+    rerender(
+      <PaymentElementInput
+        {...props}
+        elementsOptions={{ ...connectOptions, payment_method_types: ["card", "link"] }}
+        amount={1_725}
+        mountCurrency="usd"
+      />,
+    );
+
+    expect(elementsMounts.unmounts).toBe(0);
+    expect(elementsMounts.stripes).toHaveLength(1);
   });
 });
