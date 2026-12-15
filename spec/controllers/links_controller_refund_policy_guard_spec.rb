@@ -70,6 +70,37 @@ describe LinksController, type: :controller do
     expect(product.reload.product_refund_policy.refund_approval_required).to be(false)
   end
 
+  describe "terms submitted for a policy that is off" do
+    before { product.update!(product_refund_policy_enabled: false) }
+
+    it "refuses changed terms beside an omitted enable instead of reporting a save that kept nothing" do
+      post :update, params: editor_save_params(name: "Renamed", refund_policy: { title: "14-day money back guarantee", max_refund_period_in_days: 14, fine_print: "Final sale." }), as: :json
+
+      expect(response.parsed_body["success"]).to be(false)
+      expect(response.parsed_body["error_message"]).to include("Specify a refund policy for this product")
+      product.reload
+      expect(product.name).not_to eq("Renamed")
+      expect(product.product_refund_policy.max_refund_period_in_days).to eq(0)
+    end
+
+    it "accepts the stored terms echoed back beside an omitted enable" do
+      post :update, params: editor_save_params(name: "Renamed", refund_policy: { title: "No refunds allowed", max_refund_period_in_days: 0, fine_print: "Final sale.", refund_approval_required: false }), as: :json
+
+      expect(response).to be_successful
+      expect(response.parsed_body["success"]).not_to be(false)
+      expect(product.reload.name).to eq("Renamed")
+    end
+
+    it "keeps turning the policy on with new terms in one save" do
+      post :update, params: editor_save_params(product_refund_policy_enabled: true, expected_product_refund_policy_enabled: false, refund_policy: { title: "14-day money back guarantee", max_refund_period_in_days: 14, fine_print: "Final sale." }), as: :json
+
+      expect(response).to be_successful
+      product.reload
+      expect(product.product_refund_policy_enabled?).to be(true)
+      expect(product.product_refund_policy.max_refund_period_in_days).to eq(14)
+    end
+  end
+
   describe "baseline checks for deliberate price and refund-policy writes" do
     let(:new_terms) { { title: "30-day money back guarantee", max_refund_period_in_days: 30, fine_print: "Within 30 days." } }
 
