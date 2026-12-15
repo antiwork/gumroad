@@ -6849,6 +6849,20 @@ class LinksControllerSearchTest < ActionController::TestCase
     assert_nil params[:taxonomy_id]
   end
 
+  test "GET search ignores a non-numeric taxonomy_id instead of 400ing the Elasticsearch long field" do
+    setting_and_ordering_setup
+
+    get :search, params: { taxonomy_id: "abc" }
+
+    assert_response :success
+    assert_equal 1, response.parsed_body["total"]
+
+    get :search, params: { taxonomy_id: "" }
+
+    assert_response :success
+    assert_equal 1, response.parsed_body["total"]
+  end
+
   test "normalize_search_param_values! collapses crafted nested user_id and min_reviews_count" do
     params = ActionController::Parameters.new(user_id: { "a" => "1" }, min_reviews_count: { "a" => "3" })
     assert_raises(NoMethodError) { Link.search_options(params) }
