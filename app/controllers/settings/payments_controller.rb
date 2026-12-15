@@ -177,7 +177,8 @@ class Settings::PaymentsController < Settings::BaseController
 
       log_payout_settings_update_by_non_owner if params[:user].present?
 
-      if params[:payout_threshold_cents].present? && params[:payout_threshold_cents].to_i < current_seller.minimum_payout_threshold_cents
+      payout_threshold_cents = scalar_payout_threshold_cents
+      if payout_threshold_cents.present? && payout_threshold_cents.to_i < current_seller.minimum_payout_threshold_cents
         return redirect_with_error("Your payout threshold must be greater than the minimum payout amount")
       end
 
@@ -491,8 +492,17 @@ class Settings::PaymentsController < Settings::BaseController
         return true
       end
 
-      params[:payout_threshold_cents].present? &&
-        params[:payout_threshold_cents].to_i != current_seller.payout_threshold_cents.to_i
+      payout_threshold_cents = scalar_payout_threshold_cents
+      payout_threshold_cents.present? &&
+        payout_threshold_cents.to_i != current_seller.payout_threshold_cents.to_i
+    end
+
+    # A payout threshold can arrive as an Array (`payout_threshold_cents[]=20000`, a repeated
+    # key) or a nested hash, where `to_i` does not exist. A threshold is a scalar in every form
+    # the page builds, so a non-scalar is not one to read or save.
+    def scalar_payout_threshold_cents
+      value = params[:payout_threshold_cents]
+      value if value.is_a?(String) || value.is_a?(Integer)
     end
 
     # The individual/business toggle is saved by an ordinary settings update, so flipping it in the
