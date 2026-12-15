@@ -1,7 +1,11 @@
 // @vitest-environment happy-dom
+import type { Stripe } from "@stripe/stripe-js";
 import { act, cleanup, render } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { cast } from "$app/utils/cast";
+import { getCheckoutStripeInstance } from "$app/utils/stripe_loader";
 
 import { type CheckoutTheme, CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import {
@@ -16,11 +20,13 @@ const elementsMounts = vi.hoisted<{
   currencies: string[];
   amounts: (number | undefined)[];
   paymentMethodTypes: (string[] | undefined)[];
+  stripes: unknown[];
   unmounts: number;
 }>(() => ({
   currencies: [],
   amounts: [],
   paymentMethodTypes: [],
+  stripes: [],
   unmounts: 0,
 }));
 
@@ -61,8 +67,10 @@ vi.mock("@stripe/react-stripe-js", async () => {
     Elements: ({
       children,
       options,
+      stripe,
     }: {
       children: React.ReactNode;
+      stripe?: unknown;
       options: {
         currency: string;
         amount?: number;
@@ -81,6 +89,7 @@ vi.mock("@stripe/react-stripe-js", async () => {
         elementsMounts.currencies.push(options.currency);
         elementsMounts.amounts.push(options.amount);
         elementsMounts.paymentMethodTypes.push(options.paymentMethodTypes);
+        elementsMounts.stripes.push(stripe);
         return () => {
           elementsMounts.unmounts += 1;
         };
@@ -198,7 +207,9 @@ describe("PaymentElementInput", () => {
     elementsMounts.currencies = [];
     elementsMounts.amounts = [];
     elementsMounts.paymentMethodTypes = [];
+    elementsMounts.stripes = [];
     elementsMounts.unmounts = 0;
+    vi.mocked(getCheckoutStripeInstance).mockClear();
     elementsRender.options = null;
     props.onReady.mockClear();
     vi.mocked(showAlert).mockClear();
@@ -802,5 +813,68 @@ describe("PaymentElementInput", () => {
     render(<PaymentElementInput {...props} amount={1_700} />);
 
     expect(elementsRender.options?.paymentMethodOptions).toBeUndefined();
+  });
+
+  it("remounts Elements on the platform Stripe instance when a direct-charge cart leaves the client-confirm lane", async () => {
+    // A direct-charge (Stripe Connect) seller's client-confirm cart mounts the connected
+    // account's Stripe instance. If the cart then switches to the server-confirm config (no
+    // stripe_connect_account_id key), the server retrieves the PaymentMethod on the PLATFORM
+    // account and clones it, so tokenizing on the stale connected-account instance mints a
+    // PaymentMethod the server cannot find (GUMROAD-2FA). Elements must remount with the
+    // platform instance, not keep the first-mount promise.
+    const platformStripe = cast<Stripe>({});
+    const connectStripe = cast<Stripe>({});
+    vi.mocked(getCheckoutStripeInstance).mockImplementation((accountId) =>
+      Promise.resolve(accountId ? connectStripe : platformStripe),
+    );
+    const connectClientConfirmOptions: PaymentElementClientConfirmConfig = {
+      ...methodForcedElementsOptions,
+      currency: "usd",
+      stripe_connect_account_id: "acct_1Jzp7TLRaq5vTUYu",
+    };
+
+    const { rerender } = render(
+      <PaymentElementInput
+        {...props}
+        elementsOptions={connectClientConfirmOptions}
+        amount={1_725}
+        mountCurrency="usd"
+      />,
+    );
+
+    expect(getCheckoutStripeInstance).toHaveBeenLastCalledWith("acct_1Jzp7TLRaq5vTUYu");
+    expect(elementsMounts.stripes).toHaveLength(1);
+    expect(await elementsMounts.stripes[0]).toBe(connectStripe);
+
+    rerender(<PaymentElementInput {...props} elementsOptions={elementsOptions} amount={1_725} mountCurrency="usd" />);
+
+    expect(getCheckoutStripeInstance).toHaveBeenLastCalledWith(null);
+    expect(elementsMounts.unmounts).toBe(1);
+    expect(elementsMounts.stripes).toHaveLength(2);
+    expect(await elementsMounts.stripes[1]).toBe(platformStripe);
+    expect(props.onReady.mock.lastCall?.[0]).toMatchObject({ mountCurrency: "usd" });
+  });
+
+  it("does not remount Elements when the connect account id is unchanged", () => {
+    const connectOptions: PaymentElementClientConfirmConfig = {
+      ...methodForcedElementsOptions,
+      currency: "usd",
+      stripe_connect_account_id: "acct_1Jzp7TLRaq5vTUYu",
+    };
+    const { rerender } = render(
+      <PaymentElementInput {...props} elementsOptions={connectOptions} amount={1_725} mountCurrency="usd" />,
+    );
+
+    rerender(
+      <PaymentElementInput
+        {...props}
+        elementsOptions={{ ...connectOptions, payment_method_types: ["card", "link"] }}
+        amount={1_725}
+        mountCurrency="usd"
+      />,
+    );
+
+    expect(elementsMounts.unmounts).toBe(0);
+    expect(elementsMounts.stripes).toHaveLength(1);
   });
 });
