@@ -352,7 +352,7 @@ module PostBlastSending
     return [members, []] unless buyer_post || @post.audience_type?
 
     details_by_member_id = AudienceMember.where(id: members.map(&:id)).select(:id, :details).index_by(&:id)
-    purchase_ids = details_by_member_id.values.flat_map { Array.wrap(_1.details["purchases"]).pluck("id") }.uniq
+    purchase_ids = details_by_member_id.values.flat_map { Array.wrap(_1.details&.dig("purchases")).pluck("id") }.uniq
     eligible_purchase_ids = purchase_ids.each_slice(PURCHASE_REVALIDATION_SLICE_SIZE).flat_map do |ids|
       Purchase.includes(:subscription).where(id: ids).filter_map { |purchase| purchase.id if purchase.should_be_audience_member? }
     end
