@@ -40,6 +40,10 @@ module Streamable
     true
   end
 
+  def completed_hls_rendition?
+    transcoded_videos.alive.is_hls.completed.exists?(original_video_key: s3_key)
+  end
+
   # This method returns a string representing the secured m3u8 HLS playlist
   # content for this product file.
   #
