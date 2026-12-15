@@ -54,7 +54,16 @@ const ACH_PAYMENT_METHOD_TYPE = "us_bank_account";
 
 const CONTACT_PREFILL_DEBOUNCE_MS = 800;
 
-export const PaymentElementInput = ({
+const stripeAccountIdFor = (options: CheckoutPaymentElementOptions) =>
+  "stripe_connect_account_id" in options ? options.stripe_connect_account_id : null;
+
+// Stripe binds Elements to one account. Reset the cached amount and currency with it
+// so a new account never starts with the previous account's quote.
+export const PaymentElementInput = (props: React.ComponentProps<typeof AccountPaymentElementInput>) => (
+  <AccountPaymentElementInput key={stripeAccountIdFor(props.elementsOptions) ?? "platform"} {...props} />
+);
+
+const AccountPaymentElementInput = ({
   amount,
   mountCurrency,
   elementsOptions,
@@ -396,20 +405,7 @@ const StripePaymentElementProvider = ({
   flatLayout: boolean;
   children: React.ReactNode;
 }) => {
-  // The Stripe.js instance (and the Elements it creates) is scoped to the account the payment
-  // method is created on: a client-confirm cart for a direct-charge (Stripe Connect) seller
-  // mounts the connected account's instance, while a server-confirm cart always creates the
-  // PaymentMethod on the platform account (StripeChargeablePaymentMethod#prepare! retrieves it
-  // there and clones it to the connected account in prepare_for_direct_charge). The config can
-  // switch between the two lanes mid-checkout (a cart edit, an accepted offer, a quote change),
-  // so the instance must follow the current config — not the one captured at first mount — and
-  // the account is part of the Elements key below so the switch remounts Elements instead of
-  // silently keeping the old account's Stripe instance (react-stripe-js ignores a changed
-  // `stripe` prop on a mounted provider, and the old instance mints the PaymentMethod on the
-  // connected account where the server's platform retrieve 404s: GUMROAD-2FA).
-  const stripeAccountId =
-    "stripe_connect_account_id" in elementsOptions ? elementsOptions.stripe_connect_account_id : null;
-  const stripePromise = React.useMemo(() => getCheckoutStripeInstance(stripeAccountId), [stripeAccountId]);
+  const [stripePromise] = React.useState(() => getCheckoutStripeInstance(stripeAccountIdFor(elementsOptions)));
   const currency = currencyOverride ?? elementsOptions.currency;
   const paymentMethodTypes = React.useMemo(
     () => paymentMethodTypesForMountCurrency(elementsOptions, currency, amount),
@@ -553,7 +549,7 @@ const StripePaymentElementProvider = ({
     <Elements
       stripe={stripePromise}
       options={options}
-      key={`${elementsOptions.stripe_elements_mode}-${currency}-${setupFutureUsage ?? "none"}-${capDroppedKey}-${stripeAccountId ?? "platform"}`}
+      key={`${elementsOptions.stripe_elements_mode}-${currency}-${setupFutureUsage ?? "none"}-${capDroppedKey}`}
     >
       {children}
     </Elements>

@@ -167,6 +167,16 @@ const methodForcedElementsOptions: PaymentElementClientConfirmConfig = {
   stripe_connect_account_id: null,
 };
 
+const connectOptions: PaymentElementClientConfirmConfig = {
+  ...methodForcedElementsOptions,
+  currency: "usd",
+  presentment_amount_cents: null,
+  listed_currency_display: null,
+  payment_method_types: ["card", "klarna"],
+  payment_method_max_amount_cents: { klarna: 4_000_00 },
+  stripe_connect_account_id: "acct_test",
+};
+
 const stripeFontsCssSource =
   "https://fonts.googleapis.com/css2?family=Domine:wght@400;600&family=Inter:wght@400;600&family=Merriweather:wght@400;600&family=Roboto%20Mono:wght@400;600&family=Roboto%20Slab:wght@400;600&display=swap";
 const sellerTheme: CheckoutTheme = {
@@ -209,7 +219,7 @@ describe("PaymentElementInput", () => {
     elementsMounts.paymentMethodTypes = [];
     elementsMounts.stripes = [];
     elementsMounts.unmounts = 0;
-    vi.mocked(getCheckoutStripeInstance).mockClear();
+    vi.mocked(getCheckoutStripeInstance).mockReset();
     elementsRender.options = null;
     props.onReady.mockClear();
     vi.mocked(showAlert).mockClear();
@@ -816,51 +826,57 @@ describe("PaymentElementInput", () => {
   });
 
   it("remounts Elements on the platform Stripe instance when a direct-charge cart leaves the client-confirm lane", async () => {
-    // A direct-charge (Stripe Connect) seller's client-confirm cart mounts the connected
-    // account's Stripe instance. If the cart then switches to the server-confirm config (no
-    // stripe_connect_account_id key), the server retrieves the PaymentMethod on the PLATFORM
-    // account and clones it, so tokenizing on the stale connected-account instance mints a
-    // PaymentMethod the server cannot find (GUMROAD-2FA). Elements must remount with the
-    // platform instance, not keep the first-mount promise.
     const platformStripe = cast<Stripe>({});
     const connectStripe = cast<Stripe>({});
     vi.mocked(getCheckoutStripeInstance).mockImplementation((accountId) =>
       Promise.resolve(accountId ? connectStripe : platformStripe),
     );
-    const connectClientConfirmOptions: PaymentElementClientConfirmConfig = {
-      ...methodForcedElementsOptions,
-      currency: "usd",
-      stripe_connect_account_id: "acct_1Jzp7TLRaq5vTUYu",
-    };
 
     const { rerender } = render(
-      <PaymentElementInput
-        {...props}
-        elementsOptions={connectClientConfirmOptions}
-        amount={1_725}
-        mountCurrency="usd"
-      />,
+      <PaymentElementInput {...props} elementsOptions={connectOptions} amount={1_725} mountCurrency="usd" />,
     );
 
-    expect(getCheckoutStripeInstance).toHaveBeenLastCalledWith("acct_1Jzp7TLRaq5vTUYu");
+    expect(getCheckoutStripeInstance).toHaveBeenLastCalledWith(connectOptions.stripe_connect_account_id);
     expect(elementsMounts.stripes).toHaveLength(1);
     expect(await elementsMounts.stripes[0]).toBe(connectStripe);
 
-    rerender(<PaymentElementInput {...props} elementsOptions={elementsOptions} amount={1_725} mountCurrency="usd" />);
+    rerender(<PaymentElementInput {...props} amount={3_450} mountCurrency="usd" />);
 
     expect(getCheckoutStripeInstance).toHaveBeenLastCalledWith(null);
     expect(elementsMounts.unmounts).toBe(1);
+    expect(elementsMounts.amounts).toEqual([1_725, 3_450]);
     expect(elementsMounts.stripes).toHaveLength(2);
     expect(await elementsMounts.stripes[1]).toBe(platformStripe);
     expect(props.onReady.mock.lastCall?.[0]).toMatchObject({ mountCurrency: "usd" });
   });
 
+  it("uses the updated total when a cart edit makes a connected account eligible for Klarna", () => {
+    const { rerender } = render(<PaymentElementInput {...props} amount={4_100_00} mountCurrency="usd" />);
+
+    rerender(<PaymentElementInput {...props} amount={100_00} mountCurrency="usd" />);
+    rerender(<PaymentElementInput {...props} elementsOptions={connectOptions} amount={100_00} mountCurrency="usd" />);
+
+    expect(getCheckoutStripeInstance).toHaveBeenLastCalledWith(connectOptions.stripe_connect_account_id);
+    expect(elementsMounts.amounts).toEqual([4_100_00, 100_00]);
+    expect(elementsMounts.paymentMethodTypes).toEqual([["card"], ["card", "klarna"]]);
+  });
+
+  it("waits for the new quote when the Stripe account changes during a refresh", () => {
+    const { rerender } = render(<PaymentElementInput {...props} amount={1_625} mountCurrency="cad" />);
+
+    rerender(<PaymentElementInput {...props} elementsOptions={connectOptions} amount={null} mountCurrency={null} />);
+
+    expect(props.onReady.mock.lastCall?.[0]).toBeNull();
+    expect(elementsMounts.amounts).toEqual([1_625]);
+
+    rerender(<PaymentElementInput {...props} elementsOptions={connectOptions} amount={1_300} mountCurrency="usd" />);
+
+    expect(elementsMounts.amounts).toEqual([1_625, 1_300]);
+    expect(elementsMounts.currencies).toEqual(["cad", "usd"]);
+    expect(elementsMounts.unmounts).toBe(1);
+  });
+
   it("does not remount Elements when the connect account id is unchanged", () => {
-    const connectOptions: PaymentElementClientConfirmConfig = {
-      ...methodForcedElementsOptions,
-      currency: "usd",
-      stripe_connect_account_id: "acct_1Jzp7TLRaq5vTUYu",
-    };
     const { rerender } = render(
       <PaymentElementInput {...props} elementsOptions={connectOptions} amount={1_725} mountCurrency="usd" />,
     );
