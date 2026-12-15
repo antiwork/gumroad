@@ -44,4 +44,32 @@ describe TemporalWorker do
 
     expect(worker.options.tuner.activity_slot_supplier.slots).to eq(ActiveRecord::Base.connection_pool.size)
   end
+
+  describe ".start" do
+    let(:worker) { instance_double(TemporalWorker, run: nil) }
+
+    before do
+      allow(TemporalWorker).to receive(:new).and_return(worker)
+      allow(TemporalClient).to receive(:wait_for_server)
+      allow(TemporalClient).to receive(:register_namespace)
+    end
+
+    it "registers the namespace before running when TEMPORAL_REGISTER_NAMESPACE is set" do
+      allow(GlobalConfig).to receive(:get).and_call_original
+      allow(GlobalConfig).to receive(:get).with("TEMPORAL_REGISTER_NAMESPACE").and_return("true")
+
+      TemporalWorker.start
+
+      expect(TemporalClient).to have_received(:wait_for_server).ordered
+      expect(TemporalClient).to have_received(:register_namespace).ordered
+      expect(worker).to have_received(:run)
+    end
+
+    it "leaves the namespace alone otherwise" do
+      TemporalWorker.start
+
+      expect(TemporalClient).not_to have_received(:register_namespace)
+      expect(worker).to have_received(:run)
+    end
+  end
 end

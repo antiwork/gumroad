@@ -14,7 +14,16 @@ Everything lives in `app/temporal/`:
 ## Running locally
 
 `make local` starts a Temporal dev server (gRPC on `localhost:7233`, UI on http://localhost:8233)
-and `bin/dev` starts `bin/temporal-worker` with the other processes.
+and `bin/dev` starts `bin/temporal-worker` with the other processes. The worker waits for the
+server if it isn't up yet.
+
+## Preview apps
+
+Every preview app runs its own worker against the shared staging server, in its own namespace,
+`preview-<app name>`, so previews never run each other's workflows. The worker registers that
+namespace when it starts (`TEMPORAL_REGISTER_NAMESPACE`), and the preview reaper deletes it along
+with the preview's database. To watch a preview's workflows, open the staging Temporal UI
+(`infrastructure/docs/temporal.md` in gumroad-private) and switch to its namespace.
 
 ## Writing workflows
 

@@ -9,6 +9,12 @@ class TemporalWorker
   # Nomad's kill_timeout for the worker job has to stay above this.
   GRACEFUL_SHUTDOWN_PERIOD = 25.seconds
 
+  def self.start
+    TemporalClient.wait_for_server
+    TemporalClient.register_namespace if GlobalConfig.get("TEMPORAL_REGISTER_NAMESPACE") == "true"
+    new.run
+  end
+
   def initialize(client: TemporalClient.instance, task_queue: TemporalClient.task_queue)
     @client = client
     @task_queue = task_queue
