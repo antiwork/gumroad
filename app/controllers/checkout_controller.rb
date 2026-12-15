@@ -3,6 +3,8 @@
 class CheckoutController < ApplicationController
   layout "inertia"
 
+  CART_SHARE_URL_TTL = 7.days
+
   skip_before_action :set_analytics_meta_tags, only: :show
   before_action :process_cart_id_param, only: [:show]
 
@@ -23,6 +25,11 @@ class CheckoutController < ApplicationController
       sold_out_arrival: -> { checkout_presenter.sold_out_arrival_notice(params: checkout_params) },
       owned_in_cart: -> { checkout_presenter.owned_products_in_cart(cart: cart_presenter.cart) },
       cart: -> { cart_presenter.cart_props },
+      # The in-app browser notice's "Copy link" copies this. The page strips its own query string
+      # after the first render, so the address bar is a bare /checkout, which is an empty cart in the
+      # browser the buyer pastes it into. A `cart_id` link carries the cart there (see
+      # process_cart_id_param). Depends on the cart, so the cart save re-requests it.
+      cart_share_url: -> { cart_share_url(cart_presenter.cart) },
       checkout: -> { checkout_presenter.checkout_props(params: checkout_params, browser_guid: cookies[:_gumroad_guid], cart: cart_presenter.cart, arrival_props: load_arrival_props.call) },
       # Depends on the cart's contents, so the page re-requests just this prop after every cart
       # edit (see the debounced cart save in pages/Checkout/Show.tsx). Kept out of `checkout` so
@@ -258,6 +265,12 @@ class CheckoutController < ApplicationController
       seller_ids = products.pluck(:seller_id) + Link.where(id: browser_cart_product_ids).pluck(:user_id)
       disable_third_party_analytics! if User.where(id: seller_ids.uniq).any?(&:disable_third_party_analytics?)
       set_analytics_meta_tags(seller: nil)
+    end
+
+    def cart_share_url(cart)
+      return if cart.nil? || !cart.alive_cart_products.exists?
+
+      checkout_url(cart_id: cart.secure_external_id(scope: "cart_login", expires_at: CART_SHARE_URL_TTL.from_now))
     end
 
     def browser_cart_product_ids

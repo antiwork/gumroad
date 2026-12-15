@@ -270,6 +270,7 @@ export const Checkout = ({
   recommendationsAbovePaymentForm = false,
   soldOutArrival,
   ownedInCart = [],
+  shareUrl = null,
 }: {
   discoverUrl: string;
   cart: CartState;
@@ -282,6 +283,8 @@ export const Checkout = ({
   soldOutArrival?: { message: string; url: string } | null;
   // Filtered against the live cart, so removing a line clears its warning.
   ownedInCart?: { permalink: string; option_id: string | null; name: string }[];
+  // What the in-app browser notice's "Copy link" copies; the current address when null.
+  shareUrl?: string | null;
 }) => {
   const ownedLines = cart.items.flatMap((item) => {
     const owned = ownedInCart.find(
@@ -715,7 +718,7 @@ export const Checkout = ({
       ) : null}
       {isInAppBrowser() ? (
         <div className="px-4 pt-4 md:px-16 md:pt-8">
-          <InAppBrowserNotice />
+          <InAppBrowserNotice url={shareUrl} />
         </div>
       ) : null}
       {ownedNames.length > 0 ? (
