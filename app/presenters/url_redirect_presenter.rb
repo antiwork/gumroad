@@ -308,7 +308,13 @@ class UrlRedirectPresenter
           file.is_a?(Link) ? url_redirect_read_url(url_redirect.token) : file.is_a?(ProductFile) ? url_redirect_read_for_product_file_path(url_redirect.token, file.external_id) : nil
         ) : nil,
         external_link_url: file.external_link? ? file.url : nil,
-        subtitle_files: file.alive_subtitle_files.map do |subtitle_file|
+        subtitle_files: file.alive_subtitle_files.filter_map do |subtitle_file|
+          signed_url = file.safe_signed_download_url(subtitle_file.s3_key, subtitle_file.s3_filename, is_video: true)
+          # A subtitle whose stored object is gone is left out of the page, as in ProductFile#as_json
+          # and #subtitle_files_for_mobile. Raising here failed the whole download page for every
+          # file in the product (Sentry GUMROAD-2F7).
+          next if signed_url.nil?
+
           {
             url: subtitle_file.url,
             file_name: subtitle_file.s3_display_name,
@@ -316,7 +322,7 @@ class UrlRedirectPresenter
             language: subtitle_file.language,
             file_size: subtitle_file.size,
             download_url: url_redirect_download_subtitle_file_path(url_redirect.token, file.external_id, subtitle_file.external_id),
-            signed_url: file.signed_download_url_for_s3_key_and_filename(subtitle_file.s3_key, subtitle_file.s3_filename, is_video: true),
+            signed_url:,
             # What the video player should load as the caption track: the
             # serve-time SRT→VTT conversion endpoint, which returns WebVTT with
             # explicit centered cue positioning so iOS Safari's native caption

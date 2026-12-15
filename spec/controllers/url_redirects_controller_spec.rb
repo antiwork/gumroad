@@ -2362,6 +2362,18 @@ describe UrlRedirectsController, inertia: true do
 
       expect(response).to redirect_to("https://example.com/the-subtitle-url")
     end
+
+    it "returns 404 when the stored subtitle file is missing from S3" do
+      allow_any_instance_of(UrlRedirect).to(
+        receive(:signed_download_url_for_s3_key_and_filename)
+          .with(@subtitle_file.s3_key, @subtitle_file.s3_filename, is_video: true)
+          .and_raise(Aws::S3::Errors::NotFound.new(nil, "Not Found")))
+
+      expect do
+        get :download_subtitle_file, params: { id: @token, subtitle_file_id: @subtitle_file.external_id,
+                                               product_file_id: @product_file.external_id }
+      end.to raise_error(ActionController::RoutingError)
+    end
   end
 
   describe "GET subtitle_file_vtt" do

@@ -286,6 +286,15 @@ class ProductFile < ApplicationRecord
     safe_signed_download_url(s3_key, filename_with_extension, is_video: streamable?)
   end
 
+  # A signed URL for a stored object, or nil when the object is gone from S3. Callers that build a
+  # list (as_json, subtitle_files_for_mobile, the buyer download page) drop the entry instead of
+  # failing the whole response for one missing object.
+  def safe_signed_download_url(s3_key, s3_filename, is_video: false)
+    signed_download_url_for_s3_key_and_filename(s3_key, s3_filename, is_video:)
+  rescue Aws::S3::Errors::NotFound
+    nil
+  end
+
   # Files that can be read in the browser's built-in reader (the /read page).
   # PDFs are rendered with pdf.js and EPUBs with epub.js.
   def readable?
@@ -561,12 +570,6 @@ class ProductFile < ApplicationRecord
   end
 
   private
-    def safe_signed_download_url(s3_key, s3_filename, is_video: false)
-      signed_download_url_for_s3_key_and_filename(s3_key, s3_filename, is_video:)
-    rescue Aws::S3::Errors::NotFound
-      nil
-    end
-
     def classify_product_taxonomy_attributes
       Discover::TaxonomyAttributeClassifier.classify!(link)
     end
