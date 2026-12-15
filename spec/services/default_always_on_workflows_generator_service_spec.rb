@@ -187,6 +187,27 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     expect(seller.workflows.published.count).to eq(2)
   end
 
+  describe "a seller whose customer audience is over the sending limit" do
+    before do
+      create_list(:audience_member, Installment::SENDING_LIMIT + 1, seller:, purchases: [{}])
+      index_model_records(AudienceMember)
+      allow_any_instance_of(User).to receive(:eligible_to_send_emails?).and_return(false)
+    end
+
+    it "creates the drafts without raising, and publishes them at a later payout" do
+      expect(AudienceMember.filter_count(seller_id: seller.id, params: { type: "customer" }, limit: Installment::SENDING_LIMIT + 1)).to eq(Installment::SENDING_LIMIT + 1)
+      expect(seller.sales_cents_total).to be < Installment::MINIMUM_SALES_CENTS_VALUE
+
+      expect { described_class.new(seller:).generate }.not_to raise_error
+      expect(seller.workflows.count).to eq(2)
+      expect(seller.workflows.published).to be_empty
+
+      allow_any_instance_of(User).to receive(:eligible_to_send_emails?).and_return(true)
+      expect { described_class.new(seller:).generate }.not_to change { Workflow.count }
+      expect(seller.workflows.published.count).to eq(2)
+    end
+  end
+
   it "does nothing for a suspended seller" do
     allow(seller).to receive(:suspended?).and_return(true)
     expect { described_class.new(seller:).generate }.not_to change { Workflow.count }

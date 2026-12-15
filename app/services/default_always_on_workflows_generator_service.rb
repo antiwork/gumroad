@@ -72,10 +72,15 @@ class DefaultAlwaysOnWorkflowsGeneratorService
               # Without this the publish fans out to every customer the seller already has, so a
               # seller who gets these at their payout emails their whole list about a 7-day delay.
               is_for_new_customers_of_workflow: !workflow.send_to_past_customers,
+              # These templates only ever mail future buyers, so a seller whose existing audience is
+              # over the sending limit (100 customers) while under $100 in total sales must still get
+              # them as drafts: the limit's validation raised on create!, rolled the whole generation
+              # back and repeated at every completed payout (GUMROAD-2F5).
+              skip_sending_limit: true,
             )
             installment.create_installment_rule!(time_period: InstallmentRule::DAY, delayed_delivery_time: email[:days].days.to_i)
           end
-          workflow.publish!(skip_content_moderation: true) if publishable
+          workflow.publish!(skip_content_moderation: true, skip_sending_limit: true) if publishable
         end
       end
     end
@@ -105,7 +110,7 @@ class DefaultAlwaysOnWorkflowsGeneratorService
           # requires_new: a refused email rolls back only this workflow's publish, not the emails
           # of it that were already saved as published, nor the other template.
           ActiveRecord::Base.transaction(requires_new: true) do
-            workflow.publish!(skip_content_moderation: unedited_template?(workflow))
+            workflow.publish!(skip_content_moderation: unedited_template?(workflow), skip_sending_limit: true)
           end
         rescue ActiveRecord::RecordInvalid => e
           Rails.logger.info("Always-on workflow #{workflow.id} for user #{seller.id} stays a draft: #{e.message}")

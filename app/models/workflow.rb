@@ -123,7 +123,11 @@ class Workflow < ApplicationRecord
   # `moderation_prechecks` maps installment ids to Installment#precheck_content_moderation results
   # (see #precheck_publish_moderation), so the AI moderation runs before the caller's transaction
   # takes this row, not while holding it.
-  def publish!(skip_content_moderation: false, moderation_prechecks: {})
+  #
+  # `skip_sending_limit` reaches the installments too, for the always-on workflow templates the
+  # platform creates at a payout: they are new-customers-only, so the size of the seller's current
+  # audience must not block them. See Installment#validate_sending_limit_for_sellers.
+  def publish!(skip_content_moderation: false, moderation_prechecks: {}, skip_sending_limit: false)
     with_transition_lock do
       next true if published_at.present?
 
@@ -144,7 +148,7 @@ class Workflow < ApplicationRecord
       installments.alive.find_each do |installment|
         rule = installment.installment_rule
         rule&.advance_version!
-        installment.publish!(published_at:, skip_content_moderation:, moderation_precheck: moderation_prechecks[installment.id])
+        installment.publish!(published_at:, skip_content_moderation:, moderation_precheck: moderation_prechecks[installment.id], skip_sending_limit:)
         installments_to_schedule << [installment, rule.version] if rule.present? && !installment.abandoned_cart_type?
       end
       save!
