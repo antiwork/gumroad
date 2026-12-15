@@ -675,3 +675,8 @@
   title: "Moving your ArtStation listings to Gumroad"
   description: "ArtStation's marketplace is moving to Gumroad. Open the link ArtStation sends you, set a payout method, then check each product draft and publish it."
   category_id: <%= HelpCenter::Category::GET_PAID.id %>
+- id: 361
+  slug: "361-your-first-5-dollar-product"
+  title: "Make and sell your first $5 product"
+  description: "Start on Gumroad by selling one small thing for $5. Pick something you already have, create the product, share your link, and get your first buyer."
+  category_id: <%= HelpCenter::Category::START_SELLING.id %>

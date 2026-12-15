@@ -4,5 +4,8 @@
   <% url = confirmation_url(@resource, confirmation_token: @resource.confirmation_token) %>
   <p><%= link_to("Confirm email", url, class: "button primary") %></p>
   <p class="small muted break-word">Or you can click here: <%= link_to(url, url) %></p>
+  <% unless @resource.pending_reconfirmation? %>
+    <p>After you confirm, learn how to <%= link_to("make and sell your first $5 product", "https://gumroad.com/help/article/361-your-first-5-dollar-product") %>.</p>
+  <% end %>
   <p class="muted small">If you didn't request this, please ignore this email. You won't get another one!</p>
 </div>
