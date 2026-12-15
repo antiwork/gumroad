@@ -413,7 +413,8 @@ class AudienceMember < ApplicationRecord
     end
 
     def compact_details
-      self.details = self.details.compact_blank
+      # GDPR erasure nulls details in SQL, so a persisted row can load with nil.
+      self.details = (details || {}).compact_blank
       self.details.slice("purchases", "affiliates").each { _2.each(&:compact_blank!) }
     end
 
