@@ -73,7 +73,13 @@ class ProductFile < ApplicationRecord
             check_for_column: false
 
   validates_presence_of :url
-  validates :isbn, isbn: true, allow_nil: true, if: :supports_isbn?
+  # Only the save that writes the ISBN has to be right: a row that already holds an ISBN the
+  # grammar rejects (stored before #6102 tightened IsbnValidator) would otherwise fail every
+  # later save of itself, including a save that only flips a flag — the bulk
+  # Product::DisableDownloadsForAllFiles re-saves each file and answered 422 for the whole
+  # product. A new row and a changed value are still validated; a seller fixing a bad ISBN
+  # still has to send a valid one.
+  validates :isbn, isbn: true, allow_nil: true, if: -> { supports_isbn? && (new_record? || will_save_change_to_isbn?) }
   validates :isbn, absence: { unless: :supports_isbn? }
 
   validate :valid_url?, on: :create
