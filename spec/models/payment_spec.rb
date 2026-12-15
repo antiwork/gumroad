@@ -488,6 +488,33 @@ describe Payment do
     end
   end
 
+  describe "#displayed_amount" do
+    it "formats a USD payout in cents" do
+      payment = build(:payment, amount_cents: 16_613, currency: Currency::USD)
+
+      expect(payment.displayed_amount(no_cents_if_whole: false)).to eq("$166.13")
+    end
+
+    it "formats an MGA payout from the whole ariary Stripe pays out, not the Money gem's 1/5 subunit" do
+      payment = build(:payment, processor: PayoutProcessorType::STRIPE, amount_cents: 500_001, currency: Currency::MGA)
+
+      expect(payment.displayed_amount(no_cents_if_whole: false)).to include("500,001")
+      expect(payment.amount_money.fractional).to eq(500_001 * 5)
+    end
+
+    it "keeps KRW payouts, stored as 1/100 won, at their stored scale" do
+      payment = build(:payment, processor: PayoutProcessorType::STRIPE, amount_cents: 15_000_000, currency: Currency::KRW)
+
+      expect(payment.displayed_amount).to include("150,000")
+    end
+
+    it "keeps other zero-decimal payouts as stored" do
+      payment = build(:payment, processor: PayoutProcessorType::STRIPE, amount_cents: 20_000, currency: Currency::JPY)
+
+      expect(payment.displayed_amount).to include("20,000")
+    end
+  end
+
   describe "#credit_amount_cents" do
     it "does not include credits created for refund fee retention" do
       creator = create(:user)

@@ -159,7 +159,15 @@ class Payment < ApplicationRecord
   end
 
   def displayed_amount(no_cents_if_whole: true)
-    Money.new(amount_cents, currency).format(no_cents_if_whole:, symbol: true, with_currency: currency != Currency::USD)
+    amount_money.format(no_cents_if_whole:, symbol: true, with_currency: currency != Currency::USD)
+  end
+
+  # `amount_cents` is stored in the units Stripe pays out in: whole units for Stripe's zero-decimal
+  # currencies, except KRW, which Gumroad stores as 1/100 won (config/initializers/money.rb). The
+  # Money gem formats in ISO minor units, which differ from Stripe's for MGA (5 iraimbilanja to the
+  # ariary), so convert before formatting or an MGA payout reads as one fifth of what was paid.
+  def amount_money
+    Money.new(amount_cents_in_money_subunits, currency)
   end
 
   def credits
@@ -483,6 +491,22 @@ class Payment < ApplicationRecord
   end
 
   private
+    def amount_cents_in_money_subunits
+      return amount_cents if currency.blank?
+
+      normalized_currency = currency.to_s.downcase
+      money_subunit_to_unit = Money::Currency.new(normalized_currency).subunit_to_unit
+      stored_subunit_to_unit =
+        if normalized_currency != Currency::KRW && StripeChargeProcessor::ZERO_DECIMAL_CURRENCIES.include?(normalized_currency)
+          1
+        else
+          money_subunit_to_unit
+        end
+      return amount_cents if stored_subunit_to_unit == money_subunit_to_unit
+
+      amount_cents * money_subunit_to_unit / stored_subunit_to_unit
+    end
+
     def balance_ids
       @balance_ids ||= balances.pluck(:id)
     end

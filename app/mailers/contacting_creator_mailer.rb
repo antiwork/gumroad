@@ -290,7 +290,7 @@ class ContactingCreatorMailer < ApplicationMailer
     @payment = Payment.find(payment_id)
     @seller = @payment.user
     @subject = "We were unable to pay you."
-    @amount = Money.new(@payment.amount_cents, @payment.currency).format(no_cents_if_whole: true, symbol: true)
+    @amount = @payment.amount_money.format(no_cents_if_whole: true, symbol: true)
   end
 
   # PayPal refused a payout for a reason about the seller's PayPal account rather than the attempt:
@@ -304,7 +304,7 @@ class ContactingCreatorMailer < ApplicationMailer
     @payment = Payment.find(payment_id)
     @seller = @payment.user
     @subject = "Your PayPal account can't receive your payout."
-    @amount = Money.new(@payment.amount_cents, @payment.currency).format(no_cents_if_whole: true, symbol: true)
+    @amount = @payment.amount_money.format(no_cents_if_whole: true, symbol: true)
     @reason = Payment::FailureReason::TERMINAL_PAYPAL_FAILURE_SELLER_REASONS.fetch(
       @payment.failure_reason,
       # Reached by the mailer preview, which renders against whatever payout rows the local
@@ -361,7 +361,7 @@ class ContactingCreatorMailer < ApplicationMailer
     @payment = Payment.find(payment_id)
     @seller = @payment.user
     @subject = "We were unable to pay you."
-    @amount = Money.new(@payment.amount_cents, @payment.currency).format(no_cents_if_whole: true, symbol: true)
+    @amount = @payment.amount_money.format(no_cents_if_whole: true, symbol: true)
     @limit = Money.new(StripePayoutProcessor::DEBIT_CARD_PAYOUT_MAX, Currency::USD).format(no_cents_if_whole: true, symbol: true)
   end
 
