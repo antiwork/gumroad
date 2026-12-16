@@ -61,8 +61,8 @@ services:
       - --db-filename
       - /data/temporal.db
     ports:
-      - "7233:7233" # gRPC
-      - "8233:8233" # Web UI
+      - "127.0.0.1:7233:7233" # gRPC
+      - "127.0.0.1:8233:8233" # Web UI
     volumes:
       - temporal_data:/data
 

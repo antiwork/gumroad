@@ -19,17 +19,35 @@ describe TemporalClient do
   describe ".wait_for_server" do
     it "retries with doubling delays until the server accepts the connection" do
       client = instance_double(Temporalio::Client)
+      allow(described_class).to receive(:sleep)
+
       attempts = 0
       allow(described_class).to receive(:instance) do
         attempts += 1
-        raise "connection refused" if attempts < 3
+        # Port zero has no listener. Use the SDK's real error to catch changes to its message.
+        Temporalio::Client.connect("127.0.0.1:0", "test") if attempts < 3
         client
       end
-      allow(described_class).to receive(:sleep)
 
       expect(described_class.wait_for_server).to eq(client)
       expect(described_class).to have_received(:sleep).with(1).ordered
       expect(described_class).to have_received(:sleep).with(2).ordered
+    end
+
+    it "fails immediately when the SDK cannot parse the address" do
+      allow(GlobalConfig).to receive(:get).and_call_original
+      allow(GlobalConfig).to receive(:get).with("TEMPORAL_ADDRESS", anything).and_return("localhost:invalid")
+      expect(described_class).not_to receive(:sleep)
+
+      expect { described_class.wait_for_server }.to raise_error(Temporalio::Internal::Bridge::Error, /parsing host/)
+    end
+
+    it "rejects a URL before the SDK treats the scheme as a hostname" do
+      allow(GlobalConfig).to receive(:get).and_call_original
+      allow(GlobalConfig).to receive(:get).with("TEMPORAL_ADDRESS", anything).and_return("http://localhost:7233")
+      expect(described_class).not_to receive(:sleep)
+
+      expect { described_class.wait_for_server }.to raise_error(ArgumentError, /TEMPORAL_ADDRESS/)
     end
   end
 

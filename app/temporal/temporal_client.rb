@@ -13,11 +13,13 @@ module TemporalClient
   # Built on first use, not at boot, so no forked Puma worker inherits the SDK's runtime threads.
   def self.instance
     MUTEX.synchronize do
-      @instance ||= Temporalio::Client.connect(
-        GlobalConfig.get("TEMPORAL_ADDRESS", "localhost:7233"),
-        GlobalConfig.get("TEMPORAL_NAMESPACE", "gumroad"),
-        logger: Rails.logger
-      )
+      return @instance if @instance
+
+      address = GlobalConfig.get("TEMPORAL_ADDRESS", "localhost:7233")
+      # The SDK prepends the scheme, so a URL makes it try to resolve "http" as a host.
+      raise ArgumentError, "TEMPORAL_ADDRESS must be a host and port" if address.include?("://")
+
+      @instance = Temporalio::Client.connect(address, GlobalConfig.get("TEMPORAL_NAMESPACE", "gumroad"), logger: Rails.logger)
     end
   end
 
@@ -35,7 +37,10 @@ module TemporalClient
     delay = 1
     begin
       instance
-    rescue StandardError => e
+    rescue Temporalio::Internal::Bridge::Error => e
+      # The SDK uses the same exception for transport failures and invalid configuration.
+      raise unless e.message.start_with?("Failed client connect: Server connection error:")
+
       Rails.logger.warn("Temporal server unreachable, retrying in #{delay}s: #{e.message}")
       sleep delay
       delay = [delay * 2, MAX_CONNECT_RETRY_DELAY.to_i].min
