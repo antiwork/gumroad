@@ -449,6 +449,7 @@ const Analytics = ({
                       stateNames: state_names,
                       startTime,
                       endTime,
+                      timeZone: seller_time_zone,
                       hourly,
                     }
                   : null

@@ -2,14 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { type AnalyticsDataByReferral, type AnalyticsDataByState } from "$app/data/analytics";
 
-import {
-  buildAnalyticsCsvFiles,
-  buildCountriesCsv,
-  buildDailyByProductCsv,
-  buildDailyByReferrerCsv,
-  formatBucketDate,
-  type AnalyticsCsvInput,
-} from "$app/components/Analytics/exportCsv";
+import { buildAnalyticsCsvFiles, formatBucketDate, type AnalyticsCsvInput } from "$app/components/Analytics/exportCsv";
 
 const byReferral: AnalyticsDataByReferral = {
   start_date: "Dec 14, 2026",
@@ -68,10 +61,18 @@ const baseInput: AnalyticsCsvInput = {
   stateNames: { 0: "California", 1: "Oregon" },
   startTime: "2026-12-14",
   endTime: "2026-12-15",
+  timeZone: "America/New_York",
   hourly: false,
 };
 
 const csvLines = (content: string) => content.trim().split("\n");
+const csvFor = (label: string) => (input: AnalyticsCsvInput) =>
+  buildAnalyticsCsvFiles(input)
+    .find((file) => file.label === label)
+    ?.build() ?? "";
+const productsCsv = csvFor("Products by day");
+const referrersCsv = csvFor("Referrers by day");
+const locationsCsv = csvFor("Locations");
 
 describe("formatBucketDate", () => {
   it("names consecutive days from the range start", () => {
@@ -87,41 +88,42 @@ describe("formatBucketDate", () => {
   });
 });
 
-describe("buildDailyByProductCsv", () => {
+describe("products file", () => {
   it("sums each selected product over referrers per day with the conversion rate", () => {
-    const lines = csvLines(buildDailyByProductCsv(baseInput));
-    expect(lines[0]).toBe("Date,Product,Views,Sales,Revenue,Conversion rate");
+    const lines = csvLines(productsCsv(baseInput));
+    expect(lines[0]).toBe("Date (America/New_York),Product,Views,Sales,Revenue ($),Conversion rate");
     expect(lines).toContain('2026-12-14,"Guide, Second Edition",10,1,10.00,10%');
     expect(lines).toContain('2026-12-15,"Guide, Second Edition",8,3,30.00,37.5%');
     expect(lines.every((line) => !line.includes("unselected"))).toBe(true);
   });
 
   it("escapes product names that carry a comma", () => {
-    expect(buildDailyByProductCsv(baseInput)).toContain('"Guide, Second Edition"');
+    expect(productsCsv(baseInput)).toContain('"Guide, Second Edition"');
   });
 
   it("leaves out a selected product with no activity in the range", () => {
-    const csv = buildDailyByProductCsv(baseInput);
+    const csv = productsCsv(baseInput);
     expect(csv).not.toContain("Course");
   });
 });
 
-describe("buildDailyByReferrerCsv", () => {
+describe("referrers file", () => {
   it("writes one row per day, product and referrer with activity", () => {
-    const lines = csvLines(buildDailyByReferrerCsv(baseInput));
-    expect(lines[0]).toBe("Date,Product,Referrer,Views,Sales,Revenue,Conversion rate");
-    expect(lines).toContain('2026-12-14,"Guide, Second Edition",direct,10,1,10.00,10%');
-    expect(lines).toContain('2026-12-15,"Guide, Second Edition",direct,5,2,25.00,40%');
+    const lines = csvLines(referrersCsv(baseInput));
+    expect(lines[0]).toBe("Date (America/New_York),Product,Referrer,Views,Sales,Revenue ($),Conversion rate");
+    // Direct traffic carries the label the Referrer table shows.
+    expect(lines).toContain('2026-12-14,"Guide, Second Edition","Direct, email, IM",10,1,10.00,10%');
+    expect(lines).toContain('2026-12-15,"Guide, Second Edition","Direct, email, IM",5,2,25.00,40%');
     expect(lines).toContain('2026-12-15,"Guide, Second Edition",google.com,3,1,5.00,33.3%');
     // No views, sales or revenue on Dec 14 for google.com: left out rather than a zero row.
     expect(lines.filter((line) => line.includes("google.com"))).toHaveLength(1);
   });
 });
 
-describe("buildCountriesCsv", () => {
+describe("locations file", () => {
   it("writes countries and US states separately with a blank state outside the US", () => {
-    const lines = csvLines(buildCountriesCsv(baseInput));
-    expect(lines[0]).toBe("Product,Country,State,Views,Sales,Revenue");
+    const lines = csvLines(locationsCsv(baseInput));
+    expect(lines[0]).toBe("Product,Country,State,Views,Sales,Revenue ($)");
     expect(lines).toContain('"Guide, Second Edition",United States,California,7,1,5.00');
     expect(lines).toContain('"Guide, Second Edition",India,,3,1,9.99');
     // Canada has views and no sale, so it is listed with zero sales and revenue.
@@ -132,7 +134,7 @@ describe("buildCountriesCsv", () => {
   });
 
   it("fills the state name from stateNames and falls back to Other", () => {
-    const csv = buildCountriesCsv({
+    const csv = locationsCsv({
       ...baseInput,
       byState: {
         by_state: {
@@ -149,11 +151,29 @@ describe("buildCountriesCsv", () => {
 });
 
 describe("buildAnalyticsCsvFiles", () => {
-  it("names the three files after the range", () => {
-    expect(buildAnalyticsCsvFiles(baseInput).map(({ filename }) => filename)).toEqual([
-      "by-product-2026-12-14-2026-12-15.csv",
-      "by-referrer-2026-12-14-2026-12-15.csv",
-      "by-location-2026-12-14-2026-12-15.csv",
+  it("names each file after its button label and the range", () => {
+    expect(buildAnalyticsCsvFiles(baseInput).map(({ label, filename }) => [label, filename])).toEqual([
+      ["Products by day", "products-by-day-2026-12-14-2026-12-15.csv"],
+      ["Referrers by day", "referrers-by-day-2026-12-14-2026-12-15.csv"],
+      ["Locations", "locations-2026-12-14-2026-12-15.csv"],
     ]);
+  });
+
+  it("says by hour on the product and referrer files for an hourly range", () => {
+    expect(
+      buildAnalyticsCsvFiles({ ...baseInput, hourly: true }).map(({ label, filename }) => [label, filename]),
+    ).toEqual([
+      ["Products by hour", "products-by-hour-2026-12-14-2026-12-15.csv"],
+      ["Referrers by hour", "referrers-by-hour-2026-12-14-2026-12-15.csv"],
+      ["Locations", "locations-2026-12-14-2026-12-15.csv"],
+    ]);
+  });
+
+  it("marks a file with only a header row as empty", () => {
+    expect(buildAnalyticsCsvFiles(baseInput).map(({ isEmpty }) => isEmpty)).toEqual([false, false, false]);
+
+    const files = buildAnalyticsCsvFiles({ ...baseInput, selectedProducts: ["course"] });
+    expect(files.map(({ isEmpty }) => isEmpty)).toEqual([true, true, true]);
+    expect(files.map((file) => csvLines(file.build()).length)).toEqual([1, 1, 1]);
   });
 });

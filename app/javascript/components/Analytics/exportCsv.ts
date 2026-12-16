@@ -1,6 +1,11 @@
 import { addDays, lightFormat, parseISO } from "date-fns";
 
-import { type AnalyticsDataByReferral, type AnalyticsDataByState, type LocationDataValue } from "$app/data/analytics";
+import {
+  referrerLabel,
+  type AnalyticsDataByReferral,
+  type AnalyticsDataByState,
+  type LocationDataValue,
+} from "$app/data/analytics";
 
 export type AnalyticsCsvInput = {
   byReferral: AnalyticsDataByReferral;
@@ -10,21 +15,24 @@ export type AnalyticsCsvInput = {
   stateNames: Record<string, string>;
   startTime: string;
   endTime: string;
+  timeZone: string;
   hourly: boolean;
 };
 
 export type AnalyticsCsvFile = {
-  key: "daily-by-product" | "daily-by-referrer" | "countries";
+  label: string;
   filename: string;
-  content: string;
+  isEmpty: boolean;
+  build: () => string;
 };
 
 type CsvCell = string | number;
 type ReferralSeries = Record<string, Record<string, number[]>>;
 
-const DAILY_BY_PRODUCT_HEADERS = ["Date", "Product", "Views", "Sales", "Revenue", "Conversion rate"];
-const DAILY_BY_REFERRER_HEADERS = ["Date", "Product", "Referrer", "Views", "Sales", "Revenue", "Conversion rate"];
-const COUNTRIES_HEADERS = ["Product", "Country", "State", "Views", "Sales", "Revenue"];
+const REVENUE_HEADER = "Revenue ($)";
+const DAILY_BY_PRODUCT_HEADERS = ["Product", "Views", "Sales", REVENUE_HEADER, "Conversion rate"];
+const DAILY_BY_REFERRER_HEADERS = ["Product", "Referrer", "Views", "Sales", REVENUE_HEADER, "Conversion rate"];
+const COUNTRIES_HEADERS = ["Product", "Country", "State", "Views", "Sales", REVENUE_HEADER];
 
 const MONTH_NAMES = [
   "January",
@@ -116,7 +124,7 @@ const hasReferralActivity = (byReferral: AnalyticsDataByReferral, permalink: str
   return false;
 };
 
-export const buildDailyByProductCsv = (input: AnalyticsCsvInput) => {
+function* dailyByProductRows(input: AnalyticsCsvInput): Generator<CsvCell[]> {
   const { byReferral } = input;
   const buckets = byReferral.dates_and_months;
   const dataPermalinks = uniqueKeys(
@@ -128,28 +136,25 @@ export const buildDailyByProductCsv = (input: AnalyticsCsvInput) => {
     hasReferralActivity(byReferral, permalink, buckets.length),
   );
 
-  const rows: CsvCell[][] = [DAILY_BY_PRODUCT_HEADERS];
-  buckets.forEach((bucket, index) => {
+  for (const [index, bucket] of buckets.entries()) {
     const date = formatBucketDate(bucket.date, index, input.startTime, input.hourly);
     for (const permalink of permalinks) {
       const views = sumOverReferrers(byReferral.by_referral.views, permalink, index);
       const sales = sumOverReferrers(byReferral.by_referral.sales, permalink, index);
       const revenue = sumOverReferrers(byReferral.by_referral.totals, permalink, index);
-      rows.push([
+      yield [
         date,
         productNameFor(permalink, input.products),
         views,
         sales,
         formatRevenue(revenue),
         formatConversion(sales, views),
-      ]);
+      ];
     }
-  });
+  }
+}
 
-  return toCsv(rows);
-};
-
-export const buildDailyByReferrerCsv = (input: AnalyticsCsvInput) => {
+function* dailyByReferrerRows(input: AnalyticsCsvInput): Generator<CsvCell[]> {
   const { byReferral } = input;
   const buckets = byReferral.dates_and_months;
   const dataPermalinks = uniqueKeys(
@@ -159,8 +164,7 @@ export const buildDailyByReferrerCsv = (input: AnalyticsCsvInput) => {
   );
   const permalinks = orderedPermalinks(input, dataPermalinks);
 
-  const rows: CsvCell[][] = [DAILY_BY_REFERRER_HEADERS];
-  buckets.forEach((bucket, index) => {
+  for (const [index, bucket] of buckets.entries()) {
     const date = formatBucketDate(bucket.date, index, input.startTime, input.hourly);
     for (const permalink of permalinks) {
       const referrers = uniqueKeys(
@@ -181,31 +185,28 @@ export const buildDailyByReferrerCsv = (input: AnalyticsCsvInput) => {
         );
 
       for (const { referrer, views, sales, revenue } of referrers) {
-        rows.push([
+        yield [
           date,
           productNameFor(permalink, input.products),
-          referrer,
+          referrerLabel(referrer),
           views,
           sales,
           formatRevenue(revenue),
           formatConversion(sales, views),
-        ]);
+        ];
       }
     }
-  });
-
-  return toCsv(rows);
-};
+  }
+}
 
 const prepareValue = (value: LocationDataValue | undefined) =>
   Array.isArray(value) ? value.reduce((acc, curr) => acc + curr, 0) : (value ?? 0);
 
-export const buildCountriesCsv = (input: AnalyticsCsvInput) => {
+function* countriesRows(input: AnalyticsCsvInput): Generator<CsvCell[]> {
   const { byState } = input;
   const dataPermalinks = uniqueKeys(byState.by_state.views, byState.by_state.sales, byState.by_state.totals);
   const permalinks = orderedPermalinks(input, dataPermalinks);
 
-  const rows: CsvCell[][] = [COUNTRIES_HEADERS];
   for (const permalink of permalinks) {
     const productTotals = byState.by_state.totals[permalink] ?? {};
     const productSales = byState.by_state.sales[permalink] ?? {};
@@ -257,40 +258,35 @@ export const buildCountriesCsv = (input: AnalyticsCsvInput) => {
         String(a[1]).localeCompare(String(b[1])) ||
         String(a[2]).localeCompare(String(b[2])),
     );
-    for (const entry of entries) rows.push(entry.slice(0, 6));
+    for (const entry of entries) yield entry.slice(0, 6);
   }
+}
 
-  return toCsv(rows);
+export const buildAnalyticsCsvFiles = (input: AnalyticsCsvInput): AnalyticsCsvFile[] => {
+  const grain = input.hourly ? "hour" : "day";
+  // The checkout funnel CSV from this page is in UTC, so the header says which zone these dates use.
+  const date = `Date (${input.timeZone})`;
+  const file = (label: string, headers: string[], rows: (input: AnalyticsCsvInput) => Generator<CsvCell[]>) => ({
+    label,
+    // The file name comes from the button label, so a download matches what the seller clicked.
+    filename: `${label.toLowerCase().replace(/ /gu, "-")}-${input.startTime}-${input.endTime}.csv`,
+    // Stops at the first row. A wide range takes seconds to serialize, so that waits for the click.
+    isEmpty: rows(input).next().done === true,
+    build: () => toCsv([headers, ...rows(input)]),
+  });
+  return [
+    file(`Products by ${grain}`, [date, ...DAILY_BY_PRODUCT_HEADERS], dailyByProductRows),
+    file(`Referrers by ${grain}`, [date, ...DAILY_BY_REFERRER_HEADERS], dailyByReferrerRows),
+    file("Locations", COUNTRIES_HEADERS, countriesRows),
+  ];
 };
 
-export const buildAnalyticsCsvFiles = (input: AnalyticsCsvInput): AnalyticsCsvFile[] => [
-  {
-    key: "daily-by-product",
-    filename: `by-product-${input.startTime}-${input.endTime}.csv`,
-    content: buildDailyByProductCsv(input),
-  },
-  {
-    key: "daily-by-referrer",
-    filename: `by-referrer-${input.startTime}-${input.endTime}.csv`,
-    content: buildDailyByReferrerCsv(input),
-  },
-  {
-    key: "countries",
-    filename: `by-location-${input.startTime}-${input.endTime}.csv`,
-    content: buildCountriesCsv(input),
-  },
-];
-
-export const downloadCsvFile = ({ filename, content }: AnalyticsCsvFile) => {
-  const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
+export const downloadCsvFile = ({ filename, build }: AnalyticsCsvFile) => {
+  const blob = new Blob([build()], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
   link.click();
   URL.revokeObjectURL(url);
-};
-
-export const downloadAnalyticsCsvs = (input: AnalyticsCsvInput) => {
-  for (const file of buildAnalyticsCsvFiles(input)) downloadCsvFile(file);
 };

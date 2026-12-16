@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { referrerLabel } from "$app/data/analytics";
 import { formatPriceCentsWithCurrencySymbol } from "$app/utils/currency";
 
 import { type AnalyticsReferrerTotals } from "$app/components/Analytics";
@@ -54,7 +55,7 @@ export const ReferrersTable = ({ data }: { data: AnalyticsReferrerTotals }) => {
           {items.length ? (
             items.slice(0, maxRowsShown).map(({ referrer, sales, views, totals, conversion }) => (
               <TableRow key={referrer}>
-                <TableCell>{referrer === "direct" ? "Direct, email, IM" : referrer}</TableCell>
+                <TableCell>{referrerLabel(referrer)}</TableCell>
                 <TableCell>{views}</TableCell>
                 <TableCell>{sales}</TableCell>
                 <TableCell>{`${(conversion * 100).toFixed(1).replace(".0", "")}%`}</TableCell>
