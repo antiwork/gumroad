@@ -342,8 +342,8 @@ export const Layout = ({
               </>
             ) : (
               <>
-                <a href={Routes.settings_payments_path()}>Connect a payout method</a> to publish this product. Until then,
-                you can still build, save, and preview it.
+                <a href={Routes.settings_payments_path()}>Connect a payout method</a> to publish this product. Until
+                then, you can still build, save, and preview it.
               </>
             )}
           </Alert>
