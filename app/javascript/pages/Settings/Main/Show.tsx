@@ -346,31 +346,32 @@ export default function MainPage() {
               onChange={(value) => updateUserSettings({ disable_review_reminders: !value })}
               disabled={isFormDisabled}
               label="Send review reminder emails to your customers"
+              dropdown={
+                <Fieldset>
+                  <FieldsetTitle>
+                    <Label htmlFor={`${uid}-review-reminder-message`}>Personal message</Label>
+                  </FieldsetTitle>
+                  <Textarea
+                    id={`${uid}-review-reminder-message`}
+                    maxLength={500}
+                    rows={3}
+                    value={form.data.user.review_reminder_message}
+                    placeholder="Your review helps me a lot. Thank you!"
+                    disabled={isFormDisabled}
+                    onChange={(e) => updateUserSettings({ review_reminder_message: e.target.value })}
+                  />
+                  <FieldsetDescription>
+                    Added to the reminder email, in your own words and in any language. Leave blank to send the standard
+                    email.
+                  </FieldsetDescription>
+                </Fieldset>
+              }
             />
             <FieldsetDescription>
               Customers receive a one-time email reminder asking them to review their purchase. Turning this off stops
               these reminders for all of your products.
             </FieldsetDescription>
           </Fieldset>
-          {!form.data.user.disable_review_reminders ? (
-            <Fieldset>
-              <FieldsetTitle>
-                <Label htmlFor={`${uid}-review-reminder-message`}>Personal message</Label>
-              </FieldsetTitle>
-              <Textarea
-                id={`${uid}-review-reminder-message`}
-                maxLength={500}
-                rows={3}
-                value={form.data.user.review_reminder_message}
-                placeholder="Add a note in your own words, in any language"
-                disabled={isFormDisabled}
-                onChange={(e) => updateUserSettings({ review_reminder_message: e.target.value })}
-              />
-              <FieldsetDescription>
-                Shown in the reminder email above the review button. Plain text, up to 500 characters.
-              </FieldsetDescription>
-            </Fieldset>
-          ) : null}
         </FormSection>
         <FormSection header={<h2>Support</h2>}>
           <Fieldset>
