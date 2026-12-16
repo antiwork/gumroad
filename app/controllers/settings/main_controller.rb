@@ -92,6 +92,7 @@ class Settings::MainController < Settings::BaseController
         :disable_comments_email,
         :disable_reviews_email,
         :disable_review_reminders,
+        :review_reminder_message,
         :support_email,
         :locale,
         :timezone,

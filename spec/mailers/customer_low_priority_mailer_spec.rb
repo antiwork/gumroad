@@ -794,6 +794,19 @@ describe CustomerLowPriorityMailer do
         expect(mail.body.encoded).to have_link("Unsubscribe")
       end
 
+      context "seller has written a review reminder message" do
+        before { purchase.seller.update!(review_reminder_message: "レビューをお願いします！\n<b>Thanks</b> <a href=\"https://evil.example\">click</a>") }
+
+        it "shows the message, escaped, above the review button" do
+          body = CustomerLowPriorityMailer.purchase_review_reminder(purchase.id).body.decoded
+          expect(body).to include("A note from #{purchase.seller.name_or_username}:")
+          expect(body).to include("レビューをお願いします！")
+          expect(body).to include("&lt;b&gt;Thanks&lt;/b&gt;")
+          expect(body).not_to include("evil.example\">click</a>")
+          expect(body.index("レビューをお願いします！")).to be < body.index("Leave a review")
+        end
+      end
+
       it "gives a guest buyer a purchase-scoped unsubscribe link that resolves without a session" do
         body = CustomerLowPriorityMailer.purchase_review_reminder(purchase.id).body.encoded
 
@@ -945,6 +958,21 @@ describe CustomerLowPriorityMailer do
       expect(mail.body.encoded).to have_link("Leave reviews", href: reviews_url)
       unsubscribe_token = mail.body.encoded[%r{/users/unsubscribe_review_reminders/([A-Za-z0-9_-]+)}, 1]
       expect(User.find_by_secure_external_id(unsubscribe_token, scope: Users::ReviewRemindersController::TOKEN_SCOPE)).to eq(order.purchaser)
+    end
+
+    context "seller has written a review reminder message" do
+      before { purchase.seller.update!(review_reminder_message: "Merci for buying!") }
+
+      it "shows the message when every reviewed purchase is from that seller" do
+        expect(CustomerLowPriorityMailer.order_review_reminder(order.id).body.decoded).to include("Merci for buying!")
+      end
+
+      it "leaves it out when the order mixes sellers" do
+        other = create(:purchase, full_name: "Buyer", email: purchase.email)
+        mixed = create(:order, purchaser: order.purchaser, purchases: [purchase, other])
+
+        expect(CustomerLowPriorityMailer.order_review_reminder(mixed.id).body.decoded).not_to include("Merci for buying!")
+      end
     end
 
     context "order has no purchaser account" do
