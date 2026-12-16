@@ -33,6 +33,10 @@ class HomeController < ApplicationController
 
   PREV_WEEK_PAYOUT_DEFAULT = "3129297"
 
+  # What creators earned in the 3D category in the 30 days ending on period_end.
+  # A dated snapshot: update both values together.
+  SELL_3D_EARNINGS = { amount_usd: 692_318, period_end: Date.new(2026, 12, 6) }.freeze
+
   # The profiles the marketing footer and nav already link to (home/shared/_footer, _nav).
   ORGANIZATION_SAME_AS = [
     "https://x.com/gumroad",
@@ -143,6 +147,26 @@ class HomeController < ApplicationController
     set_meta_tag(property: "og:url", content: saas_url)
   end
 
+  # Off for everyone until the sell_3d_page flag is on. Not in EDGE_CACHEABLE_ACTIONS:
+  # the flag can be on for one signed-in account, so a shared cache must not hold the page.
+  def sell_3d
+    e404 unless Feature.active?(:sell_3d_page, logged_in_user)
+
+    title = "Sell 3D models and assets on Gumroad"
+    description = "Sell your 3D models, assets, and tools to buyers who already shop for 3D work on Gumroad. No monthly charges."
+    set_meta_tag(title:)
+    set_meta_tag(name: "description", content: description)
+    set_meta_tag(tag_name: "link", rel: "canonical", href: sell_3d_url, head_key: "canonical")
+    set_meta_tag(property: "og:title", content: title)
+    set_meta_tag(property: "og:description", content: description)
+    set_meta_tag(property: "og:type", content: "website")
+    set_meta_tag(property: "og:url", content: sell_3d_url)
+
+    @earnings = SELL_3D_EARNINGS
+    @category_url = UrlService.discover_full_path("/3d")
+    @subcategories = sell_3d_subcategories
+  end
+
   def small_bets
     set_meta_tag(title: "Small Bets by Gumroad")
     set_meta_tag(name: "description", content: "Explore the Small Bets initiative by Gumroad. Learn, experiment, and grow with small, actionable projects.")
@@ -181,6 +205,29 @@ class HomeController < ApplicationController
                      "url" => root_url,
                      "publisher" => { "@id" => organization_id },
                    })
+    end
+
+    # The 3D category's Discover subcategories, each with the ones below it, so the page
+    # only names categories buyers can browse.
+    def sell_3d_subcategories
+      category = Taxonomy.find_by(slug: "3d", parent_id: nil)
+      return [] if category.nil?
+
+      children_by_parent_id = Taxonomy.where(parent_id: category.children.select(:id)).order(:slug).group_by(&:parent_id)
+      category.children.order(:slug).map do |child|
+        path = "/3d/#{child.slug}"
+        {
+          label: sell_3d_label(child),
+          url: UrlService.discover_full_path(path),
+          children: children_by_parent_id.fetch(child.id, []).map do |grandchild|
+            { label: sell_3d_label(grandchild), url: UrlService.discover_full_path("#{path}/#{grandchild.slug}") }
+          end,
+        }
+      end
+    end
+
+    def sell_3d_label(taxonomy)
+      Discover::TaxonomyPresenter::TAXONOMY_LABELS.fetch(taxonomy.slug, taxonomy.slug.titleize)
     end
 
     def prev_week_payout_usd
