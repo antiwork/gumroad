@@ -183,6 +183,8 @@ export type Product = {
   has_third_party_analytics: boolean;
   ppp_details: PurchasingPowerParityDetails | null;
   can_edit: boolean;
+  // The seller's own purchase is a test purchase, which the checkout accepts before the product is published.
+  viewer_is_seller?: boolean | undefined;
   // Present while the page takes waitlist signups in place of purchases. The count is only sent to the seller.
   waitlist?: { recaptcha_site_key: string | null; count: number | null } | null;
   refund_policy: RefundPolicy | null;
@@ -241,9 +243,15 @@ export const getNotForSaleMessage = (product: Product) =>
     ? "Sorry, this item is not available in your location."
     : product.quantity_remaining === 0
       ? "Sold out, please go back and pick another option."
-      : !product.is_published
+      : !product.is_published && !canTestPurchaseUnpublished(product)
         ? "This product is not currently for sale."
         : null;
+
+// Only the seller can buy an unpublished product, and that purchase is a test purchase.
+export const canTestPurchaseUnpublished = (product: Product) => !product.is_published && !!product.viewer_is_seller;
+
+export const UNPUBLISHED_TEST_PURCHASE_NOTICE =
+  "Only you can buy this product until you publish it. This is a test purchase, so we won't charge you.";
 
 export type WishlistForProduct = Wishlist & {
   selections_in_wishlist: { variant_id: string | null; recurrence: string | null; rent: boolean; quantity: number }[];
@@ -753,6 +761,10 @@ export const Product = ({
               {notForSaleMessage ? (
                 <Alert role="status" variant="warning">
                   {notForSaleMessage}
+                </Alert>
+              ) : canTestPurchaseUnpublished(product) ? (
+                <Alert role="status" variant="info">
+                  {UNPUBLISHED_TEST_PURCHASE_NOTICE}
                 </Alert>
               ) : product.native_type === "commission" ? (
                 <Alert role="status" variant="info">
