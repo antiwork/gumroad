@@ -13,13 +13,14 @@ type CsvOption = {
 const CSV_OPTIONS: CsvOption[] = [
   {
     key: "daily-by-product",
-    title: "Daily totals by product",
-    description: "Views, sales, revenue and conversion rate for each product on each date in the range.",
+    title: "Totals by product",
+    description:
+      "Views, sales, revenue and conversion rate for each product, by day. Ranges of 7 days or fewer are split by hour.",
   },
   {
     key: "daily-by-referrer",
-    title: "Daily totals by referrer",
-    description: "The same daily figures broken down by referrer source for each product.",
+    title: "Totals by referrer",
+    description: "Views, sales, revenue and conversion rate for each product, by referrer.",
   },
   {
     key: "countries",
@@ -54,7 +55,7 @@ export const ExportAnalyticsCsvPopover = ({
       <PopoverContent>
         <div className="flex flex-col gap-4">
           <h3>Download CSV</h3>
-          <div>CSVs cover the product filter and date range on screen.</div>
+          <div>Each file includes only the products and dates you've selected.</div>
           <div className="flex flex-col gap-2">
             {CSV_OPTIONS.map((option) => (
               <div key={option.key} className="flex flex-col gap-1">
