@@ -584,6 +584,19 @@ describe("saveProduct with a refund policy", () => {
     expect(data).toMatchObject({ refund_policy: { refund_approval_required: true } });
   });
 
+  it("leaves out terms changed under a policy that stays off, since the server never writes them", async () => {
+    const saved = { title: "14-day money back guarantee", max_refund_period_in_days: 14, fine_print: null };
+    const data = await save(
+      {
+        product_refund_policy_enabled: false,
+        refund_policy: { ...saved, title: "30-day money back guarantee", max_refund_period_in_days: 30 },
+      },
+      { lastSavedProductRefundPolicyEnabled: false, lastSavedRefundPolicy: saved },
+    );
+    expect(data).not.toHaveProperty("product_refund_policy_enabled");
+    expect(data).not.toHaveProperty("refund_policy");
+  });
+
   it("sends the price baseline as an amount and a currency, and the amount on a currency switch", async () => {
     const data = await save({}, { lastSavedPriceCents: 100, lastSavedCurrencyType: "eur" });
     expect(data).toMatchObject({ expected_price_cents: 100, expected_price_currency_type: "eur", price_cents: 100 });

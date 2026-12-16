@@ -796,7 +796,13 @@ export const scalarSettingsForSave = (
   if (!refundPolicyBaselineKnown || refundPolicyToggled) {
     settings.product_refund_policy_enabled = product.product_refund_policy_enabled;
   }
-  if (!refundPolicyBaselineKnown || refundPolicyToggled || refundPolicyTermsChanged) {
+  // Terms edited under a policy that stays off are never written by the server, so
+  // sending them alone would report "Changes saved!" for a save that kept nothing.
+  if (
+    !refundPolicyBaselineKnown ||
+    refundPolicyToggled ||
+    (refundPolicyTermsChanged && product.product_refund_policy_enabled)
+  ) {
     settings.refund_policy = product.refund_policy;
   }
   return settings;
