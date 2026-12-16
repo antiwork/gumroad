@@ -342,8 +342,8 @@ export const Layout = ({
               </>
             ) : (
               <>
-                You haven't connected a payout method yet, so you won't be able to publish this product for sale.{" "}
-                <a href={Routes.settings_payments_path()}>Connect a payout method</a> — it only takes a minute.
+                <a href={Routes.settings_payments_path()}>Connect a payout method</a> to publish this product. Until
+                then, you can still build, save, and preview it.
               </>
             )}
           </Alert>
