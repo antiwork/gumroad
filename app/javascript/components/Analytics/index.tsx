@@ -18,6 +18,7 @@ import { AbortError, request, ResponseError } from "$app/utils/request";
 
 import { AnalyticsLayout } from "$app/components/Analytics/AnalyticsLayout";
 import { CheckoutFunnelTable } from "$app/components/Analytics/CheckoutFunnelTable";
+import { ExportAnalyticsCsvPopover } from "$app/components/Analytics/ExportAnalyticsCsvPopover";
 import { ExportSalesPopover } from "$app/components/Analytics/ExportSalesPopover";
 import { FileDownloadsTable } from "$app/components/Analytics/FileDownloadsTable";
 import { LazySalesChart, warmSalesChart } from "$app/components/Analytics/loadChart";
@@ -437,6 +438,22 @@ const Analytics = ({
             <div className="col-span-2">
               <DateRangePicker {...dateRange} minDate={minDate} timeZone={seller_time_zone} />
             </div>
+            <ExportAnalyticsCsvPopover
+              input={
+                data
+                  ? {
+                      byReferral: data.byReferral,
+                      byState: data.byState,
+                      selectedProducts,
+                      products,
+                      stateNames: state_names,
+                      startTime,
+                      endTime,
+                      hourly,
+                    }
+                  : null
+              }
+            />
             <ExportSalesPopover />
           </>
         ) : null
