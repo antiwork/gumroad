@@ -48,7 +48,7 @@ export const ExportAnalyticsCsvPopover = ({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor>
         <PopoverTrigger asChild>
-          <Button disabled={disabled || !input}>Download analytics</Button>
+          <Button disabled={disabled || !input}>Export analytics</Button>
         </PopoverTrigger>
       </PopoverAnchor>
       <PopoverContent align="end">
