@@ -418,7 +418,7 @@ describe Settings::MainController, type: :controller, inertia: true do
 
     it "refuses a review reminder message over the limit" do
       put :update, params: { user: user_params.merge(review_reminder_message: "a" * 501) }
-      expect(flash[:alert]).to eq("Your review reminder message is too long. Please keep it under 500 characters.")
+      expect(flash[:alert]).to eq("Review reminder message is too long. Please keep it under 500 characters.")
       expect(seller.reload.review_reminder_message).to be_nil
     end
 
