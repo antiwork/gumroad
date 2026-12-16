@@ -439,7 +439,7 @@ class User < ApplicationRecord
   validate :name_does_not_impersonate_gumroad, if: :name_changed?
   validates :facebook_meta_tag, length: { maximum: MAX_LENGTH_FACEBOOK_META_TAG }
   validates :google_meta_tag, length: { maximum: MAX_LENGTH_GOOGLE_META_TAG }
-  validates :review_reminder_message, length: { maximum: MAX_LENGTH_REVIEW_REMINDER_MESSAGE, too_long: "is too long. Please keep it under #{MAX_LENGTH_REVIEW_REMINDER_MESSAGE} characters." }
+  validate :review_reminder_message_length
   validates :purchasing_power_parity_limit, allow_nil: true, numericality: { greater_than_or_equal_to: 1, less_than_or_equal_to: 100 }
 
   validates_presence_of :email, if: :email_required?
@@ -1854,6 +1854,12 @@ class User < ApplicationRecord
     end
 
   private
+    def review_reminder_message_length
+      return if review_reminder_message.to_s.length <= MAX_LENGTH_REVIEW_REMINDER_MESSAGE
+
+      errors.add(:base, "Personal message is too long. Keep it to #{MAX_LENGTH_REVIEW_REMINDER_MESSAGE} characters or fewer.")
+    end
+
     def name_does_not_impersonate_gumroad
       return unless ContentModeration::GumroadImpersonation.impersonates?(name)
       return unless ContentModeration::GumroadImpersonation.unproven_seller?(self)

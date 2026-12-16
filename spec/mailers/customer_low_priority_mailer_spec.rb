@@ -799,6 +799,7 @@ describe CustomerLowPriorityMailer do
 
         it "shows the message, escaped, above the review button" do
           body = CustomerLowPriorityMailer.purchase_review_reminder(purchase.id).body.decoded
+          expect(body).to include("A note from #{purchase.seller.name_or_username}:")
           expect(body).to include("レビューをお願いします！")
           expect(body).to include("&lt;b&gt;Thanks&lt;/b&gt;")
           expect(body).not_to include("evil.example\">click</a>")
