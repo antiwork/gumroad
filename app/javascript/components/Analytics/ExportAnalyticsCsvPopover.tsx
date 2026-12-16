@@ -20,7 +20,8 @@ const CSV_OPTIONS: CsvOption[] = [
   {
     key: "daily-by-referrer",
     title: "Download by referrer",
-    description: "Views, sales, revenue and conversion rate for each product and referrer, by day.",
+    description:
+      "Views, sales, revenue and conversion rate for each product and referrer, by day. Ranges of 7 days or fewer are split by hour.",
   },
   {
     key: "countries",
