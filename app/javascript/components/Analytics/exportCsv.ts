@@ -266,17 +266,17 @@ export const buildCountriesCsv = (input: AnalyticsCsvInput) => {
 export const buildAnalyticsCsvFiles = (input: AnalyticsCsvInput): AnalyticsCsvFile[] => [
   {
     key: "daily-by-product",
-    filename: `daily-by-product-${input.startTime}-${input.endTime}.csv`,
+    filename: `by-product-${input.startTime}-${input.endTime}.csv`,
     content: buildDailyByProductCsv(input),
   },
   {
     key: "daily-by-referrer",
-    filename: `daily-by-referrer-${input.startTime}-${input.endTime}.csv`,
+    filename: `by-referrer-${input.startTime}-${input.endTime}.csv`,
     content: buildDailyByReferrerCsv(input),
   },
   {
     key: "countries",
-    filename: `countries-${input.startTime}-${input.endTime}.csv`,
+    filename: `by-location-${input.startTime}-${input.endTime}.csv`,
     content: buildCountriesCsv(input),
   },
 ];

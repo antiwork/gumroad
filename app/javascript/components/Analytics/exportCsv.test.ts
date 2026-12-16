@@ -151,9 +151,9 @@ describe("buildCountriesCsv", () => {
 describe("buildAnalyticsCsvFiles", () => {
   it("names the three files after the range", () => {
     expect(buildAnalyticsCsvFiles(baseInput).map(({ filename }) => filename)).toEqual([
-      "daily-by-product-2026-12-14-2026-12-15.csv",
-      "daily-by-referrer-2026-12-14-2026-12-15.csv",
-      "countries-2026-12-14-2026-12-15.csv",
+      "by-product-2026-12-14-2026-12-15.csv",
+      "by-referrer-2026-12-14-2026-12-15.csv",
+      "by-location-2026-12-14-2026-12-15.csv",
     ]);
   });
 });
