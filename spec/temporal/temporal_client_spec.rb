@@ -4,6 +4,18 @@ require "spec_helper"
 require "temporalio/testing"
 
 describe TemporalClient do
+  describe ".ping" do
+    it "sets a workflow deadline even if no worker polls the queue" do
+      client = instance_double(Temporalio::Client)
+      allow(described_class).to receive(:instance).and_return(client)
+
+      expect(client).to receive(:execute_workflow).with(
+        PingWorkflow, id: start_with("ping-"), task_queue: described_class.task_queue, execution_timeout: 60
+      )
+      described_class.ping
+    end
+  end
+
   describe ".wait_for_server" do
     it "retries with doubling delays until the server accepts the connection" do
       client = instance_double(Temporalio::Client)

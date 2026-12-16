@@ -17,6 +17,9 @@ Everything lives in `app/temporal/`:
 and `bin/dev` starts `bin/temporal-worker` with the other processes. The worker waits for the
 server if it isn't up yet.
 
+Run `TemporalClient.ping` in the Rails console. It returns the worker's revision and hostname.
+If no worker polls the queue, the workflow times out after one minute.
+
 ## Preview apps
 
 Every preview app runs its own worker against the shared staging server, in its own namespace,
@@ -42,9 +45,11 @@ The worker enforces most of this: a workflow that makes an illegal call fails it
 running it.
 
 Activities can run more than once, because a timed-out or failed attempt is retried, so make them
-idempotent. Pass IDs between steps rather than Active Record objects. Activities that run longer
-than a few seconds should call `Temporalio::Activity::Context.current.heartbeat` so a dead worker
-is noticed quickly.
+idempotent. Pass IDs between steps rather than Active Record objects.
+
+For long activities, set `heartbeat_timeout` on `Temporalio::Workflow.execute_activity`.
+Call `Temporalio::Activity::Context.current.heartbeat` more often than that interval.
+Without a heartbeat timeout, Temporal cannot detect a missed heartbeat.
 
 ## Testing
 

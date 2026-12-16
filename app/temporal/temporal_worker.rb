@@ -25,14 +25,18 @@ class TemporalWorker
   end
 
   def build
+    # Staging raises the pool to at least 10, even for a preview that requests two connections.
+    pool_size = ActiveRecord::Base.connection_pool.size
+    requested_size = ENV["DB_POOL_SIZE"].to_i
+    activity_slots = requested_size.positive? ? [pool_size, requested_size].min : pool_size
+
     Temporalio::Worker.new(
       client: @client,
       task_queue: @task_queue,
       workflows: WORKFLOWS,
       activities: ACTIVITIES,
       interceptors: [RailsExecutorInterceptor.new],
-      # Each running activity can hold a database connection.
-      tuner: Temporalio::Worker::Tuner.create_fixed(activity_slots: ActiveRecord::Base.connection_pool.size),
+      tuner: Temporalio::Worker::Tuner.create_fixed(activity_slots:),
       graceful_shutdown_period: GRACEFUL_SHUTDOWN_PERIOD.to_i
     )
   end

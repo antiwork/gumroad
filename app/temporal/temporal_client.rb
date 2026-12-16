@@ -8,6 +8,7 @@ module TemporalClient
 
   MAX_CONNECT_RETRY_DELAY = 1.minute
   REGISTERED_NAMESPACE_RETENTION = 3.days
+  PING_TIMEOUT = 1.minute
 
   # Built on first use, not at boot, so no forked Puma worker inherits the SDK's runtime threads.
   def self.instance
@@ -22,6 +23,10 @@ module TemporalClient
 
   def self.task_queue
     GlobalConfig.get("TEMPORAL_TASK_QUEUE", "gumroad")
+  end
+
+  def self.ping
+    instance.execute_workflow(PingWorkflow, id: "ping-#{SecureRandom.uuid}", task_queue:, execution_timeout: PING_TIMEOUT.to_i)
   end
 
   # Retrying here is cheaper than exiting: a restarted worker boots Rails again.

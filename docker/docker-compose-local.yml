@@ -45,7 +45,21 @@ services:
     image: temporalio/temporal:1.10.2
     # Root because the named volume mounts in root-owned.
     user: root
-    command: [ "server", "start-dev", "--ip", "0.0.0.0", "--namespace", "gumroad", "--db-filename", "/data/temporal.db" ]
+    command:
+      - server
+      - start-dev
+      - --ip
+      - "0.0.0.0"
+      - --namespace
+      - gumroad
+      - --namespace
+      - gumroad_lane1
+      - --namespace
+      - gumroad_lane2
+      - --namespace
+      - gumroad_lane3
+      - --db-filename
+      - /data/temporal.db
     ports:
       - "7233:7233" # gRPC
       - "8233:8233" # Web UI

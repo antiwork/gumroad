@@ -14,7 +14,7 @@ describe TemporalWorker do
   def run_workflow(workflow)
     task_queue = "test-#{SecureRandom.uuid}"
     TemporalWorker.new(client: @env.client, task_queue:).build.run do
-      @env.client.execute_workflow(workflow, id: "test-#{SecureRandom.uuid}", task_queue:)
+      @env.client.execute_workflow(workflow, id: "test-#{SecureRandom.uuid}", task_queue:, execution_timeout: 30)
     end
   end
 
@@ -39,10 +39,35 @@ describe TemporalWorker do
     expect(run_workflow(ExecutorCheckWorkflow)).to be(true)
   end
 
-  it "runs no more activities at once than the database pool has connections" do
-    worker = TemporalWorker.new(client: @env.client, task_queue: "test").build
+  describe "activity concurrency" do
+    subject(:slots) do
+      worker = TemporalWorker.new(client: @env.client, task_queue: "test").build
+      worker.options.tuner.activity_slot_supplier.slots
+    end
 
-    expect(worker.options.tuner.activity_slot_supplier.slots).to eq(ActiveRecord::Base.connection_pool.size)
+    before do
+      allow(ActiveRecord::Base.connection_pool).to receive(:size).and_return(10)
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("DB_POOL_SIZE").and_return(requested_size)
+    end
+
+    context "when staging raises the pool above the requested size" do
+      let(:requested_size) { "2" }
+
+      it { is_expected.to eq(2) }
+    end
+
+    context "when the request exceeds the pool size" do
+      let(:requested_size) { "20" }
+
+      it { is_expected.to eq(10) }
+    end
+
+    context "without a requested size" do
+      let(:requested_size) { nil }
+
+      it { is_expected.to eq(10) }
+    end
   end
 
   describe ".start" do
