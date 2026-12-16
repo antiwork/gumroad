@@ -3,6 +3,7 @@ import * as React from "react";
 import { formatPriceCentsWithCurrencySymbol } from "$app/utils/currency";
 
 import { type AnalyticsReferrerTotals } from "$app/components/Analytics";
+import { referrerLabel } from "$app/components/Analytics/referrerLabel";
 import { Button } from "$app/components/Button";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "$app/components/ui/Table";
 import { useClientSortingTableDriver } from "$app/components/useSortingTableDriver";
@@ -54,7 +55,7 @@ export const ReferrersTable = ({ data }: { data: AnalyticsReferrerTotals }) => {
           {items.length ? (
             items.slice(0, maxRowsShown).map(({ referrer, sales, views, totals, conversion }) => (
               <TableRow key={referrer}>
-                <TableCell>{referrer === "direct" ? "Direct, email, IM" : referrer}</TableCell>
+                <TableCell>{referrerLabel(referrer)}</TableCell>
                 <TableCell>{views}</TableCell>
                 <TableCell>{sales}</TableCell>
                 <TableCell>{`${(conversion * 100).toFixed(1).replace(".0", "")}%`}</TableCell>

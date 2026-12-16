@@ -393,6 +393,28 @@ describe "Sales analytics", :js, :sidekiq_inline, :elasticsearch_wait_for_refres
       expect(last_quarter_text).not_to eq(initial_date_picker_text)
       expect(last_quarter_text).not_to eq(this_quarter_text)
     end
+
+    it "enables the analytics CSVs when the date range has views and sales" do
+      visit sales_dashboard_path(from: "2023-12-01", to: "2023-12-31")
+
+      select_disclosure "Export analytics" do
+        expect(page).to have_text("Views, sales and revenue for the products and dates you've selected.")
+        expect(page).to have_button("Products by day", disabled: false)
+        expect(page).to have_button("Referrers by day", disabled: false)
+        expect(page).to have_button("Locations", disabled: false)
+      end
+    end
+
+    it "disables the analytics CSVs when the date range has no views or sales" do
+      visit sales_dashboard_path(from: "2023-11-01", to: "2023-11-30")
+
+      select_disclosure "Export analytics" do
+        expect(page).to have_text("No analytics for these products in this date range.")
+        expect(page).to have_button("Products by day", disabled: true)
+        expect(page).to have_button("Referrers by day", disabled: true)
+        expect(page).to have_button("Locations", disabled: true)
+      end
+    end
   end
 
   context "with many differrent referrers" do
