@@ -121,7 +121,7 @@ describe PiracyReports::ScreenService do
 
     it "declines when the reported host became a seller's custom domain after the report was filed" do
       report
-      create(:custom_domain, domain: "example.net")
+      create(:custom_domain, domain: "example.net", state: "verified")
 
       expect(call(pass_params)).to be_success
       expect(report.reload).to have_attributes(state: "declined", screening_checks: hash_including("rails" => [PiracyReport::HOSTED_ON_GUMROAD_ERROR]))
