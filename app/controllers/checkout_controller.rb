@@ -9,37 +9,7 @@ class CheckoutController < ApplicationController
   before_action :process_cart_id_param, only: [:show]
 
   def show
-    cart_presenter = CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cookies[:_gumroad_guid])
-    checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip)
-    # Keep this cache request-scoped; callers can reuse presenters across product state changes.
-    arrival_props = nil
-    load_arrival_props = -> { arrival_props ||= checkout_presenter.checkout_arrival_props(params: checkout_params) }
-    rendered_products = checkout_rendered_products(cart_presenter.cart, checkout_presenter.checkout_seller_context(arrival_props: load_arrival_props.call))
-    set_checkout_analytics_meta_tags(rendered_products)
-    record_checkout_page_view(rendered_products)
-    render inertia: "Checkout/Show", props: {
-      # A legacy /checkout link whose tier is closed or sold out adds no line, so the page says why.
-      # In the page rather than as a flash: a toast floats over the Checkout heading on a narrow
-      # viewport. The page strips the link's params after the first render, so it shows once rather
-      # than on every cart save.
-      sold_out_arrival: -> { checkout_presenter.sold_out_arrival_notice(params: checkout_params) },
-      owned_in_cart: -> { checkout_presenter.owned_products_in_cart(cart: cart_presenter.cart) },
-      cart: -> { cart_presenter.cart_props },
-      # The in-app browser notice's "Copy link" copies this. The page strips its own query string
-      # after the first render, so the address bar is a bare /checkout, which is an empty cart in the
-      # browser the buyer pastes it into. A `cart_id` link carries the cart there (see
-      # process_cart_id_param). Depends on the cart, so the cart save re-requests it.
-      cart_share_url: -> { cart_share_url(cart_presenter.cart) },
-      checkout: -> { checkout_presenter.checkout_props(params: checkout_params, browser_guid: cookies[:_gumroad_guid], cart: cart_presenter.cart, arrival_props: load_arrival_props.call) },
-      # Depends on the cart's contents, so the page re-requests just this prop after every cart
-      # edit (see the debounced cart save in pages/Checkout/Show.tsx). Kept out of `checkout` so
-      # that refresh doesn't recompute country lists and wishlists as well.
-      checkout_payment: -> { checkout_presenter.checkout_payment_props(params: checkout_params, cart: cart_presenter.cart) },
-      recommended_products: InertiaRails.optional { recommended_products },
-      recommendations_above_payment_form: -> { RecommendedProducts::CheckoutExperiment.phone_placement_treatment?(cookies[:_gumroad_guid]) },
-      stripe_fonts_css_source: SellerProfile.seller_fonts_css_source,
-      checkout_style: -> { sole_seller_checkout_style(rendered_products) },
-    }
+    render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cookies[:_gumroad_guid]))
   end
 
   def update
@@ -60,6 +30,7 @@ class CheckoutController < ApplicationController
       return redirect_to checkout_path, alert: "A product in your cart is missing. Refresh the page and try again."
     end
 
+    cart = nil
     ActiveRecord::Base.transaction do
       browser_guid = cookies[:_gumroad_guid]
       cart = Cart.fetch_by(user: logged_in_user, browser_guid:) || Cart.new(user: logged_in_user, browser_guid:)
@@ -132,7 +103,12 @@ class CheckoutController < ApplicationController
       cart.alive_cart_products.where.not(id: updated_cart_products.map(&:id)).find_each { _1.mark_deleted(validate: false) }
     end
 
-    redirect_to checkout_path, status: :see_other
+    # The page saves through Inertia and reads back `cart` and `checkout_payment`: answer from the
+    # cart just written rather than redirecting to a GET that looks it up again by cookie (see
+    # render_checkout). A plain form post still gets the redirect.
+    return redirect_to checkout_path, status: :see_other unless request.inertia?
+
+    render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cart.browser_guid, cart: cart.reload))
   rescue ActiveRecord::RecordInvalid, ActiveRecord::Deadlocked => e
     # Buyers occasionally submit absurd quantities or prices (for example by mashing digits)
     # that exceed the database column limits. Those are rejected by CartProduct's numericality
@@ -145,6 +121,45 @@ class CheckoutController < ApplicationController
   end
 
   private
+    # Renders the page from the cart the caller resolved. The cart save hands in the cart it just
+    # wrote instead of redirecting to `show`, because `show` finds the cart again by the
+    # `_gumroad_guid` cookie: a guest checkout framed on a seller's site (the widget's overlay) is a
+    # third-party context where the browser may not send that cookie, so the redirected GET found no
+    # cart, returned `cart: null` and an empty-cart `checkout_payment`, and the payment form remounted
+    # in the wrong currency (gp#6033).
+    def render_checkout(cart_presenter)
+      checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip)
+      # Keep this cache request-scoped; callers can reuse presenters across product state changes.
+      arrival_props = nil
+      load_arrival_props = -> { arrival_props ||= checkout_presenter.checkout_arrival_props(params: checkout_params) }
+      rendered_products = checkout_rendered_products(cart_presenter.cart, checkout_presenter.checkout_seller_context(arrival_props: load_arrival_props.call))
+      set_checkout_analytics_meta_tags(rendered_products)
+      record_checkout_page_view(rendered_products)
+      render inertia: "Checkout/Show", props: {
+        # A legacy /checkout link whose tier is closed or sold out adds no line, so the page says why.
+        # In the page rather than as a flash: a toast floats over the Checkout heading on a narrow
+        # viewport. The page strips the link's params after the first render, so it shows once rather
+        # than on every cart save.
+        sold_out_arrival: -> { checkout_presenter.sold_out_arrival_notice(params: checkout_params) },
+        owned_in_cart: -> { checkout_presenter.owned_products_in_cart(cart: cart_presenter.cart) },
+        cart: -> { cart_presenter.cart_props },
+        # The in-app browser notice's "Copy link" copies this. The page strips its own query string
+        # after the first render, so the address bar is a bare /checkout, which is an empty cart in the
+        # browser the buyer pastes it into. A `cart_id` link carries the cart there (see
+        # process_cart_id_param). Depends on the cart, so the cart save re-requests it.
+        cart_share_url: -> { cart_share_url(cart_presenter.cart) },
+        checkout: -> { checkout_presenter.checkout_props(params: checkout_params, browser_guid: cookies[:_gumroad_guid], cart: cart_presenter.cart, arrival_props: load_arrival_props.call) },
+        # Depends on the cart's contents, so the page re-requests just this prop after every cart
+        # edit (see the debounced cart save in pages/Checkout/Show.tsx). Kept out of `checkout` so
+        # that refresh doesn't recompute country lists and wishlists as well.
+        checkout_payment: -> { checkout_presenter.checkout_payment_props(params: checkout_params, cart: cart_presenter.cart) },
+        recommended_products: InertiaRails.optional { recommended_products },
+        recommendations_above_payment_form: -> { RecommendedProducts::CheckoutExperiment.phone_placement_treatment?(cookies[:_gumroad_guid]) },
+        stripe_fonts_css_source: SellerProfile.seller_fonts_css_source,
+        checkout_style: -> { sole_seller_checkout_style(rendered_products) },
+      }
+    end
+
     # Only full page loads: every cart edit re-requests `checkout_payment` as a partial reload.
     def record_checkout_page_view(rendered_products)
       return if request.headers["X-Inertia-Partial-Data"].present? || is_bot? || impersonating_user&.id
