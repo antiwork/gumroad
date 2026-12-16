@@ -1,9 +1,9 @@
 import * as React from "react";
 
-import { referrerLabel } from "$app/data/analytics";
 import { formatPriceCentsWithCurrencySymbol } from "$app/utils/currency";
 
 import { type AnalyticsReferrerTotals } from "$app/components/Analytics";
+import { referrerLabel } from "$app/components/Analytics/referrerLabel";
 import { Button } from "$app/components/Button";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "$app/components/ui/Table";
 import { useClientSortingTableDriver } from "$app/components/useSortingTableDriver";

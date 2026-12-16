@@ -1,11 +1,8 @@
 import { addDays, lightFormat, parseISO } from "date-fns";
 
-import {
-  referrerLabel,
-  type AnalyticsDataByReferral,
-  type AnalyticsDataByState,
-  type LocationDataValue,
-} from "$app/data/analytics";
+import { type AnalyticsDataByReferral, type AnalyticsDataByState, type LocationDataValue } from "$app/data/analytics";
+
+import { referrerLabel } from "$app/components/Analytics/referrerLabel";
 
 export type AnalyticsCsvInput = {
   byReferral: AnalyticsDataByReferral;
