@@ -160,9 +160,10 @@ class CheckoutController < ApplicationController
       }
     end
 
-    # Only full page loads: every cart edit re-requests `checkout_payment` as a partial reload.
+    # Only full page loads: every cart edit re-requests `checkout_payment` as a partial reload, and
+    # a cart save renders the page too.
     def record_checkout_page_view(rendered_products)
-      return if request.headers["X-Inertia-Partial-Data"].present? || is_bot? || impersonating_user&.id
+      return if !request.get? || request.headers["X-Inertia-Partial-Data"].present? || is_bot? || impersonating_user&.id
 
       CheckoutPageViewRecorder.new(
         permalinks: rendered_products.map { _1[:cart_key].first },
