@@ -51,9 +51,8 @@ export const ExportAnalyticsCsvPopover = ({
           <Button disabled={disabled || !input}>Download CSV</Button>
         </PopoverTrigger>
       </PopoverAnchor>
-      <PopoverContent>
-        <div className="flex flex-col gap-4">
-          <h3>Download CSV</h3>
+      <PopoverContent align="end">
+        <div className="flex max-w-[300px] flex-col gap-4">
           <div>
             Each file includes only the products and dates you've selected. If you pick 7 days or fewer, the product and
             referrer files show each hour.
