@@ -68,6 +68,7 @@ type MainPageProps = {
     disable_comments_email: boolean;
     disable_reviews_email: boolean;
     disable_review_reminders: boolean;
+    review_reminder_message: string;
     show_nsfw_products: boolean;
     disable_affiliate_requests: boolean;
     seller_refund_policy: {
@@ -351,6 +352,25 @@ export default function MainPage() {
               these reminders for all of your products.
             </FieldsetDescription>
           </Fieldset>
+          {!form.data.user.disable_review_reminders ? (
+            <Fieldset>
+              <FieldsetTitle>
+                <Label htmlFor={`${uid}-review-reminder-message`}>Personal message</Label>
+              </FieldsetTitle>
+              <Textarea
+                id={`${uid}-review-reminder-message`}
+                maxLength={500}
+                rows={3}
+                value={form.data.user.review_reminder_message}
+                placeholder="Add a note in your own words, in any language"
+                disabled={isFormDisabled}
+                onChange={(e) => updateUserSettings({ review_reminder_message: e.target.value })}
+              />
+              <FieldsetDescription>
+                Shown in the reminder email above the review button. Plain text, up to 500 characters.
+              </FieldsetDescription>
+            </Fieldset>
+          ) : null}
         </FormSection>
         <FormSection header={<h2>Support</h2>}>
           <Fieldset>

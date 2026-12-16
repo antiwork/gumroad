@@ -385,6 +385,7 @@ class CustomerLowPriorityMailer < ApplicationMailer
     @title = "Liked #{@product_name}? Give it a review!"
     @unsub_link = review_reminder_unsubscribe_url(@purchase.purchaser, @purchase.email, purchase: @purchase)
     @purchaser_name = @purchase.full_name.presence || @purchase.purchaser&.name&.presence
+    @seller_message = @purchase.seller.review_reminder_message.presence
 
     # For a bundle, the reminder is about reviewing the bundle itself. The bundle's
     # download page can't be used here because it redirects to the library, which has
@@ -427,6 +428,9 @@ class CustomerLowPriorityMailer < ApplicationMailer
     @title = "Liked your order? Leave some reviews!"
     @purchaser_name = recipient_purchase.full_name.presence || purchaser&.name&.presence
     @review_url = reviews_url
+    # An order can mix sellers; one seller's note would read as if it spoke for the others.
+    sellers = reviewable.map(&:seller).uniq
+    @seller_message = sellers.one? ? sellers.first.review_reminder_message.presence : nil
     email = purchaser&.email || recipient_purchase.email
     @unsub_link = review_reminder_unsubscribe_url(purchaser, email, purchase: recipient_purchase)
 
