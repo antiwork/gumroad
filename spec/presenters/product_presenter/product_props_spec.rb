@@ -133,6 +133,7 @@ describe ProductPresenter::ProductProps do
               has_third_party_analytics: false,
               ppp_details: nil,
               can_edit: false,
+              viewer_is_seller: false,
               waitlist: nil,
               refund_policy: {
                 title: "30-day money back guarantee",
@@ -235,6 +236,33 @@ describe ProductPresenter::ProductProps do
 
           it "sets can_edit to false" do
             expect(presenter.props(seller_custom_domain_url: nil, request:, pundit_user:)[:product][:can_edit]).to eq(false)
+          end
+
+          it "sets viewer_is_seller to false" do
+            expect(presenter.props(seller_custom_domain_url: nil, request:, pundit_user:)[:product][:viewer_is_seller]).to eq(false)
+          end
+        end
+
+        context "when the seller views the product" do
+          let(:pundit_user) { SellerContext.new(user: seller, seller:) }
+
+          it "sets viewer_is_seller to true" do
+            expect(presenter.props(seller_custom_domain_url: nil, request:, pundit_user:)[:product][:viewer_is_seller]).to eq(true)
+          end
+        end
+
+        context "when a team member who can edit views the product" do
+          let(:admin_for_seller) { create(:user) }
+          let(:pundit_user) { SellerContext.new(user: admin_for_seller, seller:) }
+
+          before do
+            create(:team_membership, user: admin_for_seller, seller:, role: TeamMembership::ROLE_ADMIN)
+          end
+
+          it "sets can_edit to true and viewer_is_seller to false, because the checkout takes only the seller's own purchase as a test purchase" do
+            product_props = presenter.props(seller_custom_domain_url: nil, request:, pundit_user:)[:product]
+            expect(product_props[:can_edit]).to eq(true)
+            expect(product_props[:viewer_is_seller]).to eq(false)
           end
         end
 
@@ -437,6 +465,7 @@ describe ProductPresenter::ProductProps do
               has_third_party_analytics: false,
               ppp_details: nil,
               can_edit: false,
+              viewer_is_seller: false,
               waitlist: nil,
               refund_policy: {
                 title: product.user.refund_policy.title,

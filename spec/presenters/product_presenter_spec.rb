@@ -173,6 +173,7 @@ describe ProductPresenter do
             has_third_party_analytics: false,
             ppp_details: nil,
             can_edit: false,
+            viewer_is_seller: false,
             waitlist: nil,
             refund_policy: {
               title: "30-day money back guarantee",
