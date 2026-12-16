@@ -13,19 +13,19 @@ type CsvOption = {
 const CSV_OPTIONS: CsvOption[] = [
   {
     key: "daily-by-product",
-    title: "Totals by product",
+    title: "Download by product",
     description:
       "Views, sales, revenue and conversion rate for each product, by day. Ranges of 7 days or fewer are split by hour.",
   },
   {
     key: "daily-by-referrer",
-    title: "Totals by referrer",
-    description: "Views, sales, revenue and conversion rate for each product, by referrer.",
+    title: "Download by referrer",
+    description: "Views, sales, revenue and conversion rate for each product and referrer, by day.",
   },
   {
     key: "countries",
-    title: "Locations by product",
-    description: "Views, sales and revenue by country (and US state) for the whole range.",
+    title: "Download by location",
+    description: "Views, sales and revenue for each product, by country and US state, for the whole date range.",
   },
 ];
 
