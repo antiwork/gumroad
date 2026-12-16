@@ -16,6 +16,7 @@ module Affiliate::AudienceMember
     # See Purchase::AudienceMember#add_to_audience_member_details for the race and the `.lock`
     # requirement on retry.
     member = retried ? AudienceMember.lock.find_or_initialize_by(email: affiliate_user.email, seller:) : AudienceMember.find_or_initialize_by(email: affiliate_user.email, seller:)
+    member.details ||= {}
     return if member.details["affiliates"]&.any? { _1["id"] == id && _1["product_id"] == product_id }
 
     member.details["affiliates"] ||= []
@@ -38,7 +39,7 @@ module Affiliate::AudienceMember
     member = AudienceMember.find_by(email: affiliate_user.email, seller:)
     return if member.nil?
 
-    member.details["affiliates"]&.delete_if { _1["id"] == id && _1["product_id"] == product_id }
+    member.details&.dig("affiliates")&.delete_if { _1["id"] == id && _1["product_id"] == product_id }
     member.valid? ? member.save! : member.destroy!
   rescue ActiveRecord::LockWaitTimeout => e
     ErrorNotifier.notify(e)
@@ -63,6 +64,7 @@ module Affiliate::AudienceMember
 
       retried ||= false
       member = retried ? AudienceMember.lock.find_or_initialize_by(email: affiliate_user.email, seller:) : AudienceMember.find_or_initialize_by(email: affiliate_user.email, seller:)
+      member.details ||= {}
       member.details["affiliates"] ||= []
       product_affiliates.each do
         product_id = _1.link_id
@@ -84,7 +86,7 @@ module Affiliate::AudienceMember
       member = AudienceMember.find_by(email: affiliate_user.email, seller:)
       return if member.nil?
 
-      member.details["affiliates"]&.delete_if { _1["id"] == id }
+      member.details&.dig("affiliates")&.delete_if { _1["id"] == id }
       member.valid? ? member.save! : member.destroy!
     rescue ActiveRecord::LockWaitTimeout => e
       ErrorNotifier.notify(e)

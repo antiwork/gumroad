@@ -205,6 +205,10 @@ class UrlRedirectsController < ApplicationController
     (subtitle_file = product_file.subtitle_files.alive.find_by_external_id(params[:subtitle_file_id])) || e404
 
     redirect_to @url_redirect.signed_video_url(subtitle_file), allow_other_host: true
+  rescue Aws::S3::Errors::NotFound
+    # The stored subtitle file is gone from S3 — a 404, as subtitle_file_vtt below already returns
+    # for the same row, instead of a 500.
+    e404
   end
 
   # Serves a subtitle file to the video player as WebVTT with explicit cue

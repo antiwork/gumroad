@@ -329,6 +329,15 @@ RSpec.describe Follower do
       expect(member).to be_nil
     end
 
+    it "removes the audience member when details were cleared by GDPR erasure" do
+      follower = create(:active_follower)
+      member = AudienceMember.find_by!(email: follower.email, seller: follower.user)
+      member.update_columns(details: nil)
+
+      expect { follower.mark_deleted! }.not_to raise_error
+      expect(AudienceMember.find_by(email: follower.email, seller: follower.user)).to be_nil
+    end
+
     it "recreates audience member when changing email" do
       follower = create(:active_follower)
       old_email = follower.email

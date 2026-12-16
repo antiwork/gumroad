@@ -61,14 +61,18 @@ class TranscodedVideo < ApplicationRecord
     self.last_accessed_at ||= Time.current
   end
 
+  # A row stores its HLS folder until the transcode completes, then the folder's index.m3u8, and the S3 cleanup
+  # deletes the whole folder. So any alive row in the same folder still uses these files, whichever form it stores.
   def has_alive_duplicate_files?
-    TranscodedVideo.alive.where(transcoded_video_key:).exists?
+    hls_folder = transcoded_video_key.delete_suffix("index.m3u8")
+    TranscodedVideo.alive.where(transcoded_video_key: [hls_folder, "#{hls_folder}index.m3u8"]).exists?
   end
 
   def mark_deleted!
     super
 
-    if streamable&.is_transcoded_for_hls? && !has_alive_duplicate_files?
+    # An unfinished transcode protects the shared folder but cannot serve a playlist.
+    if streamable&.is_transcoded_for_hls? && !streamable.completed_hls_rendition?
       streamable.update!(is_transcoded_for_hls: false)
     end
   end

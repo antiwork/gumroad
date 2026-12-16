@@ -858,6 +858,38 @@ describe Api::Internal::Admin::PurchasesController do
         expect(response.parsed_body["success"]).to be(true)
       end
 
+      describe "when a partial refund amount arrives under a name the endpoint does not read" do
+        %w[amount refund_amount refund_amount_cents].each do |key|
+          it "returns 422 for #{key} instead of refunding the whole purchase" do
+            expect(purchase).not_to receive(:refund!)
+
+            post :refund, params: params.merge(key => "18.50")
+
+            expect(response).to have_http_status(:unprocessable_entity)
+            expect(response.parsed_body["success"]).to be(false)
+            expect(response.parsed_body["message"]).to include("amount_cents", key)
+          end
+        end
+
+        it "still refunds in full when no amount is sent at all" do
+          expect(purchase).to receive(:refund!).with(refunding_user_id: admin_user.id, amount: nil, reason: "Refund requested by the buyer").and_return(true)
+
+          post :refund, params: params
+
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["success"]).to be(true)
+        end
+
+        it "returns 422 before the seller approval hold, so no refund request is opened" do
+          allow(PurchaseRefundRequest).to receive(:awaiting_seller_approval?).and_return(true)
+
+          expect { post :refund, params: params.merge(amount: "18.50") }.not_to change(PurchaseRefundRequest, :count)
+
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(response.parsed_body["held_for_seller_approval"]).to be_nil
+        end
+      end
+
       it "passes amount_cents equal to the full price through to refund! (model short-circuits to a full refund)" do
         expect(purchase).to receive(:refund!).with(refunding_user_id: admin_user.id, amount: 10.0, reason: "Refund requested by the buyer").and_return(true)
 

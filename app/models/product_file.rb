@@ -73,7 +73,13 @@ class ProductFile < ApplicationRecord
             check_for_column: false
 
   validates_presence_of :url
-  validates :isbn, isbn: true, allow_nil: true, if: :supports_isbn?
+  # Only the save that writes the ISBN has to be right: a row that already holds an ISBN the
+  # grammar rejects (stored before #6102 tightened IsbnValidator) would otherwise fail every
+  # later save of itself, including a save that only flips a flag — the bulk
+  # Product::DisableDownloadsForAllFiles re-saves each file and answered 422 for the whole
+  # product. A new row and a changed value are still validated; a seller fixing a bad ISBN
+  # still has to send a valid one.
+  validates :isbn, isbn: true, allow_nil: true, if: -> { supports_isbn? && (new_record? || will_save_change_to_isbn?) }
   validates :isbn, absence: { unless: :supports_isbn? }
 
   validate :valid_url?, on: :create
@@ -284,6 +290,15 @@ class ProductFile < ApplicationRecord
     return url if external_link?
 
     safe_signed_download_url(s3_key, filename_with_extension, is_video: streamable?)
+  end
+
+  # A signed URL for a stored object, or nil when the object is gone from S3. Callers that build a
+  # list (as_json, subtitle_files_for_mobile, the buyer download page) drop the entry instead of
+  # failing the whole response for one missing object.
+  def safe_signed_download_url(s3_key, s3_filename, is_video: false)
+    signed_download_url_for_s3_key_and_filename(s3_key, s3_filename, is_video:)
+  rescue Aws::S3::Errors::NotFound
+    nil
   end
 
   # Files that can be read in the browser's built-in reader (the /read page).
@@ -561,12 +576,6 @@ class ProductFile < ApplicationRecord
   end
 
   private
-    def safe_signed_download_url(s3_key, s3_filename, is_video: false)
-      signed_download_url_for_s3_key_and_filename(s3_key, s3_filename, is_video:)
-    rescue Aws::S3::Errors::NotFound
-      nil
-    end
-
     def classify_product_taxonomy_attributes
       Discover::TaxonomyAttributeClassifier.classify!(link)
     end

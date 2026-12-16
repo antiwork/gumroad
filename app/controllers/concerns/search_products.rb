@@ -101,6 +101,14 @@ module SearchProducts
         search_params[key] = scalar_search_value(search_params[key]) if search_params.key?(key)
       end
 
+      # `taxonomy_id` is a `long` in the products index, and search_options passes the value
+      # straight into a `terms` clause. A non-numeric value (including the empty string a
+      # section link sends when no category is chosen) makes Elasticsearch reject the whole
+      # query with 400 → public 500. Drop it so the search runs unfiltered by category.
+      if search_params.key?(:taxonomy_id) && !search_params[:taxonomy_id].to_s.match?(/\A\d+\z/)
+        search_params[:taxonomy_id] = nil
+      end
+
       # Discover and product search split this on "/"; `?taxonomy[]=x` would otherwise 500.
       search_params[:taxonomy] = scalar_search_value(search_params[:taxonomy])&.to_s if search_params.key?(:taxonomy)
 

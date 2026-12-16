@@ -105,6 +105,9 @@ import { useRunOnce } from "$app/components/useRunOnce";
 
 type CheckoutIndexPageProps = {
   cart: CartState | null;
+  // A /checkout?cart_id= link to this cart, for the in-app browser notice's "Copy link". Null while
+  // the cart has no saved line yet (a guest's first render, before the first cart save).
+  cart_share_url?: string | null;
   recommended_products?: CardProduct[]; // InertiaRails.optional prop, loaded after determining screen size
   recommendations_above_payment_form?: boolean;
   // Optional because partial reloads can omit a prop that full renders always include.
@@ -1002,7 +1005,7 @@ const CheckoutIndexPage = () => {
       // Asking for it in the same request means there is no window where the persisted cart and
       // the payment configuration on screen describe different carts. checkout_style rides along
       // for the same reason: branding cannot outlive a one-to-mixed-seller transition.
-      only: ["cart", "flash", "checkout_payment", "checkout_style", "owned_in_cart"],
+      only: ["cart", "cart_share_url", "flash", "checkout_payment", "checkout_style", "owned_in_cart"],
       preserveUrl: true,
       preserveScroll: true,
       // The generation is captured when the save is issued, so this refuses exactly the saves that
@@ -1068,9 +1071,13 @@ const CheckoutIndexPage = () => {
   const debouncedSaveCartStateRef = React.useRef(debouncedSaveCartState);
   debouncedSaveCartStateRef.current = debouncedSaveCartState;
 
+  // The arrival link, kept for "Copy link" until the first cart save mints a cart link: the strip
+  // below leaves a bare /checkout in the address bar, which is an empty cart in another browser.
+  const [arrivalUrl, setArrivalUrl] = React.useState<string | null>(null);
   // Clean URL params after initial render to avoid stale URL references during Inertia updates
   useRunOnce(() => {
     const url = new URL(window.location.href);
+    if ([...url.searchParams.keys()].some((key) => key !== "_gl")) setArrivalUrl(url.toString());
     const searchParams = new URLSearchParams([...url.searchParams].filter(([key]) => key === "_gl"));
     url.search = searchParams.toString();
     router.replace({ url: url.toString(), preserveState: true, preserveScroll: true });
@@ -1219,6 +1226,7 @@ const CheckoutIndexPage = () => {
             recommendationsAbovePaymentForm={props.recommendations_above_payment_form ?? false}
             soldOutArrival={props.sold_out_arrival ?? null}
             ownedInCart={props.owned_in_cart ?? []}
+            shareUrl={props.cart_share_url ?? arrivalUrl}
           />
         </CheckoutThemeProvider>
       )}

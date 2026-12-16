@@ -1768,6 +1768,37 @@ describe ProductFile do
           expect(product_file.errors.full_messages).to include("Isbn must be blank")
         end
       end
+
+      context "when the row already holds an ISBN the validator rejects" do
+        # The grammar guard arrived in #6102; rows written before it can hold anything, and the
+        # bulk disable-downloads action re-saves every file of a product.
+        def legacy_isbn_file
+          file = create(:pdf_product_file, isbn: nil)
+          file.update_column(:isbn, "NOT-APPLICABLE")
+          file
+        end
+
+        it "saves a change to another column" do
+          file = legacy_isbn_file
+
+          expect(file.update(stream_only: true)).to eq(true)
+          expect(file.reload.stream_only?).to eq(true)
+        end
+
+        it "still rejects an invalid ISBN the save writes" do
+          file = legacy_isbn_file
+
+          expect(file.update(isbn: "still-not-an-isbn")).to eq(false)
+          expect(file.errors.full_messages).to include(a_string_including("is not a valid ISBN-10 or ISBN-13"))
+        end
+
+        it "accepts a valid ISBN the save writes" do
+          file = legacy_isbn_file
+
+          expect(file.update(isbn: "097522980X")).to eq(true)
+          expect(file.reload.isbn).to eq("097522980X")
+        end
+      end
     end
   end
 

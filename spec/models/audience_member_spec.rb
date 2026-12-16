@@ -25,6 +25,17 @@ RSpec.describe AudienceMember, :freeze_time do
     end
   end
 
+  describe "a persisted row whose details were cleared by GDPR erasure" do
+    it "is invalid instead of raising when validated" do
+      member = create(:audience_member, follower: { id: 1, created_at: 7.days.ago.iso8601 })
+      member.update_columns(details: nil)
+
+      reloaded = AudienceMember.find(member.id)
+      expect(reloaded).not_to be_valid
+      expect(reloaded.errors[:details]).to be_present
+    end
+  end
+
   describe "callbacks" do
     it "saving assigns derived columns" do
       member = create(:audience_member, details: { "follower" => { "id" => 1, "created_at" => 7.days.ago.iso8601 } })

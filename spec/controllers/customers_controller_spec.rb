@@ -192,6 +192,30 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    # `?created_after[]=x` / `?created_before[a]=x` reach `TimeZone#parse` as an Array or
+    # ActionController::Parameters and raise TypeError; `?sort[]=a` / `?sort=a` have no `dig`.
+    it "ignores non-scalar date and sort params instead of raising" do
+      get :paged, params: { page: 1, created_after: ["x"], created_before: { "a" => "x" } }
+      expect(response).to be_successful
+      expect(response.parsed_body.deep_symbolize_keys[:customers].size).to eq(3)
+
+      get :paged, params: { page: 1, sort: ["a"] }
+      expect(response).to be_successful
+
+      get :paged, params: { page: 1, sort: "name" }
+      expect(response).to be_successful
+      expect(response.parsed_body.deep_symbolize_keys[:customers].size).to eq(3)
+    end
+
+    it "ignores a non-scalar minimum_license_uses filter instead of raising" do
+      Feature.activate_user(:license_uses_sales_filter, seller)
+      purchases.first.license.update!(uses: 10)
+
+      get :paged, params: { page: 1, minimum_license_uses: ["5"] }
+      expect(response).to be_successful
+      expect(response.parsed_body.deep_symbolize_keys[:customers].size).to eq(3)
+    end
+
     it "ignores a non-numeric amount filter instead of raising" do
       seller.update!(currency_type: Currency::EUR)
       allow(controller).to receive(:get_rate).and_return("1.0")

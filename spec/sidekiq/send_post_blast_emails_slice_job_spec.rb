@@ -98,6 +98,26 @@ describe SendPostBlastEmailsSliceJob, :freeze_time do
       expect(PostSendgridApi.mails.keys).to eq([still_contactable.email])
     end
 
+    it "drops a chunk recipient whose audience details were cleared by GDPR erasure after the chunk was partitioned" do
+      post = create(:audience_post, :published, seller: @seller)
+      follower = create(:active_follower, user: @seller)
+      blast = create(:blast, :just_requested, post:)
+      chunk_ids = audience_ids
+      activate_partition(blast)
+      job = described_class.new
+      allow(job).to receive(:send_members).and_wrap_original do |method, members|
+        expect(members.map(&:email)).to eq([follower.email])
+        AudienceMember.where(id: members.map(&:id)).update_all(details: nil)
+        method.call(members)
+      end
+
+      job.perform(blast.id, partition_key, 0, 1, chunk_ids)
+
+      expect_sent_count 0
+      expect(blast.reload.completed_at).to be_present
+      expect(AudienceMember.find_by!(seller_id: @seller.id, email: follower.email).details).to be_nil
+    end
+
     it "charges the count for a recipient whose send row was written but whose charge never ran" do
       post = create(:seller_post, :published, seller: @seller)
       stranded = create(:purchase, :from_seller, seller: @seller)
