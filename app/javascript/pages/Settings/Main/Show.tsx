@@ -361,8 +361,7 @@ export default function MainPage() {
                     onChange={(e) => updateUserSettings({ review_reminder_message: e.target.value })}
                   />
                   <FieldsetDescription>
-                    Shown above the review button in the reminder email. Write it in any language. Leave it blank to
-                    send the standard email.
+                    Shown above the review button in the reminder email. Leave it blank to send the standard one.
                   </FieldsetDescription>
                 </Fieldset>
               }
