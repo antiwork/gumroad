@@ -170,9 +170,17 @@ class PiracyReport < ApplicationRecord
   end
 
   # A seller's custom domain is hosted by Gumroad too, so it goes through the terms of service.
+  # Anyone can type any domain into the custom-domain field, so a row alone proves nothing:
+  # only a domain that passed DNS verification, or that Gumroad issued a certificate for,
+  # has ever pointed at Gumroad.
   def self.gumroad_hosted?(host)
     normalized = normalized_host(host)
-    gumroad_host?(normalized) || CustomDomain.alive.exists?(domain: [normalized, "www.#{normalized}"])
+    return true if gumroad_host?(normalized)
+
+    CustomDomain.alive
+      .where(domain: [normalized, "www.#{normalized}"])
+      .merge(CustomDomain.verified.or(CustomDomain.where.not(ssl_certificate_issued_at: nil)))
+      .exists?
   end
 
   def self.created_this_month_count(seller)

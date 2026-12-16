@@ -52,6 +52,39 @@ describe PiracyReport do
     end
   end
 
+  describe ".gumroad_hosted?" do
+    it "counts a custom domain that passed verification, with or without www" do
+      create(:custom_domain, domain: "example.net", state: "verified")
+      create(:custom_domain, domain: "www.example.org", state: "verified")
+
+      expect(described_class.gumroad_hosted?("example.net")).to be(true)
+      expect(described_class.gumroad_hosted?("example.org")).to be(true)
+    end
+
+    it "counts an unverified custom domain that Gumroad issued a certificate for" do
+      create(:custom_domain, domain: "example.net").update_column(:ssl_certificate_issued_at, 1.year.ago)
+
+      expect(described_class.gumroad_hosted?("example.net")).to be(true)
+    end
+
+    it "does not count a custom domain that was never verified and never got a certificate" do
+      create(:custom_domain, domain: "example.net", failed_verification_attempts_count: 3)
+
+      expect(described_class.gumroad_hosted?("example.net")).to be(false)
+      expect(described_class.gumroad_hosted?("www.example.net")).to be(false)
+    end
+
+    it "does not count a verified custom domain that was removed" do
+      create(:custom_domain, domain: "example.net", state: "verified", deleted_at: Time.current)
+
+      expect(described_class.gumroad_hosted?("example.net")).to be(false)
+    end
+
+    it "still counts Gumroad's own domains" do
+      expect(described_class.gumroad_hosted?("seller.#{ROOT_DOMAIN.split(":").first}")).to be(true)
+    end
+  end
+
   describe ".gumroad_host?" do
     it "matches Gumroad domains and their subdomains" do
       expect(described_class.gumroad_host?(ROOT_DOMAIN.split(":").first)).to be(true)
