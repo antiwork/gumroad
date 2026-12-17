@@ -70,7 +70,7 @@ class Subscription::RestartAtCheckoutService
     # purchase's quantity there would check a one-seat price against a multi-seat floor.
     def requested_quantity
       quantity = params[:quantity].presence || params.dig(:purchase, :quantity).presence
-      quantity = Integer(quantity.to_s, exception: false)
+      quantity = Integer(quantity.to_s, 10, exception: false)
       quantity if quantity&.positive?
     end
 
