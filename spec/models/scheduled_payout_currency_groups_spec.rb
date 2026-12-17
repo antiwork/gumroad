@@ -129,6 +129,10 @@ RSpec.describe ScheduledPayout do
                                   amount_cents: -150_00, holding_currency: Currency::EUR, holding_amount_cents: -135_00)
     huf_newest = create(:balance, user:, merchant_account:, date: 2.days.ago.to_date,
                                   amount_cents: 60_00, holding_currency: Currency::HUF, holding_amount_cents: 21_000_00)
+    # The held-back HUF sale is still in the account at Stripe; the drift guard requires it there.
+    allow(Stripe::Balance).to receive(:retrieve).and_return(
+      Stripe::Balance.construct_from(available: [{ currency: "huf", amount: 56_000_00 }, { currency: "eur", amount: 90_00 }], pending: [])
+    )
     expect(Stripe::Payout).to receive(:create).with(hash_including(currency: Currency::HUF), anything).once
 
     payments = PayoutUsersService.new(date_string: Date.yesterday.to_s, processor_type: PayoutProcessorType::STRIPE, user_ids: user.id).process

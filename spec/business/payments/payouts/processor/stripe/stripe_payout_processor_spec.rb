@@ -1114,6 +1114,62 @@ describe StripePayoutProcessor do
         expect(credit.reload).to be_processing
       end
 
+      # gumroad-private#6174: the account's later unpaid sales hid a hole that predates this payout, so
+      # the bank payout failed after the internal transfer had already paid FX both ways.
+      it "fails before any transfer when Stripe cannot cover this payout plus the unpaid balances after it", :aggregate_failures do
+        credit = create(:balance, user: seller, merchant_account: active_account, state: "processing", date: 2.days.ago.to_date,
+                                  amount_cents: 300_00, holding_currency: Currency::AUD, holding_amount_cents: 450_00)
+        create(:balance, user: seller, merchant_account: active_account, state: "unpaid", date: Date.current,
+                         amount_cents: 100_00, holding_currency: Currency::AUD, holding_amount_cents: 150_00)
+        payment = build_payment(seller, [credit], active_account.charge_processor_merchant_id)
+        allow(Stripe::Balance).to receive(:retrieve).and_return(
+          Stripe::Balance.construct_from(available: [{ currency: Currency::AUD, amount: 560_00 }], pending: [])
+        )
+        expect(StripeTransferInternallyToCreator).not_to receive(:transfer_funds_to_account)
+        expect(Stripe::Payout).not_to receive(:create)
+
+        errors = described_class.prepare_payment_and_set_amount(payment, [credit])
+
+        expect(errors.join).to include("expected 60000 aud cents (45000 in this payout + 15000 unpaid after it)")
+        expect(errors.join).to include("gap: 4000 cents")
+        expect(payment.reload).to be_failed
+        expect(payment.failure_reason).to eq(Payment::FailureReason::INSUFFICIENT_FUNDS)
+      end
+
+      it "prepares the payout when Stripe holds this payout and the unpaid balances after it" do
+        credit = create(:balance, user: seller, merchant_account: active_account, state: "processing", date: 2.days.ago.to_date,
+                                  amount_cents: 300_00, holding_currency: Currency::AUD, holding_amount_cents: 450_00)
+        create(:balance, user: seller, merchant_account: active_account, state: "unpaid", date: Date.current,
+                         amount_cents: 100_00, holding_currency: Currency::AUD, holding_amount_cents: 150_00)
+        payment = build_payment(seller, [credit], active_account.charge_processor_merchant_id)
+        allow(Stripe::Balance).to receive(:retrieve).and_return(
+          Stripe::Balance.construct_from(available: [{ currency: Currency::AUD, amount: 500_00 }],
+                                         pending: [{ currency: Currency::AUD, amount: 100_00 }])
+        )
+
+        errors = described_class.prepare_payment_and_set_amount(payment, [credit])
+
+        expect(errors).to eq([])
+        expect(payment).not_to be_failed
+        expect(payment.amount_cents).to eq(450_00)
+      end
+
+      it "never lowers the requirement below this payout when the later balances are debts" do
+        credit = create(:balance, user: seller, merchant_account: active_account, state: "processing", date: 2.days.ago.to_date,
+                                  amount_cents: 300_00, holding_currency: Currency::AUD, holding_amount_cents: 450_00)
+        create(:balance, user: seller, merchant_account: active_account, state: "unpaid", date: Date.current,
+                         amount_cents: -200_00, holding_currency: Currency::AUD, holding_amount_cents: -300_00)
+        payment = build_payment(seller, [credit], active_account.charge_processor_merchant_id)
+        allow(Stripe::Balance).to receive(:retrieve).and_return(
+          Stripe::Balance.construct_from(available: [{ currency: Currency::AUD, amount: 400_00 }], pending: [])
+        )
+
+        errors = described_class.prepare_payment_and_set_amount(payment, [credit])
+
+        expect(errors.join).to include("expected 45000 aud cents (45000 in this payout + 0 unpaid after it)")
+        expect(payment.reload).to be_failed
+      end
+
       # payout_groups routes a stale row to the active account so preparation fails it as a mismatch;
       # that path is unchanged and must not be reclassified as a retired destination.
       it "keeps failing a debt parked on a replaced account as a currency mismatch" do

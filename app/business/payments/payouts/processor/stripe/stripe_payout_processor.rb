@@ -587,17 +587,36 @@ class StripePayoutProcessor
     pending_cents = [stripe_balance.pending&.find { |b| b.currency == destination_currency }&.amount || 0, 0].max
     reachable_cents = available_cents + pending_cents
 
-    return nil if reachable_cents >= expected_destination_cents
+    # Stripe's balance also holds the account's later sales, which are still `unpaid` and not in this
+    # payout. Measured against this payout alone, those sales cover a hole in the account until the
+    # bank payout itself fails, after the internal transfer has already paid FX both ways
+    # (gumroad-private#6174: a 2025 payout drew EUR 37.06 that belonged to a retired account, and a
+    # week of newer sales hid it from this check). So the account must hold every unpaid balance it
+    # carries. Later debts only lower what is due, never below this payout.
+    later_unpaid_cents = later_unpaid_holding_cents(merchant_account, balances_held_by_stripe, destination_currency)
+    required_cents = expected_destination_cents + [later_unpaid_cents, 0].max
 
-    gap_cents = expected_destination_cents - reachable_cents
+    return nil if reachable_cents >= required_cents
+
+    gap_cents = required_cents - reachable_cents
     message = "Destination Stripe balance mismatch on #{merchant_account.charge_processor_merchant_id}: " \
-              "expected #{expected_destination_cents} #{destination_currency} cents, " \
+              "expected #{required_cents} #{destination_currency} cents " \
+              "(#{expected_destination_cents} in this payout + #{required_cents - expected_destination_cents} unpaid after it), " \
               "Stripe has #{available_cents} cents available + #{pending_cents} cents pending (gap: #{gap_cents} cents). " \
               "Reconcile destination balance before retry." \
               "#{retired_account_balances_hint(merchant_account)}"
     [message, Payment::FailureReason::INSUFFICIENT_FUNDS]
   end
   private_class_method :destination_balance_drift_error
+
+  # Holding cents of the account's `unpaid` balances in this currency that this payout does not carry.
+  def self.later_unpaid_holding_cents(merchant_account, balances_held_by_stripe, currency)
+    Balance.unpaid
+      .where(user_id: merchant_account.user_id, merchant_account_id: merchant_account.id, holding_currency: currency)
+      .where.not(id: balances_held_by_stripe.map(&:id))
+      .sum(:holding_amount_cents)
+  end
+  private_class_method :later_unpaid_holding_cents
 
   # Refusing a retired destination must not depend on Stripe being available.
   def self.retired_destination_error(merchant_account, balances_held_by_stripe, no_destination_bank: false)
