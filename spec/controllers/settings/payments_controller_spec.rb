@@ -540,16 +540,14 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         expect(user.reload.payout_threshold_cents).to eq(Payouts::MIN_AMOUNT_CENTS)
       end
 
-      # `payout_threshold_cents[]=20000` and a repeated key arrive as an Array, where `to_i` does
-      # not exist, so the request 500'd with NoMethodError. A threshold is a scalar in every form
-      # the page builds, so a non-scalar is not one to save.
-      { "an array" => ["20000"], "a hash" => { "a" => "20000" } }.each do |label, shape|
+      # Sent as JSON because form params would turn `true` into a string.
+      { "an array" => ["20000"], "a hash" => { "a" => "20000" }, "a boolean" => true }.each do |label, value|
         it "ignores a payout threshold that arrives as #{label}" do
-          put :update, params: { payout_threshold_cents: shape }
+          put :update, params: { payout_threshold_cents: value }, as: :json
 
           expect(response).to redirect_to(settings_payments_path)
           expect(response).to have_http_status :see_other
-          expect(user.reload.payout_threshold_cents.to_i).to eq(Payouts::MIN_AMOUNT_CENTS)
+          expect(user.reload.payout_threshold_cents).to eq(Payouts::MIN_AMOUNT_CENTS)
         end
       end
 
