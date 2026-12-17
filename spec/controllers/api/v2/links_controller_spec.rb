@@ -1589,6 +1589,18 @@ describe Api::V2::LinksController do
         expect(@product.description).to include("New description")
       end
 
+      it "rejects a live product's unique permalink when editing a deleted product" do
+        @product.mark_deleted!
+        other = create(:product, user: @user)
+
+        put @action, params: @params.merge(custom_permalink: other.unique_permalink)
+
+        expect(response).to be_successful
+        expect(response.parsed_body["success"]).to be(false)
+        expect(response.parsed_body["message"]).to eq("Custom permalink is already used by another one of your products")
+        expect(@product.reload.custom_permalink).to be_nil
+      end
+
       it "updates price via the price param" do
         put @action, params: @params.merge(price: 1099)
         expect(response.parsed_body["success"]).to be(true)
@@ -3051,6 +3063,16 @@ describe Api::V2::LinksController do
       it "tells you if a product can't be found" do
         delete @action, params: { id: "NOT_REAL_TOKEN", access_token: @token.token }
         expect(response.parsed_body["success"]).to be(false)
+      end
+
+      it "deletes an already deleted product whose custom permalink an alive sibling now holds" do
+        deleted = create(:product, user: @user, deleted_at: 1.day.ago, custom_permalink: "reusedslug")
+        create(:product, user: @user, unique_permalink: "reusedslug")
+
+        delete @action, params: { id: deleted.external_id, access_token: @token.token }
+
+        expect(response.parsed_body["success"]).to be(true)
+        expect(deleted.reload).to be_deleted
       end
     end
   end
