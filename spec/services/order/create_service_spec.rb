@@ -260,6 +260,19 @@ describe Order::CreateService, :vcr do
         ]
       end
 
+      it "rejects a gift before allocating a fixed discount for existing customers" do
+        buyer = create(:user)
+        create(:purchase, purchaser: buyer, seller: seller_1, link: product_3)
+        offer_code.update!(existing_customers_only: true, ownership_products: [product_3])
+        params.merge!(is_gift: true, giftee_email: "recipient@example.com", email: buyer.email)
+        params[:line_items] = [params[:line_items].first]
+
+        order, responses = described_class.new(params:, buyer:).perform
+
+        expect(responses.fetch("unique-id-0")).to include(success: false, error_code: "offer_code_invalid")
+        expect(order.purchases.sole.purchase_offer_code_discount).to be_nil
+      end
+
       it "matches the quoted allocation when building purchases" do
         order, purchase_responses = Order::CreateService.new(params:).perform
 

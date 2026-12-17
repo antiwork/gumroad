@@ -458,6 +458,8 @@ class OfferCode < ApplicationRecord
     json[:option_ids_by_product] = option_ids_by_product if variants.any?
     # Display only, so the product page can state the condition; checkout still decides eligibility.
     json[:new_customers_only] = true if new_customers_only?
+    json[:existing_customers_only] = true if existing_customers_only?
+    json[:gift_percents] = matching_tier_for(0)&.fetch("amount_percentage") if tiered? && !existing_customers_only?
     if is_cents? && once_per_cart?
       json[:once_per_cart] = true
       json[:once_per_cart_id] = external_id

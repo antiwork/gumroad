@@ -2766,6 +2766,7 @@ class Purchase < ApplicationRecord
                                                 duration_in_months: link.is_recurring_billing? ? offer_code.duration_in_months : nil)
       else
         @offer_code_invalid_for_buyer = true
+        @offer_code_invalid_for_gift = is_gift_sender_purchase?
         reject_existing_customer_offer_code
         self.offer_code = nil
       end
@@ -4998,7 +4999,11 @@ class Purchase < ApplicationRecord
 
     def resolved_offer_code_discount_for_buyer
       if offer_code.existing_customers_only? || offer_code.tiered?
-        evaluated_discount = offer_code.evaluate_for_buyer(offer_code_buyer, product: link)
+        # A discount earned by owning the product is the owner's own: it does not carry over to a
+        # gift, or one qualified owner could gift unlimited copies at the owner price. A gift is
+        # priced as for a buyer with no ownership, so an existing-customers code is refused and a
+        # tiered code gives only its zero-month tier.
+        evaluated_discount = offer_code.evaluate_for_buyer(is_gift_sender_purchase? ? nil : offer_code_buyer, product: link)
         return nil if offer_code.existing_customers_only? && evaluated_discount.blank?
         return nil if offer_code.tiered? && evaluated_discount.nil?
         return evaluated_discount if offer_code.tiered? && evaluated_discount.present?
@@ -6199,7 +6204,11 @@ class Purchase < ApplicationRecord
 
     def reject_existing_customer_offer_code
       self.error_code = PurchaseErrorCode::OFFER_CODE_INVALID
-      errors.add(:base, "Sorry, this discount code is only for existing customers.")
+      if @offer_code_invalid_for_gift
+        errors.add(:base, "Sorry, this discount code is for existing customers and can't be used on a gift.")
+      else
+        errors.add(:base, "Sorry, this discount code is only for existing customers.")
+      end
     end
 
     # The checkout email decides even when it differs from the signed-in account: a buyer who

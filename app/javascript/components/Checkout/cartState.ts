@@ -143,6 +143,7 @@ export type ProductToAdd = {
 };
 
 export type CartState = {
+  isGift?: boolean;
   items: CartItem[];
   discountCodes: DiscountCode[];
   returnUrl?: string;
@@ -236,12 +237,21 @@ const hasMetCartDiscountConditions = (cart: CartState, item: CartItem, discount:
       )
       .reduce((total, cartItem) => total + cartItem.price * cartItem.quantity, 0) >= discount.minimum_amount_cents);
 
+export const checkoutDiscount = (discount: Discount | null | undefined, isGift = false) => {
+  if (!isGift || !discount) return discount;
+  if (discount.existing_customers_only) return null;
+  if (discount.type === "percent" && discount.gift_percents != null)
+    return { ...discount, percents: discount.gift_percents };
+  return discount;
+};
+
 const getNonCodeDiscountedPrice = (cart: CartState, item: CartItem): DiscountedPrice => {
   let applicable: DiscountedPrice = { discount: null, price: item.price * item.quantity };
-  if (item.accepted_offer?.discount) {
-    const discounted = applyOfferCodeToCents(item.accepted_offer.discount, item.price) * item.quantity;
+  const offer = checkoutDiscount(item.accepted_offer?.discount, cart.isGift);
+  if (offer) {
+    const discounted = applyOfferCodeToCents(offer, item.price) * item.quantity;
     if (discounted < applicable.price)
-      applicable = { discount: { type: "cross-sell", value: item.accepted_offer.discount }, price: discounted };
+      applicable = { discount: { type: "cross-sell", value: offer }, price: discounted };
     return applicable;
   }
   if (item.product.ppp_details && !cart.rejectPppDiscount) {
@@ -260,7 +270,7 @@ const getDiscountedPriceForItem = (
   let applicable = getNonCodeDiscountedPrice(cart, item);
   let winningOncePerCartAllocation: { key: string; cents: number; remaining: number } | null = null;
   for (const [discountCodeIndex, discountCode] of cart.discountCodes.entries()) {
-    const discount = discountCode.products[item.product.permalink];
+    const discount = checkoutDiscount(discountCode.products[item.product.permalink], cart.isGift);
     if (!discount) continue;
     if (!discountAppliesToOption(discount, item.product, item.option_id)) continue;
     if (!hasMetCartDiscountConditions(cart, item, discount)) continue;

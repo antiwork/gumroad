@@ -13,10 +13,12 @@ class OfferCodeDiscountComputingService
   #   => A[2], B[3], C[2] --> A[2], C[2]
   #   => A[2], C[3]       --> A[2]
 
-  def initialize(code, products, buyer: nil, key_by_input: false, excluding_order: nil, excluding_purchases: nil, offer_code_id: nil)
+  def initialize(code, products, buyer: nil, gift: false, key_by_input: false, excluding_order: nil, excluding_purchases: nil, offer_code_id: nil)
     @code = code
     @products = products || {}
     @buyer = buyer
+    # A gift earns no ownership discount. A new-customer code still checks the sender.
+    @ownership_buyer = buyer unless gift
     @key_by_input = key_by_input
     @excluding_order = excluding_order
     @excluding_purchases = excluding_purchases
@@ -39,7 +41,7 @@ class OfferCodeDiscountComputingService
 
       entries = key_by_input ? eligible_entries : [[link.unique_permalink, aggregate_products(eligible_entries.map(&:last))]]
       purchase_quantity = entries.sum { |_input_key, product| product[:quantity].to_i }
-      resolved_discount = offer_code.evaluate_for_buyer(buyer, product: link) unless returning_customer?(offer_code)
+      resolved_discount = offer_code.evaluate_for_buyer(@ownership_buyer, product: link) unless returning_customer?(offer_code)
 
       # Keep later covered lines in the response and carry any amount the first line could not
       # absorb. Checkout uses zero allocations to keep the code visible after it is fully spent.
@@ -368,7 +370,7 @@ class OfferCodeDiscountComputingService
         next unless offer_code
 
         next if returning_customer?(offer_code)
-        resolved_discount = offer_code.evaluate_for_buyer(buyer, product: cross_sell.product)
+        resolved_discount = offer_code.evaluate_for_buyer(@ownership_buyer, product: cross_sell.product)
         next unless resolved_discount
 
         # A spent once-per-cart code covers the cross-sell at zero, same as a later
