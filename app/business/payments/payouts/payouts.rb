@@ -23,7 +23,7 @@ class Payouts
   SLICE_ENQUEUE_STAGGER = 10.seconds
   # Recognises the weekly "payouts were paused" note this class writes, whatever the payout date or
   # pause source in it. Used to avoid writing another one when the newest note already is one.
-  PAUSED_PAYOUT_NOTE_REGEX = /\APayout on .+ was skipped because (?:payouts on the account were paused by the |you turned on Pause payouts in Settings\.).+\.\z/
+  PAUSED_PAYOUT_NOTE_REGEX = /\APayout on .+ was skipped because (?:payouts on the account were paused by the (?<source>.+)|you turned on Pause payouts in Settings\..+)\.\z/
   # Same idea for the daily "not eligible for instant payouts" note below: recognise one this class
   # already wrote, whatever payout date it names.
   INSTANT_PAYOUT_INELIGIBLE_NOTE_REGEX = /\APayout on .+ was skipped because the account is not eligible for instant payouts\.\z/
