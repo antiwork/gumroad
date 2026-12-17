@@ -743,6 +743,7 @@ describe SettingsPresenter do
           bank_account: nil,
         },
         paypal_address: nil,
+        paypal_connect_email: nil,
         fee_info: {
           merchant_account_fee_info: {
             summary: "Your fees depend on how buyers find your product:",
@@ -1913,7 +1914,8 @@ describe SettingsPresenter do
 
           props = presenter.payments_props
           expect(props[:bank_account_details][:show_paypal]).to eq(true)
-          expect(props[:paypal_address]).to eq("connected@example.com")
+          expect(props[:paypal_address]).to be_nil
+          expect(props[:paypal_connect_email]).to eq("connected@example.com")
         end
 
         it "still renders the page when PayPal cannot be reached" do
@@ -1921,14 +1923,21 @@ describe SettingsPresenter do
           expect(ErrorNotifier).to receive(:notify).with(instance_of(StandardError))
 
           props = presenter.payments_props
-          expect(props[:paypal_address]).to be_nil
+          expect(props[:paypal_connect_email]).to be_nil
           expect(props[:bank_account_details][:show_paypal]).to eq(true)
+        end
+
+        it "skips the PayPal lookup when the seller receives bank payouts" do
+          create(:norway_bank_account, user: seller)
+          expect_any_instance_of(MerchantAccount).not_to receive(:paypal_account_details)
+
+          expect(presenter.payments_props[:paypal_connect_email]).to be_nil
         end
 
         it "shows the saved address once the seller sets their own" do
           seller.update!(payment_address: "payme@example.com")
 
-          expect(presenter.payments_props[:paypal_address]).to eq("payme@example.com")
+          expect(presenter.payments_props).to include(paypal_address: "payme@example.com", paypal_connect_email: nil)
         end
       end
 
