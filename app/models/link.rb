@@ -1933,6 +1933,8 @@ class Link < ApplicationRecord
       other_products_by_user = (id.present? ? user.links.where.not(id:) : user.links).optimizer_hints("INDEX(links index_links_on_user_id)")
       validate_restored_unique_permalink_is_free(other_products_by_user)
       validate_claimed_custom_permalink_is_free(other_products_by_user)
+      # A repeat delete can keep a reused permalink. A new claim would prevent a later restore.
+      return if deleted? && !claiming_custom_permalink?
       return if unique_permalink == custom_permalink
 
       duplicates_unique_permalink = other_products_by_user.visible.where(unique_permalink: custom_permalink).lock(serialize_permalink_checks?).exists?

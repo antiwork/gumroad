@@ -239,7 +239,7 @@ export type AutomaticPayoutHold =
       reserve_percent: number | null;
       progress?: { volume: string | null; window_days: number } | null;
     }
-  | { reason: "failed_payout" };
+  | { reason: "failed_payout"; bank_update_received?: boolean };
 
 export type PayoutsProps = {
   next_payout_period_data:

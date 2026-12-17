@@ -77,6 +77,7 @@ import {
 } from "./buyerCurrencyDisplay";
 import {
   type CartState,
+  checkoutDiscount,
   convertToUSD,
   hasFreeTrial,
   getDiscountedPrice,
@@ -319,7 +320,15 @@ export const Checkout = ({
       ),
     });
     if (discount.valid) {
-      const entries = Object.entries(discount.products_data);
+      const entries = Object.entries(discount.products_data).flatMap(([permalink, value]) => {
+        const applicable = checkoutDiscount(value, isGift);
+        return applicable ? [[permalink, applicable] as const] : [];
+      });
+      if (entries.length === 0 && isGift) {
+        showAlert("This discount code is for existing customers and can't be used on a gift.", "error");
+        setLoadingDiscount(false);
+        return;
+      }
       const pppDiscountGreaterCount = entries.reduce((acc, [permalink, discount]) => {
         const item = cart.items.find(({ product }) => product.permalink === permalink);
         const configuredDiscount = withConfiguredOncePerCartAmount(discount);
@@ -342,6 +351,7 @@ export const Checkout = ({
           discount.notice,
         ].filter(Boolean);
         if (warnings.length > 0) showAlert(warnings.join(" "), "warning");
+        const coveredProducts = new Set(entries.map(([permalink]) => permalink));
         updateCart({
           discountCodes: [
             { code, products: discount.products_data, fromUrl },
@@ -349,7 +359,7 @@ export const Checkout = ({
               .map((item) => ({
                 ...item,
                 products: Object.fromEntries(
-                  Object.entries(item.products).filter(([permalink]) => !(permalink in discount.products_data)),
+                  Object.entries(item.products).filter(([permalink]) => !coveredProducts.has(permalink)),
                 ),
               }))
               .filter((item) => item.code !== code && Object.keys(item.products).length > 0),
@@ -415,13 +425,19 @@ export const Checkout = ({
   const awaitingFirstQuote = quoteInFlight && summarySurcharges === null;
 
   const total = getTotalPriceFromSurcharges(summarySurcharges);
-  const visibleDiscounts = cart.discountCodes.filter(
-    (code) =>
-      !code.fromUrl ||
-      Object.values(code.products).some((discount) =>
-        discount.type === "fixed" ? (discount.once_per_cart_amount_cents ?? discount.cents) > 0 : discount.percents > 0,
-      ),
-  );
+  const visibleDiscounts = cart.discountCodes.filter((code) => {
+    if (!code.fromUrl && !isGift) return true;
+    return Object.values(code.products).some((value) => {
+      const discount = checkoutDiscount(value, isGift);
+      if (!discount) return false;
+      return (
+        !code.fromUrl ||
+        (discount.type === "fixed"
+          ? (discount.once_per_cart_amount_cents ?? discount.cents) > 0
+          : discount.percents > 0)
+      );
+    });
+  });
 
   const commissionTotal = cart.items
     .filter((item) => item.product.native_type === "commission")

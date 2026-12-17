@@ -175,6 +175,43 @@ describe "chargeback-rate payout reserve" do
         expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::STRIPE)).to eq(false)
       end
 
+      it "records a positive balance reduced to zero by reserve selection only during the batch" do
+        seller = payable_stripe_seller
+        unpaid_balance(seller, cents: 400_00, on: date - 2)
+        pause_for_chargeback_rate!(seller)
+
+        expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::STRIPE)).to be(false)
+        expect(seller.latest_payout_note).to be_nil
+
+        expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::STRIPE, add_comment: true)).to be(false)
+        expect(seller.latest_payout_note.content).to include("STRIPE", date.to_s, "chargeback reserve")
+        expect(seller.latest_seller_visible_payout_note).to be_nil
+      end
+
+      it "does not claim a PayPal payout was due before checking the bank and monthly schedule" do
+        seller = payable_stripe_seller
+        seller.update!(payout_frequency: User::MONTHLY)
+        unpaid_balance(seller, cents: 400_00, on: date - 2)
+        pause_for_chargeback_rate!(seller)
+
+        expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::PAYPAL, add_comment: true)).to be(false)
+        expect(seller.latest_payout_note.content).to include("PAYPAL", "before payout method and schedule checks")
+      end
+
+      it "keeps a seller note visible across repeated reserve skips with distinct cutoffs" do
+        seller = payable_stripe_seller
+        unpaid_balance(seller, cents: 400_00, on: date - 1.year)
+        pause_for_chargeback_rate!(seller)
+        note = seller.add_payout_note(content: "Check your payout settings.")
+
+        PayoutNoteVisibility::MAX_NOTES_SCANNED.times do |week|
+          described_class.is_user_payable(seller, date - week.weeks, processor_type: PayoutProcessorType::STRIPE, add_comment: true)
+        end
+
+        expect(seller.latest_seller_visible_payout_note).to eq(note)
+        expect(seller.comments.with_type_payout_note.count).to eq(PayoutNoteVisibility::MAX_NOTES_SCANNED + 1)
+      end
+
       it "skips when 75 percent of the unpaid balance is below the minimum" do
         seller = payable_stripe_seller
         unpaid_balance(seller, cents: 120_00, on: date - 2)
@@ -288,6 +325,7 @@ describe "chargeback-rate payout reserve" do
         expect(payment_errors).to eq([])
         expect(payment.balances.sum(&:amount_cents)).to eq(750_00)
         expect(seller.balances.unpaid.sum(:amount_cents)).to eq(250_00)
+        expect(seller.latest_payout_note).to be_nil
         # The $750 was claimed under the hold, so the next run still holds 25% of the original pot.
         expect(described_class.chargeback_rate_reserve_cents_for_run(seller, 250_00)).to eq(250_00)
       end
@@ -609,6 +647,45 @@ describe "chargeback-rate payout reserve" do
 
         expect(payment).to be_nil
         expect(row.reload).to be_unpaid
+      end
+
+      it "records an empty selection when the reserve lands between eligibility and the claim" do
+        seller = payable_stripe_seller
+        row = unpaid_balance(seller, cents: 500_00, on: date - 5)
+        expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::STRIPE)).to be(true)
+        pause_for_chargeback_rate!(User.find(seller.id))
+
+        expect(described_class.create_payment(date.to_s, PayoutProcessorType::STRIPE, seller)).to be_nil
+        expect(row.reload).to be_unpaid
+        expect(seller.latest_payout_note.content).to include("chargeback reserve")
+        expect(seller.latest_seller_visible_payout_note).to be_nil
+      end
+
+      it "records a skipped PayPal claim when the reserve selects only a Stripe balance" do
+        seller = create(:user_with_compliance_info, user_risk_state: "compliant", payment_address: "seller@example.com")
+        stripe_row = unpaid_balance(seller, cents: 100_00, on: date - 5)
+        gumroad_row = create(:balance, user: seller, date: date - 4, amount_cents: 100_00, holding_amount_cents: 100_00,
+                                       merchant_account: MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id))
+        pause_for_chargeback_rate!(seller)
+
+        expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::PAYPAL)).to be(true)
+        expect(described_class.create_payment(date.to_s, PayoutProcessorType::PAYPAL, seller)).to be_nil
+        expect(stripe_row.reload).to be_unpaid
+        expect(gumroad_row.reload).to be_unpaid
+        expect(seller.latest_payout_note.content).to include("PAYPAL", date.to_s, "chargeback reserve")
+        expect(seller.latest_seller_visible_payout_note).to be_nil
+      end
+
+      it "records the live pause at claim time, even if the eligible object was stale" do
+        seller = payable_stripe_seller
+        row = unpaid_balance(seller, cents: 500_00, on: date - 5)
+        expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::STRIPE)).to be(true)
+        User.find(seller.id).update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_ADMIN)
+
+        expect(described_class.create_payment(date.to_s, PayoutProcessorType::STRIPE, seller)).to be_nil
+        expect(row.reload).to be_unpaid
+        expect(seller.latest_payout_note.content).to include("STRIPE", date.to_s, "paused at claim")
+        expect(seller.latest_seller_visible_payout_note).to be_nil
       end
 
       it "claims nothing when an admin pause replaces the hold after eligibility" do

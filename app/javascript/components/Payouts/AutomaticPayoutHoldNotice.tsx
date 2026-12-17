@@ -12,6 +12,18 @@ export const AutomaticPayoutHoldNotice = ({
   settings: "here" | "link" | "read_only";
 }) => {
   if (hold.reason === "failed_payout") {
+    if (hold.bank_update_received) {
+      return (
+        <>
+          We received your bank update for review. Payouts remain paused. You don’t need to enter the same details
+          again.
+          {pausedByUser ? " Your Pause payouts switch is also on." : null}{" "}
+          <a href="mailto:support@gumroad.com">Contact Gumroad support</a> if you have questions or didn’t make this
+          change.
+        </>
+      );
+    }
+
     return (
       <>
         We paused your payouts after a payout failed. <a href="mailto:support@gumroad.com">Contact Gumroad support</a>{" "}

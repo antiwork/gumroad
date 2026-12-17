@@ -4,6 +4,84 @@ require "spec_helper"
 
 describe UpdatePayoutMethod do
   describe "#process" do
+    describe "bank updates during a repeated-failure hold" do
+      let(:user) { create(:named_user) }
+      let!(:bank) { create(:ach_account, user:) }
+      let!(:hold) do
+        Payment::MAX_CONSECUTIVE_FAILED_PAYOUTS.times do
+          create(:payment, user:, bank_account: bank, processor: PayoutProcessorType::STRIPE, state: "processing").mark_failed!
+        end
+        user.reload.comments.with_type_on_probation.last
+      end
+
+      def save_bank(name: "Updated Name", **params)
+        input = ActionController::Parameters.new(bank_account: { type: AchAccount.name, account_holder_full_name: name, **params })
+        described_class.new(user_params: input, seller: user).process
+      end
+
+      it "requests one review for repeated edits and leaves both pauses and the original reason alone" do
+        user.update!(payouts_paused_by_user: true)
+        expect do
+          expect(save_bank).to eq(success: true)
+          expect(save_bank(name: "Second Edit")).to eq(success: true)
+        end.to have_enqueued_mail(AdminMailer, :failed_payout_bank_update).with(user.id, hold.id).once
+
+        expect(user.reload.payouts_paused_internally?).to be(true)
+        expect(user.payouts_paused_by_user?).to be(true)
+        expect(user.repeated_failed_payouts_hold_started_at).to eq(hold.reload.created_at)
+        expect(user.comments.with_type_payouts_resumed).to be_empty
+        expect(PayoutsPresenter.new(seller: user).automatic_payout_hold).to eq(reason: "failed_payout", bank_update_received: true)
+      end
+
+      it "also requests review when a different bank replaces the failed one" do
+        expect do
+          expect(save_bank(account_number: "123456789", account_number_confirmation: "123456789", routing_number: "110000000")).to eq(success: true)
+        end.to have_enqueued_mail(AdminMailer, :failed_payout_bank_update).with(user.id, hold.id)
+        expect(bank.reload).to be_deleted
+        expect(user.reload.payouts_paused_internally?).to be(true)
+      end
+
+      it "leaves no receipt or notification for an unchanged name, rejected save or rolled back update" do
+        expect do
+          expect(save_bank(name: bank.account_holder_full_name)).to eq(success: true)
+          expect(save_bank(account_number: "123", account_number_confirmation: "456")).to include(error: :account_number_does_not_match)
+          User.transaction(requires_new: true) do
+            expect(save_bank).to eq(success: true)
+            raise ActiveRecord::Rollback
+          end
+        end.not_to have_enqueued_mail(AdminMailer, :failed_payout_bank_update)
+        expect(PayoutsPresenter.new(seller: user.reload).automatic_payout_hold).to eq(reason: "failed_payout")
+      end
+
+      it "does not confuse PayPal, unaccounted funds, an admin hold or a retracted pause with a failed bank" do
+        expect do
+          hold.update!(content: hold.content.sub("same bank", "same PayPal"))
+          save_bank
+          hold.update!(content: StripePayoutProcessor::UNACCOUNTED_MONEY_HOLD_MARKER)
+          save_bank(name: "Another Name")
+          hold.update!(content: "Payouts paused automatically after 4 consecutive failed payouts to the same bank account.")
+          user.update!(payouts_paused_by: GUMROAD_ADMIN_ID)
+          save_bank(name: "New Name")
+          user.update!(payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+          hold.mark_deleted!
+          save_bank(name: "Last Edit")
+        end.not_to have_enqueued_mail(AdminMailer, :failed_payout_bank_update)
+      end
+
+      it "limits the notification to Risk and drops a stale notification and receipt on a new hold" do
+        save_bank
+        mail = AdminMailer.failed_payout_bank_update(user.id, hold.id)
+        expect(mail.to).to eq([ApplicationMailer::RISK_EMAIL])
+        expect(mail.body.decoded).to include(user.external_id, "does not authorize")
+        expect(mail.body.decoded).not_to include("Updated Name")
+        expect(mail.body.decoded).not_to include(bank.account_number)
+        next_hold = user.comments.create!(hold.attributes.slice("author_name", "comment_type", "content"))
+        expect(AdminMailer.failed_payout_bank_update(user.id, hold.id).message).to be_a(ActionMailer::Base::NullMail)
+        expect(PayoutsPresenter.new(seller: user).automatic_payout_hold).to eq(reason: "failed_payout")
+        expect { save_bank(name: "More Recent") }.to have_enqueued_mail(AdminMailer, :failed_payout_bank_update).with(user.id, next_hold.id)
+      end
+    end
+
     describe "updating only the account holder name" do
       let(:user) { create(:named_user) }
 
@@ -628,6 +706,26 @@ describe UpdatePayoutMethod do
 
         expect(result).to eq(success: true)
         expect(user.reload.payment_address).to eq("paypal@example.com")
+      end
+    end
+
+    describe "saving a PayPal address in a native-bank country" do
+      let(:user) { create(:named_user, payment_address: "") }
+      let(:params) { ActionController::Parameters.new(payment_address: "paypal@example.com") }
+
+      before { create(:user_compliance_info, user:, country: "Norway") }
+
+      it "is refused when nothing grandfathers the seller into PayPal" do
+        expect(described_class.new(user_params: params, seller: user).process).to eq(error: :paypal_payouts_not_supported)
+        expect(user.reload.payment_address).to eq("")
+      end
+
+      it "is saved when the seller is paid through a connected PayPal account" do
+        create(:merchant_account_paypal, user:, charge_processor_merchant_id: "B66YJBBNCRW6L")
+
+        expect(described_class.new(user_params: params, seller: user).process).to eq(success: true)
+        expect(user.reload.payment_address).to eq("paypal@example.com")
+        expect(user.paypal_payout_email).to eq("paypal@example.com")
       end
     end
 

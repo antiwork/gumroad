@@ -23,8 +23,10 @@ class PayoutsPresenter
       }
       hold[:progress] = chargeback_progress if include_progress
       hold
-    elsif seller.repeated_failed_payouts_hold_started_at
-      { reason: "failed_payout" }
+    elsif (failure = seller.repeated_failed_payouts_hold)
+      hold = { reason: "failed_payout" }
+      hold[:bank_update_received] = true if seller.bank_update_review_for(failure)
+      hold
     end
   end
 

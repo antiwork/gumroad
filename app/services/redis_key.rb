@@ -85,6 +85,7 @@ class RedisKey
     def max_seller_failed_purchases_price_cents = "max_seller_failed_purchases_price_cents"
     def seller_age_threshold_days = "seller_age_threshold_days"
     def watched_price_point_sets = "risk:watched_price_point_sets"
+    def watched_price_point_check(seller_id) = "risk:watched_price_point_check:#{seller_id}"
     def sales_report_jobs = "sales_report_jobs"
     def acme_challenge(token) = "acme_challenge:#{token}"
     # Not Rails.cache: its namespace changes on every deploy, which reset this back-off.

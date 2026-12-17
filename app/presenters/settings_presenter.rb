@@ -280,7 +280,8 @@ class SettingsPresenter
       representative_countries: Compliance::Countries.for_select_for_business_representative.to_h,
       ip_country_code: GeoIp.lookup(remote_ip)&.country_code,
       bank_account_details:,
-      paypal_address: seller.payment_address,
+      paypal_address: seller.payment_address.presence,
+      paypal_connect_email:,
       fee_info: fee_info(user_compliance_info),
       user: user_details(user_compliance_info),
       compliance_info: compliance_info_details(user_compliance_info),
@@ -770,6 +771,16 @@ class SettingsPresenter
         dob_day: user_compliance_info.birthday.try(:day).to_i,
         dob_year: user_compliance_info.birthday.try(:year).to_i,
       }
+    end
+
+    # Only look up the live destination when PayPal Connect handles payouts.
+    def paypal_connect_email
+      return if seller.payment_address.present? || seller.active_bank_account.present? || seller.has_stripe_account_connected?
+
+      seller.paypal_payout_email
+    rescue => e
+      ErrorNotifier.notify(e)
+      nil
     end
 
     def bank_account_details

@@ -278,7 +278,7 @@ const CheckoutIndexPage = () => {
     defaultTipOption: default_tip_option,
     savedCreditCard: saved_credit_card,
     state: addressState,
-    products: getProducts(cartForm.data.cart),
+    products: getProducts({ ...cartForm.data.cart, isGift: !!gift }),
     recaptchaKey: recaptcha_key,
     recaptchaScoreBased: recaptcha_score_based,
     recaptchaChallengeKey: recaptcha_challenge_key,
@@ -290,6 +290,8 @@ const CheckoutIndexPage = () => {
     checkoutPayment: checkout_payment,
   });
   const [state, dispatch] = reducer;
+  const isGift = !!state.gift;
+  const pricingCart = React.useMemo(() => ({ ...cartForm.data.cart, isGift }), [cartForm.data.cart, isGift]);
   // The page's codes were quoted for the saved cart, before this visit added its products, so the
   // cart waits for the first save's answer like any other edit.
   useRunOnce(() => {
@@ -339,7 +341,7 @@ const CheckoutIndexPage = () => {
   // rather than the canonical total converted back — both for the same reason: any separate
   // arithmetic can land a minor unit away from the charge.
   const listedTipLines = cartForm.data.cart.items.map((item) => ({
-    price: getDiscountedPrice(cartForm.data.cart, item).price,
+    price: getDiscountedPrice(pricingCart, item).price,
     permalink: item.product.permalink,
   }));
   const listedProductTotalCents = listedTipLines.reduce((sum, line) => sum + line.price, 0);
@@ -379,7 +381,7 @@ const CheckoutIndexPage = () => {
   const [surchargesIfAccepted, setSurchargesIfAccepted] = React.useState<SurchargesResponse | null>(null);
   useOnChange(
     () =>
-      void loadSurcharges({ ...state, products: getProducts(getCartIfAccepted()) })
+      void loadSurcharges({ ...state, products: getProducts({ ...getCartIfAccepted(), isGift }) })
         .then(setSurchargesIfAccepted)
         .catch((e: unknown) => {
           assertResponseError(e);
@@ -428,7 +430,7 @@ const CheckoutIndexPage = () => {
     // direction: the totals really are not yet ones a charge would honour.
     dispatch({
       type: "update-products",
-      products: getProducts(newCart),
+      products: getProducts({ ...newCart, isGift }),
       ...(surchargesIfAccepted ? { surcharges: surchargesIfAccepted } : {}),
     });
     completeOffer();
@@ -555,7 +557,7 @@ const CheckoutIndexPage = () => {
       ...buildBuyerCurrencyQuoteRecoveryDeps({
         getLatestCart: () => cart,
         setCart: (cart) => cartForm.setData({ cart }),
-        getProducts,
+        getProducts: (updatedCart) => getProducts({ ...updatedCart, isGift }),
         dispatchUpdateProducts: (products) => dispatch({ type: "update-products", products }),
       }),
     });
@@ -652,7 +654,7 @@ const CheckoutIndexPage = () => {
           // purchases' line totals, so a different rounding here would fail every
           // affected charge (see computeTipsForLines).
           const linePricing = cartForm.data.cart.items.map((item) => {
-            const discounted = getDiscountedPrice(cartForm.data.cart, item);
+            const discounted = getDiscountedPrice(pricingCart, item);
 
             const discountedPriceTotal = discounted.price;
             let discountedPriceToChargeNow = discounted.price;
@@ -1085,13 +1087,15 @@ const CheckoutIndexPage = () => {
   React.useEffect(() => {
     rememberRestartIntents(cartForm.data.cart, sessionStorageOrNull());
     debouncedSaveCartState();
+  }, [cartForm.data.cart]);
+  React.useEffect(() => {
     if (state.status.type === "input") {
-      dispatch({ type: "update-products", products: getProducts(cartForm.data.cart) });
+      dispatch({ type: "update-products", products: getProducts(pricingCart) });
     }
     const delivered = deliveredForRepricedCartRef.current;
     deliveredForRepricedCartRef.current = null;
     if (delivered) dispatch({ type: "update-checkout-payment", checkoutPayment: delivered });
-  }, [cartForm.data.cart]);
+  }, [pricingCart]);
   // The cart changed in a way that can move it to a different payment lane, so the configuration
   // on screen was computed for the previous cart. Mark it stale (Pay stays disabled) until the
   // save above returns the recomputed one.
@@ -1220,7 +1224,7 @@ const CheckoutIndexPage = () => {
         >
           <Checkout
             discoverUrl={discover_url}
-            cart={cartForm.data.cart}
+            cart={pricingCart}
             updateCart={(updated) => cartForm.setData((prev) => ({ cart: { ...prev.cart, ...updated } }))}
             recommendedProducts={props.recommended_products ?? null}
             recommendationsAbovePaymentForm={props.recommendations_above_payment_form ?? false}
@@ -1237,10 +1241,10 @@ const CheckoutIndexPage = () => {
               crossSell={currentOffer}
               accept={acceptOffer}
               decline={completeOffer}
-              cart={getCartIfAccepted()}
+              cart={{ ...getCartIfAccepted(), isGift }}
             />
           ) : (
-            <UpsellModal cart={cartForm.data.cart} upsell={currentOffer} accept={acceptOffer} decline={completeOffer} />
+            <UpsellModal cart={pricingCart} upsell={currentOffer} accept={acceptOffer} decline={completeOffer} />
           )}
         </Modal>
       ) : null}

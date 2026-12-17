@@ -349,6 +349,14 @@ describe Link do
       expect(product.save).to eq(true)
     end
 
+    it "lets an already deleted product be deleted again when an alive sibling now holds its custom permalink" do
+      deleted = create(:product, user: seller, deleted_at: 1.day.ago, custom_permalink: "reusedslug")
+      create(:product, user: seller, unique_permalink: "reusedslug")
+
+      expect { deleted.delete! }.not_to raise_error
+      expect(deleted.reload).to be_deleted
+    end
+
     it "rejects the unique permalink of another alive product of the seller" do
       other = create(:product, user: seller)
 

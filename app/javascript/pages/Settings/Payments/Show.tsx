@@ -269,6 +269,7 @@ type PaymentsPageProps = {
   ip_country_code: string | null;
   bank_account_details: BankAccountDetails;
   paypal_address: string | null;
+  paypal_connect_email: string | null;
   stripe_connect: StripeConnect;
   fee_info: {
     merchant_account_fee_info: FeeInfo;
@@ -1310,6 +1311,9 @@ export default function PaymentsPage() {
     form.data.payout_threshold_cents != null && form.data.payout_threshold_cents < props.minimum_payout_threshold_cents;
   const payoutThresholdError = payoutThresholdEdited && payoutThresholdBelowMinimum;
 
+  // Sending the Connect email on an unrelated save would pin it as the payout address.
+  const paypalEmailAddress = form.data.payment_address ?? props.paypal_connect_email;
+
   const validateForm = () => {
     setClientErrorMessage(null);
     // Start from a clean slate every attempt. Not every input clears the set as it changes (the
@@ -1327,7 +1331,7 @@ export default function PaymentsPage() {
 
     if (selectedPayoutMethod === "bank" && showNewBankAccount) {
       validateBankAccountFields();
-    } else if (selectedPayoutMethod === "paypal" && !form.data.payment_address) {
+    } else if (selectedPayoutMethod === "paypal" && !paypalEmailAddress) {
       markFieldInvalid("paypal_email_address");
     }
 
@@ -1401,7 +1405,7 @@ export default function PaymentsPage() {
       } else if (selectedPayoutMethod === "card") {
         transformed.card = cardData;
       } else if (selectedPayoutMethod === "paypal") {
-        transformed.payment_address = data.payment_address;
+        if (data.payment_address !== null) transformed.payment_address = data.payment_address;
         // The server refuses a rail-losing switch without this (UpdatePayoutMethod).
         if (props.paypal_switch_loses_bank_rail) transformed.confirm_bank_rail_loss = isPayoutMethodChangeConfirmed;
       }
@@ -1776,7 +1780,7 @@ export default function PaymentsPage() {
                 canSetupBankPayouts={props.bank_account_details.show_bank_account}
                 showPayPalPayoutsFeeNote={props.user.is_charged_paypal_payout_fee}
                 isFormDisabled={props.is_form_disabled}
-                paypalEmailAddress={form.data.payment_address}
+                paypalEmailAddress={paypalEmailAddress}
                 setPaypalEmailAddress={(value) => form.setData("payment_address", value)}
                 hasConnectedStripe={props.stripe_connect.has_connected_stripe}
                 feeInfo={props.fee_info.merchant_account_fee_info}

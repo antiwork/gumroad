@@ -35,7 +35,10 @@ whole record exists to avoid.
 - **JS/CSS behaviour** — `bin/vitest-ci` for the changed package; `saw:` the tally.
 - **Anything a user can see** — boot the branch, walk the flow, capture desktop + mobile and light +
   dark (video preferred). `ran:` names the flow ("checkout with a 0-price product"), `saw:` names
-  what the page showed, and the media is attached with `gh pr comment <n> --attach <file>`. A preview
+  what the page showed, and the media is published as a pull request artifact for the head commit:
+  `gh pr-artifact publish <n> evidence.md --attach <file>` (CONTRIBUTING.md; `gh pr comment <n>
+  --attach <file>` only when an artifact cannot be published). Publish again after a push that
+  changes what the evidence shows. A preview
   app exists per push, but local-app evidence is what CONTRIBUTING.md asks for.
 - **Data or money** — `rails runner` against a local or preview database to show the row, the amount,
   or the ledger entry that moved. `saw:` is the value, not "it worked".
