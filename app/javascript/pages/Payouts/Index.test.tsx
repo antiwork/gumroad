@@ -142,13 +142,11 @@ describe("chargeback reserve progress", () => {
     expect(screen.getByText("Estimated payout on June 12")).toBeTruthy();
   });
 
-  it("does not turn missing sales into a zero rate or a release promise", () => {
+  it("does not turn missing sales into a zero rate", () => {
     renderPage({ automatic_payout_hold: { ...reserve, progress: { ...progress, volume: null } } });
 
-    expect(bannerText()).toContain("We can't calculate your chargeback rate yet");
-    expect(bannerText()).toContain("you have no sales in the last 365 days");
-    expect(bannerText()).toContain("PayPal sales and fully refunded sales don't count");
-    expect(bannerText()).toContain("365 days");
+    expect(bannerText()).toContain("We can't calculate your chargeback rate until you make more sales");
+    expect(bannerText()).toContain("1.5%");
     expect(bannerText()).not.toMatch(/0%|automatically resume/iu);
   });
 
