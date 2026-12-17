@@ -840,11 +840,10 @@ export default function PayoutsIndex() {
                     <span className="mt-2 block text-sm">
                       {automatic_payout_hold.progress.volume == null ? (
                         <>
-                          We can't calculate your chargeback rate yet. We use your sales from the last{" "}
+                          We can't calculate your chargeback rate yet. You have no sales in the last{" "}
                           {automatic_payout_hold.progress.window_days} days, except PayPal sales and fully refunded
-                          sales, and you have none. After your next sale that isn&apos;t paid with PayPal, we check your
-                          rate once a day. We lift the hold when it is at or under{" "}
-                          <b>{automatic_payout_hold.limit_percent}%</b>.
+                          sales. After your next sale not paid with PayPal, we check your rate once a day. We lift the
+                          hold when it's at or under <b>{automatic_payout_hold.limit_percent}%</b>.
                         </>
                       ) : (
                         <>
