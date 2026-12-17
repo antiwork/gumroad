@@ -213,6 +213,27 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       expect(flash[:notice]).to eq("Thanks! You're all set.")
     end
 
+    # gumroad-private#6228: these saves stored nothing and were answered "Thanks! You're all set."
+    describe "bank details that cannot be saved, from a seller with no bank account on file" do
+      it "asks for the account number when only the holder name was sent" do
+        put :update, params: { user: params, bank_account: { type: AchAccount.name, account_holder_full_name: "Synthetic Holder" } }
+
+        expect(flash[:notice]).to be_blank
+        expect(session[:inertia_errors][:base]).to eq(["Please enter your account number."])
+        expect(session[:inertia_errors][:field]).to eq("account_number")
+        expect(user.reload.bank_accounts.alive).to be_empty
+        expect(user.alive_user_compliance_info.first_name).not_to eq("barnabas")
+      end
+
+      it "refuses an account number sent without an account type" do
+        put :update, params: { user: params, bank_account: { account_holder_full_name: "Synthetic Holder", account_number: "000123456789", account_number_confirmation: "000123456789" } }
+
+        expect(flash[:notice]).to be_blank
+        expect(session[:inertia_errors][:base]).to eq(["We couldn't read your bank account details. Please reload the page and enter them again."])
+        expect(user.reload.bank_accounts.alive).to be_empty
+      end
+    end
+
     describe "US outlying area handling (issue #394)" do
       def expect_territory_rejection_error
         expect(session[:inertia_errors][:base]).to include(

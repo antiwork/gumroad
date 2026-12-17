@@ -429,7 +429,9 @@ export default function PaymentsPage() {
   };
 
   const updateBankAccount = (newBankAccount: Partial<BankAccount>) => {
-    form.setData("bank_account", { ...form.data.bank_account, ...newBankAccount });
+    // Merge into the latest data, not this render's copy: when autofill fills several bank fields
+    // before a re-render, each change would otherwise overwrite the one before it.
+    form.setData((data) => ({ ...data, bank_account: { ...data.bank_account, ...newBankAccount } }));
     resetErrorFieldNames();
   };
 
@@ -1325,7 +1327,13 @@ export default function PaymentsPage() {
     // button, so a below-minimum edit has to be refused here too.
     if (payoutThresholdError) return false;
 
-    if (isUpdateCountryConfirmed) {
+    // The confirmed country change only saves the country (the server stops there), so it skips the
+    // field checks while that change is still pending. Once the props carry the new country, later
+    // saves are checked again; skipping them let a bank save with no account number through
+    // (gumroad-private#6228).
+    const countryChangePending =
+      !!form.data.user.updated_country_code && form.data.user.updated_country_code !== props.user.country_code;
+    if (isUpdateCountryConfirmed && countryChangePending) {
       return true;
     }
 
@@ -1756,6 +1764,10 @@ export default function PaymentsPage() {
             </Tabs>
             {selectedPayoutMethod === "bank" ? (
               <BankAccountSection
+                // A saved country change resets the form's bank details to the props. Remounting sets the
+                // new country's account type again and clears the bank inputs that are not controlled,
+                // which otherwise keep showing digits the form no longer holds (gumroad-private#6228).
+                key={props.user.country_code ?? ""}
                 bankAccountDetails={props.bank_account_details}
                 bankAccount={form.data.bank_account}
                 updateBankAccount={updateBankAccount}

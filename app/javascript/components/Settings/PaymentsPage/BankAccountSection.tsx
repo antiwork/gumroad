@@ -900,7 +900,10 @@ const BankAccountSection = ({
     }
   };
 
+  // Runs again whenever the form's bank details lose their type: a saved country change resets them to
+  // the props, which carry none, and a save without a type stores nothing (gumroad-private#6228).
   React.useEffect(() => {
+    if (bankAccount?.type) return;
     const countryToBankAccountTypeMapping: Record<string, BankAccount["type"]> = {
       US: "AchAccount",
       AU: "AustralianBankAccount",
@@ -1010,7 +1013,7 @@ const BankAccountSection = ({
     } else if (user.is_from_europe) {
       updateBankAccount({ type: "EuropeanBankAccount" });
     }
-  }, []);
+  }, [bankAccount?.type]);
 
   const [holderNameTouched, setHolderNameTouched] = React.useState(false);
   const jpHolderNameClientError = (() => {
