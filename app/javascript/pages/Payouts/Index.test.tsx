@@ -246,13 +246,14 @@ describe("chargeback reserve progress", () => {
   it("does not estimate a payout if the seller fails the live payout check", () => {
     renderPage({ automatic_payout_hold: reserve, next_payout_period_data: { ...period, payout_date_formatted: "" } });
 
-    expect(screen.getByText("Next payout: paused")).toBeTruthy();
+    expect(screen.getByText("Payout date unavailable")).toBeTruthy();
     expect(screen.queryByText(/Estimated payout/u)).toBeNull();
   });
 
   it("does not estimate a transfer to a missing destination", () => {
     renderPage({ automatic_payout_hold: reserve, next_payout_period_data: { ...period, payout_method_type: "none" } });
 
+    expect(screen.getByText("Payout date unavailable")).toBeTruthy();
     expect(screen.queryByText(/June 12/u)).toBeNull();
   });
 

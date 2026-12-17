@@ -859,6 +859,29 @@ class Payouts
     apply_chargeback_rate_reserve(user, balances, minimum_cents:, paid_cents:).sum(&:amount_cents)
   end
 
+  # Estimate only when the selected balances can go to this destination without a live currency lookup.
+  def self.reserve_payout_matches?(user, date, processor_type, amount_cents)
+    return false unless user.compliant? && guardian_requirement_met?(user)
+
+    balances = user.unpaid_balances_up_to_date(date).includes(:merchant_account)
+    selected = apply_chargeback_rate_reserve(user, balances, minimum_cents: user.minimum_payout_amount_cents)
+    return false unless selected.sum(&:amount_cents) == amount_cents
+    return false if selected.any? { |balance| balance.merchant_account.nil? }
+
+    processor = PayoutProcessorType.get(processor_type)
+    return false unless processor.is_user_payable(user, amount_cents)
+
+    if processor_type == PayoutProcessorType::STRIPE
+      return false if selected.any? do |balance|
+        account = balance.merchant_account
+        account.holder_of_funds == HolderOfFunds::STRIPE &&
+          (account != user.stripe_account || balance.holding_currency != account.currency.to_s)
+      end
+    end
+
+    payable_balances_for_processor(user, selected, processor_type).size == selected.size
+  end
+
   # Oldest unpaid rows whose sum is at most the payable set minus the reserve. Do not split a
   # row: a single balance larger than the cap stays unpaid this cycle. The selected sum must
   # itself clear minimum_cents — the aggregate can pass eligibility while whole-row selection

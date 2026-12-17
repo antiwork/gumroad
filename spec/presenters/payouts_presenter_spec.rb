@@ -48,6 +48,34 @@ describe PayoutsPresenter do
         expect(period[:payout_date_formatted]).to eq("")
       end
 
+      it "does not call PayPal to verify a cached Connect address" do
+        user.update!(payment_address: nil)
+        create(:merchant_account_paypal, user:, charge_processor_merchant_id: "B66YJBBNCRW6L")
+        cached = { payout_reserve_percent: 25, payout_cents: 300_00, payout_method_type: "paypal",
+                   paypal_address: "cached@example.com", payout_date_formatted: formatted_payout_date(user.next_payout_date) }
+        allow_any_instance_of(UserBalanceStatsService).to receive(:fetch_payout_periods).and_return(next_payout_period_data: cached)
+        expect(user).not_to receive(:paypal_payout_email)
+
+        expect(period[:payout_date_formatted]).to eq("")
+      end
+
+      it "omits the date when the live amount differs from a cached estimate" do
+        create(:user_compliance_info, user:)
+        cached = described_class.new(seller: user).next_payout_period_data
+        allow_any_instance_of(UserBalanceStatsService).to receive(:fetch_payout_periods).and_return(next_payout_period_data: cached)
+        create(:balance, user:, amount_cents: 200_00, date: 2.weeks.ago.to_date)
+
+        expect(period[:payout_date_formatted]).to eq("")
+      end
+
+      it "does not estimate a PayPal payout for balances held by a former Stripe account" do
+        create(:user_compliance_info, user:)
+        account = create(:merchant_account, user:, charge_processor_alive_at: nil)
+        user.balances.update_all(merchant_account_id: account.id)
+
+        expect(period).to include(payout_cents: 300_00, payout_method_type: "paypal", payout_date_formatted: "")
+      end
+
       it "omits the date for an unlinked bank" do
         create(:ach_account, user:, stripe_bank_account_id: nil)
 

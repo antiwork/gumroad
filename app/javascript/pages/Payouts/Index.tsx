@@ -103,6 +103,7 @@ const Period = ({
           (payoutPeriodData.payout_method_type === "bank" || payoutPeriodData.payout_method_type === "paypal")
         )
           return `Estimated payout on ${payoutDateFormatted}`;
+        if (hasReserve) return "Payout date unavailable";
         return "Next payout: paused";
       case "completed":
         return payoutDateFormatted;

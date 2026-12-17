@@ -84,14 +84,23 @@ class PayoutsPresenter
   private
     def reserve_payout_expected?(period)
       return false unless seller.chargeback_rate_payout_reserve_active?
-      return false unless seller.next_payout_date && period[:payout_date_formatted] == formatted_payout_date(seller.next_payout_date)
 
-      processor = case period[:payout_method_type]
-                  when "bank" then PayoutProcessorType::STRIPE
-                  when "paypal" then PayoutProcessorType::PAYPAL
-                  else return false
+      # A Connect-only address needs a network request. A cached address cannot confirm the destination.
+      case period[:payout_method_type]
+      when "paypal"
+        return false if seller.payment_address.blank? || seller.payment_address != period[:paypal_address]
+        processor = PayoutProcessorType::PAYPAL
+      when "bank"
+        return false unless seller.active_bank_account
+        processor = PayoutProcessorType::STRIPE
+      else
+        return false
       end
-      Payouts.is_user_payable(seller, current_payout_end_date(seller), processor_type: processor)
+
+      date = seller.next_payout_date
+      return false unless date && period[:payout_date_formatted] == formatted_payout_date(date)
+
+      Payouts.reserve_payout_matches?(seller, current_payout_end_date(seller), processor, period[:payout_cents])
     end
 
     # Use the release job's window and rounded volume, never the lifetime
