@@ -287,16 +287,13 @@ class LinksController < ApplicationController
     return head :not_found unless custom_html_visible?
 
     apply_custom_html_response_headers
-    # The prices below depend on the visitor's ?code= and, through purchasing power parity, on
-    # their country, so one visitor's price must never be replayed to the next from any cache. Rails' default `private` already says so; state
-    # it explicitly because nothing else here would catch an edge cache rule from turning this
-    # response shared.
+    # The visitor's country and discount code can both change the price.
     response.cache_control.replace(private: true, no_store: true)
     interpolated = Pages::Interpolator.interpolate(
       @product.custom_html,
       product: @product,
       offer_code: custom_html_offer_code,
-      ppp_details: @product.ppp_details(request.remote_ip)
+      visitor_ip: request.remote_ip
     )
     render html: custom_html_document(interpolated).html_safe, layout: false
   end

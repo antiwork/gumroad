@@ -133,10 +133,7 @@ class Pages::Interpolator
     fragment.to_html
   end
 
-  # `ppp_details` is Link#ppp_details for the visitor's IP, so price markers quote what the native
-  # page and checkout charge that visitor. The caller must keep the response out of any shared
-  # cache, since the price then differs by visitor.
-  def self.interpolate(html, product:, offer_code: nil, ppp_details: nil)
+  def self.interpolate(html, product:, offer_code: nil, visitor_ip: nil)
     return html if html.blank?
 
     fragment = Loofah.fragment(html)
@@ -148,10 +145,12 @@ class Pages::Interpolator
     # Price markers are answered from one quote per option, so a page repeating the price, or
     # asking for both the price and the pre-discount original, prices each product once.
     quotes = {}
+    ppp_details = visitor_ip ? :unloaded : nil
 
     fragment.css("[data-gumroad-field]").each do |node|
       field = node["data-gumroad-field"]
       if PRICE_FIELDS.include?(field)
+        ppp_details = product.ppp_details(visitor_ip) if ppp_details == :unloaded
         option = option_name(node)
         quote = quotes.fetch(option.to_s) do
           quotes[option.to_s] = quote_for(node, product:, offer_code:, ppp_details:, option_prices: -> { option_prices ||= product.option_prices })

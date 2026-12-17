@@ -429,6 +429,14 @@ describe LinksController, :vcr, type: :controller do
   end
 
   describe "GET landing_iframe_content" do
+    it "skips the PPP lookup when the page has no price markers" do
+      expect_any_instance_of(Link).not_to receive(:ppp_details)
+
+      get :landing_iframe_content, params: { id: product.unique_permalink }
+
+      expect(response).to be_successful
+    end
+
     it "renders the seller's HTML inside a chromeless document" do
       get :landing_iframe_content, params: { id: product.unique_permalink }
       expect(response).to be_successful
