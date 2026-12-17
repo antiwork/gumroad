@@ -4152,7 +4152,7 @@ describe Purchase::CreateService, :vcr do
       let(:free_gift_params) do
         gift_params = base_params.deep_dup
         gift_params[:is_gift] = "true"
-        gift_params[:gift] = { gifter_email: email, giftee_email: "giftee@gumroad.com" }
+        gift_params[:gift] = { gifter_email: email, giftee_email: "giftee@example.com" }
         gift_params[:purchase][:perceived_price_cents] = 0
         gift_params
       end

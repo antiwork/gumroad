@@ -59,7 +59,10 @@ vi.mock("$app/components/Modal", () => ({
       </div>
     ) : null,
 }));
-vi.mock("$app/components/Product/ConfigurationSelector", () => ({ computeOptionPrice: vi.fn() }));
+vi.mock("$app/components/Product/ConfigurationSelector", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/components/Product/ConfigurationSelector")>()),
+  computeOptionPrice: vi.fn(),
+}));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn(), dismissAlert: vi.fn() }));
 vi.mock("@inertiajs/react", () => ({
   Head: () => null,
@@ -121,6 +124,16 @@ vi.mock("$app/components/Checkout", () => ({
         </output>
         <p>{state.warning}</p>
         <p aria-label="buyer currency">{state.buyerCurrency}</p>
+        <button
+          onClick={() =>
+            dispatch({
+              type: "set-value",
+              gift: state.gift ? null : { type: "normal", email: "gift@example.com", note: "", hideGifter: false },
+            })
+          }
+        >
+          Toggle gift
+        </button>
         <button onClick={() => updateCart({ discountCodes: [{ code: "SHOP5", products: {}, fromUrl: true }] })}>
           Apply code
         </button>
@@ -255,6 +268,49 @@ afterEach(() => {
   vi.useRealTimers();
   vi.resetAllMocks();
   document.cookie = "gumroad_buyer_currency=; path=/; max-age=0";
+});
+
+it("keeps the automatic owner discount off a gift through submission and quote recovery", async () => {
+  mocks.props.checkout_payment = config(false);
+  const cart = cast<CartState>(mocks.props.cart);
+  cart.discountCodes = [
+    {
+      code: "OWNER",
+      fromUrl: true,
+      automatic: true,
+      products: {
+        "test-product": {
+          type: "percent",
+          percents: 100,
+          existing_customers_only: true,
+          minimum_amount_cents: null,
+          minimum_quantity: null,
+          duration_in_billing_cycles: null,
+          expires_at: null,
+          product_ids: null,
+        },
+      },
+    },
+  ];
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+  render(<CheckoutPage />);
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(mocks.surcharges.mock.lastCall?.[0]).toMatchObject({ products: [{ price: 0 }] });
+  fireEvent.click(screen.getByText("Toggle gift"));
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(mocks.surcharges.mock.lastCall?.[0]).toMatchObject({ products: [{ price: 1000 }] });
+  mocks.surcharges.mockClear();
+  mocks.order.mockResolvedValueOnce({
+    lineItems: { "test-product ": { success: false, error_code: "buyer_currency_quote_invalid" } },
+    offerCodes: [],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(mocks.order.mock.lastCall?.[0]).toMatchObject({
+    lineItems: [{ perceivedPriceCents: 1000, discountCode: null }],
+  });
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  expect(mocks.surcharges.mock.lastCall?.[0]).toMatchObject({ products: [{ price: 1000 }] });
 });
 
 describe.each([false, true])("checkout expired quote (client-confirm=%s)", (client) => {

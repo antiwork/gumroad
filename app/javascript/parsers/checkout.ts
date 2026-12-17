@@ -2,6 +2,7 @@ export type Discount =
   | ({
       type: "percent";
       percents: number;
+      gift_percents?: number;
       tiered?: boolean;
       min_percents?: number;
       max_percents?: number;
@@ -25,4 +26,5 @@ type DiscountConditions = {
   option_ids_by_product?: Record<string, string[]>;
   // Display only: checkout decides whether the buyer is new to the store.
   new_customers_only?: true;
+  existing_customers_only?: true;
 };

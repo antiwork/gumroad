@@ -914,7 +914,22 @@ describe OfferCodeDiscountComputingService do
       create(:purchase, purchaser: buyer, link: owned_product, seller:, price_cents: owned_product.price_cents)
       result = OfferCodeDiscountComputingService.new(offer_code.code, products_data, buyer:).process
       expect(result[:error_code]).to be_nil
-      expect(result[:products_data][product.unique_permalink][:discount]).to include(type: "percent", percents: 25)
+      expect(result[:products_data][product.unique_permalink][:discount]).to include(type: "percent", percents: 25, existing_customers_only: true)
+    end
+
+    it "includes the gift rate alongside the owner's rate" do
+      offer_code.update!(
+        existing_customers_only: false,
+        ownership_duration_tiers: [
+          { "months" => 0, "amount_percentage" => 10 },
+          { "months" => 6, "amount_percentage" => 30 },
+        ]
+      )
+      create(:purchase, purchaser: buyer, link: owned_product, seller:, created_at: 8.months.ago)
+
+      result = described_class.new(offer_code.code, products_data, buyer:).process
+
+      expect(result[:products_data][product.unique_permalink][:discount]).to include(percents: 30, gift_percents: 10)
     end
 
     it "resolves to the matching tier percentage when the code is tiered" do
