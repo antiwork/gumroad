@@ -1589,6 +1589,18 @@ describe Api::V2::LinksController do
         expect(@product.description).to include("New description")
       end
 
+      it "rejects a live product's unique permalink when editing a deleted product" do
+        @product.mark_deleted!
+        other = create(:product, user: @user)
+
+        put @action, params: @params.merge(custom_permalink: other.unique_permalink)
+
+        expect(response).to be_successful
+        expect(response.parsed_body["success"]).to be(false)
+        expect(response.parsed_body["message"]).to eq("Custom permalink is already used by another one of your products")
+        expect(@product.reload.custom_permalink).to be_nil
+      end
+
       it "updates price via the price param" do
         put @action, params: @params.merge(price: 1099)
         expect(response.parsed_body["success"]).to be(true)

@@ -1927,16 +1927,14 @@ class Link < ApplicationRecord
     # Make sure custom permalink does not duplicate a unique permalink of another product by the same user.
     # A deleted product no longer answers on its URL, so only visible (non-deleted) products hold a slug.
     # Unpublished and banned products still resolve in fetch_leniently, so they keep theirs.
-    # The check is skipped once this product is deleted (or being deleted): deleting it cannot put a
-    # second live product on a slug, and re-deleting an already deleted row must not fail on a slug
-    # state that only exists because a deleted product's URL was reused.
     def custom_and_unique_permalink_uniqueness
       # The user_id hint keeps the locking reads below on this seller's own rows; the optimizer could otherwise
       # pick a global permalink index and range-lock other sellers' rows.
       other_products_by_user = (id.present? ? user.links.where.not(id:) : user.links).optimizer_hints("INDEX(links index_links_on_user_id)")
       validate_restored_unique_permalink_is_free(other_products_by_user)
       validate_claimed_custom_permalink_is_free(other_products_by_user)
-      return if deleted_at.present?
+      # A repeat delete can keep a reused permalink. A new claim would prevent a later restore.
+      return if deleted? && !claiming_custom_permalink?
       return if unique_permalink == custom_permalink
 
       duplicates_unique_permalink = other_products_by_user.visible.where(unique_permalink: custom_permalink).lock(serialize_permalink_checks?).exists?
