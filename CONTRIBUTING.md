@@ -16,7 +16,7 @@ Your PR on your fork is held to the same bar as anything we write. Concretely, a
 - **AI provenance**: the model, its provider and the prompts, as the last lines of the description (see [AI provenance](#ai-provenance)).
 - **A self-review** comment on your own diff, and a **What / Why / Before-After / Test Results** description.
 
-The rest of the guidelines below apply too, with the obvious substitutions for working outside this repo: attach your evidence with `gh --attach` (or drag-and-drop into the PR description — both upload to GitHub's asset storage) and skip the steps that depend on this repo's own infrastructure — preview-app deploys need org credentials you won't have, so we run those ourselves once we pull the change in. Substituting for those is expected; skipping the evidence itself is not.
+The rest of the guidelines below apply too, with the obvious substitutions for working outside this repo: publish your evidence as a pull request artifact if you can (see [PR description structure](#pr-description-structure) below), otherwise attach it with `gh --attach` (or drag-and-drop into the PR description — both upload to GitHub's asset storage) and skip the steps that depend on this repo's own infrastructure — preview-app deploys need org credentials you won't have, so we run those ourselves once we pull the change in. Substituting for those is expected; skipping the evidence itself is not.
 
 A fork PR that skips the evidence gets the same answer as one of ours that skips it: it isn't ready. If your change is good and documented well, the fork is not a barrier — it's just where the work lives until we pull it in.
 
@@ -58,14 +58,22 @@ Non-trivial PRs should follow this structure:
 - **Before/After** — Video is required for all PRs, except PRs that only touch documentation or agent skill files, where the diff itself is the reviewable artifact. For user-facing changes, show before/after with desktop and mobile, light and dark mode. For non-user-facing changes, include a short video walking through the relevant existing functionality.
 - **Test Results** — List the relevant test commands/checks run. No screenshot of passing specs or terminal output is required.
 
-Attach visual evidence (screenshots and videos) directly to the PR with the GitHub CLI's `--attach` flag (gh 2.99+) — do not commit media files to the repo:
+Publish visual evidence (screenshots and videos) as a [pull request artifact](https://docs.github.com/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request) — one short Markdown report with the media attached. Do not commit media files to the repo, and do not paste a wall of images into the description:
+
+```bash
+gh extension install github/gh-pr-artifact   # once
+gh pr-artifact publish <number> evidence.md --name "Before and after" \
+  --attach './before.png#Checkout before' --attach './after.png#Checkout after' --attach './demo.mp4'
+```
+
+Reference an attachment inline in the report as `![alt](./before.png)` and the CLI rewrites it to the uploaded asset URL. An artifact is tied to the commit it was published for, so the reviewer can see whether the evidence is for the current head: after a push that changes what the evidence shows, publish it again (`gh pr-artifact publish` with the same `--name` adds a new version). Keep the description to What / Why / Verification and point at the artifact from the `saw:` line.
+
+Pull request artifacts are a GitHub preview: turn on **Pull Request Artifacts** under your avatar → Feature preview to see the Artifacts tab. If you cannot publish one (a fork without the preview, for example), attach the media to the PR instead with the GitHub CLI's `--attach` flag (gh 2.99+):
 
 ```bash
 gh pr create --title "..." --body-file body.md --attach './before.png#Checkout before' --attach './after.png#Checkout after'
 gh pr comment <number> --attach './demo.mp4'
 ```
-
-Reference an attachment inline in the body as `![alt](./before.png)` and the CLI rewrites it to the uploaded asset URL; unreferenced attachments are appended to the end. Drag-and-drop in the web UI does the same thing.
 
 End with the [AI provenance](#ai-provenance) block.
 
