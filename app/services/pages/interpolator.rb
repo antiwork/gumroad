@@ -175,6 +175,8 @@ class Pages::Interpolator
         summary = review_summary(product) if summary == :unloaded
         value = summary && handler.call(summary)
       elsif (handler = REFUND_POLICY_FIELDS[field])
+        next if product.accepts_waitlist_signups?
+
         refund_policy = ProductPresenter::RefundPolicyProps.for(product) if refund_policy == :unloaded
         value = refund_policy && handler.call(refund_policy)
       else

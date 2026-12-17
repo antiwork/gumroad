@@ -119,6 +119,19 @@ describe Pages::Interpolator do
         expect(result).not_to include("My details")
       end
 
+      it "keeps both fallbacks while the waitlist is open and shows the policy after launch" do
+        seller.update!(refund_policy_enabled: true)
+        seller.refund_policy.update!(fine_print: "Send your receipt.")
+        product.update!(waitlist_enabled: true, purchase_disabled_at: Time.current)
+
+        result = described_class.interpolate(html, product: product.reload)
+        expect(result).to include("My fallback", "My details")
+
+        product.update!(purchase_disabled_at: nil, draft: false)
+        result = described_class.interpolate(html, product: product.reload)
+        expect(result).to include(seller.refund_policy.title, "Send your receipt.")
+      end
+
       it "writes the product's own policy when the account-level policy is off" do
         seller.update!(refund_policy_enabled: false)
         policy = create(:product_refund_policy, max_refund_period_in_days: 14, fine_print: "Within <b>14</b> days.<script>x()</script>", product:, seller:)
