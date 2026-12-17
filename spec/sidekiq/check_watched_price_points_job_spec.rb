@@ -120,6 +120,38 @@ describe CheckWatchedPricePointsJob do
       expect(seller.reload.flagged?).to be(false)
     end
 
+    it "moves a run inside the interval to the end of the interval instead of dropping it" do
+      $redis.set(RedisKey.watched_price_point_check(seller.id), "1", ex: 300)
+
+      described_class.new.perform(seller.id)
+
+      expect(described_class.jobs.size).to eq(1)
+      job = described_class.jobs.last
+      expect(job["args"]).to eq([seller.id])
+      expect(job["at"]).to be_within(2).of(Time.current.to_f + 301)
+    end
+
+    it "flags a seller who sets watched prices just after a check and then stops editing" do
+      described_class.new.perform(seller.id)
+      expect(seller.reload.flagged?).to be(false)
+
+      described_class.jobs.clear
+      [1001, 2002, 3003].each { list(_1) }
+      expect(described_class.jobs.size).to be >= 1
+
+      # The queued check runs inside the interval: it reads nothing and re-queues itself.
+      described_class.jobs.clear
+      described_class.new.perform(seller.id)
+      expect(seller.reload.flagged?).to be(false)
+      expect(described_class.jobs.size).to eq(1)
+
+      # The interval ends with no further save; the re-queued check runs and flags.
+      $redis.del(RedisKey.watched_price_point_check(seller.id))
+      described_class.drain
+
+      expect(seller.reload.flagged_for_fraud?).to be(true)
+    end
+
     it "checks again once the interval has passed" do
       [1001, 2002, 3003].each { list(_1) }
       described_class.new.perform(seller.id)
@@ -135,7 +167,7 @@ describe CheckWatchedPricePointsJob do
 
   describe "enqueueing" do
     it "holds one queued check for each seller, so a bulk edit does not queue one for every save" do
-      expect(described_class.sidekiq_options["lock"]).to eq(:until_executed)
+      expect(described_class.sidekiq_options["lock"]).to eq(:until_executing)
     end
 
     it "enqueues a check when a listing is created or its price changes" do
