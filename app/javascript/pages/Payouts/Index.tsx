@@ -314,7 +314,6 @@ const Period = ({
         ) : null}
         <CardContent>
           {(() => {
-            if (currentHold === "reserve" && payoutPeriodData.payout_cents === 0) return <h4>Nothing to pay out this period</h4>;
             const isCurrentPeriod = payoutPeriodData.is_current_period;
             switch (payoutPeriodData.payout_method_type) {
               case "stripe_connect":
@@ -351,12 +350,16 @@ const Period = ({
                 return <PeriodNoAccount />;
             }
           })()}
-          <div className="payout-amount">
-            <span>
-              {payoutPeriodData.payout_displayed_amount}
-              {payoutPeriodData.status === "payable" && payoutPeriodData.should_be_shown_currencies_always ? "USD" : ""}
-            </span>
-          </div>
+          {!(currentHold === "reserve" && payoutPeriodData.payout_cents === 0) ? (
+            <div className="payout-amount">
+              <span>
+                {payoutPeriodData.payout_displayed_amount}
+                {payoutPeriodData.status === "payable" && payoutPeriodData.should_be_shown_currencies_always
+                  ? "USD"
+                  : ""}
+              </span>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </section>
@@ -837,9 +840,10 @@ export default function PayoutsIndex() {
                     <span className="mt-2 block text-sm">
                       {automatic_payout_hold.progress.volume == null ? (
                         <>
-                          We can't calculate your chargeback rate yet. None of your sales in the last{" "}
-                          {automatic_payout_hold.progress.window_days} days count toward it. After you make a sale that
-                          counts, we check your rate once a day. We lift the hold when it is at or under{" "}
+                          We can't calculate your chargeback rate yet. We use your sales from the last{" "}
+                          {automatic_payout_hold.progress.window_days} days, except PayPal sales and fully refunded
+                          sales, and you have none. After your next sale that isn&apos;t paid with PayPal, we check your
+                          rate once a day. We lift the hold when it is at or under{" "}
                           <b>{automatic_payout_hold.limit_percent}%</b>.
                         </>
                       ) : (

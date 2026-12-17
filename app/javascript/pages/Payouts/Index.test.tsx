@@ -146,16 +146,19 @@ describe("chargeback reserve progress", () => {
     renderPage({ automatic_payout_hold: { ...reserve, progress: { ...progress, volume: null } } });
 
     expect(bannerText()).toContain("We can't calculate your chargeback rate yet");
-    expect(bannerText()).toContain("None of your sales in the last 365 days count toward it");
+    expect(bannerText()).toContain("except PayPal sales and fully refunded sales");
     expect(bannerText()).toContain("365 days");
     expect(bannerText()).not.toMatch(/0%|automatically resume/iu);
   });
 
   it("does not promise a date when the reserve leaves nothing payable", () => {
-    renderPage({ automatic_payout_hold: reserve, next_payout_period_data: { ...period, payout_cents: 0 } });
+    renderPage({
+      automatic_payout_hold: reserve,
+      next_payout_period_data: { ...period, payout_cents: 0, payout_displayed_amount: "$0" },
+    });
 
     expect(screen.getByText("No payout this period")).toBeTruthy();
-    expect(screen.getByText("Nothing to pay out this period")).toBeTruthy();
+    expect(screen.queryByText("$0")).toBeNull();
     expect(screen.queryByText(/June 12/u)).toBeNull();
   });
 
