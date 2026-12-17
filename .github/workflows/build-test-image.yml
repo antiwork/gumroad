@@ -20,7 +20,7 @@ permissions:
 jobs:
   build:
     name: Build images
-    runs-on: blacksmith-8vcpu-ubuntu-2204
+    runs-on: ubicloud-standard-8
     env:
       DOCKER_BUILDKIT: 1
     outputs:
@@ -96,9 +96,7 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Set up Docker Buildx
-        uses: useblacksmith/setup-docker-builder@v1
-        with:
-          max-cache-size-mb: "204800"
+        uses: docker/setup-buildx-action@v3
       # vite_ruby skips `vite build` when public/vite-test and its digest are restored.
       # Keep the inputs in sync with preview_asset_cache_inputs() in
       # .buildkite/scripts/preview_asset_cache.sh. No restore-keys: vite_ruby's digest
@@ -166,9 +164,9 @@ jobs:
               logger "$WEB_BASE_TEST_REPO:$WEB_BASE_TEST_SHA already exists"
             fi
 
-            # Build test image. Blacksmith's setup-docker-builder provides a
-            # sticky-disk-backed BuildKit builder that persists the layer cache
-            # across runs automatically — no explicit --cache-from/--cache-to needed.
+            # Build test image. Plain buildx builder: no persistent layer cache, so a
+            # cold build is slower; the content-addressed tag check above skips the
+            # build when the image already exists.
             logger "building $WEB_REPO:$TEST_IMAGE_TAG"
             WEB_BASE_SHA=$(WEB_BASE_DOCKERFILE_FROM=ruby:$(cat .ruby-version)-slim-bookworm docker/base/generate_tag_for_web_base.sh)
             # Pull the FROM images that the multi-stage Dockerfile needs.
