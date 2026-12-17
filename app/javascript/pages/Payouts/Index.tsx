@@ -82,10 +82,9 @@ const Period = ({
     setIsCSVDownloadInProgress(false);
   });
 
-  const hasReserve =
-    currentHold === "reserve" &&
-    "payout_reserve_percent" in payoutPeriodData &&
-    payoutPeriodData.payout_reserve_percent != null;
+  const periodHasReserve =
+    "payout_reserve_percent" in payoutPeriodData && payoutPeriodData.payout_reserve_percent != null;
+  const hasReserve = currentHold === "reserve" && periodHasReserve;
   const hasEstimate =
     hasReserve &&
     payoutPeriodData.payout_cents > 0 &&
@@ -313,7 +312,7 @@ const Period = ({
             </div>
           </CardContent>
         ) : null}
-        {hasReserve && !hasEstimate ? null : (
+        {periodHasReserve && !hasEstimate ? null : (
           <CardContent>
             {(() => {
               const isCurrentPeriod = payoutPeriodData.is_current_period;

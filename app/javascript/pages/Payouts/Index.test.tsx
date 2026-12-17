@@ -240,6 +240,7 @@ describe("chargeback reserve progress", () => {
     });
 
     expect(screen.getByText("Next payout: paused")).toBeTruthy();
+    expect(screen.queryByText(/Will be sent/u)).toBeNull();
     expect(screen.queryByText(/June 12/u)).toBeNull();
   });
 
@@ -270,6 +271,7 @@ describe("chargeback reserve progress", () => {
     renderPage({ automatic_payout_hold: reserve, next_payout_period_data: period, ...overrides });
 
     expect(screen.getByText("Next payout: paused")).toBeTruthy();
+    expect(screen.queryByText(/Will be sent/u)).toBeNull();
     expect(screen.queryByText(/June 12/u)).toBeNull();
   });
 });

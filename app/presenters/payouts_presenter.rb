@@ -93,7 +93,8 @@ class PayoutsPresenter
       when "bank"
         bank = seller.active_bank_account
         return false unless bank && bank.currency == period[:payout_currency]
-        return false unless bank.to_hash.all? { |key, value| period[key] == value }
+        details = bank.to_hash
+        return false unless period[:bank_name] == details[:bank_name] && details.all? { |key, value| period[key] == value }
 
         processor = PayoutProcessorType::STRIPE
       else
