@@ -233,7 +233,12 @@ type PastPeriodPayoutsData = {
 };
 
 export type AutomaticPayoutHold =
-  | { reason: "chargeback_rate"; limit_percent: number; reserve_percent: number | null }
+  | {
+      reason: "chargeback_rate";
+      limit_percent: number;
+      reserve_percent: number | null;
+      progress?: { volume: string | null; window_days: number } | null;
+    }
   | { reason: "failed_payout" };
 
 export type PayoutsProps = {

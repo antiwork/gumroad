@@ -14,13 +14,15 @@ class PayoutsPresenter
     @params = params
   end
 
-  def automatic_payout_hold
+  def automatic_payout_hold(include_progress: false)
     if seller.payouts_paused_for_chargeback_rate?
-      {
+      hold = {
         reason: "chargeback_rate",
         limit_percent: User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS,
         reserve_percent: seller.chargeback_rate_payout_reserve_available? ? User::CHARGEBACK_RATE_PAYOUT_RESERVE_PERCENT : nil,
       }
+      hold[:progress] = chargeback_progress if include_progress
+      hold
     elsif seller.repeated_failed_payouts_hold_started_at
       { reason: "failed_payout" }
     end
@@ -73,6 +75,15 @@ class PayoutsPresenter
   end
 
   private
+    # Use the release job's window and rounded volume, never the lifetime
+    # percentage or the share of orders. Keep the page usable on a slow query.
+    def chargeback_progress
+      volume = WithMaxExecutionTime.timeout_queries(seconds: 1) { seller.lost_chargebacks_for_payout_gate[:volume] }
+      { volume: volume == "NA" ? nil : volume, window_days: User::PAYOUT_CHARGEBACK_RATE_WINDOW.in_days.to_i }
+    rescue WithMaxExecutionTime::QueryTimeoutError
+      nil
+    end
+
     def payout_periods
       @payout_periods ||= UserBalanceStatsService.new(user: seller).fetch_payout_periods
     end

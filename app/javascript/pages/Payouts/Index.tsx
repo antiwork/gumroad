@@ -46,7 +46,13 @@ type StripeConnectAccount = { payout_method_type: "stripe_connect"; stripe_conne
 
 type PayoutPeriodData = CurrentPayoutsDataAndPaymentMethodWithUserPayable | PastPayoutsDataAndPaymentMethod;
 
-const Period = ({ payoutPeriodData }: { payoutPeriodData: PayoutPeriodData }) => {
+const Period = ({
+  payoutPeriodData,
+  currentHold,
+}: {
+  payoutPeriodData: PayoutPeriodData;
+  currentHold?: "reserve" | "paused" | null;
+}) => {
   const { should_be_shown_currencies_always: showUSDSuffix } = payoutPeriodData;
   const [isCSVDownloadInProgress, setIsCSVDownloadInProgress] = React.useState(false);
 
@@ -83,6 +89,19 @@ const Period = ({ payoutPeriodData }: { payoutPeriodData: PayoutPeriodData }) =>
       case "payable":
         return `Next payout: ${payoutDateFormatted}`;
       case "paused":
+        if (
+          currentHold === "reserve" &&
+          "payout_reserve_percent" in payoutPeriodData &&
+          payoutPeriodData.payout_reserve_percent != null
+        ) {
+          if (payoutPeriodData.payout_cents === 0) return "No payout expected this cycle";
+          if (
+            payoutPeriodData.payout_cents > 0 &&
+            payoutDateFormatted &&
+            (payoutPeriodData.payout_method_type === "bank" || payoutPeriodData.payout_method_type === "paypal")
+          )
+            return `Estimated payout on ${payoutDateFormatted}`;
+        }
         return "Next payout: paused";
       case "completed":
         return payoutDateFormatted;
@@ -91,7 +110,11 @@ const Period = ({ payoutPeriodData }: { payoutPeriodData: PayoutPeriodData }) =>
     }
   }
 
-  const heading = currentPayoutHeading(payoutPeriodData.status, payoutPeriodData.payout_date_formatted);
+  // The current period can be cached. A live pause always takes precedence.
+  const heading = currentPayoutHeading(
+    currentHold && payoutPeriodData.status === "payable" ? "paused" : payoutPeriodData.status,
+    payoutPeriodData.payout_date_formatted,
+  );
 
   return (
     <section aria-label="Payout period">
@@ -291,6 +314,7 @@ const Period = ({ payoutPeriodData }: { payoutPeriodData: PayoutPeriodData }) =>
         ) : null}
         <CardContent>
           {(() => {
+            if (currentHold === "reserve" && payoutPeriodData.payout_cents === 0) return <h4>Eligible for payout</h4>;
             const isCurrentPeriod = payoutPeriodData.is_current_period;
             switch (payoutPeriodData.payout_method_type) {
               case "stripe_connect":
@@ -485,6 +509,13 @@ export default function PayoutsIndex() {
     pagination,
     scheduled_payout,
   } = usePage<PayoutsProps>().props;
+
+  const reserveActive =
+    payouts_paused_by === "system" &&
+    automatic_payout_hold?.reason === "chargeback_rate" &&
+    automatic_payout_hold.reserve_percent != null &&
+    !payouts_paused_by_user;
+  const currentHold = payouts_status === "paused" ? (reserveActive ? "reserve" : "paused") : null;
 
   const loggedInUser = useLoggedInUser();
   const userAgentInfo = useUserAgentInfo();
@@ -796,11 +827,29 @@ export default function PayoutsIndex() {
               ) : payouts_paused_by === "admin" ? (
                 <strong>Your payouts have been paused by Gumroad.</strong>
               ) : payouts_paused_by === "system" && automatic_payout_hold ? (
-                <AutomaticPayoutHoldNotice
-                  hold={automatic_payout_hold}
-                  pausedByUser={payouts_paused_by_user}
-                  settings={canOpenSettings ? "link" : "read_only"}
-                />
+                <>
+                  <AutomaticPayoutHoldNotice
+                    hold={automatic_payout_hold}
+                    pausedByUser={payouts_paused_by_user}
+                    settings={canOpenSettings ? "link" : "read_only"}
+                  />
+                  {automatic_payout_hold.reason === "chargeback_rate" && automatic_payout_hold.progress ? (
+                    <span className="mt-2 block text-sm">
+                      {automatic_payout_hold.progress.volume == null ? (
+                        <>
+                          There was no eligible sales volume in the last {automatic_payout_hold.progress.window_days}{" "}
+                          days to calculate your rate.
+                        </>
+                      ) : (
+                        <>
+                          Chargebacks account for <b>{automatic_payout_hold.progress.volume}</b> of eligible sales by
+                          value over the last {automatic_payout_hold.progress.window_days} days. We check daily for a
+                          rate of <b>{automatic_payout_hold.limit_percent}% or less</b>.
+                        </>
+                      )}
+                    </span>
+                  ) : null}
+                </>
               ) : payouts_paused_by === "system" ? (
                 <strong>
                   Your payouts have been automatically paused for a security review and will be resumed once the review
@@ -897,7 +946,7 @@ export default function PayoutsIndex() {
                   <PeriodEmpty canOpenSettings={canOpenSettings} />
                 )
               ) : (
-                <Period payoutPeriodData={next_payout_period_data} />
+                <Period payoutPeriodData={next_payout_period_data} currentHold={currentHold} />
               )}
             </section>
           )

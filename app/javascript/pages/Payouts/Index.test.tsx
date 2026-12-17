@@ -115,3 +115,74 @@ describe("payout hold instructions", () => {
     expect(bannerText()).toContain("security review");
   });
 });
+
+describe("chargeback reserve progress", () => {
+  const period = {
+    status: "paused",
+    is_current_period: true,
+    payout_method_type: "bank",
+    payout_currency: "USD",
+    payout_date_formatted: "June 12",
+    payout_cents: 12000,
+    payout_reserve_percent: 25,
+    sales_cents: 16000,
+    fees_cents: 0,
+    taxes_cents: 0,
+    stripe_connect_payout_cents: 0,
+    paypal_payout_cents: 0,
+  };
+  const progress = { volume: "4.0%", window_days: 365 };
+
+  it("shows the value-based rate, window, release threshold and estimated payout date", () => {
+    renderPage({ automatic_payout_hold: { ...reserve, progress }, next_payout_period_data: period });
+
+    expect(bannerText()).toContain("4.0% of eligible sales by value");
+    expect(bannerText()).toContain("365 days");
+    expect(bannerText()).toContain("daily");
+    expect(bannerText()).toContain("1.5% or less");
+    expect(screen.getByText("Estimated payout on June 12")).toBeTruthy();
+  });
+
+  it("does not turn missing sales into a zero rate or a release promise", () => {
+    renderPage({ automatic_payout_hold: { ...reserve, progress: { ...progress, volume: null } } });
+
+    expect(bannerText()).toContain("no eligible sales volume");
+    expect(bannerText()).not.toMatch(/0%|automatically resume/iu);
+  });
+
+  it("does not promise a date when the reserve leaves nothing payable", () => {
+    renderPage({ automatic_payout_hold: reserve, next_payout_period_data: { ...period, payout_cents: 0 } });
+
+    expect(screen.getByText("No payout expected this cycle")).toBeTruthy();
+    expect(screen.queryByText(/June 12/u)).toBeNull();
+  });
+
+  it("prefers a new seller pause over a cached payable date", () => {
+    renderPage({
+      automatic_payout_hold: reserve,
+      payouts_paused_by_user: true,
+      next_payout_period_data: { ...period, status: "payable" },
+    });
+
+    expect(screen.getByText("Next payout: paused")).toBeTruthy();
+    expect(screen.queryByText(/June 12/u)).toBeNull();
+  });
+
+  it("does not estimate a transfer to a missing destination", () => {
+    renderPage({ automatic_payout_hold: reserve, next_payout_period_data: { ...period, payout_method_type: "none" } });
+
+    expect(screen.queryByText(/June 12/u)).toBeNull();
+  });
+
+  it.each([
+    { payouts_paused_by_user: true },
+    { payouts_paused_by: "admin" },
+    { automatic_payout_hold: { ...reserve, reserve_percent: null } },
+    { automatic_payout_hold: { reason: "failed_payout" } },
+  ])("keeps a full pause even if the cached period shows a reserve (%j)", (overrides) => {
+    renderPage({ automatic_payout_hold: reserve, next_payout_period_data: period, ...overrides });
+
+    expect(screen.getByText("Next payout: paused")).toBeTruthy();
+    expect(screen.queryByText(/June 12/u)).toBeNull();
+  });
+});

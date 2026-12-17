@@ -118,7 +118,7 @@ describe BalanceController, type: :controller, inertia: true do
         get :index
 
         expect(inertia.props[:payouts_paused_by]).to eq("system")
-        expect(inertia.props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25 })
+        expect(inertia.props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25, progress: { volume: nil, window_days: 365 } })
         expect(inertia.props[:payouts_paused_by_user]).to be(false)
       end
 
@@ -128,11 +128,32 @@ describe BalanceController, type: :controller, inertia: true do
 
         get :index
 
-        expect(inertia.props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25 })
+        expect(inertia.props[:automatic_payout_hold]).to eq({ reason: "chargeback_rate", limit_percent: 1.5, reserve_percent: 25, progress: { volume: nil, window_days: 365 } })
         expect(inertia.props[:payouts_paused_by_user]).to be(true)
       end
 
+      it "reports the trailing volume percentage used by the hold check" do
+        create(:purchase, chargeback_date: Time.current, link: create(:product, price_cents: 800, user: seller))
+        create(:purchase, link: create(:product, price_cents: 19_200, user: seller))
+        pause_for_chargeback_rate!(seller)
+
+        get :index
+
+        expect(inertia.props[:automatic_payout_hold][:progress]).to eq(volume: "4.0%", window_days: 365)
+      end
+
+      it "still renders the hold when the rate query times out" do
+        pause_for_chargeback_rate!(seller)
+        allow_any_instance_of(User).to receive(:lost_chargebacks_for_payout_gate).and_raise(WithMaxExecutionTime::QueryTimeoutError)
+
+        get :index
+
+        expect(response).to be_successful
+        expect(inertia.props[:automatic_payout_hold]).to include(reason: "chargeback_rate", progress: nil)
+      end
+
       it "names a failed-payouts hold" do
+        expect_any_instance_of(User).not_to receive(:lost_chargebacks_for_payout_gate)
         seller.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
         seller.comments.create!(
           content: "Payouts automatically paused after repeated failures.",
