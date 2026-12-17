@@ -234,7 +234,7 @@ type PastPeriodPayoutsData = {
 
 export type AutomaticPayoutHold =
   | { reason: "chargeback_rate"; limit_percent: number; reserve_percent: number | null }
-  | { reason: "failed_payout" };
+  | { reason: "failed_payout"; bank_update_received?: boolean };
 
 export type PayoutsProps = {
   next_payout_period_data:

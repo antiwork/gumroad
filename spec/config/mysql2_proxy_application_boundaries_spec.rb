@@ -166,6 +166,25 @@ describe "mysql2 proxy application boundaries" do
     expect(message.subject).to eq("Gumroad team invitation")
   end
 
+  it "notifies Risk when the replica has the payout hold but still lacks the bank update" do
+    seller, hold = primary_setup do
+      user = create(:user, payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+      bank = create(:ach_account, user:)
+      pause = user.comments.create!(comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
+                                    author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:repeated_failed_payouts],
+                                    content: "Payouts paused automatically after 4 consecutive failed payouts to the same bank account.")
+      [user, bank, pause].each { replicate_record(_1) }
+      params = ActionController::Parameters.new(bank_account: { type: AchAccount.name, account_holder_full_name: "Updated Name" })
+      expect(UpdatePayoutMethod.new(user_params: params, seller: user).process).to eq(success: true)
+      [user, pause]
+    end
+
+    message = nil
+    reads = record_serving_reads { message = AdminMailer.failed_payout_bank_update(seller.id, hold.id).message }
+    expect(message.to).to eq([ApplicationMailer::RISK_EMAIL])
+    expect_primary_reads(reads, "users", "comments", "bank_accounts")
+  end
+
   it "renders the refund note and seller from the primary through the merged mailer wrapper" do
     refund = primary_setup { create(:refund, note: "Synthetic routing refund", purchase: create(:purchase)) }
     replicate_record(primary_setup { refund.purchase.link })

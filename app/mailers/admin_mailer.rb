@@ -20,6 +20,22 @@ class AdminMailer < ApplicationMailer
          to: RISK_EMAIL
   end
 
+  def failed_payout_bank_update(user_id, hold_id)
+    # A replica can miss the new receipt. Later edits to the same hold never queue another email.
+    external_id = ApplicationRecord.connected_to(role: :writing) do
+      user = User.find_by(id: user_id)
+      hold = user&.repeated_failed_payouts_hold
+      user.external_id if hold && hold.id == hold_id && user.bank_update_review_for(hold)
+    end
+    return unless external_id
+
+    mail to: RISK_EMAIL,
+         subject: "#{SUBJECT_PREFIX}Bank update during a failed payout hold for #{external_id}",
+         body: "User #{external_id} saved bank details while payouts were paused after repeated failures. " \
+               "Check the latest bank, processor sync, ownership, risk status and any prior decision. " \
+               "This request does not authorize resuming payouts."
+  end
+
   def low_balance_notify(user_id, last_refunded_purchase_id)
     @user = User.find(user_id)
     @purchase = Purchase.find(last_refunded_purchase_id)

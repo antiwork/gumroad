@@ -21,8 +21,10 @@ class PayoutsPresenter
         limit_percent: User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS,
         reserve_percent: seller.chargeback_rate_payout_reserve_available? ? User::CHARGEBACK_RATE_PAYOUT_RESERVE_PERCENT : nil,
       }
-    elsif seller.repeated_failed_payouts_hold_started_at
-      { reason: "failed_payout" }
+    elsif (failure = seller.repeated_failed_payouts_hold)
+      hold = { reason: "failed_payout" }
+      hold[:bank_update_received] = true if seller.bank_update_review_for(failure)
+      hold
     end
   end
 
