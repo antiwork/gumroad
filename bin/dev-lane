@@ -47,6 +47,7 @@ if [[ "$LANE" -eq 0 ]]; then
   RPUSH_REDIS_HOST="localhost:6379/2"
   RACK_ATTACK_REDIS_HOST="localhost:6379/3"
   ANYCABLE_REDIS_CHANNEL="__anycable__"
+  TEMPORAL_NAMESPACE="gumroad"
 else
   DATABASE_NAME="gumroad_development_lane${LANE}"
   DYNAMODB_TABLE_PREFIX="lane${LANE}_"
@@ -62,7 +63,10 @@ else
   RPUSH_REDIS_HOST="localhost:6379/${redis_base}"
   RACK_ATTACK_REDIS_HOST="localhost:6379/$((redis_base + 1))"
   ANYCABLE_REDIS_CHANNEL="__anycable___lane${LANE}"
+  # Temporal scopes workflow IDs to the namespace, even across separate queues.
+  TEMPORAL_NAMESPACE="gumroad_lane${LANE}"
 fi
+TEMPORAL_TASK_QUEUE="$TEMPORAL_NAMESPACE"
 
 # AnyCable ignores the *_REDIS_HOST vars: pub/sub resolves via ANYCABLE_REDIS_URL
 # (else a shared default) and the browser dials the ANYCABLE_WEBSOCKET_URL that
@@ -86,7 +90,7 @@ DISABLE_SPRING=1
 export PORT DEV_LANE_PORT VITE_RUBY_PORT DATABASE_NAME DYNAMODB_TABLE_PREFIX
 export REDIS_HOST SIDEKIQ_REDIS_HOST RPUSH_REDIS_HOST RACK_ATTACK_REDIS_HOST
 export ES_INDEX_SUFFIX ANYCABLE_PORT ANYCABLE_RPC_PORT ANYCABLE_REDIS_URL ANYCABLE_WEBSOCKET_URL ANYCABLE_REDIS_CHANNEL
-export PIDFILE DISABLE_SPRING
+export PIDFILE DISABLE_SPRING TEMPORAL_NAMESPACE TEMPORAL_TASK_QUEUE
 
 if [[ "$print_env" == true ]]; then
   printf '%s\n' \
@@ -106,7 +110,9 @@ if [[ "$print_env" == true ]]; then
     "ANYCABLE_WEBSOCKET_URL=${ANYCABLE_WEBSOCKET_URL}" \
     "ANYCABLE_REDIS_CHANNEL=${ANYCABLE_REDIS_CHANNEL}" \
     "PIDFILE=${PIDFILE}" \
-    "DISABLE_SPRING=${DISABLE_SPRING}"
+    "DISABLE_SPRING=${DISABLE_SPRING}" \
+    "TEMPORAL_NAMESPACE=${TEMPORAL_NAMESPACE}" \
+    "TEMPORAL_TASK_QUEUE=${TEMPORAL_TASK_QUEUE}"
   exit 0
 fi
 

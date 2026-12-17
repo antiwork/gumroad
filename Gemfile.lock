@@ -1027,6 +1027,26 @@ GEM
       http (>= 4.3)
       memoizable (~> 0.4.0)
       model_attribute (~> 3.2)
+    temporalio (1.13.0)
+      google-protobuf (>= 3.25.0)
+      json (< 3)
+      logger
+    temporalio (1.13.0-arm64-darwin)
+      google-protobuf (>= 3.25.0)
+      json (< 3)
+      logger
+    temporalio (1.13.0-x86_64-darwin)
+      google-protobuf (>= 3.25.0)
+      json (< 3)
+      logger
+    temporalio (1.13.0-x86_64-linux)
+      google-protobuf (>= 3.25.0)
+      json (< 3)
+      logger
+    temporalio (1.13.0-x86_64-linux-musl)
+      google-protobuf (>= 3.25.0)
+      json (< 3)
+      logger
     test-prof (1.6.1)
     thor (1.4.0)
     thread_safe (0.3.6)
@@ -1286,6 +1306,7 @@ DEPENDENCIES
   suo (~> 0.4)
   super_diff (~> 0.12.0)
   taxjar-ruby (~> 3.0)
+  temporalio (~> 1.13)
   test-prof (~> 1.3)
   twitter (~> 8.0)
   typhoeus (~> 1.4)

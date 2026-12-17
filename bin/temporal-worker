@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "../config/environment"
+
+# Workflow code runs in a sandbox that rejects autoloading, so every constant
+# has to be loaded before the worker starts.
+Rails.application.eager_load!
+TemporalWorker.start

@@ -23,7 +23,9 @@ RSpec.describe "bin/dev-lane" do
       "ANYCABLE_WEBSOCKET_URL" => "ws://cable.localhost:8080/cable",
       "ANYCABLE_REDIS_CHANNEL" => "__anycable__",
       "PIDFILE" => "tmp/pids/server-lane0.pid",
-      "DISABLE_SPRING" => "1"
+      "DISABLE_SPRING" => "1",
+      "TEMPORAL_NAMESPACE" => "gumroad",
+      "TEMPORAL_TASK_QUEUE" => "gumroad"
     },
     1 => {
       "PORT" => "3001",
@@ -42,7 +44,9 @@ RSpec.describe "bin/dev-lane" do
       "ANYCABLE_WEBSOCKET_URL" => "ws://cable.localhost:8081/cable",
       "ANYCABLE_REDIS_CHANNEL" => "__anycable___lane1",
       "PIDFILE" => "tmp/pids/server-lane1.pid",
-      "DISABLE_SPRING" => "1"
+      "DISABLE_SPRING" => "1",
+      "TEMPORAL_NAMESPACE" => "gumroad_lane1",
+      "TEMPORAL_TASK_QUEUE" => "gumroad_lane1"
     },
     2 => {
       "PORT" => "3002",
@@ -61,7 +65,9 @@ RSpec.describe "bin/dev-lane" do
       "ANYCABLE_WEBSOCKET_URL" => "ws://cable.localhost:8082/cable",
       "ANYCABLE_REDIS_CHANNEL" => "__anycable___lane2",
       "PIDFILE" => "tmp/pids/server-lane2.pid",
-      "DISABLE_SPRING" => "1"
+      "DISABLE_SPRING" => "1",
+      "TEMPORAL_NAMESPACE" => "gumroad_lane2",
+      "TEMPORAL_TASK_QUEUE" => "gumroad_lane2"
     },
     3 => {
       "PORT" => "3003",
@@ -80,7 +86,9 @@ RSpec.describe "bin/dev-lane" do
       "ANYCABLE_WEBSOCKET_URL" => "ws://cable.localhost:8083/cable",
       "ANYCABLE_REDIS_CHANNEL" => "__anycable___lane3",
       "PIDFILE" => "tmp/pids/server-lane3.pid",
-      "DISABLE_SPRING" => "1"
+      "DISABLE_SPRING" => "1",
+      "TEMPORAL_NAMESPACE" => "gumroad_lane3",
+      "TEMPORAL_TASK_QUEUE" => "gumroad_lane3"
     }
   }.freeze
 
@@ -141,7 +149,7 @@ RSpec.describe "bin/dev-lane" do
   it "derives disjoint service values across all lanes" do
     environments = EXPECTED_LANE_ENVIRONMENTS.values
 
-    %w[PORT VITE_RUBY_PORT ANYCABLE_PORT ANYCABLE_RPC_PORT DATABASE_NAME ANYCABLE_WEBSOCKET_URL ANYCABLE_REDIS_CHANNEL PIDFILE].each do |key|
+    %w[PORT VITE_RUBY_PORT ANYCABLE_PORT ANYCABLE_RPC_PORT DATABASE_NAME ANYCABLE_WEBSOCKET_URL ANYCABLE_REDIS_CHANNEL PIDFILE TEMPORAL_NAMESPACE TEMPORAL_TASK_QUEUE].each do |key|
       values = environments.map { |environment| environment.fetch(key) }
       expect(values.uniq.length).to eq(4), "#{key} collides across lanes: #{values}"
     end
@@ -152,6 +160,13 @@ RSpec.describe "bin/dev-lane" do
     redis_databases.combination(2) do |a, b|
       expect(a & b).to be_empty, "Redis databases shared across lanes: #{a & b}"
     end
+  end
+
+  it "creates the namespace for each lane on the shared Temporal server" do
+    command = YAML.safe_load_file("docker/docker-compose-local.yml").fetch("services").fetch("temporal").fetch("command")
+    namespaces = command.each_cons(2).filter_map { |flag, name| name if flag == "--namespace" }
+
+    expect(namespaces).to match_array(EXPECTED_LANE_ENVIRONMENTS.values.pluck("TEMPORAL_NAMESPACE"))
   end
 
   it "rejects lanes outside the supported range" do
