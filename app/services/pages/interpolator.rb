@@ -7,7 +7,7 @@ class Pages::Interpolator
   # Values under these keys are already-sanitized HTML fragments, not plain text — the
   # interpolate loop below must write them raw instead of through ERB::Util.h, or the
   # allowlisted tags would render as literal text instead of markup.
-  RAW_HTML_FIELDS = %w[description].freeze
+  RAW_HTML_FIELDS = %w[description refund-policy-fine-print].freeze
 
   # HTML5 forbids block content (p/h1-h3/ul) inside these phrasing-content elements — a browser
   # auto-closes the marker on the first nested block tag, so a seller's <p data-gumroad-field=
@@ -47,6 +47,18 @@ class Pages::Interpolator
     # where 4.0 prints as "4".
     "rating" => ->(summary) { summary.fetch(:average).to_s.delete_suffix(".0") },
     "review-count" => ->(summary) { summary.fetch(:count).to_s },
+  }.freeze
+
+  # The refund policy the native page shows (ProductPresenter::RefundPolicyProps), read at most
+  # once per render. With no policy both fields are nil, so the element keeps whatever the seller
+  # wrote inside it as a fallback, the same way the review fields do.
+  REFUND_POLICY_FIELDS = {
+    "refund-policy" => ->(policy) { policy[:title].presence },
+    # simple_format output, narrowed to the description allowlist so the fine print keeps its
+    # paragraphs and line breaks and nothing else.
+    "refund-policy-fine-print" => ->(policy) do
+      ActionController::Base.helpers.sanitize(policy[:fine_print].to_s, **DESCRIPTION_SANITIZE_OPTIONS).presence
+    end,
   }.freeze
 
   def self.review_summary(product)
@@ -141,6 +153,7 @@ class Pages::Interpolator
     # :unloaded, not nil, because nil is the meaningful "reviews hidden or none yet" result and
     # must be memoized too.
     summary = :unloaded
+    refund_policy = :unloaded
     option_prices = nil
     # Price markers are answered from one quote per option, so a page repeating the price, or
     # asking for both the price and the pre-discount original, prices each product once.
@@ -161,6 +174,9 @@ class Pages::Interpolator
       elsif (handler = REVIEW_FIELDS[field])
         summary = review_summary(product) if summary == :unloaded
         value = summary && handler.call(summary)
+      elsif (handler = REFUND_POLICY_FIELDS[field])
+        refund_policy = ProductPresenter::RefundPolicyProps.for(product) if refund_policy == :unloaded
+        value = refund_policy && handler.call(refund_policy)
       else
         next
       end

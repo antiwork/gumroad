@@ -193,6 +193,12 @@ gumroad products page publish <permalink> ./landing.html`}
         empty and it stays empty at full price.
       </li>
       <li>
+        <code>data-gumroad-field="refund-policy"</code> and <code>data-gumroad-field="refund-policy-fine-print"</code>{" "}
+        — the title and fine print of the refund policy the native product page shows (the account-level policy when it
+        is on, otherwise the product's own). The fine print keeps its paragraphs and line breaks. With no policy, or no
+        fine print, the element's existing contents are left alone.
+      </li>
+      <li>
         <code>data-gumroad-field="price"</code> together with <code>data-gumroad-option="&lt;variant name&gt;"</code> —
         replaced with that variant's, version's or tier's current price instead, priced the same way. A name the product
         doesn't have leaves the element's own text alone, so write your set price inside it as a fallback.

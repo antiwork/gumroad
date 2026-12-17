@@ -102,6 +102,77 @@ describe Pages::Interpolator do
       end
     end
 
+    # The native page shows the refund policy from ProductPresenter::RefundPolicyProps; the
+    # markers read the same resolver so the two never disagree.
+    describe "refund policy" do
+      let(:seller) { product.user }
+      let(:html) { %(<p data-gumroad-field="refund-policy">My fallback</p><div data-gumroad-field="refund-policy-fine-print">My details</div>) }
+
+      it "writes the account-level policy when the seller has it on" do
+        seller.update!(refund_policy_enabled: true)
+        seller.refund_policy.update!(fine_print: "Email me.\n\nNo questions asked.")
+
+        result = described_class.interpolate(html, product: product.reload)
+
+        expect(result).to include(%(<p data-gumroad-field="refund-policy">#{seller.refund_policy.title}</p>))
+        expect(result).to include("<p>Email me.</p>", "<p>No questions asked.</p>")
+        expect(result).not_to include("My details")
+      end
+
+      it "writes the product's own policy when the account-level policy is off" do
+        seller.update!(refund_policy_enabled: false)
+        policy = create(:product_refund_policy, max_refund_period_in_days: 14, fine_print: "Within <b>14</b> days.<script>x()</script>", product:, seller:)
+        product.update!(product_refund_policy_enabled: true)
+
+        result = described_class.interpolate(html, product: product.reload)
+
+        expect(policy.title).not_to eq(seller.refund_policy.title)
+        expect(result).to include(%(<p data-gumroad-field="refund-policy">#{policy.title}</p>))
+        expect(result).to include("Within 14 days.")
+        expect(result).not_to include("<script>")
+        expect(result).not_to include("<b>")
+      end
+
+      it "leaves the seller's fallback text alone when there is no policy" do
+        seller.update!(refund_policy_enabled: false)
+        product.update!(product_refund_policy_enabled: false)
+
+        result = described_class.interpolate(html, product: product.reload)
+
+        expect(result).to include(%(<p data-gumroad-field="refund-policy">My fallback</p>))
+        expect(result).to include(%(<div data-gumroad-field="refund-policy-fine-print">My details</div>))
+      end
+
+      it "leaves the fallback alone when the product flag is on but its policy record is missing" do
+        seller.update!(refund_policy_enabled: false)
+        product.update!(product_refund_policy_enabled: true)
+
+        result = described_class.interpolate(html, product: product.reload)
+
+        expect(result).to include(%(<p data-gumroad-field="refund-policy">My fallback</p>))
+      end
+
+      it "leaves the fine-print fallback alone when the policy has no fine print" do
+        seller.update!(refund_policy_enabled: true)
+        seller.refund_policy.update!(fine_print: "")
+
+        result = described_class.interpolate(html, product: product.reload)
+
+        expect(result).to include(%(<p data-gumroad-field="refund-policy">#{seller.refund_policy.title}</p>))
+        expect(result).to include(%(<div data-gumroad-field="refund-policy-fine-print">My details</div>))
+      end
+
+      it "unwraps a phrasing-only marker instead of nesting paragraphs in it" do
+        seller.update!(refund_policy_enabled: true)
+        seller.refund_policy.update!(fine_print: "One.\n\nTwo.")
+
+        result = described_class.interpolate(%(<span data-gumroad-field="refund-policy-fine-print">x</span>), product: product.reload)
+
+        expect(result).not_to include("<span")
+        expect(result).to include("<p>One.</p>")
+      end
+    end
+
     describe "a visitor's discount code" do
       let(:offer_code) { create(:percentage_offer_code, user: product.user, products: [product], amount_percentage: 50) }
       let(:html) { %(<span data-gumroad-field="price">$0</span><s data-gumroad-field="original-price"></s>) }
