@@ -3052,6 +3052,16 @@ describe Api::V2::LinksController do
         delete @action, params: { id: "NOT_REAL_TOKEN", access_token: @token.token }
         expect(response.parsed_body["success"]).to be(false)
       end
+
+      it "deletes an already deleted product whose custom permalink an alive sibling now holds" do
+        deleted = create(:product, user: @user, deleted_at: 1.day.ago, custom_permalink: "reusedslug")
+        create(:product, user: @user, unique_permalink: "reusedslug")
+
+        delete @action, params: { id: deleted.external_id, access_token: @token.token }
+
+        expect(response.parsed_body["success"]).to be(true)
+        expect(deleted.reload).to be_deleted
+      end
     end
   end
 
