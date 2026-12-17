@@ -2031,6 +2031,37 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    describe "UAE bank account missing from the payout directory" do
+      include_context "with Stripe API stubs"
+
+      it "keeps the linked bank and points to the IBAN field when Stripe cannot find a replacement" do
+        user = create(:user)
+        create(:user_compliance_info_uae_business, user:)
+        previous = create(:uae_bank_account, user:, stripe_bank_account_id: "ba_linked")
+        sign_in user
+        expect(Stripe::Account).not_to receive(:create)
+        allow(Stripe::Token).to receive(:create).and_raise(
+          Stripe::InvalidRequestError.new("We couldn't find the bank for this account number", "bank_account[account_number]", code: "bank_account_unusable")
+        )
+
+        expect do
+          put :update, params: {
+            bank_account: {
+              type: UaeBankAccount.name,
+              account_number: "AE109991234567890123456",
+              account_number_confirmation: "AE109991234567890123456",
+              account_holder_full_name: "gumbot",
+            }
+          }
+        end.not_to change(BankAccount, :count)
+
+        expect(user.reload.active_bank_account).to eq(previous)
+        expect(response).to redirect_to(settings_payments_path)
+        expect(session[:inertia_errors][:base].first).to include("Please enter an IBAN from a different bank.")
+        expect(session[:inertia_errors][:field]).to eq("account_number")
+      end
+    end
+
     describe "uk bank account whose sort code Stripe's directory cannot find" do
       let(:user) { create(:user) }
 

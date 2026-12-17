@@ -28,7 +28,8 @@ class BankCodeDirectoryCheck
   # account number alone, so the routing-number opt-in above can never reach them. For a CBU Stripe
   # reports an unknown bank as account_number_invalid, so it counts as a miss only when the CBU's
   # own check digits pass.
-  ACCOUNT_NUMBER_CHECKED_BANK_ACCOUNT_TYPES = [IbanBankAccount, ArgentinaBankAccount].freeze
+  # UAE accounts also send only an IBAN, but do not include the SEPA IbanBankAccount concern.
+  ACCOUNT_NUMBER_CHECKED_BANK_ACCOUNT_TYPES = [IbanBankAccount, UaeBankAccount, ArgentinaBankAccount].freeze
 
   # Short budget: this runs inside a settings-save request, before the row lock is taken.
   STRIPE_CLIENT_OPTIONS = { open_timeout: 5, read_timeout: 10, max_network_retries: 0 }.freeze

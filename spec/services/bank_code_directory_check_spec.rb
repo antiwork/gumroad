@@ -109,6 +109,33 @@ describe BankCodeDirectoryCheck do
       expect(described_class.rejection_for(build(:bahrain_bank_account, user:))).to be_nil
     end
 
+    context "with a UAE IBAN" do
+      let(:bank_account) { build(:uae_bank_account, user:) }
+
+      it "asks about the IBAN in AED without a routing number" do
+        expect(Stripe::Token).to receive(:create).with(
+          { bank_account: { country: "AE", currency: "aed", account_number: "AE070331234567890123456" } },
+          hash_including(:client)
+        ).and_return(double)
+
+        expect(described_class.rejection_for(bank_account)).to be_nil
+      end
+
+      it "rechecks an unlinked account but skips an unchanged bank already linked by Stripe" do
+        previous = create(:uae_bank_account, user:, stripe_bank_account_id: nil)
+        expect(Stripe::Token).to receive(:create).once.and_raise(unresolvable_branch)
+        expect(described_class.rejection_for(bank_account, previous_bank_account: previous).field).to eq(:account_number)
+
+        previous.update!(stripe_bank_account_id: "ba_linked")
+        expect(described_class.rejection_for(bank_account, previous_bank_account: previous)).to be_nil
+      end
+
+      it "does not block the save on a network error" do
+        expect(Stripe::Token).to receive(:create).and_raise(Stripe::APIConnectionError.new("timeout"))
+        expect(described_class.rejection_for(bank_account)).to be_nil
+      end
+    end
+
     context "with an account whose payout shape carries no routing number" do
       # A Swedish account holding a GB IBAN: IbanBankAccount#cross_border_sepa_payout? sends it with
       # no routing number.
