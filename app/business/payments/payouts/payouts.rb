@@ -872,10 +872,11 @@ class Payouts
     return false unless processor.is_user_payable(user, amount_cents)
 
     if processor_type == PayoutProcessorType::STRIPE
+      stripe_account = user.stripe_account
       return false if selected.any? do |balance|
         account = balance.merchant_account
         account.holder_of_funds == HolderOfFunds::STRIPE &&
-          (account != user.stripe_account || balance.holding_currency != account.currency.to_s)
+          (account != stripe_account || balance.holding_currency != account.currency.to_s)
       end
     end
 
