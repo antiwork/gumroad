@@ -98,13 +98,13 @@ class Pages::Interpolator
   # The price quote one marker reads. nil means "leave the author's own text alone": the marker
   # names an option this product does not have, and quoting the plain product price there would
   # misquote a price the page's own buy button cannot reach.
-  def self.quote_for(node, product:, offer_code:, option_prices:)
+  def self.quote_for(node, product:, offer_code:, option_prices:, ppp_details: nil)
     entry = nil
     if (option = option_name(node))
       entry = option_prices.call.find { |candidate| candidate[:name] == option }
       return if entry.nil?
     end
-    Pages::ProductPriceQuote.for(product, offer_code:, option: entry)
+    Pages::ProductPriceQuote.for(product, offer_code:, option: entry, ppp_details:)
   end
 
   # Profiles have no buy affordance, so profile interpolation only fills in
@@ -145,7 +145,7 @@ class Pages::Interpolator
     fragment.to_html
   end
 
-  def self.interpolate(html, product:, offer_code: nil)
+  def self.interpolate(html, product:, offer_code: nil, visitor_ip: nil)
     return html if html.blank?
 
     fragment = Loofah.fragment(html)
@@ -158,13 +158,15 @@ class Pages::Interpolator
     # Price markers are answered from one quote per option, so a page repeating the price, or
     # asking for both the price and the pre-discount original, prices each product once.
     quotes = {}
+    ppp_details = visitor_ip ? :unloaded : nil
 
     fragment.css("[data-gumroad-field]").each do |node|
       field = node["data-gumroad-field"]
       if PRICE_FIELDS.include?(field)
+        ppp_details = product.ppp_details(visitor_ip) if ppp_details == :unloaded
         option = option_name(node)
         quote = quotes.fetch(option.to_s) do
-          quotes[option.to_s] = quote_for(node, product:, offer_code:, option_prices: -> { option_prices ||= product.option_prices })
+          quotes[option.to_s] = quote_for(node, product:, offer_code:, ppp_details:, option_prices: -> { option_prices ||= product.option_prices })
         end
         # An option the product lacks (a typo, a deleted version) keeps the element's own text
         # rather than falling back to the product price, which would misquote that option.

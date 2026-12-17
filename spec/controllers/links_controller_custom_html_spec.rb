@@ -429,6 +429,14 @@ describe LinksController, :vcr, type: :controller do
   end
 
   describe "GET landing_iframe_content" do
+    it "skips the PPP lookup when the page has no price markers" do
+      expect_any_instance_of(Link).not_to receive(:ppp_details)
+
+      get :landing_iframe_content, params: { id: product.unique_permalink }
+
+      expect(response).to be_successful
+    end
+
     it "renders the seller's HTML inside a chromeless document" do
       get :landing_iframe_content, params: { id: product.unique_permalink }
       expect(response).to be_successful
@@ -466,6 +474,50 @@ describe LinksController, :vcr, type: :controller do
 
         expect(response.body).to include(%(<span data-gumroad-field="price">$20</span>))
         expect(response.body).to include(%(<s data-gumroad-field="original-price"></s>))
+      end
+    end
+
+    context "with a visitor from a purchasing power parity country" do
+      let(:product) { create(:product, user: seller, price_cents: 2000, custom_html: "<section><span data-gumroad-field=\"price\">$20</span><s data-gumroad-field=\"original-price\"></s></section>") }
+
+      def geoip_result(country_name, country_code)
+        GeoIp::Result.new(country_name:, country_code:, region_name: nil, city_name: nil, postal_code: nil, latitude: nil, longitude: nil)
+      end
+
+      before do
+        seller.update!(purchasing_power_parity_enabled: true)
+        allow(GeoIp).to receive(:lookup).and_call_original
+        allow(GeoIp).to receive(:lookup).with("203.0.113.60").and_return(geoip_result("India", "IN"))
+        allow(GeoIp).to receive(:lookup).with("203.0.113.61").and_return(geoip_result("United States", "US"))
+        allow_any_instance_of(PurchasingPowerParityService).to receive(:get_factor) { |_, country_code, _| country_code == "IN" ? 0.5 : 1 }
+      end
+
+      it "prices the markers at the PPP price the native page and checkout give that visitor" do
+        request.remote_addr = "203.0.113.60"
+        get :landing_iframe_content, params: { id: product.unique_permalink }
+
+        expect(response.body).to include(%(<span data-gumroad-field="price">$10</span>))
+        expect(response.body).to include(%(<s data-gumroad-field="original-price">$20</s>))
+      end
+
+      it "prices the next visitor from another country at their own price" do
+        request.remote_addr = "203.0.113.60"
+        get :landing_iframe_content, params: { id: product.unique_permalink }
+        expect(response.body).to include(%(<span data-gumroad-field="price">$10</span>))
+
+        request.remote_addr = "203.0.113.61"
+        get :landing_iframe_content, params: { id: product.unique_permalink }
+        expect(response.body).to include(%(<span data-gumroad-field="price">$20</span>))
+        expect(response.body).to include(%(<s data-gumroad-field="original-price"></s>))
+        expect(response.headers["Cache-Control"]).to include("no-store")
+      end
+
+      it "keeps the set price when the seller has PPP turned off" do
+        seller.update!(purchasing_power_parity_enabled: false)
+        request.remote_addr = "203.0.113.60"
+        get :landing_iframe_content, params: { id: product.unique_permalink }
+
+        expect(response.body).to include(%(<span data-gumroad-field="price">$20</span>))
       end
     end
 
