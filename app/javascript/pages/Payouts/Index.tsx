@@ -82,6 +82,12 @@ const Period = ({
     setIsCSVDownloadInProgress(false);
   });
 
+  const hasReserve =
+    currentHold === "reserve" &&
+    "payout_reserve_percent" in payoutPeriodData &&
+    payoutPeriodData.payout_reserve_percent != null;
+  const noPayout = hasReserve && payoutPeriodData.payout_cents === 0;
+
   function currentPayoutHeading(payoutStatus: string, payoutDateFormatted: string) {
     switch (payoutStatus) {
       case "processing":
@@ -89,19 +95,14 @@ const Period = ({
       case "payable":
         return `Next payout: ${payoutDateFormatted}`;
       case "paused":
+        if (noPayout) return "No payout this period";
         if (
-          currentHold === "reserve" &&
-          "payout_reserve_percent" in payoutPeriodData &&
-          payoutPeriodData.payout_reserve_percent != null
-        ) {
-          if (payoutPeriodData.payout_cents === 0) return "No payout this period";
-          if (
-            payoutPeriodData.payout_cents > 0 &&
-            payoutDateFormatted &&
-            (payoutPeriodData.payout_method_type === "bank" || payoutPeriodData.payout_method_type === "paypal")
-          )
-            return `Estimated payout on ${payoutDateFormatted}`;
-        }
+          hasReserve &&
+          payoutPeriodData.payout_cents > 0 &&
+          payoutDateFormatted &&
+          (payoutPeriodData.payout_method_type === "bank" || payoutPeriodData.payout_method_type === "paypal")
+        )
+          return `Estimated payout on ${payoutDateFormatted}`;
         return "Next payout: paused";
       case "completed":
         return payoutDateFormatted;
@@ -283,12 +284,12 @@ const Period = ({
               <h4 className="font-bold">Waiting for a later payout</h4>
               {payoutPeriodData.payout_cents === 0 ? (
                 <small className="block text-muted">
-                  Not enough fits under the reserve to reach your{" "}
+                  You need at least{" "}
                   {formatPriceCentsWithCurrencySymbol("usd", payoutPeriodData.minimum_payout_amount_cents, {
                     symbolFormat: "short",
                     noCentsIfWhole: false,
                   })}{" "}
-                  minimum payout
+                  after the reserve.
                 </small>
               ) : null}
             </div>
@@ -312,45 +313,52 @@ const Period = ({
             </div>
           </CardContent>
         ) : null}
-        <CardContent>
-          {(() => {
-            const isCurrentPeriod = payoutPeriodData.is_current_period;
-            switch (payoutPeriodData.payout_method_type) {
-              case "stripe_connect":
-                if ("stripe_connect_account_id" in payoutPeriodData) {
+        {noPayout ? null : (
+          <CardContent>
+            {(() => {
+              const isCurrentPeriod = payoutPeriodData.is_current_period;
+              switch (payoutPeriodData.payout_method_type) {
+                case "stripe_connect":
+                  if ("stripe_connect_account_id" in payoutPeriodData) {
+                    return (
+                      <PeriodStripeConnectAccount
+                        isCurrentPeriod={isCurrentPeriod}
+                        stripeConnectAccount={{
+                          ...payoutPeriodData,
+                          payout_method_type: "stripe_connect",
+                          stripe_connect_account_id: payoutPeriodData.stripe_connect_account_id,
+                          payout_currency: payoutPeriodData.payout_currency,
+                        }}
+                      />
+                    );
+                  }
+                  return null;
+                case "bank":
                   return (
-                    <PeriodStripeConnectAccount
+                    <PeriodBankAccount
+                      isEstimate={hasReserve}
                       isCurrentPeriod={isCurrentPeriod}
-                      stripeConnectAccount={{
+                      bankAccount={{
                         ...payoutPeriodData,
-                        payout_method_type: "stripe_connect",
-                        stripe_connect_account_id: payoutPeriodData.stripe_connect_account_id,
+                        arrival_date: "arrival_date" in payoutPeriodData ? payoutPeriodData.arrival_date : null,
+                        status: payoutPeriodData.status,
                         payout_currency: payoutPeriodData.payout_currency,
                       }}
                     />
                   );
-                }
-                return null;
-              case "bank":
-                return (
-                  <PeriodBankAccount
-                    isCurrentPeriod={isCurrentPeriod}
-                    bankAccount={{
-                      ...payoutPeriodData,
-                      arrival_date: "arrival_date" in payoutPeriodData ? payoutPeriodData.arrival_date : null,
-                      status: payoutPeriodData.status,
-                      payout_currency: payoutPeriodData.payout_currency,
-                    }}
-                  />
-                );
-              case "paypal":
-                return <PeriodPaypalAccount isCurrentPeriod={isCurrentPeriod} paypalAccount={payoutPeriodData} />;
-              case "legacy-na":
-              case "none":
-                return <PeriodNoAccount />;
-            }
-          })()}
-          {!(currentHold === "reserve" && payoutPeriodData.payout_cents === 0) ? (
+                case "paypal":
+                  return (
+                    <PeriodPaypalAccount
+                      isEstimate={hasReserve}
+                      isCurrentPeriod={isCurrentPeriod}
+                      paypalAccount={payoutPeriodData}
+                    />
+                  );
+                case "legacy-na":
+                case "none":
+                  return hasReserve ? <h4>No payout method</h4> : <PeriodNoAccount />;
+              }
+            })()}
             <div className="payout-amount">
               <span>
                 {payoutPeriodData.payout_displayed_amount}
@@ -359,8 +367,8 @@ const Period = ({
                   : ""}
               </span>
             </div>
-          ) : null}
-        </CardContent>
+          </CardContent>
+        )}
       </Card>
     </section>
   );
@@ -404,9 +412,11 @@ const PeriodStripeConnectAccount = ({
 
 const PeriodBankAccount = ({
   isCurrentPeriod,
+  isEstimate,
   bankAccount,
 }: {
   isCurrentPeriod: boolean;
+  isEstimate: boolean;
   bankAccount: BankAccount & { arrival_date?: string | null; status?: string; payout_currency: string };
 }) => (
   <div style={{ display: "flex", flexDirection: "column", gap: "var(--spacer-2)" }}>
@@ -427,11 +437,13 @@ const PeriodBankAccount = ({
           </>
         ) : (
           <>
-            {isCurrentPeriod
-              ? bankAccount.payout_currency.toUpperCase() !== "USD"
-                ? `Will be converted to ${bankAccount.payout_currency.toUpperCase()} and sent to: `
-                : "Will be sent to: "
-              : null}
+            {isEstimate
+              ? `Payout account (${bankAccount.payout_currency.toUpperCase()}) `
+              : isCurrentPeriod
+                ? bankAccount.payout_currency.toUpperCase() !== "USD"
+                  ? `Will be converted to ${bankAccount.payout_currency.toUpperCase()} and sent to: `
+                  : "Will be sent to: "
+                : null}
             {"bank_name" in bankAccount && <span>{bankAccount.bank_name}</span>}
           </>
         )}
@@ -467,13 +479,15 @@ const PeriodBankAccount = ({
 
 const PeriodPaypalAccount = ({
   isCurrentPeriod,
+  isEstimate,
   paypalAccount,
 }: {
   isCurrentPeriod: boolean;
+  isEstimate: boolean;
   paypalAccount: PaypalAccount;
 }) => (
   <h4>
-    {isCurrentPeriod ? "Will be sent to PayPal account:" : "Sent to PayPal account:"}{" "}
+    {isEstimate ? "PayPal account:" : isCurrentPeriod ? "Will be sent to PayPal account:" : "Sent to PayPal account:"}{" "}
     <span>{paypalAccount.paypal_address}</span>
   </h4>
 );
@@ -830,29 +844,11 @@ export default function PayoutsIndex() {
               ) : payouts_paused_by === "admin" ? (
                 <strong>Your payouts have been paused by Gumroad.</strong>
               ) : payouts_paused_by === "system" && automatic_payout_hold ? (
-                <>
-                  <AutomaticPayoutHoldNotice
-                    hold={automatic_payout_hold}
-                    pausedByUser={payouts_paused_by_user}
-                    settings={canOpenSettings ? "link" : "read_only"}
-                  />
-                  {automatic_payout_hold.reason === "chargeback_rate" && automatic_payout_hold.progress ? (
-                    <span className="mt-2 block text-sm">
-                      {automatic_payout_hold.progress.volume == null ? (
-                        <>
-                          We can't calculate your chargeback rate until you make more sales. We check once a day. We
-                          lift the hold when your rate is at or under <b>{automatic_payout_hold.limit_percent}%</b>.
-                        </>
-                      ) : (
-                        <>
-                          Your chargeback rate is <b>{automatic_payout_hold.progress.volume}</b> of your sales volume
-                          over the last {automatic_payout_hold.progress.window_days} days. Once it is back at or under{" "}
-                          <b>{automatic_payout_hold.limit_percent}%</b>, we lift the hold for you. We check once a day.
-                        </>
-                      )}
-                    </span>
-                  ) : null}
-                </>
+                <AutomaticPayoutHoldNotice
+                  hold={automatic_payout_hold}
+                  pausedByUser={payouts_paused_by_user}
+                  settings={canOpenSettings ? "link" : "read_only"}
+                />
               ) : payouts_paused_by === "system" ? (
                 <strong>
                   Your payouts have been automatically paused for a security review and will be resumed once the review

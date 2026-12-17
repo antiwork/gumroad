@@ -7254,7 +7254,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
 
         visit settings_payments_path
 
-        expect(page).to have_status(text: "We hold 25% of your balance in reserve because your chargeback rate exceeded 1.5%. You can still receive eligible payouts.")
+        expect(page).to have_status(text: "We hold 25% in reserve because your chargeback rate exceeded 1.5%. You can still receive eligible payouts.")
         expect(page).not_to have_text("paused for a security review")
 
         within_section "Payout schedule", section_element: :section do
@@ -7346,7 +7346,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
 
           refresh
 
-          expect(page).to have_status(text: "We hold 25% of your balance in reserve")
+          expect(page).to have_status(text: "We hold 25% in reserve")
           within_section "Payout schedule", section_element: :section do
             expect(page).to have_field("Pause payouts", disabled: false, checked: false)
           end
