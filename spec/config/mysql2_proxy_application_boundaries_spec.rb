@@ -175,6 +175,26 @@ describe "mysql2 proxy application boundaries" do
     expect(message.body.encoded).to include("Synthetic routing refund")
   end
 
+  it "checks the unpaid ledger on the primary before a Stripe payout" do
+    account, credit, payment = primary_setup do
+      user = create(:user)
+      account = create(:merchant_account, user:, currency: Currency::USD, charge_processor_merchant_id: "acct_ledger")
+      credit = create(:balance, user:, merchant_account: account, state: "processing", date: 2.days.ago.to_date, amount_cents: 100_00)
+      create(:balance, user:, merchant_account: account, amount_cents: 30_00)
+      payment = create(:payment, user:, processor: PayoutProcessorType::STRIPE, state: "creating", balances: [credit])
+      [account, credit, payment]
+    end
+    allow(Stripe::Balance).to receive(:retrieve).and_return(
+      Stripe::Balance.construct_from(available: [{ currency: Currency::USD, amount: 120_00 }], pending: [])
+    )
+    expect(serving_pool).to eq("replica")
+
+    errors = StripePayoutProcessor.prepare_payment_and_set_amount(payment, [credit], account)
+
+    expect(errors.join).to include("gap: 1000 cents")
+    expect(payment).to be_failed
+  end
+
   it "reloads financial balance state before deciding an already applied transaction is complete" do
     transaction = primary_setup { create(:purchase_with_balance).balance_transactions.first }
     expect(transaction).to be_present

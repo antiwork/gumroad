@@ -1114,26 +1114,60 @@ describe StripePayoutProcessor do
         expect(credit.reload).to be_processing
       end
 
-      # gumroad-private#6174: the account's later unpaid sales hid a hole that predates this payout, so
-      # the bank payout failed after the internal transfer had already paid FX both ways.
       it "fails before any transfer when Stripe cannot cover this payout plus the unpaid balances after it", :aggregate_failures do
         credit = create(:balance, user: seller, merchant_account: active_account, state: "processing", date: 2.days.ago.to_date,
                                   amount_cents: 300_00, holding_currency: Currency::AUD, holding_amount_cents: 450_00)
         create(:balance, user: seller, merchant_account: active_account, state: "unpaid", date: Date.current,
                          amount_cents: 100_00, holding_currency: Currency::AUD, holding_amount_cents: 150_00)
-        payment = build_payment(seller, [credit], active_account.charge_processor_merchant_id)
+        gumroad_held = create(:balance, user: seller, state: "processing", amount_cents: 50_00)
+        payment = build_payment(seller, [credit, gumroad_held], active_account.charge_processor_merchant_id)
         allow(Stripe::Balance).to receive(:retrieve).and_return(
           Stripe::Balance.construct_from(available: [{ currency: Currency::AUD, amount: 560_00 }], pending: [])
         )
         expect(StripeTransferInternallyToCreator).not_to receive(:transfer_funds_to_account)
         expect(Stripe::Payout).not_to receive(:create)
 
-        errors = described_class.prepare_payment_and_set_amount(payment, [credit])
+        errors = described_class.prepare_payment_and_set_amount(payment, [credit, gumroad_held])
 
         expect(errors.join).to include("expected 60000 aud cents (45000 in this payout + 15000 unpaid after it)")
         expect(errors.join).to include("gap: 4000 cents")
         expect(payment.reload).to be_failed
         expect(payment.failure_reason).to eq(Payment::FailureReason::INSUFFICIENT_FUNDS)
+      end
+
+      it "rechecks a shortfall when a sale posts after Stripe took its balance snapshot" do
+        credit = create(:balance, user: seller, merchant_account: active_account, state: "processing", date: 2.days.ago.to_date,
+                                  amount_cents: 300_00, holding_currency: Currency::AUD, holding_amount_cents: 450_00)
+        payment = build_payment(seller, [credit], active_account.charge_processor_merchant_id)
+        expect(Stripe::Balance).to receive(:retrieve).ordered do
+          create(:balance, user: seller, merchant_account: active_account, amount_cents: 100_00, holding_currency: Currency::AUD, holding_amount_cents: 150_00)
+          Stripe::Balance.construct_from(available: [{ currency: Currency::AUD, amount: 450_00 }], pending: [])
+        end
+        expect(Stripe::Balance).to receive(:retrieve).ordered.and_return(
+          Stripe::Balance.construct_from(available: [{ currency: Currency::AUD, amount: 450_00 }], pending: [{ currency: Currency::AUD, amount: 150_00 }])
+        )
+
+        expect(described_class.prepare_payment_and_set_amount(payment, [credit])).to eq([])
+        expect(payment.amount_cents).to eq(450_00)
+      end
+
+      it "keeps a shortfall when another payout claims a balance during the recheck" do
+        credit = create(:balance, user: seller, merchant_account: active_account, state: "processing", date: 3.days.ago.to_date,
+                                  amount_cents: 300_00, holding_currency: Currency::AUD, holding_amount_cents: 450_00)
+        later = create(:balance, user: seller, merchant_account: active_account, date: 2.days.ago.to_date,
+                                 amount_cents: 100_00, holding_currency: Currency::AUD, holding_amount_cents: 150_00)
+        payment = build_payment(seller, [credit], active_account.charge_processor_merchant_id)
+        snapshot = Stripe::Balance.construct_from(available: [{ currency: Currency::AUD, amount: 560_00 }], pending: [])
+        expect(Stripe::Balance).to receive(:retrieve).ordered.and_return(snapshot)
+        expect(Stripe::Balance).to receive(:retrieve).ordered do
+          later.mark_processing!
+          snapshot
+        end
+
+        errors = described_class.prepare_payment_and_set_amount(payment, [credit])
+
+        expect(errors.join).to include("gap: 4000 cents")
+        expect(payment.reload).to be_failed
       end
 
       it "prepares the payout when Stripe holds this payout and the unpaid balances after it" do
