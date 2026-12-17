@@ -314,7 +314,7 @@ const Period = ({
         ) : null}
         <CardContent>
           {(() => {
-            if (currentHold === "reserve" && payoutPeriodData.payout_cents === 0) return <h4>Available for payout</h4>;
+            if (currentHold === "reserve" && payoutPeriodData.payout_cents === 0) return <h4>Nothing to pay out this period</h4>;
             const isCurrentPeriod = payoutPeriodData.is_current_period;
             switch (payoutPeriodData.payout_method_type) {
               case "stripe_connect":
@@ -837,9 +837,9 @@ export default function PayoutsIndex() {
                     <span className="mt-2 block text-sm">
                       {automatic_payout_hold.progress.volume == null ? (
                         <>
-                          We can't calculate your chargeback rate yet, because you have no sales in the last{" "}
-                          {automatic_payout_hold.progress.window_days} days that count toward it. Once you do, we check
-                          your rate once a day and lift the hold when it is at or under{" "}
+                          We can't calculate your chargeback rate yet. None of your sales in the last{" "}
+                          {automatic_payout_hold.progress.window_days} days count toward it. After you make a sale that
+                          counts, we check your rate once a day. We lift the hold when it is at or under{" "}
                           <b>{automatic_payout_hold.limit_percent}%</b>.
                         </>
                       ) : (
