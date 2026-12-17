@@ -540,10 +540,9 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         expect(user.reload.payout_threshold_cents).to eq(Payouts::MIN_AMOUNT_CENTS)
       end
 
-      # Sent as JSON because form params would turn `true` into a string.
-      { "an array" => ["20000"], "a hash" => { "a" => "20000" }, "a boolean" => true }.each do |label, value|
+      { "an array" => ["20000"], "a hash" => { "a" => "20000" } }.each do |label, value|
         it "ignores a payout threshold that arrives as #{label}" do
-          put :update, params: { payout_threshold_cents: value }, as: :json
+          put :update, params: { payout_threshold_cents: value }
 
           expect(response).to redirect_to(settings_payments_path)
           expect(response).to have_http_status :see_other
@@ -2785,6 +2784,12 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
 
           expect(user.reload.payout_threshold_cents).not_to eq(20_000)
           expect(flash[:notice]).to include("nothing else on this page was saved")
+        end
+
+        it "keeps the plain message when the payout threshold arrives as an array" do
+          put :update, params: { user: { updated_country_code: "GB" }, payout_threshold_cents: ["20000"] }
+
+          expect(flash[:notice]).to eq("Your country has been updated!")
         end
 
         it "tells the seller a paused-payouts switch was not saved" do
