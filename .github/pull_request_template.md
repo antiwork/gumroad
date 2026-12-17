@@ -13,7 +13,7 @@ Verification: verified @ <head-sha> (ran: <command or flow>; saw: <what it print
 
 - ran:
 - saw:
-- surface (user-visible changes): <!-- video or stills, desktop + mobile, light + dark -->
+- surface (user-visible changes): <!-- video or stills, desktop + mobile, light + dark, published as a pull request artifact: gh pr-artifact publish <number> evidence.md --attach <file> -->
 - not covered:
 
 ## Risk
