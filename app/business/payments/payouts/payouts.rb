@@ -21,6 +21,7 @@ class Payouts
   # Delay added per slice when fanning slices out to their own jobs, so the whole cohort's
   # payout jobs don't hit the payout processors at once. See .enqueue_user_slices.
   SLICE_ENQUEUE_STAGGER = 10.seconds
+  RESERVE_SKIP_REASON = "no payout available after chargeback reserve selection"
   # Recognises the weekly "payouts were paused" note this class writes, whatever the payout date or
   # pause source in it. Used to avoid writing another one when the newest note already is one.
   PAUSED_PAYOUT_NOTE_REGEX = /\APayout on .+ was skipped because payouts on the account were paused by the .+\.\z/
@@ -74,12 +75,16 @@ class Payouts
     # also uses PAYOUT_TYPE_INSTANT here; returning false makes those sellers fall back
     # to their scheduled weekly reserve payout rather than unlocking pull-funds-now.
     if user.chargeback_rate_payout_reserve_active? && payout_type != Payouts::PAYOUT_TYPE_INSTANT
+      positive_balance = amount_payable.positive?
       amount_payable = payable_cents_after_chargeback_rate_reserve(
         user, user.unpaid_balances_up_to_date(date), minimum_cents: minimum_payout_amount_cents,
                                                      paid_cents: user.paid_payments_cents_for_date(date)
       )
       account_balance = amount_payable + user.paid_payments_cents_for_date(date)
       below_minimum = account_balance < minimum_payout_amount_cents
+      if add_comment && positive_balance && account_balance.zero?
+        record_batch_skip(user, date, processor_type, RESERVE_SKIP_REASON)
+      end
     elsif user.payouts_paused?
       if add_comment
         payouts_paused_by = user.payouts_paused_by_source == User::PAYOUT_PAUSE_SOURCE_STRIPE ? "payout processor" : user.payouts_paused_by_source
@@ -372,16 +377,7 @@ class Payouts
         # in: the seller already has a payment row created today (it counts the row, not whether
         # it succeeded), and a monthly or quarterly seller whose cadence Friday is weeks out.
         retrying ||
-        (
-          # Compare the batch against the seller's payout CYCLE, not the day their own rail
-          # runs on. The cycle is what schedules this batch, while the seller's payout day
-          # sits earlier in the same week (see User::PayoutSchedule#payout_weekday) — so
-          # comparing against that day would make a batch running any later in the week,
-          # such as a retried dead job, look like it belonged to the following week and
-          # skip every seller in it.
-          user.next_payout_cycle_date.present? &&
-          date + User::PayoutSchedule::PAYOUT_DELAY_DAYS >= user.next_payout_cycle_date
-        )
+        due_in_payout_batch?(user, date, processor_type)
       )
         user_ids_to_pay << user.id
         Rails.logger.info("Payouts: Payable user: #{user.id}")
@@ -406,6 +402,31 @@ class Payouts
       payments.compact
     end
   end
+
+  def self.due_in_payout_batch?(user, date, processor_type)
+    # Compare with the cycle, not the seller's earlier rail day. A delayed batch
+    # can still belong to this cycle after the seller's rail day has passed.
+    cycle = user.next_payout_cycle_date
+    return true if cycle.present? && date + User::PayoutSchedule::PAYOUT_DELAY_DAYS >= cycle
+
+    # A monthly or quarterly seller normally misses weekly batches, and daily
+    # schedules have their own cycle. Don't fill their history with expected skips.
+    if user.payout_frequency == User::WEEKLY
+      record_batch_skip(user, date, processor_type, cycle ? "next cycle is #{cycle}" : "no scheduled cycle")
+    end
+    false
+  end
+  private_class_method :due_in_payout_batch?
+
+  # This is the batch cutoff, not a promised transfer date. Keep the reason in
+  # the admin payout history, separate from the seller's actionable message.
+  def self.record_batch_skip(user, date, processor_type, reason)
+    content = "#{processor_type || 'Scheduled'} payout for balances through #{date} skipped: #{reason}."
+    return if user.comments.with_type_payout_note.alive.exists?(author_id: GUMROAD_ADMIN_ID, content:)
+
+    user.add_payout_note(content:, seller_visible: false)
+  end
+  private_class_method :record_batch_skip
 
   def self.create_instant_payouts_for_balances_up_to_date_for_users(date, users, perform_async: false, from_admin: false, add_comment: false)
     raise ArgumentError.new("Cannot payout for today or future balances.") if date >= Date.current
@@ -697,7 +718,10 @@ class Payouts
       # an admin or Stripe pause lands after eligibility: it overwrites payouts_paused_by, so
       # the chargeback predicate goes false and the stronger pause would claim everything,
       # reserve included. An admin who wants to pay a paused seller lifts the pause first.
-      next [[], false] if !under_reserve && user.payouts_paused?
+      if !under_reserve && user.payouts_paused?
+        record_batch_skip(user, date, processor_type, "payouts paused at claim") if payout_type == PAYOUT_TYPE_STANDARD
+        next [[], false]
+      end
 
       balances = select_and_claim_payable_balances(date, processor_type, user, payout_type:, under_reserve:)
       [balances, under_reserve]
@@ -727,6 +751,9 @@ class Payouts
         reserve_active: true
       ).map(&:id)
 
+      if reserve_selected_ids.empty? && payable_balances.any?
+        record_batch_skip(user, date, processor_type, RESERVE_SKIP_REASON)
+      end
       payable_balances = payable_balances.select { |balance| reserve_selected_ids.include?(balance.id) }
     end
 

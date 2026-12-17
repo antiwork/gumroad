@@ -175,6 +175,19 @@ describe "chargeback-rate payout reserve" do
         expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::STRIPE)).to eq(false)
       end
 
+      it "records a positive balance reduced to zero by reserve selection only during the batch" do
+        seller = payable_stripe_seller
+        unpaid_balance(seller, cents: 400_00, on: date - 2)
+        pause_for_chargeback_rate!(seller)
+
+        expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::STRIPE)).to be(false)
+        expect(seller.latest_payout_note).to be_nil
+
+        expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::STRIPE, add_comment: true)).to be(false)
+        expect(seller.latest_payout_note.content).to include("STRIPE", date.to_s, "chargeback reserve")
+        expect(seller.latest_seller_visible_payout_note).to be_nil
+      end
+
       it "skips when 75 percent of the unpaid balance is below the minimum" do
         seller = payable_stripe_seller
         unpaid_balance(seller, cents: 120_00, on: date - 2)
@@ -288,6 +301,7 @@ describe "chargeback-rate payout reserve" do
         expect(payment_errors).to eq([])
         expect(payment.balances.sum(&:amount_cents)).to eq(750_00)
         expect(seller.balances.unpaid.sum(:amount_cents)).to eq(250_00)
+        expect(seller.latest_payout_note).to be_nil
         # The $750 was claimed under the hold, so the next run still holds 25% of the original pot.
         expect(described_class.chargeback_rate_reserve_cents_for_run(seller, 250_00)).to eq(250_00)
       end
@@ -609,6 +623,30 @@ describe "chargeback-rate payout reserve" do
 
         expect(payment).to be_nil
         expect(row.reload).to be_unpaid
+      end
+
+      it "records an empty selection when the reserve lands between eligibility and the claim" do
+        seller = payable_stripe_seller
+        row = unpaid_balance(seller, cents: 500_00, on: date - 5)
+        expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::STRIPE)).to be(true)
+        pause_for_chargeback_rate!(User.find(seller.id))
+
+        expect(described_class.create_payment(date.to_s, PayoutProcessorType::STRIPE, seller)).to be_nil
+        expect(row.reload).to be_unpaid
+        expect(seller.latest_payout_note.content).to include("chargeback reserve")
+        expect(seller.latest_seller_visible_payout_note).to be_nil
+      end
+
+      it "records the live pause at claim time, even if the eligible object was stale" do
+        seller = payable_stripe_seller
+        row = unpaid_balance(seller, cents: 500_00, on: date - 5)
+        expect(described_class.is_user_payable(seller, date, processor_type: PayoutProcessorType::STRIPE)).to be(true)
+        User.find(seller.id).update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_ADMIN)
+
+        expect(described_class.create_payment(date.to_s, PayoutProcessorType::STRIPE, seller)).to be_nil
+        expect(row.reload).to be_unpaid
+        expect(seller.latest_payout_note.content).to include("STRIPE", date.to_s, "paused at claim")
+        expect(seller.latest_seller_visible_payout_note).to be_nil
       end
 
       it "claims nothing when an admin pause replaces the hold after eligibility" do
