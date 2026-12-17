@@ -177,11 +177,12 @@ class Settings::PaymentsController < Settings::BaseController
 
       log_payout_settings_update_by_non_owner if params[:user].present?
 
-      if params[:payout_threshold_cents].present? && params[:payout_threshold_cents].to_i < current_seller.minimum_payout_threshold_cents
+      payout_preference_params = params.permit(:payouts_paused_by_user, :payout_threshold_cents, :payout_frequency, :disable_buyer_local_currency, :disable_buyer_currency_rounding)
+      payout_threshold_cents = payout_preference_params[:payout_threshold_cents]
+      if payout_threshold_cents.present? && payout_threshold_cents.to_i < current_seller.minimum_payout_threshold_cents
         return redirect_with_error("Your payout threshold must be greater than the minimum payout amount")
       end
 
-      payout_preference_params = params.permit(:payouts_paused_by_user, :payout_threshold_cents, :payout_frequency, :disable_buyer_local_currency, :disable_buyer_currency_rounding)
       # `update` saves the whole `flags` integer, and `current_seller` was loaded when this request
       # began. A Stripe `account.updated` webhook that pauses or resumes payouts while the payout
       # method is being saved would have its bit put back by that stale copy: a resume undone this
@@ -491,8 +492,9 @@ class Settings::PaymentsController < Settings::BaseController
         return true
       end
 
-      params[:payout_threshold_cents].present? &&
-        params[:payout_threshold_cents].to_i != current_seller.payout_threshold_cents.to_i
+      payout_threshold_cents = params.permit(:payout_threshold_cents)[:payout_threshold_cents]
+      payout_threshold_cents.present? &&
+        payout_threshold_cents.to_i != current_seller.payout_threshold_cents.to_i
     end
 
     # The individual/business toggle is saved by an ordinary settings update, so flipping it in the
