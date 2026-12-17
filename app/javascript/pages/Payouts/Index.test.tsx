@@ -146,9 +146,8 @@ describe("chargeback reserve progress", () => {
     renderPage({ automatic_payout_hold: { ...reserve, progress: { ...progress, volume: null } } });
 
     expect(bannerText()).toContain("We can't calculate your chargeback rate yet");
-    expect(bannerText()).toContain(
-      "You have no sales in the last 365 days, except PayPal sales and fully refunded sales",
-    );
+    expect(bannerText()).toContain("you have no sales in the last 365 days");
+    expect(bannerText()).toContain("PayPal sales and fully refunded sales don't count");
     expect(bannerText()).toContain("365 days");
     expect(bannerText()).not.toMatch(/0%|automatically resume/iu);
   });
