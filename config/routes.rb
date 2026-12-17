@@ -610,6 +610,7 @@ Rails.application.routes.draw do
     get "/hackathon", to: "home#hackathon"
     get "/small-bets", to: "home#small_bets"
     get "/saas", to: "home#saas"
+    get "/sell/3d", to: "home#sell_3d", as: :sell_3d
     resource :github_stars, only: [:show]
 
     namespace :gumroad_blog, path: "blog" do

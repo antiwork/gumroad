@@ -96,6 +96,74 @@ describe HomeController do
     end
   end
 
+  describe "GET sell_3d" do
+    let!(:three_d) { Taxonomy.find_or_create_by!(slug: "3d", parent: nil) }
+
+    context "when the sell_3d_page flag is off" do
+      it "returns 404" do
+        expect { get :sell_3d }.to raise_error(ActionController::RoutingError)
+      end
+
+      it "returns 404 for a signed-in user" do
+        sign_in create(:user)
+
+        expect { get :sell_3d }.to raise_error(ActionController::RoutingError)
+      end
+
+      it "renders for a user the flag is on for" do
+        user = create(:user)
+        Feature.activate_user(:sell_3d_page, user)
+        sign_in user
+
+        get :sell_3d
+
+        expect(response).to be_successful
+      end
+    end
+
+    context "when the sell_3d_page flag is on" do
+      before { Feature.activate(:sell_3d_page) }
+
+      it "renders the dated earnings, the 3D subcategories, and a link to sign up" do
+        assets = Taxonomy.find_or_create_by!(slug: "3d-assets", parent: three_d)
+        Taxonomy.find_or_create_by!(slug: "blender", parent: assets)
+        Taxonomy.find_or_create_by!(slug: "rigging", parent: three_d)
+
+        get :sell_3d
+
+        expect(response).to be_successful
+        expect(controller.send(:page_title)).to eq("Sell 3D models and assets on Gumroad")
+        expect(assigns(:hide_layouts)).to be(true)
+
+        document = Nokogiri::HTML(response.body)
+        expect(document.at_css("#earnings").text.squish).to include("$692,318 earned by 3D creators on Gumroad in the 30 days to December 6, 2026")
+        links = document.css("#what-sells a").to_h { |link| [link.text.squish.delete_suffix(" →"), link["href"]] }
+        # The test database may hold the whole seeded taxonomy, so the page can list more than these three.
+        expect(links).to include(
+          "3D Assets" => UrlService.discover_full_path("/3d/3d-assets"),
+          "Blender" => UrlService.discover_full_path("/3d/3d-assets/blender"),
+          "Rigging" => UrlService.discover_full_path("/3d/rigging"),
+        )
+        expect(document.css(%(a[href="#{signup_path}"])).map { _1.text.squish }).to include("Start selling")
+      end
+
+      it "leaves out the subcategory section when 3D has none" do
+        three_d.children.destroy_all
+
+        get :sell_3d
+
+        expect(response).to be_successful
+        expect(Nokogiri::HTML(response.body).at_css("#what-sells")).to be_nil
+      end
+
+      it "is not marked cacheable by a shared cache" do
+        get :sell_3d
+
+        expect(response.headers["Cache-Control"].to_s).not_to include("public")
+      end
+    end
+  end
+
   describe "GET dpa" do
     it "renders successfully" do
       get :dpa
