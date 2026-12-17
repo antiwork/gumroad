@@ -360,7 +360,9 @@ describe PayoutsHelper do
         Payouts.is_user_payable(user, Date.yesterday, add_comment: true)
         note = user.latest_seller_visible_payout_note
         expect(note.content).to include("Pause payouts")
-        expect(self.payout_period_data(user)).to include(payout_note: note.content, skipped_payout_date: Time.current.to_fs(:formatted_date_full_month))
+        data = self.payout_period_data(user)
+        expect(data).to include(payout_note: note.content, pause_checked_on: Time.current.to_fs(:formatted_date_full_month))
+        expect(data[:skipped_payout_date]).to be_nil
 
         user.update!(payouts_paused_by_user: false, payout_threshold_cents: 200_00)
         data = self.payout_period_data(user.reload)
@@ -375,6 +377,7 @@ describe PayoutsHelper do
         user.comments.create!(content: "Payouts automatically paused due to chargeback rate.",
                               comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
                               author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate])
+        create(:balance, user:, amount_cents: 150_00, date: 3.weeks.ago.to_date)
         Payouts.is_user_payable(user, Date.yesterday, add_comment: true)
         expect(self.payout_period_data(user)[:payout_note]).to include("chargeback reserve")
 

@@ -159,7 +159,7 @@ module PayoutsHelper
       if !active
         payout_note = nil
       elsif pause[:source].nil? && payout_period_data[:status] == "paused"
-        payout_period_data[:skipped_payout_date] = pause[:date]
+        payout_period_data[:pause_checked_on] = pause[:date]
       end
     elsif payout_period_data[:status] == "not_payable" && user.not_reviewed? && payout_note&.match?(UNDER_REVIEW_PAYOUT_NOTE_REGEX)
       # A stale "under review" note on a not-reviewed account blames a review

@@ -23,7 +23,7 @@ class Payouts
   SLICE_ENQUEUE_STAGGER = 10.seconds
   # Recognises the weekly "payouts were paused" note this class writes, whatever the payout date or
   # pause source in it. Used to avoid writing another one when the newest note already is one.
-  PAUSED_PAYOUT_NOTE_REGEX = /\APayout on (?<date>.+) was skipped because (?:payouts on the account were paused by the (?<source>.+)|you turned on Pause payouts in Settings\..+)\.\z/
+  PAUSED_PAYOUT_NOTE_REGEX = /\A(?:Payout on .+ was skipped because payouts on the account were paused by the (?<source>.+)|When we checked on (?<date>.+), Pause payouts was on\..+)\.\z/
   # Same idea for the daily "not eligible for instant payouts" note below: recognise one this class
   # already wrote, whatever payout date it names.
   INSTANT_PAYOUT_INELIGIBLE_NOTE_REGEX = /\APayout on .+ was skipped because the account is not eligible for instant payouts\.\z/
@@ -84,7 +84,8 @@ class Payouts
       if add_comment
         reserve_pause = user.payouts_paused_by_user? && user.chargeback_rate_payout_reserve_available?
         content = if reserve_pause && payout_type == PAYOUT_TYPE_STANDARD
-          "Payout on #{payout_date} was skipped because you turned on Pause payouts in Settings. This setting also stops scheduled payouts under the chargeback reserve."
+          # This check runs before the cycle and reserve calculations. It cannot tell whether a payout was due.
+          "When we checked on #{payout_date}, Pause payouts was on. This setting also stops scheduled payouts under the chargeback reserve."
         else
           payouts_paused_by = user.payouts_paused_by_source == User::PAYOUT_PAUSE_SOURCE_STRIPE ? "payout processor" : user.payouts_paused_by_source
           "Payout on #{payout_date} was skipped because payouts on the account were paused by the #{payouts_paused_by}."
@@ -122,7 +123,7 @@ class Payouts
           (terminal_paypal_block &&
             Payment::FailureReason.terminal_paypal_explanation_note?(user.latest_seller_visible_payout_note&.content))
 
-        # The daily instant check must not replace the date of a scheduled reserve skip.
+        # The daily instant check must not replace the date of the standard payout check.
         if reserve_pause && payout_type == PAYOUT_TYPE_INSTANT
           pause = PAUSED_PAYOUT_NOTE_REGEX.match(user.latest_seller_visible_payout_note&.content)
           keep_explanation_visible ||= pause.present? && pause[:source].nil?

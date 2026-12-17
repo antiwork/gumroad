@@ -2069,12 +2069,29 @@ describe Payouts do
         expect(seller.comments.with_type_payout_note.last.content).to eq(content)
       end
 
+      [false, true].each do |retrying|
+        it "dates the reserve check without claiming a payout was due (retrying: #{retrying})" do
+          travel_to Time.zone.local(2026, 6, 12, 10)
+          seller = create(:compliant_user, payout_frequency: User::MONTHLY, payouts_paused_by_user: true,
+                                           payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+          seller.comments.create!(content: "Payouts automatically paused due to chargeback rate.",
+                                  comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
+                                  author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate])
+          create(:balance, user: seller, date: 3.weeks.ago.to_date, amount_cents: 120_00)
+          expect(seller.next_payout_cycle_date).to eq(Date.new(2026, 6, 26))
+
+          payments = described_class.create_payments_for_balances_up_to_date_for_users(Date.new(2026, 6, 5), PayoutProcessorType::PAYPAL, [seller], retrying:)
+          expect(payments).to be_empty
+          expect(seller.latest_seller_visible_payout_note.content).to eq("When we checked on June 12, 2026, Pause payouts was on. This setting also stops scheduled payouts under the chargeback reserve.")
+        end
+      end
+
       it "names the seller's switch when it stops a scheduled reserve payout" do
         seller = create(:compliant_user, payouts_paused_by_user: true, payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
         seller.comments.create!(content: "Payouts automatically paused due to chargeback rate.",
                                 comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
                                 author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate])
-        create(:balance, user: seller, date: 3.days.ago.to_date, amount_cents: 200_00)
+        4.times { |i| create(:balance, user: seller, date: 3.weeks.ago.to_date + i, amount_cents: 100_00) }
 
         expect(described_class.is_user_payable(seller, Date.yesterday, add_comment: true, payout_type: Payouts::PAYOUT_TYPE_INSTANT)).to be(false)
         expect(seller.latest_seller_visible_payout_note.content).to end_with("paused by the system.")

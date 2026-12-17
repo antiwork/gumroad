@@ -6,11 +6,11 @@ export const AutomaticPayoutHoldNotice = ({
   hold,
   pausedByUser,
   settings,
-  skippedPayoutDate,
+  pauseCheckedOn,
 }: {
   hold: AutomaticPayoutHold;
   pausedByUser: boolean;
-  skippedPayoutDate?: string | null;
+  pauseCheckedOn?: string | null;
   settings: "here" | "link" | "read_only";
 }) => {
   if (hold.reason === "failed_payout") {
@@ -43,9 +43,9 @@ export const AutomaticPayoutHoldNotice = ({
 
   return (
     <>
-      {skippedPayoutDate ? (
+      {pauseCheckedOn ? (
         <>
-          <b>Pause payouts</b> was on during the {skippedPayoutDate} payout run.{" "}
+          When we checked on {pauseCheckedOn}, <b>Pause payouts</b> was on.{" "}
         </>
       ) : settings === "read_only" ? (
         "All payouts are paused. "
