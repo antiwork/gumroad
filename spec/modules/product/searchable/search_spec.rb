@@ -518,6 +518,35 @@ describe "Product::Searchable - Search scenarios" do
         expected = @products.map(&:unique_permalink)
         assert_equal expected, records.map(&:unique_permalink)
       end
+
+      it "orders a section whose shown_products exceed the Elasticsearch bool clause limit" do
+        # Elasticsearch caps a bool query at indices.query.bool.max_clause_count (1024 on the local
+        # test cluster, 20000 in production). One `should` term per shown product 400s the whole
+        # section once it grows past that, which is how a profile section with 22783 shown products
+        # took a seller's storefront down.
+        padding = Array.new(1500) { |i| 999_000_000 + i }
+        section = build(:seller_profile_products_section, seller: @creator, shown_products: padding + @products.map(&:id))
+        search_options = Link.search_options({ user_id: @creator.id, section:, sort: "page_layout" })
+        records = Link.search(search_options).records
+
+        assert_equal @products.map(&:unique_permalink), records.map(&:unique_permalink)
+      end
+
+      it "does not add one bool should clause per shown product to the search options" do
+        section = build(:seller_profile_products_section, seller: @creator, shown_products: Array.new(1500) { |i| 888_000_000 + i })
+        options = Link.search_options({ user_id: @creator.id, section:, sort: "page_layout" }).to_hash
+
+        expect(options.dig(:query, :bool, :should)).to be_nil
+        expect(options.dig(:query, :function_score, :functions).size).to eq(1500)
+      end
+
+      it "keeps the filetype and taxonomy aggregations searchable for a large section" do
+        padding = Array.new(1500) { |i| 999_000_000 + i }
+        section = build(:seller_profile_products_section, seller: @creator, shown_products: padding + @products.map(&:id))
+
+        filetypes = Link.search(Link.filetype_options({ user_id: @creator.id, section:, sort: "page_layout" }))
+        expect(filetypes.aggregations["filetypes.keyword"]["buckets"]).to be_an(Array)
+      end
     end
 
     describe "search_options with String ids param" do
