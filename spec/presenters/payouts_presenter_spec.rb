@@ -76,6 +76,25 @@ describe PayoutsPresenter do
         expect(period).to include(payout_cents: 300_00, payout_method_type: "paypal", payout_date_formatted: "")
       end
 
+      it "omits the estimate when a bank changes after the period was cached" do
+        create(:merchant_account, user:, charge_processor_merchant_id: "acct_reserve")
+        create(:ach_account, user:, stripe_bank_account_id: "ba_example")
+        cached = described_class.new(seller: user).next_payout_period_data
+        expect(cached[:payout_date_formatted]).to be_present
+        cached[:account_number] = "******9999"
+        allow_any_instance_of(UserBalanceStatsService).to receive(:fetch_payout_periods).and_return(next_payout_period_data: cached)
+
+        expect(period[:payout_date_formatted]).to eq("")
+      end
+
+      it "omits the estimate when a different Stripe currency group has a debt" do
+        account = create(:merchant_account, user:, currency: Currency::USD, charge_processor_merchant_id: "acct_reserve")
+        create(:ach_account, user:, stripe_bank_account_id: "ba_example")
+        create(:balance, user:, merchant_account: account, date: 2.weeks.ago.to_date, holding_currency: "eur", amount_cents: -10_00)
+
+        expect(period).to include(payout_cents: 200_00, payout_date_formatted: "")
+      end
+
       it "omits the date for an unlinked bank" do
         create(:ach_account, user:, stripe_bank_account_id: nil)
 

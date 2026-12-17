@@ -91,7 +91,10 @@ class PayoutsPresenter
         return false if seller.payment_address.blank? || seller.payment_address != period[:paypal_address]
         processor = PayoutProcessorType::PAYPAL
       when "bank"
-        return false unless seller.active_bank_account
+        bank = seller.active_bank_account
+        return false unless bank && bank.currency == period[:payout_currency]
+        return false unless bank.to_hash.all? { |key, value| period[key] == value }
+
         processor = PayoutProcessorType::STRIPE
       else
         return false

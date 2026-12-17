@@ -864,14 +864,21 @@ class Payouts
     return false unless user.compliant? && guardian_requirement_met?(user)
 
     balances = user.unpaid_balances_up_to_date(date).includes(:merchant_account)
+    return false if balances.any? { |balance| balance.merchant_account.nil? }
+
     selected = apply_chargeback_rate_reserve(user, balances, minimum_cents: user.minimum_payout_amount_cents)
     return false unless selected.sum(&:amount_cents) == amount_cents
-    return false if selected.any? { |balance| balance.merchant_account.nil? }
 
     processor = PayoutProcessorType.get(processor_type)
     return false unless processor.is_user_payable(user, amount_cents)
 
     if processor_type == PayoutProcessorType::STRIPE
+      # A negative group can block the whole payout or require another reserve.
+      if balances.any? { |balance| balance.amount_cents.negative? }
+        groups = processor.payout_groups(user, balances)
+        return false if groups.any? { |_, _, group| group.sum(&:amount_cents).negative? }
+      end
+
       stripe_account = user.stripe_account
       return false if selected.any? do |balance|
         account = balance.merchant_account

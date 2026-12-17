@@ -86,7 +86,11 @@ const Period = ({
     currentHold === "reserve" &&
     "payout_reserve_percent" in payoutPeriodData &&
     payoutPeriodData.payout_reserve_percent != null;
-  const noPayout = hasReserve && payoutPeriodData.payout_cents === 0;
+  const hasEstimate =
+    hasReserve &&
+    payoutPeriodData.payout_cents > 0 &&
+    Boolean(payoutPeriodData.payout_date_formatted) &&
+    (payoutPeriodData.payout_method_type === "bank" || payoutPeriodData.payout_method_type === "paypal");
 
   function currentPayoutHeading(payoutStatus: string, payoutDateFormatted: string) {
     switch (payoutStatus) {
@@ -95,15 +99,9 @@ const Period = ({
       case "payable":
         return `Next payout: ${payoutDateFormatted}`;
       case "paused":
-        if (noPayout) return "No payout this period";
-        if (
-          hasReserve &&
-          payoutPeriodData.payout_cents > 0 &&
-          payoutDateFormatted &&
-          (payoutPeriodData.payout_method_type === "bank" || payoutPeriodData.payout_method_type === "paypal")
-        )
-          return `Estimated payout on ${payoutDateFormatted}`;
-        if (hasReserve) return "Payout date unavailable";
+        if (hasEstimate) return `Estimated payout on ${payoutDateFormatted}`;
+        if (hasReserve)
+          return payoutPeriodData.payout_cents === 0 ? "No payout this period" : "Payout date unavailable";
         return "Next payout: paused";
       case "completed":
         return payoutDateFormatted;
@@ -315,7 +313,7 @@ const Period = ({
             </div>
           </CardContent>
         ) : null}
-        {noPayout ? null : (
+        {hasReserve && !hasEstimate ? null : (
           <CardContent>
             {(() => {
               const isCurrentPeriod = payoutPeriodData.is_current_period;
@@ -358,7 +356,7 @@ const Period = ({
                   );
                 case "legacy-na":
                 case "none":
-                  return hasReserve ? <h4>No payout method</h4> : <PeriodNoAccount />;
+                  return <PeriodNoAccount />;
               }
             })()}
             <div className="payout-amount">
