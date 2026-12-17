@@ -550,6 +550,14 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         end
       end
 
+      it "does not save a payout threshold that arrives as a JSON boolean" do
+        expect do
+          put :update, params: { payout_threshold_cents: true }, as: :json
+        end.to raise_error(NoMethodError)
+
+        expect(user.reload.payout_threshold_cents).to eq(Payouts::MIN_AMOUNT_CENTS)
+      end
+
       it "does not resubmit unchanged compliance info when only the payout threshold changed" do
         create_current_compliance_info_matching_form_params
         enqueue_identity_verification_email_if_compliance_info_is_submitted
