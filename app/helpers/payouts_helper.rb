@@ -146,10 +146,21 @@ module PayoutsHelper
         payout_note = nil
       end
     elsif (pause = payout_note&.match(Payouts::PAUSED_PAYOUT_NOTE_REGEX))
-      # The reserve message names the switch directly. Legacy notes call it
-      # a pause by the user. A separate internal hold can outlive the switch.
-      seller_pause = pause[:source].nil? || pause[:source] == User::PAYOUT_PAUSE_SOURCE_USER
-      payout_note = nil unless seller_pause ? user.payouts_paused_by_user? : user.payouts_paused_internally?
+      active = case pause[:source]
+               when nil # The reserve note names both the seller switch and the hold.
+                 user.payouts_paused_by_user? && user.chargeback_rate_payout_reserve_available?
+               when User::PAYOUT_PAUSE_SOURCE_USER
+                 user.payouts_paused_by_user?
+               when "payout processor"
+                 user.payouts_paused_by_source == User::PAYOUT_PAUSE_SOURCE_STRIPE
+               else
+                 user.payouts_paused_by_source == pause[:source]
+      end
+      if !active
+        payout_note = nil
+      elsif pause[:source].nil? && payout_period_data[:status] == "paused"
+        payout_period_data[:skipped_payout_date] = pause[:date]
+      end
     elsif payout_period_data[:status] == "not_payable" && user.not_reviewed? && payout_note&.match?(UNDER_REVIEW_PAYOUT_NOTE_REGEX)
       # A stale "under review" note on a not-reviewed account blames a review
       # that doesn't exist, so we hide it and let the below-minimum notice

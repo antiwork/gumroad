@@ -68,6 +68,21 @@ describe("payout hold instructions", () => {
     expect(bannerText()).toContain("25% chargeback reserve will still apply");
   });
 
+  it("shows the payout run date in the reserve notice when the seller has paused payouts", () => {
+    renderPage({
+      automatic_payout_hold: reserve,
+      payouts_paused_by_user: true,
+      next_payout_period_data: {
+        status: "paused",
+        skipped_payout_date: "June 19, 2026",
+        payout_method_type: "none",
+      },
+    });
+
+    expect(bannerText()).toContain("Pause payouts was on during the June 19, 2026 payout run.");
+    expect(bannerText()).toContain("turn off Pause payouts");
+  });
+
   it("directs read-only teammates to an account admin", () => {
     renderPage(
       {

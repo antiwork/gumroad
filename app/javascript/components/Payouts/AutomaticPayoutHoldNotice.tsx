@@ -6,9 +6,11 @@ export const AutomaticPayoutHoldNotice = ({
   hold,
   pausedByUser,
   settings,
+  skippedPayoutDate,
 }: {
   hold: AutomaticPayoutHold;
   pausedByUser: boolean;
+  skippedPayoutDate?: string | null;
   settings: "here" | "link" | "read_only";
 }) => {
   if (hold.reason === "failed_payout") {
@@ -41,13 +43,22 @@ export const AutomaticPayoutHoldNotice = ({
 
   return (
     <>
+      {skippedPayoutDate ? (
+        <>
+          <b>Pause payouts</b> was on during the {skippedPayoutDate} payout run.{" "}
+        </>
+      ) : settings === "read_only" ? (
+        "All payouts are paused. "
+      ) : (
+        "You paused all payouts. "
+      )}
       {settings === "read_only" ? (
         <>
-          All payouts are paused. Ask an account admin to turn off <b>Pause payouts</b> to allow eligible payouts.{" "}
+          Ask an account admin to turn off <b>Pause payouts</b> to allow eligible payouts.{" "}
         </>
       ) : (
         <>
-          You paused all payouts. To allow eligible payouts, turn off <b>Pause payouts</b>{" "}
+          To allow eligible payouts, turn off <b>Pause payouts</b>{" "}
           {settings === "link" ? (
             <>
               in <a href={Routes.settings_payments_path()}>Payment settings</a>

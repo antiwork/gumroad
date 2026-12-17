@@ -360,7 +360,7 @@ describe PayoutsHelper do
         Payouts.is_user_payable(user, Date.yesterday, add_comment: true)
         note = user.latest_seller_visible_payout_note
         expect(note.content).to include("Pause payouts")
-        expect(self.payout_period_data(user)[:payout_note]).to eq(note.content)
+        expect(self.payout_period_data(user)).to include(payout_note: note.content, skipped_payout_date: Time.current.to_fs(:formatted_date_full_month))
 
         user.update!(payouts_paused_by_user: false, payout_threshold_cents: 200_00)
         data = self.payout_period_data(user.reload)
@@ -368,6 +368,28 @@ describe PayoutsHelper do
         expect(data[:payout_note]).to be_nil
         expect(user).to be_payouts_paused_internally
         expect(user.latest_seller_visible_payout_note).to eq(note)
+      end
+
+      it "hides the reserve note when the reserve ends before the seller resumes payouts" do
+        user.update!(user_risk_state: "compliant", payouts_paused_by_user: true, payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+        user.comments.create!(content: "Payouts automatically paused due to chargeback rate.",
+                              comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
+                              author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate])
+        Payouts.is_user_payable(user, Date.yesterday, add_comment: true)
+        expect(self.payout_period_data(user)[:payout_note]).to include("chargeback reserve")
+
+        user.update!(payouts_paused_internally: false, payouts_paused_by: nil)
+        expect(self.payout_period_data(user.reload)[:payout_note]).to be_nil
+        expect(user).to be_payouts_paused_by_user
+      end
+
+      it "hides the processor note when an admin replaces the hold" do
+        user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_STRIPE)
+        user.add_payout_note(content: "Payout on June 19, 2026 was skipped because payouts on the account were paused by the payout processor.")
+        expect(self.payout_period_data(user)[:payout_note]).to end_with("paused by the payout processor.")
+
+        user.update!(payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_ADMIN)
+        expect(self.payout_period_data(user.reload)[:payout_note]).to be_nil
       end
 
       it "hides legacy minimum notes and resolved pause notes but keeps other explanations" do

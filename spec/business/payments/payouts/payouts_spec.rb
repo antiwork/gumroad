@@ -2076,14 +2076,19 @@ describe Payouts do
                                 author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate])
         create(:balance, user: seller, date: 3.days.ago.to_date, amount_cents: 200_00)
 
+        expect(described_class.is_user_payable(seller, Date.yesterday, add_comment: true, payout_type: Payouts::PAYOUT_TYPE_INSTANT)).to be(false)
+        expect(seller.latest_seller_visible_payout_note.content).to end_with("paused by the system.")
+
         expect(described_class.is_user_payable(seller, Date.yesterday, add_comment: true)).to be(false)
         expect(seller.latest_seller_visible_payout_note.content).to include("Pause payouts", "chargeback reserve")
         expect(seller.latest_seller_visible_payout_note.content).to match(described_class::PAUSED_PAYOUT_NOTE_REGEX)
         expect(seller.reload).to be_payouts_paused_by_user
         expect(seller).to be_payouts_paused_internally
 
+        scheduled_note = seller.latest_seller_visible_payout_note
         expect(described_class.is_user_payable(seller, Date.yesterday, add_comment: true, payout_type: Payouts::PAYOUT_TYPE_INSTANT)).to be(false)
-        expect(seller.latest_seller_visible_payout_note.content).to end_with("paused by the system.")
+        expect(seller.latest_payout_note.content).to end_with("paused by the system.")
+        expect(seller.latest_seller_visible_payout_note).to eq(scheduled_note)
       end
 
       it "does not offer reserve payouts under a different system hold and a seller pause" do
