@@ -136,7 +136,11 @@ module PayoutsHelper
       end
 
     below_minimum_note_match = payout_note&.match(BELOW_MINIMUM_PAYOUT_NOTE_REGEX)
-    if payout_period_data[:status] == "not_payable" && below_minimum_note_match && !payout_period_data[:settled_balance_cents]
+    if (below_minimum_note_match && payout_period_data[:is_user_payable]) || (!user.payouts_paused? && payout_note&.match?(Payouts::PAUSED_PAYOUT_NOTE_REGEX))
+      # Once the balance clears the current threshold or the pause ends, the old
+      # instruction no longer applies. Keep the note in the seller's history.
+      payout_note = nil
+    elsif payout_period_data[:status] == "not_payable" && below_minimum_note_match && !payout_period_data[:settled_balance_cents]
       # The below-minimum skip is folded into the not-payable notice (with the
       # current balance) instead of rendering the stored note verbatim. A seller whose
       # total clears the minimum but whose settled amount does not keeps the note: it

@@ -334,6 +334,35 @@ describe PayoutsHelper do
     describe "below-minimum payout notes" do
       let(:user) { create(:user) }
 
+      it "stops showing the old minimum once settled funds clear the new threshold" do
+        create(:ach_account, user:)
+        create(:balance, user:, amount_cents: 150_00, date: 3.weeks.ago.to_date)
+        user.update!(payout_threshold_cents: 200_00)
+        Payouts.is_user_payable(user, Date.yesterday, add_comment: true)
+        note = user.latest_seller_visible_payout_note
+        expect(note.content).to include("below the $200 minimum")
+
+        user.update!(payout_threshold_cents: 100_00)
+        data = self.payout_period_data(user.reload)
+        expect(data[:is_user_payable]).to be(true)
+        expect(data[:payout_note]).to be_nil
+        expect(data[:skipped_payout_date]).to be_nil
+        expect(user.latest_seller_visible_payout_note).to eq(note)
+      end
+
+      it "hides legacy minimum notes and resolved pause notes but keeps other explanations" do
+        create(:ach_account, user:)
+        create(:balance, user:, amount_cents: 150_00, date: 3.weeks.ago.to_date)
+        user.add_payout_note(content: "Payout on June 12, 2026 was skipped because the account balance $59.72 USD was less than the minimum payout amount of $100 USD.")
+        expect(self.payout_period_data(user)[:payout_note]).to be_nil
+
+        user.add_payout_note(content: "Payout on June 19, 2026 was skipped because payouts on the account were paused by the system.")
+        expect(self.payout_period_data(user)[:payout_note]).to be_nil
+
+        user.add_payout_note(content: "Check the payout method in Settings.")
+        expect(self.payout_period_data(user)[:payout_note]).to eq("Check the payout method in Settings.")
+      end
+
       it "keeps the stored note when the total clears the minimum but the settled amount does not" do
         # The note explains the skip in the settled figure, and the below-minimum notice that
         # normally absorbs it never fires for a seller whose total is above the minimum.

@@ -23,7 +23,7 @@ class Payouts
   SLICE_ENQUEUE_STAGGER = 10.seconds
   # Recognises the weekly "payouts were paused" note this class writes, whatever the payout date or
   # pause source in it. Used to avoid writing another one when the newest note already is one.
-  PAUSED_PAYOUT_NOTE_REGEX = /\APayout on .+ was skipped because payouts on the account were paused by the .+\.\z/
+  PAUSED_PAYOUT_NOTE_REGEX = /\APayout on .+ was skipped because (?:payouts on the account were paused by the |you turned on Pause payouts in Settings\.).+\.\z/
   # Same idea for the daily "not eligible for instant payouts" note below: recognise one this class
   # already wrote, whatever payout date it names.
   INSTANT_PAYOUT_INELIGIBLE_NOTE_REGEX = /\APayout on .+ was skipped because the account is not eligible for instant payouts\.\z/
@@ -82,8 +82,12 @@ class Payouts
       below_minimum = account_balance < minimum_payout_amount_cents
     elsif user.payouts_paused?
       if add_comment
-        payouts_paused_by = user.payouts_paused_by_source == User::PAYOUT_PAUSE_SOURCE_STRIPE ? "payout processor" : user.payouts_paused_by_source
-        content = "Payout on #{payout_date} was skipped because payouts on the account were paused by the #{payouts_paused_by}."
+        content = if user.payouts_paused_by_user? && payout_type == PAYOUT_TYPE_STANDARD && user.chargeback_rate_payout_reserve_available?
+          "Payout on #{payout_date} was skipped because you turned on Pause payouts in Settings. This setting also stops scheduled payouts under the chargeback reserve."
+        else
+          payouts_paused_by = user.payouts_paused_by_source == User::PAYOUT_PAUSE_SOURCE_STRIPE ? "payout processor" : user.payouts_paused_by_source
+          "Payout on #{payout_date} was skipped because payouts on the account were paused by the #{payouts_paused_by}."
+        end
 
         # Banner shows only the newest seller-visible note. Don't let this weekly pause note bury
         # the one-time terminal-PayPal explanation — the only copy that tells them what to do.

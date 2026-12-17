@@ -2069,6 +2069,32 @@ describe Payouts do
         expect(seller.comments.with_type_payout_note.last.content).to eq(content)
       end
 
+      it "names the seller's switch when it stops a scheduled reserve payout" do
+        seller = create(:compliant_user, payouts_paused_by_user: true, payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+        seller.comments.create!(content: "Payouts automatically paused due to chargeback rate.",
+                                comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
+                                author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate])
+        create(:balance, user: seller, date: 3.days.ago.to_date, amount_cents: 200_00)
+
+        expect(described_class.is_user_payable(seller, Date.yesterday, add_comment: true)).to be(false)
+        expect(seller.latest_seller_visible_payout_note.content).to include("Pause payouts", "chargeback reserve")
+        expect(seller.latest_seller_visible_payout_note.content).to match(described_class::PAUSED_PAYOUT_NOTE_REGEX)
+        expect(seller.reload).to be_payouts_paused_by_user
+        expect(seller).to be_payouts_paused_internally
+
+        expect(described_class.is_user_payable(seller, Date.yesterday, add_comment: true, payout_type: Payouts::PAYOUT_TYPE_INSTANT)).to be(false)
+        expect(seller.latest_seller_visible_payout_note.content).to end_with("paused by the system.")
+      end
+
+      it "does not offer reserve payouts under a different system hold and a seller pause" do
+        seller = create(:compliant_user, payouts_paused_by_user: true, payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+        seller.comments.create!(content: "Repeated failures", comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
+                                author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:repeated_failed_payouts])
+
+        expect(described_class.is_user_payable(seller, Date.yesterday, add_comment: true)).to be(false)
+        expect(seller.latest_seller_visible_payout_note.content).to end_with("paused by the system.")
+      end
+
       it "adds a comment if payout is skipped because payouts are paused by the seller" do
         seller = create(:compliant_user)
         create(:ach_account, user: seller)
