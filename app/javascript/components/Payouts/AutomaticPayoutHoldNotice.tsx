@@ -42,8 +42,8 @@ export const AutomaticPayoutHoldNotice = ({
           days.
         </>
       )}{" "}
-      We check daily and lift the {hold.reserve_percent == null ? "hold" : "reserve"} at{" "}
-      <b>{hold.limit_percent}% or less</b>.
+      Our daily check must show <b>{hold.limit_percent}% or less</b> before we lift the{" "}
+      {hold.reserve_percent == null ? "hold" : "reserve"}.
     </span>
   ) : null;
 

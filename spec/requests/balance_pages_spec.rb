@@ -524,7 +524,7 @@ describe "Balance Pages Scenario", js: true, type: :system do
             visit balance_path
 
             expect(page).to have_status(text: "We hold 25% in reserve for chargebacks.")
-            expect(page).to have_status(text: "We check daily and lift the reserve at 1.5% or less.")
+            expect(page).to have_status(text: "Our daily check must show 1.5% or less before we lift the reserve.")
             expect(page).to have_content("Held back by chargeback reserve")
             expect(get_label_value.call("Held back by chargeback reserve")).to eq("- $100.00 USD")
             expect(page).to have_content("Sales")

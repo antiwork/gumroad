@@ -35,9 +35,14 @@ class PayoutsPresenter
   end
 
   def next_payout_period_data
-    payout_periods[:next_payout_period_data]&.merge(
+    period = payout_periods[:next_payout_period_data]&.merge(
       stripe_connect_routing_active: seller.has_stripe_account_connected?
     )
+    return period unless period&.dig(:payout_reserve_percent) && period[:payout_cents].to_i.positive?
+
+    # A cached amount can outlive the seller's eligibility or payout schedule.
+    period[:payout_date_formatted] = "" unless reserve_payout_expected?(period)
+    period
   end
 
   def processing_payout_periods_data
@@ -77,6 +82,18 @@ class PayoutsPresenter
   end
 
   private
+    def reserve_payout_expected?(period)
+      return false unless seller.chargeback_rate_payout_reserve_active?
+      return false unless seller.next_payout_date && period[:payout_date_formatted] == formatted_payout_date(seller.next_payout_date)
+
+      processor = case period[:payout_method_type]
+                  when "bank" then PayoutProcessorType::STRIPE
+                  when "paypal" then PayoutProcessorType::PAYPAL
+                  else return false
+      end
+      Payouts.is_user_payable(seller, current_payout_end_date(seller), processor_type: processor)
+    end
+
     # Use the release job's window and rounded volume, never the lifetime
     # percentage or the share of orders. Keep the page usable on a slow query.
     def chargeback_progress

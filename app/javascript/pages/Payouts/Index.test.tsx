@@ -150,7 +150,7 @@ describe("chargeback reserve progress", () => {
     renderPage({ automatic_payout_hold: { ...reserve, progress }, next_payout_period_data: period });
 
     expect(bannerText()).toBe(
-      "We hold 25% in reserve for chargebacks. Your chargeback rate is 4.0% by sales value over the last 365 days. We check daily and lift the reserve at 1.5% or less.",
+      "We hold 25% in reserve for chargebacks. Your chargeback rate is 4.0% by sales value over the last 365 days. Our daily check must show 1.5% or less before we lift the reserve.",
     );
     expect(screen.getByText("Estimated payout on June 12")).toBeTruthy();
     expect(screen.queryByText(/Will be sent/u)).toBeNull();
@@ -160,7 +160,7 @@ describe("chargeback reserve progress", () => {
     renderPage({ automatic_payout_hold: { ...reserve, progress: { ...progress, volume: null } } });
 
     expect(bannerText()).toContain("No sales counted toward your chargeback rate in the last 365 days.");
-    expect(bannerText()).toContain("We check daily and lift the reserve at 1.5% or less.");
+    expect(bannerText()).toContain("Our daily check must show 1.5% or less before we lift the reserve.");
     expect(bannerText()).not.toMatch(/0%|automatically resume/iu);
   });
 
@@ -181,7 +181,7 @@ describe("chargeback reserve progress", () => {
 
     expect(bannerText()).toContain("We paused all payouts.");
     expect(bannerText()).toContain("Your chargeback rate is 4.0%");
-    expect(bannerText()).toContain("We check daily and lift the hold at 1.5% or less.");
+    expect(bannerText()).toContain("Our daily check must show 1.5% or less before we lift the hold.");
     expect(bannerText()).not.toMatch(/reserve/iu);
   });
 
@@ -241,6 +241,13 @@ describe("chargeback reserve progress", () => {
 
     expect(screen.getByText("Next payout: paused")).toBeTruthy();
     expect(screen.queryByText(/June 12/u)).toBeNull();
+  });
+
+  it("does not estimate a payout if the seller fails the live payout check", () => {
+    renderPage({ automatic_payout_hold: reserve, next_payout_period_data: { ...period, payout_date_formatted: "" } });
+
+    expect(screen.getByText("Next payout: paused")).toBeTruthy();
+    expect(screen.queryByText(/Estimated payout/u)).toBeNull();
   });
 
   it("does not estimate a transfer to a missing destination", () => {
