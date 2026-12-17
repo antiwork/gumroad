@@ -135,14 +135,32 @@ module PayoutsHelper
         nil
       end
 
-    below_minimum_note_match = payout_note&.match(BELOW_MINIMUM_PAYOUT_NOTE_REGEX)
-    if payout_period_data[:status] == "not_payable" && below_minimum_note_match && !payout_period_data[:settled_balance_cents]
-      # The below-minimum skip is folded into the not-payable notice (with the
-      # current balance) instead of rendering the stored note verbatim. A seller whose
-      # total clears the minimum but whose settled amount does not keeps the note: it
-      # explains the skip in the settled figure, and the notice would not fire for them.
-      payout_period_data[:skipped_payout_date] = below_minimum_note_match[:date]
-      payout_note = nil
+    if (below_minimum = payout_note&.match(BELOW_MINIMUM_PAYOUT_NOTE_REGEX))
+      # The current notice has the live minimum. Keep the original note only
+      # when it explains a shortfall in settled funds at that same minimum.
+      if payout_period_data[:settled_balance_cents]
+        minimum = user.formatted_dollar_amount(minimum_payout_amount_cents)
+        payout_note = nil unless payout_note.include?("below the #{minimum} minimum") || payout_note.include?("minimum payout amount of #{minimum} USD")
+      else
+        payout_period_data[:skipped_payout_date] = below_minimum[:date] if payout_period_data[:status] == "not_payable"
+        payout_note = nil
+      end
+    elsif (pause = payout_note&.match(Payouts::PAUSED_PAYOUT_NOTE_REGEX))
+      active = case pause[:source]
+               when nil # The reserve note names both the seller switch and the hold.
+                 user.payouts_paused_by_user? && user.chargeback_rate_payout_reserve_available?
+               when User::PAYOUT_PAUSE_SOURCE_USER
+                 user.payouts_paused_by_user?
+               when "payout processor"
+                 user.payouts_paused_by_source == User::PAYOUT_PAUSE_SOURCE_STRIPE
+               else
+                 user.payouts_paused_by_source == pause[:source]
+      end
+      if !active
+        payout_note = nil
+      elsif pause[:source].nil? && payout_period_data[:status] == "paused"
+        payout_period_data[:pause_checked_on] = pause[:date]
+      end
     elsif payout_period_data[:status] == "not_payable" && user.not_reviewed? && payout_note&.match?(UNDER_REVIEW_PAYOUT_NOTE_REGEX)
       # A stale "under review" note on a not-reviewed account blames a review
       # that doesn't exist, so we hide it and let the below-minimum notice

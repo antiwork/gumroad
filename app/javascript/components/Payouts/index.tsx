@@ -198,6 +198,7 @@ type CurrentPeriodPayoutData = (
   payout_reserve_cents?: number | null;
   payout_reserve_percent?: number | null;
   payout_waiting_cents?: number | null;
+  pause_checked_on?: string | null;
   minimum_payout_amount_cents: number;
   payout_note?: string | null;
 };

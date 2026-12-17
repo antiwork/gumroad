@@ -334,6 +334,103 @@ describe PayoutsHelper do
     describe "below-minimum payout notes" do
       let(:user) { create(:user) }
 
+      it "stops showing the old minimum once settled funds clear the new threshold" do
+        create(:ach_account, user:)
+        create(:balance, user:, amount_cents: 150_00, date: 3.weeks.ago.to_date)
+        user.update!(payout_threshold_cents: 200_00)
+        Payouts.is_user_payable(user, Date.yesterday, add_comment: true)
+        note = user.latest_seller_visible_payout_note
+        expect(note.content).to include("below the $200 minimum")
+
+        user.update!(payout_threshold_cents: 100_00)
+        data = self.payout_period_data(user.reload)
+        expect(data[:is_user_payable]).to be(true)
+        expect(data[:payout_note]).to be_nil
+        expect(data[:skipped_payout_date]).to be_nil
+        expect(user.latest_seller_visible_payout_note).to eq(note)
+      end
+
+      it "retires the seller switch note even when the chargeback reserve stays in place" do
+        user.update!(user_risk_state: "compliant", payouts_paused_by_user: true, payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+        user.comments.create!(content: "Payouts automatically paused due to chargeback rate.",
+                              comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
+                              author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate])
+        create(:ach_account, user:)
+        create(:balance, user:, amount_cents: 150_00, date: 3.weeks.ago.to_date)
+        Payouts.is_user_payable(user, Date.yesterday, add_comment: true)
+        note = user.latest_seller_visible_payout_note
+        expect(note.content).to include("Pause payouts")
+        data = self.payout_period_data(user)
+        expect(data).to include(payout_note: note.content, pause_checked_on: Time.current.to_fs(:formatted_date_full_month))
+        expect(data[:skipped_payout_date]).to be_nil
+
+        user.update!(payouts_paused_by_user: false, payout_threshold_cents: 200_00)
+        data = self.payout_period_data(user.reload)
+        expect(data[:status]).to eq("not_payable")
+        expect(data[:payout_note]).to be_nil
+        expect(user).to be_payouts_paused_internally
+        expect(user.latest_seller_visible_payout_note).to eq(note)
+      end
+
+      it "hides the reserve note when the reserve ends before the seller resumes payouts" do
+        user.update!(user_risk_state: "compliant", payouts_paused_by_user: true, payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+        user.comments.create!(content: "Payouts automatically paused due to chargeback rate.",
+                              comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
+                              author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate])
+        create(:balance, user:, amount_cents: 150_00, date: 3.weeks.ago.to_date)
+        Payouts.is_user_payable(user, Date.yesterday, add_comment: true)
+        expect(self.payout_period_data(user)[:payout_note]).to include("chargeback reserve")
+
+        user.update!(payouts_paused_internally: false, payouts_paused_by: nil)
+        expect(self.payout_period_data(user.reload)[:payout_note]).to be_nil
+        expect(user).to be_payouts_paused_by_user
+      end
+
+      it "hides the processor note when an admin replaces the hold" do
+        user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_STRIPE)
+        user.add_payout_note(content: "Payout on June 19, 2026 was skipped because payouts on the account were paused by the payout processor.")
+        expect(self.payout_period_data(user)[:payout_note]).to end_with("paused by the payout processor.")
+
+        user.update!(payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_ADMIN)
+        expect(self.payout_period_data(user.reload)[:payout_note]).to be_nil
+      end
+
+      it "hides legacy minimum notes and resolved pause notes but keeps other explanations" do
+        create(:ach_account, user:)
+        create(:balance, user:, amount_cents: 150_00, date: 3.weeks.ago.to_date)
+        user.add_payout_note(content: "Payout on June 12, 2026 was skipped because the account balance $59.72 USD was less than the minimum payout amount of $100 USD.")
+        expect(self.payout_period_data(user)[:payout_note]).to be_nil
+
+        user.add_payout_note(content: "Payout on June 19, 2026 was skipped because payouts on the account were paused by the system.")
+        expect(self.payout_period_data(user)[:payout_note]).to be_nil
+
+        user.add_payout_note(content: "Check the payout method in Settings.")
+        expect(self.payout_period_data(user)[:payout_note]).to eq("Check the payout method in Settings.")
+      end
+
+      it "uses the live settled amount when the minimum changed but the seller is still short" do
+        travel_to(Time.find_zone("UTC").local(2015, 3, 1)) do
+          create(:ach_account, user:)
+          create(:balance, user:, amount_cents: 50_00, date: Date.new(2015, 3, 6))
+          create(:balance, user:, amount_cents: 182_68, date: Date.new(2015, 3, 9))
+          user.add_payout_note(content: "Your payout on March 12, 2015 was skipped because your balance of $50 was below the $200 minimum. You'll be paid out automatically once your balance reaches $200.")
+
+          data = self.payout_period_data(user)
+          expect(data[:settled_balance_cents]).to eq(50_00)
+          expect(data[:minimum_payout_amount_cents]).to eq(100_00)
+          expect(data[:payout_note]).to be_nil
+          expect(data[:skipped_payout_date]).to be_nil
+        end
+      end
+
+      it "does not keep a resolved internal pause note just because the seller has since paused" do
+        user.update!(payouts_paused_by_user: true)
+        user.add_payout_note(content: "Payout on June 19, 2026 was skipped because payouts on the account were paused by the system.")
+        expect(self.payout_period_data(user)[:payout_note]).to be_nil
+        user.add_payout_note(content: "Payout on June 26, 2026 was skipped because payouts on the account were paused by the user.")
+        expect(self.payout_period_data(user)[:payout_note]).to end_with("paused by the user.")
+      end
+
       it "keeps the stored note when the total clears the minimum but the settled amount does not" do
         # The note explains the skip in the settled figure, and the below-minimum notice that
         # normally absorbs it never fires for a seller whose total is above the minimum.

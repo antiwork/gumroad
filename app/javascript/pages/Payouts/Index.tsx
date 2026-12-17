@@ -799,6 +799,11 @@ export default function PayoutsIndex() {
                 <AutomaticPayoutHoldNotice
                   hold={automatic_payout_hold}
                   pausedByUser={payouts_paused_by_user}
+                  pauseCheckedOn={
+                    next_payout_period_data?.status === "paused"
+                      ? (next_payout_period_data.pause_checked_on ?? null)
+                      : null
+                  }
                   settings={canOpenSettings ? "link" : "read_only"}
                 />
               ) : payouts_paused_by === "system" ? (
