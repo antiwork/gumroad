@@ -78,7 +78,7 @@ class CheckWatchedPricePointsJob
     # live Price row (recurrences, rentals), and the product price plus each live variant's
     # price difference.
     def live_price_points(seller)
-      product_prices = seller.links.alive.pluck(:id, :price_cents).to_h { |id, price_cents| [id, price_cents.to_i] }
+      product_prices = seller.links.alive.pluck(:id, :price_cents).to_h.transform_values(&:to_i)
 
       price_rows = Price.alive.where(link_id: product_prices.keys).pluck(:price_cents)
 
