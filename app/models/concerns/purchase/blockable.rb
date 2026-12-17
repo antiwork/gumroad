@@ -635,7 +635,10 @@ module Purchase::Blockable
     # All three writes happen together or not at all. If the flag were saved first and the
     # policy bump or audit comment then failed, the seller would be stuck marked as enforced
     # (the guard above skips retries) without the promised policy change or paper trail.
-    seller.transaction do
+    # The chargeback pause shares users.flags and can land during the aggregate above.
+    enforcement_comment = seller.with_lock do
+      next if seller.refund_policy_enforced?
+
       seller.update!(refund_policy_enforced: true)
 
       # A "No refunds allowed" (0-day) policy is the one that drives buyers to their bank,
@@ -662,7 +665,7 @@ module Purchase::Blockable
     # Let the creator know their refund policy changed and why — a silent policy
     # change would be confusing and unfair. Enqueued after the transaction block
     # so the email can't go out if the enforcement writes roll back.
-    ContactingCreatorMailer.refund_policy_enforced_notification(seller.id).deliver_later
+    ContactingCreatorMailer.refund_policy_enforced_notification(seller.id).deliver_later if enforcement_comment
   end
 
   # True when the person behind this purchase has a payment record that speaks for itself: several

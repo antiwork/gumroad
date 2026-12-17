@@ -2919,6 +2919,29 @@ describe Purchase::Blockable do
         expect(seller.reload.refund_policy_enforced?).to be(true)
       end
 
+      it "preserves the payout pause written while the dispute rate was being computed" do
+        allow(seller).to receive(:dispute_rate_stats) do
+          User.find(seller.id).update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+          { settled_count: 100, settled_buyers_count: 100, disputing_buyers_count: 3, rate: 3.0 }
+        end
+
+        purchase.enforce_refund_policy_for_seller_based_on_dispute_rate!
+
+        seller.reload
+        expect(seller.refund_policy_enforced?).to be(true)
+        expect(seller.payouts_paused_internally?).to be(true)
+        expect(seller.payouts_paused_by_source).to eq(User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+      end
+
+      it "does not record or announce enforcement twice when another job got there first" do
+        User.find(seller.id).update!(refund_policy_enforced: true)
+        expect(ContactingCreatorMailer).not_to receive(:refund_policy_enforced_notification)
+
+        expect do
+          purchase.enforce_refund_policy_for_seller_based_on_dispute_rate!
+        end.not_to change { seller.comments.count }
+      end
+
       it "creates a comment with the dispute rate" do
         purchase.enforce_refund_policy_for_seller_based_on_dispute_rate!
 
@@ -2985,7 +3008,9 @@ describe Purchase::Blockable do
       context "when the audit comment fails to save" do
         before do
           seller.refund_policy.update!(max_refund_period_in_days: 0)
-          allow(seller.comments).to receive(:create!).and_raise(ActiveRecord::RecordInvalid)
+          relation = seller.comments
+          allow(seller).to receive(:comments).and_return(relation)
+          allow(relation).to receive(:create!).and_raise(ActiveRecord::RecordInvalid)
         end
 
         it "rolls back the enforcement flag and the policy bump so a retry can run the handler again" do
