@@ -19,6 +19,7 @@
 # flag instead of an entry here — and exists only so historical rows keep behaving correctly.
 module PayoutNoteVisibility
   SELLER_VISIBLE_FLAG = "seller_visible"
+  BATCH_SKIP_KEY_PREFIX = "payout-batch-skip:"
 
   # How far back to walk when looking for the newest note a seller may be shown. Visibility is
   # stored in json_data, which MySQL cannot filter on usefully, so the scan happens in memory and

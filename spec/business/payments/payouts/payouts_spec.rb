@@ -1902,6 +1902,40 @@ describe Payouts do
         end.not_to change { Payment.count }
       end
 
+      it "records a weekly cycle skip once for support without hiding the seller's note" do
+        seller.add_payout_note(content: "Check your payout settings.")
+        cycle = payout_date + 2.weeks
+        allow(seller).to receive(:next_payout_cycle_date).and_return(cycle)
+        expect(PaypalPayoutProcessor).to receive(:enqueue_payments).with([], payout_date.to_s).twice
+
+        expect do
+          2.times do
+            described_class.create_payments_for_balances_up_to_date_for_users(payout_date, PayoutProcessorType::PAYPAL, [seller], perform_async: true)
+          end
+        end.to change { seller.comments.with_type_payout_note.count }.by(1)
+
+        note = seller.latest_payout_note
+        expect(note.content).to include("PAYPAL", payout_date.to_s, "next cycle is #{cycle}")
+        expect(PayoutNoteVisibility.seller_visible?(note)).to be(false)
+        expect(seller.latest_seller_visible_payout_note.content).to eq("Check your payout settings.")
+      end
+
+      it "distinguishes a missing cycle from a later one" do
+        allow(seller).to receive(:next_payout_cycle_date).and_return(nil)
+        described_class.create_payments_for_balances_up_to_date_for_users(payout_date, PayoutProcessorType::PAYPAL, [seller])
+        expect(seller.latest_payout_note.content).to include("no scheduled cycle")
+      end
+
+      it "does not add weekly skip notes while a non-weekly seller waits for their next cycle" do
+        allow(seller).to receive(:next_payout_cycle_date).and_return(payout_date + 2.weeks)
+        [User::MONTHLY, User::QUARTERLY, User::DAILY].each do |frequency|
+          seller.update!(payout_frequency: frequency)
+          expect do
+            described_class.create_payments_for_balances_up_to_date_for_users(payout_date, PayoutProcessorType::PAYPAL, [seller])
+          end.not_to change { seller.comments.with_type_payout_note.count }
+        end
+      end
+
       it "creates payments when retrying even though the cycle has moved past this payout date" do
         # The real requeue shape: a payment row already exists for the period, failed or not.
         # What puts the cycle past this payout date here is the balance being too new for the
@@ -1913,6 +1947,7 @@ describe Payouts do
         expect(PaypalPayoutProcessor).to receive(:enqueue_payments).with([seller.id], payout_date.to_s)
 
         described_class.create_payments_for_balances_up_to_date_for_users(payout_date, PayoutProcessorType::PAYPAL, [seller], perform_async: true, retrying: true)
+        expect(seller.latest_payout_note).to be_nil
       end
 
       it "skips the seller when not retrying and the cycle has moved past this payout date" do
