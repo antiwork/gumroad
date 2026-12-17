@@ -26,7 +26,11 @@ class CheckWatchedPricePointsJob
   # listings), and one check for each seller in each CHECK_INTERVAL. Without them every
   # price or listing save re-read the seller's whole catalogue: on 2026-12-17 one seller's
   # bulk edit put the master database at 99% CPU (gumroad-private#6159).
-  sidekiq_options retry: 3, queue: :low, lock: :until_executed
+  #
+  # :until_executing (not :until_executed) frees the lock when a run starts, so a run inside
+  # the interval can queue its own re-check for the end of the interval (see #perform);
+  # there is still at most one queued check for each seller.
+  sidekiq_options retry: 3, queue: :low, lock: :until_executing
 
   AUTHOR_NAME = "WatchedPricePoints"
   MIN_MATCHING_PRICE_POINTS = 3
@@ -50,7 +54,7 @@ class CheckWatchedPricePointsJob
   def perform(seller_id)
     sets = self.class.watched_sets
     return if sets.empty?
-    return unless claim_check_window(seller_id)
+    return recheck_after_window(seller_id) unless claim_check_window(seller_id)
 
     seller = User.find_by(id: seller_id)
     return if seller.nil? || seller.verified? || !seller.can_flag_for_fraud?
@@ -64,10 +68,19 @@ class CheckWatchedPricePointsJob
   end
 
   private
-    # True for the first run of a seller in each CHECK_INTERVAL. A later run in the window
-    # is dropped: the next price or listing save after the window queues a fresh check.
+    # True for the first run of a seller in each CHECK_INTERVAL.
     def claim_check_window(seller_id)
       $redis.set(RedisKey.watched_price_point_check(seller_id), "1", nx: true, ex: CHECK_INTERVAL.to_i) ? true : false
+    end
+
+    # A run inside the window is moved to the end of the window, not dropped. Dropping it
+    # let a seller who set watched prices just after a check, and then stopped editing,
+    # never be checked (gumroad-private#6164). If a check is already queued for the seller,
+    # the unique lock rejects this one and that queued check does the same in its turn.
+    def recheck_after_window(seller_id)
+      remaining = $redis.ttl(RedisKey.watched_price_point_check(seller_id)).to_i
+      self.class.perform_in([remaining, 0].max + 1, seller_id)
+      nil
     end
 
     def already_flagged_by_this_job?(seller)
