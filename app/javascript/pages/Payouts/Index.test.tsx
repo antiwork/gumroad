@@ -136,24 +136,25 @@ describe("chargeback reserve progress", () => {
   it("shows the value-based rate, window, release threshold and estimated payout date", () => {
     renderPage({ automatic_payout_hold: { ...reserve, progress }, next_payout_period_data: period });
 
-    expect(bannerText()).toContain("4.0% of eligible sales by value");
-    expect(bannerText()).toContain("365 days");
-    expect(bannerText()).toContain("daily");
-    expect(bannerText()).toContain("1.5% or less");
+    expect(bannerText()).toContain("Your chargeback rate is 4.0% of your sales volume over the last 365 days");
+    expect(bannerText()).toContain("Once it is back at or under 1.5%, we lift the hold for you");
+    expect(bannerText()).toContain("We check once a day");
     expect(screen.getByText("Estimated payout on June 12")).toBeTruthy();
   });
 
   it("does not turn missing sales into a zero rate or a release promise", () => {
     renderPage({ automatic_payout_hold: { ...reserve, progress: { ...progress, volume: null } } });
 
-    expect(bannerText()).toContain("no eligible sales volume");
+    expect(bannerText()).toContain("We can't calculate your chargeback rate yet");
+    expect(bannerText()).toContain("365 days");
     expect(bannerText()).not.toMatch(/0%|automatically resume/iu);
   });
 
   it("does not promise a date when the reserve leaves nothing payable", () => {
     renderPage({ automatic_payout_hold: reserve, next_payout_period_data: { ...period, payout_cents: 0 } });
 
-    expect(screen.getByText("No payout expected this cycle")).toBeTruthy();
+    expect(screen.getByText("No payout this period")).toBeTruthy();
+    expect(screen.getByText("Available for payout")).toBeTruthy();
     expect(screen.queryByText(/June 12/u)).toBeNull();
   });
 

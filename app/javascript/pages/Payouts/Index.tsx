@@ -94,7 +94,7 @@ const Period = ({
           "payout_reserve_percent" in payoutPeriodData &&
           payoutPeriodData.payout_reserve_percent != null
         ) {
-          if (payoutPeriodData.payout_cents === 0) return "No payout expected this cycle";
+          if (payoutPeriodData.payout_cents === 0) return "No payout this period";
           if (
             payoutPeriodData.payout_cents > 0 &&
             payoutDateFormatted &&
@@ -314,7 +314,7 @@ const Period = ({
         ) : null}
         <CardContent>
           {(() => {
-            if (currentHold === "reserve" && payoutPeriodData.payout_cents === 0) return <h4>Eligible for payout</h4>;
+            if (currentHold === "reserve" && payoutPeriodData.payout_cents === 0) return <h4>Available for payout</h4>;
             const isCurrentPeriod = payoutPeriodData.is_current_period;
             switch (payoutPeriodData.payout_method_type) {
               case "stripe_connect":
@@ -837,14 +837,16 @@ export default function PayoutsIndex() {
                     <span className="mt-2 block text-sm">
                       {automatic_payout_hold.progress.volume == null ? (
                         <>
-                          There was no eligible sales volume in the last {automatic_payout_hold.progress.window_days}{" "}
-                          days to calculate your rate.
+                          We can't calculate your chargeback rate yet, because you have no sales in the last{" "}
+                          {automatic_payout_hold.progress.window_days} days that count toward it. Once you do, we check
+                          your rate once a day and lift the hold when it is at or under{" "}
+                          <b>{automatic_payout_hold.limit_percent}%</b>.
                         </>
                       ) : (
                         <>
-                          Chargebacks account for <b>{automatic_payout_hold.progress.volume}</b> of eligible sales by
-                          value over the last {automatic_payout_hold.progress.window_days} days. We check daily for a
-                          rate of <b>{automatic_payout_hold.limit_percent}% or less</b>.
+                          Your chargeback rate is <b>{automatic_payout_hold.progress.volume}</b> of your sales volume
+                          over the last {automatic_payout_hold.progress.window_days} days. Once it is back at or under{" "}
+                          <b>{automatic_payout_hold.limit_percent}%</b>, we lift the hold for you. We check once a day.
                         </>
                       )}
                     </span>
