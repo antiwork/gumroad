@@ -86,13 +86,13 @@ class Pages::Interpolator
   # The price quote one marker reads. nil means "leave the author's own text alone": the marker
   # names an option this product does not have, and quoting the plain product price there would
   # misquote a price the page's own buy button cannot reach.
-  def self.quote_for(node, product:, offer_code:, option_prices:)
+  def self.quote_for(node, product:, offer_code:, option_prices:, ppp_details: nil)
     entry = nil
     if (option = option_name(node))
       entry = option_prices.call.find { |candidate| candidate[:name] == option }
       return if entry.nil?
     end
-    Pages::ProductPriceQuote.for(product, offer_code:, option: entry)
+    Pages::ProductPriceQuote.for(product, offer_code:, option: entry, ppp_details:)
   end
 
   # Profiles have no buy affordance, so profile interpolation only fills in
@@ -133,7 +133,10 @@ class Pages::Interpolator
     fragment.to_html
   end
 
-  def self.interpolate(html, product:, offer_code: nil)
+  # `ppp_details` is Link#ppp_details for the visitor's IP, so price markers quote what the native
+  # page and checkout charge that visitor. The caller must keep the response out of any shared
+  # cache, since the price then differs by visitor.
+  def self.interpolate(html, product:, offer_code: nil, ppp_details: nil)
     return html if html.blank?
 
     fragment = Loofah.fragment(html)
@@ -151,7 +154,7 @@ class Pages::Interpolator
       if PRICE_FIELDS.include?(field)
         option = option_name(node)
         quote = quotes.fetch(option.to_s) do
-          quotes[option.to_s] = quote_for(node, product:, offer_code:, option_prices: -> { option_prices ||= product.option_prices })
+          quotes[option.to_s] = quote_for(node, product:, offer_code:, ppp_details:, option_prices: -> { option_prices ||= product.option_prices })
         end
         # An option the product lacks (a typo, a deleted version) keeps the element's own text
         # rather than falling back to the product price, which would misquote that option.
