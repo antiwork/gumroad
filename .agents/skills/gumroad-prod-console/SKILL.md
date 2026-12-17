@@ -29,9 +29,11 @@ Multi-line queries: write a temp `.rb` file, pass its path. Bash tool timeout is
 
 Follow-up queries are cheap — start scoped (one record, one field), then drill in as the investigation clarifies. Avoid the urge to return everything in a single large query.
 
-Warm hops: `prod_query.sh` multiplexes SSH to the bastion (`ControlPersist`) and reuses the last-good console allocation for 10 minutes (`PROD_IP_CACHE_TTL`). A second query should skip Nomad discovery. Otherwise it forwards the Nomad API through the bastion, lists the job's running allocations in random order, and takes the first whose container answers. `PROD_INSTANCE_IP` narrows that choice to the allocation on one host; it never selects a host the console job is not on. Tracked in gumroad-private#2197.
+Warm hops: `prod_query.sh` multiplexes SSH to the bastion (`ControlPersist`) and caches the list of console allocations for 10 minutes (`PROD_IP_CACHE_TTL`), so a second query should skip Nomad discovery. Each run tries the allocations in random order and takes the first idle one that answers; if all are busy, it takes the least busy. Busy means the host's load average plus 2 per query running or waiting reaches `PROD_MAX_LOAD` (default 4). `PROD_INSTANCE_IP` narrows that choice to the allocation on one host; it never selects a host the console job is not on. Tracked in gumroad-private#2197.
 
 Persistent runner: the first replica-default query on a host boots a long-lived `rails runner` loop (`scripts/prod_runner_loop.rb`) inside the console container; later queries are spooled to it and skip Rails boot entirely (~1s warm vs ~14s one-shot). The loop forks per query, keeps stdout/stderr separate, idles out after 30 minutes without work, and is replaced automatically when the local `prod_runner_loop.rb` changes. Non-default `PROD_DB_HOST_VAR` sessions (primary writes) always take the one-shot path; `PROD_NO_RUNNER_LOOP=1` opts out.
+
+Time limit: a query is stopped in the container after 290 seconds (`PROD_QUERY_TIMEOUT`), and MySQL stops each `SELECT` at the same limit. If you run the script under your own timeout, set `PROD_QUERY_TIMEOUT` to match: killing the script does not stop the query. A value above 290 always takes the one-shot path.
 
 ## Safety
 
@@ -41,6 +43,7 @@ Persistent runner: the first replica-default query on a host boots a long-lived 
 - Prefer `.pluck(:col, :col)` over loading full AR objects.
 - Mask PII in output (truncate emails, addresses, payment details).
 - `.explain` before querying large tables without indexed conditions.
+- No `LIKE '%…%'` on `users` or `purchases`: it scans the whole table and holds up every query queued behind it. Look up an exact email or id.
 - Emit structured output (JSON for complex, `.inspect` for simple) so results are parseable.
 
 ## Gumroad-specific gotchas
@@ -121,7 +124,7 @@ timeout 560 prod_query.sh /tmp/q.rb > /tmp/q.out 2>/tmp/q.err; echo "exit=$?"
 grep -a "^MARK" /tmp/q.out
 ```
 
-Exit `124` = outer timeout (query too heavy). `255` = SSH itself failed: either the hop dropped before Rails started, or the transport dropped mid-flight with the spool state unknown — treat the query's outcome as unknown rather than failed.
+Exit `124` = your own timeout or `PROD_QUERY_TIMEOUT` (query too heavy). `255` = SSH itself failed: either the hop dropped before Rails started, or the transport dropped mid-flight with the spool state unknown — treat the query's outcome as unknown rather than failed.
 
 ### `association.unscoped` reads the whole table
 
