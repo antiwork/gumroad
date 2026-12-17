@@ -282,7 +282,8 @@ const Period = ({
           <CardContent>
             <div className="grow">
               <h4 className="font-bold">Waiting for a later payout</h4>
-              {payoutPeriodData.payout_cents === 0 ? (
+              {payoutPeriodData.payout_cents === 0 &&
+              payoutPeriodData.payout_waiting_cents < payoutPeriodData.minimum_payout_amount_cents ? (
                 <small className="block text-muted">
                   You need at least{" "}
                   {formatPriceCentsWithCurrencySymbol("usd", payoutPeriodData.minimum_payout_amount_cents, {

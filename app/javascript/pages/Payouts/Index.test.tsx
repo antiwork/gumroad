@@ -215,6 +215,23 @@ describe("chargeback reserve progress", () => {
     expect(screen.queryByText(/June 12/u)).toBeNull();
   });
 
+  it("does not blame the minimum if a whole balance cannot fit after the reserve", () => {
+    renderPage({
+      automatic_payout_hold: reserve,
+      next_payout_period_data: {
+        ...period,
+        payout_cents: 0,
+        payout_reserve_cents: 5000,
+        payout_waiting_cents: 15000,
+        minimum_payout_amount_cents: 10000,
+      },
+    });
+
+    expect(screen.getByText("No payout this period")).toBeTruthy();
+    expect(screen.getByText("Waiting for a later payout")).toBeTruthy();
+    expect(screen.queryByText(/You need at least/u)).toBeNull();
+  });
+
   it("prefers a new seller pause over a cached payable date", () => {
     renderPage({
       automatic_payout_hold: reserve,
