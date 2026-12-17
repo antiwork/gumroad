@@ -579,25 +579,46 @@ class StripePayoutProcessor
     # encoding the divergence here; revisit if KRW sellers report stuck payouts.
     return nil if destination_currency == Currency::KRW
 
-    stripe_balance = Stripe::Balance.retrieve({}, { stripe_account: merchant_account.charge_processor_merchant_id })
-    available_cents = stripe_balance.available&.find { |b| b.currency == destination_currency }&.amount || 0
-    # Clamp at zero: Connect balances can report negative `pending` when reversals/refunds/disputes
-    # exceed inbound settling funds. Subtracting that from `available_cents` would block payouts that
-    # `available_cents` alone covers. We only credit incoming settlement, never debit it.
-    pending_cents = [stripe_balance.pending&.find { |b| b.currency == destination_currency }&.amount || 0, 0].max
-    reachable_cents = available_cents + pending_cents
+    required_cents = expected_destination_cents
+    2.times do |attempt|
+      stripe_balance = Stripe::Balance.retrieve({}, { stripe_account: merchant_account.charge_processor_merchant_id })
+      available_cents = stripe_balance.available&.find { |b| b.currency == destination_currency }&.amount || 0
+      # Negative pending adjustments do not reduce what Stripe already makes available.
+      pending_cents = [stripe_balance.pending&.find { |b| b.currency == destination_currency }&.amount || 0, 0].max
+      reachable_cents = available_cents + pending_cents
 
-    return nil if reachable_cents >= expected_destination_cents
+      # A second payout can claim an unpaid row between reads without debiting Stripe yet.
+      # Keep the larger requirement, with this payout as the minimum.
+      later_unpaid_cents = later_unpaid_holding_cents(merchant_account, balances_held_by_stripe, destination_currency)
+      required_cents = [required_cents, expected_destination_cents + later_unpaid_cents].max
+      return nil if reachable_cents >= required_cents
 
-    gap_cents = expected_destination_cents - reachable_cents
-    message = "Destination Stripe balance mismatch on #{merchant_account.charge_processor_merchant_id}: " \
-              "expected #{expected_destination_cents} #{destination_currency} cents, " \
-              "Stripe has #{available_cents} cents available + #{pending_cents} cents pending (gap: #{gap_cents} cents). " \
-              "Reconcile destination balance before retry." \
-              "#{retired_account_balances_hint(merchant_account)}"
-    [message, Payment::FailureReason::INSUFFICIENT_FUNDS]
+      # A sale can post between the Stripe snapshot and the ledger read. Check both again once.
+      next if attempt.zero? && reachable_cents >= expected_destination_cents
+
+      gap_cents = required_cents - reachable_cents
+      message = "Destination Stripe balance mismatch on #{merchant_account.charge_processor_merchant_id}: " \
+                "expected #{required_cents} #{destination_currency} cents " \
+                "(#{expected_destination_cents} in this payout + #{required_cents - expected_destination_cents} unpaid after it), " \
+                "Stripe has #{available_cents} cents available + #{pending_cents} cents pending (gap: #{gap_cents} cents). " \
+                "Reconcile destination balance before retry." \
+                "#{retired_account_balances_hint(merchant_account)}"
+      return [message, Payment::FailureReason::INSUFFICIENT_FUNDS]
+    end
   end
   private_class_method :destination_balance_drift_error
+
+  def self.later_unpaid_holding_cents(merchant_account, balances_held_by_stripe, currency)
+    ApplicationRecord.connected_to(role: :writing) do
+      Balance.uncached do
+        Balance.unpaid
+          .where(user_id: merchant_account.user_id, merchant_account_id: merchant_account.id, holding_currency: currency)
+          .where.not(id: balances_held_by_stripe.map(&:id))
+          .sum(:holding_amount_cents)
+      end
+    end
+  end
+  private_class_method :later_unpaid_holding_cents
 
   # Refusing a retired destination must not depend on Stripe being available.
   def self.retired_destination_error(merchant_account, balances_held_by_stripe, no_destination_bank: false)
