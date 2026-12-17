@@ -4147,6 +4147,63 @@ describe Purchase::CreateService, :vcr do
       expect(purchase.purchase_offer_code_discount).to be_nil
     end
 
+    describe "on a gift checkout" do
+      let(:ownership_product) { create(:product, user:) }
+      let(:free_gift_params) do
+        gift_params = base_params.deep_dup
+        gift_params[:is_gift] = "true"
+        gift_params[:gift] = { gifter_email: email, giftee_email: "giftee@gumroad.com" }
+        gift_params[:purchase][:perceived_price_cents] = 0
+        gift_params
+      end
+
+      before do
+        create(:purchase, purchaser: buyer, link: ownership_product, seller: user, price_cents: ownership_product.price_cents).update_column(:created_at, 2.months.ago)
+      end
+
+      it "rejects an existing-customer discount even for a qualifying buyer" do
+        offer_code = create(:offer_code, products: [product], ownership_products: [ownership_product],
+                                         existing_customers_only: true, amount_cents: nil, amount_percentage: 100)
+        free_gift_params[:purchase][:discount_code] = offer_code.code
+
+        purchase, error = Purchase::CreateService.new(product:, params: free_gift_params, buyer:).perform
+
+        expect(error).to eq "Sorry, this discount code is for existing customers and can't be used on a gift."
+        expect(purchase.purchase_state).to eq "failed"
+        expect(purchase.error_code).to eq "offer_code_invalid"
+        expect(purchase.offer_code).to be_nil
+        expect(purchase.purchase_offer_code_discount).to be_nil
+        expect(Gift.where(link: product).successful).to be_empty
+      end
+
+      it "prices a tiered discount at its zero-month tier, not the buyer's ownership tier" do
+        offer_code = create(:tiered_offer_code, products: [product], ownership_products: [ownership_product],
+                                                ownership_duration_tiers: [{ "months" => 0, "amount_percentage" => 50 }, { "months" => 1, "amount_percentage" => 100 }])
+        free_gift_params[:purchase][:discount_code] = offer_code.code
+
+        purchase, error = Purchase::CreateService.new(product:, params: free_gift_params, buyer:).perform
+
+        # The owner tier would make the gift free; the zero-month tier prices it at half, so the
+        # free checkout the client asked for is refused as a price change.
+        expect(error).to eq "The price just changed! Refresh the page for the updated price."
+        expect(purchase.price_cents).to eq 300
+        expect(purchase.purchase_offer_code_discount.offer_code_amount).to eq 50
+      end
+
+      it "still applies a code that is open to everyone" do
+        offer_code = create(:offer_code, products: [product], amount_cents: nil, amount_percentage: 100)
+        free_gift_params[:purchase][:discount_code] = offer_code.code
+
+        purchase, error = Purchase::CreateService.new(product:, params: free_gift_params, buyer:).perform
+
+        expect(error).to be_nil
+        expect(purchase).to be_successful
+        expect(purchase.is_gift_sender_purchase).to be true
+        expect(purchase.price_cents).to eq 0
+        expect(purchase.offer_code).to eq offer_code
+      end
+    end
+
     it "applies a new-customers-only discount for an authenticated buyer with no purchase history" do
       offer_code = create(:offer_code,
                           products: [product],
