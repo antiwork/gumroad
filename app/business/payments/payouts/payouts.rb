@@ -21,7 +21,6 @@ class Payouts
   # Delay added per slice when fanning slices out to their own jobs, so the whole cohort's
   # payout jobs don't hit the payout processors at once. See .enqueue_user_slices.
   SLICE_ENQUEUE_STAGGER = 10.seconds
-  RESERVE_SKIP_REASON = "no payout available after chargeback reserve selection"
   # Recognises the weekly "payouts were paused" note this class writes, whatever the payout date or
   # pause source in it. Used to avoid writing another one when the newest note already is one.
   PAUSED_PAYOUT_NOTE_REGEX = /\APayout on .+ was skipped because payouts on the account were paused by the .+\.\z/
@@ -83,7 +82,7 @@ class Payouts
       account_balance = amount_payable + user.paid_payments_cents_for_date(date)
       below_minimum = account_balance < minimum_payout_amount_cents
       if add_comment && positive_balance && account_balance.zero?
-        record_batch_skip(user, date, processor_type, RESERVE_SKIP_REASON)
+        record_batch_skip(user, date, processor_type, "chargeback reserve left no payable funds before payout method and schedule checks")
       end
     elsif user.payouts_paused?
       if add_comment
@@ -421,10 +420,9 @@ class Payouts
   # This is the batch cutoff, not a promised transfer date. Keep the reason in
   # the admin payout history, separate from the seller's actionable message.
   def self.record_batch_skip(user, date, processor_type, reason)
-    content = "#{processor_type || 'Scheduled'} payout for balances through #{date} skipped: #{reason}."
-    return if user.comments.with_type_payout_note.alive.exists?(author_id: GUMROAD_ADMIN_ID, content:)
-
-    user.add_payout_note(content:, seller_visible: false)
+    content = "#{processor_type || 'Scheduled'} payout check for balances through #{date}: #{reason}."
+    key = "#{PayoutNoteVisibility::BATCH_SKIP_KEY_PREFIX}#{Digest::SHA256.hexdigest(content)}"
+    user.add_payout_note(content:, seller_visible: false, idempotency_key: key)
   end
   private_class_method :record_batch_skip
 
@@ -733,7 +731,7 @@ class Payouts
     unpaid_balances = user.unpaid_balances_up_to_date(date)
     payable_balances = payable_balances_for_processor(user, unpaid_balances, processor_type)
     minimum_cents = payout_minimum_cents(user, payout_type)
-    if under_reserve
+    if under_reserve && payable_balances.any?
       # The reserve chooses a global oldest-row prefix before each processor intersects it
       # with its own rail. Otherwise a newer PayPal/Stripe row can leapfrog an older row on
       # another rail, shrinking the future cap and starving the older balance.
@@ -751,10 +749,8 @@ class Payouts
         reserve_active: true
       ).map(&:id)
 
-      if reserve_selected_ids.empty? && payable_balances.any?
-        record_batch_skip(user, date, processor_type, RESERVE_SKIP_REASON)
-      end
       payable_balances = payable_balances.select { |balance| reserve_selected_ids.include?(balance.id) }
+      record_batch_skip(user, date, processor_type, "chargeback reserve excluded all balances for this processor") if payable_balances.empty?
     end
 
     # Eligibility check and transition happen under the same lock, so only balances we
