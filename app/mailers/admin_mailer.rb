@@ -20,6 +20,18 @@ class AdminMailer < ApplicationMailer
          to: RISK_EMAIL
   end
 
+  def failed_payout_bank_update(user_id, hold_id)
+    user = User.find_by(id: user_id)
+    hold = user&.repeated_failed_payouts_hold
+    return unless hold && hold.id == hold_id && user.bank_update_review_for(hold)
+
+    mail to: RISK_EMAIL,
+         subject: "#{SUBJECT_PREFIX}Bank update during a failed payout hold for #{user.external_id}",
+         body: "User #{user.external_id} saved bank details while payouts were paused after repeated failures. " \
+               "Check the latest bank, processor sync, ownership, risk status and any prior decision. " \
+               "This request does not authorize resuming payouts."
+  end
+
   def low_balance_notify(user_id, last_refunded_purchase_id)
     @user = User.find(user_id)
     @purchase = Purchase.find(last_refunded_purchase_id)

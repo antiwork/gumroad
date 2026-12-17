@@ -100,6 +100,19 @@ describe("payout hold instructions", () => {
     expect(bannerText()).toContain("eligible payouts");
   });
 
+  it("acknowledges the bank update without promising release or requesting another submission", () => {
+    renderPage({
+      automatic_payout_hold: { reason: "failed_payout", bank_update_received: true },
+      payouts_paused_by_user: true,
+    });
+
+    expect(bannerText()).toContain("received your bank update");
+    expect(bannerText()).toContain("remain paused");
+    expect(bannerText()).toContain("switch is also on");
+    expect(bannerText()).not.toMatch(/resume automatically|next payout date|verified/iu);
+    expect(screen.getByRole("link", { name: "Contact Gumroad support" })).toBeTruthy();
+  });
+
   it("directs a teammate to support after a payout fails", () => {
     renderPage({ automatic_payout_hold: { reason: "failed_payout" } }, false);
 

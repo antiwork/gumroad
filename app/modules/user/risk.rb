@@ -532,11 +532,27 @@ module User::Risk
   # When the current repeated-failed-payouts hold began, or nil when payouts are not held by that
   # check. Same identification rule as above, for the other pausing author.
   def repeated_failed_payouts_hold_started_at
+    repeated_failed_payouts_hold&.created_at
+  end
+
+  def repeated_failed_payouts_hold
     return nil unless payouts_paused_internally?
     return nil unless payouts_paused_by_source == PAYOUT_PAUSE_SOURCE_SYSTEM
 
     comment = last_system_payout_pause_comment
-    comment.created_at if comment&.author_name == SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:repeated_failed_payouts]
+    comment if comment&.author_name == SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:repeated_failed_payouts]
+  end
+
+  BANK_UPDATE_REVIEW_AUTHOR = "failed_payout_bank_update"
+
+  def bank_update_review_for(hold)
+    return if hold.deleted? || deleted?
+
+    receipt = comments.with_type_note.alive.where(author_name: BANK_UPDATE_REVIEW_AUTHOR).order(:created_at, :id).last
+    return unless receipt&.json_data&.fetch("hold_id", nil) == hold.id
+
+    bank = active_bank_account
+    receipt if bank && !bank.is_a?(CardBankAccount)
   end
 
   def last_system_payout_pause_comment

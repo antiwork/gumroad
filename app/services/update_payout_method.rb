@@ -228,6 +228,7 @@ class UpdatePayoutMethod
     def process_full_bank_account_replacement(bank_account)
       replace_active_bank_account_with_unvalidated_delete!(bank_account)
       clear_payment_address_and_invalidation!
+      request_failed_payout_review
       { success: true }
     end
 
@@ -252,7 +253,27 @@ class UpdatePayoutMethod
           HandleNewBankAccountWorker.perform_in(5.seconds, *args)
         end
       end
+      request_failed_payout_review
       { success: true }
+    end
+
+    # The user lock in process serializes edits. Ask Risk to check the latest details once per
+    # hold, including a name-only edit. A save proves neither Stripe sync nor bank ownership.
+    def request_failed_payout_review
+      hold = user.repeated_failed_payouts_hold
+      return if hold.nil? || hold.deleted? || user.deleted?
+      # PayPal failures and the unaccounted-money hold share this author. Only recognize
+      # the bank message written by Payment#pause_payouts_after_repeated_failures.
+      return unless hold.content.match?(/\APayouts paused automatically after \d+ consecutive failed payouts to the same bank account\./)
+      return if user.bank_update_review_for(hold)
+
+      user.comments.create!(
+        author_name: User::BANK_UPDATE_REVIEW_AUTHOR,
+        comment_type: Comment::COMMENT_TYPE_NOTE,
+        content: "Bank update received after failed payouts. Check the latest details and any earlier review before considering a release.",
+        json_data: { "hold_id" => hold.id }
+      )
+      after_commit { AdminMailer.failed_payout_bank_update(user.id, hold.id).deliver_later }
     end
 
     def process_payment_address_params
