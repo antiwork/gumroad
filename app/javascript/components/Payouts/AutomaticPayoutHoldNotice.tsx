@@ -34,21 +34,43 @@ export const AutomaticPayoutHoldNotice = ({
     );
   }
 
+  const progress = hold.progress ? (
+    <span className="mt-2 block text-sm">
+      {hold.progress.volume == null ? (
+        <>No sales counted toward your chargeback rate in the last {hold.progress.window_days} days.</>
+      ) : (
+        <>
+          Your chargeback rate is <b>{hold.progress.volume}</b> by sales value over the last {hold.progress.window_days}{" "}
+          days.
+        </>
+      )}{" "}
+      Our daily check must show <b>{hold.limit_percent}% or less</b> before we lift the{" "}
+      {hold.reserve_percent == null ? "hold" : "reserve"}.
+    </span>
+  ) : null;
+
   if (hold.reserve_percent == null) {
     return (
       <>
-        We paused all payouts because your chargeback rate exceeded {hold.limit_percent}%.
+        {progress
+          ? "We paused all payouts."
+          : `We paused all payouts because your chargeback rate exceeded ${hold.limit_percent}%.`}
         {pausedByUser ? " The Pause payouts switch is also on." : null}{" "}
         <a href="mailto:support@gumroad.com">Contact Gumroad support</a> if you have questions.
+        {progress}
       </>
     );
   }
 
   if (!pausedByUser) {
-    return (
+    return progress ? (
       <>
-        We hold {hold.reserve_percent}% of your balance in reserve because your chargeback rate exceeded{" "}
-        {hold.limit_percent}%. You can still receive eligible payouts.
+        We hold <b>{hold.reserve_percent}% in reserve</b> for chargebacks. {progress}
+      </>
+    ) : (
+      <>
+        We hold {hold.reserve_percent}% in reserve because your chargeback rate exceeded {hold.limit_percent}%. You can
+        still receive eligible payouts.
       </>
     );
   }
@@ -82,6 +104,7 @@ export const AutomaticPayoutHoldNotice = ({
         </>
       )}
       The {hold.reserve_percent}% chargeback reserve will still apply.
+      {progress}
     </>
   );
 };

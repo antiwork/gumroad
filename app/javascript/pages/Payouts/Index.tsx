@@ -46,7 +46,13 @@ type StripeConnectAccount = { payout_method_type: "stripe_connect"; stripe_conne
 
 type PayoutPeriodData = CurrentPayoutsDataAndPaymentMethodWithUserPayable | PastPayoutsDataAndPaymentMethod;
 
-const Period = ({ payoutPeriodData }: { payoutPeriodData: PayoutPeriodData }) => {
+const Period = ({
+  payoutPeriodData,
+  currentHold,
+}: {
+  payoutPeriodData: PayoutPeriodData;
+  currentHold?: "reserve" | "paused" | null;
+}) => {
   const { should_be_shown_currencies_always: showUSDSuffix } = payoutPeriodData;
   const [isCSVDownloadInProgress, setIsCSVDownloadInProgress] = React.useState(false);
 
@@ -76,6 +82,15 @@ const Period = ({ payoutPeriodData }: { payoutPeriodData: PayoutPeriodData }) =>
     setIsCSVDownloadInProgress(false);
   });
 
+  const periodHasReserve =
+    "payout_reserve_percent" in payoutPeriodData && payoutPeriodData.payout_reserve_percent != null;
+  const hasReserve = currentHold === "reserve" && periodHasReserve;
+  const hasEstimate =
+    hasReserve &&
+    payoutPeriodData.payout_cents > 0 &&
+    Boolean(payoutPeriodData.payout_date_formatted) &&
+    (payoutPeriodData.payout_method_type === "bank" || payoutPeriodData.payout_method_type === "paypal");
+
   function currentPayoutHeading(payoutStatus: string, payoutDateFormatted: string) {
     switch (payoutStatus) {
       case "processing":
@@ -83,6 +98,9 @@ const Period = ({ payoutPeriodData }: { payoutPeriodData: PayoutPeriodData }) =>
       case "payable":
         return `Next payout: ${payoutDateFormatted}`;
       case "paused":
+        if (hasEstimate) return `Estimated payout on ${payoutDateFormatted}`;
+        if (hasReserve)
+          return payoutPeriodData.payout_cents === 0 ? "No payout this period" : "Payout date unavailable";
         return "Next payout: paused";
       case "completed":
         return payoutDateFormatted;
@@ -91,7 +109,11 @@ const Period = ({ payoutPeriodData }: { payoutPeriodData: PayoutPeriodData }) =>
     }
   }
 
-  const heading = currentPayoutHeading(payoutPeriodData.status, payoutPeriodData.payout_date_formatted);
+  // The current period can be cached. A live pause always takes precedence.
+  const heading = currentPayoutHeading(
+    currentHold && payoutPeriodData.status === "payable" ? "paused" : payoutPeriodData.status,
+    payoutPeriodData.payout_date_formatted,
+  );
 
   return (
     <section aria-label="Payout period">
@@ -258,14 +280,15 @@ const Period = ({ payoutPeriodData }: { payoutPeriodData: PayoutPeriodData }) =>
           <CardContent>
             <div className="grow">
               <h4 className="font-bold">Waiting for a later payout</h4>
-              {payoutPeriodData.payout_cents === 0 ? (
+              {payoutPeriodData.payout_cents === 0 &&
+              payoutPeriodData.payout_waiting_cents < payoutPeriodData.minimum_payout_amount_cents ? (
                 <small className="block text-muted">
-                  Not enough fits under the reserve to reach your{" "}
+                  You need at least{" "}
                   {formatPriceCentsWithCurrencySymbol("usd", payoutPeriodData.minimum_payout_amount_cents, {
                     symbolFormat: "short",
                     noCentsIfWhole: false,
                   })}{" "}
-                  minimum payout
+                  after the reserve.
                 </small>
               ) : null}
             </div>
@@ -289,51 +312,62 @@ const Period = ({ payoutPeriodData }: { payoutPeriodData: PayoutPeriodData }) =>
             </div>
           </CardContent>
         ) : null}
-        <CardContent>
-          {(() => {
-            const isCurrentPeriod = payoutPeriodData.is_current_period;
-            switch (payoutPeriodData.payout_method_type) {
-              case "stripe_connect":
-                if ("stripe_connect_account_id" in payoutPeriodData) {
+        {periodHasReserve && !hasEstimate ? null : (
+          <CardContent>
+            {(() => {
+              const isCurrentPeriod = payoutPeriodData.is_current_period;
+              switch (payoutPeriodData.payout_method_type) {
+                case "stripe_connect":
+                  if ("stripe_connect_account_id" in payoutPeriodData) {
+                    return (
+                      <PeriodStripeConnectAccount
+                        isCurrentPeriod={isCurrentPeriod}
+                        stripeConnectAccount={{
+                          ...payoutPeriodData,
+                          payout_method_type: "stripe_connect",
+                          stripe_connect_account_id: payoutPeriodData.stripe_connect_account_id,
+                          payout_currency: payoutPeriodData.payout_currency,
+                        }}
+                      />
+                    );
+                  }
+                  return null;
+                case "bank":
                   return (
-                    <PeriodStripeConnectAccount
+                    <PeriodBankAccount
+                      isEstimate={hasReserve}
                       isCurrentPeriod={isCurrentPeriod}
-                      stripeConnectAccount={{
+                      bankAccount={{
                         ...payoutPeriodData,
-                        payout_method_type: "stripe_connect",
-                        stripe_connect_account_id: payoutPeriodData.stripe_connect_account_id,
+                        arrival_date: "arrival_date" in payoutPeriodData ? payoutPeriodData.arrival_date : null,
+                        status: payoutPeriodData.status,
                         payout_currency: payoutPeriodData.payout_currency,
                       }}
                     />
                   );
-                }
-                return null;
-              case "bank":
-                return (
-                  <PeriodBankAccount
-                    isCurrentPeriod={isCurrentPeriod}
-                    bankAccount={{
-                      ...payoutPeriodData,
-                      arrival_date: "arrival_date" in payoutPeriodData ? payoutPeriodData.arrival_date : null,
-                      status: payoutPeriodData.status,
-                      payout_currency: payoutPeriodData.payout_currency,
-                    }}
-                  />
-                );
-              case "paypal":
-                return <PeriodPaypalAccount isCurrentPeriod={isCurrentPeriod} paypalAccount={payoutPeriodData} />;
-              case "legacy-na":
-              case "none":
-                return <PeriodNoAccount />;
-            }
-          })()}
-          <div className="payout-amount">
-            <span>
-              {payoutPeriodData.payout_displayed_amount}
-              {payoutPeriodData.status === "payable" && payoutPeriodData.should_be_shown_currencies_always ? "USD" : ""}
-            </span>
-          </div>
-        </CardContent>
+                case "paypal":
+                  return (
+                    <PeriodPaypalAccount
+                      isEstimate={hasReserve}
+                      isCurrentPeriod={isCurrentPeriod}
+                      paypalAccount={payoutPeriodData}
+                    />
+                  );
+                case "legacy-na":
+                case "none":
+                  return <PeriodNoAccount />;
+              }
+            })()}
+            <div className="payout-amount">
+              <span>
+                {payoutPeriodData.payout_displayed_amount}
+                {payoutPeriodData.status === "payable" && payoutPeriodData.should_be_shown_currencies_always
+                  ? "USD"
+                  : ""}
+              </span>
+            </div>
+          </CardContent>
+        )}
       </Card>
     </section>
   );
@@ -377,9 +411,11 @@ const PeriodStripeConnectAccount = ({
 
 const PeriodBankAccount = ({
   isCurrentPeriod,
+  isEstimate,
   bankAccount,
 }: {
   isCurrentPeriod: boolean;
+  isEstimate: boolean;
   bankAccount: BankAccount & { arrival_date?: string | null; status?: string; payout_currency: string };
 }) => (
   <div style={{ display: "flex", flexDirection: "column", gap: "var(--spacer-2)" }}>
@@ -400,11 +436,13 @@ const PeriodBankAccount = ({
           </>
         ) : (
           <>
-            {isCurrentPeriod
-              ? bankAccount.payout_currency.toUpperCase() !== "USD"
-                ? `Will be converted to ${bankAccount.payout_currency.toUpperCase()} and sent to: `
-                : "Will be sent to: "
-              : null}
+            {isEstimate
+              ? `Payout account (${bankAccount.payout_currency.toUpperCase()}) `
+              : isCurrentPeriod
+                ? bankAccount.payout_currency.toUpperCase() !== "USD"
+                  ? `Will be converted to ${bankAccount.payout_currency.toUpperCase()} and sent to: `
+                  : "Will be sent to: "
+                : null}
             {"bank_name" in bankAccount && <span>{bankAccount.bank_name}</span>}
           </>
         )}
@@ -440,13 +478,15 @@ const PeriodBankAccount = ({
 
 const PeriodPaypalAccount = ({
   isCurrentPeriod,
+  isEstimate,
   paypalAccount,
 }: {
   isCurrentPeriod: boolean;
+  isEstimate: boolean;
   paypalAccount: PaypalAccount;
 }) => (
   <h4>
-    {isCurrentPeriod ? "Will be sent to PayPal account:" : "Sent to PayPal account:"}{" "}
+    {isEstimate ? "PayPal account:" : isCurrentPeriod ? "Will be sent to PayPal account:" : "Sent to PayPal account:"}{" "}
     <span>{paypalAccount.paypal_address}</span>
   </h4>
 );
@@ -485,6 +525,13 @@ export default function PayoutsIndex() {
     pagination,
     scheduled_payout,
   } = usePage<PayoutsProps>().props;
+
+  const reserveActive =
+    payouts_paused_by === "system" &&
+    automatic_payout_hold?.reason === "chargeback_rate" &&
+    automatic_payout_hold.reserve_percent != null &&
+    !payouts_paused_by_user;
+  const currentHold = payouts_status === "paused" ? (reserveActive ? "reserve" : "paused") : null;
 
   const loggedInUser = useLoggedInUser();
   const userAgentInfo = useUserAgentInfo();
@@ -902,7 +949,7 @@ export default function PayoutsIndex() {
                   <PeriodEmpty canOpenSettings={canOpenSettings} />
                 )
               ) : (
-                <Period payoutPeriodData={next_payout_period_data} />
+                <Period payoutPeriodData={next_payout_period_data} currentHold={currentHold} />
               )}
             </section>
           )
