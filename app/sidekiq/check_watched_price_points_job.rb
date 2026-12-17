@@ -22,11 +22,16 @@
 # human who reviews and clears them is not overruled by the next price edit.
 class CheckWatchedPricePointsJob
   include Sidekiq::Job
-  sidekiq_options retry: 3, queue: :low
+  # One queued check for each seller (a bulk edit of a large catalogue saves thousands of
+  # listings), and one check for each seller in each CHECK_INTERVAL. Without them every
+  # price or listing save re-read the seller's whole catalogue: on 2026-12-17 one seller's
+  # bulk edit put the master database at 99% CPU (gumroad-private#6159).
+  sidekiq_options retry: 3, queue: :low, lock: :until_executed
 
   AUTHOR_NAME = "WatchedPricePoints"
   MIN_MATCHING_PRICE_POINTS = 3
   ENQUEUE_DELAY = 2.minutes
+  CHECK_INTERVAL = 10.minutes
 
   def self.watched_sets
     raw = $redis.get(RedisKey.watched_price_point_sets).to_s
@@ -45,6 +50,7 @@ class CheckWatchedPricePointsJob
   def perform(seller_id)
     sets = self.class.watched_sets
     return if sets.empty?
+    return unless claim_check_window(seller_id)
 
     seller = User.find_by(id: seller_id)
     return if seller.nil? || seller.verified? || !seller.can_flag_for_fraud?
@@ -58,6 +64,12 @@ class CheckWatchedPricePointsJob
   end
 
   private
+    # True for the first run of a seller in each CHECK_INTERVAL. A later run in the window
+    # is dropped: the next price or listing save after the window queues a fresh check.
+    def claim_check_window(seller_id)
+      $redis.set(RedisKey.watched_price_point_check(seller_id), "1", nx: true, ex: CHECK_INTERVAL.to_i) ? true : false
+    end
+
     def already_flagged_by_this_job?(seller)
       seller.comments.where(author_name: AUTHOR_NAME).exists?
     end
@@ -66,8 +78,7 @@ class CheckWatchedPricePointsJob
     # live Price row (recurrences, rentals), and the product price plus each live variant's
     # price difference.
     def live_price_points(seller)
-      products = seller.links.alive.to_a
-      product_prices = products.to_h { |product| [product.id, product.price_cents.to_i] }
+      product_prices = seller.links.alive.pluck(:id, :price_cents).to_h { |id, price_cents| [id, price_cents.to_i] }
 
       price_rows = Price.alive.where(link_id: product_prices.keys).pluck(:price_cents)
 
