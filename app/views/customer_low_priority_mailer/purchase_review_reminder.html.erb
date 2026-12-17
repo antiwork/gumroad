@@ -2,6 +2,10 @@
 <div>
   <p>Hi<%= @purchaser_name.present? ? " #{@purchaser_name}" : "" %>,</p>
   <p>Hope you're getting great value from <%= @product_name %>. We'd love to hear your thoughts on it. When you have a moment, could you drop us a quick review?</p>
+  <% if @seller_message.present? %>
+    <p>A note from <%= @seller_name %>:</p>
+    <%= simple_format(h(@seller_message), {}, sanitize: false) %>
+  <% end %>
   <p>Thank you for your contribution!</p>
   <p><%= link_to "Leave a review", @review_url, class: "button primary" %></p>
 </div>

@@ -50,11 +50,17 @@ describe PiracyReports::CreateService do
     end
 
     it "rejects a page served from a seller's custom domain, with or without www" do
-      create(:custom_domain, domain: "example.net")
-      create(:custom_domain, domain: "www.example.org")
+      create(:custom_domain, domain: "example.net", state: "verified")
+      create(:custom_domain, domain: "www.example.org", state: "verified")
 
       expect(call(seller:, product:, url: "https://example.net/design-course").errors).to eq(["Pages hosted on Gumroad are reported through the terms of service process"])
       expect(call(seller:, product:, url: "https://example.org/design-course").errors).to eq(["Pages hosted on Gumroad are reported through the terms of service process"])
+    end
+
+    it "accepts a page on a domain that someone typed into the custom-domain field but never verified" do
+      create(:custom_domain, domain: "example.net")
+
+      expect(call(seller:, product:, url: "https://example.net/design-course")).to be_success
     end
 
     it "accepts a page on a domain that a seller removed" do

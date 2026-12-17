@@ -407,6 +407,21 @@ describe Settings::MainController, type: :controller, inertia: true do
       }.from(true).to(false)
     end
 
+    it "saves the review reminder message, stripped, and clears it when blank" do
+      put :update, params: { user: user_params.merge(review_reminder_message: "  Thanks for buying!  ") }
+      expect(flash[:notice]).to eq("Your account has been updated!")
+      expect(seller.reload.review_reminder_message).to eq("Thanks for buying!")
+
+      put :update, params: { user: user_params.merge(review_reminder_message: " ") }
+      expect(seller.reload.review_reminder_message).to be_nil
+    end
+
+    it "refuses a review reminder message over the limit" do
+      put :update, params: { user: user_params.merge(review_reminder_message: "a" * 501) }
+      expect(flash[:alert]).to eq("Personal message is too long. Keep it to 500 characters or fewer.")
+      expect(seller.reload.review_reminder_message).to be_nil
+    end
+
     it "updates the show_nsfw_products flag correctly" do
       expect do
         put :update, params: { user: user_params.merge(show_nsfw_products: true) }

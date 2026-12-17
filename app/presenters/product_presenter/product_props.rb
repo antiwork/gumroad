@@ -81,6 +81,10 @@ class ProductPresenter::ProductProps
         has_third_party_analytics: product.has_third_party_analytics?("product"),
         ppp_details:,
         can_edit:,
+        # The seller's own purchase is a test purchase, which the checkout accepts before the product is
+        # published (Purchase#product_is_sellable), so the page offers the seller a buy button on a draft.
+        # A team member who can edit is not the purchaser the checkout checks, so this is the seller only.
+        viewer_is_seller: pundit_user&.user.present? && pundit_user.user.id == product.user_id,
         waitlist: waitlist_props(can_edit:),
         refund_policy: refund_policy_props,
         bundle_products: product.bundle_products.in_order.includes(:variant, product: ProductPresenter::ASSOCIATIONS_FOR_CARD).alive.map { bundle_product_props(_1, request:, recommended_by:, layout:) },

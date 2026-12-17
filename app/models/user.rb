@@ -52,6 +52,8 @@ class User < ApplicationRecord
   # Max length for google_meta_tag. Google's token is 43 characters, so the whole tag is 94.
   MAX_LENGTH_GOOGLE_META_TAG = 100
 
+  MAX_LENGTH_REVIEW_REMINDER_MESSAGE = 500
+
   MAX_LENGTH_NAME = 100
 
   # Length of the random password set on accounts that have no password of their own.
@@ -273,6 +275,12 @@ class User < ApplicationRecord
   # Google Search Console's HTML-tag verification lives in json_data, not a `users` column:
   # docs/migrations.md freezes `users` against ALTER.
   attr_json_data_accessor :google_meta_tag
+  # Seller's own note, in plain text, shown in the review reminder email above the button.
+  attr_json_data_accessor :review_reminder_message
+
+  def review_reminder_message=(value)
+    set_json_data_for_attr("review_reminder_message", value.to_s.strip.presence)
+  end
 
   def disable_buyer_local_currency
     ActiveModel::Type::Boolean.new.cast(json_data_for_attr("disable_buyer_local_currency", default: false))
@@ -431,6 +439,7 @@ class User < ApplicationRecord
   validate :name_does_not_impersonate_gumroad, if: :name_changed?
   validates :facebook_meta_tag, length: { maximum: MAX_LENGTH_FACEBOOK_META_TAG }
   validates :google_meta_tag, length: { maximum: MAX_LENGTH_GOOGLE_META_TAG }
+  validate :review_reminder_message_length
   validates :purchasing_power_parity_limit, allow_nil: true, numericality: { greater_than_or_equal_to: 1, less_than_or_equal_to: 100 }
 
   validates_presence_of :email, if: :email_required?
@@ -1845,6 +1854,12 @@ class User < ApplicationRecord
     end
 
   private
+    def review_reminder_message_length
+      return if review_reminder_message.to_s.length <= MAX_LENGTH_REVIEW_REMINDER_MESSAGE
+
+      errors.add(:base, "Personal message is too long. Keep it to #{MAX_LENGTH_REVIEW_REMINDER_MESSAGE} characters or fewer.")
+    end
+
     def name_does_not_impersonate_gumroad
       return unless ContentModeration::GumroadImpersonation.impersonates?(name)
       return unless ContentModeration::GumroadImpersonation.unproven_seller?(self)

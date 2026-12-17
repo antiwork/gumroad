@@ -652,6 +652,11 @@ class LinksController < ApplicationController
           # omitted (unchanged) flag still belong to a policy that is on.
           if product_permitted_params[:refund_policy].present? && @product.product_refund_policy_enabled?
             @product.find_or_initialize_product_refund_policy.update!(product_permitted_params[:refund_policy])
+          elsif refund_policy_terms_changed_while_off?
+            # Terms of a policy that stays off are never written, so refuse the save
+            # instead of answering "Changes saved!" for a write that kept nothing.
+            @product.errors.add(:base, "Your changes weren't saved. To change the refund policy, turn on \"Specify a refund policy for this product\".")
+            raise Link::LinkInvalid
           end
         end
         @product.show_in_sections!(product_permitted_params[:section_ids] || [])
@@ -1168,6 +1173,20 @@ class LinksController < ApplicationController
       return false if baseline.nil?
       (params[:price_cents].nil? || params[:price_cents].to_s.to_i == baseline.first) &&
         (params[:price_currency_type].blank? || params[:price_currency_type].to_s.downcase == baseline.last)
+    end
+
+    # Terms sent beside an omitted flag for a policy that is off: the only write they
+    # could mean is to the stored row, which an off policy never takes.
+    def refund_policy_terms_changed_while_off?
+      terms = product_permitted_params[:refund_policy]
+      return false if terms.blank? || @product.product_refund_policy_enabled?
+      return false if product_permitted_params.key?(:product_refund_policy_enabled)
+      stored = @product.product_refund_policy
+      return true if stored.nil?
+      boolean = ActiveModel::Type::Boolean.new
+      (terms.key?(:max_refund_period_in_days) && terms[:max_refund_period_in_days].to_i != stored.max_refund_period_in_days) ||
+        (terms.key?(:fine_print) && terms[:fine_print].to_s != stored.fine_print.to_s) ||
+        (terms.key?(:refund_approval_required) && boolean.cast(terms[:refund_approval_required]) != stored.refund_approval_required?)
     end
 
     # A deliberate price or refund-policy edit is accepted only when the tab's

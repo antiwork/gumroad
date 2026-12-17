@@ -3,10 +3,12 @@
 class CartPresenter
   attr_reader :logged_in_user, :ip, :cart, :checkout_presenter
 
-  def initialize(logged_in_user:, ip:, browser_guid:)
+  # `cart:` is the cart the caller already holds (the cart save passes the row it just wrote), so
+  # the presenter does not look it up again by a cookie the request may not carry.
+  def initialize(logged_in_user:, ip:, browser_guid:, cart: nil)
     @logged_in_user = logged_in_user
     @ip = ip
-    @cart = Cart.fetch_by(user: logged_in_user, browser_guid:)
+    @cart = cart || Cart.fetch_by(user: logged_in_user, browser_guid:)
     @checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip:)
   end
 

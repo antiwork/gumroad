@@ -958,8 +958,8 @@ describe CheckoutController, type: :controller, inertia: true do
           patch :update, params: { cart: { items: [], discountCodes: [] } }, as: :json
         end.to change(Cart, :count).by(1)
 
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
 
         expect(controller.logged_in_user.carts.alive).to be_present
       end
@@ -988,8 +988,8 @@ describe CheckoutController, type: :controller, inertia: true do
           }, as: :json
         end.to change(Cart, :count).by(1)
 
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
 
         cart = controller.logged_in_user.alive_cart
         expect(cart).to have_attributes(
@@ -1030,7 +1030,7 @@ describe CheckoutController, type: :controller, inertia: true do
           }
         }, as: :json
 
-        expect(response).to have_http_status(:see_other)
+        expect(response).to have_http_status(:ok)
         expect(controller.logged_in_user.alive_cart.cart_products.sole.affiliate).to be_nil
       end
 
@@ -1090,8 +1090,8 @@ describe CheckoutController, type: :controller, inertia: true do
           }, as: :json
         end.not_to change(Cart, :count)
 
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
 
         cart.reload
         expect(cart.return_url).to be_nil
@@ -1159,8 +1159,8 @@ describe CheckoutController, type: :controller, inertia: true do
           }
         }, as: :json
 
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
         expect(cart_product.reload).to have_attributes(accepted_offer: nil, accepted_offer_details: {})
       end
 
@@ -1169,7 +1169,7 @@ describe CheckoutController, type: :controller, inertia: true do
 
         patch :update, params: { cart: { email: "stale@example.com", items: [], discountCodes: [] } }, as: :json
 
-        expect(response).to have_http_status(:see_other)
+        expect(response).to have_http_status(:ok)
         expect(cart.reload.email).to eq(seller.email)
       end
 
@@ -1179,8 +1179,8 @@ describe CheckoutController, type: :controller, inertia: true do
         expect do
           patch :update, params: { cart: { email: "john@example.com", items: [], discountCodes: [] } }, as: :json
         end.not_to change { Cart.count }
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
         expect(cart.reload.browser_guid).to eq("456")
       end
 
@@ -1211,8 +1211,8 @@ describe CheckoutController, type: :controller, inertia: true do
           }, as: :json
         end.not_to change { deleted_cart_product.reload.updated_at }
 
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
 
         cart.reload
         expect(cart.cart_products.deleted.sole).to eq(deleted_cart_product)
@@ -1255,8 +1255,8 @@ describe CheckoutController, type: :controller, inertia: true do
           }, as: :json
         end.to change(CartProduct, :count).by(1)
 
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
         expect(flash[:alert]).to be_nil
         expect(CartProduct.last).to have_attributes(product:, url_parameters: {}, referrer: "direct")
       end
@@ -1287,7 +1287,7 @@ describe CheckoutController, type: :controller, inertia: true do
           }, as: :json
         end.to change(CartProduct, :count).by(1)
 
-        expect(response).to have_http_status(:see_other)
+        expect(response).to have_http_status(:ok)
         expect(flash[:alert]).to be_nil
         expect(CartProduct.last.rent).to be(false)
       end
@@ -1315,7 +1315,7 @@ describe CheckoutController, type: :controller, inertia: true do
           }, as: :json
         end.to change(CartProduct, :count).by(1)
 
-        expect(response).to have_http_status(:see_other)
+        expect(response).to have_http_status(:ok)
         expect(CartProduct.last.rent).to be(true)
       end
 
@@ -1340,7 +1340,7 @@ describe CheckoutController, type: :controller, inertia: true do
           }
         }, as: :json
 
-        expect(response).to have_http_status(:see_other)
+        expect(response).to have_http_status(:ok)
         expect(flash[:alert]).to be_nil
         expect(cart.cart_products.alive.sole).to have_attributes(
           url_parameters: { "utm_source" => "google" },
@@ -1380,8 +1380,8 @@ describe CheckoutController, type: :controller, inertia: true do
           }
         }, as: :json
 
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
 
         cart.reload
         expect(cart_product1.reload).to be_deleted
@@ -1413,8 +1413,8 @@ describe CheckoutController, type: :controller, inertia: true do
           }
         }, as: :json
 
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
         expect(flash[:alert]).to be_nil
 
         cart.reload
@@ -1443,8 +1443,8 @@ describe CheckoutController, type: :controller, inertia: true do
           }, as: :json
         end.not_to change(CartProduct, :count)
 
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
         expect(controller.logged_in_user.alive_cart.alive_cart_products).to be_empty
       end
 
@@ -1692,8 +1692,8 @@ describe CheckoutController, type: :controller, inertia: true do
           patch :update, params: { cart: { discountCodes: [] } }, as: :json
         end.to change(Cart, :count).by(1)
 
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
       end
 
       it "creates a cart when the `discountCodes` key is missing from params" do
@@ -1701,8 +1701,8 @@ describe CheckoutController, type: :controller, inertia: true do
           patch :update, params: { cart: { items: [] } }, as: :json
         end.to change(Cart, :count).by(1)
 
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
         expect(Cart.last.discount_codes).to eq([])
       end
 
@@ -1713,7 +1713,7 @@ describe CheckoutController, type: :controller, inertia: true do
 
         patch :update, params: { cart: { items: [], discountCodes: [] } }, as: :json
 
-        expect(response).to have_http_status(:see_other)
+        expect(response).to have_http_status(:ok)
       end
 
       it "rescues ActiveRecord::Deadlocked and redirects with an error" do
@@ -1740,12 +1740,43 @@ describe CheckoutController, type: :controller, inertia: true do
     end
 
     context "when user is not signed in" do
+      # A guest checkout framed on a seller's site may not send `_gumroad_guid` back, so the page
+      # must get the cart it just saved from the save itself, not from a later cookie lookup (gp#6033).
+      it "answers the save with the cart it just wrote, without a second cookie lookup" do
+        product = create(:product, price_cents: 2499)
+        request.headers["X-Inertia-Partial-Data"] = "cart,checkout_payment"
+        # The browser drops the cookie, so no lookup by it finds the cart.
+        allow(Cart).to receive(:fetch_by).and_return(nil)
+
+        patch :update, params: {
+          cart: {
+            email: "", items: [{ product: { id: product.external_id }, price: 2499, quantity: 1, rent: false, referrer: "direct", url_parameters: {} }], discountCodes: []
+          }
+        }, as: :json
+
+        expect(response).to have_http_status(:ok)
+        cart = Cart.last
+        props = inertia.props.deep_symbolize_keys
+        expect(props[:cart][:items].map { _1[:product][:id] }).to eq([product.external_id])
+        expect(props[:cart]).to eq(CartPresenter.new(logged_in_user: nil, ip: request.remote_ip, browser_guid: nil, cart:).cart_props.as_json.deep_symbolize_keys)
+        expect(props[:checkout_payment][:fallback_reason]).not_to eq("empty_cart")
+        expect(props[:checkout_payment]).to eq(CheckoutPresenter.new(logged_in_user: nil, ip: request.remote_ip).checkout_payment_props(params: {}, cart:).as_json.deep_symbolize_keys)
+      end
+
+      it "redirects a save that is not an Inertia request" do
+        request.env.delete("HTTP_X_INERTIA")
+        patch :update, params: { cart: { items: [], discountCodes: [] } }, as: :json
+
+        expect(response).to have_http_status(:see_other)
+        expect(response).to redirect_to(checkout_path)
+      end
+
       it "creates a new cart" do
         expect do
           patch :update, params: { cart: { email: "john@example.com", items: [], discountCodes: [] } }, as: :json
         end.to change(Cart, :count).by(1)
-        expect(response).to have_http_status(:see_other)
-        expect(response).to redirect_to(checkout_path)
+        expect(response).to have_http_status(:ok)
+        expect(inertia.component).to eq("Checkout/Show")
         cart = Cart.last
         expect(cart.user).to be_nil
         expect(cart.email).to eq("john@example.com")
