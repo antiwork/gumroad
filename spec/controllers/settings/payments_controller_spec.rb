@@ -229,7 +229,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         put :update, params: { user: params, bank_account: { account_holder_full_name: "Synthetic Holder", account_number: "000123456789", account_number_confirmation: "000123456789" } }
 
         expect(flash[:notice]).to be_blank
-        expect(session[:inertia_errors][:base]).to eq(["We couldn't read your bank account details. Please reload the page and enter them again."])
+        expect(session[:inertia_errors][:base]).to eq(["Your bank account wasn't saved. Reload the page and enter your details again."])
         expect(user.reload.bank_accounts.alive).to be_empty
       end
     end
@@ -241,7 +241,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         put :update, params: { user: params, bank_account: { account_holder_full_name: "Synthetic Holder" } }
 
         expect(flash[:notice]).to be_blank
-        expect(session[:inertia_errors][:base]).to eq(["We couldn't read your bank account details. Please reload the page and enter them again."])
+        expect(session[:inertia_errors][:base]).to eq(["Your bank account wasn't saved. Reload the page and enter your details again."])
         expect(bank_account.reload.account_holder_full_name).not_to eq("Synthetic Holder")
       end
 

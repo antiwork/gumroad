@@ -130,7 +130,7 @@ class UpdatePayoutMethod
     elsif unsavable_bank_account_params?
       # Answering success here would show "Thanks! You're all set." with no bank account saved
       # (gumroad-private#6228).
-      return { error: :bank_account_error, data: "We couldn't read your bank account details. Please reload the page and enter them again." }
+      return { error: :bank_account_error, data: "Your bank account wasn't saved. Reload the page and enter your details again." }
     elsif bank_account_params_present? && params[:bank_account][:account_number].present?
       # Built and checked against Stripe's directory before the lock, so a slow Stripe answer holds
       # up this request rather than the row.
