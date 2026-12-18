@@ -3693,6 +3693,26 @@ describe "MCP server" do
       expect(result["tools"].first.keys).to contain_exactly("name", "title", "description", "inputSchema", "annotations")
     end
 
+    it "lets a client reuse tools/list and server/discover for a seller with cache hints on" do
+      Feature.activate_user(:mcp_cache_hints, @seller)
+
+      post_declared(declared_request("tools/list"))
+      expect(response.parsed_body["result"]).to include("ttlMs" => 5.minutes.in_milliseconds, "cacheScope" => "public")
+
+      post_declared(declared_request("server/discover"))
+      expect(response.parsed_body["result"]).to include("ttlMs" => 5.minutes.in_milliseconds, "cacheScope" => "public")
+    end
+
+    it "sends ttlMs 0 for tools/list and server/discover to a seller without cache hints" do
+      Feature.activate_user(:mcp_cache_hints, create(:user))
+
+      post_declared(declared_request("tools/list"))
+      expect(response.parsed_body["result"]).to include("ttlMs" => 0, "cacheScope" => "private")
+
+      post_declared(declared_request("server/discover"))
+      expect(response.parsed_body["result"]).to include("ttlMs" => 0, "cacheScope" => "public")
+    end
+
     it "serves a tool call that repeats its name in the header" do
       create(:purchase, seller: @seller, link: @product, email: "modern@example.com", price_cents: 1900)
 

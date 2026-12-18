@@ -53,6 +53,14 @@ describe "MCP server events" do
       expect(result["cacheScope"]).to eq("private")
     end
 
+    it "keeps server/discover the caller's own when cache hints are on" do
+      Feature.activate(:mcp_protocol_2026_07_28)
+      Feature.activate_user(:mcp_cache_hints, seller)
+
+      result = rpc("server/discover", modern: true)["result"]
+      expect(result).to include("ttlMs" => 5.minutes.in_milliseconds, "cacheScope" => "private")
+    end
+
     it "is not advertised, and the events methods do not exist, on another connector" do
       expect(rpc("initialize", client: "claude").dig("result", "capabilities")).to eq("tools" => { "listChanged" => false })
       expect(rpc("events/list", client: "claude")["error"]).to include("code" => -32601)
