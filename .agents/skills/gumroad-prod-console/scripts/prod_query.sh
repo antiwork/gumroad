@@ -231,15 +231,24 @@ report_stale_key_recovery() {
 # remembering one last-good console sends every caller to it.
 try_cached_instance() {
   [ -f "$PROD_IP_CACHE" ] || return 1
-  local age candidate remaining cache_deadline
+  local age candidate remaining cache_deadline left
+  local cached_candidates=()
   age=$(( $(date +%s) - $(file_mtime "$PROD_IP_CACHE") ))
   [ "$age" -ge "$PROD_IP_CACHE_TTL" ] && return 1
   # A deploy can invalidate the entire list. Reserve time to discover and probe fresh allocations.
   cache_deadline=$(( select_deadline - PROD_SELECT_BUDGET * 2 / 3 ))
   for candidate in $(sort -R "$PROD_IP_CACHE"); do
     is_candidate "$candidate" && matches_pin "$candidate" || continue
+    cached_candidates+=("$candidate")
+  done
+  # A few hung hosts must not use the whole budget before we try a healthy peer.
+  left=${#cached_candidates[@]}
+  for candidate in "${cached_candidates[@]}"; do
     remaining=$(( cache_deadline - $(date +%s) ))
     [ "$remaining" -gt 0 ] || break
+    remaining=$(( remaining / left ))
+    left=$(( left - 1 ))
+    [ "$remaining" -gt 0 ] || remaining=1
     [ "$remaining" -le 8 ] || remaining=8
     if probe_instance "$candidate" "$remaining" /dev/null 5 && take_if_idle "$candidate"; then
       >&2 echo "Using cached allocation ${selected#*/} on ${selected%%/*} (${age}s old)"
