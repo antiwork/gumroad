@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { type AnalyticsDataByReferral, type AnalyticsDataByState } from "$app/data/analytics";
 
-import { buildAnalyticsCsvFiles, formatBucketDate, type AnalyticsCsvInput } from "$app/components/Analytics/exportCsv";
+import {
+  buildAnalyticsCsvFiles,
+  formatBucketDate,
+  toCsv,
+  type AnalyticsCsvInput,
+} from "$app/components/Analytics/exportCsv";
 
 const byReferral: AnalyticsDataByReferral = {
   start_date: "Dec 14, 2026",
@@ -175,5 +180,16 @@ describe("buildAnalyticsCsvFiles", () => {
     const files = buildAnalyticsCsvFiles({ ...baseInput, selectedProducts: ["course"] });
     expect(files.map(({ isEmpty }) => isEmpty)).toEqual([true, true, true]);
     expect(files.map((file) => csvLines(file.build()).length)).toEqual([1, 1, 1]);
+  });
+});
+
+describe("toCsv", () => {
+  it("prefixes text cells that a spreadsheet would read as a formula", () => {
+    expect(toCsv([["=1+1", "+1+1", "-A1", "@SUM(A1)", "|cmd", "%x"]])).toBe("'=1+1,'+1+1,'-A1,'@SUM(A1),'|cmd,'%x\n");
+    expect(toCsv([['=HYPERLINK("x")']])).toBe(`"'=HYPERLINK(""x"")"\n`);
+  });
+
+  it("leaves numbers, signed numeric text and plain text alone", () => {
+    expect(toCsv([[-5, "-5.00", "+3", "google.com", ""]])).toBe("-5,-5.00,+3,google.com,\n");
   });
 });

@@ -46,8 +46,16 @@ const MONTH_NAMES = [
   "December",
 ];
 
+// Referrer hosts come from visitors and product names from sellers, so a cell that a spreadsheet
+// would read as a formula gets a leading quote. Same rule as CsvSafe on the server: signed numbers
+// such as a refunded "-5.00" stay as they are.
+const neutralizeFormula = (text: string) => {
+  if (/^[+-]\d+\.?\d*$/u.test(text)) return text;
+  return /^[=@|%+\-\t\r]/u.test(text) ? `'${text}` : text;
+};
+
 const escapeCell = (value: CsvCell) => {
-  const text = String(value);
+  const text = typeof value === "number" ? String(value) : neutralizeFormula(value);
   return /[",\r\n]/u.test(text) ? `"${text.replace(/"/gu, '""')}"` : text;
 };
 
