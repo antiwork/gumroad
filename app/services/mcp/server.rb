@@ -116,6 +116,9 @@ module Mcp
     TOTALS_BREAKDOWNS = %w[product country day week month].freeze
     # An unknown category answers with the likeliest few; the whole tree is too long for an error.
     MAX_CATEGORY_SUGGESTIONS = 10
+    MAX_DISCOUNT_CODE_SUGGESTIONS = 10
+    # One name can sit on a row per product, so the newest names are read from more rows than are shown.
+    DISCOUNT_CODE_SUGGESTION_ROWS = 100
     TOTALS_DEFAULT_DAYS = 30
     TOTALS_MAX_DAYS = 366
     # A store can have thousands of products, and there are ~250 countries; period rows are bounded by the range.
@@ -2172,10 +2175,44 @@ module Mcp
           offer_code = product.offer_codes.alive.where(universal: false, user_id: user.id).find_by(code:)
           raise ToolError, "No discount code #{code} is limited to this product. Omit product_id for a code that covers all products." if offer_code.nil?
         else
-          offer_code = user.offer_codes.alive.universal.find_by(code:)
-          raise ToolError, "No discount code #{code} covers all products. Pass product_id for a code made for specific products." if offer_code.nil?
+          # No tool lists discount codes, so a caller knows a code only by the name the creator said.
+          # As with product_id, a product code counts only on a product that find_product! accepts;
+          # a deleted product keeps its codes. A code for all products sorts first and wins, as before.
+          named = user.offer_codes.alive.where(code:)
+          on_own_product = named.where(universal: false).joins(:products).where(links: { user_id: user.id, deleted_at: nil })
+          offer_code, other = named.where(universal: true).or(named.where(id: on_own_product.select(:id)))
+                                   .order(universal: :desc, id: :asc).limit(2).to_a
+          if offer_code.nil?
+            raise ToolError, "The discount code #{code} is not on one of the creator's products. Change it in the Gumroad dashboard." if named.exists?
+
+            raise ToolError, unknown_discount_code_message(code)
+          end
+          raise ToolError, ambiguous_discount_code_message(code) if other && !offer_code.universal?
         end
         offer_code
+      end
+
+      # Names only products that find_product! accepts and that hold one such code (the match ignores
+      # case, so one product can hold two), so every id in the message works as product_id.
+      def ambiguous_discount_code_message(code)
+        codes = OfferCode.alive.where(code:, universal: false, user_id: user.id)
+        products = user.links.where(deleted_at: nil).joins(:offer_codes).merge(codes)
+                       .group(:id, :name).having("COUNT(DISTINCT offer_codes.id) = 1").order(:id)
+                       .limit(MAX_DISCOUNT_CODE_SUGGESTIONS + 1).select(:id, :name).to_a
+        return "More than one discount code is named #{code}. Change them in the Gumroad dashboard." if products.empty?
+
+        labels = products.first(MAX_DISCOUNT_CODE_SUGGESTIONS).map { |product| "#{product.name} (#{product.external_id})" }
+        labels << "more" if products.size > MAX_DISCOUNT_CODE_SUGGESTIONS
+        "More than one discount code is named #{code}. They are for these products: #{labels.to_sentence}. Pass product_id to pick one."
+      end
+
+      # The dashboard's own list, so the caller can correct a name without asking the creator again.
+      def unknown_discount_code_message(code)
+        codes = user.offer_codes.alive.where.not(code: nil).order(id: :desc).limit(DISCOUNT_CODE_SUGGESTION_ROWS)
+                    .pluck(:code).uniq { |name| OfferCode.normalize_code(name) }.first(MAX_DISCOUNT_CODE_SUGGESTIONS)
+        return "No discount code #{code} was found. The creator has no discount codes." if codes.empty?
+
+        "No discount code #{code} was found. The creator's newest discount codes: #{codes.join(', ')}."
       end
 
       def find_discount_product!(args)

@@ -4311,13 +4311,121 @@ describe "MCP server" do
       expect(offer_code.reload).to have_attributes(max_purchase_count: 5, ownership_duration_tiers: [{ "months" => 0, "amount_percentage" => 10 }, { "months" => 12, "amount_percentage" => 50 }])
     end
 
-    it "needs product_id to find a product-specific code" do
-      create(:offer_code, user: @seller, products: [@product], code: "SCOPED", amount_cents: 500)
+    it "finds a product-specific code by its name when product_id is left out" do
+      offer_code = create(:offer_code, user: @seller, products: [@product], code: "SCOPED", amount_cents: 500)
 
       call_tool("update_discount_code", { code: "SCOPED", amount_cents: 600 })
 
+      expect(tool_result["structuredContent"]["discount_code"]).to include("amount_cents" => 600, "product_ids" => [@product.external_id])
+      expect(offer_code.reload.amount_cents).to eq(600)
+
+      call_tool("expire_discount_code", { code: "SCOPED" })
+
+      expect(tool_result["structuredContent"]["discount_code"]).to include("expired" => true)
+      expect(offer_code.reload.expires_at).to be <= Time.current
+    end
+
+    it "asks for product_id when codes for different products share the name" do
+      other_product = create(:product, user: @seller, name: "Atlas", price_cents: 1900)
+      deleted_product = create(:product, user: @seller, name: "Gone", price_cents: 1900)
+      first = create(:offer_code, user: @seller, products: [@product], code: "TWIN", amount_cents: 500)
+      second = create(:offer_code, user: @seller, products: [other_product], code: "TWIN", amount_cents: 500)
+      create(:offer_code, user: @seller, products: [deleted_product], code: "TWIN", amount_cents: 500)
+      deleted_product.mark_deleted!
+
+      expect { call_tool("expire_discount_code", { code: "TWIN" }) }.not_to change { [first.reload.expires_at, second.reload.expires_at] }
+
       expect(tool_result["isError"]).to eq(true)
-      expect(tool_result.dig("content", 0, "text")).to include("Pass product_id")
+      expect(tool_result.dig("content", 0, "text")).to eq(
+        "More than one discount code is named TWIN. They are for these products: Field notes (#{@product.external_id}) and Atlas (#{other_product.external_id}). Pass product_id to pick one."
+      )
+
+      stub_const("Mcp::Server::MAX_DISCOUNT_CODE_SUGGESTIONS", 1)
+      call_tool("expire_discount_code", { code: "TWIN" })
+
+      expect(tool_result.dig("content", 0, "text")).to eq(
+        "More than one discount code is named TWIN. They are for these products: Field notes (#{@product.external_id}) and more. Pass product_id to pick one."
+      )
+    end
+
+    it "finds the code for all products when a code for one product has the same name" do
+      universal = create(:universal_offer_code, user: @seller, code: "BOTH", valid_at: 2.days.ago, expires_at: 1.day.ago)
+      euro_product = create(:product, user: @seller, price_currency_type: "eur", price_cents: 1900)
+      scoped = create(:offer_code, user: @seller, products: [euro_product], code: "BOTH", amount_cents: 500, currency_type: "eur")
+
+      call_tool("expire_discount_code", { code: "BOTH" })
+
+      expect(tool_result["structuredContent"]).to include("message" => "Already expired.")
+      expect(tool_result["structuredContent"]["discount_code"]).to include("id" => universal.external_id, "scope" => "universal")
+      expect(scoped.reload.expires_at).to be_nil
+
+      universal.mark_deleted!
+      call_tool("expire_discount_code", { code: "BOTH" })
+
+      expect(tool_result["structuredContent"]["discount_code"]).to include("id" => scoped.external_id, "expired" => true)
+    end
+
+    it "finds the one usable code when an older code with the name is on a deleted product" do
+      deleted_product = create(:product, user: @seller, price_cents: 1900)
+      old = create(:offer_code, user: @seller, products: [deleted_product], code: "LAUNCH", amount_cents: 500)
+      deleted_product.mark_deleted!
+      current = create(:offer_code, user: @seller, products: [@product], code: "LAUNCH", amount_cents: 500)
+
+      call_tool("expire_discount_code", { code: "LAUNCH" })
+
+      expect(tool_result["structuredContent"]["discount_code"]).to include("id" => current.external_id, "expired" => true)
+      expect(old.reload.expires_at).to be_nil
+    end
+
+    it "does not reach a code by name when it is on no live product of the creator" do
+      stray = create(:offer_code, code: "STRAY", amount_cents: 100)
+      stray.update_column(:user_id, @seller.id)
+      deleted_product = create(:product, user: @seller, price_cents: 1900)
+      gone = create(:offer_code, user: @seller, products: [deleted_product], code: "GONE", amount_cents: 500)
+      deleted_product.mark_deleted!
+
+      { "STRAY" => stray, "GONE" => gone }.each do |code, offer_code|
+        expect { call_tool("expire_discount_code", { code: }) }.not_to change { offer_code.reload.expires_at }
+
+        expect(tool_result.dig("content", 0, "text")).to eq("The discount code #{code} is not on one of the creator's products. Change it in the Gumroad dashboard.")
+      end
+    end
+
+    it "sends the creator to the dashboard when one product holds two codes with the name" do
+      create(:offer_code, user: @seller, products: [@product], code: "SAVE", amount_cents: 500)
+      create(:offer_code, user: @seller, products: [@product], code: "save", amount_cents: 500)
+
+      expect { call_tool("expire_discount_code", { code: "SAVE" }) }.not_to change { OfferCode.where.not(expires_at: nil).count }
+
+      expect(tool_result.dig("content", 0, "text")).to eq("More than one discount code is named SAVE. Change them in the Gumroad dashboard.")
+    end
+
+    it "lists a name once when it is on codes for several products" do
+      other_product = create(:product, user: @seller, price_cents: 1900)
+      create(:universal_offer_code, user: @seller, code: "SUMMER25")
+      create(:offer_code, user: @seller, products: [@product], code: "LAUNCH", amount_cents: 500)
+      create(:offer_code, user: @seller, products: [other_product], code: "launch", amount_cents: 500)
+      stub_const("Mcp::Server::MAX_DISCOUNT_CODE_SUGGESTIONS", 2)
+
+      call_tool("expire_discount_code", { code: "SUMMER" })
+
+      expect(tool_result.dig("content", 0, "text")).to eq("No discount code SUMMER was found. The creator's newest discount codes: launch, SUMMER25.")
+    end
+
+    it "names the creator's codes when no code has the name" do
+      create(:universal_offer_code, user: @seller, code: "SUMMER25")
+      create(:offer_code, user: @seller, products: [@product], code: "LAUNCH", amount_cents: 500)
+      create(:universal_offer_code, code: "THEIRS")
+
+      expect { call_tool("expire_discount_code", { code: "SUMMER" }) }.not_to change { OfferCode.where.not(expires_at: nil).count }
+
+      expect(tool_result["isError"]).to eq(true)
+      expect(tool_result.dig("content", 0, "text")).to eq("No discount code SUMMER was found. The creator's newest discount codes: LAUNCH, SUMMER25.")
+
+      OfferCode.where(user: @seller).find_each(&:mark_deleted!)
+      call_tool("update_discount_code", { code: "SUMMER", percent_off: 10 })
+
+      expect(tool_result.dig("content", 0, "text")).to eq("No discount code SUMMER was found. The creator has no discount codes.")
     end
 
     it "rejects an update with nothing to change" do
