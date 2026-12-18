@@ -582,10 +582,10 @@ if ! echo "__QUERY_B64__" | base64 --decode > "$BASE/in/$job_id.rb.tmp"; then
 fi
 mv "$BASE/in/$job_id.rb.tmp" "$BASE/in/$job_id.rb"
 # Two-phase deadline keyed on the loop's .taken marker. QUEUE time (loop boot
-# ~15s + earlier jobs) must not eat the EXECUTION budget, or a query behind a
-# slow neighbour gets re-run one-shot while still running.
+# ~15s + earlier jobs, each capped at 300s) must not eat the EXECUTION budget,
+# or a query behind a slow neighbour gets re-run one-shot while still running.
 spool_time=$(date +%s)
-queue_deadline=$(( spool_time + __QUEUE_TIMEOUT__ ))
+queue_deadline=$(( spool_time + 420 ))
 exec_deadline=
 while [ ! -f "$BASE/out/$job_id.rc" ]; do
   now=$(date +%s)
@@ -631,8 +631,6 @@ REMOTE
   remote_script=${remote_script//__LOOP_B64__/$loop_b64}
   remote_script=${remote_script//__QUERY_B64__/$encoded}
   remote_script=${remote_script//__DB_HOST_VAR__/$PROD_DB_HOST_VAR}
-  # At least 60s, so a short limit does not expire while the loop is still booting.
-  remote_script=${remote_script//__QUEUE_TIMEOUT__/$(( PROD_QUERY_TIMEOUT > 60 ? PROD_QUERY_TIMEOUT : 60 ))}
   remote_b64=$(printf '%s\n' "$remote_script" | base64 | tr -d '\n')
 
   loop_err=$(mktemp)

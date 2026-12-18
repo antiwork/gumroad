@@ -33,7 +33,7 @@ Warm hops: `prod_query.sh` multiplexes SSH to the bastion (`ControlPersist`) and
 
 Persistent runner: the first replica-default query on a host boots a long-lived `rails runner` loop (`scripts/prod_runner_loop.rb`) inside the console container; later queries are spooled to it and skip Rails boot entirely (~1s warm vs ~14s one-shot). The loop forks per query, keeps stdout/stderr separate, idles out after 30 minutes without work, and is replaced automatically when the local `prod_runner_loop.rb` changes. Non-default `PROD_DB_HOST_VAR` sessions (primary writes) always take the one-shot path; `PROD_NO_RUNNER_LOOP=1` opts out.
 
-Time limit: a query is stopped in the container after 290 seconds (`PROD_QUERY_TIMEOUT`), and MySQL stops each `SELECT` at the same limit. If you run the script under your own timeout, set `PROD_QUERY_TIMEOUT` to match: killing the script does not stop the query. A value above 290 always takes the one-shot path.
+Time limit: a query is stopped in the container after 290 seconds (`PROD_QUERY_TIMEOUT`), and MySQL stops each `SELECT` at the same limit. If you run the script under your own timeout, set `PROD_QUERY_TIMEOUT` to match: killing the script does not stop the query. The runner can wait up to 420 seconds in the queue before the execution timer starts. A value above 290 always takes the one-shot path.
 
 ## Safety
 
