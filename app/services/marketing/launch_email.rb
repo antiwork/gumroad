@@ -110,8 +110,22 @@ class Marketing::LaunchEmail
       installment.json_data[WRITTEN_COPY_DIGEST_KEY] = written_copy_digest
       installment.json_data[LAUNCH_PRODUCT_KEY] = product.id
       installment.not_bought_products = [product.unique_permalink]
-      installment.save!
+      save_with_unique_slug!(installment)
       installment
+    end
+
+    def save_with_unique_slug!(installment)
+      attempts = 0
+      begin
+        installment.save!
+      rescue ActiveRecord::RecordNotUnique => e
+        raise unless e.message.include?("index_installments_on_slug") && (attempts += 1) <= 3
+
+        # The product lock prevents duplicate launch drafts, not another product's post
+        # taking this globally unique slug between FriendlyId's check and the INSERT.
+        installment.slug = "#{installment.slug.to_s.first(238)}-#{SecureRandom.hex(8)}"
+        retry
+      end
     end
 
     def written_copy_digest = Digest::SHA256.hexdigest(message.to_s)

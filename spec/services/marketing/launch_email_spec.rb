@@ -62,6 +62,78 @@ describe Marketing::LaunchEmail do
       expect(seller.installments.alive.count).to eq(1)
     end
 
+    it "retries a slug taken after FriendlyId checks it without losing the draft" do
+      other_post = create(:audience_installment, name: "Another post")
+      allow(seller.installments).to receive(:new).and_wrap_original do |build, **attributes|
+        build.call(**attributes).tap do |draft|
+          collided = false
+          allow(draft).to receive(:save!).and_wrap_original do |save|
+            unless collided
+              # Another product can claim this slug between validation and INSERT,
+              # despite the lock on this product.
+              draft.valid?
+              other_post.update_column(:slug, draft.slug)
+              collided = true
+            end
+            save.call
+          end
+        end
+      end
+
+      draft = launch_email.installment
+
+      expect(draft).to be_persisted
+      expect(draft.slug).not_to eq(other_post.reload.slug)
+      expect(draft.name).to eq(product.name)
+      expect(draft.not_bought_products).to eq([product.unique_permalink])
+      expect(draft.json_data[described_class::LAUNCH_PRODUCT_KEY]).to eq(product.id)
+      expect(described_class.new(product:, seller:, utm_link:).installment).to eq(draft)
+      expect(seller.installments.count).to eq(1)
+    end
+
+    it "does not retry a duplicate on an unrelated unique index" do
+      error = ActiveRecord::RecordNotUnique.new("Duplicate entry for key 'PRIMARY'")
+      allow(seller.installments).to receive(:new).and_wrap_original do |build, **attributes|
+        build.call(**attributes).tap { expect(_1).to receive(:save!).once.and_raise(error) }
+      end
+
+      expect { launch_email.installment }.to raise_error(error)
+      expect(seller.installments.count).to eq(0)
+    end
+
+    it "bounds retries if the slug keeps colliding" do
+      error = ActiveRecord::RecordNotUnique.new("Duplicate entry for key 'installments.index_installments_on_slug'")
+      allow(seller.installments).to receive(:new).and_wrap_original do |build, **attributes|
+        build.call(**attributes).tap { expect(_1).to receive(:save!).exactly(4).times.and_raise(error) }
+      end
+
+      expect { launch_email.installment }.to raise_error(error)
+      expect(seller.installments.count).to eq(0)
+    end
+
+    it "keeps a retried slug within the column length for a maximum-length subject" do
+      product.update!(name: "a" * 255)
+      allow(seller.installments).to receive(:new).and_wrap_original do |build, **attributes|
+        build.call(**attributes).tap do |draft|
+          attempts = 0
+          allow(draft).to receive(:save!).and_wrap_original do |save|
+            attempts += 1
+            if attempts == 1
+              draft.valid?
+              raise ActiveRecord::RecordNotUnique, "Duplicate entry for key 'installments.index_installments_on_slug'"
+            end
+            save.call
+          end
+        end
+      end
+
+      draft = launch_email.installment
+
+      expect(draft).to be_persisted
+      expect(draft.slug.length).to eq(255)
+      expect(draft.name).to eq(product.name)
+    end
+
     it "does not adopt an audience email the seller wrote with the same product exclusion" do
       theirs = create(:audience_installment, seller:)
       theirs.not_bought_products = [product.unique_permalink]
