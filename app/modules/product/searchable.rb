@@ -425,21 +425,34 @@ module Product::Searchable
 
       if (params[:ids].present? || params[:section].is_a?(SellerProfileSection)) && params[:sort] == ProductSortKey::PAGE_LAYOUT
         product_ids = Array(params[:ids] || params[:section].shown_products)
-        search_options[:query][:bool][:should] ||= []
-        product_ids.each_with_index do |id, i|
-          search_options[:query][:bool][:should] << { term: { _id: { value: id, boost: product_ids.size - i } } }
-        end
+        search_options[:query] = id_ordered_query(search_options[:query], product_ids) if product_ids.any?
       end
 
       if params[:curated_product_ids].present? && params[:sort] == ProductSortKey::CURATED
-        search_options[:query][:bool][:should] ||= []
-        params[:curated_product_ids].each_with_index do |id, i|
-          search_options[:query][:bool][:should] << { term: { _id: { value: id, boost: params[:curated_product_ids].size - i } } }
-        end
+        search_options[:query] = id_ordered_query(search_options[:query], params[:curated_product_ids])
       end
 
       search_options
     end
+
+    # Id ordering used to be one `should` term per id. Elasticsearch caps a bool query at
+    # `indices.query.bool.max_clause_count` clauses (20000 in production), so a profile section
+    # with more shown products than that answered 400 `too_many_clauses` on every page layout
+    # render. `function_score` filters are not counted against that cap; summing weights keeps
+    # the ids in the requested order by score. A doc matching no filter gets the default weight 1,
+    # so the weights start at 2 (n - i + 1): a hits' base score plus its weight is always above
+    # any doc the id filters did not match, and the list order is never broken by a tie.
+    def id_ordered_query(query, product_ids)
+      {
+        function_score: {
+          query:,
+          functions: product_ids.each_with_index.map { |id, i| { filter: { term: { _id: { value: id } } }, weight: product_ids.size - i + 1 } },
+          score_mode: "sum",
+          boost_mode: "sum",
+        }
+      }
+    end
+    private :id_ordered_query
 
     def price_filter_cents(value, rounding:)
       value = value.to_s
