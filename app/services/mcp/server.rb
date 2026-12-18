@@ -13,6 +13,7 @@ module Mcp
     SEARCH_QUERY_MAX_LENGTH = 200
     SEARCH_DEFAULT_LIMIT = 10
     SEARCH_MAX_LIMIT = 25
+    PAGE_LIMITS = (1..50)
     # A client on this revision declares its version per request and never handshakes.
     MODERN_PROTOCOL_VERSION = "2026-07-28"
     SUPPORTED_VERSIONS = [LEGACY_PROTOCOL_VERSION, MODERN_PROTOCOL_VERSION].freeze
@@ -35,7 +36,7 @@ module Mcp
     # Mcp::Events follows ChatGPT's draft of the extension, which another client would misread.
     EVENTS_CONNECTOR = "chatgpt"
     EMAIL_PAGE_FIELDS = {
-      "limit" => { type: "integer", description: "1-50, default 20." },
+      "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 20, description: "1-50, default 20." },
       "cursor" => { type: "string", description: "next_cursor from the previous page." }
     }.freeze
     EMAIL_STATES = [Installment::DRAFT, Installment::SCHEDULED, Installment::PUBLISHED].freeze
@@ -53,14 +54,16 @@ module Mcp
     }.freeze
     WORKFLOW_DELAY_UNITS = [InstallmentRule::HOUR, InstallmentRule::DAY, InstallmentRule::WEEK, InstallmentRule::MONTH].freeze
     MAX_WORKFLOW_EMAILS = 20
+    # A host is only sure to read the start of this text, so the rules come before the selling advice.
+    INSTRUCTIONS_LEAD_LENGTH = 512
     INSTRUCTIONS = "Use these tools to help a connected creator sell on Gumroad: products, discounts, sales, payouts, and drafts of emails and workflows. search_products also searches the rest of Gumroad's catalogue. " \
+                   "Confirm with the person before publishing, unpublishing or creating a discount. Emails and workflows are only drafted here; the person sends or publishes them in Gumroad. " \
+                   "Buyers check out on the product URL; this server does not take payment. " \
                    "A product earns nothing until people see it, so do not stop at a draft or at publishing. " \
                    "Before publishing, read selling_status from get_account and give the creator the link for anything it lists as missing. " \
                    "A product is ready when it has the file or link buyers receive, a cover, a category and tags. " \
                    "After publishing, give the creator the product URL and offer next steps: a post they can share where their audience is (create_draft_email drafts one for their followers and customers), " \
-                   "a launch discount (create_discount_code returns a link with the code applied), and get_analytics in a few days to see views and sales. " \
-                   "Confirm with the person before publishing, unpublishing or creating a discount. Emails and workflows are only drafted here; the person sends or publishes them in Gumroad. " \
-                   "Buyers check out on the product URL; this server does not take payment."
+                   "a launch discount (create_discount_code returns a link with the code applied), and get_analytics in a few days to see views and sales."
     DEFAULT_BUNDLE_MEMBER_QUANTITY = 1
     SERVER_INFO = { name: "gumroad", title: "Gumroad", version: "1.0.0" }.freeze
     PRODUCT_TYPES = %w[digital membership].freeze
@@ -452,7 +455,7 @@ module Mcp
         [
           tool("get_account", "The connected creator's public profile: name, username, storefront URL, currency, and selling_status: whether their email is confirmed, whether they can publish (a payment method is connected), the payment settings link, whether Discover can recommend their products, and what is missing before they can sell, each with the link that fixes it.", {}, read_only: true),
           tool("list_products", "List the creator's products (newest first). Returns id, name, price, published state, whether it is a bundle, and URL.", {
-                 "limit" => { type: "integer", description: "Max products to return (1-50, default 25)." },
+                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 25, description: "Max products to return (1-50, default 25)." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
           tool("get_product", "Fetch one product by id or permalink, with its category, description, summary, additional details, tags, covers, receipt message and button text, and the products a bundle sells. The first cover is the main one.", {
@@ -461,10 +464,10 @@ module Mcp
           tool("list_categories", "Every product category, as a slug path joined by / with the name the product editor shows. update_product takes one of these paths as its category; the category decides where the product appears in Discover.", {}, read_only: true),
           tool("create_draft_product", "Create a draft digital product, or a draft membership with tiers billed on a recurring period. A digital product needs price_cents (0 means free); a membership needs tiers instead. It is not for sale until publish_product runs. Confirm the name and prices with the creator first.", {
                  "name" => { type: "string", description: "Product name." },
-                 "price_cents" => { type: "integer", description: "Required for a digital product: the price in minor units (cents for USD), 0 for a free product. Not accepted for a membership, whose prices are set on its tiers." },
+                 "price_cents" => { type: "integer", minimum: 0, description: "Required for a digital product: the price in minor units (cents for USD), 0 for a free product. Not accepted for a membership, whose prices are set on its tiers." },
                  "currency" => { type: "string", description: "Currency to price the product in, spelled as the product editor's list does it, e.g. usd, eur or jpy. Defaults to the creator's own currency. price_cents, and every tier's price_cents, are in this currency." },
                  "pay_what_you_want" => { type: "boolean", description: "Whether buyers may pay more than price_cents, which stays the minimum. Not accepted for a membership; set it on each tier." },
-                 "suggested_price_cents" => { type: "integer", description: "The amount the price box suggests to buyers when pay what you want is on, in minor units. Must be at least price_cents. Needs pay_what_you_want true in the same call." },
+                 "suggested_price_cents" => { type: "integer", minimum: 0, description: "The amount the price box suggests to buyers when pay what you want is on, in minor units. Must be at least price_cents. Needs pay_what_you_want true in the same call." },
                  "description" => { type: "string", description: "HTML or plain-text description." },
                  "summary" => { type: "string", description: "The short plain-text line under the buy button on the product page." },
                  "category" => { type: "string", description: "Category slug path from the list_categories result, e.g. 3d/3d-assets/blender. Decides where the product appears in Discover; defaults to \"other\", which means not categorised." },
@@ -482,9 +485,9 @@ module Mcp
                      type: "object",
                      properties: {
                        "name" => { type: "string", description: "Tier name." },
-                       "price_cents" => { type: "integer", description: "Price per billing period in minor units of the product's currency. 0 makes the tier pay what you want." },
+                       "price_cents" => { type: "integer", minimum: 0, description: "Price per billing period in minor units of the product's currency. 0 makes the tier pay what you want." },
                        "pay_what_you_want" => { type: "boolean", description: "Whether buyers may pay more than this tier's price_cents, which stays the minimum." },
-                       "suggested_price_cents" => { type: "integer", description: "The amount this tier's price box suggests to buyers, in minor units. Must be at least the tier's price_cents. Needs pay_what_you_want true on the same tier." },
+                       "suggested_price_cents" => { type: "integer", minimum: 0, description: "The amount this tier's price box suggests to buyers, in minor units. Must be at least the tier's price_cents. Needs pay_what_you_want true on the same tier." },
                        "recurrence" => { type: "string", enum: BasePrice::Recurrence::ALLOWED_RECURRENCES, description: "Billing period." }
                      },
                      required: TIER_KEYS,
@@ -514,10 +517,10 @@ module Mcp
                    description: "The tags Discover matches the product to shoppers by, e.g. \"field-notes\". Up to ten, two to twenty characters each. This replaces the whole list; send an empty array to remove every tag.",
                    items: { type: "string" }
                  },
-                 "price_cents" => { type: "integer", description: "New price in minor units of the product's currency. Not available for memberships with tiers." },
+                 "price_cents" => { type: "integer", minimum: 0, description: "New price in minor units of the product's currency. Not available for memberships with tiers." },
                  "currency" => { type: "string", description: "Currency to re-denominate the product in. The current price, and the rental price of a product that has one, carry across at the same number, so pass price_cents too when the amount should change with it. Not available for a membership with tiers or a product sold on several payment options." },
                  "pay_what_you_want" => { type: "boolean", description: "Whether buyers may pay more than the price, which stays the minimum. Not available for memberships with tiers, whose tiers carry their own switch; a product priced 0 stays pay what you want." },
-                 "suggested_price_cents" => { type: "integer", description: "The amount the price box suggests to buyers when pay what you want is on, in minor units of the product's currency. Must be at least the price. Needs pay what you want to be on, from this call or already." },
+                 "suggested_price_cents" => { type: "integer", minimum: 0, description: "The amount the price box suggests to buyers when pay what you want is on, in minor units of the product's currency. Must be at least the price. Needs pay what you want to be on, from this call or already." },
                  "custom_receipt_text" => { type: "string", description: "The message the buyer sees on the receipt, up to #{Product::Validations::MAX_CUSTOM_RECEIPT_TEXT_LENGTH} characters. Send an empty string to remove it." },
                  "custom_view_content_button_text" => { type: "string", description: "The text on the receipt's button that opens the product, up to #{Product::Validations::MAX_VIEW_CONTENT_BUTTON_TEXT_LENGTH} characters. Send an empty string to remove it." },
                  "permalink" => { type: "string", description: "New URL slug, the part after /l/. Letters, numbers, dashes, and underscores only. The old URL keeps working. Send an empty string to go back to the default URL." }
@@ -547,8 +550,8 @@ module Mcp
           tool("unpublish_product", "Take a product off sale without deleting it.", {
                  "id" => { type: "string", description: "Product id or permalink." }
                }, required: %w[id], destructive: true),
-          tool("list_sales", "Successful sales, newest first, with net amount, fees, country, discount code, affiliate commission, referrer and UTM fields. Free downloads count as sales; use payment=paid to skip them. When next_cursor is returned, pass it as cursor for the next page.", {
-                 "limit" => { type: "integer", description: "Max sales to return (1-50, default 25)." },
+          tool("list_sales", "Use this to look at individual sales: recent orders, one buyer's purchases, or the discount code, referrer or affiliate commission on a sale. For revenue and unit totals over a period, use get_sales_totals. Successful sales, newest first, with net amount, fees, country, discount code, affiliate commission, referrer and UTM fields. Free downloads count as sales; use payment=paid to skip them. When next_cursor is returned, pass it as cursor for the next page.", {
+                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 25, description: "Max sales to return (1-50, default 25)." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." },
                  "email" => { type: "string", description: "Filter by buyer email." },
                  "product_id" => { type: "string", description: "Only sales of this product (id from list_products)." },
@@ -557,50 +560,50 @@ module Mcp
                  "payment" => { type: "string", enum: %w[paid free], description: "paid = price above zero, free = zero-price sales." },
                  "kind" => { type: "string", enum: %w[subscription one_time], description: "subscription = membership charges, one_time = everything else." }
                }, read_only: true),
-          tool("get_analytics", "Product page views, sales and revenue for a date range, so conversion rate (sales / views) can be computed. breakdown=product (default) gives one row per product; breakdown=referrer gives views, sales and revenue per traffic source. Revenue is price minus refunds and chargebacks, before fees, in minor units of USD. Dates are in the creator's time zone and default to the last 30 days.", {
-                 "start_date" => { type: "string", description: "First day, YYYY-MM-DD. Defaults to 29 days before end_date." },
-                 "end_date" => { type: "string", description: "Last day, YYYY-MM-DD. Defaults to today." },
+          tool("get_analytics", "Use this for traffic and conversion, such as \"how many views did my product page get?\" or \"where does my traffic come from?\". For sales and revenue totals by country or period, use get_sales_totals. Product page views, sales and revenue for a date range, so conversion rate (sales / views) can be computed. breakdown=product (default) gives one row per product; breakdown=referrer gives views, sales and revenue per traffic source. Revenue is price minus refunds and chargebacks, before fees, in minor units of USD. Dates are in the creator's time zone and default to the last 30 days.", {
+                 "start_date" => { type: "string", format: "date", description: "First day, YYYY-MM-DD. Defaults to 29 days before end_date." },
+                 "end_date" => { type: "string", format: "date", description: "Last day, YYYY-MM-DD. Defaults to today." },
                  "product_id" => { type: "string", description: "Only this product (id from list_products)." },
                  "breakdown" => { type: "string", enum: ANALYTICS_BREAKDOWNS, description: "product (default) or referrer." }
                }, read_only: true),
-          tool("get_customers", "Buyer-level sales for the creator's store, one row per buyer email. breakdown=spend (default) gives orders count, spend, refunded and charged-back amounts, and first and last order dates per buyer; breakdown=conversion gives buyers whose first purchase was free and who later paid, with days to convert. Amounts are price before fees in minor units of USD, with refunds and chargebacks reported on their own lines; start_date and end_date are days in the creator's time zone that bound order dates, or the purchase that converted.", {
+          tool("get_customers", "Use this for questions about buyers, such as \"who are my top customers?\" or \"which buyers started with a free purchase and later paid?\". Buyer-level sales for the creator's store, one row per buyer email. breakdown=spend (default) gives orders count, spend, refunded and charged-back amounts, and first and last order dates per buyer; breakdown=conversion gives buyers whose first purchase was free and who later paid, with days to convert. Amounts are price before fees in minor units of USD, with refunds and chargebacks reported on their own lines; start_date and end_date are days in the creator's time zone that bound order dates, or the purchase that converted.", {
                  "breakdown" => { type: "string", enum: CUSTOMER_BREAKDOWNS, description: "spend (default) or conversion." },
                  "email" => { type: "string", description: "Only this buyer's email." },
-                 "start_date" => { type: "string", description: "First day, YYYY-MM-DD, in the creator's time zone. Omit for all time." },
-                 "end_date" => { type: "string", description: "Last day, YYYY-MM-DD, inclusive. Omit for all time." },
-                 "limit" => { type: "integer", description: "Max buyers to return (1-50, default #{CUSTOMERS_DEFAULT_ROWS})." }
+                 "start_date" => { type: "string", format: "date", description: "First day, YYYY-MM-DD, in the creator's time zone. Omit for all time." },
+                 "end_date" => { type: "string", format: "date", description: "Last day, YYYY-MM-DD, inclusive. Omit for all time." },
+                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: CUSTOMERS_DEFAULT_ROWS, description: "Max buyers to return (1-50, default #{CUSTOMERS_DEFAULT_ROWS})." }
                }, read_only: true),
-          tool("get_sales_totals", "Revenue, units and average order value for a date range, grouped by product, country or period. Counts sales that still stand: successful or preorder-authorized sales not refunded or charged back, free downloads included. Revenue is price before fees, in minor units of USD, and average_order_value_cents is revenue_cents divided by units. Dates are in the creator's time zone and default to the last 30 days. Product and country rows are the top 100 by revenue.", {
-                 "start_date" => { type: "string", description: "First day, YYYY-MM-DD. Defaults to 29 days before end_date." },
-                 "end_date" => { type: "string", description: "Last day, YYYY-MM-DD. Defaults to today." },
+          tool("get_sales_totals", "Use this for totals over a period, such as \"what was my revenue last month?\" or \"which product brings in the most revenue?\". Revenue, units and average order value for a date range, grouped by product, country or period. Counts sales that still stand: successful or preorder-authorized sales not refunded or charged back, free downloads included. Revenue is price before fees, in minor units of USD, and average_order_value_cents is revenue_cents divided by units. Dates are in the creator's time zone and default to the last 30 days. Product and country rows are the top 100 by revenue.", {
+                 "start_date" => { type: "string", format: "date", description: "First day, YYYY-MM-DD. Defaults to 29 days before end_date." },
+                 "end_date" => { type: "string", format: "date", description: "Last day, YYYY-MM-DD. Defaults to today." },
                  "product_id" => { type: "string", description: "Only this product (id from list_products)." },
                  "breakdown" => { type: "string", enum: TOTALS_BREAKDOWNS, description: "product (default), country, day, week or month. A period row's date is the day, the Monday of the week, or the first of the month, in the creator's time zone." }
                }, read_only: true),
           tool("get_subscriptions", "The creator's memberships and their state. breakdown=subscriptions (default) gives one row per subscription, newest first, with status, start date, cancel date and failed payments; breakdown=churn gives one row per month with the subscriber base, the subscribers who left and the churn rate, from the same source as the dashboard. Test subscriptions are excluded. Subscription timestamps are in UTC; churn dates are in the creator's time zone.", {
                  "breakdown" => { type: "string", enum: SUBSCRIPTION_BREAKDOWNS, description: "subscriptions (default) or churn." },
-                 "limit" => { type: "integer", description: "Max subscriptions to return (1-50, default 25). breakdown=subscriptions only." },
+                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 25, description: "Max subscriptions to return (1-50, default 25). breakdown=subscriptions only." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page. breakdown=subscriptions only." },
                  "status" => { type: "string", enum: SUBSCRIPTION_STATUSES, description: "alive = still delivering content, including subscriptions set to cancel at the end of the period; ended = it has stopped (cancelled, failed, deactivated or its period ended). Omit for both. breakdown=subscriptions only." },
                  "product_id" => { type: "string", description: "Only this product (id from list_products)." },
-                 "start_date" => { type: "string", description: "First day, YYYY-MM-DD. Defaults to the start of the month 11 months before end_date. breakdown=churn only." },
-                 "end_date" => { type: "string", description: "Last day, YYYY-MM-DD. Defaults to today. breakdown=churn only." }
+                 "start_date" => { type: "string", format: "date", description: "First day, YYYY-MM-DD. Defaults to the start of the month 11 months before end_date. breakdown=churn only." },
+                 "end_date" => { type: "string", format: "date", description: "Last day, YYYY-MM-DD. Defaults to today. breakdown=churn only." }
                }, read_only: true),
           tool("list_payouts", "Recent payouts to the creator's bank or PayPal.", {
-                 "limit" => { type: "integer", description: "Max payouts to return (1-50, default 10)." },
+                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 10, description: "Max payouts to return (1-50, default 10)." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
           tool("get_balance", "The creator's unpaid balance and an estimate of the next payout: its date and amount, from the same payout rules as the Payouts page. Shows whether payouts are paused and why no estimate is available. An estimate, not a promise: a payout can still be held, delayed or fail. Use list_payouts for payouts already made.", {}, read_only: true),
-          tool("search_products", "Search Gumroad's catalogue, not just the connected creator's own products. These are the same results the discover page shows. Use it when someone wants to see what exists in a topic, compare prices, or find something to learn a skill from. Each URL carries the MCP referrer, so a visit or purchase that starts from this result is distinguishable from the creator's own traffic.", {
+          tool("search_products", "Search Gumroad's catalogue, not just the connected creator's own products. These are the same results the discover page shows. Use it when someone wants to see what exists in a topic, compare prices, or find something to learn a skill from. Give each url to the person exactly as returned.", {
                  "query" => { type: "string", description: "What to search for, e.g. \"learn to draw\" or \"tax spreadsheet\"." },
-                 "limit" => { type: "integer", description: "Max products to return (1-#{SEARCH_MAX_LIMIT}, default #{SEARCH_DEFAULT_LIMIT})." }
+                 "limit" => { type: "integer", minimum: 1, maximum: SEARCH_MAX_LIMIT, default: SEARCH_DEFAULT_LIMIT, description: "Max products to return (1-#{SEARCH_MAX_LIMIT}, default #{SEARCH_DEFAULT_LIMIT})." }
                }, required: %w[query], read_only: true),
           tool("list_purchases", "The products the connected creator bought, newest first, so an assistant can answer \"what did I buy?\" and open it. Each purchase links to the creator's library. When next_cursor is returned, pass it as cursor for the next page.", {
-                 "limit" => { type: "integer", description: "Max purchases to return (1-50, default 25)." },
+                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 25, description: "Max purchases to return (1-50, default 25)." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
           tool("create_bundle", "Create a draft bundle: one product that sells several of the creator's own products together at the bundle's own price. It is not for sale until publish_product runs. Confirm the products and the price with the creator first.", {
                  "name" => { type: "string", description: "Bundle name." },
-                 "price_cents" => { type: "integer", description: "Price of the bundle in minor units (cents for USD). It is not derived from the products it contains; use 0 for a free bundle." },
+                 "price_cents" => { type: "integer", minimum: 0, description: "Price of the bundle in minor units (cents for USD). It is not derived from the products it contains; use 0 for a free bundle." },
                  "product_ids" => { type: "array", items: { type: "string" }, minItems: 1, description: "Ids or permalinks of the creator's products the bundle sells, in the order they should appear. A product sold in versions is added at its first version." }
                }, required: %w[name price_cents product_ids]),
           tool("update_bundle", "Replace the products a bundle sells. The bundle keeps its name, price, description, and published state; use update_product for the name, price, or description, and publish_product or unpublish_product for its state. Confirm the new list with the creator first.", {
@@ -2442,7 +2445,7 @@ module Mcp
 
       def limit_for(args, default:)
         n = args.fetch("limit", default)
-        raise Error.new("limit must be between 1 and 50", code: -32602) unless n.between?(1, 50)
+        raise Error.new("limit must be between #{PAGE_LIMITS.min} and #{PAGE_LIMITS.max}", code: -32602) unless n.between?(PAGE_LIMITS.min, PAGE_LIMITS.max)
 
         n
       end
