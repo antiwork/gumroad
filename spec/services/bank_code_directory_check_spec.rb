@@ -136,12 +136,13 @@ describe BankCodeDirectoryCheck do
       end
 
       it "fails open on an unrelated rejection of the account number" do
-        allow(Stripe::Token).to receive(:create).and_raise(
+        expect(Stripe::Token).to receive(:create).and_raise(
           stripe_rejection(code: "account_number_invalid", param: "bank_account[account_number]", message: "Invalid account number")
         )
         allow(Rails.logger).to receive(:warn)
 
         expect(described_class.rejection_for(bank_account)).to be_nil
+        expect(Rails.logger).to have_received(:warn).with(/failed open.*Invalid account number/)
       end
     end
 
