@@ -127,6 +127,10 @@ class UpdatePayoutMethod
       baseline_active_bank_id = user.active_bank_account&.id
       credit_card, error = prepare_credit_card
       return error if error
+    elsif unsavable_bank_account_params?
+      # Answering success here would show "Thanks! You're all set." with no bank account saved
+      # (gumroad-private#6228).
+      return { error: :bank_account_error, data: "Your bank account wasn't saved. Reload the page and enter your details again." }
     elsif bank_account_params_present? && params[:bank_account][:account_number].present?
       # Built and checked against Stripe's directory before the lock, so a slow Stripe answer holds
       # up this request rather than the row.
@@ -160,6 +164,24 @@ class UpdatePayoutMethod
       params[:bank_account].present? &&
         params[:bank_account][:type].present? &&
         (params[:bank_account][:account_holder_full_name].present? || params[:bank_account][:account_number].present?)
+    end
+
+    # Bank details that name no account type cannot be saved: an account number, or a holder name that
+    # would only rename an account already on file. Answering success for them stored nothing. A holder
+    # name that simply repeats the stored name stores nothing either, so let the rest of the save go on:
+    # the page sends that stored name whenever it cannot derive the account type (gumroad-private#6228).
+    def unsavable_bank_account_params?
+      bank_account = params[:bank_account]
+      return false if bank_account.blank? || bank_account[:type].present?
+      return true if bank_account[:account_number].present?
+
+      holder_name = bank_account[:account_holder_full_name]
+      return false if holder_name.blank?
+
+      current_active = user.active_bank_account
+      return true if current_active.blank? || current_active.is_a?(CardBankAccount)
+
+      holder_name != current_active.account_holder_full_name
     end
 
     def prepare_credit_card
@@ -234,7 +256,12 @@ class UpdatePayoutMethod
 
     def process_holder_name_update
       current_active = user.active_bank_account
-      return { success: true } if current_active.blank? || current_active.is_a?(CardBankAccount)
+      # A name without an account number can only edit a bank account already on file. With none on
+      # file (or only a debit card), nothing would be saved, and answering success here showed the
+      # seller "Thanks! You're all set." with no payout method behind it (gumroad-private#6228).
+      if current_active.blank? || current_active.is_a?(CardBankAccount)
+        return { error: :bank_account_error, data: "Please enter your account number.", field: :account_number }
+      end
 
       current_active.account_holder_full_name = params[:bank_account][:account_holder_full_name]
       return bank_account_error_for(current_active) unless current_active.save

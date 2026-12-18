@@ -85,6 +85,55 @@ describe UpdatePayoutMethod do
     describe "updating only the account holder name" do
       let(:user) { create(:named_user) }
 
+      # gumroad-private#6228: a name alone saves nothing when there is no bank account to rename.
+      it "asks for the account number when the seller has no bank account on file" do
+        params = ActionController::Parameters.new(bank_account: { type: VietnamBankAccount.name, account_holder_full_name: "Test Seller" })
+
+        expect(described_class.new(user_params: params, seller: user).process).to eq(
+          error: :bank_account_error, data: "Please enter your account number.", field: :account_number
+        )
+        expect(user.bank_accounts.alive).to be_empty
+      end
+
+      it "asks for the account number when the seller has only a debit card on file", :vcr do
+        create(:card_bank_account, user:)
+        params = ActionController::Parameters.new(bank_account: { type: AchAccount.name, account_holder_full_name: "Test Seller" })
+
+        expect(described_class.new(user_params: params, seller: user).process).to include(error: :bank_account_error, field: :account_number)
+      end
+
+      it "refuses a name with no account type when the seller has no bank account on file" do
+        params = ActionController::Parameters.new(bank_account: { account_holder_full_name: "Test Seller" })
+
+        expect(described_class.new(user_params: params, seller: user).process).to include(error: :bank_account_error)
+      end
+
+      it "refuses a name with no account type for a seller whose bank account is on file, leaving the name unchanged" do
+        bank_account = create(:ach_account, user:)
+        params = ActionController::Parameters.new(bank_account: { account_holder_full_name: "Test Seller" })
+
+        expect(described_class.new(user_params: params, seller: user).process).to include(error: :bank_account_error)
+        expect(bank_account.reload.account_holder_full_name).not_to eq("Test Seller")
+      end
+
+      it "accepts the stored holder name sent with no account type, so the rest of the save goes on" do
+        bank_account = create(:ach_account, user:)
+        params = ActionController::Parameters.new(
+          bank_account: { account_holder_full_name: bank_account.account_holder_full_name },
+          payout_frequency: "monthly"
+        )
+
+        expect(described_class.new(user_params: params, seller: user).process).to eq(success: true)
+        expect(bank_account.reload.account_holder_full_name).to eq("Gumbot Gumstein I")
+      end
+
+      it "refuses an account number with no account type" do
+        params = ActionController::Parameters.new(bank_account: { account_number: "000123456789", account_number_confirmation: "000123456789" })
+
+        expect(described_class.new(user_params: params, seller: user).process).to include(error: :bank_account_error)
+        expect(user.bank_accounts.alive).to be_empty
+      end
+
       context "when the seller is in a country that syncs holder name to Stripe" do
         let!(:bank_account) { create(:japan_bank_account, user:) }
         let!(:compliance_info) { create(:user_compliance_info, user:, country: "Japan") }

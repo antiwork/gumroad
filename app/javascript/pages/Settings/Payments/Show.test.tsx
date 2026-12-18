@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,10 +21,16 @@ vi.mock("@inertiajs/react", () => ({
     return {
       data,
       processing: false,
-      // Inertia's setData takes either one field or a partial payload; the country-change reset uses
-      // the payload form, which a field-only double drops without failing.
-      setData: (key: string | Partial<T>, value?: T[keyof T]) =>
-        setDataState((prev) => (typeof key === "object" ? { ...prev, ...key } : { ...prev, [key]: value })),
+      // Inertia's setData takes one field, a partial payload, or an updater of the previous data; the
+      // country-change reset uses the payload form, which a field-only double drops without failing.
+      setData: (key: string | Partial<T> | ((prev: T) => T), value?: T[keyof T]) =>
+        setDataState((prev) =>
+          typeof key === "function"
+            ? key(prev)
+            : typeof key === "object"
+              ? { ...prev, ...key }
+              : { ...prev, [key]: value },
+        ),
       transform: (fn: (d: T) => unknown) => {
         transformRef.current = fn;
       },
@@ -1826,5 +1832,85 @@ describe("Pause payouts switch under an internal hold", () => {
     renderHeld({ payouts_paused_by: "admin", automatic_payout_hold: null, payouts_paused_by_user: true });
 
     expect(pauseSwitch().disabled).toBe(true);
+  });
+});
+
+// gumroad-private#6228: a bank save reached the server with no account number and was answered
+// "Thanks! You're all set." with nothing stored.
+describe("bank save without an account number", () => {
+  const bankProps = (country: string, currency: string, countries: Record<string, string>) => ({
+    ...pageProps({ country_code: country, payout_currency: currency }, { country }),
+    countries,
+    bank_account_details: {
+      show_bank_account: true,
+      show_paypal: false,
+      is_a_card: false,
+      routing_number: null,
+      account_number_visual: null,
+      card: null,
+      card_data_handling_mode: null,
+      bank_account: null,
+    },
+  });
+
+  it("checks and resets the bank fields after a confirmed country change", () => {
+    mocks.usePage.mockReturnValue({ props: bankProps("TH", "thb", { TH: "Thailand", VN: "Vietnam" }) });
+    const { rerender } = render(<PaymentsPage />);
+
+    fireEvent.change(screen.getByLabelText("Account #"), { target: { value: "1234567890" } });
+    fireEvent.change(screen.getByLabelText("Country"), { target: { value: "VN" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+
+    // The server saved the country and sent the page back with it.
+    mocks.usePage.mockReturnValue({ props: bankProps("VN", "vnd", { TH: "Thailand", VN: "Vietnam" }) });
+    rerender(<PaymentsPage />);
+
+    // The form no longer holds the old digits, so the input must not show them.
+    expect(screen.getByLabelText<HTMLInputElement>("Account #").value).toBe("");
+
+    fireEvent.change(screen.getByLabelText("Bank code"), { target: { value: "01203001" } });
+    fireEvent.change(screen.getByLabelText("Pay to the order of"), { target: { value: "Test Seller" } });
+    fireEvent.change(screen.getByLabelText("Confirm account #"), { target: { value: "0000123456789" } });
+    save();
+
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Account #").getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.change(screen.getByLabelText("Account #"), { target: { value: "0000123456789" } });
+    save();
+
+    expect(mocks.put).toHaveBeenCalledTimes(2);
+    expect(mocks.put).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        bank_account: expect.objectContaining({ type: "VietnamBankAccount", account_number: "0000123456789" }),
+      }),
+    );
+  });
+
+  it("sends every bank field filled in one go", () => {
+    mocks.usePage.mockReturnValue({ props: bankProps("VN", "vnd", { VN: "Vietnam" }) });
+    render(<PaymentsPage />);
+
+    act(() => {
+      fireEvent.change(screen.getByLabelText("Bank code"), { target: { value: "01203001" } });
+      fireEvent.change(screen.getByLabelText("Pay to the order of"), { target: { value: "Test Seller" } });
+      fireEvent.change(screen.getByLabelText("Account #"), { target: { value: "0000123456789" } });
+      fireEvent.change(screen.getByLabelText("Confirm account #"), { target: { value: "0000123456789" } });
+    });
+    save();
+
+    expect(mocks.put).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        bank_account: expect.objectContaining({
+          bank_code: "01203001",
+          account_holder_full_name: "Test Seller",
+          account_number: "0000123456789",
+          account_number_confirmation: "0000123456789",
+        }),
+      }),
+    );
   });
 });
