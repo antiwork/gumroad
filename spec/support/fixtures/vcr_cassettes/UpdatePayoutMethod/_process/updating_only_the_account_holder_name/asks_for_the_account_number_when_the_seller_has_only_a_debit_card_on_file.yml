@@ -1,0 +1,407 @@
+---
+http_interactions:
+- request:
+    method: get
+    uri: https://api.stripe.com/v1/tokens/tok_visa_debit
+    body:
+      encoding: US-ASCII
+      string: ''
+    headers:
+      User-Agent:
+      - Stripe/v1 RubyBindings/12.5.0
+      Authorization:
+      - Bearer <STRIPE_API_KEY>
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Stripe-Version:
+      - '2023-10-16'
+      X-Stripe-Client-User-Agent:
+      - "<STRIPE_CLIENT_USER_AGENT>"
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Server:
+      - nginx
+      Date:
+      - Fri, 18 Dec 2026 14:56:53 GMT
+      Content-Type:
+      - application/json
+      Content-Length:
+      - '937'
+      Connection:
+      - keep-alive
+      Access-Control-Allow-Credentials:
+      - 'true'
+      Access-Control-Allow-Methods:
+      - GET, HEAD, PUT, PATCH, POST, DELETE
+      Access-Control-Allow-Origin:
+      - "*"
+      Access-Control-Expose-Headers:
+      - Request-Id, Stripe-Manage-Version, Stripe-Should-Retry, X-Stripe-External-Auth-Required,
+        X-Stripe-Privileged-Session-Required
+      Access-Control-Max-Age:
+      - '300'
+      Cache-Control:
+      - no-cache, no-store
+      Content-Security-Policy:
+      - base-uri 'none'; default-src 'none'; form-action 'none'; frame-ancestors 'none';
+        img-src 'self'; script-src 'self' 'report-sample'; style-src 'self'; worker-src
+        'none'; upgrade-insecure-requests; report-uri https://q.stripe.com/csp-violation?q=mF0s67etyO-13fTp6PpE5HnDNJafFwRgKjkA5fr4mvWeVXQZDz7_XA32Nu-ojFulLpoiM80qH-m5LsAr;
+        report-to csp
+      Report-To:
+      - '{"group":"csp","max_age":8640,"endpoints":[{"url":"https://q.stripe.com/csp-report-v2?q=mF0s67etyO-13fTp6PpE5HnDNJafFwRgKjkA5fr4mvWeVXQZDz7_XA32Nu-ojFulLpoiM80qH-m5LsAr&t=1"}],"include_subdomains":true}'
+      Reporting-Endpoints:
+      - csp="https://q.stripe.com/csp-report-v2?q=mF0s67etyO-13fTp6PpE5HnDNJafFwRgKjkA5fr4mvWeVXQZDz7_XA32Nu-ojFulLpoiM80qH-m5LsAr&t=1"
+      Request-Id:
+      - req_tveAunXDLlaBAm
+      Stripe-Notice:
+      - You are using an outdated API version (2023-10-16). We recommend upgrading
+        to the latest API version, 2026-11-18.endive. See https://docs.stripe.com/upgrades
+      Stripe-Version:
+      - '2023-10-16'
+      Vary:
+      - Origin
+      X-Stripe-Priority-Routing-Enabled:
+      - 'true'
+      X-Stripe-Routing-Context-Priority-Tier:
+      - api-testmode
+      X-Wc:
+      - 3c3
+      Strict-Transport-Security:
+      - max-age=63072000; includeSubDomains; preload
+    body:
+      encoding: UTF-8
+      string: |-
+        {
+          "id": "tok_1Uo2aXIBOqvOFDrflxmU4HKj",
+          "object": "token",
+          "card": {
+            "id": "card_1Uo2aXIBOqvOFDrfdsu0sLTY",
+            "object": "card",
+            "address_city": null,
+            "address_country": null,
+            "address_line1": null,
+            "address_line1_check": null,
+            "address_line2": null,
+            "address_state": null,
+            "address_zip": null,
+            "address_zip_check": null,
+            "brand": "Visa",
+            "country": "US",
+            "currency": "usd",
+            "cvc_check": "unchecked",
+            "dynamic_last4": null,
+            "email": null,
+            "exp_month": 12,
+            "exp_year": 2027,
+            "fingerprint": "ZKA785EqNIB6mi55",
+            "funding": "debit",
+            "last4": "5556",
+            "metadata": {},
+            "name": null,
+            "networks": {
+              "preferred": null
+            },
+            "phone": null,
+            "regulated_status": "unregulated",
+            "tokenization_method": null,
+            "wallet": null
+          },
+          "client_ip": null,
+          "created": 1797605813,
+          "livemode": false,
+          "type": "card",
+          "used": false
+        }
+  recorded_at: Fri, 18 Dec 2026 14:56:53 GMT
+- request:
+    method: get
+    uri: https://api.stripe.com/v1/tokens/tok_1Uo2aXIBOqvOFDrflxmU4HKj
+    body:
+      encoding: US-ASCII
+      string: ''
+    headers:
+      User-Agent:
+      - Stripe/v1 RubyBindings/12.5.0
+      Authorization:
+      - Bearer <STRIPE_API_KEY>
+      Content-Type:
+      - application/x-www-form-urlencoded
+      X-Stripe-Client-Telemetry:
+      - '{"last_request_metrics":{"request_id":"req_tveAunXDLlaBAm","request_duration_ms":227}}'
+      Stripe-Version:
+      - '2023-10-16'
+      X-Stripe-Client-User-Agent:
+      - "<STRIPE_CLIENT_USER_AGENT>"
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Server:
+      - nginx
+      Date:
+      - Fri, 18 Dec 2026 14:56:53 GMT
+      Content-Type:
+      - application/json
+      Content-Length:
+      - '937'
+      Connection:
+      - keep-alive
+      Access-Control-Allow-Credentials:
+      - 'true'
+      Access-Control-Allow-Methods:
+      - GET, HEAD, PUT, PATCH, POST, DELETE
+      Access-Control-Allow-Origin:
+      - "*"
+      Access-Control-Expose-Headers:
+      - Request-Id, Stripe-Manage-Version, Stripe-Should-Retry, X-Stripe-External-Auth-Required,
+        X-Stripe-Privileged-Session-Required
+      Access-Control-Max-Age:
+      - '300'
+      Cache-Control:
+      - no-cache, no-store
+      Content-Security-Policy:
+      - base-uri 'none'; default-src 'none'; form-action 'none'; frame-ancestors 'none';
+        img-src 'self'; script-src 'self' 'report-sample'; style-src 'self'; worker-src
+        'none'; upgrade-insecure-requests; report-uri https://q.stripe.com/csp-violation?q=bvPowY-bUxXyY8lMNolsun3cz8kcOFXrQDIZYSqxwve9YnFi-4C8i0IN5JLaXHwqYpWuH7XbeOxoNNdk;
+        report-to csp
+      Report-To:
+      - '{"group":"csp","max_age":8640,"endpoints":[{"url":"https://q.stripe.com/csp-report-v2?q=bvPowY-bUxXyY8lMNolsun3cz8kcOFXrQDIZYSqxwve9YnFi-4C8i0IN5JLaXHwqYpWuH7XbeOxoNNdk&t=1"}],"include_subdomains":true}'
+      Reporting-Endpoints:
+      - csp="https://q.stripe.com/csp-report-v2?q=bvPowY-bUxXyY8lMNolsun3cz8kcOFXrQDIZYSqxwve9YnFi-4C8i0IN5JLaXHwqYpWuH7XbeOxoNNdk&t=1"
+      Request-Id:
+      - req_TaZE1qcMM8fhFM
+      Stripe-Notice:
+      - You are using an outdated API version (2023-10-16). We recommend upgrading
+        to the latest API version, 2026-11-18.endive. See https://docs.stripe.com/upgrades
+      Stripe-Version:
+      - '2023-10-16'
+      Vary:
+      - Origin
+      X-Stripe-Priority-Routing-Enabled:
+      - 'true'
+      X-Stripe-Routing-Context-Priority-Tier:
+      - api-testmode
+      X-Wc:
+      - 3c3
+      Strict-Transport-Security:
+      - max-age=63072000; includeSubDomains; preload
+    body:
+      encoding: UTF-8
+      string: |-
+        {
+          "id": "tok_1Uo2aXIBOqvOFDrflxmU4HKj",
+          "object": "token",
+          "card": {
+            "id": "card_1Uo2aXIBOqvOFDrfdsu0sLTY",
+            "object": "card",
+            "address_city": null,
+            "address_country": null,
+            "address_line1": null,
+            "address_line1_check": null,
+            "address_line2": null,
+            "address_state": null,
+            "address_zip": null,
+            "address_zip_check": null,
+            "brand": "Visa",
+            "country": "US",
+            "currency": "usd",
+            "cvc_check": "unchecked",
+            "dynamic_last4": null,
+            "email": null,
+            "exp_month": 12,
+            "exp_year": 2027,
+            "fingerprint": "ZKA785EqNIB6mi55",
+            "funding": "debit",
+            "last4": "5556",
+            "metadata": {},
+            "name": null,
+            "networks": {
+              "preferred": null
+            },
+            "phone": null,
+            "regulated_status": "unregulated",
+            "tokenization_method": null,
+            "wallet": null
+          },
+          "client_ip": null,
+          "created": 1797605813,
+          "livemode": false,
+          "type": "card",
+          "used": false
+        }
+  recorded_at: Fri, 18 Dec 2026 14:56:53 GMT
+- request:
+    method: post
+    uri: https://api.stripe.com/v1/customers
+    body:
+      encoding: UTF-8
+      string: description=&card=tok_1Uo2aXIBOqvOFDrflxmU4HKj&expand[0]=sources
+    headers:
+      User-Agent:
+      - Stripe/v1 RubyBindings/12.5.0
+      Authorization:
+      - Bearer <STRIPE_API_KEY>
+      Content-Type:
+      - application/x-www-form-urlencoded
+      X-Stripe-Client-Telemetry:
+      - '{"last_request_metrics":{"request_id":"req_TaZE1qcMM8fhFM","request_duration_ms":160}}'
+      Idempotency-Key:
+      - 8f6c3bac-4b13-40dc-b4f3-1380da14a826
+      Stripe-Version:
+      - '2023-10-16'
+      X-Stripe-Client-User-Agent:
+      - "<STRIPE_CLIENT_USER_AGENT>"
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Server:
+      - nginx
+      Date:
+      - Fri, 18 Dec 2026 14:56:54 GMT
+      Content-Type:
+      - application/json
+      Content-Length:
+      - '1713'
+      Connection:
+      - keep-alive
+      Access-Control-Allow-Credentials:
+      - 'true'
+      Access-Control-Allow-Methods:
+      - GET, HEAD, PUT, PATCH, POST, DELETE
+      Access-Control-Allow-Origin:
+      - "*"
+      Access-Control-Expose-Headers:
+      - Request-Id, Stripe-Manage-Version, Stripe-Should-Retry, X-Stripe-External-Auth-Required,
+        X-Stripe-Privileged-Session-Required
+      Access-Control-Max-Age:
+      - '300'
+      Cache-Control:
+      - no-cache, no-store
+      Content-Security-Policy:
+      - base-uri 'none'; default-src 'none'; form-action 'none'; frame-ancestors 'none';
+        img-src 'self'; script-src 'self' 'report-sample'; style-src 'self'; worker-src
+        'none'; upgrade-insecure-requests; report-uri https://q.stripe.com/csp-violation?q=bvPowY-bUxXyY8lMNolsun3cz8kcOFXrQDIZYSqxwve9YnFi-4C8i0IN5JLaXHwqYpWuH7XbeOxoNNdk;
+        report-to csp
+      Idempotency-Key:
+      - 8f6c3bac-4b13-40dc-b4f3-1380da14a826
+      Original-Request:
+      - req_c3ytbqPK9uz9On
+      Report-To:
+      - '{"group":"csp","max_age":8640,"endpoints":[{"url":"https://q.stripe.com/csp-report-v2?q=bvPowY-bUxXyY8lMNolsun3cz8kcOFXrQDIZYSqxwve9YnFi-4C8i0IN5JLaXHwqYpWuH7XbeOxoNNdk&t=1"}],"include_subdomains":true}'
+      Reporting-Endpoints:
+      - csp="https://q.stripe.com/csp-report-v2?q=bvPowY-bUxXyY8lMNolsun3cz8kcOFXrQDIZYSqxwve9YnFi-4C8i0IN5JLaXHwqYpWuH7XbeOxoNNdk&t=1"
+      Request-Id:
+      - req_c3ytbqPK9uz9On
+      Stripe-Notice:
+      - '2 notices for this request: (1) Legacy card and sources integrations are
+        deprecated. Migrate to PaymentMethods and PaymentIntents to maintain support
+        and access modern payment features. Consult the PaymentIntents transitioning
+        guides: https://docs.stripe.com/payments/payment-intents/migration and PaymentMethods
+        transitioning guide https://docs.stripe.com/payments/payment-methods/transitioning#compatibility
+        to update your integrations. (2) You are using an outdated API version (2023-10-16).
+        We recommend upgrading to the latest API version, 2026-11-18.endive. See https://docs.stripe.com/upgrades'
+      Stripe-Should-Retry:
+      - 'false'
+      Stripe-Version:
+      - '2023-10-16'
+      Vary:
+      - Origin
+      X-Stripe-Priority-Routing-Enabled:
+      - 'true'
+      X-Stripe-Routing-Context-Priority-Tier:
+      - api-testmode
+      X-Wc:
+      - 3c3
+      Strict-Transport-Security:
+      - max-age=63072000; includeSubDomains; preload
+    body:
+      encoding: UTF-8
+      string: |-
+        {
+          "id": "cus_Vpi0VcpWfmioXT",
+          "object": "customer",
+          "address": null,
+          "balance": 0,
+          "created": 1797605813,
+          "currency": null,
+          "customer_account": null,
+          "default_source": "card_1Uo2aXIBOqvOFDrfdsu0sLTY",
+          "delinquent": false,
+          "description": null,
+          "discount": null,
+          "email": null,
+          "invoice_prefix": "JFVNO72N",
+          "invoice_settings": {
+            "custom_fields": null,
+            "default_payment_method": null,
+            "footer": null,
+            "rendering_options": null
+          },
+          "livemode": false,
+          "metadata": {},
+          "name": null,
+          "next_invoice_sequence": 1,
+          "phone": null,
+          "preferred_locales": [],
+          "shipping": null,
+          "sources": {
+            "object": "list",
+            "data": [
+              {
+                "id": "card_1Uo2aXIBOqvOFDrfdsu0sLTY",
+                "object": "card",
+                "address_city": null,
+                "address_country": null,
+                "address_line1": null,
+                "address_line1_check": null,
+                "address_line2": null,
+                "address_state": null,
+                "address_zip": null,
+                "address_zip_check": null,
+                "allow_redisplay": "unspecified",
+                "brand": "Visa",
+                "country": "US",
+                "customer": "cus_Vpi0VcpWfmioXT",
+                "cvc_check": "pass",
+                "dynamic_last4": null,
+                "email": null,
+                "exp_month": 12,
+                "exp_year": 2027,
+                "fingerprint": "ZKA785EqNIB6mi55",
+                "funding": "debit",
+                "last4": "5556",
+                "metadata": {},
+                "name": null,
+                "phone": null,
+                "regulated_status": "unregulated",
+                "tokenization_method": null,
+                "wallet": null
+              }
+            ],
+            "has_more": false,
+            "total_count": 1,
+            "url": "/v1/customers/cus_Vpi0VcpWfmioXT/sources"
+          },
+          "tax_exempt": "none",
+          "test_clock": null
+        }
+  recorded_at: Fri, 18 Dec 2026 14:56:54 GMT
+recorded_with: VCR 6.2.0

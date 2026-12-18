@@ -95,9 +95,8 @@ describe UpdatePayoutMethod do
         expect(user.bank_accounts.alive).to be_empty
       end
 
-      it "asks for the account number when the seller has only a debit card on file" do
-        card_account = CardBankAccount.new(user:)
-        allow(user).to receive(:active_bank_account).and_return(card_account)
+      it "asks for the account number when the seller has only a debit card on file", :vcr do
+        create(:card_bank_account, user:)
         params = ActionController::Parameters.new(bank_account: { type: AchAccount.name, account_holder_full_name: "Test Seller" })
 
         expect(described_class.new(user_params: params, seller: user).process).to include(error: :bank_account_error, field: :account_number)
@@ -109,11 +108,12 @@ describe UpdatePayoutMethod do
         expect(described_class.new(user_params: params, seller: user).process).to include(error: :bank_account_error)
       end
 
-      it "keeps accepting a name with no account type for a seller whose bank account is on file" do
-        create(:ach_account, user:)
+      it "refuses a name with no account type for a seller whose bank account is on file, leaving the name unchanged" do
+        bank_account = create(:ach_account, user:)
         params = ActionController::Parameters.new(bank_account: { account_holder_full_name: "Test Seller" })
 
-        expect(described_class.new(user_params: params, seller: user).process).to eq(success: true)
+        expect(described_class.new(user_params: params, seller: user).process).to include(error: :bank_account_error)
+        expect(bank_account.reload.account_holder_full_name).not_to eq("Test Seller")
       end
 
       it "refuses an account number with no account type" do

@@ -166,15 +166,13 @@ class UpdatePayoutMethod
         (params[:bank_account][:account_holder_full_name].present? || params[:bank_account][:account_number].present?)
     end
 
-    # Bank details that name no account type cannot be saved: an account number, or a holder name for a
-    # seller with no bank account on file to rename.
+    # Bank details that name no account type cannot be saved: an account number, or a holder name that
+    # would only rename an account already on file. Answering success for them stored nothing.
     def unsavable_bank_account_params?
       bank_account = params[:bank_account]
       return false if bank_account.blank? || bank_account[:type].present?
-      return true if bank_account[:account_number].present?
 
-      bank_account[:account_holder_full_name].present? &&
-        (user.active_bank_account.blank? || user.active_bank_account.is_a?(CardBankAccount))
+      bank_account[:account_number].present? || bank_account[:account_holder_full_name].present?
     end
 
     def prepare_credit_card

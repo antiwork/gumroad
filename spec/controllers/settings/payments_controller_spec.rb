@@ -234,6 +234,18 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    describe "bank details that cannot be saved, from a seller with a bank account on file" do
+      it "refuses a holder name sent without an account type instead of answering success" do
+        bank_account = create(:ach_account, user:)
+
+        put :update, params: { user: params, bank_account: { account_holder_full_name: "Synthetic Holder" } }
+
+        expect(flash[:notice]).to be_blank
+        expect(session[:inertia_errors][:base]).to eq(["We couldn't read your bank account details. Please reload the page and enter them again."])
+        expect(bank_account.reload.account_holder_full_name).not_to eq("Synthetic Holder")
+      end
+    end
+
     describe "US outlying area handling (issue #394)" do
       def expect_territory_rejection_error
         expect(session[:inertia_errors][:base]).to include(
