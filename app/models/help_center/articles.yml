@@ -683,5 +683,5 @@
 - id: 362
   slug: "362-sell-an-online-course"
   title: "How to sell an online course"
-  description: "Sell an online course on Gumroad. Create a Course or tutorial product, add each lesson as a content page, set a price, and publish."
+  description: "Create a Course or tutorial product, add each lesson as a page on the Content tab, set a price, and publish."
   category_id: <%= HelpCenter::Category::ADD_A_PRODUCT.id %>
