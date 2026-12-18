@@ -25,7 +25,7 @@ Queries run in the production console containers: the allocations of gumroad-pri
 echo 'puts User.count' | .claude/skills/gumroad-prod-console/scripts/prod_query.sh
 ```
 
-Multi-line queries: write a temp `.rb` file, pass its path. Bash tool timeout is ~120s — wrap slow queries in `WithMaxExecutionTime.timeout_queries(seconds: 30) { ... }`. Queries run against the read replica (`DATABASE_WORKER_REPLICA1_HOST` by default).
+For a multi-line query, write a temporary `.rb` file. Pass its path to the script. Queries use the read replica (`DATABASE_WORKER_REPLICA1_HOST` by default).
 
 Follow-up queries are cheap — start scoped (one record, one field), then drill in as the investigation clarifies. Avoid the urge to return everything in a single large query.
 
@@ -33,7 +33,9 @@ Warm hops: `prod_query.sh` multiplexes SSH to the bastion (`ControlPersist`) and
 
 Persistent runner: the first replica-default query on a host boots a long-lived `rails runner` loop (`scripts/prod_runner_loop.rb`) inside the console container; later queries are spooled to it and skip Rails boot entirely (~1s warm vs ~14s one-shot). The loop forks per query, keeps stdout/stderr separate, idles out after 30 minutes without work, and is replaced automatically when the local `prod_runner_loop.rb` changes. Non-default `PROD_DB_HOST_VAR` sessions (primary writes) always take the one-shot path; `PROD_NO_RUNNER_LOOP=1` opts out.
 
-The container stops a query after `PROD_QUERY_TIMEOUT` seconds (default 290). Each MySQL `SELECT` has the shorter of this limit and the session limit (normally 300 seconds). Keep `PROD_QUERY_TIMEOUT` at or below 290 to use the runner loop. Longer queries start a separate Rails process.
+The container stops a query after `PROD_QUERY_TIMEOUT` seconds (default 290). Each MySQL `SELECT` has the shorter of this limit and the session limit (normally 300 seconds). Keep `PROD_QUERY_TIMEOUT` at or below 290 to use the runner loop. Higher values start a separate Rails process.
+
+If MySQL cannot set the limit, the script stops before it runs your code. Use `PROD_QUERY_TIMEOUT=30` for a 30-second query. Avoid `WithMaxExecutionTime.timeout_queries` in console scripts because it can raise the session limit.
 
 If you set an outer timeout, allow time for selection (`PROD_SELECT_BUDGET`), up to 420 seconds in the queue, and query execution. Leave extra time for Rails startup, SSH and a possible one-shot fallback. The query timer starts when Rails runs the code. Killing the client does not cancel a remote query.
 

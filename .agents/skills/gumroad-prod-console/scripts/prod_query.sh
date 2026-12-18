@@ -463,7 +463,7 @@ end
 # MySQL uses zero for an unlimited session. Keep any stricter limit on each connection.
 ActiveRecord::Base.connection.execute('SET SESSION max_execution_time =
   CAST(LEAST(COALESCE(NULLIF(@@session.max_execution_time, 0), ${PROD_QUERY_TIMEOUT}000), ${PROD_QUERY_TIMEOUT}000) AS UNSIGNED)
-') rescue warn('Could not set the MySQL time limit.')"
+')"
 ruby_code="$(grep -v '^# frozen_string_literal' "$redis_guard")
 $query_limits
 $ruby_code"
