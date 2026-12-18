@@ -50,7 +50,7 @@ class Subscription::RestartAtCheckoutService
         price_range: perceived_price_cents,
         perceived_price_cents: perceived_price_cents,
         perceived_upgrade_price_cents: perceived_price_cents,
-        quantity: params[:quantity]&.to_i.presence || subscription.original_purchase.quantity,
+        quantity: requested_quantity || subscription.original_purchase.quantity,
         use_existing_card: use_existing_card?,
         card_data_handling_mode: params[:card_data_handling_mode],
         stripe_payment_method_id: params[:stripe_payment_method_id],
@@ -63,6 +63,15 @@ class Subscription::RestartAtCheckoutService
         submitted_pre_discount_price_cents: params[:submitted_pre_discount_price_cents],
         once_per_cart_discount_allocation: params[:once_per_cart_discount_allocation],
       }.compact
+    end
+
+    # Checkout (Order::CreateService#build_purchase_params) sends the chosen quantity inside
+    # `params[:purchase]`, next to the perceived price it was priced at. Falling back to the original
+    # purchase's quantity there would check a one-seat price against a multi-seat floor.
+    def requested_quantity
+      quantity = params[:quantity].presence || params.dig(:purchase, :quantity).presence
+      quantity = Integer(quantity.to_s, 10, exception: false)
+      quantity if quantity&.positive?
     end
 
     def contact_info
