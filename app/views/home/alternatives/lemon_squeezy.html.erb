@@ -5,10 +5,10 @@
   rows = [
     ["Fee on your own sales",
      "10% + $0.50 per transaction, plus card processing (2.9% + $0.30) or PayPal fees.",
-     "5% + 50¢ per transaction. This base fee is lower than Gumroad's. Some payments have extra fees, such as international payments, subscriptions, and PayPal."],
+     "5% + $0.50 per transaction. This base fee is lower than Gumroad's. Some payments have extra fees, such as international payments, subscriptions, and PayPal."],
     ["High-volume rate",
      "5% + $0.50 on new direct sales once your paid sales in a calendar month reach $20,000.",
-     "None listed on its pricing page. The base fee stays 5% + 50¢."],
+     "None listed on its pricing page. The base fee stays 5% + $0.50."],
     ["Marketplace",
      "Discover, where buyers browse gumroad.com and find new creators. A flat 30% on those sales, with all processing fees included.",
      "No marketplace for buyers to discover you."],
@@ -16,7 +16,7 @@
      "None.",
      "None for payments. Email marketing is charged monthly above 500 subscribers."],
     ["Sales tax and VAT",
-     "Merchant of record. Gumroad collects and remits sales tax and VAT worldwide.",
+     "Merchant of record. Gumroad collects and pays sales tax and VAT for you, worldwide.",
      "Merchant of record. Lemon Squeezy handles tax."],
     ["Made for",
      "Creators who sell digital products, e-books, courses, and memberships.",
@@ -72,7 +72,7 @@
   <div class="accordion-container">
     <%= render partial: "home/shared/accordion_item", locals: {
       title: "Is Gumroad cheaper than Lemon Squeezy?",
-      content: "No. Lemon Squeezy's base fee is 5% + 50¢ per transaction, and some payments have extra fees. Gumroad's fee on direct sales is 10% + $0.50, plus card processing or PayPal fees. Once your paid sales in a calendar month reach $20,000, new direct sales that month are 5% + $0.50. Creators pick Gumroad for Discover and for tools built for creators, not for the lowest fee."
+      content: "No. Lemon Squeezy's base fee is 5% + $0.50 per transaction, and some payments have extra fees. Gumroad's fee on direct sales is 10% + $0.50, plus card processing or PayPal fees. Once your paid sales in a calendar month reach $20,000, new direct sales that month are 5% + $0.50. Creators pick Gumroad for Discover and for tools built for creators, not for the lowest fee."
     } %>
   </div>
   <div class="accordion-container">
@@ -90,13 +90,13 @@
   <div class="accordion-container">
     <%= render partial: "home/shared/accordion_item", locals: {
       title: "Does Gumroad handle taxes?",
-      content: "Yes. Gumroad has been a merchant of record since January 1, 2025. We collect and remit sales tax and VAT worldwide. Lemon Squeezy is also a merchant of record, so you are covered on either platform."
+      content: "Yes. Gumroad has been a merchant of record since January 1, 2025. We collect and pay sales tax and VAT for you, worldwide. Lemon Squeezy is also a merchant of record, so you are covered on either platform."
     } %>
   </div>
   <div class="accordion-container">
     <%= render partial: "home/shared/accordion_item", locals: {
       title: "How do I get paid?",
-      content: "By direct deposit or PayPal, depending on your country. #{link_to 'See all Gumroad fees', pricing_path}."
+      content: "By direct deposit or PayPal, depending on your country."
     } %>
   </div>
 </div>
