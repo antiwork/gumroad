@@ -617,12 +617,12 @@ module Mcp
                }, required: %w[code]),
           tool("update_discount_code", "Change the amount, dates, or usage limit of an existing discount code. Pass only the fields to change. A code that covers several products changes for all of them. Confirm the changes with the creator first.", {
                  "code" => { type: "string", description: "The existing code." },
-                 "product_id" => { type: "string", description: "Product id or permalink. Leave it out unless another discount code has the same name: then pass the product whose code is meant. Do not pass it for a code that covers all products." },
+                 "product_id" => { type: "string", description: "Product id or permalink. Pass it when the creator names the product that the code is for. Without it, the code is found by its name, and a code that covers all products wins over a product code with the same name." },
                  **DISCOUNT_CODE_FIELDS
                }, required: %w[code], destructive: true),
           tool("expire_discount_code", "End a discount code now so buyers can no longer use it. The code is kept and shows as expired; update_discount_code with a later expires_at reopens it. Expiring a code that has already expired changes nothing and succeeds. Confirm with the creator first.", {
                  "code" => { type: "string", description: "The existing code." },
-                 "product_id" => { type: "string", description: "Product id or permalink. Leave it out unless another discount code has the same name: then pass the product whose code is meant. Do not pass it for a code that covers all products." }
+                 "product_id" => { type: "string", description: "Product id or permalink. Pass it when the creator names the product that the code is for. Without it, the code is found by its name, and a code that covers all products wins over a product code with the same name." }
                }, required: %w[code], destructive: true),
           tool("list_emails", "The creator's emails to their audience (posts), newest first: subject, audience, state (draft, scheduled or published), and the link to edit each one in Gumroad. Workflow emails are listed by list_workflows.", {
                  "state" => { type: "string", enum: EMAIL_STATES, description: "Only emails in this state." },
@@ -2445,7 +2445,7 @@ module Mcp
 
       def limit_for(args, default:)
         n = args.fetch("limit", default)
-        raise Error.new("limit must be between #{PAGE_LIMITS.min} and #{PAGE_LIMITS.max}", code: -32602) unless n.between?(PAGE_LIMITS.min, PAGE_LIMITS.max)
+        raise Error.new("limit must be between #{PAGE_LIMITS.min} and #{PAGE_LIMITS.max}", code: -32602, loggable: true) unless n.between?(PAGE_LIMITS.min, PAGE_LIMITS.max)
 
         n
       end
