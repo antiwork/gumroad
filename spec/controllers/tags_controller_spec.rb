@@ -28,5 +28,17 @@ describe TagsController do
       get(:index)
       expect(response.parsed_body["success"]).to eq(false)
     end
+
+    it "Shows success false when text is an array" do
+      get(:index, params: { text: ["a"] })
+      expect(response).to be_successful
+      expect(response.parsed_body["success"]).to eq(false)
+    end
+
+    it "Shows success false when text is a nested hash" do
+      get(:index, params: { text: { a: "x" } })
+      expect(response).to be_successful
+      expect(response.parsed_body["success"]).to eq(false)
+    end
   end
 end
