@@ -179,6 +179,11 @@ describe Tag do
       %w[quail quokka quoll].each { |name| create(:tag, name:) }
       expect(Tag.by_text(text: "q", limit: 2).length).to eq(2)
     end
+
+    it "returns no results when text is not a string" do
+      create(:tag, name: "lemur")
+      expect(Tag.by_text(text: ["le"])).to be_empty
+    end
   end
 
   it "Flags" do

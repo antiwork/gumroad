@@ -23,6 +23,8 @@ class Tag < ApplicationRecord
   # product_taggings table. The "uses" alias is kept because the frontend
   # reads it.
   scope :by_text, lambda { |text: "", limit: 10|
+    next none unless text.is_a?(String)
+
     select("tags.*, tags.taggings_count AS uses")
       .where("tags.name LIKE ?", "#{text.downcase}%")
       .order(taggings_count: :desc, name: :asc)
