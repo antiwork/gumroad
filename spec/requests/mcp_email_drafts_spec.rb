@@ -68,13 +68,25 @@ describe "MCP email and workflow drafts" do
         .to include("id" => email.external_id, "body" => email.message)
     end
 
-    it "only reads the connected seller's drafts" do
-      foreign = create(:installment, seller: create(:user))
-      sent = create(:installment, seller: @seller, published_at: 1.day.ago)
-      scheduled = create(:scheduled_installment, seller: @seller)
+    it "reads a scheduled email and a sent email that list_emails returned" do
+      sent = create(:installment, seller: @seller, message: "<p>Sent body</p>", published_at: 1.day.ago)
+      scheduled = create(:scheduled_installment, seller: @seller, message: "<p>Scheduled body</p>")
+      listed_ids = content(call_tool("list_emails"))["emails"].pluck("id")
+      expect(listed_ids).to contain_exactly(sent.external_id, scheduled.external_id)
 
-      [foreign, sent, scheduled].each do |email|
-        expect(tool_error(call_tool("get_draft_email", { id: email.external_id }))).to be_present
+      expect(content(call_tool("get_draft_email", { id: sent.external_id })).fetch("email"))
+        .to include("state" => "published", "body" => "<p>Sent body</p>")
+      expect(content(call_tool("get_draft_email", { id: scheduled.external_id })).fetch("email"))
+        .to include("state" => "scheduled", "body" => "<p>Scheduled body</p>")
+    end
+
+    it "does not read another seller's email, a workflow email or a deleted email" do
+      foreign = create(:installment, seller: create(:user))
+      workflow_email = create(:workflow_installment, seller: @seller)
+      deleted = create(:installment, seller: @seller, published_at: 1.day.ago, deleted_at: Time.current)
+
+      [foreign, workflow_email, deleted].each do |email|
+        expect(tool_error(call_tool("get_draft_email", { id: email.external_id }))).to eq("The email was not found.")
       end
     end
   end

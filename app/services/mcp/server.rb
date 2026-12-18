@@ -615,7 +615,7 @@ module Mcp
                  "state" => { type: "string", enum: EMAIL_STATES, description: "Only emails in this state." },
                  **EMAIL_PAGE_FIELDS
                }, read_only: true),
-          tool("get_draft_email", "Read a draft email, including its saved HTML body. Use it before editing the body to preserve existing content and embedded offers.", {
+          tool("get_draft_email", "Read one of the creator's emails with its saved HTML body: a draft, a scheduled email or a sent one. Use it before editing a draft's body to preserve existing content and embedded offers.", {
                  "id" => { type: "string", description: "Email id from list_emails or create_draft_email." }
                }, required: %w[id], read_only: true),
           tool("create_draft_email", "Write a draft email to the creator's audience. It is saved as a draft and never sent or scheduled by this tool: the creator reviews it and sends it from the edit link in Gumroad.", {
@@ -1936,7 +1936,8 @@ module Mcp
 
       def tool_get_draft_email(args)
         require_scopes!(:edit_emails, :account)
-        email = find_draft_email!(args["id"])
+        # list_emails hands out the ids of scheduled and sent emails too, so this reads any of them.
+        email = find_email!(args["id"])
         { email: email_payload(email).merge(body: email.message) }
       end
 
@@ -1978,9 +1979,15 @@ module Mcp
         end
       end
 
-      def find_draft_email!(id, lock: false)
+      def find_email!(id, lock: false)
         email = Installment.owned_by_seller(user).alive.not_workflow_installment.lock(lock).find_by_external_id(id)
         raise ToolError, "The email was not found." unless email
+
+        email
+      end
+
+      def find_draft_email!(id, lock: false)
+        email = find_email!(id, lock:)
         raise ToolError, "This email is #{email.display_type}. Change it in Gumroad." unless email.display_type == Installment::DRAFT
 
         email
