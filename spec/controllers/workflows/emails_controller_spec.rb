@@ -134,6 +134,23 @@ describe Workflows::EmailsController, type: :controller, inertia: true do
       expect(flash[:notice]).to eq(Workflows::EmailsController::FLASH_WORKFLOW_UNPUBLISHED)
     end
 
+    context "when installments arrives as a hash instead of an array" do
+      it "redirects with an error instead of raising" do
+        patch :update, params: {
+          workflow_id: workflow.external_id,
+          workflow: {
+            send_to_past_customers: false,
+            save_action_name: "save",
+            installments: { "0" => "{\"message\":\"<p>hello</p>\",\"name\":\"Test Email\"}" }
+          }
+        }
+
+        expect(response).to redirect_to(workflow_emails_path(workflow.external_id))
+        expect(flash[:alert]).to eq("Installments data is required")
+        expect(workflow.installments.count).to eq(0)
+      end
+    end
+
     context "when save fails" do
       let(:errors) { workflow.errors.tap { |e| e.add(:base, "Installment message is required") } }
 
