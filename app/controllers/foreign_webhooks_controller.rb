@@ -47,6 +47,11 @@ class ForeignWebhooksController < ApplicationController
     validate_sendgrid_webhook(public_keys)
   end
 
+  # Rails' JSON parser turns a number out of Float range (1e400) into Float::INFINITY,
+  # and Sidekiq's payload encoder refuses it (JSON::GeneratorError), so the enqueue
+  # crashed with a 500. A sender posting such a body is not sending a valid event.
+  before_action :reject_non_finite_params, only: [:sendgrid, :paypal, :resend]
+
   def stripe
     if @stripe_event["id"]
       HandleStripeEventWorker.perform_async(@stripe_event.as_json)
@@ -114,6 +119,21 @@ class ForeignWebhooksController < ApplicationController
   end
 
   private
+    def reject_non_finite_params
+      return if json_serializable?(params.to_unsafe_hash)
+
+      render json: { success: false }, status: :bad_request
+    end
+
+    def json_serializable?(value)
+      case value
+      when Hash then value.all? { |k, v| json_serializable?(k) && json_serializable?(v) }
+      when Array then value.all? { |v| json_serializable?(v) }
+      when Float then value.finite?
+      else true
+      end
+    end
+
     # Resend sends a callback per event for every message we send, and a large send arrives
     # as a burst. Events we don't track no-op inside the job anyway, so discard them before
     # they cost a Redis write and a worker cycle each — and before they count toward the
