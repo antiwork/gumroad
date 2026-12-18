@@ -116,6 +116,17 @@ describe UpdatePayoutMethod do
         expect(bank_account.reload.account_holder_full_name).not_to eq("Test Seller")
       end
 
+      it "accepts the stored holder name sent with no account type, so the rest of the save goes on" do
+        bank_account = create(:ach_account, user:)
+        params = ActionController::Parameters.new(
+          bank_account: { account_holder_full_name: bank_account.account_holder_full_name },
+          payout_frequency: "monthly"
+        )
+
+        expect(described_class.new(user_params: params, seller: user).process).to eq(success: true)
+        expect(bank_account.reload.account_holder_full_name).to eq("Gumbot Gumstein I")
+      end
+
       it "refuses an account number with no account type" do
         params = ActionController::Parameters.new(bank_account: { account_number: "000123456789", account_number_confirmation: "000123456789" })
 

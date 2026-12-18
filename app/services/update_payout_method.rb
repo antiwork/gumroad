@@ -167,12 +167,21 @@ class UpdatePayoutMethod
     end
 
     # Bank details that name no account type cannot be saved: an account number, or a holder name that
-    # would only rename an account already on file. Answering success for them stored nothing.
+    # would only rename an account already on file. Answering success for them stored nothing. A holder
+    # name that simply repeats the stored name stores nothing either, so let the rest of the save go on:
+    # the page sends that stored name whenever it cannot derive the account type (gumroad-private#6228).
     def unsavable_bank_account_params?
       bank_account = params[:bank_account]
       return false if bank_account.blank? || bank_account[:type].present?
+      return true if bank_account[:account_number].present?
 
-      bank_account[:account_number].present? || bank_account[:account_holder_full_name].present?
+      holder_name = bank_account[:account_holder_full_name]
+      return false if holder_name.blank?
+
+      current_active = user.active_bank_account
+      return true if current_active.blank? || current_active.is_a?(CardBankAccount)
+
+      holder_name != current_active.account_holder_full_name
     end
 
     def prepare_credit_card
