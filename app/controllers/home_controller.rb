@@ -174,7 +174,7 @@ class HomeController < ApplicationController
     "lemon-squeezy" => {
       name: "Lemon Squeezy",
       title: "The Lemon Squeezy alternative for creators: Gumroad",
-      description: "Compare Gumroad and Lemon Squeezy: fees, taxes, payouts, and a marketplace where buyers already shop. No monthly charges on either.",
+      description: "Compare Gumroad and Lemon Squeezy: fees, taxes, and a marketplace where buyers already shop.",
     },
     "patreon" => {
       name: "Patreon",

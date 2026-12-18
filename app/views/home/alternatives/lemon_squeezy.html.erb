@@ -31,7 +31,7 @@
     ["Built for creators",
      safe_join(["Sell digital products, e-books, courses, and memberships. Let buyers pay what they want. Add affiliates. Email your customers. ", features_link, "."])],
     ["We handle the sales tax",
-     "Gumroad has been a merchant of record since January 1, 2025. We collect and remit sales tax and VAT worldwide. There are no monthly fees."]
+     "We collect and pay sales tax and VAT for you, worldwide."]
   ]
 %>
 
@@ -44,7 +44,7 @@
   <div class="relative z-10 flex flex-col items-center gap-6">
     <%= render "home/shared/button", text: "Start selling", url: signup_path %>
     <div class="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm">
-      <span>✓ No monthly charges</span>
+      <span>✓ No monthly fees</span>
       <span>✓ We handle the sales tax</span>
     </div>
   </div>
@@ -59,7 +59,7 @@
   checked: "December 2026" %>
 
 <%= render "home/alternatives/why",
-  description: "Not for the lowest fee. For the buyers, and for tools made for people who sell their own work.",
+  description: "For the buyers on Discover, and for tools made for people who sell their own work.",
   reasons: reasons %>
 
 <div class="mx-auto my-16 max-w-6xl px-8 md:my-24 md:px-28 md:text-center lg:my-32">
@@ -96,7 +96,7 @@
   <div class="accordion-container">
     <%= render partial: "home/shared/accordion_item", locals: {
       title: "How do I get paid?",
-      content: "By direct deposit or PayPal. The options vary by country. There are no monthly fees. See our #{link_to 'pricing page', pricing_path} for all fees."
+      content: "By direct deposit or PayPal, depending on your country. #{link_to 'See all Gumroad fees', pricing_path}."
     } %>
   </div>
 </div>

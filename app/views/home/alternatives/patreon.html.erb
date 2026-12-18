@@ -5,7 +5,7 @@
   rows = [
     ["Fee on your own sales",
      "10% + $0.50 per transaction, plus card processing (2.9% + $0.30) or PayPal fees. 5% + $0.50 on new direct sales once your paid sales in a calendar month reach $20,000.",
-     "10% of income for new creators, plus payment processing, currency conversion, and payout fees, and taxes."],
+     "10% of income for new creators. Payment processing, currency conversion, payout fees, and taxes are extra."],
     ["What you can sell",
      "Memberships and subscriptions, plus one-time digital products, courses, and e-books. Buyers can pay what they want.",
      "Built around memberships, monthly and annual."],
@@ -28,7 +28,7 @@
     ["Let buyers pay what they want",
      safe_join(["Set a minimum price and let buyers choose to pay more. Add affiliates. Email your customers. ", features_link, "."])],
     ["We handle the sales tax",
-     "Gumroad has been a merchant of record since January 1, 2025. We collect and remit sales tax and VAT worldwide. There are no monthly fees."]
+     "We collect and pay sales tax and VAT for you, worldwide."]
   ]
 %>
 
@@ -41,7 +41,7 @@
   <div class="relative z-10 flex flex-col items-center gap-6">
     <%= render "home/shared/button", text: "Start selling", url: signup_path %>
     <div class="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm">
-      <span>✓ No monthly charges</span>
+      <span>✓ No monthly fees</span>
       <span>✓ We handle the sales tax</span>
     </div>
   </div>
@@ -69,7 +69,7 @@
   <div class="accordion-container">
     <%= render partial: "home/shared/accordion_item", locals: {
       title: "Is Gumroad cheaper than Patreon?",
-      content: "It depends on what you sell and how. Patreon charges new creators 10% of income, plus payment processing, currency conversion, and payout fees, and taxes. Gumroad charges 10% + $0.50 per transaction on direct sales, plus card processing or PayPal fees. Once your paid sales in a calendar month reach $20,000, new direct sales that month are 5% + $0.50. Compare both with your own prices before you choose."
+      content: "It depends on what you sell and how. Patreon charges new creators 10% of income. Payment processing, currency conversion, payout fees, and taxes are extra. Gumroad charges 10% + $0.50 per transaction on direct sales, plus card processing or PayPal fees. Once your paid sales in a calendar month reach $20,000, new direct sales that month are 5% + $0.50. Compare both with your own prices before you choose."
     } %>
   </div>
   <div class="accordion-container">
