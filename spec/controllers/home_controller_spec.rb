@@ -205,6 +205,8 @@ describe HomeController do
             expect(document.at_css("#comparison table").text).to include("Gumroad", name)
             expect(document.at_css(%(link[rel="canonical"]))["href"]).to eq(alternative_url(competitor: slug))
             expect(document.css(%(a[href="#{signup_path}"])).map { _1.text.squish }).to include("Start selling")
+            expect(document.css(%(a[href="#{features_path}"])).map { _1.text.squish }).to include("See all features")
+            expect(response.body).not_to include("&lt;a href")
           end
 
           it "is not marked cacheable by a shared cache" do
