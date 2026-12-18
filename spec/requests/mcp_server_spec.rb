@@ -4365,6 +4365,18 @@ describe "MCP server" do
       expect(tool_result["structuredContent"]["discount_code"]).to include("id" => scoped.external_id, "expired" => true)
     end
 
+    it "finds the one usable code when an older code with the name is on a deleted product" do
+      deleted_product = create(:product, user: @seller, price_cents: 1900)
+      old = create(:offer_code, user: @seller, products: [deleted_product], code: "LAUNCH", amount_cents: 500)
+      deleted_product.mark_deleted!
+      current = create(:offer_code, user: @seller, products: [@product], code: "LAUNCH", amount_cents: 500)
+
+      call_tool("expire_discount_code", { code: "LAUNCH" })
+
+      expect(tool_result["structuredContent"]["discount_code"]).to include("id" => current.external_id, "expired" => true)
+      expect(old.reload.expires_at).to be_nil
+    end
+
     it "does not reach a code by name when it is on no live product of the creator" do
       stray = create(:offer_code, code: "STRAY", amount_cents: 100)
       stray.update_column(:user_id, @seller.id)

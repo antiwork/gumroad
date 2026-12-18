@@ -2116,14 +2116,18 @@ module Mcp
           raise ToolError, "No discount code #{code} is limited to this product. Omit product_id for a code that covers all products." if offer_code.nil?
         else
           # No tool lists discount codes, so a caller knows a code only by the name the creator said.
-          # A code for all products sorts first and wins, as it did when this branch found no other kind.
-          offer_code, other = user.offer_codes.alive.where(code:).order(universal: :desc, id: :asc).limit(2).to_a
-          raise ToolError, unknown_discount_code_message(code) if offer_code.nil?
-          unless offer_code.universal?
-            raise ToolError, ambiguous_discount_code_message(code) if other
-            # As with product_id, a code is reached only through a product that find_product! accepts.
-            raise ToolError, "The discount code #{code} is not on one of the creator's products. Change it in the Gumroad dashboard." if offer_code.products.none? { |product| product.user_id == user.id && product.deleted_at.nil? }
+          # As with product_id, a product code counts only on a product that find_product! accepts;
+          # a deleted product keeps its codes. A code for all products sorts first and wins, as before.
+          named = user.offer_codes.alive.where(code:)
+          on_own_product = named.where(universal: false).joins(:products).where(links: { user_id: user.id, deleted_at: nil })
+          offer_code, other = named.where(universal: true).or(named.where(id: on_own_product.select(:id)))
+                                   .order(universal: :desc, id: :asc).limit(2).to_a
+          if offer_code.nil?
+            raise ToolError, "The discount code #{code} is not on one of the creator's products. Change it in the Gumroad dashboard." if named.exists?
+
+            raise ToolError, unknown_discount_code_message(code)
           end
+          raise ToolError, ambiguous_discount_code_message(code) if other && !offer_code.universal?
         end
         offer_code
       end
