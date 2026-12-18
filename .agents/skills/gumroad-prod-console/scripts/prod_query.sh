@@ -230,12 +230,17 @@ report_stale_key_recovery() {
 # remembering one last-good console sends every caller to it.
 try_cached_instance() {
   [ -f "$PROD_IP_CACHE" ] || return 1
-  local age candidate
+  local age candidate remaining cache_deadline
   age=$(( $(date +%s) - $(file_mtime "$PROD_IP_CACHE") ))
   [ "$age" -ge "$PROD_IP_CACHE_TTL" ] && return 1
+  # A deploy can invalidate the entire list. Reserve time to discover and probe fresh allocations.
+  cache_deadline=$(( select_deadline - PROD_SELECT_BUDGET * 2 / 3 ))
   for candidate in $(sort -R "$PROD_IP_CACHE"); do
     is_candidate "$candidate" && matches_pin "$candidate" || continue
-    if probe_instance "$candidate" 8 /dev/null 5 && take_if_idle "$candidate"; then
+    remaining=$(( cache_deadline - $(date +%s) ))
+    [ "$remaining" -gt 0 ] || break
+    [ "$remaining" -le 8 ] || remaining=8
+    if probe_instance "$candidate" "$remaining" /dev/null 5 && take_if_idle "$candidate"; then
       >&2 echo "Using cached allocation ${selected#*/} on ${selected%%/*} (${age}s old)"
       return 0
     fi
@@ -436,13 +441,13 @@ if [ ! -f "$redis_guard" ]; then
 fi
 # exit! skips Ruby cleanup, which a stuck query would block. MySQL needs its own limit because
 # a SELECT keeps running after its client is gone.
-query_limits="ActiveRecord::Base.connection.execute('SET SESSION max_execution_time = ${PROD_QUERY_TIMEOUT}000') rescue warn('Could not set the MySQL time limit.')
-Thread.new do
+query_limits="Thread.new do
   sleep $PROD_QUERY_TIMEOUT
   \$stdout.flush
   warn 'Query stopped after ${PROD_QUERY_TIMEOUT}s. Narrow it, or raise PROD_QUERY_TIMEOUT.'
   exit!(124)
-end"
+end
+ActiveRecord::Base.connection.execute('SET SESSION max_execution_time = ${PROD_QUERY_TIMEOUT}000') rescue warn('Could not set the MySQL time limit.')"
 ruby_code="$(grep -v '^# frozen_string_literal' "$redis_guard")
 $query_limits
 $ruby_code"
