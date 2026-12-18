@@ -15,7 +15,6 @@ rules:
     verdict: { claude: comments, seats: 2 }
   - purpose: "Money, sign-in, tax, migrations, CI and repository rules always take a person who is not the author and not an agent account. Claude does not approve."
     paths:
-      - "!spec/support/**"
       - "**/*{payout,payment,charge,stripe,paypal,braintree,refund,balance,bank_account,credit_card,dispute,chargeback,_tax,tax_,taxes,taxjar,merchant_account}*"
       - "**/*{payout,payment,charge,stripe,paypal,braintree,refund,balance,bank_account,credit_card,dispute,chargeback,_tax,tax_,taxes,taxjar,merchant_account}*/**"
       - "**/*{oauth,omni_auth,authenticat,authoriz,login,two_factor,password,session,devise,doorkeeper,impersonat}*"
@@ -33,5 +32,6 @@ rules:
       - "**/REVIEW.md"
       - "**/.gitattributes"
       - "**/.gitmodules"
+      - "!spec/support/**"
     nested: inherit
     verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors", "!gumclaw", "!gumroad-buildkite"] }] }
