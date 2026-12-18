@@ -374,6 +374,7 @@ if [ -n "$need_discovery" ]; then
     fi
   done
   rm -f "$probe_err"
+  # A responsive console avoids another 60s wait for a host that may be down.
   [ -n "$selected" ] || take_least_busy || true
 
   # Before giving up entirely, retry the non-stale-key failures with a patient probe.
@@ -405,11 +406,11 @@ if [ -n "$need_discovery" ]; then
         connect_timeout=$(( remaining / 3 ))
         [ "$connect_timeout" -lt 5 ] && connect_timeout=5 || true
         if probe_instance "$candidate" "$remaining" /dev/null "$connect_timeout"; then
-          selected="$candidate"
           >&2 echo "Instance $ip answered on the patient retry (slow, not unhealthy)."
-          break
+          take_if_idle "$candidate" && break
         fi
       done
+      [ -n "$selected" ] || take_least_busy || true
     fi
   fi
 
