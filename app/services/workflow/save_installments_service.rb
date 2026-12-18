@@ -17,7 +17,7 @@ class Workflow::SaveInstallmentsService
   end
 
   def process
-    if params[:installments].nil?
+    unless params[:installments].is_a?(Array)
       workflow.errors.add(:base, "Installments data is required")
       @errors = workflow.errors
       return [false, errors]
