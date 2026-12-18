@@ -28,9 +28,10 @@ module Mcp
     # While :mcp_cache_hints is off, a client fetches both results every time.
     TOOLS_LIST_CACHE = { ttlMs: 0, cacheScope: "private" }.freeze
     DISCOVER_CACHE = { ttlMs: 0, cacheScope: "public" }.freeze
-    # Both results change only with a deploy or a flag, and the tool list is the same for every
-    # caller. A client that meets an unknown tool or argument may fetch the list again early.
-    CACHE_HINTS = { ttlMs: 5.minutes.in_milliseconds, cacheScope: "public" }.freeze
+    # Both results change only with a deploy or a flag, so a client may reuse them for a while.
+    # Private, because this flag and the events capability are per seller: a shared cache would
+    # serve one seller's result to another.
+    CACHE_HINTS = { ttlMs: 5.minutes.in_milliseconds, cacheScope: "private" }.freeze
     # Mcp::Events follows ChatGPT's draft of the extension, which another client would misread.
     EVENTS_CONNECTOR = "chatgpt"
     EMAIL_PAGE_FIELDS = {

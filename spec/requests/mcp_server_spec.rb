@@ -3697,10 +3697,10 @@ describe "MCP server" do
       Feature.activate_user(:mcp_cache_hints, @seller)
 
       post_declared(declared_request("tools/list"))
-      expect(response.parsed_body["result"]).to include("ttlMs" => 5.minutes.in_milliseconds, "cacheScope" => "public")
+      expect(response.parsed_body["result"]).to include("ttlMs" => 5.minutes.in_milliseconds, "cacheScope" => "private")
 
       post_declared(declared_request("server/discover"))
-      expect(response.parsed_body["result"]).to include("ttlMs" => 5.minutes.in_milliseconds, "cacheScope" => "public")
+      expect(response.parsed_body["result"]).to include("ttlMs" => 5.minutes.in_milliseconds, "cacheScope" => "private")
     end
 
     it "sends ttlMs 0 for tools/list and server/discover to a seller without cache hints" do
