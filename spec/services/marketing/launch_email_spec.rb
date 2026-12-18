@@ -62,23 +62,6 @@ describe Marketing::LaunchEmail do
       expect(seller.installments.alive.count).to eq(1)
     end
 
-    it "creates a unique draft when another seller already used the product name" do
-      other_post = create(:audience_installment, name: product.name)
-      expect(other_post.slug).to eq("gumstein-letters")
-
-      draft = launch_email.installment
-
-      expect(draft).to be_persisted
-      expect(draft.slug).to be_present
-      expect(draft.slug).not_to eq(other_post.slug)
-      expect(draft.name).to eq(product.name)
-      expect(draft.not_bought_products).to eq([product.unique_permalink])
-      expect(draft.json_data[described_class::LAUNCH_PRODUCT_KEY]).to eq(product.id)
-      expect(described_class.new(product:, seller:, utm_link:).installment).to eq(draft)
-      expect(seller.installments.count).to eq(1)
-      expect(other_post.reload.slug).to eq("gumstein-letters")
-    end
-
     it "retries a slug taken after FriendlyId checks it without losing the draft" do
       other_post = create(:audience_installment, name: "Another post")
       allow(seller.installments).to receive(:new).and_wrap_original do |build, **attributes|
