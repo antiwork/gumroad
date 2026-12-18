@@ -26,7 +26,7 @@ cache_scope=$(printf '%s' "$PROD_BASTION|$PROD_NOMAD_ADDR|$PROD_CONSOLE_JOB|$PRO
 : "${PROD_IP_CACHE:=$HOME/.cache/gumroad-prod-console/last_ip.list.$cache_scope}"
 : "${PROD_IP_CACHE_TTL:=600}"
 # A console this busy is used only when no other is free: load average, plus 2 for each query
-# running or waiting in its runner loop (one blocked on MySQL adds no load).
+# running or waiting (one blocked on MySQL adds no load).
 : "${PROD_MAX_LOAD:=4}"
 # Seconds one query may run. Enforced in the container: killing this script leaves the remote
 # process running, and abandoned ones pile up until the console runs out of CPU and memory.
@@ -101,9 +101,10 @@ container_lookup() {
 # real query uses. Leaves how busy it is in $probe_load. The caller classifies failures from $3.
 probe_instance() {
   local candidate="$1" timeout_s="$2" err="${3:-/dev/null}" connect_timeout="${4:-10}" out load jobs
+  # Each one-shot query keeps a timeout process alive, even while Rails waits on MySQL.
   out=$(LC_PAPER="${candidate%%/*}" probe_timeout "$timeout_s" ssh -o SendEnv=LC_PAPER -o StrictHostKeyChecking=accept-new "${SSH_MUX_OPTS[@]}" \
     -o ConnectTimeout="$connect_timeout" "admin@$PROD_BASTION" \
-    "sudo docker exec $(container_lookup "${candidate#*/}") sh -c 'find /tmp/gumclaw-runner/in /tmp/gumclaw-runner/out -mmin -7 -name \"*.rb\" -o -mmin -7 -name \"*.taken\" 2>/dev/null; cat /proc/loadavg'" \
+    "sudo docker exec $(container_lookup "${candidate#*/}") sh -c 'find /tmp/gumclaw-runner/in /tmp/gumclaw-runner/out -mmin -7 -name \"*.rb\" -o -mmin -7 -name \"*.taken\" 2>/dev/null; grep -lx timeout /proc/[0-9]*/comm 2>/dev/null; cat /proc/loadavg'" \
     </dev/null 2>"$err") || return
   # The bastion's forced command exits 0 even when its own hop was refused, so require a reading.
   load="${out##*$'\n'}"
@@ -248,11 +249,23 @@ try_cached_instance() {
   take_least_busy
 }
 
-# Written only at discovery, so the TTL bounds how long a replaced console stays listed. The
-# cache is an optimization: a failed write must not fail the query.
+# A cache failure must not change the result of a query.
 write_instance_cache() {
   { mkdir -p "$(dirname "$PROD_IP_CACHE")" && printf '%s\n' "$1" > "$PROD_IP_CACHE"; } \
     || >&2 echo "Warning: could not write $PROD_IP_CACHE (continuing)."
+}
+
+# A console can answer probes even when Rails cannot boot. Keep the discovery time so
+# failures never extend the lifetime of the remaining entries.
+forget_failed_console() {
+  local tmp
+  [ -f "$PROD_IP_CACHE" ] || return 0
+  tmp=$(mktemp "$PROD_IP_CACHE.XXXXXX") || return 0
+  if awk -v failed="$selected" '$0 != failed' "$PROD_IP_CACHE" > "$tmp" &&
+     touch -r "$PROD_IP_CACHE" "$tmp" && mv "$tmp" "$PROD_IP_CACHE"; then
+    return 0
+  fi
+  rm -f "$tmp" || true
 }
 
 # Read Ruby code from argument (string or file) or stdin.
@@ -447,7 +460,10 @@ query_limits="Thread.new do
   warn 'Query stopped after ${PROD_QUERY_TIMEOUT}s. Narrow it, or raise PROD_QUERY_TIMEOUT.'
   exit!(124)
 end
-ActiveRecord::Base.connection.execute('SET SESSION max_execution_time = ${PROD_QUERY_TIMEOUT}000') rescue warn('Could not set the MySQL time limit.')"
+# MySQL uses zero for an unlimited session. Keep any stricter limit on each connection.
+ActiveRecord::Base.connection.execute('SET SESSION max_execution_time =
+  CAST(LEAST(COALESCE(NULLIF(@@session.max_execution_time, 0), ${PROD_QUERY_TIMEOUT}000), ${PROD_QUERY_TIMEOUT}000) AS UNSIGNED)
+') rescue warn('Could not set the MySQL time limit.')"
 ruby_code="$(grep -v '^# frozen_string_literal' "$redis_guard")
 $query_limits
 $ruby_code"
@@ -652,6 +668,7 @@ REMOTE
     # (rc 96), or the transport dropped mid-flight (rc 255, spool state
     # unknown). Do not re-run: even read-only code should not silently
     # execute twice.
+    forget_failed_console
     exit "$loop_rc"
   fi
   >&2 echo "Runner loop never took the query; falling back to one-shot rails runner."
@@ -659,4 +676,8 @@ fi
 
 # The query stops itself at its limit; this outer one also covers a stuck Rails boot.
 LC_PAPER="$instance_ip" ssh -o SendEnv=LC_PAPER -o StrictHostKeyChecking=accept-new "${SSH_MUX_OPTS[@]}" "admin@$PROD_BASTION" \
-  "sudo docker exec -i $(container_lookup "$alloc_id") bash -c \"echo '$encoded' | base64 --decode | DATABASE_HOST=\\\$$PROD_DB_HOST_VAR timeout -k 10 $(( PROD_QUERY_TIMEOUT + 60 )) bundle exec rails runner -\""
+  "sudo docker exec -i $(container_lookup "$alloc_id") bash -c \"echo '$encoded' | base64 --decode | DATABASE_HOST=\\\$$PROD_DB_HOST_VAR timeout -k 10 $(( PROD_QUERY_TIMEOUT + 60 )) bundle exec rails runner -\"" || {
+    rc=$?
+    forget_failed_console
+    exit "$rc"
+  }

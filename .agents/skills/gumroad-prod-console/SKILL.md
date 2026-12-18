@@ -33,7 +33,9 @@ Warm hops: `prod_query.sh` multiplexes SSH to the bastion (`ControlPersist`) and
 
 Persistent runner: the first replica-default query on a host boots a long-lived `rails runner` loop (`scripts/prod_runner_loop.rb`) inside the console container; later queries are spooled to it and skip Rails boot entirely (~1s warm vs ~14s one-shot). The loop forks per query, keeps stdout/stderr separate, idles out after 30 minutes without work, and is replaced automatically when the local `prod_runner_loop.rb` changes. Non-default `PROD_DB_HOST_VAR` sessions (primary writes) always take the one-shot path; `PROD_NO_RUNNER_LOOP=1` opts out.
 
-Time limit: a query is stopped in the container after 290 seconds (`PROD_QUERY_TIMEOUT`), and MySQL stops each `SELECT` at the same limit. If you run the script under your own timeout, set `PROD_QUERY_TIMEOUT` to match: killing the script does not stop the query. The runner can wait up to 420 seconds in the queue before the execution timer starts. A value above 290 always takes the one-shot path.
+The container stops a query after `PROD_QUERY_TIMEOUT` seconds (default 290). Each MySQL `SELECT` has the shorter of this limit and the session limit (normally 300 seconds). Keep `PROD_QUERY_TIMEOUT` at or below 290 to use the runner loop. Longer queries start a separate Rails process.
+
+If you set an outer timeout, allow time for selection (`PROD_SELECT_BUDGET`), up to 420 seconds in the queue, and query execution. Leave extra time for Rails startup, SSH and a possible one-shot fallback. The query timer starts when Rails runs the code. Killing the client does not cancel a remote query.
 
 ## Safety
 
@@ -104,7 +106,7 @@ The candidate probe is deliberately impatient (20s) so one hung host cannot eat 
 Both passes draw down one shared **90s selection budget** (`PROD_SELECT_BUDGET`), so picking a host can never consume the caller's whole ~120s Bash-tool window before the query starts — a large pool shortens each probe rather than adding to the total. A third of the budget is held back for the patient pass, so a pool of slow hosts cannot drain everything in the fast pass and starve the retry. Running out gives a distinct message that says the pool may just be slow, instead of the misleading "no instance passed the health probe". Raise the budget when you have more wall clock than the Bash tool allows:
 
 ```bash
-PROD_SELECT_BUDGET=240 timeout 560 bash .agents/skills/gumroad-prod-console/scripts/prod_query.sh q.rb
+PROD_SELECT_BUDGET=240 PROD_QUERY_TIMEOUT=120 timeout 960 bash .agents/skills/gumroad-prod-console/scripts/prod_query.sh q.rb
 ```
 
 If you still get the hard error, force a host rather than assuming production is down:
@@ -120,7 +122,7 @@ This matters for **watchers**, not just interactive use: a cron that treats an u
 `... | grep "^MARK"` on a run that never reached Rails returns empty with **exit 0**, which reads as "query worked, no rows". Capture to files and echo the exit code:
 
 ```bash
-timeout 560 prod_query.sh /tmp/q.rb > /tmp/q.out 2>/tmp/q.err; echo "exit=$?"
+PROD_QUERY_TIMEOUT=120 timeout 840 prod_query.sh /tmp/q.rb > /tmp/q.out 2>/tmp/q.err; echo "exit=$?"
 grep -a "^MARK" /tmp/q.out
 ```
 
