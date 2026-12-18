@@ -34,8 +34,9 @@ vi.mock("@inertiajs/react", () => ({
       transform: (fn: (d: T) => unknown) => {
         transformRef.current = fn;
       },
-      put: (url: string) => {
-        mocks.put(url, transformRef.current(data));
+      put: (url: string, options: { onSuccess: (page: { props: unknown }) => void }) => {
+        const response = mocks.put(url, transformRef.current(data));
+        if (response) options.onSuccess(response);
       },
     };
   },
@@ -1887,6 +1888,39 @@ describe("bank save without an account number", () => {
         bank_account: expect.objectContaining({ type: "VietnamBankAccount", account_number: "0000123456789" }),
       }),
     );
+  });
+
+  it("keeps the country warning through a failed retry and clears it on a successful save", () => {
+    const props = bankProps("VN", "vnd", { VN: "Vietnam" });
+    props.fee_info.merchant_account_fee_info.summary = "Your fees";
+    const warning = "Your country is now Vietnam. We didn’t save your other changes.";
+    mocks.usePage.mockReturnValue({ props: { ...props, country_change_warning: warning } });
+    const { rerender } = render(<PaymentsPage />);
+
+    const banner = screen.getByText(warning).closest('[role="alert"]');
+    if (!banner) throw new Error("Missing country change warning");
+    expect(banner.className).toContain("border-warning");
+    expect(
+      screen.getByText("Your fees").compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      banner.compareDocumentPosition(screen.getByLabelText("Pay to the order of")) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(banner.textContent).toContain("Enter your payout and personal details again. Then select Update settings.");
+
+    mocks.usePage.mockReturnValue({ props: { ...props, errors: { base: ["Check your bank code."] } } });
+    rerender(<PaymentsPage />);
+    expect(screen.getByText(warning)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Bank code"), { target: { value: "01203001" } });
+    fireEvent.change(screen.getByLabelText("Pay to the order of"), { target: { value: "Test Seller" } });
+    fireEvent.change(screen.getByLabelText("Account #"), { target: { value: "0000123456789" } });
+    fireEvent.change(screen.getByLabelText("Confirm account #"), { target: { value: "0000123456789" } });
+    mocks.put.mockReturnValueOnce({ props: { ...props, country_change_warning: null } });
+    save();
+
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(warning)).toBeNull();
   });
 
   it("sends every bank field filled in one go", () => {
