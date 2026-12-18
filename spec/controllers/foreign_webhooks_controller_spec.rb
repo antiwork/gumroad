@@ -312,6 +312,18 @@ describe ForeignWebhooksController do
       post :sendgrid, body: raw_body, as: :json
     end
 
+    context "when the body holds a number JSON cannot serialize" do
+      # A raw body, because the Ruby literal 1e400 is already Infinity and cannot be re-encoded.
+      let(:raw_body) { '{"_json":{"event":"open","email":"p@example.invalid","timestamp":1e400}}' }
+
+      it "answers 400 instead of raising inside Sidekiq and enqueues nothing" do
+        post :sendgrid, body: raw_body, as: :json
+
+        expect(response).to be_a_bad_request
+        expect(HandleSendgridEventJob.jobs.size).to eq(0)
+      end
+    end
+
     context "when verify_sendgrid_webhook_signatures feature flag is disabled" do
       before do
         allow(Feature).to receive(:active?).with(:verify_sendgrid_webhook_signatures).and_return(false)
