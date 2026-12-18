@@ -164,6 +164,59 @@ describe HomeController do
     end
   end
 
+  describe "GET alternative" do
+    { "lemon-squeezy" => "Lemon Squeezy", "patreon" => "Patreon" }.each do |slug, name|
+      context "for #{name}" do
+        context "when the alternative_pages flag is off" do
+          it "returns 404" do
+            expect { get :alternative, params: { competitor: slug } }.to raise_error(ActionController::RoutingError)
+          end
+
+          it "returns 404 for a signed-in user" do
+            sign_in create(:user)
+
+            expect { get :alternative, params: { competitor: slug } }.to raise_error(ActionController::RoutingError)
+          end
+
+          it "renders for a user the flag is on for" do
+            user = create(:user)
+            Feature.activate_user(:alternative_pages, user)
+            sign_in user
+
+            get :alternative, params: { competitor: slug }
+
+            expect(response).to be_successful
+          end
+        end
+
+        context "when the alternative_pages flag is on" do
+          before { Feature.activate(:alternative_pages) }
+
+          it "renders the comparison with its meta tags and a link to sign up" do
+            get :alternative, params: { competitor: slug }
+
+            expect(response).to be_successful
+            expect(response).to render_template("home/alternatives/#{slug.underscore}")
+            expect(controller.send(:page_title)).to eq(HomeController::ALTERNATIVES.fetch(slug)[:title])
+            expect(assigns(:hide_layouts)).to be(true)
+
+            document = Nokogiri::HTML(response.body)
+            expect(document.at_css("h1").text).to include(name)
+            expect(document.at_css("#comparison table").text).to include("Gumroad", name)
+            expect(document.at_css(%(link[rel="canonical"]))["href"]).to eq(alternative_url(competitor: slug))
+            expect(document.css(%(a[href="#{signup_path}"])).map { _1.text.squish }).to include("Start selling")
+          end
+
+          it "is not marked cacheable by a shared cache" do
+            get :alternative, params: { competitor: slug }
+
+            expect(response.headers["Cache-Control"].to_s).not_to include("public")
+          end
+        end
+      end
+    end
+  end
+
   describe "GET dpa" do
     it "renders successfully" do
       get :dpa

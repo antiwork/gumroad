@@ -1,0 +1,103 @@
+<%
+  competitor = @alternative[:name]
+  features_link = link_to("See all features", features_path, class: "underline underline-offset-4 hover:no-underline")
+
+  rows = [
+    ["Fee on your own sales",
+     "10% + $0.50 per transaction, plus card processing (2.9% + $0.30) or PayPal fees. 5% + $0.50 on new direct sales once your paid sales in a calendar month reach $20,000.",
+     "10% of income for new creators, plus payment processing, currency conversion, and payout fees, and taxes."],
+    ["What you can sell",
+     "Memberships and subscriptions, plus one-time digital products, courses, and e-books. Buyers can pay what they want.",
+     "Built around memberships, monthly and annual."],
+    ["Marketplace",
+     "Discover, where buyers browse gumroad.com and find new creators. A flat 30% on those sales, with all processing fees included.",
+     "No marketplace that sends you buyers."],
+    ["Tax and payment risk",
+     "Merchant of record. Gumroad collects and remits sales tax and VAT worldwide.",
+     "Patreon handles chargebacks and fraud. Taxes come on top of its fees."],
+    ["Payouts",
+     "Direct deposit or PayPal. Options vary by country.",
+     "Payout fees apply."]
+  ]
+
+  reasons = [
+    ["Memberships and products in one place",
+     "Run a membership and sell one-time products, courses, and e-books from the same account. Your audience buys all of it from one profile."],
+    ["Buyers can find you on Discover",
+     "Discover is the Gumroad marketplace, where buyers browse and find new creators. These are buyers you would not reach yourself. You pay the 30% Discover fee only when one of them buys."],
+    ["Let buyers pay what they want",
+     safe_join(["Set a minimum price and let buyers choose to pay more. Add affiliates. Email your customers. ", features_link, "."])],
+    ["We handle the sales tax",
+     "Gumroad has been a merchant of record since January 1, 2025. We collect and remit sales tax and VAT worldwide. There are no monthly fees."]
+  ]
+%>
+
+<%= render "home/shared/header",
+  bg_color: "purple",
+  gap: "gap-10 lg:gap-12",
+  subtitle: "Gumroad vs #{competitor}",
+  title: "A Patreon alternative that sells more than memberships",
+  description: "Run your membership. Sell one-time products, courses, and e-books next to it. Get found by buyers on Discover." do %>
+  <div class="relative z-10 flex flex-col items-center gap-6">
+    <%= render "home/shared/button", text: "Start selling", url: signup_path %>
+    <div class="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm">
+      <span>✓ No monthly charges</span>
+      <span>✓ We handle the sales tax</span>
+    </div>
+  </div>
+<% end %>
+
+<%= render "home/alternatives/comparison_table",
+  competitor: competitor,
+  intro: "Fees, what you can sell, and where your buyers come from.",
+  rows: rows,
+  source_name: "patreon.com/pricing",
+  source_url: "https://www.patreon.com/pricing",
+  checked: "December 2026" %>
+
+<%= render "home/alternatives/why",
+  description: "A membership is one way to earn from your work. Gumroad gives you the others too.",
+  reasons: reasons %>
+
+<div class="mx-auto my-16 max-w-6xl px-8 md:my-24 md:px-28 md:text-center lg:my-32">
+  <h2 class="text-5xl font-medium md:text-6xl lg:text-7xl">
+    Frequently asked questions
+  </h2>
+</div>
+
+<div class="mx-auto mb-16 px-8 md:px-28">
+  <div class="accordion-container">
+    <%= render partial: "home/shared/accordion_item", locals: {
+      title: "Is Gumroad cheaper than Patreon?",
+      content: "It depends on what you sell and how. Patreon charges new creators 10% of income, plus payment processing, currency conversion, and payout fees, and taxes. Gumroad charges 10% + $0.50 per transaction on direct sales, plus card processing or PayPal fees. Once your paid sales in a calendar month reach $20,000, new direct sales that month are 5% + $0.50. Compare both with your own prices before you choose."
+    } %>
+  </div>
+  <div class="accordion-container">
+    <%= render partial: "home/shared/accordion_item", locals: {
+      title: "Can I run a membership on Gumroad?",
+      content: "Yes. Gumroad sells memberships and subscriptions. You can also sell one-time digital products, courses, and e-books from the same account, and let buyers pay what they want. See the #{link_to 'full list of features', features_path}."
+    } %>
+  </div>
+  <div class="accordion-container">
+    <%= render partial: "home/shared/accordion_item", locals: {
+      title: "Can I move my members from Patreon?",
+      content: "Not automatically. We don't support importing customers or subscribers, so your members would need to join again on Gumroad. You create your membership and products on Gumroad yourself, then send your audience the new link."
+    } %>
+  </div>
+  <div class="accordion-container">
+    <%= render partial: "home/shared/accordion_item", locals: {
+      title: "What is Discover, and what does it cost?",
+      content: "Discover is the marketplace on gumroad.com where buyers browse and find new creators. When a buyer finds you there and buys, the fee is a flat 30%, which includes all processing fees. You pay it only on those sales. Sales through your own profile or links stay at the direct rate."
+    } %>
+  </div>
+  <div class="accordion-container">
+    <%= render partial: "home/shared/accordion_item", locals: {
+      title: "Does Gumroad handle taxes?",
+      content: "Yes. Gumroad has been a merchant of record since January 1, 2025. We collect and remit sales tax and VAT worldwide."
+    } %>
+  </div>
+</div>
+
+<%= render "home/shared/section_cta", title: "Sell your membership.<br>Sell everything else too." %>
+
+<%= render "home/shared/footer" %>

@@ -1,0 +1,45 @@
+<%#
+  Side-by-side table: Gumroad against one competitor.
+  locals:
+    competitor:  the competitor's name, e.g. "Patreon"
+    rows:        array of [row label, Gumroad cell, competitor cell]
+    source_name: the page the competitor's pricing was read from, e.g. "patreon.com/pricing"
+    source_url:  its full URL
+    checked:     month and year the competitor's pricing was last read, e.g. "December 2026"
+%>
+<section id="comparison" class="border-b border-black bg-white dark:border-white/35 dark:bg-dark-gray">
+  <div class="mx-auto max-w-7xl px-8 py-20 lg:px-12 lg:py-24">
+    <div class="mx-auto max-w-2xl md:text-center">
+      <h2 class="text-balance text-4xl font-medium leading-[1.05] sm:text-5xl md:text-6xl">Gumroad vs <%= competitor %></h2>
+      <p class="mt-3 text-pretty text-lg text-dark-gray dark:text-white/70 md:text-xl"><%= local_assigns[:intro] || "The same rows for both, side by side." %></p>
+    </div>
+
+    <div class="mt-12 overflow-x-auto rounded border border-black shadow-[4px_4px_0_#000] dark:border-white/35 dark:shadow-[4px_4px_0_rgba(255,255,255,0.25)]">
+      <table class="w-full min-w-[40rem] border-collapse break-normal text-left text-sm md:text-base">
+        <caption class="sr-only">Gumroad compared with <%= competitor %>: fees, marketplace, taxes, and what you can sell</caption>
+        <thead>
+          <tr>
+            <td class="w-36 md:w-48 border-b border-black bg-gray p-4 dark:border-white/35 dark:bg-black md:p-6"></td>
+            <th scope="col" class="border-b border-l border-black bg-pink p-4 text-lg font-bold text-black dark:border-white/35 md:p-6 md:text-xl">Gumroad</th>
+            <th scope="col" class="border-b border-l border-black bg-gray p-4 text-lg font-bold dark:border-white/35 dark:bg-black md:p-6 md:text-xl"><%= competitor %></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% rows.each_with_index do |(label, gumroad, other), index| %>
+            <% row_border = index == rows.size - 1 ? "" : "border-b" %>
+            <tr>
+              <th scope="row" class="<%= row_border %> w-36 break-normal md:w-48 border-black bg-gray p-4 align-top font-bold dark:border-white/35 dark:bg-black md:p-6"><%= label %></th>
+              <td class="<%= row_border %> border-l border-black bg-white p-4 align-top leading-relaxed dark:border-white/35 dark:bg-dark-gray md:p-6"><%= gumroad %></td>
+              <td class="<%= row_border %> border-l border-black bg-white p-4 align-top leading-relaxed text-dark-gray dark:border-white/35 dark:bg-dark-gray dark:text-white/70 md:p-6"><%= other %></td>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="mt-6 text-sm text-dark-gray dark:text-white/70">
+      Competitor pricing from <%= link_to source_name, source_url, class: "underline underline-offset-4 hover:no-underline", rel: "noopener nofollow", target: "_blank" %>, checked <%= checked %>.
+      Gumroad's fees are on our <%= link_to "pricing page", pricing_path, class: "underline underline-offset-4 hover:no-underline" %>.
+    </p>
+  </div>
+</section>
