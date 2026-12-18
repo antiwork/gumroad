@@ -381,13 +381,13 @@ describe Subscription::RestartAtCheckoutService do
         )
       end
 
-      it "uses params[:quantity] when provided" do
+      it "prefers a top-level quantity over the one inside params[:purchase]" do
         subscription.original_purchase.update!(quantity: 3)
 
         service = described_class.new(
           subscription: subscription,
           product: expensive_product,
-          params: base_params.merge(price_id: expensive_product.prices.alive.first.external_id, quantity: "5"),
+          params: base_params.deep_merge(price_id: expensive_product.prices.alive.first.external_id, quantity: "5", purchase: { quantity: "1" }),
           buyer: buyer
         )
 
@@ -433,17 +433,9 @@ describe Subscription::RestartAtCheckoutService do
         expect(transformed_params[:quantity]).to eq(1)
       end
 
-      it "prefers a top-level quantity over the one inside params[:purchase]" do
-        checkout_params = base_params.deep_merge(price_id: expensive_product.prices.alive.first.external_id, quantity: "4", purchase: { quantity: "1" })
-
-        transformed_params = described_class.new(subscription:, product: expensive_product, params: checkout_params, buyer:).send(:updater_service_params)
-
-        expect(transformed_params[:quantity]).to eq(4)
-      end
-
       it "falls back to the original purchase quantity when the submitted quantity is not a positive integer" do
         subscription.original_purchase.update!(quantity: 3)
-        checkout_params = base_params.deep_merge(price_id: expensive_product.prices.alive.first.external_id, purchase: { quantity: "0" })
+        checkout_params = base_params.deep_merge(price_id: expensive_product.prices.alive.first.external_id, quantity: "0", purchase: { quantity: "1" })
 
         transformed_params = described_class.new(subscription:, product: expensive_product, params: checkout_params, buyer:).send(:updater_service_params)
 
@@ -452,30 +444,31 @@ describe Subscription::RestartAtCheckoutService do
     end
 
     describe "lapsed multi-seat yearly member restarting on one monthly seat" do
-      include ManageSubscriptionHelpers
+      it "restarts on the monthly plan at the one-seat price the buyer saw" do
+        prices = { monthly: { enabled: true, price: 3 }, yearly: { enabled: true, price: 10 } }
+        membership = create(:membership_product_with_preset_tiered_pricing, is_multiseat_license: true, recurrence_price_values: [prices, prices])
+        tier = membership.default_tier
+        monthly_price = membership.prices.alive.find_by!(recurrence: BasePrice::Recurrence::MONTHLY)
+        yearly_price = membership.prices.alive.find_by!(recurrence: BasePrice::Recurrence::YEARLY)
+        subscription = create(:subscription, user: buyer, link: membership, price: yearly_price, created_at: 13.months.ago)
+        create(:purchase, subscription:, link: membership, purchaser: buyer, email:, variant_attributes: [tier],
+                          is_original_subscription_purchase: true, quantity: 2, price_cents: 20_00, created_at: 13.months.ago)
+        subscription.update!(deactivated_at: 1.month.ago, failed_at: 1.month.ago)
 
-      before do
-        setup_subscription(recurrence: BasePrice::Recurrence::YEARLY, quantity: 2)
-        travel_to(@originally_subscribed_at + 13.months)
-        @subscription.update!(deactivated_at: 1.month.ago, failed_at: 1.month.ago)
-      end
-
-      it "restarts on the monthly plan at the one-seat price the buyer saw",
-         vcr: { cassette_name: "Subscription_UpdaterService/_perform/tiered_membership_subscription/restarting_a_membership/using_the_existing_card/reactivates_the_subscription" } do
         checkout_params = {
-          purchase: { email: @user.email, quantity: 1, perceived_price_cents: @original_tier_monthly_price.price_cents, browser_guid: },
-          price_id: @monthly_product_price.external_id,
-          variants: [@original_tier.external_id],
+          purchase: { email:, quantity: 1, perceived_price_cents: 3_00, browser_guid: },
+          price_id: monthly_price.external_id,
+          variants: [tier.external_id],
           remote_ip: "127.0.0.1",
         }
 
-        service = described_class.new(subscription: @subscription, product: @product, params: checkout_params, buyer: @user)
+        service = described_class.new(subscription:, product: membership, params: checkout_params, buyer:)
         updater_params = service.send(:updater_service_params)
-        expect(updater_params).to include(quantity: 1, perceived_price_cents: @original_tier_monthly_price.price_cents)
+        expect(updater_params).to include(quantity: 1, perceived_price_cents: 3_00)
 
-        new_purchase = @subscription.update_current_plan!(
-          new_variants: [@original_tier],
-          new_price: @monthly_product_price,
+        new_purchase = subscription.update_current_plan!(
+          new_variants: [tier],
+          new_price: monthly_price,
           new_quantity: updater_params[:quantity],
           perceived_price_cents: updater_params[:perceived_price_cents],
           skip_preparing_for_charge: true
@@ -483,8 +476,8 @@ describe Subscription::RestartAtCheckoutService do
 
         expect(new_purchase.errors).to be_empty
         expect(new_purchase.quantity).to eq(1)
-        expect(new_purchase.displayed_price_cents).to eq(@original_tier_monthly_price.price_cents)
-        expect(@subscription.reload.price).to eq(@monthly_product_price)
+        expect(new_purchase.displayed_price_cents).to eq(3_00)
+        expect(subscription.reload.price).to eq(monthly_price)
       end
     end
 
