@@ -14,6 +14,9 @@ module Mcp
     SEARCH_DEFAULT_LIMIT = 10
     SEARCH_MAX_LIMIT = 25
     PAGE_LIMITS = (1..50)
+    PAGE_DEFAULT_LIMIT = 25
+    PAYOUTS_DEFAULT_LIMIT = 10
+    EMAIL_PAGE_DEFAULT_LIMIT = 20
     # A client on this revision declares its version per request and never handshakes.
     MODERN_PROTOCOL_VERSION = "2026-07-28"
     SUPPORTED_VERSIONS = [LEGACY_PROTOCOL_VERSION, MODERN_PROTOCOL_VERSION].freeze
@@ -36,7 +39,7 @@ module Mcp
     # Mcp::Events follows ChatGPT's draft of the extension, which another client would misread.
     EVENTS_CONNECTOR = "chatgpt"
     EMAIL_PAGE_FIELDS = {
-      "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 20, description: "1-50, default 20." },
+      "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: EMAIL_PAGE_DEFAULT_LIMIT, description: "1-50, default #{EMAIL_PAGE_DEFAULT_LIMIT}." },
       "cursor" => { type: "string", description: "next_cursor from the previous page." }
     }.freeze
     EMAIL_STATES = [Installment::DRAFT, Installment::SCHEDULED, Installment::PUBLISHED].freeze
@@ -455,7 +458,7 @@ module Mcp
         [
           tool("get_account", "The connected creator's public profile: name, username, storefront URL, currency, and selling_status: whether their email is confirmed, whether they can publish (a payment method is connected), the payment settings link, whether Discover can recommend their products, and what is missing before they can sell, each with the link that fixes it.", {}, read_only: true),
           tool("list_products", "List the creator's products (newest first). Returns id, name, price, published state, whether it is a bundle, and URL.", {
-                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 25, description: "Max products to return (1-50, default 25)." },
+                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: PAGE_DEFAULT_LIMIT, description: "Max products to return (1-50, default #{PAGE_DEFAULT_LIMIT})." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
           tool("get_product", "Fetch one product by id or permalink, with its category, description, summary, additional details, tags, covers, receipt message and button text, and the products a bundle sells. The first cover is the main one.", {
@@ -551,7 +554,7 @@ module Mcp
                  "id" => { type: "string", description: "Product id or permalink." }
                }, required: %w[id], destructive: true),
           tool("list_sales", "Use this to look at individual sales: recent orders, one buyer's purchases, or the discount code, referrer or affiliate commission on a sale. For revenue and unit totals over a period, use get_sales_totals. Successful sales, newest first, with net amount, fees, country, discount code, affiliate commission, referrer and UTM fields. Free downloads count as sales; use payment=paid to skip them. When next_cursor is returned, pass it as cursor for the next page.", {
-                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 25, description: "Max sales to return (1-50, default 25)." },
+                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: PAGE_DEFAULT_LIMIT, description: "Max sales to return (1-50, default #{PAGE_DEFAULT_LIMIT})." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." },
                  "email" => { type: "string", description: "Filter by buyer email." },
                  "product_id" => { type: "string", description: "Only sales of this product (id from list_products)." },
@@ -581,7 +584,7 @@ module Mcp
                }, read_only: true),
           tool("get_subscriptions", "The creator's memberships and their state. breakdown=subscriptions (default) gives one row per subscription, newest first, with status, start date, cancel date and failed payments; breakdown=churn gives one row per month with the subscriber base, the subscribers who left and the churn rate, from the same source as the dashboard. Test subscriptions are excluded. Subscription timestamps are in UTC; churn dates are in the creator's time zone.", {
                  "breakdown" => { type: "string", enum: SUBSCRIPTION_BREAKDOWNS, description: "subscriptions (default) or churn." },
-                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 25, description: "Max subscriptions to return (1-50, default 25). breakdown=subscriptions only." },
+                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: PAGE_DEFAULT_LIMIT, description: "Max subscriptions to return (1-50, default #{PAGE_DEFAULT_LIMIT}). breakdown=subscriptions only." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page. breakdown=subscriptions only." },
                  "status" => { type: "string", enum: SUBSCRIPTION_STATUSES, description: "alive = still delivering content, including subscriptions set to cancel at the end of the period; ended = it has stopped (cancelled, failed, deactivated or its period ended). Omit for both. breakdown=subscriptions only." },
                  "product_id" => { type: "string", description: "Only this product (id from list_products)." },
@@ -589,7 +592,7 @@ module Mcp
                  "end_date" => { type: "string", format: "date", description: "Last day, YYYY-MM-DD. Defaults to today. breakdown=churn only." }
                }, read_only: true),
           tool("list_payouts", "Recent payouts to the creator's bank or PayPal.", {
-                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 10, description: "Max payouts to return (1-50, default 10)." },
+                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: PAYOUTS_DEFAULT_LIMIT, description: "Max payouts to return (1-50, default #{PAYOUTS_DEFAULT_LIMIT})." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
           tool("get_balance", "The creator's unpaid balance and an estimate of the next payout: its date and amount, from the same payout rules as the Payouts page. Shows whether payouts are paused and why no estimate is available. An estimate, not a promise: a payout can still be held, delayed or fail. Use list_payouts for payouts already made.", {}, read_only: true),
@@ -598,7 +601,7 @@ module Mcp
                  "limit" => { type: "integer", minimum: 1, maximum: SEARCH_MAX_LIMIT, default: SEARCH_DEFAULT_LIMIT, description: "Max products to return (1-#{SEARCH_MAX_LIMIT}, default #{SEARCH_DEFAULT_LIMIT})." }
                }, required: %w[query], read_only: true),
           tool("list_purchases", "The products the connected creator bought, newest first, so an assistant can answer \"what did I buy?\" and open it. Each purchase links to the creator's library. When next_cursor is returned, pass it as cursor for the next page.", {
-                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: 25, description: "Max purchases to return (1-50, default 25)." },
+                 "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: PAGE_DEFAULT_LIMIT, description: "Max purchases to return (1-50, default #{PAGE_DEFAULT_LIMIT})." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
           tool("create_bundle", "Create a draft bundle: one product that sells several of the creator's own products together at the bundle's own price. It is not for sale until publish_product runs. Confirm the products and the price with the creator first.", {
@@ -828,7 +831,7 @@ module Mcp
       def tool_list_products(args)
         require_scopes!(:view_profile, :view_public, :edit_products, :account)
         products = user.products.visible.includes(:alive_prices, tier_categories: { alive_variants: :alive_prices })
-        page, next_cursor = paginate(products, args, default: 25, table: "links")
+        page, next_cursor = paginate(products, args, default: PAGE_DEFAULT_LIMIT, table: "links")
         { products: page.map { |product| product_payload(product) }, next_cursor: }.compact
       end
 
@@ -1351,7 +1354,7 @@ module Mcp
           membership = "purchases.subscription_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE subscriptions.id = purchases.subscription_id AND subscriptions.flags & #{Subscription.flag_mapping["flags"][:is_installment_plan]} != 0)"
           sales = sales.where(args["kind"] == "subscription" ? membership : "NOT (#{membership})")
         end
-        page, next_cursor = paginate(sales, args, default: 25, table: "purchases")
+        page, next_cursor = paginate(sales, args, default: PAGE_DEFAULT_LIMIT, table: "purchases")
         { sales: page.map { |sale| sale_payload(sale) }, next_cursor: }.compact
       end
 
@@ -1676,7 +1679,7 @@ module Mcp
         # The complement of the scope the dashboard counts, so a stopped subscription is in exactly one list.
         subscriptions = subscriptions.where.not(id: Subscription.active.select(:id)) if args["status"] == "ended"
 
-        page, next_cursor = paginate(subscriptions.includes(:link, :user, :purchases, :true_original_purchase), args, default: 25, table: "subscriptions")
+        page, next_cursor = paginate(subscriptions.includes(:link, :user, :purchases, :true_original_purchase), args, default: PAGE_DEFAULT_LIMIT, table: "subscriptions")
         { breakdown: "subscriptions", subscriptions: page.map { |subscription| subscription_payload(subscription) }, next_cursor: }.compact
       end
 
@@ -1759,7 +1762,7 @@ module Mcp
           .where.not(link_id: nil)
           .includes(:link, :seller)
           .order(created_at: :desc)
-        page, next_cursor = paginate(purchases, args, default: 25, table: "purchases")
+        page, next_cursor = paginate(purchases, args, default: PAGE_DEFAULT_LIMIT, table: "purchases")
         {
           purchases: page.filter_map do |purchase|
             next unless purchase.link
@@ -1805,7 +1808,7 @@ module Mcp
 
       def tool_list_payouts(args)
         require_scopes!(:view_payouts, :account)
-        page, next_cursor = paginate(user.payments, args, default: 10, table: "payments")
+        page, next_cursor = paginate(user.payments, args, default: PAYOUTS_DEFAULT_LIMIT, table: "payments")
         {
           payouts: page.map do |payout|
             {
@@ -1989,7 +1992,7 @@ module Mcp
         require_scopes!(:edit_emails, :account)
         emails = Installment.ordered_updates(user, nil).reorder(nil).includes(:installment_rule, :link)
         emails = emails.public_send(args["state"]) if args.key?("state")
-        page, next_cursor = paginate(emails, args, default: 20, table: "installments")
+        page, next_cursor = paginate(emails, args, default: EMAIL_PAGE_DEFAULT_LIMIT, table: "installments")
         { emails: page.map { email_payload(_1) }, next_cursor: }.compact
       end
 
@@ -2055,7 +2058,7 @@ module Mcp
       def tool_list_workflows(args)
         require_scopes!(:edit_emails, :account)
         workflows = user.workflows.alive.preload(:link, alive_installments_in_delivery_order: :installment_rule)
-        page, next_cursor = paginate(workflows, args, default: 20, table: "workflows")
+        page, next_cursor = paginate(workflows, args, default: EMAIL_PAGE_DEFAULT_LIMIT, table: "workflows")
         { workflows: page.map { workflow_payload(_1) }, next_cursor: }.compact
       end
 

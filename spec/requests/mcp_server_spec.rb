@@ -695,6 +695,8 @@ describe "MCP server" do
 
       expect(limits.keys).to match_array(%w[list_products list_sales get_customers get_subscriptions list_payouts list_purchases list_emails list_workflows])
       limits.each do |name, limit|
+        expect(limit["description"]).to include("#{limit["minimum"]}-#{limit["maximum"]}, default #{limit["default"]}"), "#{name} describes another range or default"
+
         post_mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name:, arguments: { limit: limit["maximum"] } } }, token:)
         expect(response.parsed_body.dig("result", "structuredContent")).to be_present, "#{name} refused its own maximum"
 
