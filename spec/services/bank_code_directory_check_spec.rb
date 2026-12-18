@@ -134,6 +134,15 @@ describe BankCodeDirectoryCheck do
         expect(Stripe::Token).to receive(:create).and_raise(Stripe::APIConnectionError.new("timeout"))
         expect(described_class.rejection_for(bank_account)).to be_nil
       end
+
+      it "fails open on an unrelated rejection of the account number" do
+        allow(Stripe::Token).to receive(:create).and_raise(
+          stripe_rejection(code: "account_number_invalid", param: "bank_account[account_number]", message: "Invalid account number")
+        )
+        allow(Rails.logger).to receive(:warn)
+
+        expect(described_class.rejection_for(bank_account)).to be_nil
+      end
     end
 
     context "with an account whose payout shape carries no routing number" do
