@@ -2,7 +2,6 @@ import * as React from "react";
 
 import type { FormFieldName, PayoutMethod } from "$app/types/payments";
 
-import { FeeInfoDetails, type FeeInfo } from "$app/components/FeeInfo";
 import { Alert } from "$app/components/ui/Alert";
 import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Input } from "$app/components/ui/Input";
@@ -13,24 +12,20 @@ const FRENCH_OVERSEAS_DEPARTMENT_CODES = ["GF", "GP", "MQ", "YT", "MF"];
 
 const PayPalEmailSection = ({
   canSetupBankPayouts,
-  showPayPalPayoutsFeeNote,
   isFormDisabled,
   paypalEmailAddress,
   setPaypalEmailAddress,
   hasConnectedStripe,
-  feeInfo,
   updatePayoutMethod,
   errorFieldNames,
   user,
   countryName,
 }: {
   canSetupBankPayouts: boolean;
-  showPayPalPayoutsFeeNote: boolean;
   isFormDisabled: boolean;
   paypalEmailAddress: string | null;
   setPaypalEmailAddress: (newPaypalEmailAddress: string) => void;
   hasConnectedStripe: boolean;
-  feeInfo: FeeInfo;
   updatePayoutMethod: (payoutMethod: PayoutMethod) => void;
   errorFieldNames: Set<FormFieldName>;
   user: { country_code: string | null; no_payout_rail_in_country: boolean };
@@ -39,12 +34,6 @@ const PayPalEmailSection = ({
   const uid = React.useId();
   return (
     <section className="grid gap-8">
-      {showPayPalPayoutsFeeNote ? (
-        <Alert role="status" variant="info">
-          PayPal payouts have a 2% payout fee.
-        </Alert>
-      ) : null}
-      <FeeInfoDetails feeInfo={feeInfo} />
       <div className="grid gap-4">
         {canSetupBankPayouts && !isFormDisabled ? (
           <Alert role="status" variant="info">

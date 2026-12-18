@@ -65,7 +65,6 @@ const renderForCountry = (
         isBlockedByStripeConnect={false}
         user={makeUser(countryCode, supportsIban)}
         isFormDisabled={false}
-        feeInfo={{ summary: "", items: [] }}
         showNewBankAccount
         setShowNewBankAccount={() => {}}
         errorFieldNames={new Set()}
@@ -274,7 +273,6 @@ describe("BankAccountSection Bolivia bank picker", () => {
         isBlockedByStripeConnect={false}
         user={makeUser("BO")}
         isFormDisabled={false}
-        feeInfo={{ summary: "", items: [] }}
         showNewBankAccount={false}
         setShowNewBankAccount={() => {}}
         errorFieldNames={new Set()}

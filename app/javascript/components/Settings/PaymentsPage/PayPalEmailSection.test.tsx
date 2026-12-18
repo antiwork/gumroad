@@ -31,12 +31,10 @@ const renderSection = (
   const section = (
     <PayPalEmailSection
       canSetupBankPayouts={canSetupBankPayouts}
-      showPayPalPayoutsFeeNote={false}
       isFormDisabled={isFormDisabled}
       paypalEmailAddress="seller@example.com"
       setPaypalEmailAddress={() => {}}
       hasConnectedStripe={false}
-      feeInfo={{ summary: "", items: [] }}
       updatePayoutMethod={updatePayoutMethod}
       errorFieldNames={new Set<FormFieldName>()}
       user={{ country_code: countryCode, no_payout_rail_in_country: noPayoutRailInCountry }}

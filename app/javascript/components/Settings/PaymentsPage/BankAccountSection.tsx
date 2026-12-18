@@ -5,7 +5,6 @@ import type { FormFieldName, User } from "$app/types/payments";
 import { COUNTRY_ACCOUNT_NUMBER_HINTS, COUNTRY_IBAN_PLACEHOLDERS } from "$app/utils/payoutAccountNumbers";
 
 import { Button } from "$app/components/Button";
-import { FeeInfoDetails, type FeeInfo } from "$app/components/FeeInfo";
 import { Alert } from "$app/components/ui/Alert";
 import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Input } from "$app/components/ui/Input";
@@ -778,7 +777,6 @@ const BankAccountSection = ({
   isBlockedByStripeConnect,
   user,
   isFormDisabled,
-  feeInfo,
   showNewBankAccount,
   setShowNewBankAccount,
   errorFieldNames,
@@ -789,7 +787,6 @@ const BankAccountSection = ({
   isBlockedByStripeConnect: boolean;
   user: User;
   isFormDisabled: boolean;
-  feeInfo: FeeInfo;
   showNewBankAccount: boolean;
   setShowNewBankAccount: (showNewBankAccount: boolean) => void;
   errorFieldNames: Set<FormFieldName>;
@@ -1034,7 +1031,6 @@ const BankAccountSection = ({
 
   return (
     <>
-      <FeeInfoDetails feeInfo={feeInfo} />
       <section className="grid gap-8">
         <Fieldset
           state={errorFieldNames.has("account_holder_full_name") || jpHolderNameClientError ? "danger" : undefined}

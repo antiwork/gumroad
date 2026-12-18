@@ -30,7 +30,7 @@ import { asyncVoid } from "$app/utils/promise";
 import { Button } from "$app/components/Button";
 import { ConfirmBalanceForfeitOnPayoutMethodChangeModal } from "$app/components/ConfirmBalanceForfeitOnPayoutMethodChangeModal";
 import { CountrySelectionModal } from "$app/components/CountrySelectionModal";
-import { type FeeInfo } from "$app/components/FeeInfo";
+import { FeeInfoDetails, type FeeInfo } from "$app/components/FeeInfo";
 import type { AutomaticPayoutHold } from "$app/components/Payouts";
 import { PriceInput } from "$app/components/PriceInput";
 import { CreditCardForm } from "$app/components/Settings/AdvancedPage/CreditCardForm";
@@ -260,6 +260,7 @@ type PaymentsPageProps = {
   settings_pages: SettingPage[];
   is_form_disabled: boolean;
   should_show_country_modal: boolean;
+  country_change_warning: string | null;
   aus_backtax_details: AusBacktaxDetails & {
     show_au_backtax_prompt: boolean;
   };
@@ -358,6 +359,19 @@ export default function PaymentsPage() {
     errorFieldNamesRef.current = new Set(errorFieldNamesRef.current).add(fieldName);
     setErrorFieldNames(errorFieldNamesRef.current);
   };
+
+  // The redirect carries the warning only once. A failed retry must not clear it.
+  const [countryChangeWarning, setCountryChangeWarning] = React.useState(props.country_change_warning);
+  const countryChangeWarningRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!countryChangeWarning) return;
+    // Wait for Inertia to restore the previous scroll position.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => countryChangeWarningRef.current?.scrollIntoView({ block: "start" }));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [countryChangeWarning]);
+
   const [isUpdateCountryConfirmed, setIsUpdateCountryConfirmed] = React.useState(false);
   const [isPayoutMethodChangeConfirmed, setIsPayoutMethodChangeConfirmed] = React.useState(false);
   const [saveCounter, setSaveCounter] = React.useState(0);
@@ -1423,7 +1437,10 @@ export default function PaymentsPage() {
 
     form.put(Routes.settings_payments_path(), {
       preserveScroll: true,
-      onSuccess: () => setSaveCounter((counter) => counter + 1),
+      onSuccess: (page) => {
+        setCountryChangeWarning(cast<PaymentsPageProps>(page.props).country_change_warning);
+        setSaveCounter((counter) => counter + 1);
+      },
     });
   });
 
@@ -1762,6 +1779,24 @@ export default function PaymentsPage() {
                 </Tab>
               ) : null}
             </Tabs>
+            {selectedPayoutMethod === "paypal" && props.user.is_charged_paypal_payout_fee ? (
+              <Alert role="status" variant="info">
+                PayPal payouts have a 2% payout fee.
+              </Alert>
+            ) : null}
+            <FeeInfoDetails
+              feeInfo={
+                selectedPayoutMethod === "stripe"
+                  ? props.fee_info.connect_account_fee_info
+                  : props.fee_info.merchant_account_fee_info
+              }
+            />
+            {countryChangeWarning ? (
+              <Alert ref={countryChangeWarningRef} variant="warning" className="scroll-mt-4">
+                <strong className="block">{countryChangeWarning}</strong>
+                Enter your payout and personal details again. Then select <strong>Update settings</strong>.
+              </Alert>
+            ) : null}
             {selectedPayoutMethod === "bank" ? (
               <BankAccountSection
                 // A saved country change resets the form's bank details to the props. Remounting sets the
@@ -1774,7 +1809,6 @@ export default function PaymentsPage() {
                 isBlockedByStripeConnect={props.stripe_connect.blocks_managed_account}
                 user={props.user}
                 isFormDisabled={props.is_form_disabled}
-                feeInfo={props.fee_info.merchant_account_fee_info}
                 showNewBankAccount={showNewBankAccount}
                 setShowNewBankAccount={setShowNewBankAccount}
                 errorFieldNames={errorFieldNames}
@@ -1783,19 +1817,16 @@ export default function PaymentsPage() {
               <DebitCardSection
                 isFormDisabled={props.is_form_disabled}
                 isBlockedByStripeConnect={props.stripe_connect.blocks_managed_account}
-                feeInfo={props.fee_info.merchant_account_fee_info}
                 savedCard={props.bank_account_details.card}
                 setDebitCard={setDebitCard}
               />
             ) : selectedPayoutMethod === "paypal" ? (
               <PayPalEmailSection
                 canSetupBankPayouts={props.bank_account_details.show_bank_account}
-                showPayPalPayoutsFeeNote={props.user.is_charged_paypal_payout_fee}
                 isFormDisabled={props.is_form_disabled}
                 paypalEmailAddress={paypalEmailAddress}
                 setPaypalEmailAddress={(value) => form.setData("payment_address", value)}
                 hasConnectedStripe={props.stripe_connect.has_connected_stripe}
-                feeInfo={props.fee_info.merchant_account_fee_info}
                 updatePayoutMethod={updatePayoutMethod}
                 errorFieldNames={errorFieldNames}
                 user={props.user}
@@ -1823,11 +1854,7 @@ export default function PaymentsPage() {
                 hasIdDocumentAlternative={hasIdDocumentAlternative}
               />
             ) : (
-              <StripeConnectSection
-                stripeConnect={props.stripe_connect}
-                isFormDisabled={props.is_form_disabled}
-                connectAccountFeeInfo={props.fee_info.connect_account_fee_info}
-              />
+              <StripeConnectSection stripeConnect={props.stripe_connect} isFormDisabled={props.is_form_disabled} />
             )}
           </section>
           {/* Not tied to the selected payout tab: the guardian requirement is a property of the

@@ -18,6 +18,7 @@ class Settings::PaymentsController < Settings::BaseController
   def show
     enqueue_live_business_type_reconcile
     props = settings_presenter.payments_props(remote_ip: request.remote_ip)
+    props[:country_change_warning] = flash[:country_change_warning]
     SocialConnectFunnel.record_offers!(
       user: current_seller,
       connections: props.dig(:account_status, :social_connections_for_review),
@@ -81,24 +82,16 @@ class Settings::PaymentsController < Settings::BaseController
 
     if updated_country_code.present? && updated_country_code != compliance_info.legal_entity_country_code
       begin
-        # A country change cannot be combined with the rest of the form. Changing the country
-        # deletes the seller's Stripe account, bank account and compliance record and starts a
-        # fresh one (see UpdateUserCountry), so any bank or identity details submitted in the
-        # same request belong to the old country and would be written to a record that is about
-        # to be thrown away — or validated against the wrong country's rules. We therefore
-        # process the country change on its own and return here. What we must not do is stay
-        # silent about it: the page is a single form with one save button, so a seller who
-        # corrects their country and fills in their bank details at the same time (the natural
-        # flow) used to get a plain "Your country has been updated!" and no hint that everything
-        # else they typed was dropped. See issue gumroad-private#1411.
+        # Changing countries replaces the payout and identity records. Warn about edits
+        # that this early return discards, even when they belong to other settings.
         details_discarded = newly_submitted_details_discarded_by_country_change?(compliance_info)
         UpdateUserCountry.new(new_country_code: updated_country_code, user: current_seller).process
         log_payout_settings_update_by_non_owner
-        flash[:notice] = if details_discarded
-          new_country = Compliance::Countries.mapping[updated_country_code] || updated_country_code
-          "Your country has been updated to #{new_country}. Payout and identity details have to be entered again for the new country, so nothing else on this page was saved — please re-enter your bank account and personal details, then save again."
+        new_country = Compliance::Countries.mapping[updated_country_code] || updated_country_code
+        if details_discarded
+          flash[:country_change_warning] = "Your country is now #{new_country}. We didn’t save your other changes."
         else
-          "Your country has been updated!"
+          flash[:notice] = "Country changed to #{new_country}."
         end
         return redirect_to settings_payments_path, status: :see_other
       rescue UpdateUserCountry::PayoutInProcessingError
@@ -434,9 +427,7 @@ class Settings::PaymentsController < Settings::BaseController
       payouts_paused_by_user disable_buyer_local_currency disable_buyer_currency_rounding
     ].freeze
 
-    # True when this request carries payout or identity details the seller entered by hand, all of
-    # which a country change discards (it deletes the bank account and starts an empty compliance
-    # record). Used only to decide how much to say in the success message.
+    # The form also sends stored values. Only warn about edits the seller just made (gumroad-private#1411).
     def newly_submitted_details_discarded_by_country_change?(compliance_info)
       # A card and a bank account number are never echoed back into the form — the page only ever
       # shows a masked visual — so their presence always means the seller typed them now.

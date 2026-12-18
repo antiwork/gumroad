@@ -429,7 +429,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         put :update, params: { user: params.merge(is_business: false, business_country: "FR", country: "GP", updated_country_code: "DE") }, as: :json
 
         expect(session[:inertia_errors]).to be_blank
-        expect(flash[:notice]).to start_with("Your country has been updated")
+        expect(flash[:country_change_warning]).to eq("Your country is now Germany. We didn’t save your other changes.")
         expect(user.reload.alive_user_compliance_info.legal_entity_country_code).to eq("DE")
       end
 
@@ -2710,7 +2710,8 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
 
         expect(response).to redirect_to(settings_payments_path)
         expect(response).to have_http_status :see_other
-        expect(flash[:notice]).to eq("Your country has been updated!")
+        expect(flash[:notice]).to eq("Country changed to United Kingdom.")
+        expect(flash[:country_change_warning]).to be_nil
       end
 
       it "notifies error tracker if there is an error" do
@@ -2739,6 +2740,8 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       # applied; everything else is discarded because it belongs to the old country. The seller has
       # to be told that, otherwise the save looks successful and nothing persists (issue #1411).
       context "when the same request also carries payout or identity details" do
+        let(:warning) { "Your country is now United Kingdom. We didn’t save your other changes." }
+
         it "tells the seller the bank details were not saved" do
           put :update, params: {
             user: { updated_country_code: "GB" },
@@ -2754,8 +2757,8 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           expect(response).to redirect_to(settings_payments_path)
           expect(user.reload.alive_user_compliance_info.legal_entity_country_code).to eq("GB")
           expect(user.active_bank_account).to be_nil
-          expect(flash[:notice]).to include("Your country has been updated to United Kingdom")
-          expect(flash[:notice]).to include("nothing else on this page was saved")
+          expect(flash[:notice]).to be_nil
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         # `params` also carries a tax ID, which trips its own branch — exclude it so this case can
@@ -2764,14 +2767,14 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           put :update, params: { user: params.except(:ssn_last_four).merge(updated_country_code: "GB") }
 
           expect(user.reload.alive_user_compliance_info.first_name).to be_nil
-          expect(flash[:notice]).to include("please re-enter your bank account and personal details")
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         it "tells the seller the PayPal payout address was not saved" do
           put :update, params: { user: { updated_country_code: "GB" }, payment_address: "barnabas@example.com" }
 
           expect(user.reload.payment_address).not_to eq("barnabas@example.com")
-          expect(flash[:notice]).to include("nothing else on this page was saved")
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         it "tells the seller a renamed bank account holder was not saved" do
@@ -2782,19 +2785,19 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
             bank_account: { type: AchAccount.name, account_holder_full_name: "barnabas barnabastein jr" },
           }
 
-          expect(flash[:notice]).to include("nothing else on this page was saved")
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         it "tells the seller a compliance field outside the common set was not saved" do
           put :update, params: { user: { updated_country_code: "GB", nationality: "GB", job_title: "Director" } }
 
-          expect(flash[:notice]).to include("nothing else on this page was saved")
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         it "tells the seller a newly typed tax ID was not saved" do
           put :update, params: { user: { updated_country_code: "GB", individual_tax_id: "123456789" } }
 
-          expect(flash[:notice]).to include("nothing else on this page was saved")
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         # The form renders a stored tax ID as bullets, and those bullets come back on save. That
@@ -2802,7 +2805,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         it "keeps the plain message when the tax ID comes back masked" do
           put :update, params: { user: { updated_country_code: "GB", individual_tax_id: "•••••6789" } }
 
-          expect(flash[:notice]).to eq("Your country has been updated!")
+          expect(flash[:notice]).to eq("Country changed to United Kingdom.")
         end
 
         it "keeps the plain message when the bank account holder name is echoed unchanged" do
@@ -2813,14 +2816,14 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
             bank_account: { type: AchAccount.name, account_holder_full_name: "barnabas barnabastein" },
           }
 
-          expect(flash[:notice]).to eq("Your country has been updated!")
+          expect(flash[:notice]).to eq("Country changed to United Kingdom.")
         end
 
         it "tells the seller a switch to a business account was not saved" do
           put :update, params: { user: { updated_country_code: "GB", is_business: "on" } }
 
           expect(user.reload.alive_user_compliance_info.is_business?).to eq(false)
-          expect(flash[:notice]).to include("nothing else on this page was saved")
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         it "tells the seller a switch back to an individual account was not saved" do
@@ -2829,7 +2832,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
 
           put :update, params: { user: { updated_country_code: "GB", is_business: "off" } }
 
-          expect(flash[:notice]).to include("nothing else on this page was saved")
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         # A business account changes its country through the `country` param rather than
@@ -2840,7 +2843,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
 
           put :update, params: { user: { updated_country_code: "GB", is_business: "on", business_country: "CA" } }
 
-          expect(flash[:notice]).to include("nothing else on this page was saved")
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         it "keeps the plain message when the business country is echoed unchanged" do
@@ -2849,7 +2852,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
 
           put :update, params: { user: { updated_country_code: "GB", is_business: "on", country: "US", business_country: "US" } }
 
-          expect(flash[:notice]).to eq("Your country has been updated!")
+          expect(flash[:notice]).to eq("Country changed to United Kingdom.")
         end
 
         # Payout preferences are saved on the seller lower down the same action, so the country
@@ -2858,27 +2861,27 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           put :update, params: { user: { updated_country_code: "GB" }, payout_frequency: User::PayoutSchedule::MONTHLY }
 
           expect(user.reload.payout_frequency).to eq(User::PayoutSchedule::WEEKLY)
-          expect(flash[:notice]).to include("nothing else on this page was saved")
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         it "tells the seller a new payout threshold was not saved" do
           put :update, params: { user: { updated_country_code: "GB" }, payout_threshold_cents: 20_000 }
 
           expect(user.reload.payout_threshold_cents).not_to eq(20_000)
-          expect(flash[:notice]).to include("nothing else on this page was saved")
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         it "keeps the plain message when the payout threshold arrives as an array" do
           put :update, params: { user: { updated_country_code: "GB" }, payout_threshold_cents: ["20000"] }
 
-          expect(flash[:notice]).to eq("Your country has been updated!")
+          expect(flash[:notice]).to eq("Country changed to United Kingdom.")
         end
 
         it "tells the seller a paused-payouts switch was not saved" do
           put :update, params: { user: { updated_country_code: "GB" }, payouts_paused_by_user: true }
 
           expect(user.reload.payouts_paused_by_user?).to eq(false)
-          expect(flash[:notice]).to include("nothing else on this page was saved")
+          expect(flash[:country_change_warning]).to eq(warning)
         end
 
         # The page posts every payout preference back on each save, so the stored values coming
@@ -2893,13 +2896,13 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
             disable_buyer_currency_rounding: user.disable_buyer_currency_rounding,
           }
 
-          expect(flash[:notice]).to eq("Your country has been updated!")
+          expect(flash[:notice]).to eq("Country changed to United Kingdom.")
         end
 
         it "keeps the plain message when only the country was submitted" do
           put :update, params: { user: { updated_country_code: "GB", is_business: "off" } }
 
-          expect(flash[:notice]).to eq("Your country has been updated!")
+          expect(flash[:notice]).to eq("Country changed to United Kingdom.")
         end
 
         # The form loads every stored compliance value and posts them all back on save, so a
@@ -2925,7 +2928,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
             },
           }
 
-          expect(flash[:notice]).to eq("Your country has been updated!")
+          expect(flash[:notice]).to eq("Country changed to United Kingdom.")
         end
       end
     end

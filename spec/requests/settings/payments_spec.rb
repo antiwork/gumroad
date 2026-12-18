@@ -1238,7 +1238,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
           click_on "Confirm"
         end
         wait_for_ajax
-        expect(page).to have_alert(text: "Your country has been updated!")
+        expect(flash_message).to eq("Country changed to United Kingdom.")
       end
 
       # The reported bug: the page is one form with one save button, so a seller who corrects
@@ -1258,8 +1258,9 @@ describe("Payments Settings Scenario", type: :system, js: true) do
         within_modal { click_on "Confirm" }
         wait_for_ajax
 
-        expect(page).to have_alert(text: "Your country has been updated to United Kingdom")
-        expect(page).to have_alert(text: "please re-enter your bank account and personal details")
+        expect(page).to have_css("form [role='alert']", text: "Your country is now United Kingdom. We didn’t save your other changes.")
+        expect(page).to have_content("Enter your payout and personal details again. Then select Update settings.")
+        expect(page).to have_no_css("[data-testid='toast-alert']", visible: true)
         expect(@user.reload.active_bank_account).to be_nil
       end
 
@@ -1286,7 +1287,7 @@ describe("Payments Settings Scenario", type: :system, js: true) do
           end
 
           wait_for_ajax
-          expect(page).to have_alert(text: "Your country has been updated!")
+          expect(flash_message).to eq("Country changed to United Kingdom.")
           expect(balance.reload.unpaid?).to be false
           expect(balance.forfeited?).to be true
           expect(@user.reload.credits.last).to be nil
