@@ -4462,6 +4462,213 @@ describe "MCP server" do
     end
   end
 
+  context "tool failure log" do
+    before do
+      @token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "view_public view_profile view_sales edit_products")
+      Feature.activate(:mcp_tool_failure_log)
+    end
+
+    def call_tool(name, arguments = {})
+      post_mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name:, arguments: } })
+    end
+
+    # The failure lines the block writes, parsed. `raising:` makes the write itself fail.
+    def failure_lines(raising: nil)
+      lines = []
+      allow(Rails.logger).to receive(:info).and_wrap_original do |original, *args, &block|
+        if args.first.to_s.start_with?("mcp_tool_call_failed ")
+          raise raising if raising
+
+          lines << JSON.parse(args.first.delete_prefix("mcp_tool_call_failed "))
+        end
+        original.call(*args, &block)
+      end
+      yield
+      lines
+    end
+
+    def failure_line(**fields)
+      { "connector" => "muse", "protocol_version" => "undeclared", "seller_id" => @seller.id, "revision" => REVISION, **fields.stringify_keys }
+    end
+
+    def raised_in(method)
+      a_string_matching(%r{\Aapp/services/mcp/server\.rb:\d+:in '.*#{Regexp.escape(method)}'\z})
+    end
+
+    it "writes one line with the argument the schema check refused" do
+      lines = failure_lines { call_tool("create_draft_product", { name: "Field guide", price_cents: "900" }) }
+
+      expect(response.parsed_body["error"]).to include("code" => -32602, "message" => "price_cents must be a integer")
+      expect(lines).to match([failure_line(
+        tool: "create_draft_product", outcome: "invalid", error_class: "Mcp::Server::InvalidArguments",
+        reason: "price_cents must be a integer", raised_at: raised_in("validate_tool_arguments!")
+      )])
+    end
+
+    it "writes one line for a missing scope" do
+      @token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "view_public")
+
+      lines = failure_lines { call_tool("create_draft_product", { name: "Field guide", price_cents: 900 }) }
+
+      expect(response).to have_http_status(:forbidden)
+      expect(lines).to match([failure_line(
+        tool: "create_draft_product", outcome: "scope", error_class: "Mcp::Server::InsufficientScope",
+        reason: nil, raised_at: raised_in("require_scopes!")
+      )])
+    end
+
+    it "writes one line with the message of a tool that rejected the call" do
+      lines = failure_lines { call_tool("create_draft_product", { name: "No price" }) }
+
+      expect(response.parsed_body["error"]).to include("code" => -32602, "message" => "price_cents is required")
+      expect(lines).to match([failure_line(
+        tool: "create_draft_product", outcome: "error", error_class: "Mcp::Server::Error",
+        reason: "price_cents is required", raised_at: raised_in("tool_create_draft_product")
+      )])
+    end
+
+    it "writes one line with the message of a tool error that the caller got as a result" do
+      lines = failure_lines { call_tool("get_product", { id: "missing" }) }
+
+      expect(response.parsed_body.dig("result", "isError")).to eq(true)
+      expect(lines).to match([failure_line(
+        tool: "get_product", outcome: "error", error_class: "Mcp::Server::ToolError",
+        reason: "The product was not found.", raised_at: raised_in("find_product!")
+      )])
+    end
+
+    it "leaves out a message that quotes what the caller typed, and names where it was raised" do
+      lines = failure_lines do
+        call_tool("create_draft_product", { name: "Field guide", price_cents: 900, category: "buyer@example.com" })
+        call_tool("expire_discount_code", { code: "buyer@example.com" })
+        call_tool("create_draft_product", { name: "Field guide", price_cents: 900, "buyer@example.com" => true })
+        call_tool("buyer@example.com")
+      end
+
+      expect(lines).to match(
+        [
+          failure_line(tool: "create_draft_product", outcome: "error", error_class: "Mcp::Server::ToolError", reason: nil, raised_at: raised_in("resolve_category!")),
+          failure_line(tool: "expire_discount_code", outcome: "error", error_class: "Mcp::Server::ToolError", reason: nil, raised_at: raised_in("find_discount_code!")),
+          failure_line(tool: "create_draft_product", outcome: "invalid", error_class: "Mcp::Server::InvalidArguments", reason: nil, raised_at: raised_in("validate_tool_arguments!")),
+          failure_line(tool: "other", outcome: "invalid", error_class: "Mcp::Server::InvalidArguments", reason: nil, raised_at: raised_in("call_tool")),
+        ]
+      )
+      expect(lines.to_json).not_to include("buyer@example.com")
+    end
+
+    it "names the attribute and the error type of a record that failed validation, without the value" do
+      long_name = "Field guide #{"x" * 255}"
+
+      lines = failure_lines do
+        call_tool("create_draft_product", { name: long_name, price_cents: 900 })
+        call_tool("create_discount_code", { code: "BACKWARDS", percent_off: 10, valid_at: "2099-01-01T00:00:00Z", expires_at: "2098-01-01T00:00:00Z" })
+        call_tool("create_discount_code", { code: "TOODEEP", product_id: @product.external_id, amount_cents: 1850 })
+      end
+
+      expect(response.parsed_body.dig("result", "content", 0, "text")).to eq("The price after discount for all of your products must be either $0 or at least $0.99.")
+      expect(lines.map { _1["error_class"] }.uniq).to eq(["ActiveRecord::RecordInvalid"])
+      expect(lines.map { _1.slice("tool", "reason") }).to eq(
+        [
+          { "tool" => "create_draft_product", "reason" => "Link name: too_long" },
+          { "tool" => "create_discount_code", "reason" => "OfferCode base: The discount code's start date must be earlier than its end date." },
+          # This message holds a price computed at run time, so it is not a literal.
+          { "tool" => "create_discount_code", "reason" => "OfferCode base: withheld" },
+        ]
+      )
+      expect(lines.to_json).not_to include(long_name)
+    end
+
+    it "writes one line with the class of a crash and none of its message" do
+      # A literal, so only the class of the error keeps it out of the line.
+      allow_any_instance_of(Mcp::Server).to receive(:tool_list_products).and_raise(RuntimeError, "no row for buyer@example.com")
+
+      lines = failure_lines do
+        call_tool("list_products")
+      rescue RuntimeError
+        nil
+      end
+
+      expect(lines).to match([failure_line(
+        tool: "list_products", outcome: "error", error_class: "RuntimeError", reason: nil, raised_at: raised_in("call_tool")
+      )])
+    end
+
+    it "names the connector path and the declared revision" do
+      version = Mcp::Server::LEGACY_PROTOCOL_VERSION
+      payload = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_product", arguments: { id: "missing" }, _meta: { Mcp::Server::VERSION_META_KEY => version } } }
+
+      lines = failure_lines do
+        post "/claude/v1/mcp", params: payload.to_json, headers: {
+          "CONTENT_TYPE" => "application/json", "HOST" => DOMAIN, "Authorization" => "Bearer #{@token.token}", Mcp::Server::VERSION_HEADER => version
+        }
+      end
+
+      expect(lines.map { _1.slice("connector", "protocol_version") }).to eq([{ "connector" => "claude", "protocol_version" => version }])
+    end
+
+    it "writes one line for each failed call of a batch, and none for a call that succeeded" do
+      lines = failure_lines do
+        post_mcp([
+                   { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_products", arguments: {} } },
+                   { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "get_product", arguments: { id: "missing" } } },
+                   { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "create_draft_product", arguments: { name: "No price" } } },
+                 ])
+      end
+
+      expect(response.parsed_body.first.dig("result", "structuredContent", "products").size).to eq(1)
+      expect(lines.map { _1.slice("tool", "reason") }).to eq(
+        [
+          { "tool" => "get_product", "reason" => "The product was not found." },
+          { "tool" => "create_draft_product", "reason" => "price_cents is required" },
+        ]
+      )
+    end
+
+    it "serves the same responses with the flag on and off, and writes lines only while it is on" do
+      create(:universal_offer_code, user: @seller, code: "ONCE")
+      calls = [
+        ["create_draft_product", { name: "Field guide", price_cents: "900" }],
+        ["create_draft_product", { name: "No price" }],
+        ["get_product", { id: "missing" }],
+        ["create_discount_code", { code: "ONCE", percent_off: 10 }],
+        ["list_products", {}],
+      ]
+      responses = lambda do
+        calls.map do |name, arguments|
+          call_tool(name, arguments)
+          [response.status, response.body]
+        end
+      end
+
+      on = off = nil
+      lines_on = failure_lines { on = responses.call }
+      Feature.deactivate(:mcp_tool_failure_log)
+      lines_off = failure_lines { off = responses.call }
+
+      expect(lines_on.map { _1["outcome"] }).to eq(%w[invalid error error error])
+      expect(lines_off).to be_empty
+      expect(on).to eq(off)
+    end
+
+    it "serves the same response when the line cannot be written, with one class-only warning" do
+      warnings = []
+      allow(Rails.logger).to receive(:warn).and_wrap_original do |original, *args, &block|
+        warnings << args.first
+        original.call(*args, &block)
+      end
+
+      lines = failure_lines(raising: IOError.new("log device is gone")) { call_tool("get_product", { id: "missing" }) }
+      failed = response
+
+      expect(lines).to be_empty
+      expect(warnings.grep(/mcp_tool_failure_log/)).to eq(["mcp_tool_failure_log_failed IOError"])
+      Feature.deactivate(:mcp_tool_failure_log)
+      call_tool("get_product", { id: "missing" })
+      expect(failed.status).to eq(response.status)
+      expect(failed.body).to eq(response.body)
+    end
+  end
+
   context "selling guidance" do
     before do
       @token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: mcp_scopes.join(" "))

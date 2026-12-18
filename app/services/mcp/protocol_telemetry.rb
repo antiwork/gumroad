@@ -56,6 +56,13 @@ module Mcp
         [TOOLS.include?(tool.to_s) ? tool.to_s : OTHER, OUTCOMES.include?(outcome.to_s) ? outcome.to_s : OTHER].join(SEPARATOR)
       end
 
+      # Exact match only: a padded or unknown declaration is not one of these revisions.
+      def version_bucket(value)
+        return UNDECLARED if value.nil?
+
+        VERSIONS.include?(value) ? value : OTHER
+      end
+
       # One write per HTTP request. Best-effort: telemetry is never the reason a connector request fails.
       # Returns whether the write landed, so the caller can skip a second write down the same
       # stalled connection instead of waiting out a second timeout.
@@ -117,13 +124,6 @@ module Mcp
           client = Redis.new(url: "redis://#{ENV["REDIS_HOST"]}", timeout: TIMEOUT, reconnect_attempts: 0)
           @redis = [ENV["REDIS_HOST"], client]
           client
-        end
-
-        # Exact match only: a padded or unknown declaration is not one of these revisions.
-        def version_bucket(value)
-          return UNDECLARED if value.nil?
-
-          VERSIONS.include?(value) ? value : OTHER
         end
 
         def method_bucket(value)

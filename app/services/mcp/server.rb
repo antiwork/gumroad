@@ -79,14 +79,20 @@ module Mcp
     MAX_DATETIME_YEAR = 9999
 
     class Error < StandardError
-      attr_reader :code, :data
+      attr_reader :code, :data, :loggable
 
-      def initialize(message, code: -32000, data: nil)
+      # `loggable` vouches for a message built at run time: it quotes nothing the caller typed.
+      def initialize(message, code: -32000, data: nil, loggable: false)
         super(message)
         @code = code
         @data = data
+        @loggable = loggable
       end
     end
+
+    TOOL_FAILURE_REASON_MAX_LENGTH = 200
+    # Stands in for a validation message that was built at run time.
+    TOOL_FAILURE_REASON_WITHHELD = "withheld"
 
     ANALYTICS_BREAKDOWNS = %w[product referrer].freeze
     ANALYTICS_DEFAULT_DAYS = 30
@@ -279,6 +285,7 @@ module Mcp
         # Counted before the checks below, so a client that has already moved to a revision we do
         # not serve yet still shows up in the mix.
         @protocol_counts[ProtocolTelemetry.bucket(declared, body["method"])] += 1
+        @declared_version = declared
         return if declared.nil?
 
         if nested && top_level && nested.to_s != top_level.to_s
@@ -683,48 +690,94 @@ module Mcp
         # not recorded as a success.
         count_tool(name, "ok")
         response
-      rescue InvalidArguments
+      rescue InvalidArguments => e
         # The caller never reached the tool, and the fix is on the client side.
-        count_tool(name, "invalid")
+        count_tool(name, "invalid", e)
         raise
-      rescue InsufficientScope, MissingScope
+      rescue InsufficientScope, MissingScope => e
         # Losing a creator to a missing scope is a funnel step, not an error to bury.
-        count_tool(name, "scope")
+        count_tool(name, "scope", e)
         raise
       rescue ToolError, Link::LinkInvalid, ActiveRecord::RecordInvalid => e
-        count_tool(name, "error")
+        count_tool(name, "error", e)
         message = e.is_a?(ActiveRecord::RecordInvalid) ? e.record.errors.full_messages.to_sentence : e.message
         { content: [{ type: "text", text: message }], isError: true }
-      rescue Error
+      rescue Error => e
         # A tool that rejected the call itself (a missing price, an unknown category) is an error
         # the caller saw, so it counts, and the JSON-RPC layer still answers it.
-        count_tool(name, "error")
+        count_tool(name, "error", e)
         raise
-      rescue StandardError
+      rescue StandardError => e
         # A tool that crashed is exactly the call the counter must not hide: count it, then let the
         # exception travel as it did before.
-        count_tool(name, "error")
+        count_tool(name, "error", e)
         raise
       end
 
       # One counter per call, best-effort: telemetry never changes what the caller gets back.
       # A call with no name at all still counts, folded into OTHER by tool_bucket, so a malformed
       # tools/call cannot vanish from the tool counter while it shows up in the protocol counter.
-      def count_tool(name, outcome)
-        @tool_counts[ProtocolTelemetry.tool_bucket(name, outcome)] += 1
+      def count_tool(name, outcome, error = nil)
+        bucket = ProtocolTelemetry.tool_bucket(name, outcome)
+        @tool_counts[bucket] += 1
+        log_tool_failure(bucket, error) if error
+      end
+
+      # The counter says how often a tool fails; this line says why. Best-effort, like the counter.
+      def log_tool_failure(bucket, error)
+        return unless Feature.active?(:mcp_tool_failure_log)
+
+        # From the counter's bucket, so the line never holds a tool name the caller made up.
+        tool, outcome = bucket.split(ProtocolTelemetry::SEPARATOR)
+        payload = {
+          tool:,
+          outcome:,
+          connector: ProtocolTelemetry::CONNECTORS.include?(@connector.to_s) ? @connector.to_s : ProtocolTelemetry::OTHER,
+          protocol_version: ProtocolTelemetry.version_bucket(@declared_version),
+          seller_id: user&.id,
+          error_class: error.class.name,
+          reason: tool_failure_reason(error),
+          raised_at: Rails.backtrace_cleaner.clean(error.backtrace.to_a).first,
+          # raised_at is a line number, which means nothing without the commit it belongs to.
+          revision: REVISION
+        }
+        Rails.logger.info("mcp_tool_call_failed #{payload.to_json}")
+      rescue StandardError => e
+        Rails.logger.warn("mcp_tool_failure_log_failed #{e.class}")
+      end
+
+      # A message built at run time can quote what the caller or the creator typed, and only a string
+      # literal is frozen. A crash can come from any gem, where a frozen message proves nothing.
+      def tool_failure_reason(error)
+        case error
+        when ActiveRecord::RecordInvalid then invalid_record_reason(error.record)
+        when Error, ToolError, Link::LinkInvalid
+          message = error.message
+          message.truncate(TOOL_FAILURE_REASON_MAX_LENGTH) if message.frozen? || error.try(:loggable)
+        end
+      end
+
+      # Attribute and error type, never the rejected value. A type is a symbol or the validation's
+      # own message, which follows the same literal-only rule.
+      def invalid_record_reason(record)
+        errors = record.errors.details.flat_map do |attribute, details|
+          details.map { |detail| "#{attribute}: #{detail[:error].frozen? ? detail[:error] : TOOL_FAILURE_REASON_WITHHELD}" }
+        end
+        "#{record.class.name} #{errors.join(', ')}".truncate(TOOL_FAILURE_REASON_MAX_LENGTH)
       end
 
       def validate_tool_arguments!(schema, arguments)
         (schema[:required] || []).each do |key|
-          raise InvalidArguments.new("#{key} is required", code: -32602) unless arguments.key?(key)
+          raise InvalidArguments.new("#{key} is required", code: -32602, loggable: true) unless arguments.key?(key)
         end
         arguments.each do |key, value|
           property = schema[:properties][key]
           raise InvalidArguments.new("Unknown argument: #{key}", code: -32602) unless property
 
+          # Past this line `key` is one of the schema's own names.
           types = { "integer" => [Integer], "array" => [Array], "boolean" => [TrueClass, FalseClass] }.fetch(property[:type], [String])
-          raise InvalidArguments.new("#{key} must be #{property[:type] == 'array' ? 'an' : 'a'} #{property[:type]}", code: -32602) unless types.any? { |type| value.is_a?(type) }
-          raise InvalidArguments.new("#{key} must be one of: #{property[:enum].join(', ')}", code: -32602) if property[:enum] && !property[:enum].include?(value)
+          raise InvalidArguments.new("#{key} must be #{property[:type] == 'array' ? 'an' : 'a'} #{property[:type]}", code: -32602, loggable: true) unless types.any? { |type| value.is_a?(type) }
+          raise InvalidArguments.new("#{key} must be one of: #{property[:enum].join(', ')}", code: -32602, loggable: true) if property[:enum] && !property[:enum].include?(value)
         end
       end
 
