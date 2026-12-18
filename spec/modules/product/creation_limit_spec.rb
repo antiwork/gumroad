@@ -129,6 +129,55 @@ describe Product::CreationLimit, :enforce_product_creation_limit do
     end
   end
 
+  it "marks the refusal with an error type, so a log can name it without the message" do
+    user = create(:user, user_risk_state: "not_reviewed", daily_product_creation_limit: 0)
+
+    product = build(:product, user: user)
+    expect(product).not_to be_valid
+    expect(product.errors.details[:base]).to eq([{ error: :daily_creation_limit }])
+  end
+
+  it "counts a product made in the second that starts the window, whatever the fraction of that second" do
+    user = create(:user, user_risk_state: "not_reviewed", daily_product_creation_limit: 1)
+    travel_to(Time.utc(2026, 11, 4, 12, 0, 0, 200_000), with_usec: true) { create(:product, user: user) }
+
+    travel_to(Time.utc(2026, 11, 5, 12, 0, 0, 500_000), with_usec: true) do
+      expect(build(:product, user: user)).not_to be_valid
+    end
+    travel_to(Time.utc(2026, 11, 5, 12, 0, 1), with_usec: true) do
+      expect(build(:product, user: user)).to be_valid
+    end
+  end
+
+  describe ".product_creation_quota" do
+    it "counts what is left of the rolling 24 hours" do
+      user = create(:user, user_risk_state: "not_reviewed", daily_product_creation_limit: 3)
+      create_products_in_bulk(user, 1)
+
+      expect(Link.product_creation_quota(user)).to have_attributes(limit: 3, remaining: 2, next_slot_at: nil)
+      expect(Link.product_creation_quota(non_compliant_user)).to have_attributes(limit: 10, remaining: 10)
+      expect(Link.product_creation_quota(compliant_user)).to have_attributes(limit: 100, remaining: 100)
+    end
+
+    it "names the moment the next slot frees, which is when the validation accepts a product again" do
+      user = create(:user, user_risk_state: "not_reviewed", daily_product_creation_limit: 2)
+      travel_to(Time.utc(2026, 11, 4, 1, 0)) { create_products_in_bulk(user, 1) }
+      travel_to(Time.utc(2026, 11, 4, 2, 0)) { create_products_in_bulk(user, 1) }
+      travel_to(Time.utc(2026, 11, 4, 3, 0)) { create_products_in_bulk(user, 1) }
+
+      next_slot_at = travel_to(Time.utc(2026, 11, 4, 4, 0)) { Link.product_creation_quota(user) }.next_slot_at
+      expect(next_slot_at).to eq(Time.utc(2026, 11, 5, 2, 0))
+
+      travel_to(next_slot_at) { expect(build(:product, user: user)).not_to be_valid }
+      travel_to(next_slot_at + 1.second) { expect(build(:product, user: user)).to be_valid }
+    end
+
+    it "is nil when no limit applies" do
+      expect(Link.product_creation_quota(create(:user, is_team_member: true))).to be_nil
+      expect(Link.bypass_product_creation_limit { Link.product_creation_quota(non_compliant_user) }).to be_nil
+    end
+  end
+
   describe ".bypass_product_creation_limit" do
     it "bypasses the limit within the block and restores it afterwards" do
       create_products_in_bulk(non_compliant_user, 10)

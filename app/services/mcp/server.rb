@@ -456,7 +456,7 @@ module Mcp
 
       def tools
         [
-          tool("get_account", "The connected creator's public profile: name, username, storefront URL, currency, and selling_status: whether their email is confirmed, whether they can publish (a payment method is connected), the payment settings link, whether Discover can recommend their products, and what is missing before they can sell, each with the link that fixes it.", {}, read_only: true),
+          tool("get_account", "The connected creator's public profile: name, username, storefront URL, currency, and selling_status: whether their email is confirmed, whether they can publish (a payment method is connected), the payment settings link, whether Discover can recommend their products, and what is missing before they can sell, each with the link that fixes it. For a connection that can create products, product_creation gives the limit on new products in 24 hours (daily_limit), how many are left (remaining) and, when none are left, the time from which one more can be created (next_available_at, absent when the limit is zero).", {}, read_only: true),
           tool("list_products", "List the creator's products (newest first). Returns id, name, price, published state, whether it is a bundle, and URL.", {
                  "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: PAGE_DEFAULT_LIMIT, description: "Max products to return (1-50, default #{PAGE_DEFAULT_LIMIT})." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
@@ -465,7 +465,7 @@ module Mcp
                  "id" => { type: "string", description: "Product id or permalink." }
                }, required: %w[id], read_only: true),
           tool("list_categories", "Every product category, as a slug path joined by / with the name the product editor shows. update_product takes one of these paths as its category; the category decides where the product appears in Discover.", {}, read_only: true),
-          tool("create_draft_product", "Create a draft digital product, or a draft membership with tiers billed on a recurring period. A digital product needs price_cents (0 means free); a membership needs tiers instead. It is not for sale until publish_product runs. Confirm the name and prices with the creator first.", {
+          tool("create_draft_product", "Create a draft digital product, or a draft membership with tiers billed on a recurring period. A digital product needs price_cents (0 means free); a membership needs tiers instead. It is not for sale until publish_product runs. Confirm the name and prices with the creator first. An account can create a limited number of products in 24 hours: before creating several, read product_creation from get_account. When the limit refuses a call, do not repeat it before the time in the error, or at all when the error gives no time.", {
                  "name" => { type: "string", description: "Product name." },
                  "price_cents" => { type: "integer", minimum: 0, description: "Required for a digital product: the price in minor units (cents for USD), 0 for a free product. Not accepted for a membership, whose prices are set on its tiers." },
                  "currency" => { type: "string", description: "Currency to price the product in, spelled as the product editor's list does it, e.g. usd, eur or jpy. Defaults to the creator's own currency. price_cents, and every tier's price_cents, are in this currency." },
@@ -604,7 +604,7 @@ module Mcp
                  "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: PAGE_DEFAULT_LIMIT, description: "Max purchases to return (1-50, default #{PAGE_DEFAULT_LIMIT})." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
-          tool("create_bundle", "Create a draft bundle: one product that sells several of the creator's own products together at the bundle's own price. It is not for sale until publish_product runs. Confirm the products and the price with the creator first.", {
+          tool("create_bundle", "Create a draft bundle: one product that sells several of the creator's own products together at the bundle's own price. It is not for sale until publish_product runs. Confirm the products and the price with the creator first. A bundle counts toward the limit in product_creation from get_account.", {
                  "name" => { type: "string", description: "Bundle name." },
                  "price_cents" => { type: "integer", minimum: 0, description: "Price of the bundle in minor units (cents for USD). It is not derived from the products it contains; use 0 for a free bundle." },
                  "product_ids" => { type: "array", items: { type: "string" }, minItems: 1, description: "Ids or permalinks of the creator's products the bundle sells, in the order they should appear. A product sold in versions is added at its first version." }
@@ -791,15 +791,30 @@ module Mcp
       end
 
       def tool_get_account(_args)
-        require_scopes!(:view_profile, :view_public, :view_sales, :account)
+        # edit_products is here so that a token that can create products can read its limit.
+        require_scopes!(:view_profile, :view_public, :view_sales, :edit_products, :account)
         {
           id: user.external_id,
           name: user.name,
           username: user.username,
           url: user.profile_url,
           currency: user.currency_type,
-          selling_status: selling_status_payload
+          selling_status: selling_status_payload,
+          **{ product_creation: product_creation_payload }.compact
         }
+      end
+
+      # Only for a token that can create products, because `remaining` gives away how many the
+      # creator made in the last 24 hours.
+      def product_creation_payload
+        return unless (token.scopes.to_a & %w[edit_products account]).any?
+
+        quota = Link.product_creation_quota(user)
+        return unless quota
+
+        # The window still holds the slot's own second, so the first second that works is the next one.
+        next_available_at = (quota.next_slot_at + 1.second).iso8601 if quota.next_slot_at
+        { daily_limit: quota.limit, remaining: quota.remaining, next_available_at: }.compact
       end
 
       # What stands between the creator and a sale that the assistant cannot fix itself, read from
