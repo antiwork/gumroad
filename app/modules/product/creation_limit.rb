@@ -6,6 +6,9 @@ module Product::CreationLimit
   # `next_slot_at` is set only when nothing remains and a slot will free up.
   Quota = Data.define(:limit, :remaining, :next_slot_at)
 
+  DAILY_PRODUCT_CREATION_LIMIT = 10
+  COMPLIANT_DAILY_PRODUCT_CREATION_LIMIT = 100
+
   included do
     validate :validate_daily_product_creation_limit, on: :create
   end
@@ -27,12 +30,13 @@ module Product::CreationLimit
     def product_creation_quota(user)
       return if Rails.env.development? || product_creation_limit_bypassed? || user.blank? || user.is_team_member?
 
-      # Deleted products free their place (Sahil, 2026-08-08: worth the delete-and-recreate risk).
+      # Deleted products free their place: the delete-and-recreate risk is accepted.
       # The updated_at bound filters nothing, since no row is updated before it is created: it lets
       # MySQL use the (user_id, updated_at) index. Whole seconds, as created_at stores no fraction.
       window = (1.day.ago.change(usec: 0)..)
       created_ats = user.links.where(created_at: window, updated_at: window, deleted_at: nil).order(:created_at).pluck(:created_at)
-      limit = user.daily_product_creation_limit || (user.compliant? ? 100 : 10)
+      default_limit = user.compliant? ? COMPLIANT_DAILY_PRODUCT_CREATION_LIMIT : DAILY_PRODUCT_CREATION_LIMIT
+      limit = user.daily_product_creation_limit || default_limit
       remaining = [limit - created_ats.size, 0].max
       # A zero quota frees no slot, so there is no reset time to name.
       next_slot_at = created_ats[created_ats.size - limit] + 1.day if remaining.zero? && limit.positive?
