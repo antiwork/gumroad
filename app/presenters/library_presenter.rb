@@ -7,6 +7,12 @@ class LibraryPresenter
   PER_PAGE = 15
   private_constant :PER_PAGE
 
+  # A buyer with thousands of creators produced one `users.id IN (...)` list long enough
+  # that MySQL dropped the PRIMARY range scan and read the whole users table, timing out
+  # the library page. Short lists keep the PRIMARY lookup.
+  CREATOR_LOOKUP_BATCH_SIZE = 500
+  private_constant :CREATOR_LOOKUP_BATCH_SIZE
+
   # In-memory twins of the Subscription methods of the same names, over the subscription's purchases
   # sorted by id. "label facts" in library_presenter_spec pins each one to its Subscription original.
   LabelFacts = Struct.new(:subscription, :purchases) do
@@ -400,7 +406,10 @@ class LibraryPresenter
     def creators_for_tab(cards, show_archived_only:, subscriptions_only:)
       scope = archive_partition(cards, show_archived_only:, subscriptions_only:)
       counts_by_user_id = scope.joins(:link).group("links.user_id").count
-      User.where(id: counts_by_user_id.keys).map do |creator|
+      creators = counts_by_user_id.keys.sort.each_slice(CREATOR_LOOKUP_BATCH_SIZE).flat_map do |user_ids|
+        User.where(id: user_ids).select(:id, :external_id, :name, :username).to_a
+      end
+      creators.map do |creator|
         {
           id: creator.external_id,
           name: creator.name || creator.username || creator.external_id,

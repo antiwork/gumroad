@@ -256,6 +256,23 @@ describe LibraryPresenter do
         expect(library_props(show_archived_only: true)[:creators])
           .to eq([{ id: archived_purchase.link.user.external_id, name: archived_purchase.link.user.username, count: 1 }])
       end
+
+      it "loads creators in short id lists so a long list cannot force a users table scan" do
+        stub_const("LibraryPresenter::CREATOR_LOOKUP_BATCH_SIZE", 1)
+        other_creator = create(:user, name: nil, username: "othercreator")
+        create(:purchase, purchaser: buyer, link: create(:product, user: other_creator))
+        create(:purchase, purchaser: buyer, link: create(:product, user: other_creator))
+
+        user_lookups = []
+        callback = ->(*, payload) { user_lookups << payload[:sql] if payload[:sql].start_with?("SELECT `users`.`id`, `users`.`external_id`, `users`.`name`, `users`.`username` FROM `users`") }
+        creators = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { library_props[:creators] }
+
+        expect(creators).to contain_exactly(
+          { id: creator.external_id, name: "Testy", count: 1 },
+          { id: other_creator.external_id, name: "othercreator", count: 2 },
+        )
+        expect(user_lookups.size).to eq(2)
+      end
     end
 
     describe "subscriptions filter" do
