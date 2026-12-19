@@ -169,11 +169,12 @@ class Api::V2::BaseController < ApplicationController
     end
 
     def unwrap_description_content(description)
-      if description.respond_to?(:key?) && description.key?(:content)
-        description[:content] || []
+      content = if description.respond_to?(:key?)
+        description.key?(:content) ? description[:content] : []
       else
-        Array(description)
+        description
       end
+      content.is_a?(Array) ? content : []
     end
 
     def retire_upsells_from_rich_contents!(rich_contents)
