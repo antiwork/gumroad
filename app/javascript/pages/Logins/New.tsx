@@ -194,7 +194,12 @@ function LoginPage() {
             </FieldsetTitle>
             <Input
               id={`${uid}-email`}
-              type="email"
+              // The server also accepts a username here, so a browser's email validation must not block it.
+              type="text"
+              inputMode="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               value={form.data.user.login_identifier}
               onChange={(e) => form.setData("user.login_identifier", e.target.value)}
               required
