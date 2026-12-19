@@ -160,6 +160,9 @@ class Api::V2::VariantsController < Api::V2::BaseController
       raw = params[:rich_content]
       raw = JSON.parse(raw.presence || "[]", symbolize_names: true) if raw.is_a?(String)
       normalized = normalize_params_recursively(raw) || []
+      if (rich_content_error = rich_content_validation_error(normalized))
+        raise Link::LinkInvalid, rich_content_error
+      end
       rich_contents_to_keep = []
       existing_rich_contents = variant.alive_rich_contents.to_a
 
