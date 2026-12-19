@@ -974,7 +974,7 @@ class Purchase < ApplicationRecord
     .not_is_archived_original_subscription_purchase
     .not_rental_expired
     .order(id: :desc)
-    .includes(:preorder, :purchaser, :seller, :subscription, :link, url_redirect: { purchase: { link: [:user, :thumbnail_alive, { display_asset_previews: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } } }] } })
+    .includes(:preorder, :purchaser, :seller, :subscription, :url_redirect, link: [:user, :thumbnail_alive, { display_asset_previews: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } } }])
   }
   # Purchases that still give their buyer access to the product. The gift sender's own leg is
   # included: the library hides it only because the giftee's leg stands in for it.

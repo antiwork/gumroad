@@ -646,6 +646,56 @@ describe Api::Mobile::PurchasesController do
                                                             ])
     end
 
+    it "builds only the sellers on the returned page, with their counts across the whole result" do
+      seller_1 = create(:named_user)
+      seller_2 = create(:named_user)
+      create(:purchase, purchaser: @purchaser, link: create(:product, user: seller_1), created_at: 3.days.ago)
+      create(:purchase, purchaser: @purchaser, link: create(:product, user: seller_1), created_at: 2.days.ago)
+      create(:purchase, purchaser: @purchaser, link: create(:product, user: seller_2), created_at: 1.day.ago)
+
+      get :search, params: @params.merge(items: 1)
+
+      expect(response.parsed_body[:purchases].size).to eq(1)
+      expect(response.parsed_body[:sellers]).to match_array([{ id: seller_2.external_id, name: seller_2.name, purchases_count: 1 }])
+
+      get :search, params: @params.merge(items: 1, page: 2)
+
+      expect(response.parsed_body[:sellers]).to match_array([{ id: seller_1.external_id, name: seller_1.name, purchases_count: 2 }])
+    end
+
+    it "caps the page size at MAX_SEARCH_RESULTS_SIZE" do
+      stub_const("Api::Mobile::PurchasesController::MAX_SEARCH_RESULTS_SIZE", 2)
+      create_list(:purchase, 3, purchaser: @purchaser)
+
+      get :search, params: @params.merge(items: 1000)
+
+      expect(response.parsed_body[:purchases].size).to eq(2)
+      expect(response.parsed_body[:meta][:pagination][:items]).to eq(2)
+    end
+
+    it "does not run file queries per row" do
+      products = Array.new(2) { create(:product) }
+      products.each { |product| create(:product_file, link: product) }
+      count_file_queries = lambda do
+        queries = []
+        counter = ->(*, payload) { queries << payload[:sql] if payload[:sql].to_s.start_with?("SELECT") && payload[:sql].include?("FROM `product_files`") }
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { get :search, params: @params }
+        queries.size
+      end
+      products.each { |product| create(:url_redirect, link: product, purchase: create(:purchase, purchaser: @purchaser, link: product)) }
+      baseline = count_file_queries.call
+
+      4.times do
+        product = create(:product)
+        create(:product_file, link: product)
+        create(:url_redirect, link: product, purchase: create(:purchase, purchaser: @purchaser, link: product))
+      end
+
+      expect(count_file_queries.call).to eq(baseline)
+      expect(response.parsed_body[:purchases].size).to eq(6)
+      expect(response.parsed_body[:purchases].map { _1[:file_data].size }).to all(eq(1))
+    end
+
     describe "filter by seller" do
       it "returns purchases for a given user and seller" do
         seller_1 = create(:named_user)
