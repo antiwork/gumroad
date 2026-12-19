@@ -1,8 +1,20 @@
 <%#
-  "Why creators pick Gumroad" grid, then the two rates that make Gumroad's case.
+  "Why creators pick Gumroad": icon cards, then the three numbers that make Gumroad's case.
   locals:
     description: one line under the heading
-    reasons:     array of [title, body]; body may hold links (already safe HTML)
+    reasons:     array of { icon:, title:, body: }; icon is one of :search, :percent, :boxes, :receipt,
+                 :heart, :repeat; keep body to one line; it may hold links (already safe HTML)
+%>
+<%
+  tile_colors = %w[bg-pink bg-yellow bg-purple bg-green]
+  icons = {
+    search: '<circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" />',
+    percent: '<path d="M19 5L5 19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" />',
+    boxes: '<rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><rect x="14" y="14" width="7" height="7" />',
+    receipt: '<path d="M5 3v18l2.5-1.5L10 21l2-1.5 2 1.5 2.5-1.5L19 21V3z" /><path d="M9 8h6M9 12h6" />',
+    heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />',
+    repeat: '<path d="M17 2l4 4-4 4" /><path d="M3 11V9a3 3 0 0 1 3-3h15" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v2a3 3 0 0 1-3 3H3" />'
+  }
 %>
 <section id="why-gumroad">
   <div class="border-b border-black bg-gray dark:border-white/35 dark:bg-black">
@@ -11,36 +23,38 @@
         <h2 class="text-balance text-4xl font-medium leading-[1.05] sm:text-5xl md:text-6xl">Why creators pick Gumroad</h2>
         <p class="mt-3 text-pretty text-lg text-dark-gray dark:text-white/70 md:text-xl"><%= description %></p>
       </div>
-      <div class="mt-12 grid grid-cols-1 gap-px overflow-hidden rounded border border-black bg-black shadow-[4px_4px_0_#000] dark:border-white/35 dark:bg-white/35 dark:shadow-[4px_4px_0_rgba(255,255,255,0.25)] md:grid-cols-2">
-        <% reasons.each do |title, body| %>
-          <div class="bg-white p-7 dark:bg-dark-gray">
-            <h3 class="mb-2 text-lg font-bold"><%= title %></h3>
-            <p class="text-sm leading-relaxed text-dark-gray dark:text-white/70 md:text-base"><%= body %></p>
-          </div>
+      <ul class="mt-12 grid list-none grid-cols-1 gap-6 p-0 sm:grid-cols-2 lg:grid-cols-4">
+        <% reasons.each_with_index do |reason, index| %>
+          <li class="rounded border border-black bg-white p-6 shadow-[4px_4px_0_#000] dark:border-white/35 dark:bg-dark-gray dark:shadow-[4px_4px_0_rgba(255,255,255,0.25)]">
+            <div class="flex size-14 items-center justify-center rounded border border-black text-black <%= tile_colors[index % tile_colors.size] %>">
+              <svg class="size-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><%= icons.fetch(reason[:icon]).html_safe %></svg>
+            </div>
+            <h3 class="mt-5 text-balance text-2xl font-medium leading-tight"><%= reason[:title] %></h3>
+            <p class="mt-2 text-pretty text-base text-dark-gray dark:text-white/70"><%= reason[:body] %></p>
+          </li>
         <% end %>
-      </div>
+      </ul>
     </div>
   </div>
 
-  <div class="flex flex-col overflow-hidden border-b border-black dark:border-white/35 lg:flex-row">
-    <div class="flex items-center justify-center border-b border-black bg-black p-8 py-16 text-white sm:p-12 md:p-16 lg:w-1/2 lg:border-b-0 lg:border-r dark:border-white/35 xl:p-24">
-      <div class="max-w-xl space-y-4">
-        <h3 class="text-balance text-3xl font-medium text-yellow lg:text-4xl xl:text-5xl">No monthly fees.</h3>
-        <p class="text-pretty text-lg lg:text-xl xl:text-2xl">Our fees come out of each sale, so we only make money when you do.</p>
-        <p class="text-lg lg:text-xl">
-          <%= link_to pricing_path, class: "text-white underline underline-offset-4 hover:no-underline" do %>See Gumroad's fees <span aria-hidden="true">→</span><% end %>
-        </p>
-      </div>
+  <div class="grid grid-cols-1 border-b border-black dark:border-white/35 lg:grid-cols-3">
+    <div class="border-b border-black bg-black p-8 py-12 text-white dark:border-white/35 sm:p-12 lg:border-b-0 lg:border-r">
+      <div class="text-7xl font-medium leading-none text-yellow lg:text-8xl">$0</div>
+      <h3 class="mt-4 text-2xl font-medium">Monthly fees</h3>
+      <p class="mt-2 text-pretty text-lg">We only make money when you do.</p>
+      <p class="mt-4 text-lg">
+        <%= link_to pricing_path, class: "text-white underline underline-offset-4 hover:no-underline" do %>See Gumroad's fees <span aria-hidden="true">→</span><% end %>
+      </p>
     </div>
-    <div class="flex flex-col lg:w-1/2">
-      <div class="flex flex-1 flex-col justify-center border-b border-black bg-purple p-8 py-12 text-black sm:p-12 xl:px-24">
-        <div class="text-5xl font-medium lg:text-6xl">5% + $0.50</div>
-        <p class="mt-4 max-w-md text-pretty text-lg lg:text-xl">On new direct sales once your paid sales in a calendar month reach $20,000. Before that, 10% + $0.50.</p>
-      </div>
-      <div class="flex flex-1 flex-col justify-center bg-green p-8 py-12 text-black sm:p-12 xl:px-24">
-        <div class="text-5xl font-medium lg:text-6xl">30%</div>
-        <p class="mt-4 max-w-md text-pretty text-lg lg:text-xl">Flat, when a new customer finds and buys from you through Discover. Processing fees are included.</p>
-      </div>
+    <div class="border-b border-black bg-purple p-8 py-12 text-black dark:border-white/35 sm:p-12 lg:border-b-0 lg:border-r">
+      <div class="text-7xl font-medium leading-none lg:text-8xl">5% <span class="whitespace-nowrap text-3xl lg:text-4xl">+ $0.50</span></div>
+      <h3 class="mt-4 text-2xl font-medium">In your big months</h3>
+      <p class="mt-2 text-pretty text-lg">On new direct sales once your paid sales in a calendar month reach $20,000. Before that, 10% + $0.50.</p>
+    </div>
+    <div class="bg-green p-8 py-12 text-black sm:p-12">
+      <div class="text-7xl font-medium leading-none lg:text-8xl">30%</div>
+      <h3 class="mt-4 text-2xl font-medium">Flat on Discover</h3>
+      <p class="mt-2 text-pretty text-lg">Only when a buyer finds you through Discover. Processing fees included.</p>
     </div>
   </div>
 </section>

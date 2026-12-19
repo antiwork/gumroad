@@ -3,32 +3,32 @@
   features_link = link_to("See all features", features_path, class: "underline underline-offset-4 hover:no-underline")
 
   rows = [
-    ["Fee on your own sales",
-     "10% + $0.50 per transaction, plus card processing (2.9% + $0.30) or PayPal fees. 5% + $0.50 on new direct sales once your paid sales in a calendar month reach $20,000.",
-     "10% of income for new creators. Payment processing, currency conversion, payout fees, and taxes are extra."],
-    ["What you can sell",
-     "Memberships and subscriptions, plus one-time digital products, courses, and e-books. Buyers can pay what they want.",
-     "Built around memberships, monthly and annual."],
-    ["Marketplace",
-     "Discover, where buyers browse gumroad.com and find new creators. A flat 30% on those sales, with all processing fees included.",
-     "No marketplace that sends you buyers."],
-    ["Tax and payment risk",
-     "Merchant of record. Gumroad collects and pays sales tax and VAT for you, worldwide.",
-     "Patreon handles chargebacks and fraud. Taxes come on top of its fees."],
-    ["Payouts",
-     "Direct deposit or PayPal. Options vary by country.",
-     "Payout fees apply."]
+    { label: "Fee on your own sales",
+      gumroad: { value: "10%", plus: "+ $0.50", note: "Plus card processing (2.9% + $0.30) or PayPal fees." },
+      other: { value: "10%", plus: "of income", note: "For new creators. Processing, currency conversion, payout fees, and taxes are extra." } },
+    { label: "What you can sell",
+      gumroad: { value: "Memberships and products", note: "Courses, e-books, one-time products. Buyers can pay what they want." },
+      other: { value: "Memberships", note: "Monthly and annual." } },
+    { label: "Marketplace",
+      gumroad: { mark: :yes, value: "Discover", note: "Flat 30% on those sales, processing included." },
+      other: { mark: :no, value: "None", note: "No marketplace that sends you buyers." } },
+    { label: "Tax and payment risk",
+      gumroad: { mark: :yes, value: "Sales tax handled", note: "Merchant of record, worldwide." },
+      other: { value: "Chargebacks and fraud handled", note: "Taxes come on top of its fees." } },
+    { label: "Payouts",
+      gumroad: { value: "Direct deposit or PayPal", note: "Options vary by country." },
+      other: { value: "Payout fees apply" } }
   ]
 
   reasons = [
-    ["Memberships and products in one place",
-     "Run a membership and sell one-time products, courses, and e-books from the same account. Your audience buys all of it from one profile."],
-    ["Buyers can find you on Discover",
-     "Discover is the Gumroad marketplace, where buyers browse and find new creators. These are buyers you would not reach yourself. You pay the 30% Discover fee only when one of them buys."],
-    ["Let buyers pay what they want",
-     safe_join(["Set a minimum price and let buyers choose to pay more. Add affiliates. Email your customers. ", features_link, "."])],
-    ["We handle the sales tax",
-     "We collect and pay sales tax and VAT for you, worldwide."]
+    { icon: :repeat, title: "Memberships and products",
+      body: "Sell a membership, courses, e-books, and one-time products from one profile." },
+    { icon: :search, title: "Buyers find you",
+      body: "Discover is the Gumroad marketplace. You pay its 30% fee only when a Discover buyer buys." },
+    { icon: :heart, title: "Pay what you want",
+      body: safe_join(["Set a minimum and let buyers pay more. Add affiliates. Email your customers. ", features_link, "."]) },
+    { icon: :receipt, title: "Sales tax handled",
+      body: "We collect and pay sales tax and VAT for you, worldwide." }
   ]
 %>
 
@@ -51,6 +51,7 @@
   competitor: competitor,
   intro: "Fees, what you can sell, and where your buyers come from.",
   rows: rows,
+  footnote: "Gumroad's fee is 5% + $0.50 on new direct sales once your paid sales in a calendar month reach $20,000.",
   source_name: "patreon.com/pricing",
   source_url: "https://www.patreon.com/pricing",
   checked: "December 2026" %>
@@ -81,13 +82,13 @@
   <div class="accordion-container">
     <%= render partial: "home/shared/accordion_item", locals: {
       title: "Can I move my members from Patreon?",
-      content: "Not automatically. We don't support importing customers or subscribers, so your members would need to join again on Gumroad. You create your membership and products on Gumroad yourself, then send your audience the new link."
+      content: "Not automatically. We don't support importing customers or subscribers. Create your membership on Gumroad, then send your audience the new link so they can join again."
     } %>
   </div>
   <div class="accordion-container">
     <%= render partial: "home/shared/accordion_item", locals: {
       title: "What is Discover, and what does it cost?",
-      content: "Discover is the marketplace on gumroad.com where buyers browse and find new creators. When a buyer finds you there and buys, the fee is a flat 30%, which includes all processing fees. You pay it only on those sales. Sales through your own profile or links stay at the direct rate."
+      content: "Discover is the marketplace on gumroad.com where buyers browse and find new creators. Sales there cost a flat 30%, with all processing fees included. Sales through your own profile or links stay at the direct rate."
     } %>
   </div>
   <div class="accordion-container">
