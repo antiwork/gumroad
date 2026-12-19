@@ -53,7 +53,7 @@
         <p><%= footnote %></p>
       <% end %>
       <p>
-        Competitor pricing from <%= link_to source_name, source_url, class: "underline underline-offset-4 hover:no-underline", rel: "noopener nofollow", target: "_blank" %>, checked <%= checked %>.
+        <%= competitor %> pricing from <%= link_to source_name, source_url, class: "underline underline-offset-4 hover:no-underline", rel: "noopener nofollow", target: "_blank" %>, checked <%= checked %>.
         <%= link_to "See Gumroad's fees", pricing_path, class: "underline underline-offset-4 hover:no-underline" %>.
       </p>
     </div>
