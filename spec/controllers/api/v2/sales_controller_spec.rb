@@ -568,6 +568,43 @@ describe Api::V2::SalesController do
         }.as_json)
       end
 
+      it "returns a 400 error when the after or before date is a non-scalar param" do
+        @params.merge!(after: ["2026-01-01"])
+        get :index, params: @params
+        expect(response.code).to eq "400"
+        expect(response.parsed_body).to eq({
+          status: 400,
+          error: "Invalid date format provided in field 'after'. Dates must be in the format YYYY-MM-DD."
+        }.as_json)
+
+        @params.delete(:after)
+        @params.merge!(before: { a: "1" })
+        get :index, params: @params
+        expect(response.code).to eq "400"
+        expect(response.parsed_body).to eq({
+          status: 400,
+          error: "Invalid date format provided in field 'before'. Dates must be in the format YYYY-MM-DD."
+        }.as_json)
+      end
+
+      it "ignores non-scalar values for the string filters instead of raising" do
+        @params.merge!(email: ["a@example.com"], name: ["Jo"], license_key: ["ABC"])
+        get :index, params: @params
+
+        expect(response.code).to eq "200"
+        expect(response.parsed_body["success"]).to eq true
+      end
+
+      it "returns a 400 error for a non-scalar order_id or page_key" do
+        get :index, params: @params.merge(order_id: ["1"])
+        expect(response.code).to eq "400"
+        expect(response.parsed_body).to eq({ status: 400, error: "Invalid order ID." }.as_json)
+
+        get :index, params: @params.merge(page_key: ["a-b"])
+        expect(response.code).to eq "400"
+        expect(response.parsed_body).to eq({ status: 400, error: "Invalid page_key." }.as_json)
+      end
+
       it "returns a 400 error if page number is invalid" do
         @params.merge!(page: "e3")
         get :index, params: @params
@@ -1274,6 +1311,16 @@ describe Api::V2::SalesController do
         }.as_json)
       end
 
+      it "ignores a non-scalar tracking_url instead of raising" do
+        @params.merge!(tracking_url: ["https://example.com/track"])
+
+        put :mark_as_shipped, params: @params
+
+        expect(response.parsed_body["success"]).to eq true
+        expect(@purchase.reload.shipment.shipped?).to eq true
+        expect(@purchase.shipment.tracking_url).to eq nil
+      end
+
       it "rejects tracking values that are not full URLs" do
         @params.merge!(tracking_url: "1Z999AA10123456784")
 
@@ -1434,6 +1481,13 @@ describe Api::V2::SalesController do
 
           @purchase.reload
           expect(@purchase.amount_refundable_cents).to eq 20_00
+        end
+
+        it "rejects a non-scalar amount_cents without refunding" do
+          put :refund, params: @params.merge(amount_cents: ["50"])
+
+          expect(response.parsed_body["success"]).to eq false
+          expect(@purchase.reload.refunded?).to be false
         end
 
         it "does nothing if refund amount is negative" do

@@ -58,21 +58,29 @@ class Api::V2::SalesController < Api::V2::BaseController
   ].freeze
 
   def index
+    before = string_param(:before)
+    unless params[:before].blank? || before
+      return error_400("Invalid date format provided in field 'before'. Dates must be in the format YYYY-MM-DD.")
+    end
     begin
-      end_date = Date.strptime(params[:before], "%Y-%m-%d") if params[:before]
+      end_date = Date.strptime(before, "%Y-%m-%d") if before
     rescue ArgumentError
       return error_400("Invalid date format provided in field 'before'. Dates must be in the format YYYY-MM-DD.")
     end
 
+    after = string_param(:after)
+    unless params[:after].blank? || after
+      return error_400("Invalid date format provided in field 'after'. Dates must be in the format YYYY-MM-DD.")
+    end
     begin
-      start_date = Date.strptime(params[:after], "%Y-%m-%d") if params[:after]
+      start_date = Date.strptime(after, "%Y-%m-%d") if after
     rescue ArgumentError
       return error_400("Invalid date format provided in field 'after'. Dates must be in the format YYYY-MM-DD.")
     end
 
-    email = params[:email].present? ? params[:email].strip : nil
-    name = params[:name].present? ? params[:name].strip : nil
-    license_key = params[:license_key].present? ? params[:license_key].strip : nil
+    email = string_param(:email)&.strip.presence
+    name = string_param(:name)&.strip.presence
+    license_key = string_param(:license_key)&.strip.presence
 
     if params[:product_id].present?
       product_id = ObfuscateIds.decrypt(params[:product_id])
@@ -84,9 +92,10 @@ class Api::V2::SalesController < Api::V2::BaseController
     end
 
     if params[:order_id].present?
-      return error_400("Invalid order ID.") if params[:order_id].to_i.to_s != params[:order_id]
+      order_id = scalar_param(:order_id)
+      return error_400("Invalid order ID.") if order_id.to_i.to_s != order_id
 
-      purchase_id = ObfuscateIds.decrypt_numeric(params[:order_id].to_i)
+      purchase_id = ObfuscateIds.decrypt_numeric(order_id.to_i)
     end
 
     if params[:page] # DEPRECATED
@@ -110,8 +119,11 @@ class Api::V2::SalesController < Api::V2::BaseController
     end
 
     if params[:page_key].present?
+      page_key = string_param(:page_key)
+      return error_400("Invalid page_key.") unless page_key
+
       begin
-        last_purchase_created_at, last_purchase_id = decode_page_key(params[:page_key])
+        last_purchase_created_at, last_purchase_id = decode_page_key(page_key)
       rescue ArgumentError
         return error_400("Invalid page_key.")
       end
@@ -176,7 +188,7 @@ class Api::V2::SalesController < Api::V2::BaseController
     shipment = purchase.shipment || Shipment.new(purchase:)
 
     if params.key?(:tracking_url)
-      shipment.tracking_url = params[:tracking_url]
+      shipment.tracking_url = string_param(:tracking_url)
     end
 
     return error_with_sale(shipment) unless shipment.save
@@ -213,7 +225,11 @@ class Api::V2::SalesController < Api::V2::BaseController
     # caller reading the buyer's receipt could reasonably send the presentment amount
     # instead, and this line would silently misinterpret it — the API contract ("amount is
     # in the listed currency") would need to be made explicit or the param re-specified.
-    amount = params[:amount_cents].to_i / unit_scaling_factor(purchase.displayed_price_currency_type).to_f if params[:amount_cents].present?
+    if params[:amount_cents].present? && scalar_param(:amount_cents).nil?
+      purchase.errors.add(:base, "Invalid amount.")
+      return error_with_sale(purchase)
+    end
+    amount = scalar_param(:amount_cents).to_i / unit_scaling_factor(purchase.displayed_price_currency_type).to_f if params[:amount_cents].present?
 
     if purchase.refund!(refunding_user_id: current_resource_owner.id, amount:)
       success_with_sale(purchase.as_json(version: 2, include_buyer_presentment: true, include_url_params: true))
@@ -257,6 +273,23 @@ class Api::V2::SalesController < Api::V2::BaseController
   end
 
   private
+    # Query params arrive as user-controlled strings, but a nested or repeated query
+    # (`?after[]=x`, `?email[]=a`, `?page_key[]=k`) arrives as an Array or
+    # ActionController::Parameters, where `Date.strptime` raises a TypeError, `.strip` a
+    # NoMethodError and `decode_page_key` a NoMethodError. Only a scalar carries a value,
+    # so anything else is treated as absent here and the caller answers the same 400 or
+    # ignores the filter.
+    def string_param(key)
+      value = params[key]
+      value if value.is_a?(String)
+    end
+
+    # The refund amount may arrive as a JSON number or a string.
+    def scalar_param(key)
+      value = params[key]
+      value if value.is_a?(String) || value.is_a?(Integer)
+    end
+
     # The timeout is a query guard, not the point of the request: a stalled read uses the same
     # default an unset key does, so the query still runs under the guard.
     def sales_query_timeout_seconds(key)
