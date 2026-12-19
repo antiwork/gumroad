@@ -14,7 +14,7 @@
       other: { mark: :no, value: "None" } },
     { label: "Monthly fees",
       gumroad: { value: "$0" },
-      other: { value: "$0", note: "For payments. Email marketing is charged monthly above 500 subscribers." } },
+      other: { value: "$0", note: "Email marketing costs extra each month above 500 subscribers." } },
     { label: "Sales tax and VAT",
       gumroad: { mark: :yes, value: "Handled", note: "Merchant of record, worldwide." },
       other: { mark: :yes, value: "Handled", note: "Merchant of record." } },
@@ -25,7 +25,7 @@
 
   reasons = [
     { icon: :search, title: "Buyers find you",
-      body: "Discover is the Gumroad marketplace. You pay its 30% fee only when a Discover buyer buys." },
+      body: "Discover is the Gumroad marketplace. You pay 30% only on sales that come from Discover." },
     { icon: :percent, title: "5% in big months",
       body: "New direct sales are 5% + $0.50 once a calendar month's paid sales reach $20,000." },
     { icon: :boxes, title: "Built for creators",
@@ -60,7 +60,7 @@
   checked: "December 2026" %>
 
 <%= render "home/alternatives/why",
-  description: "For the buyers on Discover, and for tools made for people who sell their own work.",
+  description: "Buyers find you on Discover, and the tools are made for creators.",
   reasons: reasons %>
 
 <div class="mx-auto my-16 max-w-6xl px-8 md:my-24 md:px-28 md:text-center lg:my-32">
