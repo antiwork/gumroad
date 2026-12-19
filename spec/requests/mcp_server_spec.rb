@@ -43,10 +43,6 @@ describe "MCP server" do
 
   it "serves a page, a registration endpoint and a status endpoint on each new connector path" do
     %w[cursor antigravity].each do |client|
-      # The page renders the layout, which asks GitHub for the star count; the route is what this
-      # example is about, so the call is stubbed rather than recorded.
-      allow(GithubStarsController).to receive(:cached_count).and_return(0)
-
       get "/#{client}", headers: { "HOST" => DOMAIN }
 
       expect(response).to be_successful
