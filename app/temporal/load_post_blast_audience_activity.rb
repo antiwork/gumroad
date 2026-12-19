@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "temporalio/activity"
+
 # Loads the blast's recipients once and stores their ids as its send list, which the chunks read by
 # position. A retry or a later run of the workflow reuses the list instead of loading again.
 class LoadPostBlastAudienceActivity < Temporalio::Activity::Definition

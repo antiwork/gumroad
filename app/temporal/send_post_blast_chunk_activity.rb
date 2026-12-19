@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "temporalio/activity"
+
 # Sends one range of the blast's send list, a batch of provider calls at a time. Each batch's end is
 # heartbeated, so a retry resumes after the last batch handed off; the sent rows still catch a batch
 # whose handoff landed just before a crash.

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "temporalio/activity"
+
 # Decides the seller's daily large-blast slot for the blast. Returns nil once it may send, or the
 # ISO 8601 time to ask again; the workflow sleeps until then.
 class AdmitPostBlastActivity < Temporalio::Activity::Definition

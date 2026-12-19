@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "temporalio/workflow"
+
 # Sends a post's email blast: loads its recipients into a send list once, waits for the seller's
 # daily large-blast slot, sends the list in chunks, then stamps the blast complete. The workflow is
 # the blast's only sender, so the Sidekiq path's claims, partition locks and completion sets have no

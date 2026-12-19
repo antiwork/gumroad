@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "temporalio/activity"
+
 # Stamps the blast complete once every chunk has sent, and clears its Redis state.
 class FinishPostBlastActivity < Temporalio::Activity::Definition
   include PostBlastActivity
