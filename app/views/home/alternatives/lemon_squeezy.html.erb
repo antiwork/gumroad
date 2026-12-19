@@ -3,9 +3,9 @@
   features_link = link_to("See all features", features_path, class: "underline underline-offset-4 hover:no-underline")
 
   rows = [
-    { label: "Fee on your own sales",
+    { label: "Fee on direct sales",
       gumroad: { value: "10%", plus: "+ $0.50", note: "Plus card processing (2.9% + $0.30) or PayPal fees." },
-      other: { value: "5%", plus: "+ $0.50", note: "The lower base fee. Some payments cost extra." } },
+      other: { value: "5%", plus: "+ $0.50", note: "Plus extra fees on international payments, subscriptions, and PayPal." } },
     { label: "High-volume rate",
       gumroad: { value: "5%", plus: "+ $0.50", note: "New direct sales, once a calendar month's paid sales reach $20,000." },
       other: { mark: :dash, value: "None listed", note: "The base fee stays 5% + $0.50." } },
@@ -54,7 +54,6 @@
   competitor: competitor,
   intro: "Fees, taxes, and where your buyers come from.",
   rows: rows,
-  footnote: "Lemon Squeezy charges extra fees on some payments, such as international payments, subscriptions, and PayPal.",
   source_name: "lemonsqueezy.com/pricing",
   source_url: "https://www.lemonsqueezy.com/pricing",
   checked: "December 2026" %>
