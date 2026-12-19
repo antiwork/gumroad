@@ -13,7 +13,8 @@ describe TemporalWorker do
 
   def run_workflow(workflow)
     task_queue = "test-#{SecureRandom.uuid}"
-    TemporalWorker.new(client: @env.client, task_queue:).build.run do
+    workers = TemporalWorker.new(client: @env.client, task_queue:, blast_task_queue: "test-blasts-#{SecureRandom.uuid}").build
+    Temporalio::Worker.run_all(*workers) do
       @env.client.execute_workflow(workflow, id: "test-#{SecureRandom.uuid}", task_queue:, execution_timeout: 30)
     end
   end
@@ -41,8 +42,8 @@ describe TemporalWorker do
 
   describe "activity concurrency" do
     subject(:slots) do
-      worker = TemporalWorker.new(client: @env.client, task_queue: "test").build
-      worker.options.tuner.activity_slot_supplier.slots
+      workers = TemporalWorker.new(client: @env.client, task_queue: "test", blast_task_queue: "test-blasts").build
+      workers.to_h { [_1.options.task_queue, _1.options.tuner.activity_slot_supplier.slots] }
     end
 
     before do
@@ -54,19 +55,27 @@ describe TemporalWorker do
     context "when staging raises the pool above the requested size" do
       let(:requested_size) { "2" }
 
-      it { is_expected.to eq(2) }
+      it { is_expected.to eq("test" => 1, "test-blasts" => 1) }
     end
 
     context "when the request exceeds the pool size" do
       let(:requested_size) { "20" }
 
-      it { is_expected.to eq(10) }
+      it { is_expected.to eq("test" => 1, "test-blasts" => 9) }
     end
 
     context "without a requested size" do
       let(:requested_size) { nil }
 
-      it { is_expected.to eq(10) }
+      it { is_expected.to eq("test" => 1, "test-blasts" => 9) }
+    end
+
+    context "with a single connection" do
+      let(:requested_size) { "1" }
+
+      it "refuses to start, since the blast queue would get no slot" do
+        expect { slots }.to raise_error(ArgumentError, /at least 2/)
+      end
     end
   end
 

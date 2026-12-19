@@ -58,7 +58,7 @@ class RelaunchFollowupJob
   private
     def book(post, kind)
       blast = PostEmailBlast.create!(post:, requested_at: Time.current, recipient_filter: kind)
-      SendPostBlastEmailsJob.perform_async(blast.id)
+      PostBlastSender.start(blast)
     rescue => e
       # The marker was claimed for a blast that does not exist. Release it so a retry can book the
       # follow-up rather than losing it for a month.

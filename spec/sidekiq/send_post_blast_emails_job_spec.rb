@@ -30,6 +30,15 @@ describe SendPostBlastEmailsJob, :freeze_time do
   end
 
   describe "#perform" do
+    it "leaves a blast Temporal sends alone, whoever enqueued it" do
+      blast = create(:blast, :just_requested, post: basic_post_with_audience, sender: PostEmailBlast::TEMPORAL)
+
+      described_class.new.perform(blast.id)
+
+      expect(blast.reload.started_at).to be_nil
+      expect(SendPostBlastEmailsSliceJob.jobs.size).to eq(0)
+    end
+
     # The `started_at` stamp is a write that lands immediately before the audience
     # filter, and mysql2_proxy routes reads to the primary for proxy_delay after a
     # write — so without an explicit reading role the most expensive query in the

@@ -16,6 +16,36 @@ describe TemporalClient do
     end
   end
 
+  describe ".call" do
+    let(:client) { instance_double(Temporalio::Client) }
+
+    before { allow(described_class).to receive(:instance).and_return(client) }
+
+    it "returns what the block returns" do
+      expect(described_class.call(timeout: 1) { |c| c.equal?(client) }).to be(true)
+    end
+
+    it "gives up when the server doesn't answer in time, which the RPC timeout can't do while connecting" do
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+      expect { described_class.call(timeout: 0.1) { sleep 2 } }.to raise_error(described_class::Unavailable)
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 1
+    end
+
+    it "reports a failed connection or an unavailable server as unavailable" do
+      unavailable = Temporalio::Error::RPCError.new("down", code: Temporalio::Error::RPCError::Code::UNAVAILABLE, raw_grpc_status: nil)
+
+      expect { described_class.call(timeout: 1) { raise Temporalio::Internal::Bridge::Error, "Failed client connect" } }.to raise_error(described_class::Unavailable)
+      expect { described_class.call(timeout: 1) { raise unavailable } }.to raise_error(described_class::Unavailable)
+    end
+
+    it "lets other server errors through" do
+      not_found = Temporalio::Error::RPCError.new("gone", code: Temporalio::Error::RPCError::Code::NOT_FOUND, raw_grpc_status: nil)
+
+      expect { described_class.call(timeout: 1) { raise not_found } }.to raise_error(not_found)
+    end
+  end
+
   describe ".wait_for_server" do
     it "retries with doubling delays until the server accepts the connection" do
       client = instance_double(Temporalio::Client)

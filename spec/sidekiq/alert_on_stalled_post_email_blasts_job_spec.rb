@@ -575,6 +575,7 @@ describe AlertOnStalledPostEmailBlastsJob do
         blast = stalled_blast(requested_hours_ago: 6)
         stub_sidekiq
         marker = RedisKey.stalled_blast_auto_resumed(blast.id)
+        allow($redis).to receive(:exists?).and_call_original
         allow($redis).to receive(:exists?).with(marker).and_return(false)
         allow($redis).to receive(:set).with(marker, anything, hash_including(nx: true)).and_return(false)
 
@@ -824,6 +825,75 @@ describe AlertOnStalledPostEmailBlastsJob do
     ensure
       Feature.deactivate(:auto_resume_stalled_post_blasts)
       $redis.del(RedisKey.blast_pending_recipients(blast.id), RedisKey.blast_active_slice_partition(blast.id)) if blast
+    end
+  end
+
+  describe "a blast sending on Temporal" do
+    let(:client) { instance_double(Temporalio::Client, signal_with_start_workflow: nil) }
+
+    before do
+      Feature.activate(:auto_resume_stalled_post_blasts)
+      allow(TemporalClient).to receive(:instance).and_return(client)
+    end
+    after { Feature.deactivate(:auto_resume_stalled_post_blasts) }
+
+    def temporal_blast
+      blast = stalled_blast(requested_hours_ago: 6)
+      blast.update!(sender: PostEmailBlast::TEMPORAL)
+      blast
+    end
+
+    it "leaves a blast whose workflow is running, whatever Sidekiq shows" do
+      blast = temporal_blast
+      allow(PostBlastSender).to receive(:workflow_running?).with(blast.id).and_return(true)
+      stub_sidekiq
+
+      described_class.new.perform
+
+      expect(client).not_to have_received(:signal_with_start_workflow)
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
+      expect($redis.exists?(RedisKey.stalled_blast_auto_resumed(blast.id))).to be(false)
+    end
+
+    it "leaves blasts alone while Temporal doesn't answer, asking it once per run" do
+      blasts = [temporal_blast, temporal_blast]
+      allow(PostBlastSender).to receive(:workflow_running?).and_raise(TemporalClient::Unavailable)
+      stub_sidekiq
+
+      described_class.new.perform
+
+      expect(PostBlastSender).to have_received(:workflow_running?).once
+      expect(client).not_to have_received(:signal_with_start_workflow)
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
+      expect(blasts.map { $redis.exists?(RedisKey.stalled_blast_auto_resumed(_1.id)) }).to eq([false, false])
+    end
+
+    it "holds a blast for a human when Temporal doesn't take the resume, giving the marker back" do
+      blast = temporal_blast
+      allow(PostBlastSender).to receive(:workflow_running?).with(blast.id).and_return(false)
+      allow(client).to receive(:signal_with_start_workflow)
+        .and_raise(Temporalio::Error::RPCError.new("down", code: Temporalio::Error::RPCError::Code::UNAVAILABLE, raw_grpc_status: nil))
+      allow(InternalNotificationWorker).to receive(:perform_async)
+      stub_sidekiq
+
+      described_class.new.perform
+
+      expect($redis.exists?(RedisKey.stalled_blast_auto_resumed(blast.id))).to be(false)
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
+      expect(InternalNotificationWorker).to have_received(:perform_async) do |_room, _subject, message|
+        expect(message).to match(/blast #{blast.id}.*HELD \(Temporal sends it/)
+      end
+    end
+
+    it "resumes on Temporal a blast whose workflow is no longer running" do
+      blast = temporal_blast
+      allow(PostBlastSender).to receive(:workflow_running?).with(blast.id).and_return(false)
+      stub_sidekiq
+
+      described_class.new.perform
+
+      expect(client).to have_received(:signal_with_start_workflow).once
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
     end
   end
 end

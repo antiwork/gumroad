@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_03_000001) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_03_000002) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1949,6 +1949,7 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.string "recipient_filter"
     t.datetime "expired_at"
     t.string "expiry_reason"
+    t.string "sender"
     t.index ["post_id", "requested_at"], name: "index_post_email_blasts_on_post_id_and_requested_at"
     t.index ["requested_at"], name: "index_post_email_blasts_on_requested_at"
     t.index ["seller_id", "requested_at"], name: "index_post_email_blasts_on_seller_id_and_requested_at"

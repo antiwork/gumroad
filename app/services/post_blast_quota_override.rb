@@ -19,7 +19,14 @@ class PostBlastQuotaOverride
     raise NotOverridable, "the blast already has a quota decision" unless claimed
 
     removed = remove_scheduled_copies
-    SendPostBlastEmailsJob.perform_async(@blast.id)
+    begin
+      PostBlastSender.resume(@blast)
+    rescue *TemporalClient::ERRORS => e
+      # Undone so the override can be tried again: the waiting workflow would otherwise find the
+      # decision only when its wait ends.
+      $redis.del(admitted_key)
+      raise NotOverridable, "Temporal didn't take the wake (#{e.message}); nothing changed, try again in a few minutes"
+    end
     { removed_scheduled_copies: removed }
   end
 

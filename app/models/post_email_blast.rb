@@ -18,6 +18,9 @@ class PostEmailBlast < ApplicationRecord
   #   already have delivered.
   # expiry_reason:
   #   Why it expired. Nil reads as quota, for rows from before reasons were recorded.
+  # sender:
+  #   The engine that sends it, "sidekiq" or "temporal" (see PostBlastSender). Set once, by whichever
+  #   claims it first. Nil for rows from before it was recorded, which Sidekiq sent.
 
   # recipient_filter:
   #   nil               => normal blast, sent to the full computed audience.
@@ -39,6 +42,10 @@ class PostEmailBlast < ApplicationRecord
   EXPIRY_NEWSLETTER_RETIRED = "newsletter_retired"
   EXPIRY_TOO_FEW_RECIPIENTS = "too_few_recipients"
   EXPIRY_POST_REMOVED = "post_removed"
+
+  SIDEKIQ = "sidekiq"
+  TEMPORAL = "temporal"
+  validates :sender, inclusion: { in: [SIDEKIQ, TEMPORAL] }, allow_nil: true
 
   scope :to_non_openers, -> { where(recipient_filter: RECIPIENT_FILTER_UNOPENED) }
   scope :resends, -> { where(recipient_filter: RESEND_RECIPIENT_FILTERS) }
@@ -86,6 +93,16 @@ class PostEmailBlast < ApplicationRecord
   private_class_method :stop
 
   def self.stop_for_retired_newsletter(id) = stop(id, EXPIRY_NEWSLETTER_RETIRED)
+
+  # Records `sender` unless the blast already has one, and returns the one it has. A start call that
+  # timed out may have created the workflow before falling back to Sidekiq; whichever of the two
+  # claims first sends, and the other stops before sending anything.
+  def self.claim_sender(id, sender)
+    return sender if where(id:, sender: nil).update_all(sender:, updated_at: Time.current) == 1
+
+    # A locking read goes to the primary, where the winning claim already is.
+    where(id:).lock.pick(:sender)
+  end
 
   # Its post was deleted, unpublished, or had its emails turned off before the send finished, from
   # whichever copy of the job noticed first. A blast that never delivered gives back the day's

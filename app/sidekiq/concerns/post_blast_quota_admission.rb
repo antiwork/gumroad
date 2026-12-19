@@ -40,6 +40,21 @@ module PostBlastQuotaAdmission
 
     EXPIRED_QUOTA_DECISION = "expired"
 
+    # Overwrites a marker only once its time has passed. ISO 8601 UTC strings order as times.
+    RESERVE_QUOTA_DEFERRAL = <<~LUA
+      local current = redis.call("GET", KEYS[1])
+      if current and current > ARGV[2] then return 0 end
+      redis.call("SET", KEYS[1], ARGV[1], "EX", ARGV[3])
+      return 1
+    LUA
+
+    # One deferral per blast: false while an earlier attempt's marker is still ahead. The monitor reads
+    # the marker as DEFERRED while it is ahead and as a lost sender once it has passed.
+    def reserve_quota_deferral(run_at)
+      argv = [run_at.utc.iso8601, Time.current.utc.iso8601, AlertOnStalledPostEmailBlastsJob::LOOKBACK.to_i]
+      $redis.eval(RESERVE_QUOTA_DEFERRAL, keys: [RedisKey.blast_quota_deferred_until(@blast.id)], argv:).to_i == 1
+    end
+
     # The slot belongs to the earliest-requested large blast. A later large blast steps aside when an
     # earlier one from the same seller is still waiting: until tomorrow if that one is known to be
     # large, or a few minutes if it is still loading its audience and may turn out small. Sets

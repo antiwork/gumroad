@@ -29,12 +29,17 @@ class Api::Internal::Installments::RemainingSendsController < Api::Internal::Bas
     unless $redis.set(marker, claim, nx: true, ex: AlertOnStalledPostEmailBlastsJob::STALL_THRESHOLD.to_i)
       return render json: { success: false, error: "A send was started recently. Check back in a few hours." }, status: :unprocessable_entity
     end
-    if AlertOnStalledPostEmailBlastsJob.sender_visible?(blast.id)
+    if AlertOnStalledPostEmailBlastsJob.sender_visible?(blast)
       $redis.eval(RELEASE_CLAIM_IF_HELD, keys: [marker], argv: [claim])
       return render json: { success: false, error: "This email is already sending. Check back in a few hours." }, status: :unprocessable_entity
     end
 
-    SendPostBlastEmailsJob.perform_async(blast.id)
+    begin
+      PostBlastSender.resume(blast)
+    rescue *TemporalClient::ERRORS
+      $redis.eval(RELEASE_CLAIM_IF_HELD, keys: [marker], argv: [claim])
+      return render json: { success: false, error: "We couldn't resume this email right now. Try again in a few minutes." }, status: :service_unavailable
+    end
     render json: { success: true }
   end
 
@@ -42,15 +47,15 @@ class Api::Internal::Installments::RemainingSendsController < Api::Internal::Bas
     # A send that ended before reaching anyone gets a new blast, as publishing does. Reviving the
     # old one would expire it again, because its content window runs from its own requested_at.
     def send_again
-      blast_id = @installment.with_lock do
+      blast = @installment.with_lock do
         # A concurrent submit finds the first request's blast here, already sending.
         next unless @installment.latest_regular_blast&.ended_unsent?
 
-        PostEmailBlast.create!(post: @installment, requested_at: Time.current).id
+        PostEmailBlast.create!(post: @installment, requested_at: Time.current)
       end
-      return render json: { success: false, error: "This email is already sending." }, status: :unprocessable_entity if blast_id.nil?
+      return render json: { success: false, error: "This email is already sending." }, status: :unprocessable_entity if blast.nil?
 
-      SendPostBlastEmailsJob.perform_async(blast_id)
+      PostBlastSender.start(blast)
       render json: { success: true }
     end
 
