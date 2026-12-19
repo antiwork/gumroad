@@ -1370,7 +1370,7 @@ describe SendPostBlastEmailsJob, :freeze_time do
       # A big `IN (...)` list makes MySQL abandon the primary key and scan the whole
       # table, so the revalidation must never hand the filter more ids than the slice
       # size — regardless of how large the audience is.
-      stub_const("#{described_class}::REVALIDATION_SLICE_SIZE", 2)
+      stub_const("PostBlastPreparation::REVALIDATION_SLICE_SIZE", 2)
       slice_sizes = []
       allow(AudienceMember).to receive(:filter).and_wrap_original do |original, **kwargs|
         slice_sizes << kwargs[:ids].size
