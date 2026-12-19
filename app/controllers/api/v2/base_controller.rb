@@ -169,12 +169,75 @@ class Api::V2::BaseController < ApplicationController
     end
 
     def unwrap_description_content(description)
-      content = if description.respond_to?(:key?)
-        description.key?(:content) ? description[:content] : []
-      else
-        description
-      end
+      return [] if blank_description_content?(description)
+
+      content = description.respond_to?(:key?) ? description[:content] : description
       content.is_a?(Array) ? content : []
+    end
+
+    # Blank means the caller described an empty page: nil, "", [], or a { content: } wrapper whose
+    # content is nil, "" or []. Anything else that is not an array of content nodes — a hash with
+    # no :content key, a non-blank non-array content, or a node that is not an object — is
+    # malformed and is rejected by rich_content_validation_error: coercing it to [] would
+    # overwrite the page's existing content with nothing and report success.
+    def blank_description_content?(description)
+      return description.blank? unless description.respond_to?(:key?)
+
+      description.key?(:content) && description[:content].blank?
+    end
+
+    # First validation error for normalized rich_content pages, or nil. Call it on the output of
+    # normalize_params_recursively, where a numeric-keyed hash (an empty one included) has already
+    # become an Array in a spot that expects a JSON object.
+    def rich_content_validation_error(pages)
+      pages.each do |page|
+        return "rich_content must be an array of content page objects." unless page.respond_to?(:key?)
+        next unless page.key?(:description)
+
+        description = page[:description]
+        next if blank_description_content?(description)
+
+        if description.respond_to?(:key?)
+          content = description[:content]
+          return "rich_content description content must be an array." unless content.is_a?(Array)
+        elsif description.is_a?(Array)
+          content = description
+        else
+          return "Each rich_content page description must be a JSON object or array."
+        end
+
+        content.each do |node|
+          if (node_error = rich_content_node_error(node))
+            return node_error
+          end
+        end
+      end
+      nil
+    end
+
+    def rich_content_node_error(node)
+      return "Each rich_content content node must be a JSON object." unless node.respond_to?(:key?)
+      return "Each rich_content node attrs must be a JSON object." unless node[:attrs].nil? || node[:attrs].respond_to?(:key?)
+
+      marks = node[:marks]
+      unless marks.nil? || marks.is_a?(Array)
+        return "Each rich_content node marks must be an array of JSON objects."
+      end
+      marks&.each do |mark|
+        return "Each rich_content node marks must be an array of JSON objects." unless mark.respond_to?(:key?)
+        return "Each rich_content node marks attrs must be a JSON object." unless mark[:attrs].nil? || mark[:attrs].respond_to?(:key?)
+      end
+
+      nested = node[:content]
+      return nil if nested.nil?
+      return "Each rich_content content node must be a JSON object." unless nested.is_a?(Array)
+
+      nested.each do |child|
+        if (child_error = rich_content_node_error(child))
+          return child_error
+        end
+      end
+      nil
     end
 
     def retire_upsells_from_rich_contents!(rich_contents)

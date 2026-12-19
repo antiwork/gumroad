@@ -445,10 +445,13 @@ class Api::V2::LinksController < Api::V2::BaseController
       return render_response(false, message: "rich_content must be an array of content page objects.")
     end
 
-    # Normalization turns a numeric-keyed hash into an Array, so a description node sent as
-    # {"0" => {...}} arrives here as a nested Array. Catch it before the save path walks it.
-    if @normalized_rich_content.present? && !rich_content_descriptions_valid?(@normalized_rich_content)
-      return render_response(false, message: "Each rich_content content node must be a JSON object.")
+    # Normalization turns a numeric-keyed hash — an empty {} included — into an Array, so a
+    # description node sent as {"0" => {...}} or a file embed's attrs: {} arrives here as an Array
+    # where the save path expects a JSON object. Reject it before anything walks or saves it.
+    if @normalized_rich_content.present?
+      if (rich_content_error = rich_content_validation_error(@normalized_rich_content))
+        return render_response(false, message: rich_content_error)
+      end
     end
 
     previous_custom_html = nil
@@ -1159,23 +1162,13 @@ class Api::V2::LinksController < Api::V2::BaseController
       end.compact.uniq
     end
 
-    def rich_content_descriptions_valid?(pages)
-      pages.all? do |page|
-        unwrap_description_content(page[:description]).all? { |node| rich_content_nodes_valid?(node) }
-      end
-    end
-
-    def rich_content_nodes_valid?(node)
-      node.respond_to?(:key?) &&
-        (node[:content].nil? || (node[:content].is_a?(Array) && node[:content].all? { |child| rich_content_nodes_valid?(child) }))
-    end
-
     def extract_file_ids_from_nodes(nodes)
       nodes.flat_map do |node|
         next [] unless node.respond_to?(:key?)
         ids = []
         if node[:type] == RichContent::FILE_EMBED_NODE_TYPE
-          id = node.dig(:attrs, :id)
+          attrs = node[:attrs]
+          id = attrs.dig(:id) if attrs.respond_to?(:dig)
           ids << id if id.present?
         end
         child_content = node[:content]
