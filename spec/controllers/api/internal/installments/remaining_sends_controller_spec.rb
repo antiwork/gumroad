@@ -38,6 +38,18 @@ describe Api::Internal::Installments::RemainingSendsController do
       expect($redis.ttl(RedisKey.stalled_blast_auto_resumed(blast.id))).to be_between(1, AlertOnStalledPostEmailBlastsJob::STALL_THRESHOLD.to_i).inclusive
     end
 
+    it "gives the marker back and asks for a retry when Temporal, which sends the email, doesn't answer" do
+      blast.update!(sender: PostEmailBlast::TEMPORAL)
+      allow(AlertOnStalledPostEmailBlastsJob).to receive(:sender_visible?).with(blast).and_return(false)
+      allow(PostBlastSender).to receive(:resume).and_raise(TemporalClient::Unavailable)
+
+      post :create, params: { id: installment.external_id }
+
+      expect(response).to have_http_status(:service_unavailable)
+      expect($redis.exists?(RedisKey.stalled_blast_auto_resumed(blast.id))).to be(false)
+      expect(SendPostBlastEmailsJob.jobs.size).to eq(0)
+    end
+
     it "refuses while the monitor will retry on its own" do
       Feature.activate(:auto_resume_stalled_post_blasts)
       $redis.set(RedisKey.blast_pending_recipients(blast.id), 16_212)
@@ -72,7 +84,7 @@ describe Api::Internal::Installments::RemainingSendsController do
     end
 
     it "refuses while a sender is still busy, queued or retrying, and gives the marker back" do
-      allow(AlertOnStalledPostEmailBlastsJob).to receive(:sender_visible?).with(blast.id).and_return(true)
+      allow(AlertOnStalledPostEmailBlastsJob).to receive(:sender_visible?).with(blast).and_return(true)
 
       post :create, params: { id: installment.external_id }
 

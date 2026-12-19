@@ -29,6 +29,8 @@ class SendPostBlastEmailsJob
     @blast = PostEmailBlast.find(blast_id)
     @post = @blast.post
     Rails.logger.info("[#{self.class.name}] blast_id=#{@blast.id} post_id=#{@post.id}")
+    # Whoever enqueued it, a blast Temporal sends never also sends here (see PostBlastSender).
+    return Rails.logger.warn("[#{self.class.name}] blast_id=#{@blast.id} skipped: Temporal sends it") if @blast.sender == PostEmailBlast::TEMPORAL
     return unless @blast.completed_at.nil? && @blast.expired_at.nil?
     return end_if_post_unsendable unless @post.alive? && @post.published? && @post.send_emails?
     # A retired newsletter now sends through Feature announcements; product and customer posts are unaffected.
@@ -150,14 +152,6 @@ class SendPostBlastEmailsJob
       ($redis.get(RedisKey.blast_child_slice_size) || CHILD_SLICE_SIZE).to_i.clamp(1..1_000_000)
     end
 
-    # Overwrites a marker only once its time has passed. ISO 8601 UTC strings order as times.
-    RESERVE_QUOTA_DEFERRAL = <<~LUA
-      local current = redis.call("GET", KEYS[1])
-      if current and current > ARGV[2] then return 0 end
-      redis.call("SET", KEYS[1], ARGV[1], "EX", ARGV[3])
-      return 1
-    LUA
-
     # One deferred copy per blast: the marker is reserved before the enqueue, so concurrent
     # attempts that meet the same closed quota cannot each schedule the blast. The monitor
     # reads the marker as DEFERRED while it is ahead and as a lost job once it has passed.
@@ -169,8 +163,7 @@ class SendPostBlastEmailsJob
       run_at ||= SellerLargeBlastQuota.deferred_run_at
       return expire_past_content_window if SellerLargeBlastQuota.past_content_window?(requested_at: @blast.requested_at, run_at:)
 
-      argv = [run_at.utc.iso8601, Time.current.utc.iso8601, AlertOnStalledPostEmailBlastsJob::LOOKBACK.to_i]
-      unless $redis.eval(RESERVE_QUOTA_DEFERRAL, keys: [deferred_key], argv:).to_i == 1
+      unless reserve_quota_deferral(run_at)
         Rails.logger.info("[#{self.class.name}] blast_id=#{@blast.id} already deferred until #{$redis.get(deferred_key)} by the daily large-blast quota")
         return
       end

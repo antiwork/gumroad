@@ -279,6 +279,20 @@ RSpec.describe PostEmailBlast do
     end
   end
 
+  describe ".claim_sender" do
+    let(:blast) { create(:blast, :just_requested) }
+
+    it "records the first claim and returns it to every later one" do
+      expect(described_class.claim_sender(blast.id, described_class::TEMPORAL)).to eq(described_class::TEMPORAL)
+      expect(described_class.claim_sender(blast.id, described_class::SIDEKIQ)).to eq(described_class::TEMPORAL)
+      expect(blast.reload.sender).to eq(described_class::TEMPORAL)
+    end
+
+    it "returns nil for a blast that doesn't exist" do
+      expect(described_class.claim_sender(0, described_class::SIDEKIQ)).to be_nil
+    end
+  end
+
   describe ".expire" do
     let(:post) { create(:installment) }
     let!(:blast) { create(:post_email_blast, :just_requested, post:, requested_at: 30.days.ago) }

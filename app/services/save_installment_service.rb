@@ -151,8 +151,7 @@ class SaveInstallmentService
 
       installment.installment_rule&.mark_deleted!
       if installment.can_be_blasted?
-        blast_id = PostEmailBlast.create!(post: installment, requested_at: Time.current).id
-        SendPostBlastEmailsJob.perform_async(blast_id)
+        PostBlastSender.start(PostEmailBlast.create!(post: installment, requested_at: Time.current))
       end
     end
 

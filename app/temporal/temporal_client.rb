@@ -23,6 +23,29 @@ module TemporalClient
     end
   end
 
+  class Unavailable < StandardError; end
+  # What a call can raise for a server-side reason; callers that must not fail on Temporal rescue these.
+  ERRORS = [Unavailable, Temporalio::Error].freeze
+
+  # The RPC timeout doesn't cover connecting: a first call to an unreachable server waits on TCP,
+  # 75 seconds on a dropped route. A caller that can't wait that long goes through here.
+  def self.call(timeout:)
+    thread = Thread.new { yield instance }
+    thread.report_on_exception = false
+    unless thread.join(timeout.to_f)
+      thread.kill
+      raise Unavailable, "no answer within #{timeout.to_f}s"
+    end
+
+    thread.value
+  rescue Temporalio::Internal::Bridge::Error => e
+    raise Unavailable, e.message
+  rescue Temporalio::Error::RPCError => e
+    raise unless [Temporalio::Error::RPCError::Code::UNAVAILABLE, Temporalio::Error::RPCError::Code::DEADLINE_EXCEEDED].include?(e.code)
+
+    raise Unavailable, e.message
+  end
+
   def self.task_queue
     GlobalConfig.get("TEMPORAL_TASK_QUEUE", "gumroad")
   end

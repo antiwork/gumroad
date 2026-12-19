@@ -92,7 +92,7 @@ class Api::Internal::Installments::NonOpenerResendsController < Api::Internal::B
     # was even created. The job resolves the recipient list itself, and a blast that
     # turns out to have zero eligible recipients simply completes with delivery_count 0
     # (which doesn't count toward the resend cap or the 24h throttle).
-    SendPostBlastEmailsJob.perform_async(blast.id)
+    PostBlastSender.start(blast)
     render json: { success: true }
   end
 

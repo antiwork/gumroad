@@ -91,8 +91,8 @@ class AlertOnStalledPostEmailBlastsJob
   end
 
   # Whether a sender for this blast is busy, queued or retrying right now. Three Sidekiq scans.
-  def self.sender_visible?(blast_id)
-    new.send(:sender_visible_now?, blast_id)
+  def self.sender_visible?(blast)
+    new.send(:sender_visible_now?, blast)
   end
 
   def self.recipients_still_owed?(blast)
@@ -194,7 +194,7 @@ class AlertOnStalledPostEmailBlastsJob
 
       candidates.map do |blast|
         disposition =
-          if last_email_recent?(blast) || busy.include?(blast.id) then :running
+          if last_email_recent?(blast) || busy.include?(blast.id) || workflow_running?(blast) then :running
           elsif queued.include?(blast.id) then :queued
           elsif retrying.include?(blast.id) then :retrying
           elsif quota_deferred_until(blast)&.future? then :deferred
@@ -236,9 +236,9 @@ class AlertOnStalledPostEmailBlastsJob
       # the flag, which is the kill switch for this job enqueueing anything at all.
       if SendPostBlastEmailsJob.fully_delivered?(blast)
         return :would_complete unless live
-        return :skipped_reappeared if sender_visible_now?(blast.id)
+        return :skipped_reappeared if sender_visible_now?(blast)
 
-        return resume(entry, marker: RedisKey.stalled_blast_completion_resumed(blast.id)) ? :resumed_to_complete : :held_already_resumed
+        return resume_action(resume(entry, marker: RedisKey.stalled_blast_completion_resumed(blast.id)), resumed: :resumed_to_complete)
       end
 
       # Nothing can be delivered from a post that was deleted, unpublished or had its emails turned
@@ -258,9 +258,17 @@ class AlertOnStalledPostEmailBlastsJob
       return :would_resume unless live
       # Re-read the live sets at action time — the scan's snapshots are already stale by now.
       # Checked before the NX claim so a skip does not burn the once-per-blast marker.
-      return :skipped_reappeared if sender_visible_now?(blast.id)
+      return :skipped_reappeared if sender_visible_now?(blast)
 
-      resume(entry) ? :resumed : :held_already_resumed
+      resume_action(resume(entry), resumed: :resumed)
+    end
+
+    def resume_action(result, resumed:)
+      case result
+      when true then resumed
+      when :temporal_refused then :held_temporal_refused
+      else :held_already_resumed
+      end
     end
 
     # Three full Sidekiq scans per call, so memoize: `resolve_action` runs once per candidate and
@@ -296,13 +304,28 @@ class AlertOnStalledPostEmailBlastsJob
     # A job moves between the retry set, the queue and a worker in both directions, so a single
     # pass can miss one that moved between two scans. Two passes in opposite orders see a job
     # that moved once, whichever way it went.
-    def sender_visible_now?(blast_id)
+    def sender_visible_now?(blast)
       @live_blast_ids ||= begin
         forward = retrying_blast_ids + queued_blast_ids + busy_blast_ids
         backward = busy_blast_ids + queued_blast_ids + retrying_blast_ids
         (forward + backward).to_set
       end
-      @live_blast_ids.include?(blast_id)
+      @live_blast_ids.include?(blast.id) || workflow_running?(blast)
+    end
+
+    # A running workflow owns its blast whether it is sending, sleeping through a deferral or
+    # waiting out an activity retry. One that failed reads as UNACCOUNTED and is resumed as a new run.
+    # While Temporal doesn't answer, the blast reads as running: it stays on Temporal either way, and
+    # resuming it needs the server. After one such answer the rest of the run doesn't ask again.
+    def workflow_running?(blast)
+      return false unless blast.sender == PostEmailBlast::TEMPORAL
+      return true if @temporal_unavailable
+
+      PostBlastSender.workflow_running?(blast.id)
+    rescue *TemporalClient::ERRORS => e
+      @temporal_unavailable = true
+      Rails.logger.warn("[#{self.class.name}] blast_id=#{blast.id} workflow state unknown: #{e.message}")
+      true
     end
 
     def resume(entry, marker: RedisKey.stalled_blast_auto_resumed(entry[:blast].id))
@@ -320,7 +343,13 @@ class AlertOnStalledPostEmailBlastsJob
       # killed again before it delivers (gumroad-private#2338). Drop the entry only after the
       # enqueue — losing it without a replacement leaves an UNACCOUNTED blast, which is never
       # auto-resumed when it is a non-opener resend.
-      SendPostBlastEmailsJob.perform_async(blast.id)
+      begin
+        PostBlastSender.resume(blast)
+      rescue *TemporalClient::ERRORS => e
+        $redis.del(marker)
+        Rails.logger.warn("[#{self.class.name}] blast_id=#{blast.id} not resumed, Temporal refused: #{e.class}: #{e.message}")
+        return :temporal_refused
+      end
       @dead_entries.fetch(blast.id).delete if entry[:disposition] == :dead
       true
     end
@@ -393,7 +422,7 @@ class AlertOnStalledPostEmailBlastsJob
           "no resurrection pass has reached — super_fetch does not reliably resurrect hard-killed " \
           "jobs (gumroad-private#2352). HELD " \
           "rows need a human: confirm with the seller (time-boxed blasts may be worse late than " \
-          "never), then `SendPostBlastEmailsJob.perform_async(blast_id)` — for a DEAD row too. " \
+          "never), then `PostBlastSender.resume(PostEmailBlast.find(blast_id))` — for a DEAD row too. " \
           "Never `job.retry` a dead blast: it reuses the jid super_fetch has already spent its " \
           "orphan budget on, so it is killed again before it delivers (gumroad-private#2338). " \
           "A blast whose sender finished delivering but died before the " \
@@ -415,6 +444,7 @@ class AlertOnStalledPostEmailBlastsJob
         when :would_complete then " → WOULD RESUME TO COMPLETE (dry run: already fully delivered)"
         when :held_past_window then " → HELD (past #{AUTO_RESUME_WINDOW.inspect} resume window)"
         when :held_already_resumed then " → HELD (already auto-resumed once)"
+        when :held_temporal_refused then " → HELD (Temporal sends it and didn't take the resume; check its workflow)"
         when :held_non_opener then " → HELD (non-opener resend: a duplicate sender double-delivers)"
         when :skipped_reappeared then " → SKIPPED (sender reappeared at resume time)"
         when :ended_unsendable_post then " → ENDED (its post can no longer send)"

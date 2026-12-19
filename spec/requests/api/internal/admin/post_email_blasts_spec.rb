@@ -113,6 +113,38 @@ describe "Post email blasts admin API", type: :request do
     end
   end
 
+  context "when Temporal sends the blast" do
+    let(:client) { instance_double(Temporalio::Client) }
+
+    before do
+      $redis.set(RedisKey.blast_quota_deferred_until(blast.id), deferred_until.utc.iso8601)
+      blast.update!(sender: PostEmailBlast::TEMPORAL)
+      allow(TemporalClient).to receive(:instance).and_return(client)
+    end
+
+    it "wakes its workflow instead of enqueueing a job" do
+      allow(client).to receive(:signal_with_start_workflow)
+
+      post path, params: { reason: "override" }, headers:, as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(client).to have_received(:signal_with_start_workflow).once
+      expect(SendPostBlastEmailsJob.jobs).to be_empty
+    end
+
+    it "changes nothing when Temporal doesn't take the wake, so the override can be tried again" do
+      allow(client).to receive(:signal_with_start_workflow)
+        .and_raise(Temporalio::Error::RPCError.new("down", code: Temporalio::Error::RPCError::Code::UNAVAILABLE, raw_grpc_status: nil))
+
+      post path, params: { reason: "override" }, headers:, as: :json
+
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["message"]).to include("try again")
+      expect($redis.exists?(RedisKey.blast_quota_admitted(blast.id))).to eq(false)
+      expect(seller.comments.count).to eq(0)
+    end
+  end
+
   context "when the blast is completed" do
     before { defer_blast!; blast.update!(completed_at: Time.current) }
 

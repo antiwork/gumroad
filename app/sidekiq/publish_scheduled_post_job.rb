@@ -19,7 +19,7 @@ class PublishScheduledPostJob
 
       if post.can_be_blasted?
         blast = PostEmailBlast.create!(post:, requested_at: rule.to_be_published_at)
-        SendPostBlastEmailsJob.perform_async(blast.id)
+        PostBlastSender.start(blast)
       end
     end
   end

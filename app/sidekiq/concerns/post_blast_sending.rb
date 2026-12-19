@@ -313,7 +313,7 @@ module PostBlastSending
       ErrorNotifier.notify(e, blast_id: @blast.id)
     end
     # The blast is done, so the retry-resume snapshot, the resend checkpoint, the
-    # pending-recipient count and the per-chunk completion set have served their purpose.
+    # pending-recipient count, the per-chunk completion set and the Temporal send list have served their purpose.
     # Also remove the temporary write-in-progress keys in case a previous attempt died
     # mid-write (they carry a TTL, but no reason to keep them around).
     snapshot_key = RedisKey.blast_audience_snapshot(@blast.id)
@@ -327,7 +327,7 @@ module PostBlastSending
                     RedisKey.blast_pending_recipients(@blast.id), RedisKey.blast_done_slices(@blast.id),
                     RedisKey.blast_active_slice_partition(@blast.id), partition_chunks_key,
                     RedisKey.blast_quota_deferred_until(@blast.id), (RedisKey.blast_quota_admitted(@blast.id) unless keep_quota_decision),
-                    RedisKey.blast_skipped_emails(@blast.id)].compact)
+                    RedisKey.blast_skipped_emails(@blast.id), RedisKey.blast_send_list(@blast.id), "#{RedisKey.blast_send_list(@blast.id)}:tmp"].compact)
   end
 
   # Re-checked right before each provider call: the chunk-level filter ran once at the start
