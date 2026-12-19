@@ -14,7 +14,11 @@ class BlockedUsernameValidator < ActiveModel::EachValidator
   GAMBLING_PATTERN = Regexp.union(
     /onlinecasino/, /casinoonline/, /casino\d/, /togel/, /sbobet/, /nhacai/, /cacuoc/, /sunwin/, /hitclub/,
     /789club/, /slot(gacor|online|\d{2,})/, /gacor/, /judi(online|slot|bola)/, /bandarq/,
-    /poker(online|qq|\d{2,})/, /bet\d{2,}/, /\d{2,}bet/, /88(bet|win|club|vip|tv|com|net)/,
+    /poker(online|qq|\d{2,})/, /bet\d{2,}/,
+    # "bet" inside the ordinary word "better" is not a brand token like 488bet or 22betlogin,
+    # so 14better is a company name rather than a gambling handle. "betting" and "bettips" are
+    # still gambling words and stay blocked.
+    /\d{2,}bet(?!ter)/, /88(bet(?!ter)|win|club|vip|tv|com|net)/,
     /\A(go|sv|sn|m|w|fb|bk|ae|dt|qs|sc|wi|du|v9|hi|ok)(8|88|99|168|188|388|789|888|999)([a-z]{0,6})?\z/,
     /\A(8x|188|12|78|23|28|122|555|68|iwin|win)(bet|win|club)\z/, /jeetwin/, /phlwin/, /kubet/, /\Anohu\d*\z/,
   ).freeze
