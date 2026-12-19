@@ -4,7 +4,7 @@ require "spec_helper"
 
 describe BlockedUsernameValidator do
   describe ".blocked?" do
-    %w[go88tv go88sgpage bk8 sv88vip hi88 sunwin789 onlinecasino99 togelhk slotgacor77 jeetwin 488bet mobilbahis88bet nohu90 22betlogin luckybet99].each do |name|
+    %w[go88tv go88sgpage bk8 sv88vip hi88 sunwin789 onlinecasino99 togelhk slotgacor77 jeetwin 488bet mobilbahis88bet nohu90 22betlogin luckybet99 14betting 777betting 365betting 99bettips].each do |name|
       it "blocks the gambling username #{name}" do
         expect(described_class.blocked?(name)).to be(true)
       end
@@ -27,7 +27,7 @@ describe BlockedUsernameValidator do
       expect(described_class.blocked?("nike", email: "jane@notnike.com")).to be(true)
     end
 
-    %w[johndoe casinostrategy pokercoach startups k12teacher designer88 applepie nikolai bettyspaghetti bt2 shelly sunrise 14better 14betting better14].each do |name|
+    %w[johndoe casinostrategy pokercoach startups k12teacher designer88 applepie nikolai bettyspaghetti bt2 shelly sunrise 14better better14 1988better 88better].each do |name|
       it "allows the ordinary username #{name}" do
         expect(described_class.blocked?(name, email: "someone@gmail.com")).to be(false)
       end
