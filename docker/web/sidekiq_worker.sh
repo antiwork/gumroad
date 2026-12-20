@@ -18,9 +18,16 @@ if [ "$1" = "long" ]; then
 else
   # `exports` is listed last: with strict queue order a big sales export only uses threads that
   # critical/default/low leave free, so it can't starve other `low` jobs.
+  # Preview apps run no `long` worker, so this one takes `long` too, after everything else.
+  # Checkout queues PDF stamping there, and without it a buyer's stamped download never arrives.
+  long_queue=()
+  if [[ $BRANCH_DEPLOYMENT == "true" ]]; then
+    long_queue=(-q long)
+  fi
   bundle exec sidekiq \
     -q critical \
     -q default \
     -q low \
-    -q exports
+    -q exports \
+    "${long_queue[@]}"
 fi
