@@ -567,6 +567,15 @@ class LinksController < ApplicationController
           diagnostics: deletion_guard_diagnostics
         )
 
+        # A stale tab sends back every page, including ones it never edited.
+        # Keep the newer stored text for those instead of reverting it
+        # (gumroad-private#6331). Never blocks; edited pages are written as before.
+        @kept_stale_page_ids = Product::StaleContentWriteGuard.keep_newer_unedited_pages!(
+          product: @product,
+          pages_params: permitted_pages_params,
+          diagnostics: deletion_guard_diagnostics
+        )
+
         omit_unspecified_product_scalars!
 
         # Read while the product is still on the SKU path: this save is about to leave it (the
@@ -1879,6 +1888,16 @@ class LinksController < ApplicationController
     # snapshot timestamp the editor echoed for it, for the stale-write guard
     # (Product::StaleContentWriteGuard). Reads the RAW params like
     # payload_page_descriptions does, and runs before the save mutates anything.
+    # The permitted page hashes the save writes from (product-level and
+    # version-level), so a change made to one here is what the save writes.
+    def permitted_pages_params
+      pages = Array.wrap(product_permitted_params[:rich_content])
+      Array.wrap(product_permitted_params[:variants]).each do |variant|
+        pages += Array.wrap(variant[:rich_content]) if variant.respond_to?(:key?) && variant[:rich_content].is_a?(Array)
+      end
+      pages
+    end
+
     def snapshot_pages_params
       pages = params[:rich_content].is_a?(Array) ? params[:rich_content].to_a : []
       (params[:variants].is_a?(Array) ? params[:variants] : []).each do |variant|
@@ -2340,7 +2359,9 @@ class LinksController < ApplicationController
       pages = @product.alive_rich_contents.reload.to_a +
         @product.current_base_variants.flat_map { _1.alive_rich_contents.to_a }
       {
-        rich_content_updated_at: pages.to_h { [_1.external_id, _1.updated_at] },
+        # A page kept over a stale tab's copy gets no fresh time: that tab still
+        # holds the old text, and its next save must be checked the same way.
+        rich_content_updated_at: pages.reject { Array.wrap(@kept_stale_page_ids).include?(_1.external_id) }.to_h { [_1.external_id, _1.updated_at] },
         variant_updated_at: @product.current_base_variants.to_h { [_1.external_id, Product::StaleContentWriteGuard.snapshot_at(_1)] },
       }
     end

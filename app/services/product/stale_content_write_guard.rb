@@ -137,6 +137,86 @@ class Product::StaleContentWriteGuard
     raise StaleContentConflict.new(MESSAGE, stale_records:)
   end
 
+  KEPT_MESSAGE = "Kept newer page content over an unedited page from a stale product-editor snapshot"
+
+  # Stops a stale session from writing back pages it never edited
+  # (gumroad-private#6331).
+  #
+  # The editor submits every page on every save. A tab that loaded (or last
+  # saved) a page at T0 still holds that copy when another tab saves newer text
+  # at T1; when the old tab saves again, it writes its T0 copy over the T1 text,
+  # though the seller never touched that page in the old tab. On 2026-12-14 one
+  # such save put two course pages back to copies from two days earlier.
+  #
+  # The test is about content, not timestamps alone, so it cannot misfire the
+  # way the timestamp-only block did (#6245 -> #6311): a page is kept only when
+  #   * its echoed snapshot time is older than the stored row (stale?), and
+  #   * the submitted title/description/layout differ from what is stored, and
+  #   * they are exactly what the page held at the echoed snapshot time
+  #     (PaperTrail), i.e. the session sends back what it was given.
+  # A page the seller edited in the stale tab differs from its snapshot and is
+  # written as before; that is a real conflict and stays with ensure_fresh!.
+  # Every lookup that can't prove "unedited" (no version, a reify error, a
+  # page with an upsell rewritten on save) leaves the page to the normal write.
+  #
+  # Kept pages get the stored values put into the payload in place, so every
+  # later step of the save (file reconciliation, upsells, deletion guards)
+  # sees the newer content, and nothing is ever blocked. Returns the external
+  # ids of the kept pages; the controller leaves them out of the refreshed
+  # timestamps, so the stale tab keeps echoing its old time and its next save
+  # is checked the same way instead of reverting the page then.
+  def self.keep_newer_unedited_pages!(product:, pages_params:, diagnostics: {})
+    stored_pages_by_external_id = alive_pages_by_external_id(product)
+
+    kept_ids = Array.wrap(pages_params).filter_map do |page|
+      next unless page.is_a?(ActionController::Parameters) || page.is_a?(Hash)
+
+      stored = page[:id].present? ? stored_pages_by_external_id[page[:id]] : nil
+      next unless stale?(stored, page[:updated_at])
+      next unless unedited_since_snapshot?(stored, page)
+
+      page[:title] = stored.title
+      page[:description] = ActionController::Parameters.new("type" => "doc", "content" => stored.description || []).permit!
+      page[:layout] = stored.layout if page.key?(:layout)
+      stored.external_id
+    end
+
+    ErrorNotifier.notify(KEPT_MESSAGE, product_id: product.id, kept_page_external_ids: kept_ids, **diagnostics) if kept_ids.any?
+    kept_ids
+  end
+
+  def self.alive_pages_by_external_id(product)
+    (product.alive_rich_contents.to_a +
+      product.current_base_variants.flat_map { _1.alive_rich_contents.to_a }).index_by(&:external_id)
+  end
+  private_class_method :alive_pages_by_external_id
+
+  def self.unedited_since_snapshot?(stored, page)
+    submitted = page_state(title: page[:title], description: page.dig(:description, :content), layout: page[:layout], with_layout: page.key?(:layout))
+    return false if submitted == page_state(title: stored.title, description: stored.description, layout: stored.layout, with_layout: page.key?(:layout))
+
+    # The editor's timestamps are whole seconds (json_time_precision), so the
+    # session's copy is the page as it stood at the end of that second.
+    echoed = Time.zone.parse(page[:updated_at].to_s)
+    snapshot = stored.paper_trail.version_at(echoed.change(usec: 999_999))
+    return false if snapshot.nil?
+
+    submitted == page_state(title: snapshot.title, description: snapshot.description, layout: snapshot.try(:layout), with_layout: page.key?(:layout))
+  rescue StandardError => e
+    Rails.logger.warn("StaleContentWriteGuard: snapshot lookup failed for page #{stored&.external_id} (#{e.class}: #{e.message}); writing the page as submitted")
+    false
+  end
+  private_class_method :unedited_since_snapshot?
+
+  # Same blank rules as the page write in LinksController#update
+  # (`title.presence`, `description.presence || []`), compared as plain JSON.
+  def self.page_state(title:, description:, layout:, with_layout:)
+    state = { title: title.presence, description: JSON.parse((description.presence || []).to_json) }
+    state[:layout] = layout.presence if with_layout
+    state
+  end
+  private_class_method :page_state
+
   # Whether the seller-visible rejection is switched on for this product's
   # owner.
   #
@@ -162,8 +242,7 @@ class Product::StaleContentWriteGuard
   private_class_method :enforcement_enabled?
 
   def self.stale_pages(product, pages_params)
-    stored_pages_by_external_id = (product.alive_rich_contents.to_a +
-      product.current_base_variants.flat_map { _1.alive_rich_contents.to_a }).index_by(&:external_id)
+    stored_pages_by_external_id = alive_pages_by_external_id(product)
 
     Array.wrap(pages_params).filter_map do |page|
       stored = page[:id].present? ? stored_pages_by_external_id[page[:id]] : nil
