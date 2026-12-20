@@ -23,8 +23,21 @@ set -e
 # something for the bastion/Nomad/job combination that selected it; a shared
 # file would let a config change reuse an allocation outside the new scope.
 cache_scope=$(printf '%s' "$PROD_BASTION|$PROD_NOMAD_ADDR|$PROD_CONSOLE_JOB|$PROD_CONSOLE_TASK" | cksum | cut -d' ' -f1)
-: "${PROD_IP_CACHE:=$HOME/.cache/gumroad-prod-console/last_ip.$cache_scope}"
+: "${PROD_IP_CACHE:=$HOME/.cache/gumroad-prod-console/last_ip.list.$cache_scope}"
 : "${PROD_IP_CACHE_TTL:=600}"
+# A console this busy is used only when no other is free: load average, plus 2 for each query
+# running or waiting (one blocked on MySQL adds no load).
+: "${PROD_MAX_LOAD:=4}"
+# Seconds one query may run. Enforced in the container: killing this script leaves the remote
+# process running, and abandoned ones pile up until the console runs out of CPU and memory.
+: "${PROD_QUERY_TIMEOUT:=290}"
+# Just under JOB_LIMIT in prod_runner_loop.rb, so our limit and its message win. A longer query
+# gets its own process instead.
+RUNNER_LOOP_MAX_TIMEOUT=290
+if [[ ! "$PROD_QUERY_TIMEOUT" =~ ^[1-9][0-9]*$ || ! "$PROD_MAX_LOAD" =~ ^[1-9][0-9]*$ ]]; then
+  echo "Error: PROD_QUERY_TIMEOUT and PROD_MAX_LOAD must be whole numbers above 0." >&2
+  exit 1
+fi
 if [[ ! "$PROD_CONSOLE_TASK" =~ ^[A-Za-z0-9_-]+$ ]]; then
   echo "Error: PROD_CONSOLE_TASK must be a Nomad task name." >&2
   exit 1
@@ -57,7 +70,8 @@ else
   probe_timeout() {
     local dur=$1; shift
     "$@" & local pid=$!
-    ( sleep "$dur"; kill -TERM "$pid" 2>/dev/null ) & local watcher=$!
+    # Detached from stdout: its sleep outlives it and would hold a caller's $(...) open.
+    ( sleep "$dur"; kill -TERM "$pid" 2>/dev/null ) >/dev/null 2>&1 & local watcher=$!
     disown "$watcher" 2>/dev/null
     wait "$pid" 2>/dev/null; local rc=$?
     kill -TERM "$watcher" 2>/dev/null
@@ -83,14 +97,43 @@ container_lookup() {
   printf '$(sudo docker ps -qf "name=%s-%s" -f "status=running" | head -n1)' "$PROD_CONSOLE_TASK" "$1"
 }
 
-# No-op docker exec in a candidate's container, through the bastion — the same operation the
-# real query uses. The caller classifies failures from $3.
+# Cheap docker exec in a candidate's container, through the bastion — the same operation the
+# real query uses. Leaves how busy it is in $probe_load. The caller classifies failures from $3.
 probe_instance() {
-  local candidate="$1" timeout_s="$2" err="${3:-/dev/null}" connect_timeout="${4:-10}"
-  LC_PAPER="${candidate%%/*}" probe_timeout "$timeout_s" ssh -o SendEnv=LC_PAPER -o StrictHostKeyChecking=accept-new "${SSH_MUX_OPTS[@]}" \
+  local candidate="$1" timeout_s="$2" err="${3:-/dev/null}" connect_timeout="${4:-10}" out load jobs
+  # Each one-shot query keeps a timeout process alive, even while Rails waits on MySQL.
+  out=$(LC_PAPER="${candidate%%/*}" probe_timeout "$timeout_s" ssh -o SendEnv=LC_PAPER -o StrictHostKeyChecking=accept-new "${SSH_MUX_OPTS[@]}" \
     -o ConnectTimeout="$connect_timeout" "admin@$PROD_BASTION" \
-    "sudo docker exec $(container_lookup "${candidate#*/}") true" \
-    >/dev/null 2>"$err"
+    "sudo docker exec $(container_lookup "${candidate#*/}") sh -c 'find /tmp/gumclaw-runner/in /tmp/gumclaw-runner/out -mmin -7 -name \"*.rb\" -o -mmin -7 -name \"*.taken\" 2>/dev/null; grep -lx timeout /proc/[0-9]*/comm 2>/dev/null; cat /proc/loadavg'" \
+    </dev/null 2>"$err") || return
+  # The bastion's forced command exits 0 even when its own hop was refused, so require a reading.
+  load="${out##*$'\n'}"
+  load="${load%%.*}"
+  [[ "$load" =~ ^[0-9]+$ ]] || return 1
+  jobs=$(grep -c '^/' <<<"$out" || true)
+  probe_load=$(( load + 2 * jobs ))
+}
+
+# Select a console that just answered a probe if it is idle; otherwise remember the least busy.
+busy_candidate=""
+busy_load=""
+take_if_idle() {
+  if [ "$probe_load" -lt "$PROD_MAX_LOAD" ]; then
+    selected="$1"
+    return 0
+  fi
+  >&2 echo "Console on ${1%%/*} is busy, trying next..."
+  if [ -z "$busy_candidate" ] || [ "$probe_load" -lt "$busy_load" ]; then
+    busy_candidate="$1"
+    busy_load="$probe_load"
+  fi
+  return 1
+}
+
+take_least_busy() {
+  [ -n "$busy_candidate" ] || return 1
+  selected="$busy_candidate"
+  >&2 echo "No idle console; using the least busy one, on ${selected%%/*}."
 }
 
 # Candidates ("ip/alloc-id") are interpolated into remote shell commands, so only accept an IPv4
@@ -184,25 +227,54 @@ report_stale_key_recovery() {
   >&2 echo "  clear with: LC_PAPER=127.0.0.1 ssh -o SendEnv=LC_PAPER admin@$PROD_BASTION \"$keygen_cmd\""
 }
 
-# Last-good allocation. Skip Nomad discovery when its container still answers.
+# Skip Nomad discovery while the cached list is fresh. Start from a random console each time:
+# remembering one last-good console sends every caller to it.
 try_cached_instance() {
   [ -f "$PROD_IP_CACHE" ] || return 1
-  local age candidate
+  local age candidate remaining cache_deadline left
+  local cached_candidates=()
   age=$(( $(date +%s) - $(file_mtime "$PROD_IP_CACHE") ))
   [ "$age" -ge "$PROD_IP_CACHE_TTL" ] && return 1
-  candidate=$(tr -d '[:space:]' < "$PROD_IP_CACHE")
-  is_candidate "$candidate" && matches_pin "$candidate" || return 1
-  if probe_instance "$candidate" 8 /dev/null 5; then
-    selected="$candidate"
-    >&2 echo "Using cached allocation ${selected#*/} on ${selected%%/*} (${age}s old)"
-    return 0
-  fi
-  return 1
+  # A deploy can invalidate the entire list. Reserve time to discover and probe fresh allocations.
+  cache_deadline=$(( select_deadline - PROD_SELECT_BUDGET * 2 / 3 ))
+  for candidate in $(sort -R "$PROD_IP_CACHE"); do
+    is_candidate "$candidate" && matches_pin "$candidate" || continue
+    cached_candidates+=("$candidate")
+  done
+  # A few hung hosts must not use the whole budget before we try a healthy peer.
+  left=${#cached_candidates[@]}
+  for candidate in "${cached_candidates[@]}"; do
+    remaining=$(( cache_deadline - $(date +%s) ))
+    [ "$remaining" -gt 0 ] || break
+    remaining=$(( remaining / left ))
+    left=$(( left - 1 ))
+    [ "$remaining" -gt 0 ] || remaining=1
+    [ "$remaining" -le 8 ] || remaining=8
+    if probe_instance "$candidate" "$remaining" /dev/null 5 && take_if_idle "$candidate"; then
+      >&2 echo "Using cached allocation ${selected#*/} on ${selected%%/*} (${age}s old)"
+      return 0
+    fi
+  done
+  take_least_busy
 }
 
+# A cache failure must not change the result of a query.
 write_instance_cache() {
-  mkdir -p "$(dirname "$PROD_IP_CACHE")"
-  printf '%s\n' "$1" > "$PROD_IP_CACHE"
+  { mkdir -p "$(dirname "$PROD_IP_CACHE")" && printf '%s\n' "$1" > "$PROD_IP_CACHE"; } \
+    || >&2 echo "Warning: could not write $PROD_IP_CACHE (continuing)."
+}
+
+# A console can answer probes even when Rails cannot boot. Keep the discovery time so
+# failures never extend the lifetime of the remaining entries.
+forget_failed_console() {
+  local tmp
+  [ -f "$PROD_IP_CACHE" ] || return 0
+  tmp=$(mktemp "$PROD_IP_CACHE.XXXXXX") || return 0
+  if awk -v failed="$selected" '$0 != failed' "$PROD_IP_CACHE" > "$tmp" &&
+     touch -r "$PROD_IP_CACHE" "$tmp" && mv "$tmp" "$PROD_IP_CACHE"; then
+    return 0
+  fi
+  rm -f "$tmp" || true
 }
 
 # Read Ruby code from argument (string or file) or stdin.
@@ -224,6 +296,10 @@ fi
 if [ -n "${PROD_INSTANCE_IP:-}" ]; then
   >&2 echo "Using PROD_INSTANCE_IP override: $PROD_INSTANCE_IP"
 fi
+# Callers get a couple of minutes of wall clock for the WHOLE run, so every step of picking a
+# console shares one deadline: a slow pool must not time the caller out before the query starts.
+: "${PROD_SELECT_BUDGET:=90}"
+select_deadline=$(( $(date +%s) + PROD_SELECT_BUDGET ))
 selected=""
 need_discovery=1
 if try_cached_instance; then
@@ -238,16 +314,12 @@ if [ -n "$need_discovery" ]; then
     fi
   done
 
-  # Callers get a couple of minutes of wall clock for the WHOLE run, so discovery and picking a
-  # console share one deadline: a slow pool must not time the caller out before the query starts.
-  : "${PROD_SELECT_BUDGET:=90}"
-  select_deadline=$(( $(date +%s) + PROD_SELECT_BUDGET ))
-
   discovered=$(discover_console_allocations) || exit 1
   if [ -z "$discovered" ]; then
     echo "Error: No running $PROD_CONSOLE_JOB allocation. Every production deploy submits it (gumroad-private's deployment/nomad/production/console.nomad.erb); check \`nomad job status $PROD_CONSOLE_JOB\`. There is no fallback to a shopper host." >&2
     exit 1
   fi
+  write_instance_cache "$discovered"
   candidates=""
   for candidate in $discovered; do
     matches_pin "$candidate" && candidates="$candidates $candidate"
@@ -257,8 +329,8 @@ if [ -n "$need_discovery" ]; then
     exit 1
   fi
 
-  # Probe each candidate with a cheap 20s check and take the first that responds. The probe is a
-  # no-op docker exec in the console container, because that step is where a hung host stalls
+  # Probe each candidate with a cheap 20s check and take the first idle one. The probe is a
+  # docker exec in the console container, because that step is where a hung host stalls
   # even when SSH connects fine.
   # Hold back a third of the budget for the patient pass: five 20s timeouts would
   # otherwise drain all of it in the fast pass and the retry below would never run —
@@ -281,14 +353,13 @@ if [ -n "$need_discovery" ]; then
     fi
     [ "$remaining" -gt 20 ] && remaining=20 || true
     if probe_instance "$candidate" "$remaining" "$probe_err"; then
-      selected="$candidate"
-      # The forced command exits 0 even when its own hop refused, so a probe can "pass" on an
-      # instance whose key the bastion still has wrong. Record it either way — a probe that
-      # printed the changed-key banner is not evidence the bastion's record is right.
+      # The onward hop can warn about a changed key and still connect, so a healthy probe is not
+      # evidence that the bastion's record is right.
       if probe_saw_stale_key "$ip" "$probe_err"; then
         stale_key_ips="$stale_key_ips $ip"
       fi
-      break
+      take_if_idle "$candidate" && break
+      continue
     fi
     # Only treat the key as stale when SSH itself says so AND names the address we probed: other
     # probe failures (container starting, hung host, timeout) leave a CORRECT key in place, and
@@ -312,6 +383,8 @@ if [ -n "$need_discovery" ]; then
     fi
   done
   rm -f "$probe_err"
+  # A responsive console avoids another 60s wait for a host that may be down.
+  [ -n "$selected" ] || take_least_busy || true
 
   # Before giving up entirely, retry the non-stale-key failures with a patient probe.
   # The 20s pass above is deliberately impatient so one hung host cannot eat the caller's
@@ -342,11 +415,11 @@ if [ -n "$need_discovery" ]; then
         connect_timeout=$(( remaining / 3 ))
         [ "$connect_timeout" -lt 5 ] && connect_timeout=5 || true
         if probe_instance "$candidate" "$remaining" /dev/null "$connect_timeout"; then
-          selected="$candidate"
           >&2 echo "Instance $ip answered on the patient retry (slow, not unhealthy)."
-          break
+          take_if_idle "$candidate" && break
         fi
       done
+      [ -n "$selected" ] || take_least_busy || true
     fi
   fi
 
@@ -389,25 +462,22 @@ if [ ! -f "$redis_guard" ]; then
   echo "Error: $redis_guard is missing; refusing to run without the Redis command guard." >&2
   exit 1
 fi
+# exit! skips Ruby cleanup, which a stuck query would block. MySQL needs its own limit because
+# a SELECT keeps running after its client is gone.
+query_limits="Thread.new do
+  sleep $PROD_QUERY_TIMEOUT
+  \$stdout.flush
+  warn 'Query stopped after ${PROD_QUERY_TIMEOUT}s. Narrow it, or raise PROD_QUERY_TIMEOUT.'
+  exit!(124)
+end
+# MySQL uses zero for an unlimited session. Keep any stricter limit on each connection.
+ActiveRecord::Base.connection.execute('SET SESSION max_execution_time =
+  CAST(LEAST(COALESCE(NULLIF(@@session.max_execution_time, 0), ${PROD_QUERY_TIMEOUT}000), ${PROD_QUERY_TIMEOUT}000) AS UNSIGNED)
+')"
 ruby_code="$(grep -v '^# frozen_string_literal' "$redis_guard")
+$query_limits
 $ruby_code"
 encoded=$(printf '%s\n' "$ruby_code" | base64 | tr -d '\n')
-
-record_success() {
-  # Remember last-good only after the query succeeded. Every entry is a console Nomad placed,
-  # so a pinned run may seed it too. The cache is an optimization: a failed write must not turn
-  # the successful query into a nonzero exit.
-  write_instance_cache "$selected" \
-    || >&2 echo "Warning: could not write $PROD_IP_CACHE (continuing)."
-}
-
-record_failure() {
-  # Drop the cache on any failed run. The docker-true probe cannot tell a
-  # host that fails Rails boot/DB from a healthy one that ran a bad query, so
-  # keeping the entry would re-select a broken host on every call until the
-  # TTL expires. Worst case of dropping is one extra discovery after a typo.
-  rm -f "$PROD_IP_CACHE"
-}
 
 # Warm path: a persistent `rails runner` loop on the host serves spooled
 # queries so only the FIRST call after a host recycle pays Rails boot.
@@ -418,6 +488,7 @@ runner_loop_ok=1
 [ -n "${PROD_NO_RUNNER_LOOP:-}" ] && runner_loop_ok=
 [ "$PROD_DB_HOST_VAR" != "DATABASE_WORKER_REPLICA1_HOST" ] && runner_loop_ok=
 [ -f "$script_dir/prod_runner_loop.rb" ] || runner_loop_ok=
+[ "$PROD_QUERY_TIMEOUT" -gt "$RUNNER_LOOP_MAX_TIMEOUT" ] && runner_loop_ok=
 
 if [ -n "$runner_loop_ok" ]; then
   loop_b64=$(base64 < "$script_dir/prod_runner_loop.rb" | tr -d '\n')
@@ -600,7 +671,6 @@ REMOTE
   grep -q "GUMCLAW_LOOP_FALLBACK_OK" "$loop_err" && fallback_ok=1
   rm -f "$loop_err"
   if [ "$loop_rc" -eq 0 ]; then
-    record_success
     exit 0
   fi
   if [ -z "$fallback_ok" ]; then
@@ -608,20 +678,16 @@ REMOTE
     # (rc 96), or the transport dropped mid-flight (rc 255, spool state
     # unknown). Do not re-run: even read-only code should not silently
     # execute twice.
-    record_failure
+    forget_failed_console
     exit "$loop_rc"
   fi
   >&2 echo "Runner loop never took the query; falling back to one-shot rails runner."
 fi
 
-query_rc=0
+# The query stops itself at its limit; this outer one also covers a stuck Rails boot.
 LC_PAPER="$instance_ip" ssh -o SendEnv=LC_PAPER -o StrictHostKeyChecking=accept-new "${SSH_MUX_OPTS[@]}" "admin@$PROD_BASTION" \
-  "sudo docker exec -i $(container_lookup "$alloc_id") bash -c \"echo '$encoded' | base64 --decode | DATABASE_HOST=\\\$$PROD_DB_HOST_VAR bundle exec rails runner -\"" \
-  || query_rc=$?
-
-if [ "$query_rc" -ne 0 ]; then
-  record_failure
-  exit "$query_rc"
-fi
-
-record_success
+  "sudo docker exec -i $(container_lookup "$alloc_id") bash -c \"echo '$encoded' | base64 --decode | DATABASE_HOST=\\\$$PROD_DB_HOST_VAR timeout -k 10 $(( PROD_QUERY_TIMEOUT + 60 )) bundle exec rails runner -\"" || {
+    rc=$?
+    forget_failed_console
+    exit "$rc"
+  }

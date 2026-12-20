@@ -680,3 +680,8 @@
   title: "Make and sell your first $5 product"
   description: "Start on Gumroad by selling one small thing for $5. Pick something you already have, create the product, share your link, and get your first buyer."
   category_id: <%= HelpCenter::Category::START_SELLING.id %>
+- id: 362
+  slug: "362-sell-an-online-course"
+  title: "How to sell an online course"
+  description: "Set your price, add your lessons, and publish your course. Give students all the lessons at once or email one each week."
+  category_id: <%= HelpCenter::Category::ADD_A_PRODUCT.id %>

@@ -58,6 +58,6 @@ Flipper.features.select { |f| f.enabled?(user) }.map(&:name)
 
 ## Slow queries
 
-```ruby
-WithMaxExecutionTime.timeout_queries(seconds: 30) { ... }
+```bash
+PROD_QUERY_TIMEOUT=30 bash .agents/skills/gumroad-prod-console/scripts/prod_query.sh /tmp/query.rb
 ```

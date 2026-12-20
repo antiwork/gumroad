@@ -5,8 +5,6 @@ require "spec_helper"
 describe HomeController do
   render_views
 
-  before { allow(GithubStarsController).to receive(:cached_count).and_return(1234) }
-
   describe "GET about" do
     it "names the footer's newsletter controls and social links" do
       get :about
