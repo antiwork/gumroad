@@ -197,6 +197,20 @@ describe LoginsController, type: :controller, inertia: true do
       expect(flash[:warning]).to eq("Please try another password. The one you entered was incorrect.")
     end
 
+    it "logs in when the login identifier has leading or trailing whitespace" do
+      post "create", params: { user: { login_identifier: "  #{@user.email}\t", password: "password" } }
+
+      expect(response).to redirect_to(dashboard_path)
+    end
+
+    it "logs in with a username that has leading or trailing whitespace" do
+      @user.update!(username: "loginbyusername")
+
+      post "create", params: { user: { login_identifier: " loginbyusername ", password: "password" } }
+
+      expect(response).to redirect_to(dashboard_path)
+    end
+
     it "shows proper error if email doesn't exist" do
       post "create", params: { user: { login_identifier: "hithere@gumroaddddd.com", password: "password" } }
       expect(response).to redirect_to(login_path)

@@ -32,7 +32,8 @@ class LoginsController < Devise::SessionsController
 
   def create
     if params["user"].instance_of?(ActionController::Parameters)
-      login_identifier = params["user"]["login_identifier"]
+      # The login field is type="text" (it accepts usernames), so the browser no longer trims a pasted value.
+      login_identifier = params["user"]["login_identifier"].to_s.strip
       password = params["user"]["password"]
       @user = User.where(email: login_identifier).first || User.where(username: login_identifier).first if login_identifier.present?
     end

@@ -22,6 +22,17 @@ describe "Login Feature Scenario", js: true, type: :system do
       expect(page).to have_content("Dashboard")
     end
 
+    it "logs in a user with their username" do
+      user = create(:user, username: "loginbyusername")
+      visit login_path
+
+      fill_in "Email", with: user.username
+      fill_in "Password", with: user.password
+
+      click_on "Login"
+      expect(page).to have_content("Dashboard")
+    end
+
     it "shows an error when login fails" do
       visit login_path
       expect(page).to_not have_alert
