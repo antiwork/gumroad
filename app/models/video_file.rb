@@ -31,7 +31,7 @@ class VideoFile < ApplicationRecord
     smil_xml.smil do |smil|
       smil.body do |body|
         body.switch do |switch|
-          switch.video(src: signed_cloudfront_url(s3_key, is_video: true))
+          switch.video(src: signed_cloudfront_url_for_s3_key(s3_key, is_video: true))
         end
       end
     end

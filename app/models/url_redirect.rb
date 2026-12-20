@@ -372,8 +372,7 @@ class UrlRedirect < ApplicationRecord
     smil_xml.smil do |smil|
       smil.body do |body|
         body.switch do |switch|
-          s3_path = product_file.s3_key
-          switch.video(src: signed_cloudfront_url(s3_path, is_video: true))
+          switch.video(src: signed_cloudfront_url_for_s3_key(product_file.s3_key, is_video: true))
         end
       end
     end

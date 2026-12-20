@@ -53,7 +53,35 @@ describe SignedUrlHelper do
       allow(s3_object_double).to receive(:content_length).and_return(8_000_000_000)
 
       expect(signed_download_url_for_s3_key_and_filename(file.s3_key, file.s3_filename, cache_group: "read"))
-        .to match(/cloudfront\.net.*cache_group=read/)
+        .to match(/cloudfront\.net.*cache_group=read.*&verify=\d+-/)
+    end
+
+    describe "#signed_cloudfront_url" do
+      it "appends an HMAC-SHA256 token over the path and expiry instead of a CloudFront key pair signature" do
+        travel_to(Time.utc(2026, 1, 1)) do
+          url = "https://d111111abcdef8.cloudfront.net/attachments/abc/original/My%20Video.mp4?response-content-disposition=attachment"
+
+          expect(signed_cloudfront_url(url)).to eq("#{url}&verify=1767226200-DK8ZHIpB%2FfAmJO7gRnSrrZhYZi4u960%2BMuV%2B4QIqd6w%3D")
+        end
+      end
+
+      it "starts the query string when the url has none" do
+        travel_to(Time.utc(2026, 1, 1)) do
+          expect(signed_cloudfront_url("https://d111111abcdef8.cloudfront.net/attachments/abc/original/clip.mp4", is_video: true))
+            .to eq("https://d111111abcdef8.cloudfront.net/attachments/abc/original/clip.mp4?verify=1767268800-DMSLmei%2BMWH4g71YmwnjLw8nOWdfHkR0HHA5Nouu%2F4c%3D")
+        end
+      end
+    end
+
+    describe "#signed_cloudfront_url_for_s3_key" do
+      it "escapes the key onto the CloudFront download distribution" do
+        stub_const("CLOUDFRONT_DOWNLOAD_DISTRIBUTION_URL", "https://d111111abcdef8.cloudfront.net/")
+
+        travel_to(Time.utc(2026, 1, 1)) do
+          expect(signed_cloudfront_url_for_s3_key("attachments/abc/original/My Video (1).mp4", expires_in: 1.hour))
+            .to start_with("https://d111111abcdef8.cloudfront.net/attachments/abc/original/My%20Video%20%281%29.mp4?verify=#{Time.utc(2026, 1, 1, 1).to_i}-")
+        end
+      end
     end
 
     it "returns a Cloudflare read url with the proper cache_group paramter if file size < 8GB" do

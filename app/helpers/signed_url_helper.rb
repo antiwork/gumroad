@@ -66,20 +66,19 @@ module SignedUrlHelper
     signed_cloudflare_url("#{FILE_DOWNLOAD_DISTRIBUTION_URL}#{path}?", expires_in)
   end
 
-  # Public: Signs the cloudfront url or path and returns the result.
+  # Public: Adds the download token to a CloudFront url. The download distribution's
+  # viewer-request function checks it; the HLS distribution does not.
   #
-  # url - The url or path of the resource on cloudfront.
+  # url - The url of the resource on cloudfront.
   def signed_cloudfront_url(url, is_video: false, expires_in: nil)
-    raise "CLOUDFRONT_PRIVATE_KEY is not set" unless CLOUDFRONT_PRIVATE_KEY
-
     expires_in = SIGNED_VIDEO_URL_VALID_FOR if is_video && expires_in.nil?
     expires_in = SIGNED_S3_URL_VALID_FOR_MINIMUM if expires_in.nil?
-    expires_at = (Time.current + expires_in).to_i # AWS times are in UTC
-    policy = %({"Statement":[{"Resource":"#{url}","Condition":{"DateLessThan":{"AWS:EpochTime":#{expires_at}}}}]}) # no spaces allowed
-    signature = Base64.strict_encode64(CLOUDFRONT_PRIVATE_KEY.sign(OpenSSL::Digest::SHA1.new, policy))
-    signature.tr("+=/", "-_~") # stolen from AWS's perl script
     url_separator = url.include?("?") ? "&" : "?"
-    "#{url}#{url_separator}Expires=#{expires_at}&Signature=#{signature}&Key-Pair-Id=#{CLOUDFRONT_KEYPAIR_ID}"
+    "#{url}#{url_separator}verify=#{download_token(url, expires_in)}"
+  end
+
+  def signed_cloudfront_url_for_s3_key(s3_key, **)
+    signed_cloudfront_url("#{CLOUDFRONT_DOWNLOAD_DISTRIBUTION_URL}#{Seahorse::Util.uri_path_escape(s3_key)}", **)
   end
 
   private
@@ -106,15 +105,15 @@ module SignedUrlHelper
     end
 
     def signed_cloudflare_url(url, expires_in)
-      expires_at = (Time.current + expires_in).to_i.to_s
-      token_data = URI.parse(url).path + "/" + expires_at
-      signature = Base64.encode64(OpenSSL::HMAC.digest(OpenSSL::Digest.new("sha256"),
-                                                       GlobalConfig.get("CLOUDFLARE_HMAC_KEY"),
-                                                       token_data)).strip
-      signature = CGI.escape(signature)
+      url + "&verify=#{download_token(url, expires_in)}"
+    end
 
-      token = "#{expires_at}-#{signature}"
-      url + "&verify=#{token}"
+    # files.gumroad.com's Worker and the CloudFront download distribution both check this token.
+    # It is an HMAC because CloudFront's own signed URLs are RSA, which a quantum computer could forge.
+    def download_token(url, expires_in)
+      expires_at = (Time.current + expires_in).to_i.to_s
+      signature = OpenSSL::HMAC.digest("SHA256", GlobalConfig.get("CLOUDFLARE_HMAC_KEY"), URI.parse(url).path + "/" + expires_at)
+      "#{expires_at}-#{CGI.escape(Base64.strict_encode64(signature))}"
     end
 
     def file_download_host(content_length)

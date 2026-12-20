@@ -2702,13 +2702,9 @@ describe UrlRedirectsController, inertia: true do
           end
           expect(response).to be_successful
           url = "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=854x480,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=1191000\n"
-          url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter2/hls/hls_480p_.m3u8?Expires=1390824000&"
-          url += "Signature=N/2AAyNvQKOmKTUsHWlhmjZZLU7F5ShwCBe6UY+gGSFU9aB1baTzCSDdXqaC5D5E91rxjhx+mPwUHL5vlDvxOA==&"
-          url += "Key-Pair-Id=APKAISH5PKOS7WQUJ6SA\n"
+          url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter2/hls/hls_480p_.m3u8?verify=1390824000-%2FXvZcnZ1Hthqvt3rTJ18WxfWPvEO%2FRiqqGj9CLPnmF4%3D\n"
           url += "#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=1280x720,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=2805000\n"
-          url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter2/hls/hls_720p_.m3u8?Expires=1390824000&"
-          url += "Signature=dwQHj9bMxNUPKJxShSwXkuES8RjWE1V+nE7PkY8dFexMkPDn/retT5m1WFuccIlSY4cv0OMV+wLFjEaQbMoJcQ==&"
-          url += "Key-Pair-Id=APKAISH5PKOS7WQUJ6SA\n"
+          url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter2/hls/hls_720p_.m3u8?verify=1390824000-DxMa8O7sK%2Fz5r1qHW9jaWdHz08Zn4j66sm4Q%2FSNYAm0%3D\n"
           expect(response.body).to eq url
         end
 
@@ -2720,13 +2716,9 @@ describe UrlRedirectsController, inertia: true do
           end
           expect(response).to be_successful
           url = "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=854x480,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=1191000\n"
-          url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2+of+5+%281280%2A720%29/hls/hls_480p_.m3u8?Expires=1390824000&"
-          url += "Signature=CfWQL7x5JTw/TwtqRrzDP48cgyrDnH0dvZW64vWCTS3KOBJzCNGo5eXVpgnJdjZ1m5EJZ35SVXYe1oYgtoZ0lA==&"
-          url += "Key-Pair-Id=APKAISH5PKOS7WQUJ6SA\n#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=1280x"
-          url += "720,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=2805000\nhttps://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2+of+5+"
-          url += "%281280%2A720%29/hls/hls_720p_.m3u8?Expires=1390824000&"
-          url += "Signature=GeRM3ECQCMokXeWv7ldhYmCebQBkWLjWEJUMF8qhTxITJJMx10LIi+QJs8U+hkTWcRJmTyZXlboN+nDwG6l/xg==&"
-          url += "Key-Pair-Id=APKAISH5PKOS7WQUJ6SA\n"
+          url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2+of+5+%281280%2A720%29/hls/hls_480p_.m3u8?verify=1390824000-11U2oDKCcQf8mtbRz8mvaG2VYeWEOYeJu%2FFOndO3fxk%3D\n"
+          url += "#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=1280x720,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=2805000\n"
+          url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2+of+5+%281280%2A720%29/hls/hls_720p_.m3u8?verify=1390824000-qECiTx8uCDcbm3KNw1U9OPxDeG33GJFn0sYw9pk7ZWU%3D\n"
           expect(response.body).to eq url
         end
 
@@ -2737,13 +2729,10 @@ describe UrlRedirectsController, inertia: true do
             get :hls_playlist, params: { id: @multifile_url_redirect.token, product_file_id: @file_1.id }
           end
           expect(response).to be_successful
-          file = "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=854x480,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=1191000\nhttps"
-          file += "://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/me%2Byou/hls/hls_480p_.m3u8?Expires=1390824000&Signature="
-          file += "EM9uQ7+I2rw9eZduFM4Hn4c8hpaVaIhad1g4Z8AeyZFNk4R459PnLwtRvJnWuBHZ3oC0Y6yU8DpZpFxlL/RHCg=="
-          file += "&Key-Pair-Id=APKAISH5PKOS7WQUJ6SA\n#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION"
-          file += "=1280x720,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=2805000\nhttps://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/me"
-          file += "%2Byou/hls/hls_720p_.m3u8?Expires=1390824000&Signature=bPtg2QpyCYmq/zsKnxoQAxmUyqR9mcBImiXPD1fDMNzPEv3yoUCiXGa"
-          file += "05YYro89CWG9JtmQVyvnCqUVuzIU+1w==&Key-Pair-Id=APKAISH5PKOS7WQUJ6SA\n"
+          file = "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=854x480,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=1191000\n"
+          file += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/me%2Byou/hls/hls_480p_.m3u8?verify=1390824000-PkH%2FEfTNcqHcMOZAjlsCieAtlB2G1%2FpBPC9COkJ0ygc%3D\n"
+          file += "#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=1280x720,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=2805000\n"
+          file += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/me%2Byou/hls/hls_720p_.m3u8?verify=1390824000-6yUMF0qDgw3BMnWXVXF8A2TwPr87uM6HJY51KGpLkJk%3D\n"
           expect(response.body).to eq file
         end
 

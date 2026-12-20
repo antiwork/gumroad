@@ -31,7 +31,7 @@ RSpec.describe VideoFile, type: :model do
 
       video_file = create(:video_file, url: s3_url)
 
-      allow(video_file).to receive(:signed_cloudfront_url).with(s3_key, is_video: true).and_return(signed_url)
+      allow(video_file).to receive(:signed_cloudfront_url_for_s3_key).with(s3_key, is_video: true).and_return(signed_url)
 
       expected_xml = <<~XML.strip
         <smil><body><switch><video src="#{signed_url}"/></switch></body></smil>

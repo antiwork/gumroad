@@ -1132,13 +1132,9 @@ describe ProductFile do
       travel_to(Date.parse("2015-03-13")) do
         hls_playlist = @file_1.hls_playlist
         url = "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=854x480,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=1191000\n"
-        url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2/hls/hls_480p_.m3u8?Expires=1426248000&"
-        url += "Signature=lqqrPpAOP6KeFxLiOt/ynEpMvkAgIzwuQM9LZSA6cB143fSP0WVkGuq10VJzsICzQ/3wdSWhRYTgJsNQMATDtg==&"
-        url += "Key-Pair-Id=APKAISH5PKOS7WQUJ6SA\n"
+        url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2/hls/hls_480p_.m3u8?verify=1426248000-HlM%2FFuVMVCjTA%2F0f2yioJLNelnvI2vlsybbpaw3e8fk%3D\n"
         url += "#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=1280x720,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=2805000\n"
-        url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2/hls/hls_720p_.m3u8?Expires=1426248000&"
-        url += "Signature=P3ocRbRxhWiP1pSWehzxz7PMx+GUlhoZGL5u+KMIj4+hrbcoT3Gm9rNiZL1PDUzBHP6DJ8Cgw3TNPYb2xcoNsQ==&"
-        url += "Key-Pair-Id=APKAISH5PKOS7WQUJ6SA\n"
+        url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2/hls/hls_720p_.m3u8?verify=1426248000-h8PxByvrZ0ZbzVRJVx3y4AWOrZF26%2FHW6PaLBLzLZEI%3D\n"
         expect(hls_playlist).to eq url
       end
     end
@@ -1148,13 +1144,9 @@ describe ProductFile do
       travel_to(Date.parse("2015-03-13")) do
         hls_playlist = @file_1.hls_playlist
         url = "#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=854x480,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=1191000\n"
-        url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2/hls/hls_480p_.m3u8?Expires=1426248000&" # Notice the + in chapter+2
-        url += "Signature=lqqrPpAOP6KeFxLiOt/ynEpMvkAgIzwuQM9LZSA6cB143fSP0WVkGuq10VJzsICzQ/3wdSWhRYTgJsNQMATDtg==&"
-        url += "Key-Pair-Id=APKAISH5PKOS7WQUJ6SA\n"
+        url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2/hls/hls_480p_.m3u8?verify=1426248000-HlM%2FFuVMVCjTA%2F0f2yioJLNelnvI2vlsybbpaw3e8fk%3D\n" # Notice the + in chapter+2
         url += "#EXT-X-STREAM-INF:PROGRAM-ID=1,RESOLUTION=1280x720,CODECS=\"avc1.4d001f,mp4a.40.2\",BANDWIDTH=2805000\n"
-        url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2/hls/hls_720p_.m3u8?Expires=1426248000&" # Notice the + in chapter+2
-        url += "Signature=P3ocRbRxhWiP1pSWehzxz7PMx+GUlhoZGL5u+KMIj4+hrbcoT3Gm9rNiZL1PDUzBHP6DJ8Cgw3TNPYb2xcoNsQ==&"
-        url += "Key-Pair-Id=APKAISH5PKOS7WQUJ6SA\n"
+        url += "https://d1jmbc8d0c0hid.cloudfront.net/attachments/2_1/original/chapter+2/hls/hls_720p_.m3u8?verify=1426248000-h8PxByvrZ0ZbzVRJVx3y4AWOrZF26%2FHW6PaLBLzLZEI%3D\n"
         expect(hls_playlist).to eq url
       end
     end

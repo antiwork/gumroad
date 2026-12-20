@@ -260,10 +260,7 @@ class TranscodeVideoForStreamingWorker
     # GRMC runs outside AWS, so reading S3 directly is billed as internet egress; S3 to CloudFront is free.
     # This distribution skips Cloudflare, so source videos stay out of its cache.
     def grmc_source_video_link(original_video_key)
-      signed_cloudfront_url(
-        "#{CLOUDFRONT_DOWNLOAD_DISTRIBUTION_URL}#{Seahorse::Util.uri_path_escape(original_video_key)}",
-        expires_in: GRMC_VIDEO_URL_VALID_FOR
-      )
+      signed_cloudfront_url_for_s3_key(original_video_key, expires_in: GRMC_VIDEO_URL_VALID_FOR)
     end
 
     def build_output_key_prefix(original_video_key)

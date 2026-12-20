@@ -356,7 +356,7 @@ describe TranscodeVideoForStreamingWorker do
 
                 expect(WebMock).to(have_requested(:post, described_class::GRMC_ENDPOINT).with do |request|
                   JSON.parse(request.body)["video_url"].start_with?(
-                    "#{CLOUDFRONT_DOWNLOAD_DISTRIBUTION_URL}specs/ScreenRecording.mov?Expires=#{24.hours.from_now.to_i}&Signature="
+                    "#{CLOUDFRONT_DOWNLOAD_DISTRIBUTION_URL}specs/ScreenRecording.mov?verify=#{24.hours.from_now.to_i}-"
                   )
                 end)
               end
