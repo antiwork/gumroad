@@ -14,7 +14,7 @@ describe AlertOnStalledPostEmailBlastsJob do
                               first_email_delivered_at: started_at, last_email_delivered_at: started_at)
   end
 
-  def stub_sidekiq(dead: [], retrying: [], busy: [], queued: [])
+  def stub_sidekiq(dead: [], retrying: [], busy: [], queued: [], queued_slices: [])
     @dead_jobs = dead.index_with { |id| fake_sidekiq_job(id) }
     dead_set = instance_double(Sidekiq::DeadSet)
     allow(Sidekiq::DeadSet).to receive(:new).and_return(dead_set)
@@ -30,6 +30,8 @@ describe AlertOnStalledPostEmailBlastsJob do
 
     queue = queued.map { |id| fake_sidekiq_job(id) }
     allow(Sidekiq::Queue).to receive(:new).with("default").and_return(queue)
+    slices = queued_slices.map { |id| instance_double(Sidekiq::JobRecord, klass: "SendPostBlastEmailsSliceJob", args: [id, "partition", 0, 2, []]) }
+    allow(Sidekiq::Queue).to receive(:new).with("post_blasts").and_return(slices)
 
     workers = instance_double(Sidekiq::Workers)
     allow(Sidekiq::Workers).to receive(:new).and_return(workers)
@@ -200,6 +202,16 @@ describe AlertOnStalledPostEmailBlastsJob do
       [sending, busy, queued, never_delivered].each do |blast|
         expect($redis.exists?(RedisKey.stalled_blast_auto_resumed(blast.id))).to be(false)
       end
+    end
+
+    it "leaves a blast alone while its slices wait in the post_blasts queue" do
+      blast = killed_mid_send
+      stub_sidekiq(queued_slices: [blast.id])
+
+      described_class.new.perform(described_class::QUICK_MODE)
+
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
+      expect($redis.exists?(RedisKey.stalled_blast_auto_resumed(blast.id))).to be(false)
     end
 
     it "does not resume past the resume window or a blast already resumed once" do
@@ -640,7 +652,8 @@ describe AlertOnStalledPostEmailBlastsJob do
       it "does not resume a split blast while a slice job is still queued" do
         blast = stalled_blast
         queue = [instance_double(Sidekiq::JobRecord, klass: "SendPostBlastEmailsSliceJob", args: [blast.id, 0, 2, []])]
-        allow(Sidekiq::Queue).to receive(:new).with("default").and_return(queue)
+        allow(Sidekiq::Queue).to receive(:new).with("default").and_return([])
+        allow(Sidekiq::Queue).to receive(:new).with("post_blasts").and_return(queue)
         dead_set = instance_double(Sidekiq::DeadSet)
         allow(Sidekiq::DeadSet).to receive(:new).and_return(dead_set)
         allow(dead_set).to receive(:scan)

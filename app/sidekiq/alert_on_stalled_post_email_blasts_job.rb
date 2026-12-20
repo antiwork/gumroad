@@ -345,8 +345,11 @@ class AlertOnStalledPostEmailBlastsJob
       ids
     end
 
+    # The parent and its slices use different queues, so read each one's.
     def queued_blast_ids
-      Sidekiq::Queue.new("default").filter_map { |job| job.args[0] if post_blast_sender?(job.klass) }
+      BLAST_SENDER_CLASSES.map { |klass| klass.constantize.get_sidekiq_options["queue"].to_s }.uniq.flat_map do |queue|
+        Sidekiq::Queue.new(queue).filter_map { |job| job.args[0] if post_blast_sender?(job.klass) }
+      end
     end
 
     def busy_blast_ids
