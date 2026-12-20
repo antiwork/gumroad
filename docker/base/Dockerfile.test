@@ -32,7 +32,7 @@ RUN apt-get update -y -qq \
     libxrender1 \
     locales \
     netcat-openbsd \
-    pdftk \
+    pdftk-java \
     qpdf \
     screen \
     vim \

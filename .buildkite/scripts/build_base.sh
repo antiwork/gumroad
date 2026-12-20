@@ -15,7 +15,7 @@ skip_if_production_noop "build_base.sh"
 source .buildkite/scripts/buildkit_cache.sh
 
 WEB_BASE_REPO=${ECR_REGISTRY}/gumroad/web_base
-RUBY_IMAGE=ruby:$(cat .ruby-version)-slim-bookworm
+RUBY_IMAGE=ruby:$(cat .ruby-version)-slim-trixie
 
 # generate_tag_for_web_base.sh hashes `docker history` of the ruby base image,
 # so it must be present and current locally. The helper always pulls (cheap

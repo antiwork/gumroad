@@ -48,13 +48,13 @@ USER root
 
 # Update ImageMagick configuration
 # Set memory limit to 1GiB
-RUN sed -r 's/(name="memory" value=")[^"]+"/\11GiB"/' -i /etc/ImageMagick-6/policy.xml \
+RUN sed -r 's/(name="memory" value=")[^"]+"/\11GiB"/' -i /etc/ImageMagick-7/policy.xml \
   # Set disk limit to 8GiB
-  && sed -r 's/(name="disk" value=")[^"]+"/\18GiB"/' -i /etc/ImageMagick-6/policy.xml \
+  && sed -r 's/(name="disk" value=")[^"]+"/\18GiB"/' -i /etc/ImageMagick-7/policy.xml \
   # Change width limit from 10KP to 50KP
-  && sed -r 's/(name="width" value=")[^"]+"/\150KP"/' -i /etc/ImageMagick-6/policy.xml \
+  && sed -r 's/(name="width" value=")[^"]+"/\150KP"/' -i /etc/ImageMagick-7/policy.xml \
   # Change height limit from 10KP to 50KP
-  && sed -r 's/(name="height" value=")[^"]+"/\150KP"/' -i /etc/ImageMagick-6/policy.xml
+  && sed -r 's/(name="height" value=")[^"]+"/\150KP"/' -i /etc/ImageMagick-7/policy.xml
 
 ENV DATABASE_HOST=db_test \
     DATABASE_NAME=gumroad_test \
