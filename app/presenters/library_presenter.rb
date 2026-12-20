@@ -406,7 +406,7 @@ class LibraryPresenter
     def creators_for_tab(cards, show_archived_only:, subscriptions_only:)
       scope = archive_partition(cards, show_archived_only:, subscriptions_only:)
       counts_by_user_id = scope.joins(:link).group("links.user_id").count
-      creators = counts_by_user_id.keys.sort.each_slice(CREATOR_LOOKUP_BATCH_SIZE).flat_map do |user_ids|
+      creators = counts_by_user_id.keys.compact.sort.each_slice(CREATOR_LOOKUP_BATCH_SIZE).flat_map do |user_ids|
         User.where(id: user_ids).select(:id, :external_id, :name, :username).to_a
       end
       creators.map do |creator|

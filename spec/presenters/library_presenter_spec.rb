@@ -231,6 +231,13 @@ describe LibraryPresenter do
       it "matches nothing when no selected id resolves to a creator" do
         expect(results(creator_ids: ["garbage"])).to be_empty
       end
+
+      it "skips products without a creator when listing creators for the tab" do
+        other_purchase.link.update_column(:user_id, nil)
+
+        expect(library_props(creator_ids: [creator.external_id])[:creators])
+          .to eq([{ id: creator.external_id, name: "Testy", count: 1 }])
+      end
     end
 
     describe "archived purchases" do
