@@ -251,5 +251,14 @@ describe "PUT /api/v2/products/:id files[] parameters", type: :request do
       expect(response.parsed_body["success"]).to be(true)
       expect(product.product_files.alive.sole.subtitle_files.alive.map(&:url)).to eq([subtitle_url])
     end
+
+    it "saves subtitle_files and drops a subtitles key sent on the same entry" do
+      subtitle_url = new_file_url(name: "lesson.srt")
+
+      put_product(files: [{ url: new_file_url, subtitle_files: [{ url: subtitle_url, language: "English" }], subtitles: ["https://s3.amazonaws.com/gumroad/attachments/1/a/original/other.srt"] }])
+
+      expect(response.parsed_body["success"]).to be(true)
+      expect(product.product_files.alive.sole.subtitle_files.alive.map(&:url)).to eq([subtitle_url])
+    end
   end
 end

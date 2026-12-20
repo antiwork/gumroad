@@ -425,10 +425,12 @@ module WithProductFiles
     # key the v2 API normalizes to that same list. Any other shape (a string, a number) has no
     # #values and raised NoMethodError; refuse it with the message save_subtitle_files uses.
     def extract_subtitle_files_params!(file_params)
+      # Both keys are client-only, so delete both on every path: a surviving :subtitles reaches
+      # update! as an unknown attribute and raises ActiveModel::UnknownAttributeError.
       subtitle_files = file_params.delete(:subtitle_files)
+      subtitles = file_params.delete(:subtitles)
       return subtitle_files unless subtitle_files.nil?
 
-      subtitles = file_params.delete(:subtitles)
       return subtitles if subtitles.nil? || subtitles.is_a?(Array)
       return subtitles.values if subtitles.respond_to?(:values)
 
