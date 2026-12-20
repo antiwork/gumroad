@@ -106,8 +106,8 @@ module WithProductFiles
         end
         file_params.delete(:folder_id) if file_params[:folder_id].nil? && !(product_file.folder&.alive?)
         # TODO(product_edit_react) remove fallback
-        subtitle_files_params = file_params.delete(:subtitle_files) || file_params.delete(:subtitles)&.values
-        thumbnail_signed_id = file_params.delete(:thumbnail)&.dig(:signed_id) || file_params.delete(:thumbnail_signed_id)
+        subtitle_files_params = extract_subtitle_files_params!(file_params)
+        thumbnail_signed_id = extract_thumbnail_signed_id!(file_params)
         product_file.update!(file_params)
 
         if product_file.saved_change_to_pdf_stamp_enabled? && product_file.pdf_stamp_enabled?
@@ -402,6 +402,47 @@ module WithProductFiles
         file_name: file.name_displayable }
     end
 
+    # A thumbnail arrives either as an object carrying signed_id (v2 API, editor) or as the
+    # raw thumbnail_signed_id param (reviews, older callers). Any other JSON type would reach
+    # String#dig, and a non-string signed id would reach ActiveStorage::Blob.find_signed, each
+    # raising NoMethodError after the file write; refuse the shape with a message instead.
+    def extract_thumbnail_signed_id!(file_params)
+      thumbnail = file_params.delete(:thumbnail)
+      unless thumbnail.nil? || thumbnail.respond_to?(:key?)
+        reject_file_shape!("Thumbnail must be sent as an object with a signed_id.")
+      end
+      thumbnail_signed_id = thumbnail&.dig(:signed_id)
+      thumbnail_signed_id = file_params.delete(:thumbnail_signed_id) if thumbnail_signed_id.blank?
+      file_params.delete(:thumbnail_signed_id)
+      unless thumbnail_signed_id.nil? || thumbnail_signed_id.is_a?(String)
+        reject_file_shape!("thumbnail_signed_id must be a string.")
+      end
+
+      thumbnail_signed_id
+    end
+
+    # subtitle_files is the editor's list of subtitle objects; subtitles is an older mapping
+    # key the v2 API normalizes to that same list. Any other shape (a string, a number) has no
+    # #values and raised NoMethodError; refuse it with the message save_subtitle_files uses.
+    def extract_subtitle_files_params!(file_params)
+      subtitle_files = file_params.delete(:subtitle_files)
+      return subtitle_files unless subtitle_files.nil?
+
+      subtitles = file_params.delete(:subtitles)
+      return subtitles if subtitles.nil? || subtitles.is_a?(Array)
+      return subtitles.values if subtitles.respond_to?(:values)
+
+      reject_file_shape!("Subtitle files must be sent as a list.")
+    end
+
+    # A file param whose shape cannot be applied fails the whole save and rolls it back. The
+    # message is carried on the exception too so the v2 API, which renders e.message, answers
+    # with the same text the editor reads off errors.full_messages.
+    def reject_file_shape!(message)
+      errors.add(:base, message)
+      raise Link::LinkInvalid, message
+    end
+
     def save_subtitle_files(product_file, subtitle_files_params)
       # Only a list of attribute maps can be written. A mapping keyed by index ({"0" => {...}})
       # or a single {url:, language:} object makes create! read each [key, value] pair as a record
@@ -409,8 +450,7 @@ module WithProductFiles
       # whole save, so refuse the shape with a message the client can act on.
       entries = subtitle_files_params.presence
       unless entries.nil? || (entries.is_a?(Array) && entries.all? { _1.respond_to?(:to_h) })
-        errors.add(:base, "Subtitle files must be sent as a list.")
-        raise Link::LinkInvalid
+        reject_file_shape!("Subtitle files must be sent as a list.")
       end
       ensure_subtitle_urls_owned!(product_file, entries) if entries
       begin
