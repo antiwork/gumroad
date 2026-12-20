@@ -61,6 +61,16 @@ describe CardParamsHelper do
         expect(CardParamsHelper.check_for_errors(params).card_error_code).to eq "card_declined"
       end
     end
+
+    describe "with a non-hash stripe_error (forged request)" do
+      it "returns nil for a String" do
+        expect(CardParamsHelper.check_for_errors({ stripe_error: "boom" })).to be(nil)
+      end
+
+      it "returns nil for an Array" do
+        expect(CardParamsHelper.check_for_errors({ stripe_error: ["boom"] })).to be(nil)
+      end
+    end
   end
 
   describe ".build_chargeable" do

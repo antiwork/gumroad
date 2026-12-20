@@ -16,6 +16,14 @@ class Stripe::SetupIntentsController < ApplicationController
 
     chargeable = CardParamsHelper.build_chargeable(params)
 
+    # This endpoint is Stripe-only. A request carrying another processor's params
+    # (`paypal_order_id`, `braintree_nonce`) builds a Chargeable with no Stripe entry, which
+    # `ChargeProcessor.setup_future_charges!` cannot read.
+    if chargeable.respond_to?(:get_chargeable_for) &&
+       chargeable.get_chargeable_for(StripeChargeProcessor.charge_processor_id).nil?
+      chargeable = nil
+    end
+
     if chargeable.nil?
       logger.error "Error while creating setup intent: failed to load chargeable"
       render json: { success: false, error_message: "We couldn't charge your card. Try again or use a different card." }, status: :unprocessable_entity
@@ -132,9 +140,10 @@ class Stripe::SetupIntentsController < ApplicationController
 
     def merchant_account
       processor_id = StripeChargeProcessor.charge_processor_id
+      permalink = string_param(:permalink)
 
-      if params[:permalink].present?
-        link = Link.find_by unique_permalink: params[:permalink]
+      if permalink.present?
+        link = Link.find_by unique_permalink: permalink
         link&.user&.merchant_account(processor_id) || MerchantAccount.gumroad(processor_id)
       else
         MerchantAccount.gumroad(processor_id)
@@ -256,10 +265,11 @@ class Stripe::SetupIntentsController < ApplicationController
       return unless product.is_recurring_billing?
       return if ActiveModel::Type::Boolean.new.cast(product_params["force_new_subscription"])
 
+      email = string_param(:email)
       subscription = if logged_in_user.present?
         Subscription.restartable_for_product_and_buyer(product:, buyer: logged_in_user)
-      elsif params[:email].present?
-        Subscription.restartable_for_product_and_email(product:, email: params[:email])
+      elsif email.present?
+        Subscription.restartable_for_product_and_email(product:, email:)
       end
       return if subscription.nil?
 
@@ -295,14 +305,33 @@ class Stripe::SetupIntentsController < ApplicationController
     end
 
     def billing_info_params
-      params.permit(billing_info: [:country, :state, :postal_code])
-            .to_h
-            .fetch("billing_info", nil)
+      billing_info = params.permit(billing_info: [:country, :state, :postal_code])
+                           .to_h
+                           .fetch("billing_info", nil)
+      # A nested list (`billing_info[][country]=US`) passes through permit as an Array, which
+      # `Purchase#indian_card_mandate_amount_for_billing_info` cannot read as `.to_h.symbolize_keys`.
+      billing_info.is_a?(Hash) ? billing_info : nil
     end
 
     def product_params_list
-      @product_params_list ||= params.permit(products: [:price, :subscription_id, :permalink, :force_new_subscription, :price_id, :quantity, :price_range, :perceived_price_cents, variants: []])
-                                     .to_h
-                                     .fetch("products", [])
+      @product_params_list ||= begin
+        products = params.permit(products: [:price, :subscription_id, :permalink, :force_new_subscription, :price_id, :quantity, :price_range, :perceived_price_cents, variants: []])
+                       .to_h
+                       .fetch("products", nil)
+        # A form-encoded body sends `products[0][permalink]=...`, which Rack parses as a keyed
+        # object and permit keeps as a Hash. Its values are the same product hashes a JSON array
+        # carries; reading the Hash directly handed `product_params` an [key, value] pair, so
+        # `product_params["subscription_id"]` raised TypeError on the String key.
+        products = products.values if products.is_a?(Hash)
+        products.is_a?(Array) ? products : []
+      end
+    end
+
+    # The request params arrive as user-controlled values; a nested or repeated param
+    # (`permalink[]=x`, `email[a]=b`) arrives as an Array or Parameters. Only a String carries a
+    # value for a lookup, so anything else is treated as absent.
+    def string_param(key)
+      value = params[key]
+      value if value.is_a?(String)
     end
 end
