@@ -5512,7 +5512,7 @@ describe Purchase::CreateService, :vcr do
 
           _, error = Purchase::CreateService.new(product: membership_product, params: quoted_trial, buyer:).perform
 
-          expect(error).to eq("This membership no longer has a free trial for this checkout. Please refresh the page.")
+          expect(error).to eq("You've had this membership before, so the free trial isn't available. Refresh the page to see your price.")
         end
 
         it "restarts when checkout quoted the immediate charge without a trial", vcr: { cassette_name: setup_cassette } do

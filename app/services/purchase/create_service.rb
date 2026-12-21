@@ -524,7 +524,7 @@ class Purchase::CreateService < Purchase::BaseService
         end
       elsif free_trial_params.present?
         message = if product.free_trial_enabled?
-          "This membership no longer has a free trial for this checkout. Please refresh the page."
+          "You've had this membership before, so the free trial isn't available. Refresh the page to see your price."
         else
           "Invalid free trial information provided. Please try again."
         end
