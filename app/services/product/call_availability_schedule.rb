@@ -17,7 +17,10 @@ class Product::CallAvailabilitySchedule
     return false unless start_time && end_time && start_time < end_time
 
     explicit = product.call_availabilities.where("start_time <= ? AND end_time >= ?", end_time, start_time).pluck(:start_time, :end_time)
-    recurring = recurring_intervals(from: start_time, through: [end_time, RECURRING_HORIZON.from_now].min)
+    # The picker shows the whole interval when its start is inside the horizon.
+    # A booking later in that final interval must follow the same boundary.
+    horizon = RECURRING_HORIZON.from_now
+    recurring = recurring_intervals(from: start_time, through: end_time).reject { |interval_start, _| interval_start > horizon }
     group_intervals(explicit + recurring).any? { |interval| interval[:start_time] <= start_time && interval[:end_time] >= end_time }
   end
 

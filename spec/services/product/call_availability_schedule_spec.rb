@@ -46,4 +46,18 @@ describe Product::CallAvailabilitySchedule, :freeze_time do
 
     expect(described_class.new(product).covers?(zone.local(2026, 5, 3, 10), zone.local(2026, 5, 3, 11))).to be false
   end
+
+  it "allows booking the part of the last displayed interval after the horizon instant" do
+    travel_to(zone.local(2026, 3, 1, 12))
+    product.call_availability_rules.create!(day_of_week: 0, start_time: "09:00", end_time: "17:00")
+    schedule = described_class.new(product)
+    last_sunday = Date.new(2026, 4, 26)
+
+    expect(schedule.upcoming_intervals).to include(
+      start_time: zone.local(last_sunday.year, last_sunday.month, last_sunday.day, 9),
+      end_time: zone.local(last_sunday.year, last_sunday.month, last_sunday.day, 17),
+    )
+    expect(schedule.covers?(zone.local(2026, 4, 26, 14), zone.local(2026, 4, 26, 14, 30))).to be true
+    expect(schedule.covers?(zone.local(2026, 5, 3, 14), zone.local(2026, 5, 3, 14, 30))).to be false
+  end
 end
