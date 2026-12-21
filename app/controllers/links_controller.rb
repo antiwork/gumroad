@@ -975,6 +975,7 @@ class LinksController < ApplicationController
       stamped_count: result.stamped_count,
       stamped_file_ids: result.stamped_file_ids,
       already_stamped_count: result.already_stamped_count,
+      already_stamped_file_ids: result.already_stamped_file_ids,
       unstampable_count: result.unstampable_count,
     }
   end

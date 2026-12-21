@@ -24,15 +24,17 @@ export const StampAllPdfs = ({ onResult }: { onResult: (result: FileActionResult
         accept: "json",
       });
       if (!response.ok) throw new ResponseError();
-      const { stamped_count, stamped_file_ids, already_stamped_count, unstampable_count } = cast<{
-        stamped_count: number;
-        stamped_file_ids: string[];
-        already_stamped_count: number;
-        unstampable_count: number;
-      }>(await response.json());
+      const { stamped_count, stamped_file_ids, already_stamped_count, already_stamped_file_ids, unstampable_count } =
+        cast<{
+          stamped_count: number;
+          stamped_file_ids: string[];
+          already_stamped_count: number;
+          already_stamped_file_ids: string[];
+          unstampable_count: number;
+        }>(await response.json());
 
       // The next editor save must not restore the old flag on files already in this tab.
-      const stampedIds = new Set(stamped_file_ids);
+      const stampedIds = new Set([...stamped_file_ids, ...already_stamped_file_ids]);
       updateProduct((product) => {
         product.files = product.files.map((file) =>
           stampedIds.has(file.id) ? { ...file, pdf_stamp_enabled: true } : file,

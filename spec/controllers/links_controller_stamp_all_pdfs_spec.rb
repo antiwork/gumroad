@@ -27,6 +27,7 @@ describe LinksController, type: :controller do
       "unstampable_count" => 1,
     )
     expect(response.parsed_body["stamped_file_ids"]).to contain_exactly(first_pdf.external_id, second_pdf.external_id)
+    expect(response.parsed_body["already_stamped_file_ids"]).to eq([])
     expect(first_pdf.reload.pdf_stamp_enabled?).to be(true)
     expect(second_pdf.reload.pdf_stamp_enabled?).to be(true)
     expect(unstampable_pdf.reload.pdf_stamp_enabled?).to be(false)
@@ -48,8 +49,22 @@ describe LinksController, type: :controller do
     stamp_all
 
     expect(response.parsed_body).to include("stamped_count" => 0, "already_stamped_count" => 2)
+    expect(response.parsed_body["already_stamped_file_ids"]).to contain_exactly(first_pdf.external_id, second_pdf.external_id)
     expect(PdfUnstampableNotifierJob.jobs).to be_empty
     expect(BackfillPdfStampsJob.jobs).to be_empty
+  end
+
+  it "rolls flag changes back when scheduling the historical backfill fails" do
+    allow(PdfUnstampableNotifierJob).to receive(:perform_in).and_raise(Redis::CannotConnectError)
+
+    expect { stamp_all }.to raise_error(Redis::CannotConnectError)
+    expect(first_pdf.reload.pdf_stamp_enabled?).to be(false)
+    expect(second_pdf.reload.pdf_stamp_enabled?).to be(false)
+    expect(PdfUnstampableNotifierJob.jobs).to be_empty
+
+    allow(PdfUnstampableNotifierJob).to receive(:perform_in).and_call_original
+    stamp_all
+    expect(response.parsed_body["stamped_count"]).to eq(2)
   end
 
   it "leaves another product and a deleted PDF untouched" do

@@ -39,7 +39,7 @@ beforeEach(() => {
   state.product = {
     files: [
       { id: "on-this-page", pdf_stamp_enabled: false },
-      { id: "already-stamped", pdf_stamp_enabled: true },
+      { id: "already-stamped", pdf_stamp_enabled: false },
     ],
   };
 });
@@ -57,6 +57,7 @@ it("posts once and keeps the editor's file state aligned with the server", async
     stamped_count: 2,
     stamped_file_ids: ["on-this-page", "on-another-page"],
     already_stamped_count: 1,
+    already_stamped_file_ids: ["already-stamped"],
     unstampable_count: 1,
   });
 
