@@ -180,10 +180,14 @@
       position: relative;
       aspect-ratio: 16 / 9;
 
+      &.video-playing {
+        margin-bottom: 3rem;
+      }
+
       > .video-size-toggle {
         display: none;
         position: absolute;
-        top: 0.75rem;
+        top: calc(100% + 0.5rem);
         right: 0.75rem;
         padding: 0.25rem 0.5rem;
         border-radius: 0.25rem;

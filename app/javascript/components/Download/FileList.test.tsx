@@ -171,13 +171,13 @@ describe("FileList", () => {
     const file = videoFile();
     renderEmbeddedRow(file, { [file.id]: ["https://example.test/index.m3u8"] });
     fireEvent.click(screen.getByRole("button", { name: "Watch" }));
-    const expand = await screen.findByRole("button", { name: "Expand video player" });
+    const expand = await screen.findByRole("button", { name: "Larger player" });
     const row = screen.getByRole("treeitem");
 
     expect(row.classList.contains("video-wide")).toBe(false);
     fireEvent.click(expand);
     expect(row.classList.contains("video-wide")).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Restore video player size" }));
+    fireEvent.click(screen.getByRole("button", { name: "Normal size" }));
     expect(row.classList.contains("video-wide")).toBe(false);
   });
 

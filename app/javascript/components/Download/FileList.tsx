@@ -901,15 +901,9 @@ const VideoEmbedPreview = ({
   const frameStyle = videoFrameStyle(file);
 
   return isVideoPlayerShowing ? (
-    <div className={classNames("preview", className)} style={frameStyle}>
+    <div className={classNames("preview video-playing", className)} style={frameStyle}>
       <div id={videoPlayerId}></div>
-      <button
-        type="button"
-        className="video-size-toggle"
-        aria-label={isWide ? "Restore video player size" : "Expand video player"}
-        aria-pressed={isWide}
-        onClick={onToggleWide}
-      >
+      <button type="button" className="video-size-toggle" aria-pressed={isWide} onClick={onToggleWide}>
         {isWide ? "Normal size" : "Larger player"}
       </button>
     </div>
