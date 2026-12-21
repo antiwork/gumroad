@@ -50,7 +50,7 @@ class Product::StampAllPdfs
           # Enqueue before commit: a Redis failure rolls the flag updates back, so a retry can
           # still request the backfill. The delay lets the committed rows reach replicas.
           args = [@product.id, false, true]
-          args << run_id if run_id
+          args.push(@product.user_id, run_id) if run_id
           PdfUnstampableNotifierJob.perform_in(NOTIFIER_DELAY, *args)
         end
       end

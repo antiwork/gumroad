@@ -28,9 +28,14 @@ class Products::PdfStampingController < Sellers::BaseController
     end
     counts = { stamped_count: 0, already_stamped_count: 0, unstampable_count: 0, products_changed: 0, products_failed: 0, products_queued: 0 }
 
+    run = Product::PdfStampingRun.new(current_seller.id, run_id)
+    run.start_page
     page.each do |product|
+      pending = false
+      run.track(product.id)
       if product.pdf_count > PDF_BUDGET
         StampProductPdfsJob.perform_async(current_seller.id, product.id, product.last_pdf_id, run_id)
+        pending = true
         counts[:products_queued] += 1
         next
       end
@@ -39,12 +44,16 @@ class Products::PdfStampingController < Sellers::BaseController
       counts[:stamped_count] += result.stamped_count
       counts[:already_stamped_count] += result.already_stamped_count
       counts[:unstampable_count] += result.unstampable_count
-      counts[:products_changed] += 1 if result.stamped_count.positive?
+      pending = result.stamped_count.positive?
+      counts[:products_changed] += 1 if pending
     rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotSaved, ActiveRecord::RecordNotFound => e
       ErrorNotifier.notify(e, product_id: product.id)
       counts[:products_failed] += 1
+    ensure
+      run.finish(product.id) unless pending
     end
 
+    run.finish_pages if products.size == page.size
     render json: counts.merge(
       run_id:, products_scanned: page.size,
       next_cursor: products.size > page.size ? page.last.id : nil,

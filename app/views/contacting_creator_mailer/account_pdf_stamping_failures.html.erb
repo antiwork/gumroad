@@ -1,8 +1,8 @@
-<%= header_section("We couldn't stamp some of your PDFs") %>
-<p>These products have PDFs that we can't stamp. The files may be too large, encrypted, or password-protected.</p>
+<%= header_section("Check PDF stamping on these products") %>
+<p>We couldn't turn on stamping or finish checking some PDFs in these products.</p>
 <ul>
   <% @products.each do |product| %>
     <li><%= link_to product.name, edit_link_url(product) %></li>
   <% end %>
 </ul>
-<p>To give buyers access, replace each affected PDF or turn off stamping for that file.</p>
+<p>Open each product and try again. If a PDF is too large, encrypted, or password-protected, replace it or turn off stamping for that file.</p>

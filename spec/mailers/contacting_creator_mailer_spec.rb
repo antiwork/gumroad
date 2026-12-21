@@ -2318,7 +2318,7 @@ describe ContactingCreatorMailer do
         item.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true, stampable_pdf: false) }
       end
 
-      mail = ContactingCreatorMailer.account_pdf_stamping_failures(product.user_id)
+      mail = ContactingCreatorMailer.account_pdf_stamping_failures(product.user_id, [product.id, archived.id, separate.id])
 
       expect(mail.to).to eq([product.user.form_email])
       expect(mail.body.encoded).to include(product.name, edit_link_url(product))

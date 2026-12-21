@@ -4,10 +4,15 @@ class StampProductPdfsJob
   include Sidekiq::Job
   sidekiq_options queue: :long, retry: 5
 
+  sidekiq_retries_exhausted do |job, _exception|
+    seller_id, product_id, _, run_id = job.fetch("args")
+    Product::PdfStampingRun.new(seller_id, run_id).finish(product_id, failed: true)
+  end
+
   def perform(seller_id, product_id, through_file_id, run_id)
     product = Link.visible.not_archived.find_by(id: product_id, user_id: seller_id)
-    return unless product
-
-    Product::StampAllPdfs.new(product).perform(run_id:, through_file_id:)
+    result = Product::StampAllPdfs.new(product).perform(run_id:, through_file_id:) if product
+    # Changed products stay pending until their file checks finish.
+    Product::PdfStampingRun.new(seller_id, run_id).finish(product_id) unless result&.stamped_count&.positive?
   end
 end
