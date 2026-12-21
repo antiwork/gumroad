@@ -1247,6 +1247,16 @@ class Order::PreparePaymentIntentService
       # already failed the order closed).
       method_types -= [Checkout::PaymentMethodResolver::KLARNA_PAYMENT_METHOD_TYPE] unless klarna_final_amount_within_window?
 
+      # A card buyer may have seen MB WAY before tax changed the final EUR amount. Remove an
+      # out-of-window method from the intent so Stripe still creates the card payment.
+      if intent_currency == Currency::EUR &&
+          !presentment&.presentment_total_cents&.between?(
+            Checkout::PaymentMethodResolver::MB_WAY_MIN_EUR_CHARGE_CENTS,
+            Checkout::PaymentMethodResolver::MB_WAY_MAX_EUR_CHARGE_CENTS
+          )
+        method_types -= [Checkout::PaymentMethodResolver::MB_WAY_PAYMENT_METHOD_TYPE]
+      end
+
       # The signed INR list carries UPI regardless of amount, but an over-cap UPI listing fails
       # CREATE for a card buyer too; the element already dropped UPI for this total.
       if intent_currency == Currency::INR &&

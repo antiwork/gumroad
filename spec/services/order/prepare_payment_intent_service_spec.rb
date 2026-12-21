@@ -4236,6 +4236,19 @@ describe Order::PreparePaymentIntentService, :vcr do
         expect(ChargePresentment.count).to eq(0)
         expect(PurchasePresentment.count).to eq(0)
       end
+
+      it "removes MB WAY from an over-limit EUR card intent" do
+        service = described_class.allocate
+        allow(service).to receive(:resolved_payment_method_types).and_return(%w[card link mb_way])
+        allow(service).to receive(:appendable_previewed_payment_method_type).and_return("card")
+        allow(service).to receive(:klarna_final_amount_within_window?).and_return(true)
+        allow(service).to receive(:recurring_upi_registration?).and_return(false)
+        presentment = Struct.new(:presentment_currency, :presentment_total_cents).new(
+          Currency::EUR, Checkout::PaymentMethodResolver::MB_WAY_MAX_EUR_CHARGE_CENTS + 1
+        )
+
+        expect(service.send(:intent_payment_method_types, presentment)).to eq(%w[card link])
+      end
     end
 
     context "when a purchase matches no line item in params" do
