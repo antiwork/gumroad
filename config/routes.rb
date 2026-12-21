@@ -1029,6 +1029,7 @@ Rails.application.routes.draw do
         # One explicit action for the whole file set; the editor's save cannot do it,
         # because it submits only the files embedded in the version being edited.
         post :disable_downloads_for_all_files
+        post :stamp_all_pdfs
       end
     end
 
