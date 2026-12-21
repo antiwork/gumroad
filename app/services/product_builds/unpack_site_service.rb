@@ -278,9 +278,11 @@ class ProductBuilds::UnpackSiteService
         tail[zip64, ZIP64_EOCD_FIXED_SIZE]
       else
         record_at = tail[locator + 8, 8]&.unpack1("Q<")
-        if record_at.nil? || record_at + ZIP64_EOCD_FIXED_SIZE > window_start + locator
-          raise UnpackError, UNREADABLE_ARCHIVE
-        end
+        raise UnpackError, UNREADABLE_ARCHIVE unless record_at
+
+        # rubyzip reads everything up to the locator in a single allocation.
+        record_size = window_start + locator - record_at
+        raise UnpackError, UNREADABLE_ARCHIVE unless record_size.between?(ZIP64_EOCD_FIXED_SIZE, ARCHIVE_METADATA_BYTE_BUDGET)
 
         file.seek(record_at)
         file.read(ZIP64_EOCD_FIXED_SIZE)

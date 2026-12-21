@@ -581,6 +581,23 @@ describe ProductBuilds::UnpackSiteService do
         expect(site_keys).to be_empty
       end
 
+      it "checks the full ZIP64 record size when a long comment puts the record outside the search window" do
+        stub_const("ProductBuilds::UnpackSiteService::ARCHIVE_METADATA_BYTE_BUDGET", 128)
+        bytes = zip_bytes({ "index.html" => "<html></html>" }).b
+        eocd_at = bytes.rindex(described_class::EOCD_SIGNATURE)
+        size, offset = bytes[eocd_at + 12, 8].unpack("VV")
+        extra = "x" * (described_class::ARCHIVE_METADATA_BYTE_BUDGET - described_class::ZIP64_EOCD_FIXED_SIZE + 1)
+        record = described_class::ZIP64_EOCD_SIGNATURE + [44 + extra.bytesize, 45, 45, 0, 0, 1, 1, size, offset].pack("Q<vvVVQ<Q<Q<Q<") + extra
+        locator = described_class::ZIP64_EOCD_LOCATOR_SIGNATURE + [0, eocd_at, 1].pack("VQ<V")
+        comment = "z" * described_class::MAX_ZIP_COMMENT_SIZE
+        classic = bytes[eocd_at, 16] + [0xFFFFFFFF, comment.bytesize].pack("Vv") + comment
+        s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: bytes[0, eocd_at] + record + locator + classic)
+
+        expect(Zip::File).not_to receive(:open_buffer)
+        expect { described_class.perform(build) }.to raise_error(described_class::UnpackError, /could not be read/)
+        expect(site_keys).to be_empty
+      end
+
       it "rejects an archive whose ZIP64 record is cut short by its locator" do
         bytes = zip_bytes({ "index.html" => "<html></html>" }).b
         eocd_at = bytes.rindex(described_class::EOCD_SIGNATURE)
