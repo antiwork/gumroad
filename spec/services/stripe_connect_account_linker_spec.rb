@@ -3,16 +3,15 @@
 require "spec_helper"
 
 describe StripeConnectAccountLinker do
-  let(:owner) { double(id: 123, subdomain: "seller.gumroad.com") }
-  let(:linker) { described_class.new(owner:, auth_uid: "acct_connect", stripe_account: double) }
-
-  before { allow(owner).to receive(:with_lock) { |&block| block.call } }
+  let(:owner) { create(:user, username: "seller") }
+  let(:stripe_account) { Stripe::Account.construct_from(default_currency: "usd", country: "US") }
+  let(:linker) { described_class.new(owner:, auth_uid: "acct_connect", stripe_account:) }
 
   it "queues domain registration after a successful account link" do
-    allow(linker).to receive(:link_under_lock).and_return(:linked)
-    expect(CreateStripeApplePayDomainWorker).to receive(:perform_async).with(123)
+    expect(CreateStripeApplePayDomainWorker).to receive(:perform_async).with(owner.id)
 
     expect(linker.link).to eq(:linked)
+    expect(owner.reload.stripe_connect_account.charge_processor_merchant_id).to eq("acct_connect")
   end
 
   it "does not queue domain registration when the account was not linked" do

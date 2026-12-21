@@ -5,7 +5,9 @@
 class StripeConnectPaymentMethodDomainRegistration
   def self.register(user:, domain:)
     # The link job can run before a replica sees the new merchant account.
-    account = ApplicationRecord.connected_to(role: :writing) { user.reload.stripe_connect_account }
+    account = ApplicationRecord.connected_to(role: :writing) do
+      User.find_by(id: user.id)&.stripe_connect_account
+    end
     return if account.nil? || domain.blank?
 
     options = { stripe_account: account.charge_processor_merchant_id }
@@ -25,8 +27,11 @@ class StripeConnectPaymentMethodDomainRegistration
   # Stripe does not expose a delete endpoint for payment method domains. Disable only the
   # seller's former subdomain; the shared root remains needed by this connected account.
   def self.disable(user:, domain:)
-    account = user.stripe_connect_account
-    return if account.nil? || domain.blank? || domain == ROOT_DOMAIN
+    account, current_domain = ApplicationRecord.connected_to(role: :writing) do
+      current_user = User.find_by(id: user.id)
+      [current_user&.stripe_connect_account, current_user&.subdomain]
+    end
+    return if account.nil? || domain.blank? || domain == ROOT_DOMAIN || domain == current_domain
 
     options = { stripe_account: account.charge_processor_merchant_id }
     Stripe::PaymentMethodDomain.list({ domain_name: domain, limit: 1 }, options).data.each do |registered|

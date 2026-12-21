@@ -3,14 +3,11 @@
 require "spec_helper"
 
 describe StripeConnectPaymentMethodDomainRegistration do
-  let(:account) { double(charge_processor_merchant_id: "acct_connect") }
-  let(:user) { double(stripe_connect_account: account) }
+  let(:user) { create(:user, username: "currentseller") }
+  let!(:account) { create(:merchant_account_stripe_connect, user:, charge_processor_merchant_id: "acct_connect") }
   let(:options) { { stripe_account: "acct_connect" } }
 
-  before do
-    stub_const("ROOT_DOMAIN", "gumroad.com")
-    allow(user).to receive(:reload).and_return(user)
-  end
+  before { stub_const("ROOT_DOMAIN", "gumroad.com") }
 
   describe ".register" do
     it "registers and validates both checkout hosts on the connected account" do
@@ -43,19 +40,14 @@ describe StripeConnectPaymentMethodDomainRegistration do
     end
 
     it "does nothing without a connected account" do
-      allow(user).to receive(:stripe_connect_account).and_return(nil)
+      account.update_column(:deleted_at, Time.current)
       expect(Stripe::PaymentMethodDomain).not_to receive(:list)
 
       described_class.register(user:, domain: "seller.gumroad.com")
     end
 
     it "registers a just-linked account even when the worker first sees a stale association" do
-      account_visible = false
-      allow(user).to receive(:stripe_connect_account) { account_visible ? account : nil }
-      allow(user).to receive(:reload) do
-        account_visible = true
-        user
-      end
+      allow(user).to receive(:stripe_connect_account).and_return(nil)
       expect(ApplicationRecord).to receive(:connected_to).with(role: :writing).and_call_original
       allow(Stripe::PaymentMethodDomain).to receive(:list).and_return(double(data: []))
       allow(Stripe::PaymentMethodDomain).to receive(:create).and_return(double(id: "pmd_new"))
@@ -80,6 +72,13 @@ describe StripeConnectPaymentMethodDomainRegistration do
       expect(Stripe::PaymentMethodDomain).not_to receive(:list)
 
       described_class.disable(user:, domain: "gumroad.com")
+    end
+
+    it "keeps the connected-account host enabled when a delayed delete targets the current subdomain" do
+      user.update!(username: "seller")
+      expect(Stripe::PaymentMethodDomain).not_to receive(:list)
+
+      described_class.disable(user:, domain: "seller.gumroad.com")
     end
   end
 end
