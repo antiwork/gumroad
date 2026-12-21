@@ -342,6 +342,10 @@ class Subscription::UpdaterService
       price_error = submitted_price_range_error
       return price_error if price_error.present?
 
+      if product.is_legacy_subscription? && params[:variants].present?
+        return "Please select a valid version." unless valid_version_selection?
+      end
+
       return if !tiered_membership? || (variants.present? && price.present?)
 
       "Please select a valid tier and payment option."
@@ -612,8 +616,14 @@ class Subscription::UpdaterService
     end
 
     def record_plan_change!
+      # A deferred change can store only one replacement version.
+      changed = variants - original_purchase.variant_attributes.to_a
+      if product.is_legacy_subscription? && changed.size > 1
+        raise Subscription::UpdateFailed, "To change versions at renewal, select one new version at a time."
+      end
+
       subscription.subscription_plan_changes.create!(
-        tier: new_tier,
+        tier: changed.first || new_tier,
         recurrence: price.recurrence,
         quantity: new_purchase.quantity,
         perceived_price_cents: new_price_cents,
@@ -770,8 +780,21 @@ class Subscription::UpdaterService
 
     def variants
       @variants ||= (params[:variants] || []).map do |id|
-        product.base_variants.find_by_external_id(id)
+        product.base_variants.find_by_external_id(id.is_a?(BaseVariant) ? id.external_id : id)
       end.compact
+    end
+
+    def valid_version_selection?
+      return false unless variants.size == params[:variants].size
+      current = subscription.original_purchase.variant_attributes
+      return true if variants.map(&:id).sort == current.map(&:id).sort
+      return false unless variants.all?(Variant)
+
+      categories = variants.map(&:variant_category_id)
+      existing = current.map(&:variant_category_id)
+      return existing.empty? || existing.include?(categories.first) if categories.one?
+
+      categories.uniq.size == categories.size && categories.sort == existing.sort
     end
 
     def restart_tiers
@@ -826,7 +849,7 @@ class Subscription::UpdaterService
     end
 
     def same_variants?
-      variant_ids = variants.map(&:id)
+      variant_ids = subscription.variants_for_plan_change(variants).map(&:id)
       if tiered_membership? && original_purchase.variant_attributes.empty?
         # Handle older subscriptions whose original purchases don't have tiers associated.
         # We should allow these to update to the default tier without being charged.

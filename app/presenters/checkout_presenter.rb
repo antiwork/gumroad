@@ -280,11 +280,20 @@ class CheckoutPresenter
     # still offered. A retired recurrence is only present via subscription_attrs.
     show_current_prices = subscription.deactivated? ||
       (current_recurrence_alive && (subscription.alive? || subscription.overdue_for_charge?))
-    options = (variant_category = product.variant_categories_alive.first) ? variant_category.variants.in_order.alive.map do |variant|
+    versions = subscription.original_purchase.variant_attributes
+    categories = product.variant_categories_alive
+    if product.is_legacy_subscription? && versions.any?
+      categories = categories.where(id: versions.map(&:variant_category_id))
+    end
+    variant_category = categories.first
+    options = variant_category ? variant_category.variants.in_order.alive.map do |variant|
       subscribed = !subscription.deactivated? && tier_attrs[:variants].include?(variant)
       show_current_prices ? variant.to_option(subscribed:) : variant.to_option(subscription_attrs: tier_attrs, subscribed:)
     end : []
-    tier = subscription.original_purchase.variant_attributes.first
+    tier = versions.find { |version| version.variant_category_id == variant_category&.id } || versions.first
+    # Manage lets the member change one category at a time.
+    retained_versions = product.is_legacy_subscription? ? versions - [tier] : []
+    retained_price = retained_versions.sum { |version| version.price_difference_cents.to_i }
     if tier.present? && !options.any? { |option| option[:id] == tier.external_id }
       options << tier.to_option(subscription_attrs: tier_attrs, subscribed: !subscription.deactivated?)
     end
@@ -328,7 +337,7 @@ class CheckoutPresenter
         require_shipping: product.require_shipping?,
         recurrences: subscription.is_installment_plan ? [] : prices
                        .sort_by { |price| BasePrice::Recurrence.number_of_months_in_recurrence(price.recurrence) }
-                       .map { |price| { id: price.external_id, recurrence: price.recurrence, price_cents: price.price_cents } },
+                       .map { |price| { id: price.external_id, recurrence: price.recurrence, price_cents: price.price_cents + retained_price } },
         options:,
       },
       contact_info: {
@@ -352,7 +361,7 @@ class CheckoutPresenter
       request_apple_pay_merchant_tokens: Feature.active?(Checkout::StripePaymentPresenter::APPLE_PAY_MERCHANT_TOKENS_FEATURE_NAME, subscription.seller),
       subscription: {
         id: subscription.external_id,
-        option_id: (subscription.original_purchase.variant_attributes[0] || product.default_tier)&.external_id,
+        option_id: (tier || product.default_tier)&.external_id,
         recurrence: subscription.recurrence,
         price: subscription_price,
         original_price: subscription.original_purchase.displayed_price_cents,
@@ -366,7 +375,7 @@ class CheckoutPresenter
         alive: subscription.alive?(include_pending_cancellation: false),
         pending_cancellation: subscription.pending_cancellation?,
         discount:,
-        option_discounts: plan_change_option_discounts(discount, product, options),
+        option_discounts: plan_change_option_discounts(discount, subscription, options, retained_versions),
         end_time_of_subscription: subscription.end_time_of_subscription.iso8601,
         successful_purchases_count: subscription.purchases.successful.count,
         # Charges still owed for fixed-length subscriptions (installment plans, fixed-duration
@@ -630,10 +639,22 @@ class CheckoutPresenter
 
     # The discount each option keeps on a plan change: the subscription's code on the options in its
     # scope. Only the seat minimum is left to the page, because the buyer picks the seat count there.
-    def plan_change_option_discounts(discount, product, options)
+    def plan_change_option_discounts(discount, subscription, options, retained_versions)
       return {} if discount.nil?
 
+      product = subscription.link
       option_ids = discount.dig(:option_ids_by_product, product.external_id)
+      if option_ids && retained_versions.any?
+        purchase = subscription.original_purchase
+        code = subscription.auto_renewal_offer_code(authenticated_offer_code_buyer: logged_in_user)&.offer_code ||
+          purchase.purchase_offer_code_discount&.offer_code || purchase.offer_code
+        # The selector can only check the visible version. Resolve the full selection here.
+        resolved = discount.except(:option_ids_by_product)
+        return options.to_h do |option|
+          [option[:id], (resolved if code&.applicable_to_variants?(product, retained_versions + [option[:id]]))]
+        end
+      end
+
       options.to_h { |option| [option[:id], (discount if option_ids.nil? || option_ids.include?(option[:id]))] }
     end
 
