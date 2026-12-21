@@ -60,7 +60,7 @@ class LinksController < ApplicationController
   before_action :render_custom_html_if_present, only: [:show]
   before_action :prepare_product_page, only: %i[show]
   before_action :fetch_product_and_enforce_ownership, only: %i[destroy]
-  before_action :fetch_product_and_enforce_access, only: %i[update publish unpublish release_preorder update_sections disable_downloads_for_all_files]
+  before_action :fetch_product_and_enforce_access, only: %i[update publish unpublish release_preorder update_sections disable_downloads_for_all_files stamp_all_pdfs]
 
   # Declared after #show's other before_actions on purpose: this keeps the boundary the old
   # in-action pin drew, leaving the product and seller lookups above on the replica.
@@ -962,6 +962,21 @@ class LinksController < ApplicationController
       disabled_file_ids: result.disabled_file_ids,
       already_disabled_count: result.already_disabled_count,
       ineligible_count: result.ineligible_count,
+    }
+  end
+
+  def stamp_all_pdfs
+    authorize @product
+
+    result = Product::StampAllPdfs.new(@product).perform
+
+    render json: {
+      success: true,
+      stamped_count: result.stamped_count,
+      stamped_file_ids: result.stamped_file_ids,
+      already_stamped_count: result.already_stamped_count,
+      already_stamped_file_ids: result.already_stamped_file_ids,
+      unstampable_count: result.unstampable_count,
     }
   end
 

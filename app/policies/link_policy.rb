@@ -64,6 +64,10 @@ class LinkPolicy < ApplicationPolicy
     update?
   end
 
+  def stamp_all_pdfs?
+    update?
+  end
+
   def remove_file?
     update?
   end
