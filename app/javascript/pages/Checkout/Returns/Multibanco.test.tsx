@@ -36,7 +36,11 @@ describe("Checkout/Returns/Multibanco", () => {
     expect(screen.getByRole("link", { name: "View and save your voucher" }).getAttribute("href")).toBe(
       "https://pay.stripe.com/multibanco/test",
     );
-    expect(screen.getByText(/delivered after your payment is confirmed/u)).toBeTruthy();
+    const deadline = new Intl.DateTimeFormat("en-PT", { dateStyle: "long", timeStyle: "long" }).format(
+      new Date("2026-12-28T12:00:00Z"),
+    );
+    expect(screen.getByText(deadline)).toBeTruthy();
+    expect(screen.getByText(/after your bank confirms payment/u)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel voucher and choose another payment method" }));
     expect(router.post).toHaveBeenCalledWith(
       "/checkout/returns/signed-order/cancel?payment_intent=pi_test",

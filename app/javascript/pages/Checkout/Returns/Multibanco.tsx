@@ -19,7 +19,9 @@ export default function Multibanco({ voucher, cancel_url }: { voucher: Voucher; 
     voucher.amount_cents / 100,
   );
   const expiresAt = voucher.expires_at
-    ? new Intl.DateTimeFormat("en-PT", { dateStyle: "long" }).format(new Date(voucher.expires_at * 1000))
+    ? new Intl.DateTimeFormat("en-PT", { dateStyle: "long", timeStyle: "long" }).format(
+        new Date(voucher.expires_at * 1000),
+      )
     : null;
 
   return (
@@ -31,8 +33,8 @@ export default function Multibanco({ voucher, cancel_url }: { voucher: Voucher; 
       </CardContent>
       <CardContent>
         <p>
-          Use these details in your online banking app or at a Multibanco ATM. Your purchase will be delivered after
-          your payment is confirmed.
+          Use these details in your banking app or at a Multibanco ATM. We’ll send you your purchase after your bank
+          confirms payment.
         </p>
         <DefinitionList className="mt-4 gap-y-3">
           {Boolean(voucher.entity) && (
@@ -64,8 +66,8 @@ export default function Multibanco({ voucher, cancel_url }: { voucher: Voucher; 
           </p>
         )}
         <p className="mt-4">
-          Payment confirmation can take several days. Do not pay twice; your receipt will arrive by email after payment
-          succeeds.
+          Your bank may take a few days to confirm payment. Please pay only once. We’ll email you a receipt when your
+          payment goes through.
         </p>
         <p className="mt-4">
           If you want to pay by card instead, cancel this voucher first. Do not pay it after canceling.

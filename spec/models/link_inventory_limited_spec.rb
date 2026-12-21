@@ -22,6 +22,16 @@ describe Link, "#inventory_limited?" do
     expect(product.inventory_limited?).to be(true)
   end
 
+  it "counts a SKU cap only while the SKU is available" do
+    sku = create(:sku, link: product, max_purchase_count: 1)
+
+    expect(product.inventory_limited?).to be(false)
+    product.update!(skus_enabled: true)
+    expect(product.inventory_limited?).to be(true)
+    sku.update!(deleted_at: Time.current)
+    expect(product.inventory_limited?).to be(false)
+  end
+
   it "ignores a capped variant that was deleted" do
     category = create(:variant_category, link: product)
     create(:variant, variant_category: category, max_purchase_count: 3, deleted_at: Time.current)

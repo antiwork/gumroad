@@ -677,9 +677,8 @@ class Checkout::StripePaymentPresenter
           product_currency: product.price_currency_type.to_s.downcase,
           exchange_rate: listed_exchange_rate_for(product.price_currency_type),
           ppp_discounted: product.ppp_details(ip).present?,
-          has_customizable_price: cart_line_buyer_can_name_price?(cart_product),
-          limited_inventory: product.inventory_limited?
-        )
+          has_customizable_price: cart_line_buyer_can_name_price?(cart_product)
+        ).merge(limited_inventory: product.inventory_limited?)
       end
     end
 
@@ -708,10 +707,8 @@ class Checkout::StripePaymentPresenter
           product_currency: product[:currency_code].to_s.downcase.presence,
           exchange_rate: product[:exchange_rate],
           ppp_discounted: product[:ppp_details].present?,
-          has_customizable_price: buyer_can_name_price?(checkout_product),
-          # Unknown product: assume a cap, so the voucher method stays off rather than on.
-          limited_inventory: products_by_external_id[product[:id]]&.inventory_limited? != false
-        )
+          has_customizable_price: buyer_can_name_price?(checkout_product)
+        ).merge(limited_inventory: products_by_external_id[product[:id]]&.inventory_limited? != false)
       end
     end
 
@@ -756,7 +753,7 @@ class Checkout::StripePaymentPresenter
 
     # quantity defaults to 1: price_cents is always the per-unit price, and the only current
     # consumer of quantity (the Klarna amount-window total) must not undercount multi-unit carts.
-    def item(seller:, price_cents:, recurrence:, pay_in_installments:, offers_installment_plan:, is_preorder:, has_free_trial:, is_physical:, native_type:, buyer_currency_display:, quantity: 1, product_currency: nil, exchange_rate: nil, ppp_discounted: false, has_customizable_price: false, limited_inventory: false)
+    def item(seller:, price_cents:, recurrence:, pay_in_installments:, offers_installment_plan:, is_preorder:, has_free_trial:, is_physical:, native_type:, buyer_currency_display:, quantity: 1, product_currency: nil, exchange_rate: nil, ppp_discounted: false, has_customizable_price: false)
       {
         seller:,
         price_cents:,
@@ -773,7 +770,6 @@ class Checkout::StripePaymentPresenter
         exchange_rate:,
         ppp_discounted:,
         has_customizable_price:,
-        limited_inventory:,
       }
     end
 
