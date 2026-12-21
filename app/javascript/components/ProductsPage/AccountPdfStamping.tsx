@@ -76,7 +76,9 @@ export const AccountPdfStamping = () => {
 
   return (
     <>
-      <Button onClick={() => setConfirming(true)}>Stamp PDFs</Button>
+      <Button className="max-sm:grow" onClick={() => setConfirming(true)}>
+        Stamp PDFs
+      </Button>
       {confirming ? (
         <Modal
           open
