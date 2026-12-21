@@ -67,6 +67,7 @@ class UsersController < ApplicationController
       navigation_bridge: custom_html_navigation_bridge_script(allowed_hostnames: profile_store_hostnames(@user)),
       follow_bridge: FOLLOW_BRIDGE_SCRIPT,
       products_bridge: PRODUCTS_BRIDGE_SCRIPT,
+      storage_bridge: Feature.active?(:custom_page_storage_bridge, @user) ? STORAGE_BRIDGE_SCRIPT : "",
     ).html_safe, layout: false
   end
 
@@ -339,7 +340,10 @@ class UsersController < ApplicationController
     # validates against the seller's store hostnames. Without the bridge, a
     # product link navigates the iframe onto the opaque origin and checkout breaks.
     def profile_custom_html_wrapper_document(user)
-      iframe_src = ERB::Util.h(profile_landing_src(user, "embed"))
+      storage_token = SecureRandom.hex(16) if Feature.active?(:custom_page_storage_bridge, user)
+      iframe_src = profile_landing_src(user, "embed")
+      iframe_src += "#gumroad-storage=#{storage_token}" if storage_token
+      iframe_src = ERB::Util.h(iframe_src)
       title = ERB::Util.h(user.name_or_username.to_s)
       document_title = ERB::Util.h(profile_home_title(user))
       canonical = ERB::Util.h(user.profile_url(custom_domain_url: seller_custom_domain_url).to_s)
@@ -394,6 +398,7 @@ class UsersController < ApplicationController
             #{profile_custom_html_analytics_head(user)}
             <meta name="csrf-token" content="#{CsrfTokenInjector::TOKEN_PLACEHOLDER}">
             <style>html,body{margin:0;padding:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}#{custom_html_wrapper_theme_background_css(user)}#{CUSTOM_HTML_FLASH_BANNER_CSS}</style>
+            #{custom_html_storage_wrapper_script(seller_external_id: user.external_id, token: storage_token, nonce:) if storage_token}
           </head>
           <body>
             <iframe
@@ -401,6 +406,7 @@ class UsersController < ApplicationController
               src="#{iframe_src}"
               title="#{title}"
               sandbox="#{CUSTOM_HTML_SANDBOX}"
+              #{'referrerpolicy="no-referrer"' if storage_token}
             ></iframe>
             #{custom_html_wrapper_flash_banner(nonce:)}
             <script nonce="#{ERB::Util.h(nonce)}" data-cfasync="false">

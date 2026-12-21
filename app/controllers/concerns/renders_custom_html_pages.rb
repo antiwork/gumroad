@@ -150,6 +150,43 @@ module RendersCustomHtmlPages
     </script>
   HTML
 
+  # The iframe keeps its opaque origin. A wrapper may grant one seller a small,
+  # asynchronous storage API with a per-render capability in the URL fragment;
+  # the fragment never goes to the server or in an HTTP referrer. Seller scripts
+  # must call this API explicitly because localStorage.getItem is synchronous.
+  STORAGE_BRIDGE_SCRIPT = <<~HTML
+    <script data-cfasync="false" data-gumroad-storage-bridge>
+      (function () {
+        if (window.parent === window) return;
+        var match = /^#gumroad-storage=([0-9a-f]{32})$/.exec(window.location.hash);
+        if (!match) return;
+        var token = match[1];
+        function send(action, key, value) {
+          return new Promise(function (resolve) {
+            var channel = new MessageChannel();
+            var timer = setTimeout(function () {
+              channel.port1.close();
+              resolve({ success: false });
+            }, 5000);
+            channel.port1.onmessage = function (e) {
+              var d = e.data;
+              if (!d || d.type !== "gumroad:storage:result" || d.token !== token) return;
+              clearTimeout(timer);
+              channel.port1.close();
+              resolve(d);
+            };
+            window.parent.postMessage({ type: "gumroad:storage", token: token, action: action, key: key, value: value }, "*", [channel.port2]);
+          });
+        }
+        window.gumroadStorage = Object.freeze({
+          getItem: function (key) { return send("get", key).then(function (d) { return d.success ? d.value : null; }); },
+          setItem: function (key, value) { return send("set", key, value).then(function (d) { return d.success === true; }); },
+          removeItem: function (key) { return send("remove", key).then(function (d) { return d.success === true; }); }
+        });
+      })();
+    </script>
+  HTML
+
   # Injected at serve time, never seller-authored. The sandbox blocks every
   # direct path to the follow endpoint (sanitizer strips form actions, CSP sets
   # connect-src 'none'), so instead of widening it, submits of
@@ -880,6 +917,55 @@ module RendersCustomHtmlPages
       "html{background:#{color}}"
     end
 
+    # Only this seller's opaque-origin frame can ask the trusted wrapper for a
+    # small persistent value. The nonce is per wrapper response and carried in
+    # the iframe fragment, so a later navigation of that frame cannot claim it.
+    def custom_html_storage_wrapper_script(seller_external_id:, token:, nonce:)
+      prefix = ERB::Util.json_escape("gumroad:custom-page:#{seller_external_id}:".to_json)
+      capability = ERB::Util.json_escape(token.to_json)
+      <<~HTML
+        <script nonce="#{ERB::Util.h(nonce)}" data-cfasync="false" data-gumroad-storage-wrapper>
+          (function () {
+            var prefix = #{prefix}, capability = #{capability};
+            window.addEventListener("message", function (e) {
+              var frame = document.getElementById("gumroad-landing-frame");
+              if (!frame || e.source !== frame.contentWindow) return;
+              var d = e.data;
+              if (!d || typeof d !== "object" || d.type !== "gumroad:storage" || d.token !== capability) return;
+              if (!e.ports || e.ports.length !== 1) return;
+              var result = { type: "gumroad:storage:result", token: capability, success: false };
+              if (typeof d.key === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(d.key)) {
+                try {
+                  var store = window.localStorage, key = prefix + d.key;
+                  if (d.action === "get") {
+                    result.value = store.getItem(key);
+                    result.success = true;
+                  } else if (d.action === "remove") {
+                    store.removeItem(key);
+                    result.success = true;
+                  } else if (d.action === "set" && typeof d.value === "string" && d.value.length <= 1024) {
+                    var allowed = store.getItem(key) !== null;
+                    if (!allowed) {
+                      var count = 0;
+                      for (var i = 0; i < store.length; i++) {
+                        if ((store.key(i) || "").startsWith(prefix)) count++;
+                      }
+                      allowed = count < 32;
+                    }
+                    if (allowed) {
+                      store.setItem(key, d.value);
+                      result.success = true;
+                    }
+                  }
+                } catch (_err) {}
+              }
+              e.ports[0].postMessage(result);
+            });
+          })();
+        </script>
+      HTML
+    end
+
     # Resolve the untrusted report in this document before painting the wrapper
     # and theme-color. A detached probe would accept unresolved var()/keywords;
     # backgroundColor cannot fetch a URL.
@@ -1008,7 +1094,7 @@ module RendersCustomHtmlPages
     # with CUSTOM_HTML_CSP — never iframe srcdoc (srcdoc inherits the dashboard
     # CSP; a meta tag cannot loosen it). `scroll_to_change` jumps to
     # PREVIEW_CHANGED_MARKER so an edit further down the page opens in view.
-    def profile_custom_html_document(custom_html, data_json: "{}", prices_json: nil, live_fields: false, navigation_bridge: "", follow_bridge: "", products_bridge: "", scroll_to_change: false)
+    def profile_custom_html_document(custom_html, data_json: "{}", prices_json: nil, live_fields: false, navigation_bridge: "", follow_bridge: "", products_bridge: "", storage_bridge: "", scroll_to_change: false)
       <<~HTML
         <!doctype html>
         <html>
@@ -1016,6 +1102,7 @@ module RendersCustomHtmlPages
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             #{SANDBOX_COMPAT_SCRIPT}
+            #{storage_bridge}
             #{self.class.pages_tailwind_head}
             #{self.class.tailwind_v3_gradient_compat_head(custom_html)}
           </head>

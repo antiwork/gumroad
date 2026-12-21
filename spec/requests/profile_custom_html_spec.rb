@@ -24,6 +24,29 @@ describe "Profile custom HTML rendering", type: :request do
     expect(response.body).not_to include("<h1>Profile landing</h1>")
   end
 
+  it "keeps the storage bridge absent until it is enabled for this seller" do
+    get "http://seller.example.com/"
+    expect(response.body).not_to include("gumroad:storage")
+    expect(response.body).not_to include("#gumroad-storage=")
+
+    get "http://seller.example.com/landing/embed"
+    expect(response.body).not_to include("data-gumroad-storage-bridge")
+  end
+
+  it "adds a scoped storage bridge without changing the iframe or embed sandbox" do
+    Feature.activate_user(:custom_page_storage_bridge, seller)
+
+    get "http://seller.example.com/"
+    expect(response.body).to match(/#gumroad-storage=[0-9a-f]{32}/)
+    expect(response.body).to include('referrerpolicy="no-referrer"')
+    expect(response.body).to include("data-gumroad-storage-wrapper")
+    expect(response.body).to include(%(sandbox="#{RendersCustomHtmlPages::CUSTOM_HTML_SANDBOX}"))
+
+    get "http://seller.example.com/landing/embed"
+    expect(response.body).to include("data-gumroad-storage-bridge")
+    expect(response.headers["Content-Security-Policy"]).to eq(RendersCustomHtmlPages::CUSTOM_HTML_CSP)
+  end
+
   it "renders the wrapper for Accept: */* clients (crawlers/unfurlers), not just text/html" do
     get "http://seller.example.com/", headers: { "Accept" => "*/*" }
 

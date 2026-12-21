@@ -1,0 +1,36 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+describe "Profile custom HTML storage bridge", type: :system, js: true do
+  let(:seller) { create(:user, username: "storagebridgeseller") }
+
+  before do
+    Feature.activate_user(:custom_html_pages, seller)
+    Feature.activate_user(:custom_page_storage_bridge, seller)
+    seller.update!(custom_html: <<~HTML)
+      <p id="storage-result">pending</p>
+      <script>
+        (async function () {
+          var previous = await window.gumroadStorage.getItem("promo.seen");
+          var saved = await window.gumroadStorage.setItem("promo.seen", "1");
+          var invalid = await window.gumroadStorage.setItem("../other-seller", "1");
+          document.getElementById("storage-result").textContent = (previous || "first") + ":" + saved + ":" + invalid;
+        })();
+      </script>
+    HTML
+  end
+
+  it "persists a small seller-scoped flag across visits without accepting an invalid key" do
+    visit seller.subdomain_with_protocol
+    within_frame(find("iframe#gumroad-landing-frame")) do
+      expect(page).to have_text("first:true:false", wait: 10)
+    end
+
+    visit seller.subdomain_with_protocol
+    within_frame(find("iframe#gumroad-landing-frame")) do
+      expect(page).to have_text("1:true:false", wait: 10)
+    end
+    expect(page.evaluate_script("localStorage.getItem('gumroad:custom-page:#{seller.external_id}:promo.seen')")).to eq("1")
+  end
+end
