@@ -1315,6 +1315,49 @@ describe PurchasesController, :vcr do
         end
       end
 
+      it "applies the seller budget to resends from the web Customers page" do
+        sign_in @purchase.seller
+        allow(ReceiptResendThrottle).to receive(:check!).and_raise(ReceiptResendThrottle::Exceeded.new(120))
+
+        post :resend_receipt, params: { id: ObfuscateIds.encrypt(@purchase.id) }
+
+        expect(response).to have_http_status(:too_many_requests)
+        expect(response.headers["Retry-After"]).to eq("120")
+        expect(SendPurchaseReceiptJob.jobs.size).to eq(0)
+      end
+
+      it "keeps the owner's limit after switching to a different seller" do
+        other_seller = create(:user)
+        create(:team_membership, user: @purchase.seller, seller: other_seller, role: TeamMembership::ROLE_ADMIN)
+        sign_in @purchase.seller
+        cookies.encrypted[:current_seller_id] = other_seller.id
+        ReceiptResendThrottle::LIMIT.times { ReceiptResendThrottle.check!(@purchase.seller_id) }
+
+        redirect = create(:url_redirect, purchase: @purchase)
+        post :resend_receipt, params: { id: @purchase.external_id, download_token: redirect.token }
+
+        expect(response).to have_http_status(:too_many_requests)
+        expect(SendPurchaseReceiptJob.jobs).to be_empty
+      end
+
+      [true, false].each do |active|
+        it "counts a team admin's resend when the seller is #{active ? 'active' : 'inactive'}" do
+          member = create(:user)
+          create(:team_membership, user: member, seller: @purchase.seller, role: TeamMembership::ROLE_ADMIN)
+          sign_in member
+          cookies.encrypted[:current_seller_id] = @purchase.seller_id if active
+          ReceiptResendThrottle::LIMIT.times { ReceiptResendThrottle.check!(@purchase.seller_id) }
+
+          params = { id: @purchase.external_id }
+          params[:download_token] = create(:url_redirect, purchase: @purchase).token unless active
+          post(:resend_receipt, params:)
+
+          expect(response).to have_http_status(:too_many_requests)
+          expect(response.headers["Retry-After"].to_i).to be_positive
+          expect(SendPurchaseReceiptJob.jobs).to be_empty
+        end
+      end
+
       describe "gift purchase" do
         before do
           @product = create(:product_with_pdf_file)
