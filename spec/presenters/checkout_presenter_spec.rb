@@ -312,6 +312,32 @@ describe CheckoutPresenter do
       end
     end
 
+    describe "reviewing a membership restart" do
+      let(:membership) { create(:membership_product, :with_free_trial_enabled, user: create(:named_user)) }
+      let(:params) { { product: membership.unique_permalink } }
+
+      before do
+        @subscription = create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+      end
+
+      it "offers the member a review of the existing plan" do
+        line = @instance.checkout_props(params:, browser_guid:)[:add_products].sole
+
+        expect(line[:product][:restart_url]).to eq(manage_subscription_path(@subscription.external_id))
+      end
+
+      it "keeps the trial for a new subscription, another buyer and a guest" do
+        new_plan = @instance.checkout_props(params: params.merge(force_new_subscription: "true"), browser_guid:)
+        expect(new_plan[:add_products].sole.dig(:product, :restart_url)).to be_nil
+        [create(:user), nil].each do |buyer|
+          presenter = described_class.new(logged_in_user: buyer, ip: "104.193.168.19")
+          product = presenter.checkout_props(params:, browser_guid:)[:add_products].sole[:product]
+          expect(product[:restart_url]).to be_nil
+          expect(product[:free_trial]).to be_present
+        end
+      end
+    end
+
     describe "restart intent" do
       let(:membership) { create(:membership_product, user: create(:named_user)) }
 
@@ -1351,6 +1377,90 @@ describe CheckoutPresenter do
                                                  price_cents: @original_price_cents, merchant_account: @merchant_account)
       end
 
+      it "asks for new payment details after the creator cancels a membership with a trial",
+         vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+        @product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        @subscription.update!(cancelled_by_buyer: false, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+        presenter = described_class.new(logged_in_user: @subscription.user, ip: "127.0.0.1")
+
+        props = presenter.subscription_manager_props(subscription: @subscription.reload)
+        expect(props[:used_card]).to be_nil
+        expect(props[:subscription][:requires_new_payment_method]).to be(true)
+
+        @subscription.update!(cancelled_by_buyer: true)
+        expect(presenter.subscription_manager_props(subscription: @subscription.reload)[:used_card]).to be_present
+      end
+
+      it "keeps the old price when a paid member restarts before renewal",
+         vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+        @subscription.update!(cancelled_by_buyer: true, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+        @tier_price.update!(price_cents: 800)
+        props = described_class.new(logged_in_user: @subscription.user, ip: "127.0.0.1").subscription_manager_props(subscription: @subscription.reload)
+        expect(props[:subscription]).to include(is_overdue_for_charge: false, next_charge_price: @original_price_cents)
+
+        params = { variants: [@default_tier.external_id], price_id: @product_price.external_id, quantity: 1,
+                   perceived_price_cents: 800, perceived_upgrade_price_cents: 0, use_existing_card: true }
+        result = Subscription::UpdaterService.new(subscription: @subscription, params:, logged_in_user: @subscription.user,
+                                                  gumroad_guid: SecureRandom.uuid, remote_ip: "127.0.0.1").perform
+
+        expect(result).to include(success: true)
+        expect(@subscription.reload.next_charge_price_cents).to eq(props[:subscription][:next_charge_price])
+      end
+
+      [[800, 400, false], [150, 150, true]].each do |tier_price, expected, keeps_price|
+        it "quotes the retained discount when a trial restarts at a #{tier_price} cent tier price",
+           vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+          code = create(:percentage_offer_code, user: @product.user, products: [@product], amount_percentage: 50)
+          @purchase.update!(offer_code: code, displayed_price_cents: 150)
+          @purchase.create_purchase_offer_code_discount!(offer_code: code, offer_code_amount: 50, offer_code_is_percent: true,
+                                                         pre_discount_minimum_price_cents: 300)
+          @subscription.update!(cancelled_by_buyer: true, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, free_trial_ends_at: 1.week.from_now)
+          @tier_price.update!(price_cents: tier_price)
+
+          props = described_class.new(logged_in_user: @subscription.user, ip: "127.0.0.1").subscription_manager_props(subscription: @subscription.reload)
+
+          params = { variants: [@default_tier.external_id], price_id: @product_price.external_id, quantity: 1,
+                     perceived_price_cents: props[:subscription][:next_charge_price], perceived_upgrade_price_cents: 0, use_existing_card: true }
+          result = Subscription::UpdaterService.new(subscription: @subscription, params:, logged_in_user: @subscription.user,
+                                                    gumroad_guid: SecureRandom.uuid, remote_ip: "127.0.0.1").perform
+
+          expect(result).to include(success: true)
+          expect(@subscription.reload.next_charge_price_cents).to eq(expected)
+          expect(props[:subscription][:keeps_trial_price]).to eq(keeps_price)
+          expect(props[:subscription][:next_charge_price]).to eq(expected)
+        end
+      end
+
+      [[250, 200, 0], [400, 500, 0], [400, 350, 350]].each do |minimum, tier_price, expected|
+        it "quotes the renewal after a trial changes to #{tier_price} cents with a #{minimum} cent discount minimum",
+           vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+          create(:tiered_offer_code, user: @product.user, products: [@product], minimum_amount_cents: minimum,
+                                     ownership_duration_tiers: [{ "months" => 0, "amount_percentage" => 100 }, { "months" => 12, "amount_percentage" => 0 }])
+          @subscription.update!(cancelled_by_buyer: true, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, free_trial_ends_at: 1.week.from_now)
+          @tier_price.update!(price_cents: tier_price)
+          props = described_class.new(logged_in_user: @subscription.user, ip: "127.0.0.1").subscription_manager_props(subscription: @subscription.reload)
+
+          expect(props[:subscription][:next_charge_price]).to eq(expected)
+          params = { variants: [@default_tier.external_id], price_id: @product_price.external_id, quantity: 1,
+                     perceived_price_cents: tier_price, perceived_upgrade_price_cents: 0, use_existing_card: true }
+          result = Subscription::UpdaterService.new(subscription: @subscription, params:, logged_in_user: @subscription.user,
+                                                    gumroad_guid: SecureRandom.uuid, remote_ip: "127.0.0.1").perform
+
+          expect(result).to include(success: true)
+          expect(@subscription.reload.next_charge_price_cents).to eq(props[:subscription][:next_charge_price])
+        end
+      end
+
+      it "quotes the new tier price when a member restarts during a trial",
+         vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+        @subscription.update!(cancelled_by_buyer: true, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, free_trial_ends_at: 1.week.from_now)
+        @tier_price.update!(price_cents: 800)
+
+        props = described_class.new(logged_in_user: @subscription.user, ip: "127.0.0.1").subscription_manager_props(subscription: @subscription.reload)
+
+        expect(props[:subscription][:next_charge_price]).to eq(800)
+      end
+
       it "resolves each tier's plan-change discount without the code's spend minimum",
          vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
         tier1 = @product.tier_category.variants.first
@@ -1438,9 +1548,13 @@ describe CheckoutPresenter do
                                  price: @original_price_cents,
                                  pre_discount_price: @original_price_cents,
                                  next_charge_price: @original_price_cents,
+                                 keeps_trial_price: false,
+                                 original_price: @subscription.original_purchase.displayed_price_cents,
+                                 remaining_discount: nil,
                                  prorated_discount_price_cents: @subscription.prorated_discount_price_cents,
                                  alive: false,
                                  pending_cancellation: true,
+                                 requires_new_payment_method: false,
                                  discount:,
                                  option_discounts: { tier1.external_id => discount, tier2.external_id => discount },
                                  end_time_of_subscription: @subscription.end_time_of_subscription.iso8601,
