@@ -74,3 +74,21 @@ describe("LegalGuardianSection", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 });
+
+describe("LegalGuardianSection in a country with no guardian path", () => {
+  it("says products stay drafts until a payout method can be saved, not that the seller can keep selling", () => {
+    render(
+      <LegalGuardianSection
+        legalGuardian={{ required: false, unsupported: true, blocking_payouts: true, guardian: null }}
+        sellerCountry="IN"
+        states={[]}
+        isFormDisabled={false}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/cannot verify a seller under 18 in your country/u)).toBeTruthy();
+    expect(screen.getByText(/A product can be published once a payout method is saved/u)).toBeTruthy();
+    expect(screen.queryByText(/keep selling/u)).toBeNull();
+  });
+});

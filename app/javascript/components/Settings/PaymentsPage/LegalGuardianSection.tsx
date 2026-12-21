@@ -118,7 +118,8 @@ const LegalGuardianSection = ({
         </header>
         <Alert variant="warning">
           Our payment partner cannot verify a seller under 18 in your country, even with a legal guardian on the
-          account. You can keep selling, and your balance is safe — payouts will start once you turn 18.
+          account. You can create products and keep them as drafts. A product can be published once a payout method is
+          saved, and payouts will start once you turn 18.
         </Alert>
       </section>
     );
