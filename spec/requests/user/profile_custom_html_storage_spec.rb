@@ -35,6 +35,12 @@ describe "Profile custom HTML storage bridge", type: :system, js: true do
       expect(page).to have_text("1:true:false", wait: 10)
       expect(page).to have_css("#hash-result", text: "empty")
     end
+
+    page.refresh
+    within_frame(find("iframe#gumroad-landing-frame")) do
+      expect(page).to have_text("1:true:false", wait: 10)
+      expect(page).to have_css("#hash-result", text: "empty")
+    end
     expect(page.evaluate_script("localStorage.getItem('gumroad:custom-page:#{seller.external_id}:promo.seen')")).to eq("1")
   end
 end

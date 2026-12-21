@@ -926,23 +926,40 @@ module RendersCustomHtmlPages
       "html{background:#{color}}"
     end
 
+    # Runs right after the iframe element, while the frame still holds its
+    # initial about:blank document. A browser that restores the subframe's
+    # previous URL on reload or a non-bfcache history step (Firefox) would load
+    # the embed without this render's token; replacing the frame location here
+    # is a full navigation that wins over that restore and pushes no history
+    # entry. A bfcache restore keeps both documents and their tokens, and does
+    # not run this again.
+    def custom_html_storage_frame_navigation_script(iframe_src:, nonce:)
+      <<~HTML
+        <script nonce="#{ERB::Util.h(nonce)}" data-cfasync="false" data-gumroad-storage-frame-navigation>
+          (function () {
+            var frame = document.getElementById("gumroad-landing-frame");
+            var frameSrc = #{ERB::Util.json_escape(iframe_src.to_json)};
+            if (!frame) return;
+            try {
+              frame.contentWindow.location.replace(frameSrc);
+            } catch (_err) {
+              frame.src = frameSrc;
+            }
+          })();
+        </script>
+      HTML
+    end
+
     # Only this seller's opaque-origin frame can ask the trusted wrapper for a
     # small persistent value. The nonce is per wrapper response and carried in
     # the iframe fragment, so a later navigation of that frame cannot claim it.
-    def custom_html_storage_wrapper_script(seller_external_id:, token:, iframe_src:, nonce:)
+    def custom_html_storage_wrapper_script(seller_external_id:, token:, nonce:)
       prefix = ERB::Util.json_escape("gumroad:custom-page:#{seller_external_id}:".to_json)
       capability = ERB::Util.json_escape(token.to_json)
       <<~HTML
         <script nonce="#{ERB::Util.h(nonce)}" data-cfasync="false" data-gumroad-storage-wrapper>
           (function () {
             var prefix = #{prefix}, capability = #{capability};
-            var frameSrc = #{ERB::Util.json_escape(iframe_src.to_json)};
-            // A restored subframe can keep its old fragment across a Firefox
-            // reload. Set the URL after restoration with this render's token.
-            window.addEventListener("pageshow", function () {
-              var frame = document.getElementById("gumroad-landing-frame");
-              if (frame) frame.src = frameSrc;
-            });
             window.addEventListener("message", function (e) {
               var frame = document.getElementById("gumroad-landing-frame");
               if (!frame || e.source !== frame.contentWindow) return;

@@ -397,7 +397,7 @@ class UsersController < ApplicationController
             #{profile_custom_html_analytics_head(user)}
             <meta name="csrf-token" content="#{CsrfTokenInjector::TOKEN_PLACEHOLDER}">
             <style>html,body{margin:0;padding:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}#{custom_html_wrapper_theme_background_css(user)}#{CUSTOM_HTML_FLASH_BANNER_CSS}</style>
-            #{custom_html_storage_wrapper_script(seller_external_id: user.external_id, token: storage_token, iframe_src:, nonce:) if storage_token}
+            #{custom_html_storage_wrapper_script(seller_external_id: user.external_id, token: storage_token, nonce:) if storage_token}
           </head>
           <body>
             <iframe
@@ -407,6 +407,7 @@ class UsersController < ApplicationController
               sandbox="#{CUSTOM_HTML_SANDBOX}"
               #{'referrerpolicy="no-referrer"' if storage_token}
             ></iframe>
+            #{custom_html_storage_frame_navigation_script(iframe_src:, nonce:) if storage_token}
             #{custom_html_wrapper_flash_banner(nonce:)}
             <script nonce="#{ERB::Util.h(nonce)}" data-cfasync="false">
               (function () {
