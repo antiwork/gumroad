@@ -236,6 +236,11 @@ export const cartItemsForRetry = (lines: { item: CartItem; result: LineItemResul
     return {
       ...item,
       ...updated,
+      // The error response can include the public trial. Only a fresh cart quote can restore it.
+      product:
+        updated?.product && item.product.free_trial_enabled && !item.product.free_trial
+          ? { ...updated.product, free_trial: null }
+          : (updated?.product ?? item.product),
       quantity: updated?.quantity || item.quantity,
       accepted_offer: offerRefused ? null : (item.accepted_offer ?? null),
     };

@@ -723,6 +723,25 @@ describe("cartItemsForRetry", () => {
     updated_product: null,
   });
 
+  it("keeps a paid restart at its quoted price when a card fails", () => {
+    const membership = {
+      ...triggering,
+      product: { ...triggering.product, free_trial_enabled: true, free_trial: null },
+    };
+    const updated = {
+      ...membership,
+      product: {
+        ...membership.product,
+        name: "Studio pass",
+        free_trial: { duration: { amount: 1, unit: "week" as const } },
+      },
+    };
+
+    const [retry] = cartItemsForRetry([{ item: membership, result: { ...refused(), updated_product: updated } }]);
+
+    expect(retry?.product).toMatchObject({ name: "Studio pass", free_trial: null });
+  });
+
   it("keeps the accepted offer when the line that triggered it is retried too", () => {
     const retried = cartItemsForRetry([
       { item: triggering, result: refused() },

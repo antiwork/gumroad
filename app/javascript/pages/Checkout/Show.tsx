@@ -299,10 +299,15 @@ const CheckoutIndexPage = () => {
   const [state, dispatch] = reducer;
   const isGift = !!state.gift;
   const pricingCart = React.useMemo(() => ({ ...cartForm.data.cart, isGift }), [cartForm.data.cart, isGift]);
-  // The page's codes were quoted for the saved cart, before this visit added its products, so the
-  // cart waits for the first save's answer like any other edit.
+  // The saved quote predates products and a trial email supplied by this checkout link.
   useRunOnce(() => {
-    if (add_products.length > 0) dispatch({ type: "invalidate-checkout-payment" });
+    const cart = cartForm.data.cart;
+    const initialEmail = state.email.trim();
+    const updateEmail =
+      (initialEmail === "" || isValidEmail(initialEmail)) &&
+      paymentLaneCartKeyFor(cart) !== paymentLaneCartKeyFor({ ...cart, email: initialEmail });
+    if (updateEmail) cartForm.setData({ cart: { ...cart, email: initialEmail } });
+    if (add_products.length > 0 || updateEmail) dispatch({ type: "invalidate-checkout-payment" });
   });
   const configuredDirectListedCurrency = getConfiguredDirectListedCurrency(state);
   const selectableDirectListedCurrency = getSelectableDirectListedCurrency(state);

@@ -611,6 +611,26 @@ describe("checkout free trial withdrawn by a later quote", () => {
       product: { ...item.product, name: "Studio pass", free_trial_enabled: true, free_trial: freeTrial },
     };
   };
+  it("waits for the first trial quote for the email from the checkout link", async () => {
+    const original = window.location.href;
+    try {
+      window.history.replaceState({}, "", "?email=returning%40example.com");
+      mocks.props.cart = { ...cast<CartState>(mocks.props.cart), items: [membership(trial)] };
+      mocks.props.checkout_payment = config(false);
+      mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+      render(<CheckoutPage />);
+      expect(screen.getByLabelText("payment stale").textContent).toBe("true");
+
+      await answerSave(null);
+
+      expect(mocks.savedCarts[0]?.email).toBe("returning@example.com");
+      expect(screen.getByLabelText("trial available").textContent).toBe("false");
+      expect(screen.getByLabelText("payment stale").textContent).toBe("false");
+    } finally {
+      window.history.replaceState({}, "", original);
+    }
+  });
+
   const load = async (freeTrial: typeof trial | null) => {
     mocks.props.cart = { ...cast<CartState>(mocks.props.cart), items: [membership(freeTrial)] };
     mocks.props.checkout_payment = config(false);
