@@ -612,6 +612,7 @@ Rails.application.routes.draw do
     get "/small-bets", to: "home#small_bets"
     get "/saas", to: "home#saas"
     get "/sell/3d", to: "home#sell_3d", as: :sell_3d
+    get "/:competitor-alternative", to: "home#alternative", as: :alternative, constraints: { competitor: /lemon-squeezy|patreon/ }
 
     namespace :gumroad_blog, path: "blog" do
       root to: "posts#index"
