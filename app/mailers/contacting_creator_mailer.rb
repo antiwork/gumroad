@@ -493,7 +493,10 @@ class ContactingCreatorMailer < ApplicationMailer
     @seller = User.find_by(id: seller_id)
     return do_not_send unless @seller&.account_active?
 
-    @products = @seller.products.visible.not_archived.where(id: product_ids).order(:id).to_a
+    # A retry can finish while this email waits in the queue.
+    unresolved = ProductFile.alive.pdf.where(link_id: product_ids)
+      .where.not(id: ProductFile.pdf_stamp_enabled.where(stampable_pdf: true))
+    @products = @seller.products.visible.not_archived.where(id: unresolved.select(:link_id)).order(:id).to_a
     return do_not_send if @products.empty?
 
     @subject = "Check PDF stamping on these products"

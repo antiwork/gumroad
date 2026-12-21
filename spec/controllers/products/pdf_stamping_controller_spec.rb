@@ -75,6 +75,23 @@ describe Products::PdfStampingController, type: :controller do
     expect(PdfUnstampableNotifierJob.jobs.map { _1["args"].first }).to eq([first_product.id])
   end
 
+  [true, false].each do |can_stamp|
+    it "reports skipped PDFs when the other file in a queued product is #{can_stamp ? 'stampable' : 'also unstampable'}" do
+      stub_const("Products::PdfStampingController::PDF_BUDGET", 1)
+      first_pdf.update!(stampable_pdf: can_stamp)
+      create(:readable_document, link: first_product, stampable_pdf: false)
+
+      post :create, as: :json
+      run = Product::PdfStampingRun.new(seller.id, response.parsed_body.fetch("run_id"))
+      StampProductPdfsJob.drain
+      run.finish_pages
+
+      expect(run.failed_ids).to eq([first_product.id])
+      expect(run.pending?).to eq(can_stamp)
+      expect(PdfStampingSummaryJob.jobs.size).to eq(1)
+    end
+  end
+
   it "keeps the same summary across pages" do
     stub_const("Products::PdfStampingController::BATCH_SIZE", 1)
     post :create, as: :json

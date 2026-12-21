@@ -2310,6 +2310,15 @@ describe ContactingCreatorMailer do
   end
 
   describe "account_pdf_stamping_failures" do
+    it "skips the email after a successful retry" do
+      product = create(:product_with_pdf_file)
+      product.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true, stampable_pdf: true) }
+
+      mail = ContactingCreatorMailer.account_pdf_stamping_failures(product.user_id, [product.id])
+
+      expect(mail.to).to be_blank
+    end
+
     it "links only to this seller's products that still need attention" do
       product = create(:product_with_pdf_file, name: "Color guide")
       archived = create(:product_with_pdf_file, user: product.user, archived: true)

@@ -21,14 +21,16 @@ class Product::PdfStampingRun
     end
   end
 
-  def finish(product_id, failed: false)
-    if failed
-      $redis.multi do |redis|
-        redis.sadd("#{@key}:failed", product_id)
-        redis.expire("#{@key}:failed", RETENTION.to_i)
-      end
-      schedule_summary
+  def record_failure(product_id)
+    $redis.multi do |redis|
+      redis.sadd("#{@key}:failed", product_id)
+      redis.expire("#{@key}:failed", RETENTION.to_i)
     end
+    schedule_summary
+  end
+
+  def finish(product_id, failed: false)
+    record_failure(product_id) if failed
     $redis.srem("#{@key}:pending", product_id)
   end
 
