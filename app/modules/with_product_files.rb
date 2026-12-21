@@ -49,20 +49,21 @@ module WithProductFiles
   # editor's save contract (Product::SaveContract, gumroad-private#1379) passes
   # false: under the contract, omission never deletes; deletion happens only
   # through explicit operations applied by the caller (SaveFilesService).
-  def save_files!(files_params, rich_content_params = [], delete_missing: true, unreusable_external_ids: [])
-    files_to_keep = []
+  def save_files!(files_params, rich_content_params = [], delete_missing: true, unreusable_external_ids: [], preserved_file_ids: [])
     new_product_files = []
     # dup: rows created below are appended to this list, and `alive_product_files`
     # is memoized — mutating it in place grows callers' own snapshots of what was
     # alive before the save (SaveFilesService's clear-all target).
     existing_files = alive_product_files.dup
+    # The other tab can add a file to a page the stale editor never changed.
+    files_to_keep = existing_files.select { preserved_file_ids.include?(_1.id) }
     existing_files_by_external_id = existing_files.index_by(&:external_id)
     # Rows the payload names by their canonical id are off-limits as dedupe
     # targets: a retry can't name an id the client never received, so a named
     # row means the client wants BOTH — the picker re-embedding a file already
     # on the product, or a sibling version attaching it.
     directly_addressed_files = files_params.filter_map { existing_files_by_external_id[_1[:external_id] || _1[:id]] }
-    unreusable_files = existing_files.select { unreusable_external_ids.include?(_1.external_id) }
+    unreusable_files = existing_files.select { unreusable_external_ids.include?(_1.external_id) } | files_to_keep
     should_check_pdf_stampability = false
     backfill_enqueued = false
     file_id_mappings = {}
@@ -83,6 +84,8 @@ module WithProductFiles
         client_id = file_params.delete(:id)
         external_id = client_external_id || client_id
         addressed_file = existing_files_by_external_id[external_id]
+        next if addressed_file && preserved_file_ids.include?(addressed_file.id)
+
         product_file = addressed_file || reusable_product_file_for(file_params, existing_files - directly_addressed_files - unreusable_files)
         # An editor tab keeps the URL it loaded, so after a rename moved the object it still sends the old one.
         file_params[:url] = addressed_file.url if addressed_file && stale_storage_url?(file_params[:url], addressed_file)

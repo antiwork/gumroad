@@ -137,53 +137,58 @@ class Product::StaleContentWriteGuard
     raise StaleContentConflict.new(MESSAGE, stale_records:)
   end
 
+  END_OF_SECOND_USEC = 999_999
   KEPT_MESSAGE = "Kept newer page content over an unedited page from a stale product-editor snapshot"
 
-  # Stops a stale session from writing back pages it never edited
-  # (gumroad-private#6331).
-  #
-  # The editor submits every page on every save. A tab that loaded (or last
-  # saved) a page at T0 still holds that copy when another tab saves newer text
-  # at T1; when the old tab saves again, it writes its T0 copy over the T1 text,
-  # though the seller never touched that page in the old tab. On 2026-12-14 one
-  # such save put two course pages back to copies from two days earlier.
-  #
-  # The test is about content, not timestamps alone, so it cannot misfire the
-  # way the timestamp-only block did (#6245 -> #6311): a page is kept only when
-  #   * its echoed snapshot time is older than the stored row (stale?), and
-  #   * the submitted title/description/layout differ from what is stored, and
-  #   * they are exactly what the page held at the echoed snapshot time
-  #     (PaperTrail), i.e. the session sends back what it was given.
-  # A page the seller edited in the stale tab differs from its snapshot and is
-  # written as before; that is a real conflict and stays with ensure_fresh!.
-  # Every lookup that can't prove "unedited" (no version, a reify error, a
-  # page with an upsell rewritten on save) leaves the page to the normal write.
-  #
-  # Kept pages get the stored values put into the payload in place, so every
-  # later step of the save (file reconciliation, upsells, deletion guards)
-  # sees the newer content, and nothing is ever blocked. Returns the external
-  # ids of the kept pages; the controller leaves them out of the refreshed
-  # timestamps, so the stale tab keeps echoing its old time and its next save
-  # is checked the same way instead of reverting the page then.
-  def self.keep_newer_unedited_pages!(product:, pages_params:, diagnostics: {})
+  # The editor resubmits every page. Only a match against its historical copy proves
+  # the seller left the page untouched. Restore it before reconciling files and deletions.
+  def self.keep_newer_unedited_pages!(product:, page_groups:, files:, diagnostics: {})
     stored_pages_by_external_id = alive_pages_by_external_id(product)
 
-    kept_ids = Array.wrap(pages_params).filter_map do |page|
-      next unless page.is_a?(ActionController::Parameters) || page.is_a?(Hash)
+    kept_pages = page_groups.flat_map do |pages|
+      pages.each_with_index.filter_map do |page, index|
+        next unless page.is_a?(ActionController::Parameters) || page.is_a?(Hash)
 
-      stored = page[:id].present? ? stored_pages_by_external_id[page[:id]] : nil
-      next unless stale?(stored, page[:updated_at])
-      next unless unedited_since_snapshot?(stored, page)
+        stored = stored_pages_by_external_id[page[:id]]
+        next unless stale?(stored, page[:updated_at]) && unedited_since_snapshot?(stored, page)
 
-      page[:title] = stored.title
-      page[:description] = ActionController::Parameters.new("type" => "doc", "content" => stored.description || []).permit!
-      page[:layout] = stored.layout if page.key?(:layout)
-      stored.external_id
+        # The page snapshot does not prove which file settings or order the seller intended.
+        if stored.position != index || conflicting_file?(product, stored, files)
+          raise StaleContentConflict.new(MESSAGE, stale_records: [{ type: "page", id: stored.external_id, name: stored.title }])
+        end
+
+        page[:title] = stored.title
+        page[:description] = ActionController::Parameters.new("type" => "doc", "content" => stored.description || []).permit!
+        page[:layout] = stored.layout if page.key?(:layout)
+        stored
+      end
     end
 
-    ErrorNotifier.notify(KEPT_MESSAGE, product_id: product.id, kept_page_external_ids: kept_ids, **diagnostics) if kept_ids.any?
-    kept_ids
+    ErrorNotifier.notify(KEPT_MESSAGE, product_id: product.id, kept_page_external_ids: kept_pages.map(&:external_id), **diagnostics) if kept_pages.any?
+    kept_pages
   end
+
+  def self.conflicting_file?(product, page, files)
+    return false if files.blank?
+
+    ids = page.embedded_product_file_ids_in_order.to_set
+    return false if ids.empty?
+
+    embedded = product.alive_product_files.select { ids.include?(_1.id) }.index_by(&:external_id)
+    files.any? do |params|
+      file = embedded[params[:id]]
+      next false unless file
+
+      current = file.slice(:url, :folder_id, :position, :isbn, :description, :pdf_stamp_enabled, :hide_kindle_and_read_buttons)
+      current.merge!(display_name: file.name_displayable, stream_only: file.stream_only?)
+      next true if current.any? { |key, value| params.key?(key) && params[key].to_s != value.to_s }
+      thumbnail_id = params.dig(:thumbnail, :signed_id)
+      next true if thumbnail_id.present? && (!file.thumbnail.attached? || thumbnail_id != file.thumbnail.signed_id)
+
+      Array.wrap(params[:subtitle_files]).map { [_1[:url], _1[:language]] } != file.alive_subtitle_files.map { [_1.url, _1.language] }
+    end
+  end
+  private_class_method :conflicting_file?
 
   def self.alive_pages_by_external_id(product)
     (product.alive_rich_contents.to_a +
@@ -198,7 +203,7 @@ class Product::StaleContentWriteGuard
     # The editor's timestamps are whole seconds (json_time_precision), so the
     # session's copy is the page as it stood at the end of that second.
     echoed = Time.zone.parse(page[:updated_at].to_s)
-    snapshot = stored.paper_trail.version_at(echoed.change(usec: 999_999))
+    snapshot = stored.paper_trail.version_at(echoed.change(usec: END_OF_SECOND_USEC))
     return false if snapshot.nil?
 
     submitted == page_state(title: snapshot.title, description: snapshot.description, layout: snapshot.try(:layout), with_layout: page.key?(:layout))

@@ -64,6 +64,117 @@ describe LinksController, type: :controller, versioning: true do
     )
   end
 
+  it "asks the stale editor to reload the newer content before its next save" do
+    page = page_saved_again_elsewhere(product)
+
+    post :update, params: editor_save_params(rich_content: [stale_page_params(page)]), as: :json
+
+    expect(response.parsed_body["kept_newer_content"]).to be(true)
+  end
+
+  it "keeps a file embedded by the other tab without keeping unrelated omitted files" do
+    page = page_saved_again_elsewhere(product)
+    other = create(:product_file, link: product)
+    file = create(:product_file, link: product)
+    embed = { "type" => "fileEmbed", "attrs" => { "id" => file.external_id, "uid" => SecureRandom.uuid } }
+    page.update!(description: [embed])
+
+    post :update, params: editor_save_params(rich_content: [stale_page_params(page)]), as: :json
+
+    expect(response).to be_successful
+    expect(page.reload.embedded_product_file_ids_in_order).to eq([file.id])
+    expect(file.reload).to be_alive
+    expect(other.reload).to be_deleted
+  end
+
+  it "asks for a reload instead of restoring an older page order" do
+    page = page_saved_again_elsewhere(product)
+    other = create(:rich_content, entity: product, title: "Other", position: 0)
+    page.update!(position: 1)
+
+    post :update, params: editor_save_params(rich_content: [stale_page_params(page), { id: other.external_id, title: "Other" }]), as: :json
+
+    expect(response).to have_http_status(:conflict)
+    expect(response.parsed_body["error_code"]).to eq("stale_content_conflict")
+    expect(page.reload.position).to eq(1)
+    expect(other.reload.position).to eq(0)
+  end
+
+  context "when the newer page embeds a file" do
+    let(:page) { page_saved_again_elsewhere(product) }
+    let(:file) { create(:product_file, link: product, display_name: "New name") }
+
+    before do
+      page.update!(description: [{ "type" => "fileEmbed", "attrs" => { "id" => file.external_id, "uid" => SecureRandom.uuid } }])
+    end
+
+    it "rejects a conflicting file edit instead of silently accepting either name" do
+      files = [{ id: file.external_id, url: file.url, display_name: "Old name" }]
+
+      post :update, params: editor_save_params(files:, rich_content: [stale_page_params(page)]), as: :json
+
+      expect(response).to have_http_status(:conflict)
+      expect(file.reload.display_name).to eq("New name")
+    end
+
+    it "accepts unchanged file settings" do
+      post :update, params: editor_save_params(files: [file.as_json], rich_content: [stale_page_params(page)]), as: :json
+
+      expect(response).to be_successful
+      expect(file.reload.display_name).to eq("New name")
+    end
+
+    it "keeps a thumbnail added in another tab when the stale save has no thumbnail to attach" do
+      File.open(Rails.root.join("spec/support/fixtures/smilie.png")) do |io|
+        file.thumbnail.attach(io:, filename: "smilie.png", content_type: "image/png")
+      end
+      thumbnail = file.thumbnail.blob
+      files = [{ id: file.external_id, url: file.url, thumbnail: nil }]
+
+      post :update, params: editor_save_params(files:, rich_content: [stale_page_params(page)]), as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(file.reload.thumbnail.blob).to eq(thumbnail)
+    end
+
+    it "does not reuse the kept file for another upload under the save contract" do
+      Feature.activate_user(:product_editor_save_contract, seller)
+      files = [{ id: "new-upload", url: file.url, display_name: "Another copy" }]
+
+      post :update, params: editor_save_params(files:, rich_content: [stale_page_params(page)]), as: :json
+
+      expect(response).to be_successful
+      expect(file.reload.display_name).to eq("New name")
+      expect(product.product_files.alive.pluck(:display_name)).to contain_exactly("Another copy", "New name")
+    ensure
+      Feature.deactivate_user(:product_editor_save_contract, seller)
+    end
+  end
+
+  context "when stale edits are blocked" do
+    before { Feature.activate_user(:product_editor_stale_content_block, seller) }
+    after { Feature.deactivate_user(:product_editor_stale_content_block, seller) }
+
+    it "keeps an untouched page and saves unrelated changes" do
+      page = page_saved_again_elsewhere(product)
+
+      post :update, params: editor_save_params(name: "Updated course", rich_content: [stale_page_params(page)]), as: :json
+
+      expect(response).to be_successful
+      expect(page.reload.description).to eq(doc("Newer chapter written in another tab"))
+      expect(product.reload.name).to eq("Updated course")
+    end
+
+    it "still rejects a conflicting edit to the same page" do
+      page = page_saved_again_elsewhere(product)
+
+      post :update, params: editor_save_params(rich_content: [stale_page_params(page, text: "Another change")]), as: :json
+
+      expect(response).to have_http_status(:conflict)
+      expect(page.reload.description).to eq(doc("Newer chapter written in another tab"))
+    end
+  end
+
   it "keeps it again on the stale tab's next save, which still echoes the old time" do
     page = page_saved_again_elsewhere(product)
 
