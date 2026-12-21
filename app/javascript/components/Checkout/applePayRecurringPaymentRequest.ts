@@ -70,7 +70,6 @@ export const getApplePayRecurringPaymentRequest = (
 const membershipRequest = (item: Product, managementURL: string): ApplePayRecurringPaymentRequest | null => {
   if (item.recurrence === null) return null;
 
-  const renewalAmount = item.renewalPriceCents ?? item.price;
   const months = numberOfMonthsInRecurrence(item.recurrence);
   const interval =
     months % 12 === 0
@@ -103,7 +102,10 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
   const nextCharge = item.restartSchedule?.next_charge_at;
   const paidUpgrade = !!nextCharge && !item.restartWithoutCharge;
   const now = new Date();
-  const discountedFirst = item.restartWithoutCharge && nextCharge ? item.discountedRestartRenewalCents : undefined;
+  const firstPayment = item.restartWithoutCharge && nextCharge ? item.discountedRestartRenewalCents : undefined;
+  const finalDiscount = totalBillingCycles === 1 && firstPayment !== undefined;
+  const renewalAmount = finalDiscount ? firstPayment : (item.renewalPriceCents ?? item.price);
+  const discountedFirst = finalDiscount ? undefined : firstPayment;
   const recurringPaymentStartDate = nextCharge
     ? paidUpgrade
       ? addMonthsClamped(now, months)
@@ -111,7 +113,10 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
         ? addMonthsClamped(new Date(nextCharge), months)
         : new Date(nextCharge)
     : undefined;
-  const regularPayments = paidUpgrade && totalBillingCycles != null ? totalBillingCycles - 1 : totalBillingCycles;
+  const regularPayments =
+    (paidUpgrade || discountedFirst !== undefined) && totalBillingCycles != null
+      ? totalBillingCycles - 1
+      : totalBillingCycles;
 
   let recurringPaymentEndDate: Date | undefined;
   if (!paidUpgrade && item.restartSchedule?.last_charge_at) {
@@ -120,9 +125,16 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
     recurringPaymentEndDate = addMonthsClamped(now, (totalBillingCycles - 1) * months);
   }
 
-  const formattedRenewal = `${formatPriceCentsWithCurrencySymbol("usd", renewalAmount, { symbolFormat: "short" })} ${
-    recurrenceLabels[item.recurrence]
-  }`;
+  const money = (amount: number) => formatPriceCentsWithCurrencySymbol("usd", amount, { symbolFormat: "short" });
+  const formattedRenewal = finalDiscount
+    ? money(renewalAmount)
+    : `${money(renewalAmount)} ${recurrenceLabels[item.recurrence]}`;
+  const firstPaymentLabel =
+    discountedFirst !== undefined ? `${money(discountedFirst)} at your next renewal, then ` : "";
+  const terms =
+    regularPayments != null
+      ? `for ${regularPayments} ${regularPayments === 1 ? "payment" : "payments"}. Manage anytime from your Gumroad library.`
+      : "until you cancel. Manage or cancel anytime from your Gumroad library.";
 
   return {
     paymentDescription: item.name,
@@ -151,12 +163,7 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
       : item.hasFreeTrial
         ? { trialBilling: { label: "Free trial", amount: 0 } }
         : {}),
-    billingAgreement:
-      discountedFirst !== undefined
-        ? `${formatPriceCentsWithCurrencySymbol("usd", discountedFirst, { symbolFormat: "short" })} at your next renewal, then ${formattedRenewal} until you cancel. Manage or cancel anytime from your Gumroad library.`
-        : regularPayments != null
-          ? `${formattedRenewal} for ${regularPayments} ${regularPayments === 1 ? "payment" : "payments"}. Manage anytime from your Gumroad library.`
-          : `${formattedRenewal} until you cancel. Manage or cancel anytime from your Gumroad library.`,
+    billingAgreement: `${firstPaymentLabel}${formattedRenewal} ${terms}`,
   };
 };
 

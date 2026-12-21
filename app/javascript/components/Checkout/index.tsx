@@ -1520,6 +1520,11 @@ const CartItemComponent = ({
         (item.product.restart_without_charge || discount.deferred) &&
         item.product.restart_schedule?.payments_left === 0 ? (
           <span className="text-sm">No payments left.</span>
+        ) : !isGift && firstRenewal !== null && item.product.restart_schedule?.payments_left === 1 ? (
+          <span className="text-sm">
+            Your final payment is{" "}
+            {formatCheckoutPrice(convertToUSD(item, firstRenewal), buyerCurrencyDisplay, { noCentsIfWhole })}.
+          </span>
         ) : (item.product.restart_without_charge || discount.deferred || discount.planPrice !== undefined) &&
           !isGift &&
           item.recurrence ? (

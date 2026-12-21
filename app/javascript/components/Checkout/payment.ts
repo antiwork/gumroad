@@ -786,6 +786,26 @@ function canUseStripePaymentElementForFutureChargeSetup(state: State) {
   );
 }
 
+// Rails selects the element from the listed price. A discount can defer an upgrade until renewal.
+// Keep the server's currency and methods. Only switch a fully deferred cart to setup.
+const paymentForRestart = (state: State, config: CheckoutPaymentConfig): CheckoutPaymentConfig => {
+  if (
+    config.integration !== "payment_element" ||
+    config.elements_options.stripe_elements_mode !== STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT ||
+    config.elements_options.currency !== "usd" ||
+    config.elements_options.buyer_currency_presentment ||
+    config.elements_options.direct_listed_membership ||
+    !state.products.some((item) => item.restartWithoutCharge) ||
+    !canUseStripePaymentElementForFutureChargeSetup(state)
+  )
+    return config;
+
+  return {
+    ...config,
+    elements_options: { ...config.elements_options, stripe_elements_mode: STRIPE_ELEMENTS_MODE_FOR_SETUP_INTENT },
+  };
+};
+
 const defersMembershipCharge = (item: Product) => item.hasFreeTrial || !!item.restartWithoutCharge;
 
 export function getStripePaymentElementAmount(state: State) {
@@ -2080,7 +2100,7 @@ function applyCheckoutAction(state: State, action: Action) {
       // stale flag is deliberately left as-is — if it was set, Pay stays blocked until a refresh
       // lands in "input", which is the fail-closed direction.
       if (state.status.type !== "input") return;
-      state.checkoutPayment = action.checkoutPayment;
+      state.checkoutPayment = paymentForRestart(state, action.checkoutPayment);
       state.checkoutPaymentStale = false;
       resumeRefusedSubmitIfReady(state);
       break;
@@ -2266,6 +2286,7 @@ export function createReducer(initial: {
       acknowledgedEmails: loadAcknowledgedEmails(),
       requireEmailTypoAcknowledgment: initial.requireEmailTypoAcknowledgment,
     };
+    initialState.checkoutPayment = paymentForRestart(initialState, initialState.checkoutPayment);
     reconcileShippingCountry(initialState);
     return initialState;
   });

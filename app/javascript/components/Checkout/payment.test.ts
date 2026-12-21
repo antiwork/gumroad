@@ -876,6 +876,19 @@ describe("canUseStripePaymentElement", () => {
     expect(canUseStripePaymentElement(state({ products: [membership] }))).toBe(false);
   });
 
+  it("keeps wallets available when a discount defers the whole restart", () => {
+    const deferred = product({ restartWithoutCharge: true, recurrence: "monthly", price: 800 });
+    const checkoutPayment = { ...paymentElementConfig, payment_element_wallets: true };
+    const refresh = (products: Product[]) =>
+      reduceCheckoutState(state({ products }), { type: "update-checkout-payment", checkoutPayment });
+    const setup = refresh([deferred]);
+    expect(setup.checkoutPayment).toEqual({ ...futureChargePaymentElementConfig, payment_element_wallets: true });
+    expect(canUseStripePaymentElement(setup)).toBe(true);
+    expect(getStripePaymentElementAmount(setup)).toBeNull();
+    expect(refresh([deferred, product({ permalink: "paid" })]).checkoutPayment).toEqual(checkoutPayment);
+    expect(refresh([{ ...deferred, restartWithoutCharge: false }]).checkoutPayment).toEqual(checkoutPayment);
+  });
+
   it("falls back for setup-mode checkout when mixed with a charged product", () => {
     expect(
       canUseStripePaymentElement(
