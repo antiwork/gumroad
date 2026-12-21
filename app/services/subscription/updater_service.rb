@@ -875,10 +875,7 @@ class Subscription::UpdaterService
     end
 
     def price_changed?
-      return false if pwyw?
-      tier_price = subscription.send(:tier_price)
-      return false unless tier_price.present?
-      current_subscription_price_cents / original_purchase.quantity != tier_price.price_cents
+      !pwyw? && subscription.changed_tier_price_cents(authenticated_offer_code_buyer: logged_in_user).present?
     end
 
     def same_pwyw_price?

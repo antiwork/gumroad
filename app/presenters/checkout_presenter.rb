@@ -300,7 +300,9 @@ class CheckoutPresenter
     # A plan change keeps the subscription's code without rechecking its spend minimum.
     discount = subscription_discount_for_next_charge(subscription, buyer: logged_in_user)&.except(:minimum_amount_cents)
     subscription_price = subscription.current_subscription_price_cents(authenticated_offer_code_buyer: logged_in_user)
-    restart_price = subscription.trial_restart_price_before_discount
+    # During a trial the updater applies a changed tier price now. Paid time keeps the original purchase.
+    fixed_trial_restart = subscription.deactivated? && subscription.in_free_trial? && subscription.tier.present? && !subscription.tier.customizable_price?
+    restart_price = subscription.changed_tier_price_cents(authenticated_offer_code_buyer: logged_in_user) if fixed_trial_restart
     next_charge_price = subscription.charges_completed? ? 0 : subscription.next_charge_price_cents(restart_price:)
     discount_duration = subscription.original_purchase.purchase_offer_code_discount&.duration_in_billing_cycles if discount
     remaining_discount = if discount_duration
@@ -369,6 +371,7 @@ class CheckoutPresenter
         # Display only: priced for the subscription's account, as the renewal charge is, not for whoever is viewing.
         # A fixed-length membership that has collected every charge never bills again.
         next_charge_price:,
+        keeps_trial_price: fixed_trial_restart && restart_price.nil?,
         remaining_discount:,
         pre_discount_price:,
         prorated_discount_price_cents: subscription.prorated_discount_price_cents,
