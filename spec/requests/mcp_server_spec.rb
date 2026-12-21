@@ -2526,7 +2526,7 @@ describe "MCP server" do
 
       expect { call_tool("update_product", { id: other_product.external_id, name: "Mine now" }) }.not_to change { other_product.reload.attributes }
 
-      expect(response.parsed_body.dig("result", "content")).to include(include("text" => "The product was not found."))
+      expect(response.parsed_body.dig("result", "content")).to include(include("text" => Mcp::Server::PRODUCT_OF_ANOTHER_SELLER))
     end
 
     def http_response(response_class, code, body: "", content_type: "text/html")
@@ -2629,7 +2629,7 @@ describe "MCP server" do
       expect { call_tool("add_cover", { id: other_product.external_id, url: "https://example.com/cover.png" }) }.not_to change { AssetPreview.count }
 
       expect(SsrfFilter).not_to have_received(:get)
-      expect(response.parsed_body.dig("result", "content")).to include(include("text" => "The product was not found."))
+      expect(response.parsed_body.dig("result", "content")).to include(include("text" => Mcp::Server::PRODUCT_OF_ANOTHER_SELLER))
     end
 
     describe "bundles" do
@@ -2711,7 +2711,7 @@ describe "MCP server" do
           call_tool("create_bundle", { name: "Half mine", price_cents: 100, product_ids: [@product.external_id, theirs.external_id] })
         end.not_to change { [Link.count, BundleProduct.count] }
 
-        expect(response.parsed_body.dig("result", "content")).to include(include("text" => "The product was not found."))
+        expect(response.parsed_body.dig("result", "content")).to include(include("text" => Mcp::Server::PRODUCT_OF_ANOTHER_SELLER))
       end
 
       it "refuses a product id that is not a string" do
@@ -2769,7 +2769,7 @@ describe "MCP server" do
 
         expect { call_tool("create_bundle", { name: "Mine now", price_cents: 100, product_ids: [theirs.external_id] }) }.not_to change { [Link.count, BundleProduct.count] }
 
-        expect(response.parsed_body.dig("result", "content")).to include(include("text" => "The product was not found."))
+        expect(response.parsed_body.dig("result", "content")).to include(include("text" => Mcp::Server::PRODUCT_OF_ANOTHER_SELLER))
       end
 
       it "creates nothing when one of the products cannot go in a bundle" do
@@ -2831,7 +2831,7 @@ describe "MCP server" do
 
         expect { call_tool("update_bundle", { id: theirs.external_id, product_ids: [member.external_id] }) }.not_to change { theirs.reload.bundle_products.alive.map(&:product_id) }
 
-        expect(response.parsed_body.dig("result", "content")).to include(include("text" => "The product was not found."))
+        expect(response.parsed_body.dig("result", "content")).to include(include("text" => Mcp::Server::PRODUCT_OF_ANOTHER_SELLER))
       end
 
       it "reads a bundle's products back, and leaves a single product's details alone" do
@@ -4196,7 +4196,7 @@ describe "MCP server" do
 
       expect { call_tool("create_discount_code", { code: "THEIRS", product_id: other_product.external_id, percent_off: 10 }) }.not_to change(OfferCode, :count)
 
-      expect(tool_result.dig("content", 0, "text")).to eq("The product was not found.")
+      expect(tool_result.dig("content", 0, "text")).to eq(Mcp::Server::PRODUCT_OF_ANOTHER_SELLER)
     end
 
     it "refuses an amount too large to store with the editor's message" do
@@ -4247,9 +4247,9 @@ describe "MCP server" do
       other_product = other_code.products.first
 
       call_tool("update_discount_code", { code: "THEIRS", product_id: other_product.external_id, amount_cents: 50 })
-      expect(tool_result.dig("content", 0, "text")).to eq("The product was not found.")
+      expect(tool_result.dig("content", 0, "text")).to eq(Mcp::Server::PRODUCT_OF_ANOTHER_SELLER)
       call_tool("expire_discount_code", { code: "THEIRS", product_id: other_product.external_id })
-      expect(tool_result.dig("content", 0, "text")).to eq("The product was not found.")
+      expect(tool_result.dig("content", 0, "text")).to eq(Mcp::Server::PRODUCT_OF_ANOTHER_SELLER)
       expect(other_code.reload).to have_attributes(amount_cents: 100, expires_at: nil)
     end
 
@@ -4615,6 +4615,60 @@ describe "MCP server" do
     end
   end
 
+  context "with a product of another seller" do
+    before do
+      @token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "view_public view_sales edit_products")
+      @other_product = create(:product, name: "Theirs")
+    end
+
+    def call_tool(name, arguments = {})
+      post_mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name:, arguments: } })
+    end
+
+    def error_text = response.parsed_body.dig("result", "content", 0, "text")
+
+    it "says that the product belongs to another seller, for the id search_products returns and the permalink list_purchases returns" do
+      call_tool("get_product", { id: @other_product.external_id })
+
+      expect(response.parsed_body.dig("result", "isError")).to eq(true)
+      expect(error_text).to eq("This product belongs to another seller. This tool works only on the connected creator's own products.")
+
+      call_tool("get_product", { id: @other_product.unique_permalink })
+      expect(error_text).to eq(Mcp::Server::PRODUCT_OF_ANOTHER_SELLER)
+
+      # A custom permalink is unique only for one seller, so it names no product of another one.
+      @other_product.update!(custom_permalink: "field-guide")
+      call_tool("get_product", { id: "field-guide" })
+      expect(error_text).to eq("The product was not found.")
+    end
+
+    it "says the same where the product is a filter" do
+      call_tool("list_sales", { product_id: @other_product.external_id })
+
+      expect(error_text).to eq(Mcp::Server::PRODUCT_OF_ANOTHER_SELLER)
+    end
+
+    it "says so only for a product on sale by an active seller" do
+      call_tool("get_product", { id: @other_product.external_id })
+      expect(error_text).to eq(Mcp::Server::PRODUCT_OF_ANOTHER_SELLER)
+
+      hidden = [
+        create(:product, purchase_disabled_at: Time.current),
+        create(:product, draft: true),
+        create(:product, banned_at: Time.current),
+        create(:product, deleted_at: Time.current),
+        create(:product, user: create(:user, :suspended)),
+        create(:product, user: create(:user, deleted_at: Time.current)),
+      ]
+      hidden.each do |product|
+        [product.external_id, product.unique_permalink].each do |id|
+          call_tool("get_product", { id: })
+          expect(error_text).to eq("The product was not found.")
+        end
+      end
+    end
+  end
+
   context "tool failure log" do
     before do
       @token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "view_public view_profile view_sales edit_products")
@@ -4828,6 +4882,22 @@ describe "MCP server" do
       end
 
       expect(lines.map { _1.slice("connector", "protocol_version") }).to eq([{ "connector" => "claude", "protocol_version" => version }])
+    end
+
+    it "keeps the reason that separates a product of another seller from a product that does not exist" do
+      other_product = create(:product)
+
+      lines = failure_lines do
+        call_tool("get_product", { id: other_product.external_id })
+        call_tool("get_product", { id: "missing" })
+      end
+
+      expect(lines.map { _1.slice("outcome", "reason") }).to eq(
+        [
+          { "outcome" => "error", "reason" => Mcp::Server::PRODUCT_OF_ANOTHER_SELLER },
+          { "outcome" => "error", "reason" => "The product was not found." },
+        ]
+      )
     end
 
     it "writes one line for each failed call of a batch, and none for a call that succeeded" do

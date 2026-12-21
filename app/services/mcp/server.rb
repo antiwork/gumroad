@@ -100,6 +100,9 @@ module Mcp
     # when it is one of these or one of a tool schema's own.
     LOGGABLE_ARGUMENT_GUESSES = %w[product_permalink product slug page per_page offset].freeze
 
+    # Frozen, so the failure log keeps it as the reason.
+    PRODUCT_OF_ANOTHER_SELLER = "This product belongs to another seller. This tool works only on the connected creator's own products."
+
     # The tools that read a product from `id`. The tools that filter by a product call the same
     # argument `product_id`, and a client that carries that name over sends no `id` at all.
     PRODUCT_ID_AS_ID_TOOLS = %w[get_product update_product add_cover list_files add_file add_content_link publish_product unpublish_product update_bundle].freeze
@@ -2462,9 +2465,18 @@ module Mcp
         raise Error.new("id is required", code: -32602) if id.blank?
 
         product = user.links.find_by_external_id(id) || user.links.find_by(unique_permalink: id) || user.links.find_by(custom_permalink: id)
-        raise ToolError, "The product was not found." if product.nil? || product.deleted_at.present?
+        return product if product && product.deleted_at.nil?
 
-        product
+        raise ToolError, public_product_of_another_seller?(id) ? PRODUCT_OF_ANOTHER_SELLER : "The product was not found."
+      end
+
+      # search_products and list_purchases hand out ids and permalinks of products the caller does
+      # not own. The answer is only for a product on sale by an active seller, so it says nothing
+      # that the public product page does not.
+      def public_product_of_another_seller?(id)
+        on_sale = Link.alive.not_draft
+        product = on_sale.find_by_external_id(id) || on_sale.find_by(unique_permalink: id)
+        product&.user&.account_active?
       end
 
       # Keyset pages over (created_at, id) descending; fetches one extra row to know whether another page exists.
