@@ -1793,6 +1793,47 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.getByText(/This discount can't apply to a plan change at renewal/u)).toBeTruthy();
   });
 
+  it.each([true, false])("requires removal of a new code on a fixed plan (covered: %s)", (covered) => {
+    const cart = membershipCart(
+      { restart_intent: "fresh" },
+      {
+        name: "Studio pass",
+        restart_without_charge: covered,
+        restart_schedule: {
+          payments_left: 2,
+          next_charge_at: covered ? "2026-04-23T12:00:00Z" : null,
+          last_charge_at: null,
+        },
+      },
+    );
+    const view = renderCheckout(buildState(), {
+      ...cart,
+      discountCodes: [{ code: "HALF", fromUrl: false, products: { prod: percent(50) } }],
+    });
+    expect(view.queryByLabelText("Payment form")).toBeNull();
+    expect(view.getByText(/Remove the discount to restart Studio pass/u)).toBeTruthy();
+    expect(view.queryByText(/next renewal/u)).toBeNull();
+    view.rerender(
+      <StateContext.Provider value={[buildState(), vi.fn()]}>
+        <Checkout discoverUrl="#" cart={cart} updateCart={vi.fn()} />
+      </StateContext.Provider>,
+    );
+    expect(view.getByLabelText("Payment form")).toBeTruthy();
+  });
+
+  it("points to the receipt when restarting would remove a fixed plan's original discount", () => {
+    const cart = membershipCart(
+      { restart_intent: "fresh" },
+      {
+        name: "Studio pass",
+        restart_schedule: { payments_left: 2, next_charge_at: null, last_charge_at: null, has_original_discount: true },
+      },
+    );
+    const view = renderCheckout(buildState(), cart);
+    expect(view.queryByLabelText("Payment form")).toBeNull();
+    expect(view.getByText(/Manage membership link in your receipt/u)).toBeTruthy();
+  });
+
   it("asks for the original fixed-length plan before showing the payment form", () => {
     const cart = membershipCart(
       { restart_intent: "fresh" },

@@ -24,6 +24,7 @@ export type Creator = { name: string; profile_url: string; avatar_url: string; i
 export type RestartSchedule = {
   payments_left: number | null;
   plan_change_blocked?: boolean;
+  has_original_discount?: boolean;
   change_at_renewal?: boolean;
   next_charge_at: string | null;
   last_charge_at: string | null;
@@ -215,6 +216,7 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
       saved.restart_credit_cents === item.product.restart_credit_cents &&
       saved.restart_previous_price_cents === item.product.restart_previous_price_cents &&
       saved.restart_schedule?.plan_change_blocked === item.product.restart_schedule?.plan_change_blocked &&
+      saved.restart_schedule?.has_original_discount === item.product.restart_schedule?.has_original_discount &&
       saved.restart_schedule?.change_at_renewal === item.product.restart_schedule?.change_at_renewal &&
       saved.restart_schedule?.payments_left === item.product.restart_schedule?.payments_left &&
       saved.restart_schedule?.next_charge_at === item.product.restart_schedule?.next_charge_at &&
@@ -298,6 +300,9 @@ type DiscountedPrice = {
 
 export const hasUnsupportedRestartDiscount = (item: CartItem, discounted: DiscountedPrice) => {
   const { discount } = discounted;
+  const schedule = item.product.restart_schedule;
+  // A fixed plan cannot replace its original purchase to add or clear a discount.
+  if (schedule?.payments_left != null) return !!schedule.has_original_discount || discount !== null;
   return (
     !!(item.product.restart_schedule?.change_at_renewal || discounted.withoutCharge) &&
     discounted.price > 0 &&

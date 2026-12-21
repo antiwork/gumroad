@@ -171,6 +171,9 @@ class CheckoutPresenter
         next_charge_at: overdue || payments_left == 0 ? nil : subscription.renews_at.iso8601,
         last_charge_at: overdue ? nil : subscription.expected_final_charge_time&.iso8601,
       }
+      if subscription.has_fixed_length? && subscription.original_purchase.purchase_offer_code_discount.present?
+        restart_schedule[:has_original_discount] = true
+      end
     end
 
     value = {

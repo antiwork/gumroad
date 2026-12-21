@@ -318,7 +318,7 @@ export const Checkout = ({
     !isGift &&
     cart.items.find(
       (item) =>
-        (item.product.restart_schedule?.change_at_renewal || item.product.restart_credit_cents !== undefined) &&
+        (item.product.restart_schedule || item.product.restart_credit_cents !== undefined) &&
         hasUnsupportedRestartDiscount(item, getDiscountedPrice(cart, item)),
     );
   const fixedPlanChange = !isGift && cart.items.find((item) => item.product.restart_schedule?.plan_change_blocked);
@@ -1033,8 +1033,22 @@ export const Checkout = ({
             </div>
             {unsupportedDiscount ? (
               <Alert variant="warning">
-                This discount can't apply to a plan change at renewal. Choose your original plan for{" "}
-                {unsupportedDiscount.product.name} or a different discount.
+                {unsupportedDiscount.product.restart_schedule?.has_original_discount ? (
+                  <>
+                    To restart {unsupportedDiscount.product.name} on its original terms, use the Manage membership link
+                    in your receipt.
+                  </>
+                ) : unsupportedDiscount.product.restart_schedule?.payments_left != null ? (
+                  <>
+                    You can't change discounts on a fixed-length plan. Remove the discount to restart{" "}
+                    {unsupportedDiscount.product.name}, or use the Manage membership link in your receipt.
+                  </>
+                ) : (
+                  <>
+                    This discount can't apply to a plan change at renewal. Choose your original plan for{" "}
+                    {unsupportedDiscount.product.name} or a different discount.
+                  </>
+                )}
               </Alert>
             ) : fixedPlanChange ? (
               <Alert variant="warning">

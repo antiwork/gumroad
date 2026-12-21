@@ -353,6 +353,11 @@ describe CheckoutPresenter do
           overdue = props.call(current)
           expect(overdue[:restart_schedule]).to eq(payments_left: 2, next_charge_at: nil, last_charge_at: nil)
           expect(overdue[:restart_without_charge]).to be_falsey
+          code = create(:offer_code, amount_cents: nil, amount_percentage: 25, products: [product], user: product.user)
+          subscription.original_purchase.create_purchase_offer_code_discount!(
+            offer_code: code, offer_code_amount: 25, offer_code_is_percent: true, pre_discount_minimum_price_cents: 300
+          )
+          expect(props.call(current).dig(:restart_schedule, :has_original_discount)).to be(true)
           subscription.update!(charge_occurrence_count: nil)
           expect(props.call(current)[:restart_schedule]).to eq(payments_left: nil, next_charge_at: nil, last_charge_at: nil)
         end
