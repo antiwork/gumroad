@@ -78,6 +78,8 @@ import {
   computeTipsForLines,
   type CheckoutPaymentConfig,
   createReducer,
+  getChargeTodayPrice,
+  getStripePaymentElementPresentment,
   getConfiguredDirectListedCurrency,
   getCustomFieldKey,
   getLoadedDirectListedAmountToken,
@@ -563,20 +565,26 @@ const CheckoutIndexPage = () => {
     productNames: string[];
   } | null>(null);
 
-  // Lines whose free trial a quote withdrew after the buyer had seen it, and that they have not
-  // yet agreed to pay for. A line the server priced without a trial at load is never in here.
-  const unconfirmedTrialRestartsRef = React.useRef(new Set<string>());
+  // A failed charge can return to checkout. Approval only covers the cart and amount the buyer saw.
+  const withdrawnTrialKeysRef = React.useRef(new Set<string>());
+  const confirmedTrialQuoteRef = React.useRef<string | null>(null);
+  const trialQuoteKey = () =>
+    JSON.stringify([
+      paymentLaneCartKeyFor(cartForm.data.cart),
+      getChargeTodayPrice(state),
+      state.buyerCurrency,
+      getStripePaymentElementPresentment(state),
+    ]);
   const trialRestartConfirmedRef = React.useRef(false);
   const [trialRestartConfirmation, setTrialRestartConfirmation] = React.useState<{
     cartKey: string;
-    keys: string[];
     productNames: string[];
   } | null>(null);
-  const unconfirmedTrialRestarts = (cart: CartState) =>
+  const withdrawnTrialItems = (cart: CartState) =>
     isGift
       ? []
       : cart.items.filter(
-          (item) => !noChargeToday(item, cart) && unconfirmedTrialRestartsRef.current.has(trialConfirmationKey(item)),
+          (item) => !noChargeToday(item, cart) && withdrawnTrialKeysRef.current.has(trialConfirmationKey(item)),
         );
 
   // The cart stays editable while the charge request is in flight — the Edit and Remove
@@ -609,11 +617,10 @@ const CheckoutIndexPage = () => {
       dispatch({ type: "set-awaiting-buyer-confirmation", awaiting: true });
       return;
     }
-    const trialRestarts = unconfirmedTrialRestarts(cartForm.data.cart);
-    if (trialRestarts.length > 0) {
+    const trialRestarts = withdrawnTrialItems(cartForm.data.cart);
+    if (trialRestarts.length > 0 && confirmedTrialQuoteRef.current !== trialQuoteKey()) {
       setTrialRestartConfirmation({
         cartKey: paymentLaneCartKeyFor(cartForm.data.cart),
-        keys: trialRestarts.map(trialConfirmationKey),
         productNames: trialRestarts.map((item) => item.product.name),
       });
       dispatch({ type: "set-awaiting-buyer-confirmation", awaiting: true });
@@ -1118,8 +1125,9 @@ const CheckoutIndexPage = () => {
             : currentCartRef.current;
           // A new trial answer for a line ends whatever the buyer confirmed for the last one.
           const trialChanges = freeTrialChanges(currentCartRef.current, trialCart);
-          for (const key of trialChanges.withdrawn) unconfirmedTrialRestartsRef.current.add(key);
-          for (const key of trialChanges.restored) unconfirmedTrialRestartsRef.current.delete(key);
+          if (trialChanges.withdrawn.length || trialChanges.restored.length) confirmedTrialQuoteRef.current = null;
+          for (const key of trialChanges.withdrawn) withdrawnTrialKeysRef.current.add(key);
+          for (const key of trialChanges.restored) withdrawnTrialKeysRef.current.delete(key);
           if (
             (!discountCodes || isEqual(discountCodes, currentCartRef.current.discountCodes)) &&
             trialCart === currentCartRef.current
@@ -1166,7 +1174,7 @@ const CheckoutIndexPage = () => {
     const staleConfirmation =
       trialRestartConfirmation !== null &&
       (trialRestartConfirmation.cartKey !== paymentLaneCartKeyFor(pricingCart) ||
-        unconfirmedTrialRestarts(pricingCart).length === 0);
+        withdrawnTrialItems(pricingCart).length === 0);
     if (staleConfirmation) {
       setTrialRestartConfirmation(null);
       dispatch({ type: "cancel" });
@@ -1322,8 +1330,7 @@ const CheckoutIndexPage = () => {
                   dispatch({ type: "cancel" });
                 }}
                 onConfirm={() => {
-                  for (const key of trialRestartConfirmation?.keys ?? [])
-                    unconfirmedTrialRestartsRef.current.delete(key);
+                  confirmedTrialQuoteRef.current = trialQuoteKey();
                   trialRestartConfirmedRef.current = true;
                   setTrialRestartConfirmation(null);
                   // The retry above resubmits on `finished`; until it does, Pay is charging again.

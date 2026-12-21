@@ -738,6 +738,25 @@ describe("checkout free trial withdrawn by a later quote", () => {
     },
   );
 
+  it("asks again after a failed payment when the buyer changes quantity", async () => {
+    await load(trial);
+    fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
+    await answerSave(null);
+    await clickPay();
+    mocks.order.mockResolvedValueOnce({
+      lineItems: { "test-product ": { success: false, error_code: "buyer_currency_quote_invalid" } },
+      offerCodes: [],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Pay $10" }));
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(mocks.order).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Quantity 2" }));
+    await answerSave(null);
+    await clickPay();
+    expect(screen.getByText(question)).toBeTruthy();
+    expect(mocks.order).toHaveBeenCalledOnce();
+  });
+
   it("holds a confirmation through a retry of the same answer", async () => {
     await load(trial);
     fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
