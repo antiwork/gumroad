@@ -20,7 +20,7 @@ class Product::StampAllPdfs
     @product = product
   end
 
-  def perform
+  def perform(account_wide: false)
     result = nil
 
     ActiveRecord::Base.transaction do
@@ -47,7 +47,9 @@ class Product::StampAllPdfs
         if changed_files.any?
           # Enqueue before commit: a Redis failure rolls the flag updates back, so a retry can
           # still request the backfill. The delay lets the committed rows reach replicas.
-          PdfUnstampableNotifierJob.perform_in(NOTIFIER_DELAY, @product.id, false, true)
+          args = [@product.id, false, true]
+          args << true if account_wide
+          PdfUnstampableNotifierJob.perform_in(NOTIFIER_DELAY, *args)
         end
       end
     end

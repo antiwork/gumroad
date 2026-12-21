@@ -489,6 +489,17 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "We were unable to remove a Discord member from your server"
   end
 
+  def account_pdf_stamping_failures(seller_id)
+    @seller = User.find_by(id: seller_id)
+    return do_not_send unless @seller&.account_active?
+
+    @products = @seller.products.visible.not_archived.joins(:product_files)
+      .merge(ProductFile.alive.pdf.pdf_stamp_enabled.where(stampable_pdf: false)).distinct.order(:id).to_a
+    return do_not_send if @products.empty?
+
+    @subject = "We couldn't stamp some of your PDFs"
+  end
+
   def unstampable_pdf_notification(link_id)
     @product = Link.find(link_id)
     @seller = @product.user

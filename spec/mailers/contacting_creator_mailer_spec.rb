@@ -2309,6 +2309,24 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "account_pdf_stamping_failures" do
+    it "links only to this seller's products that still need attention" do
+      product = create(:product_with_pdf_file, name: "Color guide")
+      archived = create(:product_with_pdf_file, user: product.user, archived: true)
+      separate = create(:product_with_pdf_file)
+      [product, archived, separate].each do |item|
+        item.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true, stampable_pdf: false) }
+      end
+
+      mail = ContactingCreatorMailer.account_pdf_stamping_failures(product.user_id)
+
+      expect(mail.to).to eq([product.user.form_email])
+      expect(mail.body.encoded).to include(product.name, edit_link_url(product))
+      expect(mail.body.encoded).not_to include(edit_link_url(archived))
+      expect(mail.body.encoded).not_to include(edit_link_url(separate))
+    end
+  end
+
   describe "unstampable_pdf_notification" do
     let(:product) { create(:product) }
 

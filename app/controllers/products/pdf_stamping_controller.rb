@@ -12,7 +12,7 @@ class Products::PdfStampingController < Sellers::BaseController
       return head :bad_request
     end
 
-    products = current_seller.links.alive.not_archived
+    products = current_seller.products.visible.not_archived
       .joins(:product_files).merge(ProductFile.alive.pdf)
       .where("links.id > ?", cursor&.to_i || 0)
       .group("links.id").order("links.id ASC").limit(BATCH_SIZE + 1)
@@ -26,7 +26,7 @@ class Products::PdfStampingController < Sellers::BaseController
     counts = { stamped_count: 0, already_stamped_count: 0, unstampable_count: 0, products_changed: 0, products_failed: 0 }
 
     page.each do |product|
-      result = Product::StampAllPdfs.new(product).perform
+      result = Product::StampAllPdfs.new(product).perform(account_wide: true)
       counts[:stamped_count] += result.stamped_count
       counts[:already_stamped_count] += result.already_stamped_count
       counts[:unstampable_count] += result.unstampable_count

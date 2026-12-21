@@ -47,6 +47,17 @@ describe Products::PdfStampingController, type: :controller do
     expect(PdfUnstampableNotifierJob.jobs).to be_empty
   end
 
+  it "includes unpublished products in the list but skips deleted ones" do
+    first_product.unpublish!
+    second_product.update!(deleted_at: Time.current)
+
+    post :create, as: :json
+
+    expect(response.parsed_body).to include("stamped_count" => 1, "products_changed" => 1)
+    expect(first_pdf.reload.pdf_stamp_enabled?).to be(true)
+    expect(second_pdf.reload.pdf_stamp_enabled?).to be(false)
+  end
+
   it "starts a new page before the next product would exceed the PDF budget" do
     stub_const("Products::PdfStampingController::PDF_BUDGET", 2)
     extra_pdf = create(:readable_document, link: first_product, stampable_pdf: true)

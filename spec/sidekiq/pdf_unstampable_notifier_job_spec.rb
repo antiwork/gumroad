@@ -6,6 +6,20 @@ describe PdfUnstampableNotifierJob do
   describe "#perform" do
     let!(:product) { create(:product_with_pdf_file) }
 
+    it "groups failures across products for one seller without suppressing another seller's email" do
+      other = create(:product_with_pdf_file, user: product.user)
+      separate = create(:product_with_pdf_file)
+      products = [product, other, separate]
+      products.each do |item|
+        item.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true) }
+      end
+      allow(PdfStampingService).to receive(:can_stamp_file?).and_return(false)
+
+      expect do
+        products.each { described_class.new.perform(_1.id, false, true, true) }
+      end.to have_enqueued_mail(ContactingCreatorMailer, :account_pdf_stamping_failures).exactly(2).times
+    end
+
     it "does not notify seller if a pdf is stampable" do
       product.product_files.alive.pdf.each { |product_file| product_file.update!(pdf_stamp_enabled: true) }
 

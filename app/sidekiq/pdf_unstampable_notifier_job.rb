@@ -4,12 +4,14 @@ class PdfUnstampableNotifierJob
   include Sidekiq::Job
   sidekiq_options queue: :default, retry: 5
 
+  SUMMARY_DELAY = 5.minutes
+
   # +backfill_enqueued+ is set when the save that scheduled this job already enqueued a
   # backfill for the product (ProductFile#stamp_existing_pdfs_if_needed), so one edit
   # starts one chain. A newly added file fires no such callback, so it stays false.
   # A bulk flip requests one backfill if any enabled PDF proves stampable, including
   # files checked by an earlier attempt of this job.
-  def perform(product_id, backfill_enqueued = false, backfill_requested = false)
+  def perform(product_id, backfill_enqueued = false, backfill_requested = false, account_wide = false)
     product = Link.find(product_id)
 
     total_files_checked = 0
@@ -24,7 +26,11 @@ class PdfUnstampableNotifierJob
 
     return if total_files_checked == 0 && !backfill_requested
 
-    if total_unstampable_files > 0
+    if account_wide
+      if product.product_files.alive.pdf.pdf_stamp_enabled.exists?(stampable_pdf: false)
+        schedule_summary(product.user_id)
+      end
+    elsif total_unstampable_files > 0
       ContactingCreatorMailer.unstampable_pdf_notification(product.id).deliver_later(queue: "critical")
     end
 
@@ -40,4 +46,18 @@ class PdfUnstampableNotifierJob
     # if some files have been newly marked as stampable, we need to stamp them for existing sales
     BackfillPdfStampsJob.perform_async(product.id) unless backfill_enqueued
   end
+
+  private
+    def schedule_summary(seller_id)
+      # Let the other products finish their checks before the mailer reads the affected files.
+      key = RedisKey.pdf_stamping_summary(seller_id)
+      return unless $redis.set(key, "1", nx: true, ex: SUMMARY_DELAY.to_i)
+
+      begin
+        ContactingCreatorMailer.account_pdf_stamping_failures(seller_id).deliver_later(queue: "critical", wait: SUMMARY_DELAY)
+      rescue StandardError
+        $redis.del(key)
+        raise
+      end
+    end
 end
