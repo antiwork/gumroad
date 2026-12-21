@@ -499,7 +499,7 @@ class ContactingCreatorMailer < ApplicationMailer
     @products = @seller.products.visible.not_archived.where(id: unresolved.select(:link_id)).order(:id).to_a
     return do_not_send if @products.empty?
 
-    @subject = "Check PDF stamping on these products"
+    @subject = "We couldn't stamp some of your PDFs"
   end
 
   def unstampable_pdf_notification(link_id)

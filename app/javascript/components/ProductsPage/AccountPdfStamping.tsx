@@ -73,10 +73,7 @@ export const AccountPdfStamping = () => {
       ];
       showAlert(result.filter(Boolean).join(" "), products_failed ? "warning" : "success");
     } catch {
-      showAlert(
-        "We couldn't finish turning on PDF stamping. Try again. We'll skip the PDFs you already updated.",
-        "error",
-      );
+      showAlert("We couldn't turn on stamping for all your PDFs. Select Stamp PDFs to try again.", "error");
     } finally {
       setWorking(false);
       setConfirming(false);
