@@ -51,8 +51,11 @@ class ProductBuilds::UnpackSiteService
   ZIP64_EOCD_LOCATOR_SIGNATURE = "PK\x06\x07".b
   # rubyzip decides which of the two end-of-directory records an archive has by looking for their
   # signatures in this many bytes of the archive's tail, so the same window is read here: the walk
-  # has to pick the same record, or it measures a directory rubyzip would not read.
-  EOCD_SEARCH_WINDOW = 65_554
+  # has to pick the same record, or it measures a directory rubyzip would not read. It is rubyzip 3's
+  # MAX_END_OF_CD_SIZE: the longest zip comment, the classic record and the ZIP64 locator.
+  MAX_ZIP_COMMENT_SIZE = 65_535
+  ZIP64_EOCD_LOCATOR_SIZE = 20
+  EOCD_SEARCH_WINDOW = MAX_ZIP_COMMENT_SIZE + EOCD_FIXED_SIZE + ZIP64_EOCD_LOCATOR_SIZE
   # Room for the folder entries an archive carries on top of the files they hold.
   ARCHIVE_ENTRY_SLACK = 1_024
   # 5000 files at ~100 bytes of directory record each is about half a megabyte, so this leaves an
@@ -238,8 +241,6 @@ class ProductBuilds::UnpackSiteService
     def check_directory(zip_path)
       File.open(zip_path, "rb") do |file|
         directory = zip_directory(file)
-        return 0 if directory.nil?
-
         walk_directory(file, directory[:offset], directory[:entries])
       end
     end
@@ -257,7 +258,7 @@ class ProductBuilds::UnpackSiteService
       # rubyzip takes the last classic record in the window, and uses it alone unless one of its
       # fields holds a ZIP64 marker: a ZIP64 record next to a complete classic one is ignored.
       eocd = tail.rindex(EOCD_SIGNATURE)
-      return nil unless eocd
+      raise UnpackError, UNREADABLE_ARCHIVE unless eocd
       raise UnpackError, UNREADABLE_ARCHIVE if eocd + EOCD_FIXED_SIZE > tail.bytesize
 
       disk, directory_disk, disk_entries, entries, directory_size, offset = tail[eocd + 4, 16].unpack("vvvvVV")

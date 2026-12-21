@@ -174,6 +174,18 @@ describe ProductBuilds::UnpackSiteService do
       expect(site_keys).to eq(["#{site_prefix}/index.html"])
     end
 
+    it "checks the directory of a zip whose comment is as long as a zip comment can be" do
+      bytes = zip_bytes({ "index.html" => "Home" })
+      comment = "c" * 65_535
+      bytes[-2, 2] = [comment.bytesize].pack("v") + comment
+      s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: bytes)
+      expect_any_instance_of(described_class).to receive(:walk_directory).and_call_original
+
+      described_class.perform(build)
+
+      expect(site_keys).to eq(["#{site_prefix}/index.html"])
+    end
+
     it "unpacks a zip that wraps the site in a single folder, as `zip -r game.zip game/` produces" do
       upload_zip({
                    "game/index.html" => "<html>wrapped</html>",
