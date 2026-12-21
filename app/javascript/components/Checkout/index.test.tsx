@@ -1761,6 +1761,37 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.queryByRole("link", { name: "open Studio pass" })).toBeNull();
   });
 
+  it("blocks a limited discount that would defer a change to a higher tier", () => {
+    const cart = membershipCart(
+      { restart_intent: "fresh" },
+      {
+        name: "Studio pass",
+        restart_credit_cents: 300,
+        restart_previous_price_cents: 7000,
+      },
+    );
+    cart.discountCodes = [
+      {
+        code: "HALF",
+        fromUrl: false,
+        products: {
+          prod: {
+            type: "percent",
+            percents: 50,
+            duration_in_billing_cycles: 1,
+            expires_at: null,
+            minimum_quantity: null,
+            minimum_amount_cents: null,
+            product_ids: null,
+          },
+        },
+      },
+    ];
+    const view = renderCheckout(buildState(), cart);
+    expect(view.queryByLabelText("Payment form")).toBeNull();
+    expect(view.getByText(/This discount can't apply to a plan change at renewal/u)).toBeTruthy();
+  });
+
   it("asks for the original fixed-length plan before showing the payment form", () => {
     const cart = membershipCart(
       { restart_intent: "fresh" },

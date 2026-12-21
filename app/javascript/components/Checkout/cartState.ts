@@ -24,6 +24,7 @@ export type Creator = { name: string; profile_url: string; avatar_url: string; i
 export type RestartSchedule = {
   payments_left: number | null;
   plan_change_blocked?: boolean;
+  change_at_renewal?: boolean;
   next_charge_at: string | null;
   last_charge_at: string | null;
 };
@@ -214,6 +215,7 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
       saved.restart_credit_cents === item.product.restart_credit_cents &&
       saved.restart_previous_price_cents === item.product.restart_previous_price_cents &&
       saved.restart_schedule?.plan_change_blocked === item.product.restart_schedule?.plan_change_blocked &&
+      saved.restart_schedule?.change_at_renewal === item.product.restart_schedule?.change_at_renewal &&
       saved.restart_schedule?.payments_left === item.product.restart_schedule?.payments_left &&
       saved.restart_schedule?.next_charge_at === item.product.restart_schedule?.next_charge_at &&
       saved.restart_schedule?.last_charge_at === item.product.restart_schedule?.last_charge_at
@@ -292,6 +294,16 @@ type DiscountedPrice = {
   price: number;
   planPrice?: number;
   deferred?: boolean;
+};
+
+export const hasUnsupportedRestartDiscount = (item: CartItem, discounted: DiscountedPrice) => {
+  const { discount } = discounted;
+  return (
+    !!(item.product.restart_schedule?.change_at_renewal || discounted.deferred) &&
+    discounted.price > 0 &&
+    (discount?.type === "code" || discount?.type === "cross-sell") &&
+    discount.value.duration_in_billing_cycles != null
+  );
 };
 
 const isSingleCycle = ({ discount }: DiscountedPrice) =>

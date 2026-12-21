@@ -83,6 +83,7 @@ import {
   getDiscountedPrice,
   getRenewalPrice,
   getDiscountedRestartRenewal,
+  hasUnsupportedRestartDiscount,
   type CartItem as CartItemProps,
   findCartItem,
 } from "./cartState";
@@ -313,6 +314,13 @@ export const Checkout = ({
   const [loadingDiscount, setLoadingDiscount] = React.useState(false);
 
   const isGift = state.gift != null;
+  const unsupportedDiscount =
+    !isGift &&
+    cart.items.find(
+      (item) =>
+        (item.product.restart_schedule?.change_at_renewal || item.product.restart_credit_cents !== undefined) &&
+        hasUnsupportedRestartDiscount(item, getDiscountedPrice(cart, item)),
+    );
   const fixedPlanChange = !isGift && cart.items.find((item) => item.product.restart_schedule?.plan_change_blocked);
   const missingRestart =
     !isGift &&
@@ -1023,7 +1031,12 @@ export const Checkout = ({
                 ) : null}
               </CartItemList>
             </div>
-            {fixedPlanChange ? (
+            {unsupportedDiscount ? (
+              <Alert variant="warning">
+                This discount can't apply to a plan change at renewal. Choose your original plan for{" "}
+                {unsupportedDiscount.product.name} or a different discount.
+              </Alert>
+            ) : fixedPlanChange ? (
               <Alert variant="warning">
                 You can only restart {fixedPlanChange.product.name} on your original plan. Select Edit to choose that
                 plan, or remove the membership from your cart.
@@ -1516,9 +1529,9 @@ const CartItemComponent = ({
             </span>
           );
         })()}
-        {!isGift &&
-        (item.product.restart_without_charge || discount.deferred) &&
-        item.product.restart_schedule?.payments_left === 0 ? (
+        {!isGift && hasUnsupportedRestartDiscount(item, discount) ? null : !isGift &&
+          (item.product.restart_without_charge || discount.deferred) &&
+          item.product.restart_schedule?.payments_left === 0 ? (
           <span className="text-sm">No payments left.</span>
         ) : !isGift && firstRenewal !== null && item.product.restart_schedule?.payments_left === 1 ? (
           <span className="text-sm">

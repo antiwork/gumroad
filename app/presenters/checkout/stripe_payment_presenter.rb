@@ -688,7 +688,7 @@ class Checkout::StripePaymentPresenter
             force_new_subscription: force_new_subscription_product_ids.include?(product.external_id),
             manage_cookie_verifier:,
             selection: { price: cart_product.price, recurrence: cart_product.recurrence, quantity: cart_product.quantity, option_id: cart_product.option&.external_id }
-          ).in?([:trial, :covered]),
+          ).in?([:trial, :covered, :downgrade]),
           offers_free_trial: product.free_trial_enabled?,
           is_physical: product.is_physical || product.require_shipping?,
           native_type: product.native_type,

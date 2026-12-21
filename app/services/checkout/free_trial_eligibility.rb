@@ -47,7 +47,8 @@ class Checkout::FreeTrialEligibility
                 purchase.quantity == quantity && (!tier&.customizable_price? || price == purchase.displayed_price_cents)
     return :fixed_plan_change if subscription.has_fixed_length? && !same_plan
     return :paid if overdue
-    return :covered if subscription.in_free_trial? || same_plan || price < purchase.displayed_price_cents
+    return :covered if subscription.in_free_trial? || same_plan
+    return :downgrade if price < purchase.displayed_price_cents
 
     Upgrade.new(credit_cents: subscription.prorated_discount_price_cents, previous_price_cents: purchase.displayed_price_cents)
   end

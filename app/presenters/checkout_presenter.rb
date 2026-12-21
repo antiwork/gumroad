@@ -249,8 +249,9 @@ class CheckoutPresenter
       accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
     }
     restart_schedule[:plan_change_blocked] = true if trial_quote == :fixed_plan_change
+    restart_schedule[:change_at_renewal] = true if trial_quote == :downgrade
     value[:product][:restart_schedule] = restart_schedule if restart_schedule
-    value[:product][:restart_without_charge] = true if trial_quote == :covered
+    value[:product][:restart_without_charge] = true if trial_quote.in?([:covered, :downgrade])
     if trial_quote.is_a?(Checkout::FreeTrialEligibility::Upgrade)
       value[:product][:restart_credit_cents] = trial_quote.credit_cents
       value[:product][:restart_previous_price_cents] = trial_quote.previous_price_cents

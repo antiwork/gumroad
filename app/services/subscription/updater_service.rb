@@ -177,6 +177,11 @@ class Subscription::UpdaterService
 
         end
 
+        # SubscriptionPlanChange stores only the price. It cannot end a discount after a set number of payments.
+        if is_resubscribing && downgrade? && !apply_plan_change_immediately? && params[:offer_code]&.duration_in_billing_cycles.present?
+          raise Subscription::UpdateFailed, "This discount can't apply to a plan change at renewal. Choose your original plan or a different discount."
+        end
+
         keep_discount_change = is_resubscribing && discount_changed && same_plan_and_price?
         validate_perceived_prices_match if !same_plan_and_price? || overdue_for_charge || keep_discount_change
 
