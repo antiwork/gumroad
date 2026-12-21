@@ -6,7 +6,7 @@ import { addPurchaseToLibrary } from "$app/data/account";
 import { deletePurchasedProduct } from "$app/data/library";
 import { signupAndAddPurchaseToLibrary } from "$app/data/open_in_app";
 import { asyncVoid } from "$app/utils/promise";
-import { assertResponseError, request } from "$app/utils/request";
+import { assertResponseError, RateLimitError, request, ResponseError } from "$app/utils/request";
 
 import { Button, NavigationButton } from "$app/components/Button";
 import { PageListLayout } from "$app/components/Download/PageListLayout";
@@ -97,18 +97,33 @@ export const Layout = ({
   const handleResendReceipt = asyncVoid(async (purchaseId: string) => {
     setIsResendingReceipt(true);
     try {
-      await request({
+      const response = await request({
         method: "POST",
         url: Routes.resend_receipt_purchase_path(purchaseId),
         data: { download_token: token },
         accept: "json",
       });
+      if (!response.ok) throw new ResponseError();
       showAlert("Receipt resent", "success");
     } catch (e) {
       assertResponseError(e);
-      showAlert("Sorry, something went wrong. Please try again.", "error");
+      if (e instanceof RateLimitError && e.retryAfter) {
+        const minutes = Math.ceil(e.retryAfter / 60);
+        const wait = minutes >= 60 ? Math.ceil(minutes / 60) : minutes;
+        const unit = minutes >= 60 ? "hour" : "minute";
+        showAlert(
+          `You’ve reached the limit for this receipt. Try again in ${wait} ${unit}${wait === 1 ? "" : "s"}.`,
+          "error",
+        );
+      } else {
+        showAlert(
+          e instanceof RateLimitError ? e.message : "We couldn't resend your receipt. Please try again.",
+          "error",
+        );
+      }
+    } finally {
+      setIsResendingReceipt(false);
     }
-    setIsResendingReceipt(false);
   });
 
   const receiptPurchaseId = purchase?.receipt_purchase_id ?? purchase?.id;

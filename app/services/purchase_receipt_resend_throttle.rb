@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Bound buyer and seller resends of one receipt across IPs and sessions. Only authorized
-# requests reach this counter; a stranger with a purchase ID cannot spend the buyer's budget.
 class PurchaseReceiptResendThrottle
   LIMIT = 5
   WINDOW = 24.hours
@@ -15,20 +13,33 @@ class PurchaseReceiptResendThrottle
     end
   end
 
-  RESERVE_WINDOW = <<~LUA
-    local count = tonumber(redis.call('GET', KEYS[1]) or '0')
-    if count >= tonumber(ARGV[2]) then return {0, redis.call('TTL', KEYS[1])} end
-    count = redis.call('INCR', KEYS[1])
-    if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
-    return {1, redis.call('TTL', KEYS[1])}
+  RESERVE = <<~LUA
+    if redis.call('SCARD', KEYS[1]) >= tonumber(ARGV[2]) then
+      return math.max(1, redis.call('TTL', KEYS[1]))
+    end
+    redis.call('SADD', KEYS[1], ARGV[3])
+    if redis.call('SCARD', KEYS[1]) == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+    return 0
   LUA
 
-  def self.check!(purchase_id)
-    allowed, ttl = $redis.eval(
-      RESERVE_WINDOW,
-      keys: ["receipt_resend:purchase:#{purchase_id}"],
-      argv: [WINDOW.to_i, LIMIT],
-    )
-    raise Exceeded.new([ttl.to_i, 1].max) unless allowed.to_i == 1
+  def self.with_slot(purchase_id, actor:)
+    key = "receipt_resend:purchase:#{purchase_id}:#{actor}"
+    token = SecureRandom.uuid
+    ttl = $redis.eval(RESERVE, keys: [key], argv: [WINDOW.to_i, LIMIT, token])
+    raise Exceeded.new(ttl) unless ttl.zero?
+
+    begin
+      sent = yield
+    ensure
+      # A slow failed request must never release a slot from a newer window.
+      release(key, token, purchase_id) unless sent
+    end
   end
+
+  def self.release(key, token, purchase_id)
+    $redis.srem(key, token)
+  rescue *REDIS_TRANSPORT_ERRORS => e
+    ErrorNotifier.notify(e, purchase_id:)
+  end
+  private_class_method :release
 end

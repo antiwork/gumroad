@@ -1241,6 +1241,45 @@ describe PurchasesController, :vcr do
         expect(SendPurchaseReceiptJob.jobs.size).to eq(sent)
       end
 
+      it "keeps seller support available after a buyer reaches the limit" do
+        sign_out @product.user
+        redirect = create(:url_redirect, purchase: @purchase)
+        PurchaseReceiptResendThrottle::LIMIT.times do
+          post :resend_receipt, params: { id: @purchase.external_id, download_token: redirect.token }
+          expect(response).to have_http_status(:no_content)
+        end
+        post :resend_receipt, params: { id: @purchase.external_id, download_token: redirect.token }
+        expect(response).to have_http_status(:too_many_requests)
+        expect(response.parsed_body["retry_after"]).to be_positive
+
+        sign_in @product.user
+        post :resend_receipt, params: { id: @purchase.external_id }
+        expect(response).to have_http_status(:no_content)
+      end
+
+      it "keeps the original failure response if releasing the slot also fails" do
+        allow(ErrorNotifier).to receive(:notify)
+        allow(SendPurchaseReceiptJob).to receive(:perform_async).and_raise(RedisClient::CannotConnectError.new("unreachable"))
+        allow($redis).to receive(:srem).and_raise(RedisClient::CannotConnectError.new("unreachable"))
+
+        post :resend_receipt, params: { id: @purchase.external_id }
+
+        expect(response).to have_http_status(:service_unavailable)
+      end
+
+      it "releases the slot after each failed enqueue" do
+        allow(SendPurchaseReceiptJob).to receive(:perform_async).and_raise(RedisClient::CannotConnectError.new("unreachable"))
+        allow(ErrorNotifier).to receive(:notify)
+        PurchaseReceiptResendThrottle::LIMIT.times do
+          post :resend_receipt, params: { id: @purchase.external_id }
+          expect(response).to have_http_status(:service_unavailable)
+        end
+
+        allow(SendPurchaseReceiptJob).to receive(:perform_async).and_call_original
+        post :resend_receipt, params: { id: @purchase.external_id }
+        expect(response).to have_http_status(:no_content)
+      end
+
       it "reports and answers 503 when the enqueue cannot reach Redis" do
         error = RedisClient::CannotConnectError.new("unreachable")
         allow(SendPurchaseReceiptJob).to receive(:perform_async).and_raise(error)
@@ -1315,6 +1354,20 @@ describe PurchasesController, :vcr do
 
           expect(SendPurchaseReceiptJob).to have_enqueued_sidekiq_job(@gifter_purchase.id, true).on("critical")
           expect(SendPurchaseReceiptJob).to have_enqueued_sidekiq_job(@giftee_purchase.id, true).on("critical")
+        end
+
+        it "counts a sender receipt when the recipient enqueue fails" do
+          allow(ErrorNotifier).to receive(:notify)
+          allow(SendPurchaseReceiptJob).to receive(:perform_async).and_call_original
+          allow(SendPurchaseReceiptJob).to receive(:perform_async).with(@giftee_purchase.id, true).and_raise(RedisClient::CannotConnectError.new("unreachable"))
+          PurchaseReceiptResendThrottle::LIMIT.times do
+            post :resend_receipt, params: { id: @gifter_purchase.external_id }
+            expect(response).to have_http_status(:service_unavailable)
+          end
+
+          post :resend_receipt, params: { id: @gifter_purchase.external_id }
+          expect(response).to have_http_status(:too_many_requests)
+          expect(SendPurchaseReceiptJob.jobs.size).to eq(PurchaseReceiptResendThrottle::LIMIT)
         end
 
         context "when the product has stampable PDFs" do
