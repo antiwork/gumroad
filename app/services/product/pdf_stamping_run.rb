@@ -21,16 +21,27 @@ class Product::PdfStampingRun
     end
   end
 
-  def record_failure(product_id)
+  def record_failure(checked: [], skipped: [])
+    return if checked.empty? && skipped.empty?
+
     $redis.multi do |redis|
-      redis.sadd("#{@key}:failed", product_id)
-      redis.expire("#{@key}:failed", RETENTION.to_i)
+      { checked: checked, skipped: skipped }.each do |kind, ids|
+        next if ids.empty?
+
+        redis.sadd("#{@key}:#{kind}", ids)
+        redis.expire("#{@key}:#{kind}", RETENTION.to_i)
+      end
     end
     schedule_summary
   end
 
-  def finish(product_id, failed: false)
-    record_failure(product_id) if failed
+  def finish(product_id, failed: false, through_file_id: nil)
+    if failed
+      # The transaction rolled back. Only the disabled files in this batch still need an update.
+      files = ProductFile.alive.pdf.where(link_id: product_id).where.not(id: ProductFile.pdf_stamp_enabled)
+      files = files.where(id: ..through_file_id) if through_file_id
+      record_failure(skipped: files.ids)
+    end
     $redis.srem("#{@key}:pending", product_id)
   end
 
@@ -38,7 +49,15 @@ class Product::PdfStampingRun
     $redis.exists?("#{@key}:open") || $redis.scard("#{@key}:pending").positive?
   end
 
-  def failed_ids = $redis.smembers("#{@key}:failed").map(&:to_i)
+  # Turning stamping off resolves a failed check. Skipped files never had it turned on.
+  def failed_ids
+    checked = $redis.smembers("#{@key}:checked").map(&:to_i)
+    skipped = $redis.smembers("#{@key}:skipped").map(&:to_i)
+    files = ProductFile.alive.pdf
+    checks = files.where(id: checked).pdf_stamp_enabled.where(stampable_pdf: [false, nil])
+    updates = files.where(id: skipped).where.not(id: ProductFile.pdf_stamp_enabled.where(stampable_pdf: true))
+    checks.or(updates).distinct.pluck(:link_id)
+  end
 
   private
     def schedule_summary

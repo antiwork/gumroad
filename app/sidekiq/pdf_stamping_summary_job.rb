@@ -13,7 +13,6 @@ class PdfStampingSummaryJob
       return
     end
 
-    ids = run.failed_ids
-    ContactingCreatorMailer.account_pdf_stamping_failures(seller_id, ids).deliver_later(queue: "critical") if ids.any?
+    ContactingCreatorMailer.account_pdf_stamping_failures(seller_id, run_id).deliver_later(queue: "critical") if run.failed_ids.any?
   end
 end

@@ -489,14 +489,13 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "We were unable to remove a Discord member from your server"
   end
 
-  def account_pdf_stamping_failures(seller_id, product_ids)
+  def account_pdf_stamping_failures(seller_id, run_id)
     @seller = User.find_by(id: seller_id)
     return do_not_send unless @seller&.account_active?
 
     # A retry can finish while this email waits in the queue.
-    unresolved = ProductFile.alive.pdf.where(link_id: product_ids)
-      .where.not(id: ProductFile.pdf_stamp_enabled.where(stampable_pdf: true))
-    @products = @seller.products.visible.not_archived.where(id: unresolved.select(:link_id)).order(:id).to_a
+    ids = Product::PdfStampingRun.new(seller_id, run_id).failed_ids
+    @products = @seller.products.visible.not_archived.where(id: ids).order(:id).to_a
     return do_not_send if @products.empty?
 
     @subject = "We couldn't stamp some of your PDFs"

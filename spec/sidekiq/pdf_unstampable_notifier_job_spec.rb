@@ -15,10 +15,22 @@ describe PdfUnstampableNotifierJob do
       end
       allow(PdfStampingService).to receive(:can_stamp_file?).and_return(false)
 
-      products.each { described_class.new.perform(_1.id, false, true, _1.user_id, "same-run") }
+      products.each { described_class.new.perform(_1.id, false, true, _1.user_id, "same-run", _1.product_files.ids) }
 
       expect(PdfStampingSummaryJob.jobs.map { _1["args"].first }).to contain_exactly(product.user_id, separate.user_id)
       expect(Product::PdfStampingRun.new(product.user_id, "same-run").failed_ids).to contain_exactly(product.id, other.id)
+    end
+
+    it "ignores an earlier failure when the PDF enabled by this run passes" do
+      product.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true, stampable_pdf: false) }
+      changed = create(:readable_document, link: product, stampable_pdf: nil)
+      allow(PdfStampingService).to receive(:can_stamp_file?).and_return(true)
+
+      Product::StampAllPdfs.new(product).perform(run_id: "latest")
+      described_class.drain
+
+      expect(changed.reload.stampable_pdf).to be(true)
+      expect(PdfStampingSummaryJob.jobs).to be_empty
     end
 
     it "waits for later pages and queued updates before reporting failures" do
@@ -44,7 +56,8 @@ describe PdfUnstampableNotifierJob do
     it "reports a failed check when the notifier exhausts its retries" do
       run = Product::PdfStampingRun.new(product.user_id, "check-run")
       run.track(product.id)
-      job = { "args" => [product.id, false, true, product.user_id, "check-run"] }
+      product.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true, stampable_pdf: nil) }
+      job = { "args" => [product.id, false, true, product.user_id, "check-run", product.product_files.ids] }
 
       described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new)
 

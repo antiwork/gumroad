@@ -100,7 +100,7 @@ describe Products::PdfStampingController, type: :controller do
 
     post :create, params: { cursor: page["next_cursor"], run_id: page["run_id"] }, as: :json
 
-    expect(PdfUnstampableNotifierJob.jobs.map { _1["args"].last }).to eq([page["run_id"], page["run_id"]])
+    expect(PdfUnstampableNotifierJob.jobs.map { _1["args"].fetch(4) }).to eq([page["run_id"], page["run_id"]])
   end
 
   it "starts a new page before the next product would exceed the PDF budget" do
