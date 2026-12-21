@@ -29,12 +29,9 @@ module Mcp
     HEADER_MISMATCH = -32020
     UNSUPPORTED_PROTOCOL_VERSION = -32022
     TRANSPORT_ERROR_CODES = [HEADER_MISMATCH, UNSUPPORTED_PROTOCOL_VERSION].freeze
-    # While :mcp_cache_hints is off, a client fetches both results every time.
-    TOOLS_LIST_CACHE = { ttlMs: 0, cacheScope: "private" }.freeze
-    DISCOVER_CACHE = { ttlMs: 0, cacheScope: "public" }.freeze
-    # Both results change only with a deploy or a flag, so a client may reuse them for a while.
-    # Private, because this flag and the events capability are per seller: a shared cache would
-    # serve one seller's result to another.
+    # tools/list and server/discover change only with a deploy or a flag, so a client may reuse them
+    # for a while. Private, because the events capability follows a per-seller flag: a shared cache
+    # would serve one seller's result to another.
     CACHE_HINTS = { ttlMs: 5.minutes.in_milliseconds, cacheScope: "private" }.freeze
     # Mcp::Events follows ChatGPT's draft of the extension, which another client would misread.
     EVENTS_CONNECTOR = "chatgpt"
@@ -380,7 +377,7 @@ module Mcp
         if era == :modern
           case method
           when "server/discover" then discover_result
-          when "tools/list" then { tools: tools, **(cache_hints? ? CACHE_HINTS : TOOLS_LIST_CACHE) }
+          when "tools/list" then { tools: tools, **CACHE_HINTS }
           when "tools/call" then call_tool(params)
           else raise Error.new("Method not found: #{method}", code: -32601)
           end
@@ -402,19 +399,13 @@ module Mcp
       end
 
       def discover_result
-        cache = cache_hints? ? CACHE_HINTS : DISCOVER_CACHE
         {
           supportedVersions: supported_versions,
           capabilities:,
           _meta: { SERVER_INFO_META_KEY => SERVER_INFO },
           instructions: INSTRUCTIONS,
-          # The events capability follows a per-seller flag, so a result that carries it is the caller's own.
-          **(events_enabled? ? cache.merge(cacheScope: "private") : cache)
+          **CACHE_HINTS
         }
-      end
-
-      def cache_hints?
-        Feature.active?(:mcp_cache_hints, user)
       end
 
       def capabilities
