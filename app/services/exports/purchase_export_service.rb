@@ -36,6 +36,7 @@ class Exports::PurchaseExportService
     CardType::BANCONTACT => "Bancontact",
     CardType::PIX => "Pix",
     CardType::BLIK => "BLIK",
+    CardType::MB_WAY => "MB WAY",
     CardType::KLARNA => "Klarna",
     CardType::ALIPAY => "Alipay",
   }.freeze

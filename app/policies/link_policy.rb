@@ -64,6 +64,10 @@ class LinkPolicy < ApplicationPolicy
     update?
   end
 
+  def stamp_all_pdfs?
+    update?
+  end
+
   def remove_file?
     update?
   end
@@ -171,6 +175,8 @@ class LinkPolicy < ApplicationPolicy
         :start_time,
         :end_time,
       ],
+      weekly_availability_rules: [:day_of_week, :start_time, :end_time],
+      closed_weekly_dates: [],
       shipping_destinations: [
         :country_code,
         :one_item_rate_cents,

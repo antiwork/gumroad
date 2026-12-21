@@ -8,11 +8,11 @@ import { Button } from "$app/components/Button";
 import { Modal } from "$app/components/Modal";
 import { useProductEditContext } from "$app/components/ProductEdit/state";
 
-export type DisableDownloadsResult = { message: string; status: "success" | "info" | "danger" };
+import type { FileActionResult } from "./FileActionResult";
 
 // Writes through the server: the editor save carries only the files embedded in the version
 // being edited, so flipping local state would miss the rest of the product's files.
-export const DisableDownloadsForAllFiles = ({ onResult }: { onResult: (result: DisableDownloadsResult) => void }) => {
+export const DisableDownloadsForAllFiles = ({ onResult }: { onResult: (result: FileActionResult) => void }) => {
   const { updateProduct, uniquePermalink } = useProductEditContext();
   const [confirming, setConfirming] = React.useState(false);
   const [working, setWorking] = React.useState(false);

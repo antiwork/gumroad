@@ -21,6 +21,7 @@ class Order::PreparePaymentIntentService
   # Same reasoning as the Klarna message above: a Pix amount-window rejection is deterministic for
   # this cart, so telling the buyer to try again would send them in a loop.
   PIX_AMOUNT_INELIGIBLE_MESSAGE = "This order's total is outside the amount Pix supports. Please choose a different payment method (you have not been charged)."
+  MB_WAY_AMOUNT_INELIGIBLE_MESSAGE = "This order's total is outside the amount MB WAY supports. Please choose a different payment method (you have not been charged)."
   UPI_AUTOPAY_AMOUNT_INELIGIBLE_MESSAGE = "This membership's maximum recurring total exceeds the INR 15,000 UPI Autopay limit. Please choose a card instead (you have not been charged)."
   UPI_MANDATE_DESCRIPTION = "Gumroad membership"
   # Cross-border Pix: Stripe's default (`never`) marks the buyer up 3.5%. `always` keeps the
@@ -275,6 +276,7 @@ class Order::PreparePaymentIntentService
       return Checkout::PaymentMethodResolver::IN_ALPHA2 if Checkout::PaymentMethodResolver::IN_LOCKED_PAYMENT_METHOD_TYPES.include?(method_type)
       return Checkout::PaymentMethodResolver::BR_ALPHA2 if Checkout::PaymentMethodResolver::BR_LOCKED_PAYMENT_METHOD_TYPES.include?(method_type)
       return Checkout::PaymentMethodResolver::PL_ALPHA2 if Checkout::PaymentMethodResolver::PL_LOCKED_PAYMENT_METHOD_TYPES.include?(method_type)
+      return Checkout::PaymentMethodResolver::PT_ALPHA2 if Checkout::PaymentMethodResolver::PT_LOCKED_PAYMENT_METHOD_TYPES.include?(method_type)
 
       nil
     end
@@ -363,6 +365,29 @@ class Order::PreparePaymentIntentService
     def pix_amount_within_window?(presentment)
       presentment.presentment_total_cents >= Checkout::PaymentMethodResolver::PIX_MIN_BRL_CHARGE_CENTS &&
         amount_cents <= Checkout::PaymentMethodResolver::PIX_MAX_USD_CHARGE_CENTS
+    end
+
+    # MB WAY is a one-time EUR wallet with a 0.50–5,000 EUR transaction window.
+    # The browser filters the menu against its displayed total; this checks the
+    # final intent amount after tax and fees so a later increase cannot reach Stripe.
+    def block_mb_way_amount_outside_window(presentment)
+      return false unless @previewed_payment_method_type == Checkout::PaymentMethodResolver::MB_WAY_PAYMENT_METHOD_TYPE
+
+      if presentment.blank?
+        Rails.logger.error("MB WAY payment blocked for order #{order.id}: no EUR presentment record exists at prepare time")
+        cleanup_prepare_time_presentment_records
+        fail_purchases_with(GENERIC_CHARGE_ERROR)
+        return true
+      end
+
+      amount = presentment.presentment_total_cents
+      return false if amount.between?(Checkout::PaymentMethodResolver::MB_WAY_MIN_EUR_CHARGE_CENTS,
+                                      Checkout::PaymentMethodResolver::MB_WAY_MAX_EUR_CHARGE_CENTS)
+
+      Rails.logger.error("MB WAY payment blocked for order #{order.id}: charged amount #{amount} EUR cents is outside Stripe's window")
+      cleanup_prepare_time_presentment_records
+      fail_purchases_with(MB_WAY_AMOUNT_INELIGIBLE_MESSAGE)
+      true
     end
 
     # Apply UPI's cap to the renewal-aware maximum, not only today's discounted signup charge.
@@ -556,6 +581,7 @@ class Order::PreparePaymentIntentService
       # presentment knows the charged amount in. Any rows persisted above are cleaned up inside the
       # gate, since a blocked order never gets an intent for them to belong to.
       return if block_pix_amount_outside_window(presentment)
+      return if block_mb_way_amount_outside_window(presentment)
       return if block_upi_autopay_amount_outside_window(presentment)
       charge_intent = create_unconfirmed_intent(charge, presentment)
       if charge_intent.nil?
@@ -1220,6 +1246,16 @@ class Order::PreparePaymentIntentService
       # actually confirmed WITH Klarna never reaches here (block_klarna_final_amount_outside_window
       # already failed the order closed).
       method_types -= [Checkout::PaymentMethodResolver::KLARNA_PAYMENT_METHOD_TYPE] unless klarna_final_amount_within_window?
+
+      # A card buyer may have seen MB WAY before tax changed the final EUR amount. Remove an
+      # out-of-window method from the intent so Stripe still creates the card payment.
+      if intent_currency == Currency::EUR &&
+          !presentment&.presentment_total_cents&.between?(
+            Checkout::PaymentMethodResolver::MB_WAY_MIN_EUR_CHARGE_CENTS,
+            Checkout::PaymentMethodResolver::MB_WAY_MAX_EUR_CHARGE_CENTS
+          )
+        method_types -= [Checkout::PaymentMethodResolver::MB_WAY_PAYMENT_METHOD_TYPE]
+      end
 
       # The signed INR list carries UPI regardless of amount, but an over-cap UPI listing fails
       # CREATE for a card buyer too; the element already dropped UPI for this total.

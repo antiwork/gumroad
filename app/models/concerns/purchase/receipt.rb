@@ -55,11 +55,17 @@ module Purchase::Receipt
     SendLastPostJob.perform_async(id)
   end
 
+  def receipt_resend_enqueued?
+    @receipt_resend_enqueued == true
+  end
+
   def resend_receipt
+    @receipt_resend_enqueued = false
     if is_preorder_authorization
       CustomerMailer.preorder_receipt(preorder.id).deliver_later(queue: "critical", wait: 3.seconds)
     else
       SendPurchaseReceiptJob.perform_async(id, true)
+      @receipt_resend_enqueued = true
       # A gift can lack a linked giftee purchase; then there is no recipient receipt to send.
       giftee_purchase = gift&.giftee_purchase
       SendPurchaseReceiptJob.perform_async(giftee_purchase.id, true) if is_gift_sender_purchase && giftee_purchase.present?

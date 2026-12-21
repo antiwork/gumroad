@@ -58,6 +58,7 @@ class ProductFile < ApplicationRecord
   before_validation :set_filegroup
   after_commit :schedule_file_analyze, on: :create
   after_commit :stamp_existing_pdfs_if_needed, on: :update
+  attr_accessor :skip_individual_pdf_stamp_backfill
   # Extension is the classifier's signal for Fonts (gumroad-private#1788); a file attach/replace
   # is exactly when that signal can change, so reclassify here rather than only in the backfill.
   after_commit :classify_product_taxonomy_attributes, on: [:create, :update], if: -> { link_id.present? }
@@ -657,6 +658,7 @@ class ProductFile < ApplicationRecord
     def stamp_existing_pdfs_if_needed
       return if link.nil?
       return unless saved_change_to_pdf_stamp_enabled? && pdf_stamp_enabled?
+      return if skip_individual_pdf_stamp_backfill
 
       BackfillPdfStampsJob.perform_async(link.id)
     end

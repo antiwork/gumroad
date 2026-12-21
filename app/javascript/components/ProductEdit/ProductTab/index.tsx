@@ -39,6 +39,7 @@ import { ThumbnailEditor } from "$app/components/ProductEdit/ProductTab/Thumbnai
 import { TiersEditor } from "$app/components/ProductEdit/ProductTab/TiersEditor";
 import { VersionsEditor } from "$app/components/ProductEdit/ProductTab/VersionsEditor";
 import { WaitlistFormEmbed } from "$app/components/ProductEdit/ProductTab/WaitlistFormEmbed";
+import { WeeklyAvailabilityEditor } from "$app/components/ProductEdit/ProductTab/WeeklyAvailabilityEditor";
 import { RefundPolicySelector } from "$app/components/ProductEdit/RefundPolicy";
 import { hasPaidVariantPricing, useProductEditContext } from "$app/components/ProductEdit/state";
 import { ToggleSettingRow } from "$app/components/SettingRow";
@@ -364,6 +365,13 @@ export const ProductTab = () => {
                       </section>
                       <section className="grid gap-8 border-t border-border p-4 md:p-8">
                         <h2>Available hours</h2>
+                        <WeeklyAvailabilityEditor
+                          rules={product.weekly_availability_rules ?? []}
+                          closedDates={product.closed_weekly_dates ?? []}
+                          onRulesChange={(weekly_availability_rules) => updateProduct({ weekly_availability_rules })}
+                          onClosedDatesChange={(closed_weekly_dates) => updateProduct({ closed_weekly_dates })}
+                        />
+                        <h3>Specific dates</h3>
                         <AvailabilityEditor
                           availabilities={product.availabilities}
                           onChange={(availabilities) => updateProduct({ availabilities })}

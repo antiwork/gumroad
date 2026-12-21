@@ -131,11 +131,13 @@ import { useIsAboveBreakpoint } from "$app/components/useIsAboveBreakpoint";
 import { useRefToLatest } from "$app/components/useRefToLatest";
 import { WithTooltip } from "$app/components/WithTooltip";
 
-import { DisableDownloadsForAllFiles, type DisableDownloadsResult } from "./DisableDownloadsForAllFiles";
+import { DisableDownloadsForAllFiles } from "./DisableDownloadsForAllFiles";
+import type { FileActionResult } from "./FileActionResult";
 import { FileEmbed, FileEmbedConfig } from "./FileEmbed";
 import { PageLayoutMenu } from "./PageLayoutMenu";
 import { Page, PageTab, titleWithFallback } from "./PageTab";
 import { resolveCopiedFileEmbeds } from "./resolveCopiedFileEmbeds";
+import { StampAllPdfs } from "./StampAllPdfs";
 import { NodeVisibilityProvider } from "./useNodeVisibility";
 
 declare global {
@@ -877,7 +879,7 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
   }, [editor]);
 
   const [showUpsellModal, setShowUpsellModal] = React.useState(false);
-  const [disableDownloadsResult, setDisableDownloadsResult] = React.useState<DisableDownloadsResult | null>(null);
+  const [fileActionResult, setFileActionResult] = React.useState<FileActionResult | null>(null);
   const [showReviewModal, setShowReviewModal] = React.useState(false);
   const [copyFromOpen, setCopyFromOpen] = React.useState(false);
 
@@ -967,16 +969,16 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
         onChange={(e) => uploadFileInput(e.target)}
       />
       <div className="h-screen sm:h-full md:flex md:flex-col">
-        {disableDownloadsResult ? (
+        {fileActionResult ? (
           <div className="p-4 md:px-8">
-            <Alert role="status" variant={disableDownloadsResult.status}>
+            <Alert role="status" variant={fileActionResult.status}>
               <div className="flex flex-1 items-start gap-2">
-                <span className="flex-1">{disableDownloadsResult.message}</span>
+                <span className="flex-1">{fileActionResult.message}</span>
                 <button
                   type="button"
                   aria-label="Dismiss"
                   className="relative flex size-[1lh] shrink-0 cursor-pointer items-center justify-center text-muted all-unset before:absolute before:-inset-2 before:content-[''] hover:text-primary"
-                  onClick={() => setDisableDownloadsResult(null)}
+                  onClick={() => setFileActionResult(null)}
                 >
                   <X className="size-4" />
                 </button>
@@ -1046,7 +1048,8 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
                     onAddWebApp={webBuildPlayerEnabled ? () => setWebAppHistoryOpen(true) : null}
                   />
                 </PopoverMenuItem>
-                <DisableDownloadsForAllFiles onResult={setDisableDownloadsResult} />
+                <DisableDownloadsForAllFiles onResult={setFileActionResult} />
+                <StampAllPdfs onResult={setFileActionResult} />
                 {selectingExistingFiles ? (
                   <Modal
                     open

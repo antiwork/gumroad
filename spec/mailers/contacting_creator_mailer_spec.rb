@@ -2505,6 +2505,57 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "failed_ping_delivery" do
+    let(:endpoint) { "https://example.com/hook?token=private" }
+    let(:seller) { create(:user, notification_endpoint: endpoint) }
+    let(:purchase) { create(:free_purchase, seller:, link: create(:product, user: seller)) }
+    let(:failure) { create(:ping_delivery, user: seller, purchase:, post_url: endpoint, response_code: 403, succeeded: false) }
+
+    it "tells the seller where to inspect and test their endpoint without exposing its URL" do
+      mail = ContactingCreatorMailer.failed_ping_delivery(failure.id)
+
+      expect(mail.to).to eq([seller.email])
+      expect(mail.subject).to eq("We couldn't send a recent sale to your ping endpoint")
+      expect(mail.body.encoded).to include("Test your endpoint in Advanced settings")
+      expect(mail.body.encoded).not_to include(endpoint, "token=private")
+    end
+
+    it "does not send after the seller changes their endpoint" do
+      seller.update!(notification_endpoint: "https://new.example.com/hook")
+
+      expect(ContactingCreatorMailer.failed_ping_delivery(failure.id).message).to be_a(ActionMailer::Base::NullMail)
+    end
+
+    it "does not send after a successful ping to the same endpoint" do
+      failed_delivery_id = failure.id
+      create(:ping_delivery, user: seller, purchase:, post_url: endpoint)
+
+      expect(ContactingCreatorMailer.failed_ping_delivery(failed_delivery_id).message).to be_a(ActionMailer::Base::NullMail)
+    end
+
+    it "skips a pending warning after a successful test of the same endpoint" do
+      failed_delivery_id = failure.id
+      FailedPingDeliveryNotifier.reset_after_test(seller, endpoint, response_code: 204)
+
+      expect(ContactingCreatorMailer.failed_ping_delivery(failed_delivery_id).message).to be_a(ActionMailer::Base::NullMail)
+      expect(seller.ping_deliveries.last).to have_attributes(resource_name: "test", succeeded: true, response_code: 204)
+    end
+
+    it "sends once until a successful ping resets the incident" do
+      ContactingCreatorMailer.failed_ping_delivery(failure.id).deliver_now
+
+      expect($redis.get(RedisKey.failed_ping_delivery_notified(seller.id, endpoint))).to eq(FailedPingDeliveryNotifier::SENT)
+      expect(ContactingCreatorMailer.failed_ping_delivery(failure.id).message).to be_a(ActionMailer::Base::NullMail)
+    end
+
+    it "releases the claim when delivery fails" do
+      allow_any_instance_of(Mail::Message).to receive(:deliver).and_raise(StandardError, "transport down")
+
+      expect { ContactingCreatorMailer.failed_ping_delivery(failure.id).deliver_now }.to raise_error("transport down")
+      expect($redis.exists?(RedisKey.failed_ping_delivery_notified(seller.id, endpoint))).to be false
+    end
+  end
+
   describe "undeliverable_ping_subscription" do
     let(:seller) { create(:user) }
     let(:oauth_application) { create(:oauth_application, owner: seller, name: "Gumroad Store Agent") }
