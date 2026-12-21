@@ -1246,7 +1246,7 @@ describe OrdersController, :vcr do
 
         line = response.parsed_body["line_items"]["unique-id-0"]
         expect(line).not_to have_key("cart_retained")
-        expect(line["error_message"]).to include("Manage membership")
+        expect(line["error_message"]).to eq("The free trial isn't available with this email. Sign in to continue.")
       end
 
       it "remembers a guest's refused trial restart so the checkout quote shows the immediate charge" do
