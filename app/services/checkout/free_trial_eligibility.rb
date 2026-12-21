@@ -37,8 +37,9 @@ class Checkout::FreeTrialEligibility
       return :paid if proof == :trial_refused
     end
 
-    return :paid if subscription.overdue_for_charge?
-    yield subscription if block_given?
+    overdue = subscription.overdue_for_charge?
+    yield subscription, overdue if block_given?
+    return :paid if overdue
     return :covered if subscription.in_free_trial? || selection.nil?
 
     # Match UpdaterService's plan comparison. Downgrades take effect at renewal.

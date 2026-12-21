@@ -202,6 +202,17 @@ describe("getApplePayRecurringPaymentRequest", () => {
     ).toBeNull();
   });
 
+  it("counts today's payment when a fixed-length restart is overdue", () => {
+    const resumed = membership({
+      durationInMonths: 12,
+      restartSchedule: { payments_left: 2, next_charge_at: null, last_charge_at: null },
+    });
+    const request = getApplePayRecurringPaymentRequest([resumed], MANAGEMENT_URL);
+    expect(request?.regularBilling.recurringPaymentStartDate).toBeUndefined();
+    expect(request?.regularBilling.recurringPaymentEndDate).toEqual(new Date(2026, 3, 15));
+    expect(request?.billingAgreement).toContain("for 2 payments");
+  });
+
   it("adds a zero-amount trial line for a free trial membership", () => {
     const request = getApplePayRecurringPaymentRequest(
       [membership({ hasFreeTrial: true, price: 0, renewalPriceCents: 1_000 })],

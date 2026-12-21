@@ -344,6 +344,12 @@ describe CheckoutPresenter do
         expect(props.call(current)[:restart_schedule]).to eq(payments_left: 0, next_charge_at: nil, last_charge_at: nil)
         subscription.update!(charge_occurrence_count: 3)
         expect(props.call(current)[:restart_schedule]).to eq(payments_left: 2, next_charge_at: subscription.renews_at.iso8601, last_charge_at: subscription.reload.expected_final_charge_time.iso8601)
+
+        travel 2.months do
+          overdue = props.call(current)
+          expect(overdue[:restart_schedule]).to eq(payments_left: 2, next_charge_at: nil, last_charge_at: nil)
+          expect(overdue[:restart_without_charge]).to be_falsey
+        end
       end
 
       it "quotes no charge for a restart with time remaining and no new free trial" do

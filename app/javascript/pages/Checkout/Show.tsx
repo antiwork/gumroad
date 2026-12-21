@@ -527,7 +527,9 @@ const CheckoutIndexPage = () => {
           ? { numberOfInstallments: item.product.installment_plan.number_of_installments }
           : null,
         durationInMonths: item.product.duration_in_months,
-        ...(noChargeToday(item, state) && item.product.restart_schedule
+        ...(!state.isGift &&
+        item.product.restart_schedule &&
+        (noChargeToday(item, state) || !item.product.restart_schedule.next_charge_at)
           ? { restartSchedule: item.product.restart_schedule }
           : {}),
         recurrence: item.recurrence,
