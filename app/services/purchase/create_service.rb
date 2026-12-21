@@ -421,6 +421,10 @@ class Purchase::CreateService < Purchase::BaseService
 
       return nil unless restartable_subscription.present?
 
+      if params[:perceived_free_trial_duration].present?
+        return nil, "You weren't charged for this membership. To restart it, select Manage membership in your receipt."
+      end
+
       result = Subscription::RestartAtCheckoutService.new(
         subscription: restartable_subscription,
         product: product,
