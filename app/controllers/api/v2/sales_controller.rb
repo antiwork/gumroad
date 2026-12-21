@@ -188,7 +188,11 @@ class Api::V2::SalesController < Api::V2::BaseController
     shipment = purchase.shipment || Shipment.new(purchase:)
 
     if params.key?(:tracking_url)
-      shipment.tracking_url = string_param(:tracking_url)
+      unless params[:tracking_url].is_a?(String)
+        shipment.errors.add(:tracking_url, Shipment::VALID_TRACKING_LINK_MESSAGE)
+        return error_with_sale(shipment)
+      end
+      shipment.tracking_url = params[:tracking_url]
     end
 
     return error_with_sale(shipment) unless shipment.save
@@ -206,30 +210,17 @@ class Api::V2::SalesController < Api::V2::BaseController
       return error_with_sale(purchase)
     end
 
-    # The amount_cents param is denominated in the purchase's LISTED currency (the currency
-    # the product is priced/displayed in, displayed_price_currency_type) — NOT the buyer's
-    # presentment currency. Dividing by that currency's unit scaling factor turns it into a
-    # major-unit amount that Purchase#refunding_amount_cents (app/models/purchase.rb) scales
-    # back by the SAME listed currency and converts to canonical USD cents; for
-    # buyer-presentment purchases the refund path then separately derives the amount to send
-    # to Stripe in the buyer's currency via Purchase::PresentmentRefund
-    # (app/modules/purchase/refundable.rb, refund_and_save!). Listed-currency input is
-    # unambiguous today because the two denominations can never DIFFER while both being
-    # non-USD: buyer presentment (the card path) only applies to USD-priced products, and
-    # the local-method path that does charge in a non-USD currency (iDEAL/Bancontact in
-    # euros, UPI in rupees — see Checkout::BuyerCurrencyEligibility) either charges a
-    # product already priced in that same currency or converts from a USD-priced one. So
-    # the caller always sees one non-USD amount at most, and the listed currency is the
-    # only sensible reading of it. Once a product listed in one non-USD currency can be
-    # charged in a DIFFERENT non-USD presentment currency (see gumroad-private#1321), a
-    # caller reading the buyer's receipt could reasonably send the presentment amount
-    # instead, and this line would silently misinterpret it — the API contract ("amount is
-    # in the listed currency") would need to be made explicit or the param re-specified.
-    if params[:amount_cents].present? && scalar_param(:amount_cents).nil?
-      purchase.errors.add(:base, "Invalid amount.")
-      return error_with_sale(purchase)
+    # Only an omitted amount requests a full refund. Rails also treats empty collections as blank.
+    if params.key?(:amount_cents)
+      cents = refund_amount_cents
+      unless cents&.positive? && cents.to_f.finite?
+        purchase.errors.add(:base, "Invalid amount.")
+        return error_with_sale(purchase)
+      end
+
+      # The API uses the listed currency, even when the buyer paid in another currency.
+      amount = cents / unit_scaling_factor(purchase.displayed_price_currency_type).to_f
     end
-    amount = scalar_param(:amount_cents).to_i / unit_scaling_factor(purchase.displayed_price_currency_type).to_f if params[:amount_cents].present?
 
     if purchase.refund!(refunding_user_id: current_resource_owner.id, amount:)
       success_with_sale(purchase.as_json(version: 2, include_buyer_presentment: true, include_url_params: true))
@@ -284,10 +275,18 @@ class Api::V2::SalesController < Api::V2::BaseController
       value if value.is_a?(String)
     end
 
-    # The refund amount may arrive as a JSON number or a string.
     def scalar_param(key)
       value = params[key]
       value if value.is_a?(String) || value.is_a?(Integer)
+    end
+
+    def refund_amount_cents
+      value = params[:amount_cents]
+      case value
+      when Integer then value
+      when Float then value.to_i if value.finite? && value == value.to_i
+      when String then value.to_i if value.strip.match?(/\A[+-]?\d+\z/)
+      end
     end
 
     # The timeout is a query guard, not the point of the request: a stalled read uses the same

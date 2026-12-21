@@ -1311,14 +1311,14 @@ describe Api::V2::SalesController do
         }.as_json)
       end
 
-      it "ignores a non-scalar tracking_url instead of raising" do
-        @params.merge!(tracking_url: ["https://example.com/track"])
+      it "rejects a list without changing the existing shipment" do
+        shipment = @purchase.create_shipment!(tracking_url: "https://example.com/original")
 
-        put :mark_as_shipped, params: @params
+        put :mark_as_shipped, params: @params.merge(tracking_url: ["https://example.com/track"])
 
-        expect(response.parsed_body["success"]).to eq true
-        expect(@purchase.reload.shipment.shipped?).to eq true
-        expect(@purchase.shipment.tracking_url).to eq nil
+        expect(response.parsed_body).to eq({ "success" => false, "message" => "Tracking URL #{Shipment::VALID_TRACKING_LINK_MESSAGE}" })
+        expect(shipment.reload.shipped?).to be false
+        expect(shipment.tracking_url).to eq "https://example.com/original"
       end
 
       it "rejects tracking values that are not full URLs" do
@@ -1366,6 +1366,31 @@ describe Api::V2::SalesController do
       it "the response is 403 forbidden for incorrect scope" do
         put :mark_as_shipped, params: @params
         expect(response.code).to eq "403"
+      end
+    end
+  end
+
+  describe "PUT 'refund' with a JSON amount" do
+    before do
+      token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "edit_sales")
+      @params = { id: @purchase.external_id, access_token: token.token }
+    end
+
+    it "accepts a JSON number that represents whole cents" do
+      expect_any_instance_of(Purchase).to receive(:refund!).with(refunding_user_id: @seller.id, amount: 19.99).and_return(true)
+
+      put :refund, params: @params.merge(amount_cents: 1999.0), as: :json
+
+      expect(response.parsed_body["success"]).to be true
+    end
+
+    [[], {}, false, nil, "", "100x", 19.5, 0.0, "0", -1].each do |amount|
+      it "rejects #{amount.inspect} without calling refund!" do
+        expect_any_instance_of(Purchase).not_to receive(:refund!)
+
+        put :refund, params: @params.merge(amount_cents: amount), as: :json
+
+        expect(response.parsed_body).to eq({ "success" => false, "message" => "Invalid amount." })
       end
     end
   end
@@ -1493,6 +1518,7 @@ describe Api::V2::SalesController do
         it "does nothing if refund amount is negative" do
           expect(@purchase.refunded?).to be false
 
+          expect_any_instance_of(Purchase).not_to receive(:refund!)
           put :refund, params: @params.merge(amount_cents: -1)
 
           @purchase.reload
@@ -1502,7 +1528,7 @@ describe Api::V2::SalesController do
 
           expect(response.parsed_body).to eq({
             success: false,
-            message: Purchase::Refundable::PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE
+            message: "Invalid amount."
           }.as_json)
         end
 
