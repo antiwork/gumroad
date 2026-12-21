@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { Card, CardContent } from "$app/components/ui/Card";
+import { DefinitionList } from "$app/components/ui/DefinitionList";
 
 type Voucher = {
   entity: string | null;
@@ -30,30 +31,28 @@ export default function Multibanco({ voucher }: { voucher: Voucher }) {
           Use these details in your online banking app or at a Multibanco ATM. Your purchase will be delivered after
           your payment is confirmed.
         </p>
-        <dl className="mt-4 grid gap-3">
+        <DefinitionList className="mt-4 gap-y-3">
           {Boolean(voucher.entity) && (
-            <div>
+            <>
               <dt>Entity</dt>
               <dd className="font-semibold">{voucher.entity}</dd>
-            </div>
+            </>
           )}
           {Boolean(voucher.reference) && (
-            <div>
+            <>
               <dt>Reference</dt>
               <dd className="font-semibold">{voucher.reference}</dd>
-            </div>
+            </>
           )}
-          <div>
-            <dt>Amount</dt>
-            <dd className="font-semibold">{amount}</dd>
-          </div>
+          <dt>Amount</dt>
+          <dd className="font-semibold">{amount}</dd>
           {Boolean(expiresAt) && (
-            <div>
+            <>
               <dt>Pay by</dt>
               <dd className="font-semibold">{expiresAt}</dd>
-            </div>
+            </>
           )}
-        </dl>
+        </DefinitionList>
         {Boolean(voucher.hosted_url) && (
           <p className="mt-4">
             <a href={voucher.hosted_url ?? undefined} target="_blank" rel="noopener noreferrer">
