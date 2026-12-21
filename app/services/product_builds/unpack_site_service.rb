@@ -59,6 +59,7 @@ class ProductBuilds::UnpackSiteService
   # order of magnitude of headroom for the extras real zips carry while still bounding the memory a
   # hostile archive can make the worker hold.
   ARCHIVE_METADATA_BYTE_BUDGET = 8.megabytes
+  LOCAL_METADATA_BYTE_BUDGET = ARCHIVE_METADATA_BYTE_BUDGET
   # What rubyzip reads from the archive at a time. A chunk runs past the entry that asked for it, so
   # it is also what each entry costs the read budget below.
   ARCHIVE_READ_CHUNK = 32_768
@@ -294,6 +295,7 @@ class ProductBuilds::UnpackSiteService
       file.seek(offset)
       entries = 0
       metadata_bytes = 0
+      local_budget = ReadBudget.new(LOCAL_METADATA_BYTE_BUDGET)
 
       while entries < declared_entries
         header = file.read(CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE)
@@ -317,7 +319,7 @@ class ProductBuilds::UnpackSiteService
         # bytes from both headers before giving the seller's archive to it.
         normalize_entry_name(name, directory: name.end_with?("/"))
         fields = extra_fields(extra)
-        check_local_entry(file, local_header_offset(header, fields))
+        check_local_entry(file, local_header_offset(header, fields), local_budget)
       end
 
       entries
@@ -333,6 +335,8 @@ class ProductBuilds::UnpackSiteService
 
         id, length = extra[offset, 4].unpack("vv")
         raise UnpackError, UNREADABLE_ARCHIVE if offset + 4 + length > extra.bytesize
+
+        raise UnpackError, UNREADABLE_ARCHIVE if id == ZIP64_EXTRA_FIELD_ID && fields.key?(id)
 
         fields[id] ||= extra[offset + 4, length]
         offset += 4 + length
@@ -354,15 +358,17 @@ class ProductBuilds::UnpackSiteService
       offset.unpack1("Q<")
     end
 
-    def check_local_entry(file, offset)
+    def check_local_entry(file, offset, budget)
       directory_position = file.pos
       raise UnpackError, UNREADABLE_ARCHIVE if offset >= file.size || offset + LOCAL_ENTRY_FIXED_SIZE > file.size
 
       file.seek(offset)
+      budget.add(LOCAL_ENTRY_FIXED_SIZE)
       header = file.read(LOCAL_ENTRY_FIXED_SIZE)
       raise UnpackError, UNREADABLE_ARCHIVE unless header&.start_with?(LOCAL_ENTRY_SIGNATURE)
 
       name_length, extra_length = header[LOCAL_NAME_LENGTH_FIELD, 4].unpack("vv")
+      budget.add(name_length + extra_length)
       raise UnpackError, UNREADABLE_ARCHIVE if file.pos + name_length + extra_length > file.size
 
       name = file.read(name_length)

@@ -154,6 +154,26 @@ describe ProductBuilds::UnpackSiteService do
       expect(body_of("#{site_prefix}/index.html")).to eq("<html>game</html>")
     end
 
+    it "counts local header bytes across all entries before opening the zip" do
+      upload_zip({ "index.html" => "Home", "other.html" => "Page" })
+      stub_const("ProductBuilds::UnpackSiteService::LOCAL_METADATA_BYTE_BUDGET", 70)
+      expect(Zip::File).not_to receive(:open_buffer)
+
+      expect { described_class.perform(build) }.to raise_error(described_class::UnpackError, /reads more of its own bytes/)
+      expect(site_keys).to be_empty
+    end
+
+    it "allows ZIP64 signature bytes in a classic zip comment" do
+      bytes = zip_bytes({ "index.html" => "Home" })
+      comment = described_class::ZIP64_EOCD_SIGNATURE + described_class::ZIP64_EOCD_LOCATOR_SIGNATURE
+      bytes[-2, 2] = [comment.bytesize].pack("v") + comment
+      s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: bytes)
+
+      described_class.perform(build)
+
+      expect(site_keys).to eq(["#{site_prefix}/index.html"])
+    end
+
     it "unpacks a zip that wraps the site in a single folder, as `zip -r game.zip game/` produces" do
       upload_zip({
                    "game/index.html" => "<html>wrapped</html>",
