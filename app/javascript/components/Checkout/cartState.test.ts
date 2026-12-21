@@ -114,6 +114,16 @@ describe("freeTrialChanges", () => {
     product: { ...product, permalink, free_trial: freeTrial },
   });
 
+  it("asks before a covered restart becomes a paid restart", () => {
+    const paid = line("studio", null);
+    const covered = { ...paid, product: { ...paid.product, restart_without_charge: true } };
+    const before = { items: [covered], discountCodes: [] };
+    const after = withSavedFreeTrialEligibility(before, { items: [paid], discountCodes: [] });
+
+    expect(after.items[0]?.product.restart_without_charge).toBeFalsy();
+    expect(freeTrialChanges(before, after).withdrawn).toEqual(["studio "]);
+  });
+
   it("names the lines that lost a trial and the ones that got it back, and no others", () => {
     const before = { items: [line("lost", trial), line("back", null), line("kept", trial)], discountCodes: [] };
     const after = {

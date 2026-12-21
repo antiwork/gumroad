@@ -13,15 +13,20 @@ class Checkout::FreeTrialEligibility
     restartable_subscription(product:, buyer:, email:).nil?
   end
 
-  # The checkout quote, shown before anything is paid. A guest's typed email alone must not
-  # change it, or anyone could test addresses for past membership one cart save at a time. So a
-  # guest loses the trial in the quote only when the manage-membership cookie proves the lapsed
-  # membership is theirs; any other guest is refused at purchase (see `unverified_guest_restart?`).
-  def self.quote_available?(product:, buyer:, email:, force_new_subscription: false, manage_cookie_verifier: nil)
-    return available?(product:, buyer:, email:, force_new_subscription:) if buyer.present?
-    return false unless product.free_trial_enabled?
+  # A typed email alone must not reveal a previous membership.
+  def self.quote(product:, buyer:, email:, force_new_subscription: false, manage_cookie_verifier: nil)
+    return :paid unless product.free_trial_enabled?
+    return :trial if buyer.present? && force_new_subscription
+    return :trial if buyer.blank? && manage_cookie_verifier.nil?
 
-    !verified_guest_subscription?(product:, email:, manage_cookie_verifier:)
+    subscription = restartable_subscription(product:, buyer:, email:)
+    return :trial unless subscription && (buyer.present? || manage_cookie_verifier.call(subscription))
+
+    subscription.overdue_for_charge? ? :paid : :covered
+  end
+
+  def self.quote_available?(**args)
+    quote(**args) == :trial
   end
 
   # A guest whose email matches a restartable membership but who has not proved it is theirs.

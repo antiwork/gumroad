@@ -43,6 +43,7 @@ import {
   CrossSell,
   findCartItem,
   freeTrialChanges,
+  noChargeToday,
   freeTrialLineKey,
   getDiscountedPrice,
   withSavedFreeTrialEligibility,
@@ -189,7 +190,7 @@ const paymentLaneCartKeyFor = (cart: CartState) =>
         item.recurrence ?? "",
         item.pay_in_installments,
         item.product.is_preorder,
-        item.product.free_trial !== null,
+        noChargeToday(item, false),
         item.product.native_type,
         item.product.currency_code,
       ].join(":"),
@@ -510,9 +511,9 @@ const CheckoutIndexPage = () => {
           customFields: custom_fields,
         })),
         testPurchase: user ? item.product.creator.id === user.id : false,
-        requirePayment: !!item.product.free_trial && price > 0,
+        requirePayment: noChargeToday(item, false) && price > 0,
         quantity: item.quantity,
-        hasFreeTrial: !!item.product.free_trial,
+        hasFreeTrial: noChargeToday(item, false),
         hasTippingEnabled: item.product.has_tipping_enabled,
         isPreorder: item.product.is_preorder,
         price: convertToUSD(item, price),
@@ -564,7 +565,7 @@ const CheckoutIndexPage = () => {
     isGift
       ? []
       : cart.items.filter(
-          (item) => item.product.free_trial === null && unconfirmedTrialRestartsRef.current.has(freeTrialLineKey(item)),
+          (item) => !noChargeToday(item, false) && unconfirmedTrialRestartsRef.current.has(freeTrialLineKey(item)),
         );
 
   // The cart stays editable while the charge request is in flight — the Edit and Remove
@@ -738,6 +739,7 @@ const CheckoutIndexPage = () => {
               priceId:
                 item.product.recurrences?.enabled.find(({ recurrence }) => item.recurrence === recurrence)?.id ?? null,
               perceivedFreeTrialDuration: item.product.free_trial?.duration ?? null,
+              restartWithoutCharge: !isGift && !!item.product.restart_without_charge,
               variants: item.option_id ? [item.option_id] : [],
               callStartTime: item.call_start_time,
               payInInstallments: item.pay_in_installments,

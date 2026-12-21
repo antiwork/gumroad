@@ -42,6 +42,7 @@ export type Product = {
   free_trial: FreeTrial | null;
   // The product setting stays true when this buyer's lapsed membership makes the trial unavailable.
   free_trial_enabled?: boolean;
+  restart_without_charge?: boolean;
   // Either an SKU or a variant from the user's first alive variant_category
   options: (Option & { upsell_offered_variant_id: string | null })[];
   recurrences: Recurrences | null;
@@ -181,40 +182,45 @@ export const withRefreshedExchangeRates = (cart: CartState, refreshedRates: Read
   });
   return items.some((item, index) => item !== cart.items[index]) ? { ...cart, items } : cart;
 };
-export const hasFreeTrial = (item: CartItem, isGift: boolean) => item.product.free_trial && !isGift;
+export const noChargeToday = (item: CartItem, isGift: boolean) =>
+  !isGift && (!!item.product.free_trial || !!item.product.restart_without_charge);
 
 // The cart save re-quotes trial eligibility after the buyer enters an email. Keep the buyer's
 // unsaved choices and restart token; only the server's trial answer may replace this field.
 export const freeTrialLineKey = (item: CartItem) => `${item.product.permalink} ${item.option_id ?? ""}`;
 export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartState): CartState => {
   if (!Array.isArray(savedCart.items)) return cart;
-  const savedTrials = new Map(savedCart.items.map((item) => [freeTrialLineKey(item), item.product.free_trial]));
+  const savedProducts = new Map(savedCart.items.map((item) => [freeTrialLineKey(item), item.product]));
   const items = cart.items.map((item) => {
-    const savedTrial = savedTrials.get(freeTrialLineKey(item));
-    if (savedTrial === undefined) return item;
-    const currentTrial = item.product.free_trial;
-    if (savedTrial === null && currentTrial === null) return item;
+    const saved = savedProducts.get(freeTrialLineKey(item));
+    if (saved?.free_trial === undefined) return item;
     if (
-      savedTrial &&
-      currentTrial &&
-      savedTrial.duration.amount === currentTrial.duration.amount &&
-      savedTrial.duration.unit === currentTrial.duration.unit
+      saved.free_trial?.duration.amount === item.product.free_trial?.duration.amount &&
+      saved.free_trial?.duration.unit === item.product.free_trial?.duration.unit &&
+      !!saved.restart_without_charge === !!item.product.restart_without_charge
     )
       return item;
-    return { ...item, product: { ...item.product, free_trial: savedTrial } };
+    return {
+      ...item,
+      product: {
+        ...item.product,
+        free_trial: saved.free_trial,
+        restart_without_charge: !!saved.restart_without_charge,
+      },
+    };
   });
   return items.some((item, index) => item !== cart.items[index]) ? { ...cart, items } : cart;
 };
 
 // Which lines a trial answer changed: a trial the buyer was shown and lost, or one that came back.
 export const freeTrialChanges = (before: CartState, after: CartState) => {
-  const trialsBefore = new Map(before.items.map((item) => [freeTrialLineKey(item), item.product.free_trial !== null]));
+  const trialsBefore = new Map(before.items.map((item) => [freeTrialLineKey(item), noChargeToday(item, false)]));
   const withdrawn: string[] = [];
   const restored: string[] = [];
   for (const item of after.items) {
     const key = freeTrialLineKey(item);
     const hadTrial = trialsBefore.get(key);
-    if (hadTrial === undefined || hadTrial === (item.product.free_trial !== null)) continue;
+    if (hadTrial === undefined || hadTrial === noChargeToday(item, false)) continue;
     (hadTrial ? withdrawn : restored).push(key);
   }
   return { withdrawn, restored };
@@ -239,7 +245,7 @@ export const cartItemsForRetry = (lines: { item: CartItem; result: LineItemResul
       // The error response can include the public trial. Only a fresh cart quote can restore it.
       product:
         updated?.product && item.product.free_trial_enabled && !item.product.free_trial
-          ? { ...updated.product, free_trial: null }
+          ? { ...updated.product, free_trial: null, restart_without_charge: !!item.product.restart_without_charge }
           : (updated?.product ?? item.product),
       quantity: updated?.quantity || item.quantity,
       accepted_offer: offerRefused ? null : (item.accepted_offer ?? null),

@@ -683,11 +683,11 @@ class Checkout::StripePaymentPresenter
           pay_in_installments: cart_product.pay_in_installments,
           offers_installment_plan: product.installment_plan.present?,
           is_preorder: product.is_in_preorder_state,
-          has_free_trial: Checkout::FreeTrialEligibility.quote_available?(
+          has_free_trial: Checkout::FreeTrialEligibility.quote(
             product:, buyer:, email:,
             force_new_subscription: force_new_subscription_product_ids.include?(product.external_id),
             manage_cookie_verifier:
-          ),
+          ) != :paid,
           offers_free_trial: product.free_trial_enabled?,
           is_physical: product.is_physical || product.require_shipping?,
           native_type: product.native_type,
@@ -716,7 +716,7 @@ class Checkout::StripePaymentPresenter
           pay_in_installments: checkout_product[:pay_in_installments],
           offers_installment_plan: product[:installment_plan].present?,
           is_preorder: product[:is_preorder],
-          has_free_trial: product[:free_trial].present?,
+          has_free_trial: product[:free_trial].present? || product[:restart_without_charge] == true,
           # free_trial is omitted for a buyer who cannot get the trial (a lapsed member), so
           # the product's own setting decides the listed-currency lane, matching the charge gate.
           offers_free_trial: product[:free_trial_enabled] || product[:free_trial].present?,

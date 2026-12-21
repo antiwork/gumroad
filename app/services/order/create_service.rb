@@ -533,7 +533,7 @@ class Order::CreateService
       # Purchase::CreateService as a service-level param (used to record the client-confirm lane in
       # payment-flow analytics) instead of being treated as a Purchase attribute.
       additional_params = purchase_params.extract!(
-        :is_gift, :price_id, :wallet_type, :payment_details_source, :confirmation_token, :perceived_free_trial_duration, :accepted_offer,
+        :is_gift, :price_id, :wallet_type, :payment_details_source, :confirmation_token, :perceived_free_trial_duration, :restart_without_charge, :accepted_offer,
         :cart_items, :variants, :bundle_products, :custom_fields, :tip_cents, :call_start_time,
         :pay_in_installments
       )

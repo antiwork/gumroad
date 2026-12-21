@@ -159,7 +159,7 @@ class CheckoutPresenter
     force_new_subscription = logged_in_user.present? && ActiveModel::Type::Boolean.new.cast(
       cart_item[:force_new_subscription] || force_new_subscription_product_ids.include?(product.external_id)
     )
-    free_trial_available = Checkout::FreeTrialEligibility.quote_available?(
+    trial_quote = Checkout::FreeTrialEligibility.quote(
       product:, buyer: logged_in_user, email: buyer_email, force_new_subscription:, manage_cookie_verifier:
     )
 
@@ -176,7 +176,8 @@ class CheckoutPresenter
         is_quantity_enabled: product.quantity_enabled,
         quantity_remaining: product.remaining_for_sale_count,
         free_trial_enabled: product.free_trial_enabled?,
-        free_trial: free_trial_available ? {
+        restart_without_charge: trial_quote == :covered,
+        free_trial: trial_quote == :trial ? {
           duration: {
             unit: product.free_trial_duration_unit,
             amount: product.free_trial_duration_amount

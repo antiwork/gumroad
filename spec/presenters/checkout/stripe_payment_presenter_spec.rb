@@ -787,7 +787,10 @@ describe Checkout::StripePaymentPresenter do
                       is_original_subscription_purchase: true, is_free_trial_purchase: true,
                       price_cents: product.price_cents,
                       variant_attributes: product.tiers.to_a)
-    subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, cancelled_by_buyer: true)
+    subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, cancelled_by_buyer: true, free_trial_ends_at: 2.days.from_now)
+
+    expect(stripe_payment_props(cart:, buyer:)[:elements_options][:stripe_elements_mode]).to eq("setup")
+    subscription.update!(free_trial_ends_at: 1.day.ago)
 
     expect(stripe_payment_props(cart:, buyer:)[:elements_options][:stripe_elements_mode]).to eq("payment")
     expect(stripe_payment_props(cart:, buyer:, force_new_subscription_product_ids: [product.external_id])[:elements_options][:stripe_elements_mode]).to eq("setup")

@@ -1737,6 +1737,14 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.queryByText("We'll email you a reminder 1 day before each renewal.")).not.toBeNull();
   });
 
+  it("shows no charge today without promising a second free trial", () => {
+    const view = renderCheckout(buildState(), membershipCart({}, { restart_without_charge: true }));
+
+    expect(view.getByText("No charge until your next renewal.")).not.toBeNull();
+    expect(view.queryByText(/free trial/iu)).toBeNull();
+    expect(view.getByLabelText("Price").textContent).toMatch(/\$0/u);
+  });
+
   it("names the trial-ending email when the item starts with a free trial", () => {
     const view = renderCheckout(
       buildState(),

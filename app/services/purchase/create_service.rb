@@ -106,6 +106,11 @@ class Purchase::CreateService < Purchase::BaseService
         end
       end
 
+      # A no-charge restart must never fall through to a new paid purchase.
+      if params[:restart_without_charge]
+        raise Purchase::PurchaseInvalid, "This membership has changed. Refresh the page to see your price."
+      end
+
       if purchase.offer_code&.minimum_amount_cents.present?
         valid_items = params[:cart_items]
         valid_items = if purchase.offer_code.universal
@@ -419,6 +424,10 @@ class Purchase::CreateService < Purchase::BaseService
         Subscription.restartable_for_product_and_email(product:, email: purchase_params[:email])
 
       return nil unless restartable_subscription.present?
+
+      if params[:restart_without_charge] && restartable_subscription.overdue_for_charge?
+        raise Purchase::PurchaseInvalid, "Your previous membership period has ended. Refresh the page to see your price."
+      end
 
       result = Subscription::RestartAtCheckoutService.new(
         subscription: restartable_subscription,

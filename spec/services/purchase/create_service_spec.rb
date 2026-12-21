@@ -5520,6 +5520,27 @@ describe Purchase::CreateService, :vcr do
           membership_product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
         end
 
+        it "passes the zero due today to the updater for a covered restart", vcr: { cassette_name: setup_cassette } do
+          allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(false)
+          updater = instance_double(Subscription::UpdaterService, perform: { success: true })
+          expect(Subscription::UpdaterService).to receive(:new).with(
+            hash_including(params: hash_including(perceived_upgrade_price_cents: 0))
+          ).and_return(updater)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: restart_params.merge(restart_without_charge: true), buyer:).perform
+
+          expect(error).to be_nil
+        end
+
+        it "stops a restart when its no-charge quote expires", vcr: { cassette_name: setup_cassette } do
+          allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(true)
+          expect(Subscription::UpdaterService).not_to receive(:new)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: restart_params.merge(restart_without_charge: true), buyer:).perform
+
+          expect(error).to include("Refresh the page")
+        end
+
         it "refuses a stale trial quote before a restart can charge the member", vcr: { cassette_name: setup_cassette } do
           quoted_trial = restart_params.merge(perceived_free_trial_duration: { amount: 1, unit: "week" })
           quoted_trial[:purchase][:perceived_price_cents] = 0
