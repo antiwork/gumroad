@@ -751,6 +751,7 @@ const ProductEditPage = (props: Props) => {
       setSaving(true);
       const response = await saveProduct(props.unique_permalink, props.id, productSent, currencyType, {
         keepAllFiles: conflictResolution?.choice === "keep_version",
+        storedFileIds: storedFileIdsRef.current,
         lastSavedCustomPermalink: lastSavedProductRef.current.custom_permalink,
         lastSavedCustomizablePrice: lastSavedProductRef.current.customizable_price,
         lastSavedPriceCents: lastSavedProductRef.current.price_cents,
@@ -839,8 +840,12 @@ const ProductEditPage = (props: Props) => {
       });
       setFileIdMappings((previous) => ({ ...previous, ...response.file_id_mappings }));
       // A file the save named by an id this product already has is kept without a mapping.
-      for (const file of filesSentBySave(productSent))
-        storedFileIdsRef.current.add(response.file_id_mappings?.[file.id] ?? file.id);
+      const sentStampSettings = new Map<string, boolean>();
+      for (const file of filesSentBySave(productSent)) {
+        const id = response.file_id_mappings?.[file.id] ?? file.id;
+        storedFileIdsRef.current.add(id);
+        if (file.pdf_stamp_changed) sentStampSettings.set(id, file.pdf_stamp_enabled);
+      }
       setRichContentRemovedFileEmbedIds(response.rich_content_removed_file_embed_ids ?? {});
       updateProduct((current) => {
         applyCanonicalIds(current, response, sentPagesById);
@@ -866,6 +871,11 @@ const ProductEditPage = (props: Props) => {
         // The marker this request carried is spent. A description edited while
         // the save was in flight was not part of it, so its marker stays.
         if (current.description === productSent.description) current.description_changed = false;
+        if (sentStampSettings.size > 0) {
+          current.files = current.files.map((file) =>
+            sentStampSettings.get(file.id) === file.pdf_stamp_enabled ? { ...file, pdf_stamp_changed: false } : file,
+          );
+        }
       });
 
       const sentPages = allScopedRichContentPages(productSent).map(({ page }) => page);
