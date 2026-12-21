@@ -662,7 +662,8 @@ const ProductEditPage = (props: Props) => {
   const [richContentIdMappings, setRichContentIdMappings] = React.useState<Record<string, string>>({});
   const [fileIdMappings, setFileIdMappings] = React.useState<Record<string, string>>({});
   // Every file the server has stored for this product: the loaded ones and each file a save sent,
-  // under the id the save mapped it to. Append-only: a second copy of a library file maps the same id.
+  // under the id the save mapped it to, less the ones a save deleted. A second copy of a library file
+  // maps the same id.
   const storedFileIdsRef = React.useRef(new Set(props.product.files.map((file) => file.id)));
   const [richContentRemovedFileEmbedIds, setRichContentRemovedFileEmbedIds] = React.useState<Record<string, string[]>>(
     {},
@@ -846,6 +847,12 @@ const ProductEditPage = (props: Props) => {
         storedFileIdsRef.current.add(id);
         if (file.pdf_stamp_changed) sentStampSettings.set(id, file.pdf_stamp_enabled);
       }
+      // The rows this save deleted are gone. A file restored (undo) while it ran is stored anew by the
+      // next save, so that save must send its stamp setting like a new upload's.
+      const keptFileIds = new Set(
+        productSent.files.filter((file) => file.status.type !== "removed").map((file) => file.id),
+      );
+      for (const id of spentFileIds) if (!keptFileIds.has(id)) storedFileIdsRef.current.delete(id);
       setRichContentRemovedFileEmbedIds(response.rich_content_removed_file_embed_ids ?? {});
       updateProduct((current) => {
         applyCanonicalIds(current, response, sentPagesById);
