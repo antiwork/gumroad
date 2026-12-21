@@ -638,8 +638,7 @@ describe("checkout free trial withdrawn by a later quote", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pay" }));
     await act(() => vi.advanceTimersByTimeAsync(0));
   };
-  const question =
-    "The free trial does not apply because you had Studio pass before. Paying restarts your membership, and you will be charged $10 today.";
+  const question = "You had Studio pass before, so paying restarts your membership and charges $10 today.";
 
   it("asks the buyer to confirm the amount and submits nothing until they do", async () => {
     await load(trial);

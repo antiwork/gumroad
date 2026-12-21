@@ -37,10 +37,10 @@ export const FreeTrialRestartConfirmation = ({
       }
     >
       <p>
-        The free trial does not apply because you had {names.join(" and ")} before.{" "}
+        You had {names.join(" and ")} before, so paying restarts your {membership}
         {amount
-          ? `Paying restarts your ${membership}, and you will be charged ${amount} today.`
-          : `Paying restarts your ${membership}. ${settled ? "The order summary shows the amount due today." : "Updating total…"}`}
+          ? ` and charges ${amount} today.`
+          : `. ${settled ? "The order summary shows the amount due today." : "Updating total…"}`}
       </p>
     </Modal>
   );
