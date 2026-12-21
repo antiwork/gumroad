@@ -180,7 +180,7 @@ describe("Legal guardian payout setup", type: :system, js: true) do
 
       expect(page).to have_text("Our payment partner can't verify sellers under 18 in your country")
       expect(page).to have_text("You can't get paid out until you turn 18")
-      expect(page).to have_text("keep your products as drafts until you turn 18")
+      expect(page).to have_text("Until then, you can create products and keep them as drafts")
       expect(page).not_to have_field("Guardian's first name")
     end
   end
