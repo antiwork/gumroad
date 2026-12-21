@@ -336,7 +336,7 @@ describe CheckoutPresenter do
         expect(props.call(current)).to include(restart_without_charge: true)
         expect(subscription.reload.prorated_discount_price_cents).to be_positive
         upgrade = props.call(higher)
-        expect(upgrade).to include(restart_credit_cents: subscription.prorated_discount_price_cents, free_trial: nil)
+        expect(upgrade).to include(restart_credit_cents: subscription.prorated_discount_price_cents, restart_previous_price_cents: 300, free_trial: nil)
         expect(upgrade[:restart_without_charge]).to be_falsey
       end
 

@@ -13,7 +13,7 @@ class Checkout::FreeTrialEligibility
     restartable_subscription(product:, buyer:, email:).nil?
   end
 
-  Upgrade = Data.define(:credit_cents)
+  Upgrade = Data.define(:credit_cents, :previous_price_cents)
 
   # A typed email alone must not reveal a previous membership.
   def self.quote(product:, buyer:, email:, force_new_subscription: false, manage_cookie_verifier: nil, selection: nil)
@@ -22,7 +22,12 @@ class Checkout::FreeTrialEligibility
     return :trial if buyer.blank? && manage_cookie_verifier.nil?
 
     subscription = restartable_subscription(product:, buyer:, email:)
-    return :trial unless subscription && (buyer.present? || manage_cookie_verifier.call(subscription))
+    return :trial unless subscription
+    if buyer.blank?
+      proof = manage_cookie_verifier.call(subscription)
+      return :trial unless proof
+      return :paid if proof == :trial_refused
+    end
 
     return :paid if subscription.overdue_for_charge?
     return :covered if subscription.in_free_trial? || selection.nil?
@@ -38,7 +43,7 @@ class Checkout::FreeTrialEligibility
                 purchase.quantity == quantity && (!tier&.customizable_price? || price == purchase.displayed_price_cents)
     return :covered if same_plan
 
-    Upgrade.new(credit_cents: subscription.prorated_discount_price_cents)
+    Upgrade.new(credit_cents: subscription.prorated_discount_price_cents, previous_price_cents: purchase.displayed_price_cents)
   end
 
   def self.quote_available?(**args)

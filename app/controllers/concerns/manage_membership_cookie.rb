@@ -12,16 +12,17 @@ module ManageMembershipCookie
       end
     end
 
-    # The checkout quote also drops the trial for a guest whose purchase was just refused for
-    # restarting this membership: that refusal already told them, so the quote reveals nothing new,
-    # and the price they see after a reload is the one the retry charges. It grants no manage access.
+    # A refused trial reveals only that the trial is unavailable. Only a manage cookie
+    # proves ownership and lets checkout show time left or credit for a plan change.
     def free_trial_quote_verifier
       manage = manage_cookie_verifier
       ->(subscription) do
         next true if manage.call(subscription)
 
         cookie = cookies.encrypted[restart_quote_cookie_key(subscription)]
-        cookie.present? && ActiveSupport::SecurityUtils.secure_compare(cookie, subscription.external_id)
+        if cookie.present? && ActiveSupport::SecurityUtils.secure_compare(cookie, subscription.external_id)
+          :trial_refused
+        end
       end
     end
 
@@ -52,6 +53,6 @@ module ManageMembershipCookie
     end
 
     def restart_quote_cookie_key(subscription)
-      "#{subscription.cookie_key}_restart_quote"
+      "product_#{subscription.link.external_id_numeric}_restart_quote"
     end
 end

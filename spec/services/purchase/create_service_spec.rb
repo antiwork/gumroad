@@ -5599,6 +5599,7 @@ describe Purchase::CreateService, :vcr do
         end
 
         it "accepts a guest's PayPal billing agreement after a paid quote", vcr: { cassette_name: setup_cassette } do
+          allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(true)
           guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
                                           billing_agreement_id: "B-new")
           guest[:purchase][:email] = subscription.original_purchase.email
@@ -5612,7 +5613,20 @@ describe Purchase::CreateService, :vcr do
           expect(error).to be_nil
         end
 
+        it "requires proof before a guest can use time left on a membership", vcr: { cassette_name: setup_cassette } do
+          guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
+                                          stripe_payment_method_id: "pm_new")
+          guest[:purchase][:email] = subscription.original_purchase.email
+          allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(false)
+          expect(Subscription::UpdaterService).not_to receive(:new)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: guest, free_trial_quote_verifier: ->(_) { :trial_refused }).perform
+
+          expect(error).to include("Manage membership")
+        end
+
         it "uses the guest's new payment method after a paid quote", vcr: { cassette_name: setup_cassette } do
+          allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(true)
           guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
                                           stripe_payment_method_id: "pm_new")
           guest[:purchase][:email] = subscription.original_purchase.email

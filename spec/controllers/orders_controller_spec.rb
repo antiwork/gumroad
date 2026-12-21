@@ -1271,6 +1271,10 @@ describe OrdersController, :vcr do
 
         expect(quote.call).to be(false)
         expect(controller.send(:manage_cookie_verifier).call(subscription)).to be(false)
+        subscription.update!(free_trial_ends_at: 2.days.from_now)
+        expect(subscription.reload.overdue_for_charge?).to be(false)
+        expect(Checkout::FreeTrialEligibility.quote(product:, buyer: nil, email: "lapsed@example.com",
+                                                    manage_cookie_verifier: controller.send(:free_trial_quote_verifier))).to eq(:paid)
       end
 
       it "returns once-per-cart codes when charging fails after order creation" do

@@ -240,7 +240,10 @@ class CheckoutPresenter
       accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
     }
     value[:product][:restart_without_charge] = true if trial_quote == :covered
-    value[:product][:restart_credit_cents] = trial_quote.credit_cents if trial_quote.is_a?(Checkout::FreeTrialEligibility::Upgrade)
+    if trial_quote.is_a?(Checkout::FreeTrialEligibility::Upgrade)
+      value[:product][:restart_credit_cents] = trial_quote.credit_cents
+      value[:product][:restart_previous_price_cents] = trial_quote.previous_price_cents
+    end
     value[:restart_intent] = Checkout::RestartIntentToken.issue(product:, buyer: logged_in_user) if arrival && product.is_recurring_billing
     if include_cross_sells
       selected_option_name = value[:product][:options].find { |option| option[:id] == option_id }&.[](:name)

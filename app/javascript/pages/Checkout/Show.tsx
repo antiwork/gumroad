@@ -190,8 +190,9 @@ const paymentLaneCartKeyFor = (cart: CartState) =>
         item.recurrence ?? "",
         item.pay_in_installments,
         item.product.is_preorder,
-        noChargeToday(item, false),
+        noChargeToday(item, cart),
         item.product.restart_credit_cents ?? "",
+        item.product.restart_previous_price_cents ?? "",
         item.product.native_type,
         item.product.currency_code,
       ].join(":"),
@@ -512,9 +513,9 @@ const CheckoutIndexPage = () => {
           customFields: custom_fields,
         })),
         testPurchase: user ? item.product.creator.id === user.id : false,
-        requirePayment: noChargeToday(item, false) && price > 0,
+        requirePayment: noChargeToday(item, state) && price > 0,
         quantity: item.quantity,
-        hasFreeTrial: noChargeToday(item, false),
+        hasFreeTrial: noChargeToday(item, state),
         hasTippingEnabled: item.product.has_tipping_enabled,
         isPreorder: item.product.is_preorder,
         price: convertToUSD(item, price),
@@ -566,7 +567,7 @@ const CheckoutIndexPage = () => {
     isGift
       ? []
       : cart.items.filter(
-          (item) => !noChargeToday(item, false) && unconfirmedTrialRestartsRef.current.has(freeTrialLineKey(item)),
+          (item) => !noChargeToday(item, cart) && unconfirmedTrialRestartsRef.current.has(freeTrialLineKey(item)),
         );
 
   // The cart stays editable while the charge request is in flight — the Edit and Remove
@@ -742,7 +743,7 @@ const CheckoutIndexPage = () => {
               priceId:
                 item.product.recurrences?.enabled.find(({ recurrence }) => item.recurrence === recurrence)?.id ?? null,
               perceivedFreeTrialDuration: item.product.free_trial?.duration ?? null,
-              restartWithoutCharge: !isGift && !!item.product.restart_without_charge,
+              restartWithoutCharge: !isGift && !!(item.product.restart_without_charge || discounted.deferred),
               variants: item.option_id ? [item.option_id] : [],
               callStartTime: item.call_start_time,
               payInInstallments: item.pay_in_installments,

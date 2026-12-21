@@ -393,7 +393,7 @@ export const Checkout = ({
       sum +
       convertToUSD(
         item,
-        noChargeToday(item, isGift) ? 0 : item.price * item.quantity - getDiscountedPrice(cart, item).price,
+        noChargeToday(item, cart, isGift) ? 0 : item.price * item.quantity - getDiscountedPrice(cart, item).price,
       ),
     0,
   );
@@ -401,7 +401,8 @@ export const Checkout = ({
   const discountInputDisabled = loadingDiscount || isProcessing(state);
   const subtotal =
     cart.items.reduce(
-      (sum, item) => sum + Math.round(noChargeToday(item, isGift) ? 0 : convertToUSD(item, item.price) * item.quantity),
+      (sum, item) =>
+        sum + Math.round(noChargeToday(item, cart, isGift) ? 0 : convertToUSD(item, item.price) * item.quantity),
       0,
     ) + computeTip(state);
 
@@ -492,7 +493,7 @@ export const Checkout = ({
       permalink: item.product.permalink,
       discountCents: convertToUSD(
         item,
-        noChargeToday(item, isGift) ? 0 : item.price * item.quantity - getDiscountedPrice(cart, item).price,
+        noChargeToday(item, cart, isGift) ? 0 : item.price * item.quantity - getDiscountedPrice(cart, item).price,
       ),
     })),
   );
@@ -528,7 +529,7 @@ export const Checkout = ({
   // line's `getDiscountedPrice(...)`, in the product's own minor units. Passing the same bases to
   // computeTipForListedLines below makes the displayed tip the submitted tip by construction.
   const listedTipLines = cart.items.map((item) => ({
-    price: noChargeToday(item, isGift) ? 0 : getDiscountedPrice(cart, item).price,
+    price: noChargeToday(item, cart, isGift) ? 0 : getDiscountedPrice(cart, item).price,
     permalink: item.product.permalink,
   }));
   // When the server sent a listed-currency split for this cart, the sheet and the charge are both
@@ -540,8 +541,8 @@ export const Checkout = ({
   );
   const listedAmounts = getCheckoutListedCurrencyAmounts(listedCurrency, {
     lines: cart.items.map((item) => ({
-      priceCents: noChargeToday(item, isGift) ? 0 : item.price * item.quantity,
-      discountCents: noChargeToday(item, isGift)
+      priceCents: noChargeToday(item, cart, isGift) ? 0 : item.price * item.quantity,
+      discountCents: noChargeToday(item, cart, isGift)
         ? 0
         : item.price * item.quantity - getDiscountedPrice(cart, item).price,
     })),
@@ -584,18 +585,19 @@ export const Checkout = ({
     ...cart.items.map((item, index) => {
       const allocated = localAmounts?.linePriceCents[index];
       if (allocated != null) return allocated;
-      return toDisplayedCents(convertToUSD(item, noChargeToday(item, isGift) ? 0 : item.price * item.quantity));
+      return toDisplayedCents(convertToUSD(item, noChargeToday(item, cart, isGift) ? 0 : item.price * item.quantity));
     }),
     // A discounted line prints its post-discount price beside the struck listed one.
     ...cart.items.flatMap((item, index) => {
-      if (noChargeToday(item, isGift) || getDiscountedPrice(cart, item).price >= item.price * item.quantity) return [];
+      if (noChargeToday(item, cart, isGift) || getDiscountedPrice(cart, item).price >= item.price * item.quantity)
+        return [];
       const allocated = presentmentAmounts ? buyerCurrencyDisplay?.lineAllocations[index]?.price_cents : undefined;
       return [allocated ?? toDisplayedCents(convertToUSD(item, getDiscountedPrice(cart, item).price))];
     }),
     // A free trial's renewal price prints under its line price in this same column, so it counts
     // toward the column's one cents decision even though it is not charged today.
     ...cart.items
-      .filter((item) => noChargeToday(item, isGift) && item.recurrence)
+      .filter((item) => noChargeToday(item, cart, isGift) && item.recurrence)
       .map((item) => toDisplayedCents(convertToUSD(item, getDiscountedPrice(cart, item).price))),
     localAmounts?.subtotalCents ?? toDisplayedCents(subtotal),
     listedAmounts?.taxIncludedCents ?? toDisplayedCents(summarySurcharges?.tax_included_cents ?? 0),
@@ -634,7 +636,7 @@ export const Checkout = ({
   // What each line costs today, after discounts, in the displayed currency. Whether a line is free comes
   // from the cart itself, so it is already current while a requote is in flight.
   const linePrices = cart.items.map((item, index) => {
-    const trial = noChargeToday(item, isGift);
+    const trial = noChargeToday(item, cart, isGift);
     const discountedPrice = trial ? 0 : getDiscountedPrice(cart, item).price;
     const allocatedCents = presentmentAmounts ? buyerCurrencyDisplay?.lineAllocations[index]?.price_cents : undefined;
     const localCents = allocatedCents ?? (listedAmounts ? discountedPrice : undefined);
@@ -1315,7 +1317,7 @@ const CartItemComponent = ({
 
   const option = item.product.options.find((option) => option.id === item.option_id);
   const freeTrial = !!item.product.free_trial && !isGift;
-  const price = noChargeToday(item, isGift) ? 0 : item.price * item.quantity;
+  const price = noChargeToday(item, cart, isGift) ? 0 : item.price * item.quantity;
   // Rendered below the row, across the whole line: the details column is too
   // narrow for it at phone widths.
   const renewalNotice =
@@ -1492,10 +1494,12 @@ const CartItemComponent = ({
             </span>
           );
         })()}
-        {(item.product.restart_without_charge || discount.renewalPrice !== undefined) && !isGift && item.recurrence ? (
+        {(item.product.restart_without_charge || discount.deferred || discount.renewalPrice !== undefined) &&
+        !isGift &&
+        item.recurrence ? (
           <>
             <span className="text-sm">
-              {item.product.restart_without_charge
+              {item.product.restart_without_charge || discount.deferred
                 ? "No charge until your next renewal."
                 : "Includes credit for time left on your plan."}
             </span>

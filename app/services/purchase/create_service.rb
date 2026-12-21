@@ -560,6 +560,10 @@ class Purchase::CreateService < Purchase::BaseService
       unless Subscription::RestartAtCheckoutService.new_payment_method_submitted?(params)
         raise Purchase::PurchaseInvalid, "Enter your payment details to continue."
       end
+
+      unless subscription.overdue_for_charge?
+        raise Purchase::PurchaseInvalid, "Sign in or use the Manage membership link in your receipt to see your price."
+      end
     end
 
     def validate_bundle_products

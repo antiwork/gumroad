@@ -44,6 +44,7 @@ export type Product = {
   free_trial_enabled?: boolean;
   restart_without_charge?: boolean;
   restart_credit_cents?: number | undefined;
+  restart_previous_price_cents?: number | undefined;
   // Either an SKU or a variant from the user's first alive variant_category
   options: (Option & { upsell_offered_variant_id: string | null })[];
   recurrences: Recurrences | null;
@@ -183,8 +184,11 @@ export const withRefreshedExchangeRates = (cart: CartState, refreshedRates: Read
   });
   return items.some((item, index) => item !== cart.items[index]) ? { ...cart, items } : cart;
 };
-export const noChargeToday = (item: CartItem, isGift: boolean) =>
-  !isGift && (!!item.product.free_trial || !!item.product.restart_without_charge);
+export const noChargeToday = (item: CartItem, cart: CartState, isGift = cart.isGift) =>
+  !isGift &&
+  (!!item.product.free_trial ||
+    !!item.product.restart_without_charge ||
+    (item.product.restart_previous_price_cents !== undefined && !!getDiscountedPrice(cart, item).deferred));
 
 // The cart save re-quotes trial eligibility after the buyer enters an email. Keep the buyer's
 // unsaved choices and restart token; only the server's trial answer may replace this field.
@@ -199,7 +203,8 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
       saved.free_trial?.duration.amount === item.product.free_trial?.duration.amount &&
       saved.free_trial?.duration.unit === item.product.free_trial?.duration.unit &&
       !!saved.restart_without_charge === !!item.product.restart_without_charge &&
-      saved.restart_credit_cents === item.product.restart_credit_cents
+      saved.restart_credit_cents === item.product.restart_credit_cents &&
+      saved.restart_previous_price_cents === item.product.restart_previous_price_cents
     )
       return item;
     return {
@@ -209,6 +214,7 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
         free_trial: saved.free_trial,
         restart_without_charge: !!saved.restart_without_charge,
         restart_credit_cents: saved.restart_credit_cents,
+        restart_previous_price_cents: saved.restart_previous_price_cents,
       },
     };
   });
@@ -217,13 +223,13 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
 
 // Which lines a trial answer changed: a trial the buyer was shown and lost, or one that came back.
 export const freeTrialChanges = (before: CartState, after: CartState) => {
-  const trialsBefore = new Map(before.items.map((item) => [freeTrialLineKey(item), noChargeToday(item, false)]));
+  const trialsBefore = new Map(before.items.map((item) => [freeTrialLineKey(item), noChargeToday(item, before)]));
   const withdrawn: string[] = [];
   const restored: string[] = [];
   for (const item of after.items) {
     const key = freeTrialLineKey(item);
     const hadTrial = trialsBefore.get(key);
-    if (hadTrial === undefined || hadTrial === noChargeToday(item, false)) continue;
+    if (hadTrial === undefined || hadTrial === noChargeToday(item, after)) continue;
     (hadTrial ? withdrawn : restored).push(key);
   }
   return { withdrawn, restored };
@@ -253,6 +259,7 @@ export const cartItemsForRetry = (lines: { item: CartItem; result: LineItemResul
               free_trial: null,
               restart_without_charge: !!item.product.restart_without_charge,
               restart_credit_cents: item.product.restart_credit_cents,
+              restart_previous_price_cents: item.product.restart_previous_price_cents,
             }
           : (updated?.product ?? item.product),
       quantity: updated?.quantity || item.quantity,
@@ -268,6 +275,7 @@ type DiscountedPrice = {
     | null;
   price: number;
   renewalPrice?: number;
+  deferred?: boolean;
 };
 
 const hasMetCartDiscountConditions = (cart: CartState, item: CartItem, discount: Discount) =>
@@ -374,6 +382,10 @@ export function getDiscountedPrice(cart: CartState, item: CartItem, sourceItem: 
     if (!candidate.isTarget) continue;
     const credit = item.product.restart_credit_cents;
     if (cart.isGift || credit === undefined || discountedPrice.price === 0) return discountedPrice;
+    // A discount can turn a tier upgrade into a downgrade. The new price then starts at renewal.
+    if (discountedPrice.price < (item.product.restart_previous_price_cents ?? 0)) {
+      return { ...discountedPrice, deferred: true };
+    }
     return {
       ...discountedPrice,
       price: Math.max(discountedPrice.price - credit, getMinPriceCents(item.product.currency_code)),

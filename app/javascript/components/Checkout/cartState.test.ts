@@ -6,6 +6,7 @@ import {
   cartItemsForRetry,
   freeTrialChanges,
   getDiscountedPrice,
+  noChargeToday,
   withSavedFreeTrialEligibility,
 } from "$app/components/Checkout/cartState";
 import type { CartItem, CartState, Product } from "$app/components/Checkout/cartState";
@@ -124,6 +125,15 @@ describe("freeTrialChanges", () => {
     expect(
       withSavedFreeTrialEligibility(cart, { ...cart, items: [paid] }).items[0]?.product.restart_credit_cents,
     ).toBeFalsy();
+  });
+
+  it("defers a change to a higher tier when a discount makes it cheaper than the current plan", () => {
+    const changed = { ...item, product: { ...product, restart_credit_cents: 300, restart_previous_price_cents: 1000 } };
+    const cart = { ...cartWith({ type: "percent", percents: 60, ...discountConditions }), items: [changed] };
+    expect(getDiscountedPrice(cart, changed)).toMatchObject({ price: 800, deferred: true });
+    expect(noChargeToday(changed, cart)).toBe(true);
+    expect(noChargeToday(changed, { ...cart, discountCodes: [] })).toBe(false);
+    expect(noChargeToday(changed, { ...cart, isGift: true })).toBe(false);
   });
 
   it("asks before a covered restart becomes a paid restart", () => {
