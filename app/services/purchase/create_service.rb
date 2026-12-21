@@ -523,7 +523,13 @@ class Purchase::CreateService < Purchase::BaseService
           raise Purchase::PurchaseInvalid, "The product's free trial has changed, please refresh the page!"
         end
       elsif free_trial_params.present?
-        message = if product.free_trial_enabled?
+        message = if Checkout::FreeTrialEligibility.unverified_guest_restart?(
+          product:, buyer:, email: purchase_params[:email], manage_cookie_verifier: @manage_cookie_verifier
+        )
+          # Checkout kept the trial in this guest's quote (a typed email proves nothing), so say how
+          # to rejoin without naming what this email bought.
+          "We couldn't start a free trial with this email. Sign in, or use the Manage membership link in your receipt, to continue."
+        elsif product.free_trial_enabled?
           "You've had this membership before, so the free trial isn't available. Refresh the page to see your price."
         else
           "Invalid free trial information provided. Please try again."

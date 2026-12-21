@@ -50,4 +50,36 @@ describe Checkout::FreeTrialEligibility do
     expect(described_class.available?(product:, buyer: nil, email: other_buyer.email)).to be(true)
     expect(described_class.available?(product:, buyer: other_buyer, email: buyer.email)).to be(true)
   end
+
+  describe ".quote_available?" do
+    let(:subscription) { Subscription.last }
+    let(:verifier) { ->(sub) { sub == subscription } }
+
+    before { lapse_membership_for(buyer) }
+
+    it "does not let a guest's typed email change the quote" do
+      expect(described_class.quote_available?(product:, buyer: nil, email: buyer.email)).to be(true)
+      expect(described_class.quote_available?(product:, buyer: nil, email: buyer.email, manage_cookie_verifier: ->(_) { false })).to be(true)
+    end
+
+    it "withdraws the trial for a guest whose manage-membership cookie proves the membership" do
+      expect(described_class.quote_available?(product:, buyer: nil, email: buyer.email, manage_cookie_verifier: verifier)).to be(false)
+    end
+
+    it "uses the account for a signed-in buyer" do
+      expect(described_class.quote_available?(product:, buyer:, email: nil)).to be(false)
+      expect(described_class.quote_available?(product:, buyer:, email: nil, force_new_subscription: true)).to be(true)
+    end
+  end
+
+  describe ".unverified_guest_restart?" do
+    before { lapse_membership_for(buyer) }
+
+    it "is true only for a guest whose email matches a membership they have not proved" do
+      expect(described_class.unverified_guest_restart?(product:, buyer: nil, email: buyer.email)).to be(true)
+      expect(described_class.unverified_guest_restart?(product:, buyer: nil, email: buyer.email, manage_cookie_verifier: ->(_) { true })).to be(false)
+      expect(described_class.unverified_guest_restart?(product:, buyer: nil, email: create(:user).email)).to be(false)
+      expect(described_class.unverified_guest_restart?(product:, buyer:, email: buyer.email)).to be(false)
+    end
+  end
 end

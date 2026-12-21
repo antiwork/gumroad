@@ -5,13 +5,13 @@ class CartPresenter
 
   # `cart:` is the cart the caller already holds (the cart save passes the row it just wrote), so
   # the presenter does not look it up again by a cookie the request may not carry.
-  def initialize(logged_in_user:, ip:, browser_guid:, cart: nil, force_new_subscription_product_ids: [])
+  def initialize(logged_in_user:, ip:, browser_guid:, cart: nil, force_new_subscription_product_ids: [], manage_cookie_verifier: nil)
     @logged_in_user = logged_in_user
     @ip = ip
     @cart = cart || Cart.fetch_by(user: logged_in_user, browser_guid:)
     @force_new_subscription_product_ids = force_new_subscription_product_ids
     @checkout_presenter = CheckoutPresenter.new(
-      logged_in_user:, ip:, buyer_email: @cart&.email, force_new_subscription_product_ids:
+      logged_in_user:, ip:, buyer_email: @cart&.email, force_new_subscription_product_ids:, manage_cookie_verifier:
     )
   end
 

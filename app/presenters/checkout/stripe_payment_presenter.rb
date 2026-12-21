@@ -37,10 +37,10 @@ class Checkout::StripePaymentPresenter
   CLIENT_CONFIRM_CURRENCY = "usd"
 
   attr_reader :cart, :add_products, :clear_cart, :saved_credit_card, :ip,
-              :buyer, :email, :force_new_subscription_product_ids
+              :buyer, :email, :force_new_subscription_product_ids, :manage_cookie_verifier
 
   def initialize(cart:, add_products:, clear_cart:, saved_credit_card:, ip: nil, buyer: nil, email: nil,
-                 force_new_subscription_product_ids: [])
+                 force_new_subscription_product_ids: [], manage_cookie_verifier: nil)
     @cart = cart
     @add_products = add_products
     @clear_cart = clear_cart
@@ -49,6 +49,7 @@ class Checkout::StripePaymentPresenter
     @buyer = buyer
     @email = email || cart&.email
     @force_new_subscription_product_ids = force_new_subscription_product_ids
+    @manage_cookie_verifier = manage_cookie_verifier
   end
 
   def props
@@ -677,9 +678,10 @@ class Checkout::StripePaymentPresenter
           pay_in_installments: cart_product.pay_in_installments,
           offers_installment_plan: product.installment_plan.present?,
           is_preorder: product.is_in_preorder_state,
-          has_free_trial: Checkout::FreeTrialEligibility.available?(
+          has_free_trial: Checkout::FreeTrialEligibility.quote_available?(
             product:, buyer:, email:,
-            force_new_subscription: force_new_subscription_product_ids.include?(product.external_id)
+            force_new_subscription: force_new_subscription_product_ids.include?(product.external_id),
+            manage_cookie_verifier:
           ),
           offers_free_trial: product.free_trial_enabled?,
           is_physical: product.is_physical || product.require_shipping?,

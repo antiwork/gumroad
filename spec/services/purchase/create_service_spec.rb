@@ -5530,6 +5530,20 @@ describe Purchase::CreateService, :vcr do
           expect(error).to eq("You've had this membership before, so the free trial isn't available. Refresh the page to see your price.")
         end
 
+        it "refuses an unverified guest's trial purchase without naming the membership", vcr: { cassette_name: setup_cassette } do
+          guest_params = membership_params.merge(
+            restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
+            perceived_free_trial_duration: { amount: 1, unit: "week" }
+          )
+          guest_params[:purchase][:perceived_price_cents] = 0
+          guest_params[:purchase][:email] = subscription.original_purchase.email
+          expect(Subscription::UpdaterService).not_to receive(:new)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: guest_params, buyer: nil).perform
+
+          expect(error).to eq("We couldn't start a free trial with this email. Sign in, or use the Manage membership link in your receipt, to continue.")
+        end
+
         it "restarts when checkout quoted the immediate charge without a trial", vcr: { cassette_name: setup_cassette } do
           updater_service = instance_double(Subscription::UpdaterService)
           allow(Subscription::UpdaterService).to receive(:new).and_return(updater_service)

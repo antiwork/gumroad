@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class OrdersController < ApplicationController
-  include ValidateRecaptcha, Events, Order::ResponseHelpers, ClientConfirmedOrderFinalization
+  include ValidateRecaptcha, Events, Order::ResponseHelpers, ClientConfirmedOrderFinalization, ManageMembershipCookie
 
   # Long enough for a buyer to work through an image challenge, short enough that an offer cannot
   # be banked for later.
@@ -388,13 +388,6 @@ class OrdersController < ApplicationController
         expires_in: CONFIRM_ERROR_NOTIFY_LIMIT_WINDOW
       )
       count.nil? || count <= CONFIRM_ERROR_NOTIFY_LIMIT_PER_ORDER
-    end
-
-    def manage_cookie_verifier
-      ->(subscription) do
-        cookie = cookies.encrypted[subscription.cookie_key]
-        cookie.present? && ActiveSupport::SecurityUtils.secure_compare(cookie, subscription.external_id)
-      end
     end
 
     def build_order_params

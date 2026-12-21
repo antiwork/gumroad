@@ -12,13 +12,14 @@ class CheckoutPresenter
   include PreorderHelper
   include CardParamsHelper
 
-  attr_reader :logged_in_user, :ip, :buyer_email, :force_new_subscription_product_ids
+  attr_reader :logged_in_user, :ip, :buyer_email, :force_new_subscription_product_ids, :manage_cookie_verifier
 
-  def initialize(logged_in_user:, ip:, buyer_email: nil, force_new_subscription_product_ids: [])
+  def initialize(logged_in_user:, ip:, buyer_email: nil, force_new_subscription_product_ids: [], manage_cookie_verifier: nil)
     @logged_in_user = logged_in_user
     @ip = ip
     @buyer_email = buyer_email
     @force_new_subscription_product_ids = force_new_subscription_product_ids
+    @manage_cookie_verifier = manage_cookie_verifier
   end
 
   def checkout_props(params:, browser_guid:, cart: nil, arrival_props: nil)
@@ -82,6 +83,7 @@ class CheckoutPresenter
       buyer: logged_in_user,
       email: buyer_email,
       force_new_subscription_product_ids:,
+      manage_cookie_verifier:,
       ip:
     ).props
   end
@@ -157,8 +159,8 @@ class CheckoutPresenter
     force_new_subscription = logged_in_user.present? && ActiveModel::Type::Boolean.new.cast(
       cart_item[:force_new_subscription] || force_new_subscription_product_ids.include?(product.external_id)
     )
-    free_trial_available = Checkout::FreeTrialEligibility.available?(
-      product:, buyer: logged_in_user, email: buyer_email, force_new_subscription:
+    free_trial_available = Checkout::FreeTrialEligibility.quote_available?(
+      product:, buyer: logged_in_user, email: buyer_email, force_new_subscription:, manage_cookie_verifier:
     )
 
     value = {

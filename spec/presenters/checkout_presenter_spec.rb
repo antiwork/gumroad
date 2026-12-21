@@ -338,7 +338,13 @@ describe CheckoutPresenter do
         )[:add_products].sole
         expect(new_line.dig(:product, :free_trial)).to be_present
 
-        guest = described_class.new(logged_in_user: nil, ip: "104.193.168.19", buyer_email: @user.email)
+        # A typed email proves nothing: a guest's quote changes only with the manage-membership cookie.
+        unverified_guest = described_class.new(logged_in_user: nil, ip: "104.193.168.19", buyer_email: @user.email)
+        unverified_line = unverified_guest.checkout_props(params: { product: membership.unique_permalink }, browser_guid:)[:add_products].sole
+        expect(unverified_line.dig(:product, :free_trial)).to be_present
+
+        guest = described_class.new(logged_in_user: nil, ip: "104.193.168.19", buyer_email: @user.email,
+                                    manage_cookie_verifier: ->(sub) { sub == subscription })
         guest_line = guest.checkout_props(params: { product: membership.unique_permalink }, browser_guid:)[:add_products].sole
         expect(guest_line.dig(:product, :free_trial)).to be_nil
       end
