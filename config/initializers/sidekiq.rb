@@ -14,15 +14,28 @@ module SidekiqCapsule
   def configure(config, pool_size: ActiveRecord::Base.configurations.configs_for(env_name: Rails.env).filter_map(&:max_connections).min)
     return unless config.queues.include?(self::HOST_QUEUE)
 
-    # Every job thread needs a database connection, so a capsule takes only the connections that the
-    # capsules already in the process leave free, less one spare, as database.yml asks. It never
-    # starves the process's main threads, whatever DB_POOL_SIZE is.
-    concurrency = [self::CONCURRENCY, pool_size.to_i - config.total_concurrency - 1].min
+    # Reserve one connection for work outside the job threads.
+    available = pool_size.to_i - config.total_concurrency - 1
+    concurrency = [self::CONCURRENCY, available].min
     if concurrency < 1
-      # Raising would stop the process and every queue it works, so report it instead. App classes
-      # load after this initializer, so the report waits for startup.
-      config.on(:startup) { ErrorNotifier.notify("No free database connections for the #{self::QUEUE} capsule, so nothing processes #{self::QUEUE}. Raise DB_POOL_SIZE.") }
-      return
+      if self::HOST_QUEUE == "long"
+        config.on(:startup) { ErrorNotifier.notify("No free database connections for the #{self::QUEUE} capsule, so nothing processes #{self::QUEUE}. Raise DB_POOL_SIZE.") }
+        return
+      end
+
+      # Producers can deploy before the larger pool. Keep a consumer for each
+      # mail queue without letting every main thread send blast slices.
+      config.on(:startup) { ErrorNotifier.notify("Sharing the main worker budget with #{self::QUEUE}. Raise DB_POOL_SIZE.") }
+      config.concurrency = [config.concurrency + available, 1].max
+      if config.concurrency == 1
+        # With strict priority, a busy main queue could starve both mail queues.
+        weights = config.default_capsule.weights.merge(self::QUEUE => 1)
+        config.queues = weights.map { |queue, weight| [queue, [weight, 1].max] }
+        return
+      end
+
+      config.concurrency -= 1
+      concurrency = 1
     end
 
     config.capsule(self::QUEUE) do |capsule|
@@ -89,7 +102,7 @@ Sidekiq.configure_server do |config|
   SidekiqUniqueJobs::Server.configure(config)
 
   PartnerImportCapsule.configure(config)
-  # Slices first: when the pool is short, blasts keep their thread and callbacks wait.
+  # Reserve the single blast thread before sizing the callback pool.
   PostBlastCapsule.configure(config)
   EmailEventCapsule.configure(config)
 end

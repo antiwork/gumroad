@@ -38,6 +38,8 @@ class SendPostBlastEmailsSliceJob
     ensure
       release_chunk_claim(partition_key, chunk_index)
     end
+  ensure
+    QueuedPostBlastSlices.remove(blast_id, partition_key, jid) if jid.present?
   end
 
   private

@@ -38,7 +38,7 @@ describe "Post blast and email event capsules" do
     expect(long.capsules.keys).to contain_exactly("default", "partner_import")
   end
 
-  it "gives post blasts the free connection first, and reports the email events capsule it cannot start" do
+  it "moves a main thread to email events when only the blast thread fits" do
     config = sidekiq_config_for(main_queues)
     allow(ErrorNotifier).to receive(:notify)
 
@@ -46,8 +46,45 @@ describe "Post blast and email event capsules" do
     config[:lifecycle_events][:startup].each(&:call)
 
     expect(config.capsules.fetch("post_blasts").concurrency).to eq(1)
-    expect(config.capsules).not_to include("email_events")
+    expect(config.capsules.fetch("email_events").concurrency).to eq(1)
+    expect(config.concurrency).to eq(9)
+    expect(config.total_concurrency).to eq(11)
     expect(ErrorNotifier).to have_received(:notify).once.with(/email_events.*Raise DB_POOL_SIZE/)
+  end
+
+  it "keeps a spare connection and one thread per mail queue with the old pool size" do
+    config = sidekiq_config_for(main_queues)
+
+    configure_all(config, pool_size: 10)
+
+    expect(config.capsules.transform_values(&:concurrency)).to eq("default" => 7, "post_blasts" => 1, "email_events" => 1)
+    expect(config.queues).to eq(main_queues)
+  end
+
+  it "shares the only thread when the process cannot run separate capsules" do
+    config = sidekiq_config_for(main_queues, concurrency: 1)
+
+    configure_all(config, pool_size: 2)
+
+    expect(config.total_concurrency).to eq(1)
+    expect(config.queues).to eq(main_queues + %w[post_blasts email_events])
+    expect(config.default_capsule.mode).to eq(:random)
+  end
+
+  it "preserves existing queue weights when sharing the last thread" do
+    config = sidekiq_config_for(%w[critical,4 default,2 low], concurrency: 1)
+
+    configure_all(config, pool_size: 2)
+
+    expect(config.default_capsule.weights).to eq("critical" => 4, "default" => 2, "low" => 1, "post_blasts" => 1, "email_events" => 1)
+  end
+
+  it "keeps both mail queues running in a preview process that also works long" do
+    config = sidekiq_config_for(main_queues + %w[long], concurrency: 2)
+
+    configure_all(config, pool_size: 10)
+
+    expect(config.capsules.transform_values(&:concurrency)).to eq("default" => 2, "partner_import" => 3, "post_blasts" => 1, "email_events" => 3)
   end
 
   it "shrinks email events to the connections left over" do

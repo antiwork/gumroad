@@ -14,7 +14,7 @@ module SidekiqCapsuleHelpers
   # The queues docker/web/sidekiq_worker.sh gives the long-running workers (:long) or every other one (:main).
   def sidekiq_worker_script_queues(process)
     script = Rails.root.join("docker/web/sidekiq_worker.sh").read
-    section = process == :long ? script[/if \[ "\$1" = "long" \]; then(.*?)\n\s*else/m, 1] : script[/\n\s*else(.*?)\n\s*fi/m, 1]
-    section.scan(/-q (\S+)/).flatten
+    section = process == :long ? script[/if \[ "\$1" = "long" \]; then(.*?)\n\s*else/m, 1] : script[/^else$(.*?)^fi$/m, 1]
+    section.scan(/^\s*-q (\S+)/).flatten
   end
 end

@@ -127,9 +127,12 @@ class AlertOnStalledPostEmailBlastsJob
   end
 
   private
-    # Silent unless the flag is live: without auto-resume there is nothing for it to do that the
-    # full scan does not already report.
     def perform_quick
+      started_at = Time.current
+      slices = []
+      queued = queued_blast_ids(slices:)
+      busy = busy_blast_ids(slices:)
+      QueuedPostBlastSlices.replace(slices, since: started_at)
       return unless Feature.active?(:auto_resume_stalled_post_blasts)
 
       silent_since = EMAIL_ACTIVITY_THRESHOLD.ago
@@ -143,7 +146,7 @@ class AlertOnStalledPostEmailBlastsJob
         .to_a
       return if candidates.empty?
 
-      dispositions_for(candidates).each do |entry|
+      dispositions_for(candidates, queued:, busy:).each do |entry|
         next unless entry[:disposition].in?([:dead, :unaccounted])
 
         action = resolve_action(entry, live: true)
@@ -186,11 +189,11 @@ class AlertOnStalledPostEmailBlastsJob
       { stalled: dispositions_for(candidates), truncated: }
     end
 
-    def dispositions_for(candidates)
+    def dispositions_for(candidates, queued: nil, busy: nil)
       @dead_entries = dead_blast_entries
-      busy = busy_blast_ids
+      busy ||= busy_blast_ids
       retrying = retrying_blast_ids
-      queued = queued_blast_ids
+      queued ||= queued_blast_ids
 
       candidates.map do |blast|
         disposition =
@@ -345,20 +348,30 @@ class AlertOnStalledPostEmailBlastsJob
       ids
     end
 
-    # The parent and its slices use different queues, so read each one's.
-    def queued_blast_ids
+    def queued_blast_ids(slices: nil)
+      # Check both queues for slices until jobs from older releases drain.
       BLAST_SENDER_CLASSES.map { |klass| klass.constantize.get_sidekiq_options["queue"].to_s }.uniq.flat_map do |queue|
-        Sidekiq::Queue.new(queue).filter_map { |job| job.args[0] if post_blast_sender?(job.klass) }
+        Sidekiq::Queue.new(queue).filter_map do |job|
+          next unless post_blast_sender?(job.klass)
+
+          slices << [job.args[0], job.args[1], job.jid] if slices && job.klass == SendPostBlastEmailsSliceJob.name
+          job.args[0]
+        end
       end
     end
 
-    def busy_blast_ids
+    def busy_blast_ids(slices: nil)
       ids = []
       Sidekiq::Workers.new.each do |_process_id, _thread_id, work|
         # Sidekiq 7 hands the payload back as a JSON string here, not a parsed hash.
         payload = work["payload"]
         payload = JSON.parse(payload) if payload.is_a?(String)
-        ids << payload["args"][0] if payload && post_blast_sender?(payload["class"])
+        next unless payload && post_blast_sender?(payload["class"])
+
+        ids << payload["args"][0]
+        if slices && payload["class"] == SendPostBlastEmailsSliceJob.name
+          slices << [payload["args"][0], payload["args"][1], payload["jid"]]
+        end
       rescue JSON::ParserError
         next
       end

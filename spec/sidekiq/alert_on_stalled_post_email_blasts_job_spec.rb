@@ -30,7 +30,9 @@ describe AlertOnStalledPostEmailBlastsJob do
 
     queue = queued.map { |id| fake_sidekiq_job(id) }
     allow(Sidekiq::Queue).to receive(:new).with("default").and_return(queue)
-    slices = queued_slices.map { |id| instance_double(Sidekiq::JobRecord, klass: "SendPostBlastEmailsSliceJob", args: [id, "partition", 0, 2, []]) }
+    slices = queued_slices.each_with_index.map do |id, index|
+      instance_double(Sidekiq::JobRecord, klass: "SendPostBlastEmailsSliceJob", jid: "slice-#{index}", args: [id, "partition", index, 2, []])
+    end
     allow(Sidekiq::Queue).to receive(:new).with("post_blasts").and_return(slices)
 
     workers = instance_double(Sidekiq::Workers)
@@ -212,6 +214,97 @@ describe AlertOnStalledPostEmailBlastsJob do
 
       expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
       expect($redis.exists?(RedisKey.stalled_blast_auto_resumed(blast.id))).to be(false)
+    end
+
+    it "shows a queued split as sending before the first delivery, even with auto-resume off" do
+      Feature.deactivate(:auto_resume_stalled_post_blasts)
+      blast = stalled_blast(started: false)
+      key = RedisKey.blast_active_slice_partition(blast.id)
+      $redis.set(key, "partition")
+      stub_sidekiq(queued_slices: [blast.id])
+
+      described_class.new.perform(described_class::QUICK_MODE)
+
+      expect(blast.delivery_status).to eq("sending")
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
+      $redis.set(key, "replacement")
+      expect(blast.delivery_status).to eq("incomplete")
+      $redis.set(key, "partition")
+      stub_sidekiq
+      described_class.new.perform(described_class::QUICK_MODE)
+      expect(blast.delivery_status).to eq("incomplete")
+    ensure
+      $redis.del(key)
+    end
+
+    it "stops showing sending as soon as the last queued slice fails" do
+      blast = killed_mid_send
+      key = RedisKey.blast_active_slice_partition(blast.id)
+      $redis.set(key, "partition")
+      stub_sidekiq(queued_slices: [blast.id, blast.id])
+      described_class.new.perform(described_class::QUICK_MODE)
+
+      allow(PostEmailBlast).to receive(:find).with(blast.id).and_raise(ActiveRecord::RecordNotFound)
+      2.times do |index|
+        expect(blast.delivery_status).to eq("sending")
+        slice = SendPostBlastEmailsSliceJob.new
+        slice.jid = "slice-#{index}"
+        expect { slice.perform(blast.id, "partition", index, 2, []) }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+
+      expect(blast.delivery_status).to eq("incomplete")
+    ensure
+      $redis.del(key, RedisKey.queued_blast_slices)
+    end
+
+    it "shows the last slice as sending after a worker takes it" do
+      blast = killed_mid_send
+      key = RedisKey.blast_active_slice_partition(blast.id)
+      $redis.set(key, "partition")
+      stub_sidekiq
+      payload = { "class" => "SendPostBlastEmailsSliceJob", "args" => [blast.id, "partition", 0, 1, []], "jid" => "last" }
+      worker = ["pid", "tid", { "payload" => payload.to_json }]
+      allow(Sidekiq::Workers).to receive(:new).and_return([worker])
+
+      described_class.new.perform(described_class::QUICK_MODE)
+
+      expect(blast.delivery_status).to eq("sending")
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
+    ensure
+      $redis.del(key, RedisKey.queued_blast_slices)
+    end
+
+    it "does not restore a slice that finished between the queue scan and the worker scan" do
+      blast = killed_mid_send
+      key = RedisKey.blast_active_slice_partition(blast.id)
+      $redis.set(key, "partition")
+      stub_sidekiq(queued_slices: [blast.id])
+      allow(QueuedPostBlastSlices).to receive(:replace).and_wrap_original do |method, *args, **kwargs|
+        QueuedPostBlastSlices.remove(blast.id, "partition", "slice-0")
+        method.call(*args, **kwargs)
+      end
+
+      described_class.new.perform(described_class::QUICK_MODE)
+
+      expect(blast.delivery_status).to eq("incomplete")
+    ensure
+      $redis.del(key, RedisKey.queued_blast_slices)
+    end
+
+    it "recognizes slices that older workers put on the parent queue" do
+      blast = killed_mid_send
+      key = RedisKey.blast_active_slice_partition(blast.id)
+      $redis.set(key, "partition")
+      stub_sidekiq
+      slice = instance_double(Sidekiq::JobRecord, klass: "SendPostBlastEmailsSliceJob", jid: "old-slice", args: [blast.id, "partition", 0, 2, []])
+      allow(Sidekiq::Queue).to receive(:new).with("default").and_return([slice])
+
+      described_class.new.perform(described_class::QUICK_MODE)
+
+      expect(blast.delivery_status).to eq("sending")
+      expect(SendPostBlastEmailsJob).not_to have_received(:perform_async)
+    ensure
+      $redis.del(key, RedisKey.queued_blast_slices)
     end
 
     it "does not resume past the resume window or a blast already resumed once" do
