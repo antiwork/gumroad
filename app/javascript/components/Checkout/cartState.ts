@@ -23,6 +23,7 @@ import {
 export type Creator = { name: string; profile_url: string; avatar_url: string; id: string };
 export type RestartSchedule = {
   payments_left: number | null;
+  plan_change_blocked?: boolean;
   next_charge_at: string | null;
   last_charge_at: string | null;
 };
@@ -212,6 +213,7 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
       !!saved.restart_without_charge === !!item.product.restart_without_charge &&
       saved.restart_credit_cents === item.product.restart_credit_cents &&
       saved.restart_previous_price_cents === item.product.restart_previous_price_cents &&
+      saved.restart_schedule?.plan_change_blocked === item.product.restart_schedule?.plan_change_blocked &&
       saved.restart_schedule?.payments_left === item.product.restart_schedule?.payments_left &&
       saved.restart_schedule?.next_charge_at === item.product.restart_schedule?.next_charge_at &&
       saved.restart_schedule?.last_charge_at === item.product.restart_schedule?.last_charge_at
@@ -292,10 +294,16 @@ type DiscountedPrice = {
   deferred?: boolean;
 };
 
-export const getRenewalPrice = (item: CartItem, { discount, planPrice, price }: DiscountedPrice) => {
-  // A one-cycle discount reduces the first payment only. Restart credit never applies to renewals.
-  if ((discount?.type === "code" || discount?.type === "cross-sell") && discount.value.duration_in_billing_cycles === 1)
-    return item.price * item.quantity;
+const isSingleCycle = ({ discount }: DiscountedPrice) =>
+  (discount?.type === "code" || discount?.type === "cross-sell") && discount.value.duration_in_billing_cycles === 1;
+
+// A covered restart has not used the first cycle of the new code yet.
+export const getDiscountedRestartRenewal = (item: CartItem, discounted: DiscountedPrice) =>
+  item.product.restart_without_charge && isSingleCycle(discounted) ? discounted.price : null;
+
+export const getRenewalPrice = (item: CartItem, discounted: DiscountedPrice) => {
+  const { planPrice, price } = discounted;
+  if (isSingleCycle(discounted)) return item.price * item.quantity;
   return planPrice ?? price;
 };
 

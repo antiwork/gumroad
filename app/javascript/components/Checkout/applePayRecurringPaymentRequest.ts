@@ -103,10 +103,13 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
   const nextCharge = item.restartSchedule?.next_charge_at;
   const paidUpgrade = !!nextCharge && !item.restartWithoutCharge;
   const now = new Date();
+  const discountedFirst = item.restartWithoutCharge && nextCharge ? item.discountedRestartRenewalCents : undefined;
   const recurringPaymentStartDate = nextCharge
     ? paidUpgrade
       ? addMonthsClamped(now, months)
-      : new Date(nextCharge)
+      : discountedFirst !== undefined
+        ? addMonthsClamped(new Date(nextCharge), months)
+        : new Date(nextCharge)
     : undefined;
   const regularPayments = paidUpgrade && totalBillingCycles != null ? totalBillingCycles - 1 : totalBillingCycles;
 
@@ -135,11 +138,25 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
     // zero-amount trial line tells Apple (and the buyer, on the sheet) that the first charge is
     // deferred — the case where a durable token matters most, since the token must still be alive
     // when the first real charge happens.
-    ...(item.hasFreeTrial ? { trialBilling: { label: "Free trial", amount: 0 } } : {}),
+    ...(discountedFirst !== undefined && nextCharge
+      ? {
+          trialBilling: {
+            label: "Next payment",
+            amount: discountedFirst,
+            ...interval,
+            recurringPaymentStartDate: new Date(nextCharge),
+            recurringPaymentEndDate: new Date(nextCharge),
+          },
+        }
+      : item.hasFreeTrial
+        ? { trialBilling: { label: "Free trial", amount: 0 } }
+        : {}),
     billingAgreement:
-      regularPayments != null
-        ? `${formattedRenewal} for ${regularPayments} ${regularPayments === 1 ? "payment" : "payments"}. Manage anytime from your Gumroad library.`
-        : `${formattedRenewal} until you cancel. Manage or cancel anytime from your Gumroad library.`,
+      discountedFirst !== undefined
+        ? `${formatPriceCentsWithCurrencySymbol("usd", discountedFirst, { symbolFormat: "short" })} at your next renewal, then ${formattedRenewal} until you cancel. Manage or cancel anytime from your Gumroad library.`
+        : regularPayments != null
+          ? `${formattedRenewal} for ${regularPayments} ${regularPayments === 1 ? "payment" : "payments"}. Manage anytime from your Gumroad library.`
+          : `${formattedRenewal} until you cancel. Manage or cancel anytime from your Gumroad library.`,
   };
 };
 

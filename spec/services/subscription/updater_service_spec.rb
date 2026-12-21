@@ -226,6 +226,21 @@ describe Subscription::UpdaterService, :vcr do
           }
         end
 
+        it "applies a one-cycle code at the next renewal on a covered restart",
+           vcr: { cassette_name: "Subscription_UpdaterService/_perform/tiered_membership_subscription/restarting_a_membership/using_the_existing_card/reactivates_the_subscription" } do
+          travel_to(@originally_subscribed_at + 1.month)
+          @subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+          code = create(:offer_code, amount_cents: nil, amount_percentage: 50, duration_in_billing_cycles: 1, products: [@product], user: @product.user)
+          full_price = @original_tier_quarterly_price.price_cents
+          params = same_plan_params.merge(offer_code: code, perceived_price_cents: full_price / 2, submitted_pre_discount_price_cents: full_price)
+          service = described_class.new(subscription: @subscription, gumroad_guid: @gumroad_guid, params:, logged_in_user: @user, remote_ip: @remote_ip)
+
+          charges = @subscription.purchases.successful.count
+          expect(service.perform).to include(success: true)
+          expect(@subscription.reload.purchases.successful.count).to eq(charges)
+          expect(@subscription.next_charge_price_cents).to eq(full_price / 2)
+        end
+
         context "using the existing card" do
           it "reactivates the subscription" do
             expect(@subscription).to receive(:send_restart_notifications!)

@@ -248,6 +248,7 @@ class CheckoutPresenter
       recommender_model_name: params[:recommender_model_name],
       accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
     }
+    restart_schedule[:plan_change_blocked] = true if trial_quote == :fixed_plan_change
     value[:product][:restart_schedule] = restart_schedule if restart_schedule
     value[:product][:restart_without_charge] = true if trial_quote == :covered
     if trial_quote.is_a?(Checkout::FreeTrialEligibility::Upgrade)

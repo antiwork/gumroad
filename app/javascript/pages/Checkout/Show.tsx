@@ -47,6 +47,7 @@ import {
   trialConfirmationKey,
   getDiscountedPrice,
   getRenewalPrice,
+  getDiscountedRestartRenewal,
   withSavedFreeTrialEligibility,
   type ProductToAdd,
   type Result,
@@ -497,6 +498,7 @@ const CheckoutIndexPage = () => {
       const discounted = getDiscountedPrice(state, item);
       const { price, discount } = discounted;
       const renewalPrice = getRenewalPrice(item, discounted);
+      const firstRenewal = state.isGift ? null : getDiscountedRestartRenewal(item, discounted);
       return {
         permalink: item.product.permalink,
         uid: getCartItemUid(item),
@@ -523,6 +525,9 @@ const CheckoutIndexPage = () => {
         listedPriceCents: item.price * item.quantity,
         listedChargePriceCents: price,
         discountCode: discount?.type === "code" ? discount.code : null,
+        ...(firstRenewal !== null
+          ? { discountedRestartRenewalCents: Math.round(convertToUSD(item, firstRenewal)) }
+          : {}),
         renewalPriceCents: item.recurrence ? Math.round(convertToUSD(item, renewalPrice)) : null,
         payInInstallments: item.pay_in_installments,
         installmentPlan: item.product.installment_plan

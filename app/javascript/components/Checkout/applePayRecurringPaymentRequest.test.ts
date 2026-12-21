@@ -180,6 +180,29 @@ describe("getApplePayRecurringPaymentRequest", () => {
     expect(request?.trialBilling).toBeUndefined();
   });
 
+  it("lists the discounted next renewal separately from the regular payments", () => {
+    const request = getApplePayRecurringPaymentRequest(
+      [
+        membership({
+          restartWithoutCharge: true,
+          discountedRestartRenewalCents: 500,
+          renewalPriceCents: 1000,
+          restartSchedule: { payments_left: null, next_charge_at: "2026-04-23T12:00:00Z", last_charge_at: null },
+        }),
+      ],
+      MANAGEMENT_URL,
+    );
+    expect(request?.trialBilling).toMatchObject({
+      amount: 500,
+      recurringPaymentStartDate: new Date("2026-04-23T12:00:00Z"),
+    });
+    expect(request?.regularBilling).toMatchObject({
+      amount: 1000,
+      recurringPaymentStartDate: new Date("2026-05-23T12:00:00Z"),
+    });
+    expect(request?.billingAgreement).toContain("$5 at your next renewal, then $10 a month");
+  });
+
   it("uses only the payments left when a fixed-length membership restarts", () => {
     const covered = membership({ restartWithoutCharge: true, durationInMonths: 12 });
     const finalCharge = "2026-05-23T12:00:00Z";

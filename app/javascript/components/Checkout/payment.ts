@@ -245,6 +245,7 @@ export type Product = {
   hasFreeTrial: boolean;
   restartWithoutCharge?: boolean;
   restartSchedule?: RestartSchedule;
+  discountedRestartRenewalCents?: number;
   hasTippingEnabled: boolean;
   isPreorder: boolean;
   canGift: boolean;

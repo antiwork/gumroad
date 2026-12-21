@@ -1761,6 +1761,20 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.queryByRole("link", { name: "open Studio pass" })).toBeNull();
   });
 
+  it("asks for the original fixed-length plan before showing the payment form", () => {
+    const cart = membershipCart(
+      { restart_intent: "fresh" },
+      {
+        name: "Studio pass",
+        restart_schedule: { payments_left: 2, next_charge_at: null, last_charge_at: null, plan_change_blocked: true },
+      },
+    );
+    const view = renderCheckout(buildState(), cart);
+    expect(view.queryByLabelText("Payment form")).toBeNull();
+    expect(view.getByText(/only restart Studio pass on your original plan/u)).toBeTruthy();
+    expect(view.getByRole("button", { name: "Edit" })).toBeTruthy();
+  });
+
   it("shows no charge today without promising a second free trial", () => {
     const view = renderCheckout(buildState(), membershipCart({}, { restart_without_charge: true }));
 

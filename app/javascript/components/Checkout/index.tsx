@@ -82,6 +82,7 @@ import {
   noChargeToday,
   getDiscountedPrice,
   getRenewalPrice,
+  getDiscountedRestartRenewal,
   type CartItem as CartItemProps,
   findCartItem,
 } from "./cartState";
@@ -312,6 +313,7 @@ export const Checkout = ({
   const [loadingDiscount, setLoadingDiscount] = React.useState(false);
 
   const isGift = state.gift != null;
+  const fixedPlanChange = !isGift && cart.items.find((item) => item.product.restart_schedule?.plan_change_blocked);
   const missingRestart =
     !isGift &&
     cart.items.find((item) => item.product.restart_schedule && !item.restart_intent && !item.force_new_subscription);
@@ -1021,7 +1023,12 @@ export const Checkout = ({
                 ) : null}
               </CartItemList>
             </div>
-            {missingRestart ? (
+            {fixedPlanChange ? (
+              <Alert variant="warning">
+                You can only restart {fixedPlanChange.product.name} on your original plan. Select Edit to choose that
+                plan, or remove the membership from your cart.
+              </Alert>
+            ) : missingRestart ? (
               <Alert variant="warning">
                 To restart your membership,{" "}
                 <a href={missingRestart.product.url} className="underline">
@@ -1299,6 +1306,7 @@ const CartItemComponent = ({
     return getDiscountedPrice(provisionalCart, provisionalItem);
   };
   const discount = discountForSelection(selection);
+  const firstRenewal = getDiscountedRestartRenewal(item, discount);
 
   const { priceCents, isPWYW } = applySelection(
     item.product,
@@ -1522,6 +1530,13 @@ const CartItemComponent = ({
                 : "Includes credit for time left on your plan."}
             </span>
             <span className="text-sm">
+              {firstRenewal !== null ? (
+                <>
+                  Next payment:{" "}
+                  {formatCheckoutPrice(convertToUSD(item, firstRenewal), buyerCurrencyDisplay, { noCentsIfWhole })}.
+                  Then{" "}
+                </>
+              ) : null}
               {formatAmountPerRecurrence(
                 item.recurrence,
                 formatCheckoutPrice(convertToUSD(item, getRenewalPrice(item, discount)), buyerCurrencyDisplay, {

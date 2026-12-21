@@ -7,6 +7,7 @@ import {
   freeTrialChanges,
   getDiscountedPrice,
   getRenewalPrice,
+  getDiscountedRestartRenewal,
   noChargeToday,
   withSavedFreeTrialEligibility,
 } from "$app/components/Checkout/cartState";
@@ -135,6 +136,17 @@ describe("freeTrialChanges", () => {
     expect(noChargeToday(changed, cart)).toBe(true);
     expect(noChargeToday(changed, { ...cart, discountCodes: [] })).toBe(false);
     expect(noChargeToday(changed, { ...cart, isGift: true })).toBe(false);
+  });
+
+  it("uses a one-cycle code at the next payment when a restart charges nothing today", () => {
+    const covered = { ...item, product: { ...product, restart_without_charge: true } };
+    const cart = {
+      ...cartWith({ type: "percent", percents: 50, ...discountConditions, duration_in_billing_cycles: 1 }),
+      items: [covered],
+    };
+    const discounted = getDiscountedPrice(cart, covered);
+    expect(getDiscountedRestartRenewal(covered, discounted)).toBe(1000);
+    expect(getRenewalPrice(covered, discounted)).toBe(2000);
   });
 
   it("applies a one-cycle code and restart credit only to the upgrade charge", () => {
