@@ -107,6 +107,9 @@ describe Products::PdfStampingController, type: :controller do
     post :create, as: :json
 
     expect(response.parsed_body).to include("products_failed" => 1, "products_changed" => 1, "next_cursor" => nil)
+    run_id = response.parsed_body.fetch("run_id")
+    expect(Product::PdfStampingRun.new(seller.id, run_id).failed_ids).to eq([first_product.id])
+    expect(PdfStampingSummaryJob.jobs.map { _1["args"] }).to eq([[seller.id, run_id]])
     expect(first_pdf.reload.pdf_stamp_enabled?).to be(false)
     expect(second_pdf.reload.pdf_stamp_enabled?).to be(true)
   end
