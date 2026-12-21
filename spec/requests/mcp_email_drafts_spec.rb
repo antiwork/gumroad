@@ -64,8 +64,9 @@ describe "MCP email and workflow drafts" do
     it "reads the saved HTML of a draft before a partial edit" do
       email = create(:installment, seller: @seller, message: "<p>Keep <strong>this</strong>.</p>")
 
-      expect(content(call_tool("get_draft_email", { id: email.external_id })).fetch("email"))
-        .to include("id" => email.external_id, "body" => email.message)
+      result = content(call_tool("get_draft_email", { id: email.external_id })).fetch("email")
+      expect(result).to include("id" => email.external_id, "body" => email.message, "edit_url" => end_with("/emails/#{email.external_id}/edit"))
+      expect(result).not_to have_key("workflow_id")
     end
 
     it "reads a scheduled email and a sent email that list_emails returned" do
@@ -80,12 +81,32 @@ describe "MCP email and workflow drafts" do
         .to include("state" => "scheduled", "body" => "<p>Scheduled body</p>")
     end
 
-    it "does not read another seller's email, a workflow email or a deleted email" do
-      foreign = create(:installment, seller: create(:user))
-      workflow_email = create(:workflow_installment, seller: @seller)
-      deleted = create(:installment, seller: @seller, published_at: 1.day.ago, deleted_at: Time.current)
+    it "reads a workflow email that list_workflows returned" do
+      workflow = create(:product_workflow, seller: @seller, link: @product)
+      create(:workflow_installment, seller: @seller, link: @product, workflow:, name: "Welcome", message: "<p>Thanks for buying.</p>")
+      listed = content(call_tool("list_workflows"))["workflows"].sole
 
-      [foreign, workflow_email, deleted].each do |email|
+      email = content(call_tool("get_draft_email", { id: listed["emails"].sole["id"] })).fetch("email")
+
+      expect(email).to include(
+        "id" => listed["emails"].sole["id"],
+        "subject" => "Welcome",
+        "body" => "<p>Thanks for buying.</p>",
+        "audience" => "product",
+        "product_id" => @product.external_id,
+        "workflow_id" => listed["id"],
+        "edit_url" => listed["edit_url"]
+      )
+    end
+
+    it "does not read another seller's email, another seller's workflow email or a deleted email" do
+      foreign = create(:installment, seller: create(:user))
+      foreign_workflow_email = create(:workflow_installment, seller: create(:user))
+      deleted = create(:installment, seller: @seller, published_at: 1.day.ago, deleted_at: Time.current)
+      deleted_workflow_email = create(:workflow_installment, seller: @seller)
+      deleted_workflow_email.workflow.mark_deleted!
+
+      [foreign, foreign_workflow_email, deleted, deleted_workflow_email].each do |email|
         expect(tool_error(call_tool("get_draft_email", { id: email.external_id }))).to eq("The email was not found.")
       end
     end
@@ -116,6 +137,14 @@ describe "MCP email and workflow drafts" do
 
       expect(tool_error(call_tool("update_draft_email", { id: sent.external_id, subject: "Changed" }))).to eq("This email is published. Change it in Gumroad.")
       expect(sent.reload.name).to eq("Sent")
+    end
+
+    it "leaves the email of an unpublished workflow alone" do
+      email = create(:workflow_installment, seller: @seller, name: "Welcome", published_at: nil)
+
+      expect(tool_error(call_tool("update_draft_email", { id: email.external_id, subject: "Changed" })))
+        .to eq("This email belongs to a workflow. Change it in Gumroad from the edit_url in get_draft_email.")
+      expect(email.reload.name).to eq("Welcome")
     end
   end
 
