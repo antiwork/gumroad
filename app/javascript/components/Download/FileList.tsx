@@ -493,6 +493,7 @@ export const FileRow = ({
             autoPlay={initialCollapsed}
             isWide={isVideoWide}
             onToggleWide={() => setIsVideoWide((wide) => !wide)}
+            onResetWide={() => setIsVideoWide(false)}
           />
         </RowDetails>
       ) : null}
@@ -749,6 +750,7 @@ type VideoEmbedPreviewProps = {
   autoPlay?: boolean;
   isWide: boolean;
   onToggleWide: () => void;
+  onResetWide: () => void;
   className?: string;
 };
 const VideoEmbedPreview = ({
@@ -760,6 +762,7 @@ const VideoEmbedPreview = ({
   autoPlay = false,
   isWide,
   onToggleWide,
+  onResetWide,
   className,
 }: VideoEmbedPreviewProps) => {
   const [isVideoPlayerShowing, setIsVideoPlayerShowing] = React.useState(false);
@@ -857,6 +860,7 @@ const VideoEmbedPreview = ({
             if (length > 0) trackMediaLocation(length);
             publishPlaybackState(false);
             setIsVideoPlayerShowing(false);
+            onResetWide();
           });
       })
       .catch(() => {
@@ -903,9 +907,11 @@ const VideoEmbedPreview = ({
   return isVideoPlayerShowing ? (
     <div className={classNames("preview video-playing", className)} style={frameStyle}>
       <div id={videoPlayerId}></div>
-      <button type="button" className="video-size-toggle" aria-pressed={isWide} onClick={onToggleWide}>
-        {isWide ? "Normal size" : "Larger player"}
-      </button>
+      {!videoFrameIsPortrait(file) ? (
+        <button type="button" className="video-size-toggle" aria-pressed={isWide} onClick={onToggleWide}>
+          {isWide ? "Normal size" : "Larger player"}
+        </button>
+      ) : null}
     </div>
   ) : (
     <figure className={classNames("preview", className)} style={frameStyle}>

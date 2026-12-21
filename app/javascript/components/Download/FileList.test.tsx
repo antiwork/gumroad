@@ -181,6 +181,15 @@ describe("FileList", () => {
     expect(row.classList.contains("video-wide")).toBe(false);
   });
 
+  it("does not offer a width toggle for a height-capped portrait video", async () => {
+    const file = videoFile({ width: 1080, height: 1920 });
+    renderEmbeddedRow(file, { [file.id]: ["https://example.test/index.m3u8"] });
+    fireEvent.click(screen.getByRole("button", { name: "Watch" }));
+
+    await waitFor(() => expect(document.querySelector(".video-playing")).not.toBeNull());
+    expect(screen.queryByRole("button", { name: "Larger player" })).toBeNull();
+  });
+
   describe("native app video clicks", () => {
     it("passes the saved position to the native stream player", () => {
       const postMessage = mockReactNativeWebView();
