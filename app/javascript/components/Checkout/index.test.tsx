@@ -1793,7 +1793,7 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.getByText(/This discount can't apply to a plan change at renewal/u)).toBeTruthy();
   });
 
-  it("blocks a new discount when the old one would expire after a deferred plan change", () => {
+  it.each([true, false])("blocks replacing a limited discount at renewal (automatic: %s)", (automatic) => {
     const cart = membershipCart(
       { restart_intent: "fresh" },
       {
@@ -1808,9 +1808,11 @@ describe("Checkout renewal reminder notice", () => {
         },
       },
     );
-    cart.discountCodes = [{ code: "HALF", fromUrl: false, products: { prod: percent(50) } }];
+    cart.discountCodes = [{ code: "HALF", fromUrl: false, automatic, products: { prod: percent(50) } }];
     const view = renderCheckout(buildState(), cart);
-    expect(view.getByText(/This discount can't apply to a plan change at renewal/u)).toBeTruthy();
+    const message = view.getByText(/This discount can't apply to a plan change at renewal/u);
+    expect(message.textContent).toContain("Choose your original plan for Studio pass");
+    expect(message.textContent?.includes("remove the discount")).toBe(!automatic);
     expect(view.queryByLabelText("Payment form")).toBeNull();
   });
 

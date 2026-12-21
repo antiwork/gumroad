@@ -321,6 +321,11 @@ export const Checkout = ({
         (item.product.restart_schedule || item.product.restart_credit_cents !== undefined) &&
         hasUnsupportedRestartDiscount(item, getDiscountedPrice(cart, item)),
     );
+  const blockedDiscount = unsupportedDiscount && getDiscountedPrice(cart, unsupportedDiscount).discount;
+  const canRemoveDiscount =
+    blockedDiscount &&
+    blockedDiscount.type === "code" &&
+    cart.discountCodes.some((code) => code.code === blockedDiscount.code && !code.automatic);
   const fixedPlanChange = !isGift && cart.items.find((item) => item.product.restart_schedule?.plan_change_blocked);
   const missingRestart =
     !isGift &&
@@ -1056,7 +1061,8 @@ export const Checkout = ({
                 ) : (
                   <>
                     This discount can't apply to a plan change at renewal. Choose your original plan for{" "}
-                    {unsupportedDiscount.product.name} or remove the discount.
+                    {unsupportedDiscount.product.name}
+                    {canRemoveDiscount ? " or remove the discount" : ""}.
                   </>
                 )}
               </Alert>
