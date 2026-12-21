@@ -27,6 +27,8 @@ export type RestartSchedule = {
   has_original_discount?: boolean;
   current_price_cents?: number;
   custom_price_cents?: number;
+  previous_offer_id?: string;
+  discount_payments_left?: number;
   change_at_renewal?: boolean;
   next_charge_at: string | null;
   last_charge_at: string | null;
@@ -218,6 +220,8 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
       saved.restart_credit_cents === item.product.restart_credit_cents &&
       saved.restart_previous_price_cents === item.product.restart_previous_price_cents &&
       saved.restart_schedule?.plan_change_blocked === item.product.restart_schedule?.plan_change_blocked &&
+      saved.restart_schedule?.previous_offer_id === item.product.restart_schedule?.previous_offer_id &&
+      saved.restart_schedule?.discount_payments_left === item.product.restart_schedule?.discount_payments_left &&
       saved.restart_schedule?.custom_price_cents === item.product.restart_schedule?.custom_price_cents &&
       saved.restart_schedule?.current_price_cents === item.product.restart_schedule?.current_price_cents &&
       saved.restart_schedule?.has_original_discount === item.product.restart_schedule?.has_original_discount &&
@@ -380,9 +384,23 @@ export const checkoutDiscount = (discount: Discount | null | undefined, isGift =
   return discount;
 };
 
+const remainingDiscount = (cart: CartState, item: CartItem, value?: Discount | null) => {
+  const discount = checkoutDiscount(value, cart.isGift);
+  const schedule = item.product.restart_schedule;
+  if (
+    cart.isGift ||
+    !discount?.duration_offer_code_id ||
+    discount.duration_offer_code_id !== schedule?.previous_offer_id ||
+    schedule.discount_payments_left === undefined
+  )
+    return discount;
+  if (schedule.discount_payments_left === 0) return null;
+  return { ...discount, duration_in_billing_cycles: schedule.discount_payments_left };
+};
+
 const getNonCodeDiscountedPrice = (cart: CartState, item: CartItem): DiscountedPrice => {
   let applicable: DiscountedPrice = { discount: null, price: item.price * item.quantity };
-  const offer = checkoutDiscount(item.accepted_offer?.discount, cart.isGift);
+  const offer = remainingDiscount(cart, item, item.accepted_offer?.discount);
   if (offer) {
     const discounted = applyOfferCodeToCents(offer, item.price) * item.quantity;
     if (discounted < applicable.price)
@@ -413,7 +431,7 @@ const getDiscountedPriceForItem = (
   for (const [discountCodeIndex, discountCode] of cart.discountCodes.entries()) {
     // The buyer cannot remove an automatic code. Keep the agreed price on a fixed plan.
     if (!cart.isGift && item.product.restart_schedule?.payments_left != null && discountCode.automatic) continue;
-    const discount = checkoutDiscount(discountCode.products[item.product.permalink], cart.isGift);
+    const discount = remainingDiscount(cart, item, discountCode.products[item.product.permalink]);
     if (!discount) continue;
     if (!discountAppliesToOption(discount, item.product, item.option_id)) continue;
     if (!hasMetCartDiscountConditions(cart, item, discount)) continue;

@@ -335,6 +335,28 @@ describe CheckoutPresenter do
         expect(item[:product].dig(:restart_schedule, :current_price_cents)).to eq(500)
       end
 
+      it "counts earlier charges when checkout reuses a limited discount on a covered restart" do
+        product = create(:membership_product_with_preset_tiered_pricing)
+        tier = product.tiers.first
+        subscription = create(:subscription, link: product, user: @user)
+        code = create(:percentage_offer_code, user: product.user, products: [product], amount_percentage: 50, duration_in_billing_cycles: 2)
+        purchase = create(:purchase, link: product, purchaser: @user, email: @user.email, subscription:,
+                                     is_original_subscription_purchase: true, price_cents: 150, variant_attributes: [tier])
+        purchase.create_purchase_offer_code_discount!(offer_code: code, offer_code_amount: 50, offer_code_is_percent: true,
+                                                      pre_discount_minimum_price_cents: 300, duration_in_billing_cycles: 2)
+        product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        subscription.update!(cancelled_at: 1.hour.ago, deactivated_at: 1.hour.ago, cancelled_by_buyer: true)
+
+        schedule = -> do
+          @instance.checkout_props(params: { product: product.unique_permalink, option: tier.external_id, recurrence: "monthly" }, browser_guid:)[:add_products].sole[:product][:restart_schedule]
+        end
+        expect(schedule.call).to include(previous_offer_id: code.external_id, discount_payments_left: 1)
+        create(:purchase, link: product, purchaser: @user, email: @user.email, subscription:, price_cents: 150)
+        expect(schedule.call[:discount_payments_left]).to eq(0)
+        code.update!(duration_in_billing_cycles: 3)
+        expect(schedule.call).not_to have_key(:discount_payments_left)
+      end
+
       it "compares the custom price on the same tier after checkout applies the discount" do
         product = create(:membership_product_with_preset_tiered_pricing)
         current, higher = product.tiers.to_a

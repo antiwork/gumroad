@@ -1387,6 +1387,7 @@ describe OfferCode do
             expires_at: nil,
             minimum_quantity: 2,
             duration_in_billing_cycles: 1,
+            duration_offer_code_id: offer_code.external_id,
             minimum_amount_cents: 100,
           }
         )

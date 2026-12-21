@@ -454,6 +454,7 @@ class OfferCode < ApplicationRecord
         minimum_amount_cents:,
       }
     )
+    json[:duration_offer_code_id] = external_id if duration_in_billing_cycles.present? && persisted?
     json[:excluded_product_ids] = excluded_products.map(&:external_id) if universal? && excluded_products.present?
     json[:option_ids_by_product] = option_ids_by_product if variants.any?
     # Display only, so the product page can state the condition; checkout still decides eligibility.

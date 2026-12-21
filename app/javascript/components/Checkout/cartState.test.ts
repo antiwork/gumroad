@@ -189,6 +189,45 @@ describe("freeTrialChanges", () => {
     });
   });
 
+  it.each([
+    { remaining: 1, id: "used", count: 1, price: 1000 },
+    { remaining: 0, id: "used", count: 0, price: 2000 },
+    { remaining: 0, id: "new", count: 2, price: 1000 },
+  ])(
+    "counts only the remaining renewals for the same discount ($id, $remaining left)",
+    ({ remaining, id, count, price }) => {
+      const covered = {
+        ...item,
+        product: {
+          ...product,
+          restart_without_charge: true,
+          restart_schedule: {
+            previous_offer_id: "used",
+            discount_payments_left: remaining,
+            payments_left: null,
+            next_charge_at: "2026-04-23T12:00:00Z",
+            last_charge_at: null,
+          },
+        },
+      };
+      const cart = {
+        ...cartWith({
+          type: "percent",
+          percents: 50,
+          ...discountConditions,
+          duration_in_billing_cycles: 2,
+          duration_offer_code_id: id,
+        }),
+        items: [covered],
+      };
+      const discounted = getDiscountedPrice(cart, covered);
+      expect(discounted.price).toBe(price);
+      expect(getDiscountedRestartRenewal(covered, discounted)?.count ?? 0).toBe(count);
+      expect(getRenewalPrice(covered, discounted)).toBe(2000);
+      expect(getDiscountedPrice({ ...cart, isGift: true }, covered).price).toBe(1000);
+    },
+  );
+
   it("uses a one-cycle code at the next payment when a restart charges nothing today", () => {
     const covered = { ...item, product: { ...product, restart_without_charge: true } };
     const cart = {
