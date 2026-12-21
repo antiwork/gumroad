@@ -78,9 +78,14 @@ class Api::V2::SalesController < Api::V2::BaseController
       return error_400("Invalid date format provided in field 'after'. Dates must be in the format YYYY-MM-DD.")
     end
 
-    email = string_param(:email)&.strip.presence
-    name = string_param(:name)&.strip.presence
-    license_key = string_param(:license_key)&.strip.presence
+    filters = {}
+    %i[email name license_key].each do |key|
+      next if params[key].blank?
+      return error_400("Invalid #{key}.") unless params[key].is_a?(String)
+
+      filters[key] = params[key].strip.presence
+    end
+    email, name, license_key = filters.values_at(:email, :name, :license_key)
 
     if params[:product_id].present?
       product_id = ObfuscateIds.decrypt(params[:product_id])
@@ -93,7 +98,7 @@ class Api::V2::SalesController < Api::V2::BaseController
 
     if params[:order_id].present?
       order_id = scalar_param(:order_id)
-      return error_400("Invalid order ID.") if order_id.to_i.to_s != order_id
+      return error_400("Invalid order ID.") if order_id.nil? || order_id.to_i.to_s != order_id.to_s
 
       purchase_id = ObfuscateIds.decrypt_numeric(order_id.to_i)
     end
@@ -188,7 +193,7 @@ class Api::V2::SalesController < Api::V2::BaseController
     shipment = purchase.shipment || Shipment.new(purchase:)
 
     if params.key?(:tracking_url)
-      unless params[:tracking_url].is_a?(String)
+      unless params[:tracking_url].nil? || params[:tracking_url].is_a?(String)
         shipment.errors.add(:tracking_url, Shipment::VALID_TRACKING_LINK_MESSAGE)
         return error_with_sale(shipment)
       end
@@ -264,12 +269,7 @@ class Api::V2::SalesController < Api::V2::BaseController
   end
 
   private
-    # Query params arrive as user-controlled strings, but a nested or repeated query
-    # (`?after[]=x`, `?email[]=a`, `?page_key[]=k`) arrives as an Array or
-    # ActionController::Parameters, where `Date.strptime` raises a TypeError, `.strip` a
-    # NoMethodError and `decode_page_key` a NoMethodError. Only a scalar carries a value,
-    # so anything else is treated as absent here and the caller answers the same 400 or
-    # ignores the filter.
+    # Nested or repeated params (`?after[]=x`) arrive as Array/Parameters; treat them as absent.
     def string_param(key)
       value = params[key]
       value if value.is_a?(String)
@@ -285,7 +285,7 @@ class Api::V2::SalesController < Api::V2::BaseController
       case value
       when Integer then value
       when Float then value.to_i if value.finite? && value == value.to_i
-      when String then value.to_i if value.strip.match?(/\A[+-]?\d+\z/)
+      when String then value.to_i if value.strip.match?(/\A[+-]?\d+(\.0+)?\z/)
       end
     end
 

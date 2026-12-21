@@ -587,12 +587,13 @@ describe Api::V2::SalesController do
         }.as_json)
       end
 
-      it "ignores non-scalar values for the string filters instead of raising" do
-        @params.merge!(email: ["a@example.com"], name: ["Jo"], license_key: ["ABC"])
-        get :index, params: @params
+      it "returns a 400 error for non-scalar string filters instead of dropping them" do
+        { email: "email", name: "name", license_key: "license_key" }.each do |key, label|
+          get :index, params: @params.merge(key => ["ABC"])
 
-        expect(response.code).to eq "200"
-        expect(response.parsed_body["success"]).to eq true
+          expect(response.code).to eq "400"
+          expect(response.parsed_body).to eq({ status: 400, error: "Invalid #{label}." }.as_json)
+        end
       end
 
       it "returns a 400 error for a non-scalar order_id or page_key" do
@@ -1311,6 +1312,14 @@ describe Api::V2::SalesController do
         }.as_json)
       end
 
+      it "marks the sale shipped without a tracking URL when tracking_url is null" do
+        put :mark_as_shipped, params: @params.merge(tracking_url: nil), as: :json
+
+        expect(response.parsed_body["success"]).to be true
+        expect(@purchase.reload.shipment.shipped?).to be true
+        expect(@purchase.shipment.tracking_url).to be_nil
+      end
+
       it "rejects a list without changing the existing shipment" do
         shipment = @purchase.create_shipment!(tracking_url: "https://example.com/original")
 
@@ -1384,7 +1393,15 @@ describe Api::V2::SalesController do
       expect(response.parsed_body["success"]).to be true
     end
 
-    [[], {}, false, nil, "", "100x", 19.5, 0.0, "0", -1].each do |amount|
+    it "accepts a form-encoded whole amount written as a decimal" do
+      expect_any_instance_of(Purchase).to receive(:refund!).with(refunding_user_id: @seller.id, amount: 19.99).and_return(true)
+
+      put :refund, params: @params.merge(amount_cents: "1999.0")
+
+      expect(response.parsed_body["success"]).to be true
+    end
+
+    [[], {}, false, nil, "", "100x", 19.5, "19.5", 0.0, "0", -1].each do |amount|
       it "rejects #{amount.inspect} without calling refund!" do
         expect_any_instance_of(Purchase).not_to receive(:refund!)
 
