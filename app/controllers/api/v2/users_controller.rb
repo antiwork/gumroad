@@ -17,6 +17,9 @@ class Api::V2::UsersController < Api::V2::BaseController
     "the emails a seller sends to their audience",
   ].freeze
 
+  MAX_PRODUCT_ID_LENGTH = 128
+  PRODUCT_ORDER_VERSION_FORMAT = /\A[0-9a-f]{64}\z/
+
   SEO_PARAMS = %i[seo_title seo_description].freeze
 
   # The IFTTT sale trigger's page size. The default is what an integration that sends no
@@ -255,25 +258,28 @@ class Api::V2::UsersController < Api::V2::BaseController
                 section = sections_by_id[section_id]
                 next if section.nil?
 
-                {
+                details = {
                   id: section.external_id,
                   # The heading text rendered as an <h2> above the section, when the seller set one
                   # and did not hide it. This is the field that answers "where is this heading coming
                   # from?".
                   header: section.hide_header? ? nil : section.header.presence,
                   type: section.type,
-                  **(section.is_a?(SellerProfileProductsSection) ? {
-                    product_ids: Array(section.shown_products).map { ObfuscateIds.encrypt(_1) },
-                    product_order_version: SellerProfileProductsSection.products_version(section.shown_products),
-                    default_product_sort: section.default_product_sort,
-                  } : {}),
                 }
+                if section.is_a?(SellerProfileProductsSection)
+                  details[:default_product_sort] = section.default_product_sort
+                  if params[:include_product_order] == "true"
+                    details[:product_ids] = Array(section.shown_products).map { ObfuscateIds.encrypt(_1) }
+                    details[:product_order_version] = SellerProfileProductsSection.products_version(section.shown_products)
+                  end
+                end
+                details
               end
             end,
           }
         end,
         editable_by_seller: true,
-        how_to_change: "The seller edits tabs and sections in Settings > Profile. A saved Products section can be reordered with PUT /v2/user/profile_sections/:id/product_order.",
+        how_to_change: "The seller edits tabs and sections in Settings > Profile. Use ?include_product_order=true to get the product IDs and version for PUT /v2/user/profile_sections/:id/product_order.",
       }
     )
   end
@@ -285,10 +291,10 @@ class Api::V2::UsersController < Api::V2::BaseController
     return render json: { success: false, message: "Confirm your email address first." }, status: :forbidden unless seller.confirmed?
 
     product_ids = params[:product_ids]
-    unless product_ids.is_a?(Array) && product_ids.all? { _1.is_a?(String) && _1.length <= 128 }
+    unless product_ids.is_a?(Array) && product_ids.all? { _1.is_a?(String) && _1.length <= MAX_PRODUCT_ID_LENGTH }
       return render json: { success: false, message: "product_ids must be an array of product IDs." }, status: :unprocessable_entity
     end
-    unless params[:product_order_version].is_a?(String) && params[:product_order_version].match?(/\A[0-9a-f]{64}\z/)
+    unless params[:product_order_version].is_a?(String) && params[:product_order_version].match?(PRODUCT_ORDER_VERSION_FORMAT)
       return render json: { success: false, message: "product_order_version is required." }, status: :unprocessable_entity
     end
 

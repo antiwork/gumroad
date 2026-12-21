@@ -35,8 +35,8 @@ describe Api::V2::UsersController, "GET 'profile_layout'" do
   context "with a valid token" do
     let(:token) { create("doorkeeper/access_token", application: app, resource_owner_id: seller.id, scopes: "view_profile") }
 
-    def layout
-      get :profile_layout, params: { access_token: token.token }
+    def layout(**params)
+      get :profile_layout, params: { access_token: token.token, **params }
       expect(response).to be_successful
       response.parsed_body["profile_layout"]
     end
@@ -64,7 +64,10 @@ describe Api::V2::UsersController, "GET 'profile_layout'" do
       section = create(:seller_profile_products_section, seller:, shown_products: [second.id, first.id])
       seller.seller_profile.update!(json_data: { "tabs" => [{ "name" => "Products", "sections" => [section.id] }] })
 
-      products_section = layout["tabs"].first["sections"].first
+      summary = layout["tabs"].first["sections"].first
+      expect(summary).to include("default_product_sort" => section.default_product_sort)
+      expect(summary.keys).not_to include("product_ids", "product_order_version")
+      products_section = layout(include_product_order: "true")["tabs"].first["sections"].first
       expect(products_section["product_ids"]).to eq([second.external_id, first.external_id])
       expect(products_section["product_order_version"]).to eq(SellerProfileProductsSection.products_version([second.id, first.id]))
     end
