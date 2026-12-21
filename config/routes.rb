@@ -92,6 +92,7 @@ Rails.application.routes.draw do
       # an AI agent needs to be able to SEE them so it stops telling sellers that headings on
       # their own storefront do not exist (gumroad-private#1466).
       get "/user/profile_layout", to: "users#profile_layout"
+      put "/user/profile_sections/:id/product_order", to: "users#update_profile_product_order"
       match "/user", to: "users#update", via: [:put, :patch]
       get "/user/custom_html", to: "users#custom_html"
       match "/user/custom_html", to: "users#update_custom_html", via: [:put, :patch]
