@@ -708,6 +708,38 @@ describe Api::Mobile::PurchasesController do
       expect(response.parsed_body[:purchases].map { _1[:file_data].size }).to all(eq(1))
     end
 
+    it "does not run thumbnail Active Storage queries per row" do
+      count_thumbnail_storage_queries = lambda do
+        queries = []
+        counter = lambda do |*, payload|
+          sql = payload[:sql].to_s
+          queries << sql if sql.start_with?("SELECT") && sql.match?(/FROM `active_storage_(attachments|blobs|variant_records)`/)
+        end
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { get :search, params: @params }
+        queries.size
+      end
+
+      products = Array.new(2) { create(:product) }
+      products.each do |product|
+        thumbnail = create(:thumbnail, product:)
+        thumbnail.url # create the variant record once, so the request only reads
+        create(:url_redirect, link: product, purchase: create(:purchase, purchaser: @purchaser, link: product))
+      end
+      baseline = count_thumbnail_storage_queries.call
+      expect(response.parsed_body[:purchases].map { _1[:thumbnail_url] }).to all(be_present)
+
+      4.times do
+        product = create(:product)
+        thumbnail = create(:thumbnail, product:)
+        thumbnail.url
+        create(:url_redirect, link: product, purchase: create(:purchase, purchaser: @purchaser, link: product))
+      end
+
+      expect(count_thumbnail_storage_queries.call).to eq(baseline)
+      expect(response.parsed_body[:purchases].size).to eq(6)
+      expect(response.parsed_body[:purchases].map { _1[:thumbnail_url] }).to all(be_present)
+    end
+
     describe "filter by seller" do
       it "returns purchases for a given user and seller" do
         seller_1 = create(:named_user)
