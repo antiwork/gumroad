@@ -1383,14 +1383,19 @@ class Subscription < ApplicationRecord
     end
   end
 
-  # Older scheduled changes can name a version from a category the member never bought.
-  def variants_for_plan_change(selected)
+  def variants_for_plan_change(selected, scheduled: false)
     return selected unless link.is_legacy_subscription?
 
     current = original_purchase.variant_attributes
     return selected.compact if current.empty?
 
     replacements = selected.compact.index_by(&:variant_category_id)
+    # Checkout can offer a new category. Older scheduled changes can name one the member never bought.
+    if !scheduled && replacements.one? && current.none? { |version| replacements.key?(version.variant_category_id) }
+      active_categories = link.variant_categories_alive.ids
+      return replacements.values + current.select { |version| active_categories.include?(version.variant_category_id) }
+    end
+
     current.map { |version| replacements.fetch(version.variant_category_id, version) }
   end
 
@@ -1418,7 +1423,7 @@ class Subscription < ApplicationRecord
       new_purchase.is_applying_plan_change = is_applying_plan_change
       # avoid preparing chargeable, in cases where we simply want to calculate the new price
       new_purchase.skip_preparing_for_charge = skip_preparing_for_charge
-      new_purchase.variant_attributes = variants_for_plan_change(new_variants)
+      new_purchase.variant_attributes = variants_for_plan_change(new_variants, scheduled: is_applying_plan_change)
       new_purchase.is_original_subscription_purchase = true
       new_purchase.perceived_price_cents = perceived_price_cents
       new_purchase.submitted_pre_discount_price_cents = submitted_pre_discount_price_cents

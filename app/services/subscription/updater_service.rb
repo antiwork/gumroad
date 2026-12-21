@@ -792,7 +792,10 @@ class Subscription::UpdaterService
 
       categories = variants.map(&:variant_category_id)
       existing = current.map(&:variant_category_id)
-      return existing.empty? || existing.include?(categories.first) if categories.one?
+      if categories.one?
+        return true if existing.empty? || existing.include?(categories.first)
+        return subscription.deactivated? && subscription.overdue_for_charge? && product.option_records.include?(variants.first)
+      end
 
       categories.uniq.size == categories.size && categories.sort == existing.sort
     end

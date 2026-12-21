@@ -65,6 +65,43 @@ describe Subscription::UpdaterService do
     expect(subscription.reload.original_purchase.variant_attributes).to contain_exactly(original)
   end
 
+  context "when checkout offers a replacement category for an overdue membership" do
+    let(:replacement) { product.option_records.first }
+    let(:checkout) do
+      Subscription::RestartAtCheckoutService.new(
+        subscription:, product:, buyer:,
+        params: { variants: [replacement.external_id], purchase: { email: buyer.email, perceived_price_cents: 1000 } }
+      )
+    end
+
+    before do
+      original.variant_category.mark_deleted!
+      product.update!(free_trial_enabled: false)
+      create(:variant, variant_category: create(:variant_category, link: product, title: "Language"))
+      product.reload
+    end
+
+    it "charges for the version the buyer selected at checkout" do
+      expect_reviewed_charge(1000, versions: [replacement])
+      expect(checkout.perform).to include(success: true)
+      expect(subscription.reload.original_purchase.variant_attributes).to contain_exactly(replacement)
+    end
+
+    it "rejects an unrelated version that checkout does not offer" do
+      hidden = create(:variant, variant_category: create(:variant_category, link: product, title: "Format"))
+      params[:variants] = [hidden.external_id]
+      expect(subscription).not_to receive(:charge!)
+      expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+    end
+
+    it "rejects a changed price before charging" do
+      replacement.update!(price_difference_cents: 300)
+      expect(subscription).not_to receive(:charge!)
+      expect(checkout.perform).to include(success: false, error_message: "Please enter an amount greater than or equal to the minimum.")
+      expect(subscription.reload.original_purchase.variant_attributes).to contain_exactly(original)
+    end
+  end
+
   context "with another category on the same membership" do
     let(:language) { create(:variant, variant_category: create(:variant_category, link: product, title: "Language")) }
     let(:expected_versions) { [selected, language] }
