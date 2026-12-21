@@ -202,6 +202,36 @@ describe("getApplePayRecurringPaymentRequest", () => {
     ).toBeNull();
   });
 
+  it("starts full payments one new billing period after a paid upgrade", () => {
+    const upgraded = membership({
+      price: 400,
+      renewalPriceCents: 1_000,
+      recurrence: "quarterly",
+      restartSchedule: { payments_left: null, next_charge_at: "2026-04-23T12:00:00Z", last_charge_at: null },
+    });
+    const request = getApplePayRecurringPaymentRequest([upgraded], MANAGEMENT_URL);
+    expect(request?.regularBilling.amount).toBe(1_000);
+    expect(request?.regularBilling.recurringPaymentStartDate).toEqual(new Date(2026, 5, 15));
+    expect(request?.regularBilling.recurringPaymentEndDate).toBeUndefined();
+    expect(request?.trialBilling).toBeUndefined();
+  });
+
+  it("excludes the prorated upgrade from the number of full payments", () => {
+    const upgraded = membership({
+      price: 400,
+      renewalPriceCents: 1_000,
+      restartSchedule: {
+        payments_left: 3,
+        next_charge_at: "2026-04-23T12:00:00Z",
+        last_charge_at: "2026-06-23T12:00:00Z",
+      },
+    });
+    const request = getApplePayRecurringPaymentRequest([upgraded], MANAGEMENT_URL);
+    expect(request?.regularBilling.recurringPaymentStartDate).toEqual(new Date(2026, 3, 15));
+    expect(request?.regularBilling.recurringPaymentEndDate).toEqual(new Date(2026, 4, 15));
+    expect(request?.billingAgreement).toContain("for 2 payments");
+  });
+
   it("counts today's payment when a fixed-length restart is overdue", () => {
     const resumed = membership({
       durationInMonths: 12,

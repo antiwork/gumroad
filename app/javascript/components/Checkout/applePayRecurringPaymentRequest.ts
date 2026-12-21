@@ -99,13 +99,22 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
     return null;
   }
 
+  // A paid upgrade starts a new period today. A covered restart keeps the old renewal date.
+  const nextCharge = item.restartSchedule?.next_charge_at;
+  const paidUpgrade = !!nextCharge && !item.restartWithoutCharge;
+  const now = new Date();
+  const recurringPaymentStartDate = nextCharge
+    ? paidUpgrade
+      ? addMonthsClamped(now, months)
+      : new Date(nextCharge)
+    : undefined;
+  const regularPayments = paidUpgrade && totalBillingCycles != null ? totalBillingCycles - 1 : totalBillingCycles;
+
   let recurringPaymentEndDate: Date | undefined;
-  if (item.restartSchedule?.last_charge_at) {
+  if (!paidUpgrade && item.restartSchedule?.last_charge_at) {
     recurringPaymentEndDate = new Date(item.restartSchedule.last_charge_at);
   } else if (totalBillingCycles != null && totalBillingCycles > 1) {
-    // The last charge happens one interval before the total duration elapses (the first charge is
-    // today), so the agreement ends after (cycles - 1) further intervals.
-    recurringPaymentEndDate = addMonthsClamped(new Date(), (totalBillingCycles - 1) * months);
+    recurringPaymentEndDate = addMonthsClamped(now, (totalBillingCycles - 1) * months);
   }
 
   const formattedRenewal = `${formatPriceCentsWithCurrencySymbol("usd", renewalAmount, { symbolFormat: "short" })} ${
@@ -119,9 +128,7 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
       label: item.name,
       amount: renewalAmount,
       ...interval,
-      ...(item.restartSchedule?.next_charge_at
-        ? { recurringPaymentStartDate: new Date(item.restartSchedule.next_charge_at) }
-        : {}),
+      ...(recurringPaymentStartDate ? { recurringPaymentStartDate } : {}),
       ...(recurringPaymentEndDate ? { recurringPaymentEndDate } : {}),
     },
     // A free trial charges nothing today and bills the regular price after the trial ends. The
@@ -130,8 +137,8 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
     // when the first real charge happens.
     ...(item.hasFreeTrial ? { trialBilling: { label: "Free trial", amount: 0 } } : {}),
     billingAgreement:
-      totalBillingCycles != null
-        ? `${formattedRenewal} for ${totalBillingCycles} ${totalBillingCycles === 1 ? "payment" : "payments"}. Manage anytime from your Gumroad library.`
+      regularPayments != null
+        ? `${formattedRenewal} for ${regularPayments} ${regularPayments === 1 ? "payment" : "payments"}. Manage anytime from your Gumroad library.`
         : `${formattedRenewal} until you cancel. Manage or cancel anytime from your Gumroad library.`,
   };
 };
