@@ -1334,6 +1334,20 @@ describe CheckoutPresenter do
                                                  price_cents: @original_price_cents, merchant_account: @merchant_account)
       end
 
+      it "asks for new payment details after the creator cancels a membership with a trial",
+         vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+        @product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        @subscription.update!(cancelled_by_buyer: false, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+        presenter = described_class.new(logged_in_user: @subscription.user, ip: "127.0.0.1")
+
+        props = presenter.subscription_manager_props(subscription: @subscription.reload)
+        expect(props[:used_card]).to be_nil
+        expect(props[:subscription][:requires_new_payment_method]).to be(true)
+
+        @subscription.update!(cancelled_by_buyer: true)
+        expect(presenter.subscription_manager_props(subscription: @subscription.reload)[:used_card]).to be_present
+      end
+
       it "keeps the old price when a paid member restarts before renewal",
          vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
         @subscription.update!(cancelled_by_buyer: true, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
@@ -1486,6 +1500,7 @@ describe CheckoutPresenter do
                                  prorated_discount_price_cents: @subscription.prorated_discount_price_cents,
                                  alive: false,
                                  pending_cancellation: true,
+                                 requires_new_payment_method: false,
                                  discount:,
                                  option_discounts: { tier1.external_id => discount, tier2.external_id => discount },
                                  end_time_of_subscription: @subscription.end_time_of_subscription.iso8601,
