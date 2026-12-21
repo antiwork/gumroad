@@ -5539,9 +5539,10 @@ describe Purchase::CreateService, :vcr do
           guest_params[:purchase][:email] = subscription.original_purchase.email
           expect(Subscription::UpdaterService).not_to receive(:new)
 
-          _, error = Purchase::CreateService.new(product: membership_product, params: guest_params, buyer: nil).perform
+          purchase, error = Purchase::CreateService.new(product: membership_product, params: guest_params, buyer: nil).perform
 
-          expect(error).to eq("We couldn't start a free trial with this email. Sign in, or use the Manage membership link in your receipt, to continue.")
+          expect(error).to eq("The free trial isn't available with this email. Check the updated price, then pay again.")
+          expect(purchase.error_code).to eq(PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED)
         end
 
         it "restarts when checkout quoted the immediate charge without a trial", vcr: { cassette_name: setup_cassette } do

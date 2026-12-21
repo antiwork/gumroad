@@ -1232,6 +1232,30 @@ describe OrdersController, :vcr do
         expect(verifier.call(other_subscription)).to be(false)
       end
 
+      it "remembers a guest's refused trial restart so the checkout quote shows the immediate charge" do
+        allow(controller).to receive(:skip_recaptcha?).and_return(true)
+        product = create(:membership_product, free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        member = create(:user)
+        subscription = create(:subscription, link: product, user: member)
+        create(:purchase, link: product, purchaser: member, email: "lapsed@example.com", subscription:,
+                          is_original_subscription_purchase: true, is_free_trial_purchase: true,
+                          price_cents: product.price_cents, variant_attributes: product.tiers.to_a)
+        subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, cancelled_by_buyer: true)
+        order_purchases = double("order_purchases", successful: [])
+        allow(order_purchases).to receive(:each).and_return([])
+        order = double("order", persisted?: false, purchases: order_purchases, send_charge_receipts: nil)
+        refusal = { success: false, permalink: product.unique_permalink, error_code: PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED }
+        allow(Order::CreateService).to receive(:new).and_return(instance_double(Order::CreateService, perform: [order, { "unique-id-0" => refusal }, []]))
+        allow(Order::ChargeService).to receive(:new).and_return(instance_double(Order::ChargeService, perform: {}))
+        quote = -> { Checkout::FreeTrialEligibility.quote_available?(product:, buyer: nil, email: "lapsed@example.com", manage_cookie_verifier: controller.send(:free_trial_quote_verifier)) }
+        expect(quote.call).to be(true)
+
+        post :create, params: { email: "lapsed@example.com" }
+
+        expect(quote.call).to be(false)
+        expect(controller.send(:manage_cookie_verifier).call(subscription)).to be(false)
+      end
+
       it "returns once-per-cart codes when charging fails after order creation" do
         purchases = double("order_purchases", successful: [])
         allow(purchases).to receive(:each).and_return([])

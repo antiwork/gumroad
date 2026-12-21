@@ -132,6 +132,19 @@ describe("LineItemResultEntry for a failed line item", () => {
       expect(screen.queryByRole("link", { name: "Back to checkout" })).toBeNull();
     });
 
+    it("sends a guest back to the kept cart after the trial was withdrawn from a membership restart", () => {
+      const message = "The free trial isn't available with this email. Check the updated price, then pay again.";
+      renderEntry(
+        failedResult({ error_message: message, error_code: "free_trial_restart_unconfirmed", cart_retained: true }),
+      );
+
+      expect(screen.getByText(message)).toBeTruthy();
+      expect(screen.queryByText(/without this code/u)).toBeNull();
+      expect(screen.getByRole<HTMLAnchorElement>("link", { name: "Back to checkout" }).getAttribute("href")).toBe(
+        "https://app.example.com/checkout",
+      );
+    });
+
     it("leaves every other failure without the way back", () => {
       renderEntry(failedResult({ error_code: "offer_code_invalid", cart_retained: true }));
 

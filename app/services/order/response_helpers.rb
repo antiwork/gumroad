@@ -67,6 +67,10 @@ module Order::ResponseHelpers
     def updated_product(purchase)
       price = purchase.customizable_price? ? (purchase.pre_discount_unit_price_cents || purchase.displayed_price_cents) : nil
       cart_item = purchase.link.cart_item({ rent: purchase.is_rental, option: purchase.variant_attributes.first&.external_id, recurrence: purchase.price&.recurrence, price: })
-      CheckoutPresenter.new(logged_in_user: nil, ip: purchase.ip_address).checkout_product(purchase.link, cart_item, { recommended_by: purchase.recommended_by.presence })
+      line = CheckoutPresenter.new(logged_in_user: nil, ip: purchase.ip_address).checkout_product(purchase.link, cart_item, { recommended_by: purchase.recommended_by.presence })
+      # The purchase found the membership this email would restart. The retry line drops the
+      # trial, so checkout asks the buyer to confirm the immediate charge and the retry restarts it.
+      line[:product][:free_trial] = nil if line && purchase.error_code == PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED
+      line
     end
 end

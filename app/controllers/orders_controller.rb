@@ -24,6 +24,7 @@ class OrdersController < ApplicationController
       params: order_params,
       manage_cookie_verifier:
     ).perform
+    remember_free_trial_restart_refusals(purchase_responses, order_params[:email])
 
     save_meta_conversions_purchase_context(order)
 
@@ -81,6 +82,7 @@ class OrdersController < ApplicationController
       params: order_params,
       manage_cookie_verifier:
     ).perform
+    remember_free_trial_restart_refusals(purchase_responses, order_params[:email])
 
     # This is the only request in the client-confirm lane that holds the buyer's browser details,
     # and the purchase succeeds later, from #finalize.

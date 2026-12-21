@@ -526,9 +526,11 @@ class Purchase::CreateService < Purchase::BaseService
         message = if Checkout::FreeTrialEligibility.unverified_guest_restart?(
           product:, buyer:, email: purchase_params[:email], manage_cookie_verifier: @manage_cookie_verifier
         )
-          # Checkout kept the trial in this guest's quote (a typed email proves nothing), so say how
-          # to rejoin without naming what this email bought.
-          "We couldn't start a free trial with this email. Sign in, or use the Manage membership link in your receipt, to continue."
+          # Checkout kept the trial in this guest's quote (a typed email proves nothing). The error
+          # response returns this line without the trial (Order::ResponseHelpers#updated_product), so
+          # the buyer confirms the immediate charge and the retry restarts the membership.
+          purchase.error_code = PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED
+          "The free trial isn't available with this email. Check the updated price, then pay again."
         elsif product.free_trial_enabled?
           "You've had this membership before, so the free trial isn't available. Refresh the page to see your price."
         else

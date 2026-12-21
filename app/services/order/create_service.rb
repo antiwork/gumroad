@@ -245,10 +245,16 @@ class Order::CreateService
       end
     end
 
-    # Removing a refused new-customer code happens at checkout, so the way back is offered only when
-    # the cart survived the decision above; later charge or confirm failures never bring it back.
+    # Removing a refused new-customer code, and confirming the charge of a membership restart that
+    # lost its trial, happen at checkout, so the way back is offered only when the cart survived the
+    # decision above; later charge or confirm failures never bring it back.
     if cart&.alive?
-      purchase_responses.each_value { _1[:cart_retained] = true if _1[:new_customer_offer_code_refused] }
+      purchase_responses.each_value do |response|
+        next unless response[:new_customer_offer_code_refused] ||
+          response[:error_code] == PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED
+
+        response[:cart_retained] = true
+      end
     end
 
     offer_codes = offer_codes.map do |offer_code, products|

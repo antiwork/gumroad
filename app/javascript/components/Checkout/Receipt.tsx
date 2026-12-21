@@ -71,8 +71,10 @@ const FailedLineItemResultEntry = ({ name, result }: { name: string; result: Err
   const { appDomain } = useDomains();
   const message = result.error_message ?? "Sorry, something went wrong.";
   // Only the server knows whether the cart survived; every line can fail after a paid one cleared it.
-  const backToCheckout =
-    "new_customer_offer_code_refused" in result && !!result.new_customer_offer_code_refused && !!result.cart_retained;
+  const offerCodeRefused = "new_customer_offer_code_refused" in result && !!result.new_customer_offer_code_refused;
+  // The line went back to the cart without its trial; checkout asks the buyer to confirm the charge.
+  const trialWithdrawn = "error_code" in result && result.error_code === "free_trial_restart_unconfirmed";
+  const backToCheckout = (offerCodeRefused || trialWithdrawn) && !!result.cart_retained;
   return (
     <CardContent asChild details>
       <section className="space-y-3">
@@ -86,7 +88,7 @@ const FailedLineItemResultEntry = ({ name, result }: { name: string; result: Err
         <Alert variant="warning">
           <div dangerouslySetInnerHTML={{ __html: message }} />
           {"owner_sign_in_remedy" in result && result.owner_sign_in_remedy ? <OwnerSignInRemedy /> : null}
-          {backToCheckout ? <p>Go back to checkout to continue without this code.</p> : null}
+          {backToCheckout && offerCodeRefused ? <p>Go back to checkout to continue without this code.</p> : null}
         </Alert>
         {backToCheckout ? (
           <NavigationButton href={Routes.checkout_url({ host: appDomain })}>Back to checkout</NavigationButton>
