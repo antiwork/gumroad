@@ -20,15 +20,41 @@ class ReceiptResendThrottle
   end
 
   OPEN_WINDOW = <<~LUA
-    local count = tonumber(redis.call('GET', KEYS[1]) or '0')
-    if count >= tonumber(ARGV[2]) then return {0, redis.call('TTL', KEYS[1])} end
-    count = redis.call('INCR', KEYS[1])
-    if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
-    return {1, redis.call('TTL', KEYS[1])}
+    local now = tonumber(ARGV[1])
+    local window = tonumber(ARGV[2])
+    redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+    if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then
+      local oldest = tonumber(redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')[2])
+      return {0, math.max(1, math.ceil(oldest + window - now))}
+    end
+    redis.call('ZADD', KEYS[1], now, ARGV[4])
+    redis.call('EXPIRE', KEYS[1], window)
+    return {1, 0}
   LUA
 
   def self.check!(seller_id)
-    allowed, ttl = $redis.eval(OPEN_WINDOW, keys: [RedisKey.receipt_resend_seller_window(seller_id)], argv: [WINDOW.to_i, LIMIT])
-    raise Exceeded.new([ttl.to_i, 0].max) unless allowed.to_i == 1
+    token = SecureRandom.uuid
+    allowed, retry_after = $redis.eval(
+      OPEN_WINDOW,
+      keys: [RedisKey.receipt_resend_seller_window(seller_id)],
+      argv: [Time.current.to_f, WINDOW.to_i, LIMIT, token]
+    )
+    raise Exceeded.new(retry_after.to_i) unless allowed.to_i == 1
+
+    token
+  end
+
+  def self.with_slot(seller_id)
+    token = check!(seller_id)
+    yield
+  rescue StandardError
+    if token
+      begin
+        $redis.zrem(RedisKey.receipt_resend_seller_window(seller_id), token)
+      rescue StandardError => release_error
+        Rails.logger.warn("Receipt resend slot release failed: #{release_error.class}")
+      end
+    end
+    raise
   end
 end

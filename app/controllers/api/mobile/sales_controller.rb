@@ -117,8 +117,7 @@ class Api::Mobile::SalesController < Api::Mobile::BaseController
   def resend_receipt
     return fetch_error("Could not find receipt") if receipt_orderable_missing?(@purchase)
 
-    ReceiptResendThrottle.check!(@purchase.seller_id)
-    @purchase.resend_receipt
+    ReceiptResendThrottle.with_slot(@purchase.seller_id) { @purchase.resend_receipt }
     render json: { success: true }
   rescue ReceiptResendThrottle::Exceeded => e
     response.set_header("Retry-After", e.retry_after.to_s)

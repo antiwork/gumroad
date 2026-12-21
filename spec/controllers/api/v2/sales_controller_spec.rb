@@ -1748,7 +1748,7 @@ describe Api::V2::SalesController do
         expect(response).to have_http_status(:too_many_requests)
         expect(response.headers["Retry-After"]).to eq("120")
         expect(response.parsed_body).to include("success" => false, "retry_after" => 120)
-        expect(SendPurchaseReceiptJob).not_to have_enqueued_sidekiq_job(@sale.id, true)
+        expect(SendPurchaseReceiptJob.jobs.size).to eq(0)
       end
 
       it "returns a not found error when sale does not exist" do

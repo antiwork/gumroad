@@ -296,8 +296,15 @@ class PurchasesController < ApplicationController
   def resend_receipt
     return e404 if receipt_orderable_missing?(@purchase)
 
-    @purchase.resend_receipt
+    if logged_in_user == @purchase.seller
+      ReceiptResendThrottle.with_slot(@purchase.seller_id) { @purchase.resend_receipt }
+    else
+      @purchase.resend_receipt
+    end
     head :no_content
+  rescue ReceiptResendThrottle::Exceeded => e
+    response.set_header("Retry-After", e.retry_after.to_s)
+    head :too_many_requests
   rescue *REDIS_TRANSPORT_ERRORS => e
     # The enqueue is the whole request: answer "try again" rather than claim the receipt was sent.
     ErrorNotifier.notify(e, purchase_id: @purchase.id)
