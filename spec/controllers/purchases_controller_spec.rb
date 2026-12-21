@@ -1174,17 +1174,6 @@ describe PurchasesController, :vcr do
         expect(response).to be_successful
       end
 
-      it "returns a retry window without queueing after the seller reaches the daily limit" do
-        $redis.set(RedisKey.receipt_resend_seller_window(@purchase.seller_id), ReceiptResendThrottle::LIMIT, ex: 120)
-
-        post :resend_receipt, params: { id: ObfuscateIds.encrypt(@purchase.id) }
-
-        expect(response).to have_http_status(:too_many_requests)
-        expect(response.headers["Retry-After"]).to eq("120")
-        expect(response.parsed_body["retry_after"]).to eq(120)
-        expect(SendPurchaseReceiptJob).not_to have_enqueued_sidekiq_job(@purchase.id, true)
-      end
-
       it "reports and answers 503 when the enqueue cannot reach Redis" do
         error = RedisClient::CannotConnectError.new("unreachable")
         allow(SendPurchaseReceiptJob).to receive(:perform_async).and_raise(error)

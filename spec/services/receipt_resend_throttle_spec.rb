@@ -14,6 +14,7 @@ describe ReceiptResendThrottle do
     end.to raise_error(described_class::Exceeded) { |error|
       expect(error.retry_after).to be_between(1, described_class::WINDOW.to_i)
     }
+    expect($redis.get(key).to_i).to eq(described_class::LIMIT)
     expect($redis.ttl(key)).to be_between(1, described_class::WINDOW.to_i)
   end
 
@@ -23,8 +24,8 @@ describe ReceiptResendThrottle do
     expect { described_class.check!(seller_id + 1) }.not_to raise_error
   end
 
-  it "gives the buyer a concrete retry time" do
-    expect(described_class::Exceeded.new(120).message).to eq("We can't resend this receipt right now. Try again in 2 minutes.")
-    expect(described_class::Exceeded.new(3600).message).to eq("We can't resend this receipt right now. Try again in 1 hour.")
+  it "gives the seller a concrete retry time" do
+    expect(described_class::Exceeded.new(120).message).to eq("Receipt resend limit reached. Try again in 2 minutes.")
+    expect(described_class::Exceeded.new(3600).message).to eq("Receipt resend limit reached. Try again in 1 hour.")
   end
 end

@@ -75,7 +75,6 @@ class Api::Internal::Admin::PurchasesController < Api::Internal::Admin::BaseCont
     purchase = fetch_purchase
     return render json: { success: false, message: "Purchase not found" }, status: :not_found if purchase.blank?
 
-    ReceiptResendThrottle.check!(purchase.seller_id)
     record_admin_write(action: "purchases.resend_receipt", target: purchase) do
       purchase.resend_receipt
       render json: {
@@ -83,9 +82,6 @@ class Api::Internal::Admin::PurchasesController < Api::Internal::Admin::BaseCont
         message: "Successfully resent receipt for purchase number #{purchase.external_id_numeric} to #{purchase.email}"
       }
     end
-  rescue ReceiptResendThrottle::Exceeded => e
-    response.set_header("Retry-After", e.retry_after.to_s)
-    render json: { success: false, message: e.message, retry_after: e.retry_after }, status: :too_many_requests
   end
 
   def resend_all_receipts

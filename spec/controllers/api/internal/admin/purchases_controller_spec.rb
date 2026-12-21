@@ -1296,17 +1296,6 @@ describe Api::Internal::Admin::PurchasesController do
       expect(SendPurchaseReceiptJob).to have_enqueued_sidekiq_job(purchase.id, true).on("critical")
     end
 
-    it "returns a retry window when the seller reaches the daily limit" do
-      allow(ReceiptResendThrottle).to receive(:check!).and_raise(ReceiptResendThrottle::Exceeded.new(120))
-
-      post :resend_receipt, params: { id: purchase.external_id_numeric.to_s }
-
-      expect(response).to have_http_status(:too_many_requests)
-      expect(response.headers["Retry-After"]).to eq("120")
-      expect(response.parsed_body).to include("success" => false, "retry_after" => 120)
-      expect(SendPurchaseReceiptJob).not_to have_enqueued_sidekiq_job(purchase.id, true)
-    end
-
     it "records an audit log with the purchase target" do
       legacy_admin_token = AdminApiToken.find_by!(token_hash: AdminApiToken.hash_token("test-admin-token"))
 
