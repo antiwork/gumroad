@@ -14,7 +14,7 @@ Your PR on your fork is held to the same bar as anything we write. Concretely, a
 - **QA steps** someone else can actually follow to verify the change.
 - **Test results** — updated tests where appropriate, and the relevant commands/checks run. No screenshot of passing specs or terminal output is required.
 - **AI provenance**: the model, its provider and the prompts, as the last lines of the description (see [AI provenance](#ai-provenance)).
-- **A self-review** comment on your own diff, and a **What / Why / Before-After / Test Results** description.
+- **A review summary** in the PR description, with any findings fixed, and a **What / Why / Before-After / Test Results** description. No separate self-review comment is needed.
 
 The rest of the guidelines below apply too, with the obvious substitutions for working outside this repo: publish your evidence as a pull request artifact if you can (see [PR description structure](#pr-description-structure) below), otherwise attach it with `gh --attach` (or drag-and-drop into the PR description — both upload to GitHub's asset storage) and skip the steps that depend on this repo's own infrastructure — preview-app deploys need org credentials you won't have, so we run those ourselves once we pull the change in. Substituting for those is expected; skipping the evidence itself is not.
 
@@ -42,11 +42,13 @@ Explain the reasoning behind your changes, not just the change itself. Describe 
 > **Every PR that changes anything a user can see or experience MUST include before/after visual evidence — a video (preferred) or screenshots — covering desktop + mobile, light + dark where applicable.** This is the single most important requirement of a product PR, above code style, above everything. A "small" mobile/CSS/layout tweak is exactly the kind of change that needs a screenshot or clip — that is the whole point. Do NOT rationalize a visual change as too minor to capture. A product PR without media is not ready to review and should be sent back. Non-visual PRs still need a short walkthrough video (see below) — **except PRs that only modify documentation or agent skill files, where the diff itself is the reviewable artifact and no video is required.**
 
 - End the description with the [AI provenance](#ai-provenance) block: model, provider and prompts
-- Self-review (comment) on your code
+- For PRs opened in this repo, run the current-head review panel for code changes and put its findings and fixes in the description. Fork contributors describe their own review in the description.
+- Keep the review and merge ask on the PR itself. Do not open a companion issue just for that ask. A human assignee holds the PR until current-head approval or merge.
 - Break up big 1k+ line PRs into smaller PRs (100 loc)
 - **Must**: Include a video for every PR. For user-facing changes, show before/after with light/dark mode and mobile/desktop. For non-user-facing changes, record a short walkthrough of the relevant existing functionality to demonstrate understanding and confirm nothing broke. Exception: PRs that only touch documentation or agent skill files need no video — the diff is the reviewable artifact.
 - Include updates to any tests, especially end-to-end tests!
 - Boot the branch locally and include QA steps with local-app evidence; preview deploys are optional. Exception: PRs that only touch documentation or agent skill files have nothing to boot — the diff is the QA evidence.
+- End the PR checklist at QA. After merge, open a growth issue for a seller or buyer feature only if no existing issue covers it.
 - **Verification marker**: one `Verification: verified @ <head-sha> (ran: <command or flow>; saw: <what it printed or showed>)` line in the description, pinned to the head commit, so evidence gathered at one commit cannot vouch for the next. Docs- and agent-skill-only diffs write `Verification: exempt (<reason>) @ <head-sha>` instead. `.github/workflows/verification-readiness.yml` surfaces it as the `verification/ready` check (`bin/verification-marker-check`); the standard is `.agents/skills/verify-pr`.
 
 ### PR description structure
