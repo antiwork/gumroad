@@ -89,7 +89,8 @@ describe("LegalGuardianSection in a country with no guardian path", () => {
 
     expect(screen.getByText(/You can't get paid out until you turn 18/u)).toBeTruthy();
     expect(screen.getByText(/can't verify sellers under 18 in your country/u)).toBeTruthy();
-    expect(screen.getByText(/To publish a product, save a payout method in your own name/u)).toBeTruthy();
+    expect(screen.getByText(/To publish, save a payout method in your own name/u)).toBeTruthy();
+    expect(screen.getByText(/keep your products as drafts until you turn 18/u)).toBeTruthy();
     expect(screen.queryByText(/keep selling/u)).toBeNull();
   });
 });
