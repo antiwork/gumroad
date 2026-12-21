@@ -172,15 +172,16 @@ class CheckoutPresenter
         last_charge_at: overdue ? nil : subscription.expected_final_charge_time&.iso8601,
       }
       restart_schedule[:custom_price_cents] = custom_price if custom_price
-      if (same_plan || custom_price) && !subscription.has_fixed_length? && !overdue
-        discount = subscription.original_purchase.purchase_offer_code_discount
-        if discount&.duration_in_billing_cycles && !discount.once_per_cart? && discount.matches_offer_code?(discount.offer_code)
+      discount = subscription.original_purchase.purchase_offer_code_discount
+      if !subscription.has_fixed_length? && !overdue && discount&.duration_in_billing_cycles
+        restart_schedule[:has_limited_discount] = true
+        if (same_plan || custom_price) && !discount.once_per_cart? && discount.matches_offer_code?(discount.offer_code)
           restart_schedule[:previous_offer_id] = discount.offer_code.external_id
           restart_schedule[:discount_payments_left] = [discount.duration_in_billing_cycles - subscription.charges_under_current_discount_count, 0].max
         end
       end
       if same_plan && (subscription.has_fixed_length? || !product.is_tiered_membership?)
-        if subscription.original_purchase.purchase_offer_code_discount.blank?
+        if discount.blank?
           restart_schedule[:current_price_cents] = subscription.current_subscription_price_cents(authenticated_offer_code_buyer: logged_in_user)
         elsif subscription.has_fixed_length?
           restart_schedule[:has_original_discount] = true

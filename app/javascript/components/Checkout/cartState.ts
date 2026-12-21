@@ -25,6 +25,7 @@ export type RestartSchedule = {
   payments_left: number | null;
   plan_change_blocked?: boolean;
   has_original_discount?: boolean;
+  has_limited_discount?: boolean;
   current_price_cents?: number;
   custom_price_cents?: number;
   previous_offer_id?: string;
@@ -225,6 +226,7 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
       saved.restart_schedule?.custom_price_cents === item.product.restart_schedule?.custom_price_cents &&
       saved.restart_schedule?.current_price_cents === item.product.restart_schedule?.current_price_cents &&
       saved.restart_schedule?.has_original_discount === item.product.restart_schedule?.has_original_discount &&
+      saved.restart_schedule?.has_limited_discount === item.product.restart_schedule?.has_limited_discount &&
       saved.restart_schedule?.change_at_renewal === item.product.restart_schedule?.change_at_renewal &&
       saved.restart_schedule?.payments_left === item.product.restart_schedule?.payments_left &&
       saved.restart_schedule?.next_charge_at === item.product.restart_schedule?.next_charge_at &&
@@ -320,7 +322,7 @@ export const hasUnsupportedRestartDiscount = (item: CartItem, discounted: Discou
     !!deferred &&
     discounted.price > 0 &&
     (discount?.type === "code" || discount?.type === "cross-sell") &&
-    discount.value.duration_in_billing_cycles != null
+    (discount.value.duration_in_billing_cycles != null || !!schedule?.has_limited_discount)
   );
 };
 

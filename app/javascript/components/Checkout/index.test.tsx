@@ -1793,6 +1793,27 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.getByText(/This discount can't apply to a plan change at renewal/u)).toBeTruthy();
   });
 
+  it("blocks a new discount when the old one would expire after a deferred plan change", () => {
+    const cart = membershipCart(
+      { restart_intent: "fresh" },
+      {
+        name: "Studio pass",
+        restart_without_charge: true,
+        restart_schedule: {
+          payments_left: null,
+          next_charge_at: "2026-04-23T12:00:00Z",
+          last_charge_at: null,
+          change_at_renewal: true,
+          has_limited_discount: true,
+        },
+      },
+    );
+    cart.discountCodes = [{ code: "HALF", fromUrl: false, products: { prod: percent(50) } }];
+    const view = renderCheckout(buildState(), cart);
+    expect(view.getByText(/This discount can't apply to a plan change at renewal/u)).toBeTruthy();
+    expect(view.queryByLabelText("Payment form")).toBeNull();
+  });
+
   it.each(["regional", "automatic"])("keeps the payment form for a fixed plan with a %s discount", (kind) => {
     const cart = membershipCart(
       { restart_intent: "fresh" },

@@ -351,6 +351,8 @@ describe CheckoutPresenter do
           @instance.checkout_props(params: { product: product.unique_permalink, option: tier.external_id, recurrence: "monthly" }, browser_guid:)[:add_products].sole[:product][:restart_schedule]
         end
         expect(schedule.call).to include(previous_offer_id: code.external_id, discount_payments_left: 1)
+        changed_tier = @instance.checkout_props(params: { product: product.unique_permalink, option: product.tiers.last.external_id, recurrence: "monthly" }, browser_guid:)
+        expect(changed_tier[:add_products].sole[:product][:restart_schedule]).to include(has_limited_discount: true)
         create(:purchase, link: product, purchaser: @user, email: @user.email, subscription:, price_cents: 150)
         expect(schedule.call[:discount_payments_left]).to eq(0)
         code.update!(duration_in_billing_cycles: 3)

@@ -1056,7 +1056,7 @@ export const Checkout = ({
                 ) : (
                   <>
                     This discount can't apply to a plan change at renewal. Choose your original plan for{" "}
-                    {unsupportedDiscount.product.name} or a different discount.
+                    {unsupportedDiscount.product.name} or remove the discount.
                   </>
                 )}
               </Alert>
