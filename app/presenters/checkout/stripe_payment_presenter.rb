@@ -596,7 +596,7 @@ class Checkout::StripePaymentPresenter
       return false unless items.all? { Checkout::BuyerCurrencyEligibility.subscriptions_enabled?(_1[:seller]) }
       return false if items.any? do |item|
         item[:pay_in_installments] || item[:offers_installment_plan] ||
-          item[:is_preorder] || item[:has_free_trial] || item[:is_physical] ||
+          item[:is_preorder] || item[:offers_free_trial] || item[:is_physical] ||
           item[:native_type] == Link::NATIVE_TYPE_COMMISSION || item[:ppp_discounted]
       end
 
@@ -681,6 +681,7 @@ class Checkout::StripePaymentPresenter
             product:, buyer:, email:,
             force_new_subscription: force_new_subscription_product_ids.include?(product.external_id)
           ),
+          offers_free_trial: product.free_trial_enabled?,
           is_physical: product.is_physical || product.require_shipping?,
           native_type: product.native_type,
           buyer_currency_display: buyer_currency_display_props(product:, price_cents: cart_product.price, ip:),
@@ -709,6 +710,7 @@ class Checkout::StripePaymentPresenter
           offers_installment_plan: product[:installment_plan].present?,
           is_preorder: product[:is_preorder],
           has_free_trial: product[:free_trial].present?,
+          offers_free_trial: product[:free_trial].present?,
           is_physical: product[:require_shipping],
           native_type: product[:native_type],
           buyer_currency_display: product[:buyer_currency_display],
@@ -763,7 +765,7 @@ class Checkout::StripePaymentPresenter
 
     # quantity defaults to 1: price_cents is always the per-unit price, and the only current
     # consumer of quantity (the Klarna amount-window total) must not undercount multi-unit carts.
-    def item(seller:, price_cents:, recurrence:, pay_in_installments:, offers_installment_plan:, is_preorder:, has_free_trial:, is_physical:, native_type:, buyer_currency_display:, quantity: 1, product_currency: nil, exchange_rate: nil, ppp_discounted: false, has_customizable_price: false)
+    def item(seller:, price_cents:, recurrence:, pay_in_installments:, offers_installment_plan:, is_preorder:, has_free_trial:, offers_free_trial:, is_physical:, native_type:, buyer_currency_display:, quantity: 1, product_currency: nil, exchange_rate: nil, ppp_discounted: false, has_customizable_price: false)
       {
         seller:,
         price_cents:,
@@ -773,6 +775,7 @@ class Checkout::StripePaymentPresenter
         offers_installment_plan:,
         is_preorder:,
         has_free_trial:,
+        offers_free_trial:,
         is_physical:,
         native_type:,
         buyer_currency_display:,

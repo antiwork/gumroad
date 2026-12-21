@@ -6660,7 +6660,7 @@ class Purchase < ApplicationRecord
           existing_subscriptions = Subscription.includes(:purchases).where(id: previous_purchases.map(&:subscription_id).compact)
           return if existing_subscriptions.all? { |s| s.purchases.successful.not_fully_refunded.not_chargedback_or_chargedback_reversed.exists? } # permit purchase if all existing subscriptions have at least one paid charge
           errors.add(:base, "You've already purchased this product and are ineligible for a free trial. Please visit the Manage Membership page to re-start or make changes to your subscription.")
-        elsif !already_purchased && !is_free_trial_purchase?
+        elsif !already_purchased && !is_free_trial_purchase? && Checkout::FreeTrialEligibility.available?(product: link, buyer: purchaser, email:)
           errors.add(:base, "purchase should be marked as a free trial purchase")
         end
       end
