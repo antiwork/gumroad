@@ -37,6 +37,17 @@ describe S3Deleter do
     expect(keys.map { stored?(_1) }).to eq([false, false])
   end
 
+  it "denies a single deletion with the app client but lets the deleter remove the object" do
+    key = keys.first
+    s3.put_object(bucket: S3_BUCKET, key:, body: "zip")
+    deny_s3_deletes_except_by_s3_deleter
+
+    expect { s3.delete_object(bucket: S3_BUCKET, key:) }.to raise_error(Aws::S3::Errors::AccessDenied)
+    expect(stored?(key)).to be(true)
+    described_class.client.delete_object(bucket: S3_BUCKET, key:)
+    expect(stored?(key)).to be(false)
+  end
+
   it "sends each key once, at most a batch of keys per request" do
     stub_const("#{described_class}::BATCH_SIZE", 1)
     client = stub_client(true)

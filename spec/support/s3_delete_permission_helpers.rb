@@ -9,6 +9,13 @@ module S3DeletePermissionHelpers
     deleter = S3Deleter.client
     allow(S3Deleter).to receive(:client).and_return(deleter)
 
+    allow_any_instance_of(Aws::S3::Client).to receive(:delete_object).and_wrap_original do |original, *args, **kwargs|
+      params = kwargs.presence || args.first
+      next original.call(*args, **kwargs) if original.receiver.equal?(deleter) || params[:bucket] != S3_BUCKET
+
+      raise Aws::S3::Errors::AccessDenied.new(nil, "Access Denied")
+    end
+
     allow_any_instance_of(Aws::S3::Client).to receive(:delete_objects).and_wrap_original do |original, *args, **kwargs|
       params = kwargs.presence || args.first
       next original.call(*args, **kwargs) if original.receiver.equal?(deleter) || params[:bucket] != S3_BUCKET
