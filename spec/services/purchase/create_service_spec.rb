@@ -5512,10 +5512,22 @@ describe Purchase::CreateService, :vcr do
           )
           expect(Subscription::RestartAtCheckoutService).not_to receive(:new)
 
+          if mode == :guest
+            buyer.update_column(:email, "other@example.com")
+            mail = instance_double(ActionMailer::MessageDelivery)
+            expect(CustomerMailer).to receive(:subscription_magic_link).with(subscription.id, subscription.original_purchase.email).and_return(mail)
+            expect(mail).to receive(:deliver_later).with(queue: "critical")
+          else
+            expect(CustomerMailer).not_to receive(:subscription_magic_link)
+          end
+
           purchase, error = described_class.new(product: membership_product, params:, buyer: customer).perform
 
           expect(purchase).to be_nil
-          expect(error).to eq("You weren't charged for this membership. To restart it, select Manage membership in your receipt.")
+          expect(error).to include("You weren't charged for this membership.")
+          expect(error).to include("Check your email to review the price and restart.") if mode == :guest
+          expect(error).not_to include(subscription.external_id)
+          expect(subscription.reload.token_expires_at).to be_future if mode == :guest
           expect(subscription.reload).not_to be_alive
         end
       end

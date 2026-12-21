@@ -1737,6 +1737,50 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.queryByText("We'll email you a reminder 1 day before each renewal.")).not.toBeNull();
   });
 
+  it("offers a restart review before showing a trial or asking for payment", () => {
+    const cart = membershipCart(
+      {},
+      { restart_url: "/subscriptions/123/manage", free_trial: { duration: { amount: 1, unit: "week" } } },
+    );
+    const view = renderCheckout(buildState(), cart);
+    expect(view.getByRole("link", { name: "Review membership" }).getAttribute("href")).toBe(
+      "/subscriptions/123/manage",
+    );
+    expect(view.queryByText(/free trial/iu)).toBeNull();
+    expect(view.queryByText("Email address")).toBeNull();
+  });
+
+  it("lets a buyer remove the membership and pay for the other items", () => {
+    const cart = membershipCart(
+      {},
+      { restart_url: "/subscriptions/123/manage", free_trial: { duration: { amount: 1, unit: "week" } } },
+    );
+    const other = cartItem({ product: cartProduct({ permalink: "other" }) });
+    cart.items.push(other);
+    const updateCart = vi.fn();
+    const view = render(
+      <StateContext.Provider value={[buildState(), vi.fn()]}>
+        <Checkout discoverUrl="#" cart={cart} updateCart={updateCart} />
+      </StateContext.Provider>,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Remove from cart" }));
+    expect(updateCart).toHaveBeenCalledWith(
+      expect.objectContaining({ items: [expect.objectContaining({ product: other.product })] }),
+    );
+  });
+
+  it("lets returning members give the membership as a gift", () => {
+    const view = renderCheckout(
+      buildState({ gift: { type: "normal", email: "giftee@example.com", note: "" } }),
+      membershipCart(
+        {},
+        { restart_url: "/subscriptions/123/manage", free_trial: { duration: { amount: 1, unit: "week" } } },
+      ),
+    );
+    expect(view.queryByRole("link", { name: "Review membership" })).toBeNull();
+    expect(view.getByText("Remove")).toBeTruthy();
+  });
+
   it("names the trial-ending email when the item starts with a free trial", () => {
     const view = renderCheckout(
       buildState(),
