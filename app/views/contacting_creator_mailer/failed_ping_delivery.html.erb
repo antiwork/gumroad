@@ -1,8 +1,8 @@
 <%= header_section(@subject) %>
 <div>
-  <p>We could not deliver a sale ping to the endpoint you set in Gumroad. If your endpoint relies on these updates, it may have missed this sale.</p>
+  <p>We couldn't send a sale ping to your endpoint, so it may have missed this sale.</p>
   <p>
-    Open <%= link_to "advanced settings", settings_advanced_url %> to see the recent delivery result, check your endpoint, and send a test ping. Our <%= link_to "ping documentation", ping_url %> explains the expected response.
+    <%= link_to "Check the failed attempt and send a test ping", settings_advanced_url %> in Advanced settings.
   </p>
-  <p>We will send another notice if a ping succeeds and this endpoint later starts failing again.</p>
+  <p>We won't email you about more failed pings until your endpoint works again.</p>
 </div>
