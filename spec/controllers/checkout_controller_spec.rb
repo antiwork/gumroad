@@ -1164,6 +1164,25 @@ describe CheckoutController, type: :controller, inertia: true do
         expect(cart_product.reload).to have_attributes(accepted_offer: nil, accepted_offer_details: {})
       end
 
+      it "quotes the trial for the checkout email without changing the account email on the cart" do
+        product = create(:membership_product, free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        subscription = create(:subscription, link: product, user: seller)
+        create(:free_trial_membership_purchase, link: product, subscription:, purchaser: seller, email: seller.email)
+        subscription.update!(cancelled_at: 2.days.ago, deactivated_at: 2.days.ago, ended_at: 2.days.ago)
+        request.headers["X-Inertia-Partial-Data"] = "cart,checkout_payment"
+        item = { product: { id: product.external_id }, option_id: product.tiers.first.external_id, price: product.price_cents,
+                 recurrence: product.prices.alive.first.recurrence, quantity: 1, rent: false, referrer: "direct", url_parameters: {} }
+
+        patch :update, params: { cart: { email: "other@example.com", items: [item], discountCodes: [] } }, as: :json
+
+        expect(response).to have_http_status(:ok)
+        expect(seller.carts.alive.last.email).to eq(seller.email)
+        props = inertia.props.deep_symbolize_keys
+        expect(props.dig(:cart, :items, 0, :product, :free_trial)).to be_present
+        expected = CheckoutPresenter.new(logged_in_user: seller, ip: request.remote_ip, buyer_email: "other@example.com")
+        expect(props[:checkout_payment]).to eq(expected.checkout_payment_props(params: {}, cart: seller.carts.alive.last).as_json.deep_symbolize_keys)
+      end
+
       it "forces the cart email to the signed-in user's email regardless of the submitted email" do
         cart = create(:cart, user: seller, email: "stale@example.com")
 

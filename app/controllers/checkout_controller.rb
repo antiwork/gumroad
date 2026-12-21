@@ -119,7 +119,8 @@ class CheckoutController < ApplicationController
     end
     render_checkout(CartPresenter.new(
       logged_in_user:, ip: request.remote_ip, browser_guid: cart.browser_guid, cart: cart.reload,
-      force_new_subscription_product_ids:, manage_cookie_verifier:
+      # The saved cart uses the account email. A checkout link can supply a different order email.
+      checkout_email: update_permitted_params[:email].to_s, force_new_subscription_product_ids:, manage_cookie_verifier:
     ))
   rescue ActiveRecord::RecordInvalid, ActiveRecord::Deadlocked => e
     # Buyers occasionally submit absurd quantities or prices (for example by mashing digits)
@@ -140,11 +141,7 @@ class CheckoutController < ApplicationController
     # cart, returned `cart: null` and an empty-cart `checkout_payment`, and the payment form remounted
     # in the wrong currency (gp#6033).
     def render_checkout(cart_presenter)
-      checkout_presenter = CheckoutPresenter.new(
-        logged_in_user:, ip: request.remote_ip, buyer_email: cart_presenter.cart&.email,
-        force_new_subscription_product_ids: cart_presenter.force_new_subscription_product_ids,
-        manage_cookie_verifier:
-      )
+      checkout_presenter = cart_presenter.checkout_presenter
       # Keep this cache request-scoped; callers can reuse presenters across product state changes.
       arrival_props = nil
       load_arrival_props = -> { arrival_props ||= checkout_presenter.checkout_arrival_props(params: checkout_params) }
