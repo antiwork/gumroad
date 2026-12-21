@@ -48,6 +48,19 @@ describe "Public serving of seller pages", type: :request do
       expect(response.body).to include(%(property="og:title" content="About"))
       expect(response.body).to include(%(rel="canonical"))
       expect(response.body).not_to include(%(name="description"))
+      expect(response.body).not_to include('type="application/ld+json"')
+    end
+
+    it "puts opted-in Article data on the canonical rich text page" do
+      page.update!(article_structured_data_enabled: true, seo_title: "About the studio", seo_description: "How the studio works.")
+
+      get "http://seller.example.com/about"
+
+      data = JSON.parse(Nokogiri::HTML(response.body).at_css('script[type="application/ld+json"]').text)
+      expect(data).to include("@type" => "Article", "headline" => "About the studio", "description" => "How the studio works.",
+                              "url" => "http://seller.example.com/about", "datePublished" => page.created_at.iso8601,
+                              "dateModified" => page.updated_at.iso8601,
+                              "author" => { "@type" => "Person", "name" => "Jane Doe", "url" => "http://seller.example.com/" })
     end
 
     it "uses the seller's SEO title and description" do
@@ -87,6 +100,45 @@ describe "Public serving of seller pages", type: :request do
       expect(response).to be_successful
       expect(response.body).to include(%(src="/studio/landing/embed"))
       expect(response.body).not_to include("<h1>Studio landing</h1>")
+      expect(response.body).not_to include('type="application/ld+json"')
+    end
+
+    it "puts opted-in Article data on the canonical wrapper and leaves the embed alone" do
+      page.update!(article_structured_data_enabled: true, seo_title: "Puppy training treats", seo_description: "A guide to training treats.")
+
+      get "http://seller.example.com/studio"
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.css('script[type="application/ld+json"]').length).to eq(1)
+      data = JSON.parse(html.at_css('script[type="application/ld+json"]').text)
+      expect(data).to include("@context" => "https://schema.org", "@type" => "Article", "headline" => "Puppy training treats",
+                              "description" => "A guide to training treats.", "url" => "http://seller.example.com/studio")
+
+      get "http://seller.example.com/studio/landing/embed"
+      expect(response.body).not_to include('type="application/ld+json"')
+    end
+
+    it "escapes a seller title that could end a JSON-LD script tag" do
+      page.update!(article_structured_data_enabled: true)
+      page.update_columns(seo_title: '</script><script>alert("x")</script>')
+
+      get "http://seller.example.com/studio"
+
+      html = Nokogiri::HTML(response.body)
+      expect(html.css('script[type="application/ld+json"]').length).to eq(1)
+      expect(JSON.parse(html.at_css('script[type="application/ld+json"]').text)["headline"]).to eq('</script><script>alert("x")</script>')
+      expect(response.body).not_to include('</script><script>alert("x")')
+    end
+
+    it "does not use an email fallback for an unnamed Article author" do
+      page.update!(article_structured_data_enabled: true)
+      seller.update_columns(name: nil)
+
+      get "http://seller.example.com/studio"
+
+      data = JSON.parse(Nokogiri::HTML(response.body).at_css('script[type="application/ld+json"]').text)
+      expect(data).not_to have_key("author")
+      expect(response.body).not_to include(seller.email)
     end
 
     it "titles the wrapper document for the browser tab and search results" do
@@ -204,6 +256,16 @@ describe "Public serving of seller pages", type: :request do
       expect(response.body).to include(%(<meta property="og:image:type" content="image/png">))
       expect(response.body).not_to include(%(property="og:image:width"))
       expect(response.body).not_to include(ERB::Util.h(seller.subscribe_preview_url))
+    end
+
+    it "uses the same share image for opted-in Article data" do
+      page.update!(article_structured_data_enabled: true)
+      attach_share_image(seller)
+
+      get "http://seller.example.com/vault"
+
+      data = JSON.parse(Nokogiri::HTML(response.body).at_css('script[type="application/ld+json"]').text)
+      expect(data["image"]).to eq(seller.seller_profile.share_image_url)
     end
 
     it "serves the seller's subscribe-preview card on og:image and twitter:image" do

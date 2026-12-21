@@ -100,14 +100,30 @@ class UserPagesController < ApplicationController
         <meta property="og:url" content="#{canonical}">
         #{description_tags}
         #{page_share_image_tags}
+        #{page_article_structured_data_tag}
       HTML
+    end
+
+    def page_article_structured_data_tag
+      return "" unless @page.article_structured_data_enabled?
+
+      data = Pages::ArticleStructuredData.build(page: @page, seller: @user, url: page_url,
+                                                profile_url: "#{PROTOCOL}://#{request.host_with_port}/",
+                                                image_url: page_share_card&.url)
+      %(<script type="application/ld+json">#{ERB::Util.json_escape(data.to_json)}</script>)
     end
 
     # Same chain as the profile root (PageMeta::ShareCard); "" when the seller
     # has no card, so the scraper falls back to its own image.
     def page_share_image_tags
-      card = PageMeta::ShareCard.for(@user)
+      card = page_share_card
       card ? card.to_html : ""
+    end
+
+    def page_share_card
+      return @page_share_card if defined?(@page_share_card)
+
+      @page_share_card = PageMeta::ShareCard.for(@user)
     end
 
     # Sanitized rich text renders directly — it can't carry scripts, so it

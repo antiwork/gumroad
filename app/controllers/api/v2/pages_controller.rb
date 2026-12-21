@@ -51,6 +51,7 @@ class Api::V2::PagesController < Api::V2::BaseController
     page.slug = requested_slug || generate_slug(page.title)
     assign_content(page)
     assign_seo(page)
+    assign_article_structured_data(page)
 
     if page.save
       render_response(true, page: page_json(page))
@@ -67,6 +68,7 @@ class Api::V2::PagesController < Api::V2::BaseController
     @page.title = params[:title].strip if params[:title].is_a?(String) && params[:title].strip.present?
     assign_content(@page)
     assign_seo(@page)
+    assign_article_structured_data(@page)
 
     if @page.save
       render_response(true, page: page_json(@page))
@@ -105,6 +107,9 @@ class Api::V2::PagesController < Api::V2::BaseController
       SEO_PARAMS.each do |key|
         return "#{key} must be a string." if params.key?(key) && !params[key].nil? && !params[key].is_a?(String)
       end
+      if params.key?(:article_structured_data_enabled) && !params[:article_structured_data_enabled].in?([true, false, "true", "false", "1", "0"])
+        return "article_structured_data_enabled must be true or false."
+      end
       if params.key?(:custom_html)
         return "custom_html must be a string." if !params[:custom_html].nil? && !params[:custom_html].is_a?(String)
         unless Feature.active?(:custom_html_pages, current_resource_owner)
@@ -138,6 +143,12 @@ class Api::V2::PagesController < Api::V2::BaseController
       SEO_PARAMS.each { |key| page.public_send(:"#{key}=", params[key]) if params.key?(key) }
     end
 
+    def assign_article_structured_data(page)
+      return unless params.key?(:article_structured_data_enabled)
+
+      page.article_structured_data_enabled = params[:article_structured_data_enabled].in?([true, "true", "1"])
+    end
+
     def requested_slug
       params[:slug].presence if params[:slug].is_a?(String)
     end
@@ -166,6 +177,7 @@ class Api::V2::PagesController < Api::V2::BaseController
         custom_html: page.custom_html,
         seo_title: page.seo_title,
         seo_description: page.seo_description,
+        article_structured_data_enabled: page.article_structured_data_enabled,
       )
     end
 
