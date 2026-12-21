@@ -55,10 +55,9 @@ export const GetMedia = () => (
         </p>
         <p>
           Pass <code className="inline-code">include_usage=true</code> to add a{" "}
-          <code className="inline-code">used</code> field to each file, telling whether its URL appears anywhere on your
-          account: your profile and pages, product pages and descriptions, product content, posts, and profile sections.
-          Files with <code className="inline-code">used: false</code> are the ones you can delete without breaking a
-          page.
+          <code className="inline-code">used</code> field to each file. <code className="inline-code">used: true</code>{" "}
+          means the file's URL appears somewhere on your account, such as a page, product, post or profile section. You
+          can delete files with <code className="inline-code">used: false</code> without breaking a page.
         </p>
       </>
     }
@@ -129,9 +128,9 @@ export const CreateMedia = () => (
         <p>
           Images may be up to 10 MB, and the file type is determined by inspecting the bytes rather than trusting the
           file extension. SVG is not accepted, because these files are served from a Gumroad domain and SVG can carry
-          script. An account may hold up to 500 files at a time by default; the{" "}
-          <code className="inline-code">limit</code> field of <code className="inline-code">GET /v2/media</code> shows
-          your account's limit, and support can raise it for a large catalogue.
+          script. An account can hold 500 files by default. To see your limit, check the{" "}
+          <code className="inline-code">limit</code> field of <code className="inline-code">GET /v2/media</code>. To
+          raise it, contact support.
         </p>
         <p>
           Uploads are rate limited to 20 per 10 minutes. Accounts that are suspended or closed cannot upload, and a
