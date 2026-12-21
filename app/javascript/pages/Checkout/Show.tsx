@@ -531,7 +531,12 @@ const CheckoutIndexPage = () => {
         listedChargePriceCents: price,
         discountCode: discount?.type === "code" ? discount.code : null,
         ...(firstRenewal !== null
-          ? { discountedRestartRenewalCents: Math.round(convertToUSD(item, firstRenewal)) }
+          ? {
+              discountedRestartRenewal: {
+                amount: Math.round(convertToUSD(item, firstRenewal.price)),
+                count: firstRenewal.count,
+              },
+            }
           : {}),
         renewalPriceCents: item.recurrence ? Math.round(convertToUSD(item, renewalPrice)) : null,
         payInInstallments: item.pay_in_installments,
@@ -760,7 +765,7 @@ const CheckoutIndexPage = () => {
               priceId:
                 item.product.recurrences?.enabled.find(({ recurrence }) => item.recurrence === recurrence)?.id ?? null,
               perceivedFreeTrialDuration: item.product.free_trial?.duration ?? null,
-              restartWithoutCharge: !isGift && !!(item.product.restart_without_charge || discounted.deferred),
+              restartWithoutCharge: !isGift && !!(item.product.restart_without_charge || discounted.withoutCharge),
               variants: item.option_id ? [item.option_id] : [],
               callStartTime: item.call_start_time,
               payInInstallments: item.pay_in_installments,

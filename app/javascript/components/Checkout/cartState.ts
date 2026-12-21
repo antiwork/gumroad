@@ -197,7 +197,7 @@ export const noChargeToday = (item: CartItem, cart: CartState, isGift = cart.isG
   !isGift &&
   (!!item.product.free_trial ||
     !!item.product.restart_without_charge ||
-    (item.product.restart_previous_price_cents !== undefined && !!getDiscountedPrice(cart, item).deferred));
+    (item.product.restart_previous_price_cents !== undefined && !!getDiscountedPrice(cart, item).withoutCharge));
 
 // The cart save re-quotes trial eligibility after the buyer enters an email. Keep the buyer's
 // unsaved choices and restart token; only the server's trial answer may replace this field.
@@ -293,30 +293,43 @@ type DiscountedPrice = {
     | null;
   price: number;
   planPrice?: number;
-  deferred?: boolean;
+  withoutCharge?: boolean;
 };
 
 export const hasUnsupportedRestartDiscount = (item: CartItem, discounted: DiscountedPrice) => {
   const { discount } = discounted;
   return (
-    !!(item.product.restart_schedule?.change_at_renewal || discounted.deferred) &&
+    !!(item.product.restart_schedule?.change_at_renewal || discounted.withoutCharge) &&
     discounted.price > 0 &&
     (discount?.type === "code" || discount?.type === "cross-sell") &&
     discount.value.duration_in_billing_cycles != null
   );
 };
 
-const isSingleCycle = ({ discount }: DiscountedPrice) =>
-  (discount?.type === "code" || discount?.type === "cross-sell") && discount.value.duration_in_billing_cycles === 1;
+const discountCycles = ({ discount }: DiscountedPrice) =>
+  discount?.type === "code" || discount?.type === "cross-sell" ? discount.value.duration_in_billing_cycles : null;
 
-// A covered restart has not used the first cycle of the new code yet.
-export const getDiscountedRestartRenewal = (item: CartItem, discounted: DiscountedPrice) =>
-  item.product.restart_without_charge && isSingleCycle(discounted) ? discounted.price : null;
+const isRestart = (item: CartItem) =>
+  !!item.product.restart_schedule ||
+  !!item.product.restart_without_charge ||
+  item.product.restart_credit_cents !== undefined;
+
+export const getDiscountedRestartRenewal = (item: CartItem, discounted: DiscountedPrice) => {
+  const cycles = discountCycles(discounted);
+  if (!cycles || !isRestart(item)) return null;
+
+  // Only a payment uses a cycle. Credit for unused time applies to today's charge alone.
+  const paidToday = item.product.restart_without_charge || discounted.withoutCharge ? 0 : 1;
+  const remaining = (item.product.restart_schedule?.payments_left ?? Infinity) - paidToday;
+  const count = Math.min(cycles - paidToday, remaining);
+  if (count <= 0) return null;
+  return { price: discounted.planPrice ?? discounted.price, count, throughEnd: count === remaining };
+};
 
 export const getRenewalPrice = (item: CartItem, discounted: DiscountedPrice) => {
-  const { planPrice, price } = discounted;
-  if (isSingleCycle(discounted)) return item.price * item.quantity;
-  return planPrice ?? price;
+  const cycles = discountCycles(discounted);
+  if (cycles === 1 || (cycles && isRestart(item))) return item.price * item.quantity;
+  return discounted.planPrice ?? discounted.price;
 };
 
 const hasMetCartDiscountConditions = (cart: CartState, item: CartItem, discount: Discount) =>
@@ -423,9 +436,9 @@ export function getDiscountedPrice(cart: CartState, item: CartItem, sourceItem: 
     if (!candidate.isTarget) continue;
     const credit = item.product.restart_credit_cents;
     if (cart.isGift || credit === undefined) return discountedPrice;
-    // A discount can turn a tier upgrade into a downgrade. The new price then starts at renewal.
+    // A free plan starts now. A cheaper paid plan starts at renewal. Neither charges today.
     if (discountedPrice.price === 0 || discountedPrice.price < (item.product.restart_previous_price_cents ?? 0)) {
-      return { ...discountedPrice, deferred: true };
+      return { ...discountedPrice, withoutCharge: true };
     }
     return {
       ...discountedPrice,

@@ -1319,7 +1319,15 @@ const CartItemComponent = ({
     return getDiscountedPrice(provisionalCart, provisionalItem);
   };
   const discount = discountForSelection(selection);
-  const firstRenewal = getDiscountedRestartRenewal(item, discount);
+  const firstRenewal = isGift ? null : getDiscountedRestartRenewal(item, discount);
+  const renewalPrice = getRenewalPrice(item, discount);
+  const differentRenewal =
+    item.product.restart_schedule &&
+    item.product.restart_schedule.payments_left !== 1 &&
+    renewalPrice !== discount.price;
+  const discountedPayment =
+    firstRenewal &&
+    formatCheckoutPrice(convertToUSD(item, firstRenewal.price), buyerCurrencyDisplay, { noCentsIfWhole });
 
   const { priceCents, isPWYW } = applySelection(
     item.product,
@@ -1530,34 +1538,47 @@ const CartItemComponent = ({
           );
         })()}
         {!isGift && hasUnsupportedRestartDiscount(item, discount) ? null : !isGift &&
-          (item.product.restart_without_charge || discount.deferred) &&
+          (item.product.restart_without_charge || discount.withoutCharge) &&
           item.product.restart_schedule?.payments_left === 0 ? (
           <span className="text-sm">No payments left.</span>
-        ) : !isGift && firstRenewal !== null && item.product.restart_schedule?.payments_left === 1 ? (
+        ) : firstRenewal?.throughEnd ? (
           <span className="text-sm">
-            Your final payment is{" "}
-            {formatCheckoutPrice(convertToUSD(item, firstRenewal), buyerCurrencyDisplay, { noCentsIfWhole })}.
+            {firstRenewal.count === 1 ? (
+              <>Your final payment is {discountedPayment}.</>
+            ) : (
+              <>
+                {discountedPayment} each for the last {firstRenewal.count} payments.
+              </>
+            )}
           </span>
-        ) : (item.product.restart_without_charge || discount.deferred || discount.planPrice !== undefined) &&
+        ) : (item.product.restart_without_charge ||
+            discount.withoutCharge ||
+            discount.planPrice !== undefined ||
+            differentRenewal ||
+            firstRenewal) &&
           !isGift &&
           item.recurrence ? (
           <>
+            {item.product.restart_without_charge || discount.withoutCharge ? (
+              <span className="text-sm">
+                {discount.price === 0 ? "No charge today." : "No charge until your next renewal."}
+              </span>
+            ) : discount.planPrice !== undefined ? (
+              <span className="text-sm">Includes credit for time left on your plan.</span>
+            ) : null}
             <span className="text-sm">
-              {item.product.restart_without_charge || discount.deferred
-                ? "No charge until your next renewal."
-                : "Includes credit for time left on your plan."}
-            </span>
-            <span className="text-sm">
-              {firstRenewal !== null ? (
-                <>
-                  Next payment:{" "}
-                  {formatCheckoutPrice(convertToUSD(item, firstRenewal), buyerCurrencyDisplay, { noCentsIfWhole })}.
-                  Then{" "}
-                </>
+              {firstRenewal ? (
+                firstRenewal.count === 1 ? (
+                  <>Next payment: {discountedPayment}. Then </>
+                ) : (
+                  <>
+                    {discountedPayment} each for the next {firstRenewal.count} payments. Then{" "}
+                  </>
+                )
               ) : null}
               {formatAmountPerRecurrence(
                 item.recurrence,
-                formatCheckoutPrice(convertToUSD(item, getRenewalPrice(item, discount)), buyerCurrencyDisplay, {
+                formatCheckoutPrice(convertToUSD(item, renewalPrice), buyerCurrencyDisplay, {
                   noCentsIfWhole,
                 }),
               )}

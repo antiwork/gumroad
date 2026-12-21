@@ -132,7 +132,7 @@ describe("freeTrialChanges", () => {
   it("defers a change to a higher tier when a discount makes it cheaper than the current plan", () => {
     const changed = { ...item, product: { ...product, restart_credit_cents: 300, restart_previous_price_cents: 1000 } };
     const cart = { ...cartWith({ type: "percent", percents: 60, ...discountConditions }), items: [changed] };
-    expect(getDiscountedPrice(cart, changed)).toMatchObject({ price: 800, deferred: true });
+    expect(getDiscountedPrice(cart, changed)).toMatchObject({ price: 800, withoutCharge: true });
     expect(noChargeToday(changed, cart)).toBe(true);
     expect(noChargeToday(changed, { ...cart, discountCodes: [] })).toBe(false);
     expect(noChargeToday(changed, { ...cart, isGift: true })).toBe(false);
@@ -145,8 +145,20 @@ describe("freeTrialChanges", () => {
       items: [covered],
     };
     const discounted = getDiscountedPrice(cart, covered);
-    expect(getDiscountedRestartRenewal(covered, discounted)).toBe(1000);
+    expect(getDiscountedRestartRenewal(covered, discounted)).toMatchObject({ price: 1000, count: 1 });
     expect(getRenewalPrice(covered, discounted)).toBe(2000);
+  });
+
+  it("counts only payments after today and keeps upgrade credit out of the discount", () => {
+    const changed = { ...item, product: { ...product, restart_credit_cents: 300, restart_previous_price_cents: 700 } };
+    const cart = {
+      ...cartWith({ type: "percent", percents: 50, ...discountConditions, duration_in_billing_cycles: 3 }),
+      items: [changed],
+    };
+    const price = getDiscountedPrice(cart, changed);
+    expect(price.price).toBe(700);
+    expect(getDiscountedRestartRenewal(changed, price)).toMatchObject({ price: 1000, count: 2 });
+    expect(getRenewalPrice(changed, price)).toBe(2000);
   });
 
   it("applies a one-cycle code and restart credit only to the upgrade charge", () => {
@@ -163,7 +175,7 @@ describe("freeTrialChanges", () => {
   it("shows no charge when a code covers the whole upgrade", () => {
     const changed = { ...item, product: { ...product, restart_credit_cents: 300, restart_previous_price_cents: 700 } };
     const cart = { ...cartWith({ type: "percent", percents: 100, ...discountConditions }), items: [changed] };
-    expect(getDiscountedPrice(cart, changed)).toMatchObject({ price: 0, deferred: true });
+    expect(getDiscountedPrice(cart, changed)).toMatchObject({ price: 0, withoutCharge: true });
     expect(noChargeToday(changed, cart)).toBe(true);
   });
 

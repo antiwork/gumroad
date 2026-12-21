@@ -102,21 +102,21 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
   const nextCharge = item.restartSchedule?.next_charge_at;
   const paidUpgrade = !!nextCharge && !item.restartWithoutCharge;
   const now = new Date();
-  const firstPayment = item.restartWithoutCharge && nextCharge ? item.discountedRestartRenewalCents : undefined;
-  const finalDiscount = totalBillingCycles === 1 && firstPayment !== undefined;
-  const renewalAmount = finalDiscount ? firstPayment : (item.renewalPriceCents ?? item.price);
-  const discountedFirst = finalDiscount ? undefined : firstPayment;
-  const recurringPaymentStartDate = nextCharge
-    ? paidUpgrade
-      ? addMonthsClamped(now, months)
-      : discountedFirst !== undefined
-        ? addMonthsClamped(new Date(nextCharge), months)
-        : new Date(nextCharge)
-    : undefined;
-  const regularPayments =
-    (paidUpgrade || discountedFirst !== undefined) && totalBillingCycles != null
-      ? totalBillingCycles - 1
-      : totalBillingCycles;
+  const discount = item.discountedRestartRenewal;
+  const differentPriceToday =
+    item.restartSchedule && item.renewalPriceCents != null && item.renewalPriceCents !== item.price;
+  const paidToday = !item.restartWithoutCharge && (paidUpgrade || discount || differentPriceToday) ? 1 : 0;
+  const paymentsLeft = totalBillingCycles == null ? null : totalBillingCycles - paidToday;
+  const throughEnd = discount && discount.count === paymentsLeft;
+  const renewalAmount = throughEnd ? discount.amount : (item.renewalPriceCents ?? item.price);
+  const introductory = throughEnd ? undefined : discount;
+  const regularPayments = paymentsLeft == null ? null : paymentsLeft - (introductory?.count ?? 0);
+
+  // Count from the billing date so a short month cannot shift all later payments.
+  const anchor = item.restartWithoutCharge && nextCharge ? new Date(nextCharge) : now;
+  const renewalDate = (index: number) => addMonthsClamped(anchor, (index + paidToday) * months);
+  const recurringPaymentStartDate =
+    nextCharge || discount || paidToday ? renewalDate(introductory?.count ?? 0) : undefined;
 
   let recurringPaymentEndDate: Date | undefined;
   if (!paidUpgrade && item.restartSchedule?.last_charge_at) {
@@ -126,11 +126,15 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
   }
 
   const money = (amount: number) => formatPriceCentsWithCurrencySymbol("usd", amount, { symbolFormat: "short" });
-  const formattedRenewal = finalDiscount
-    ? money(renewalAmount)
-    : `${money(renewalAmount)} ${recurrenceLabels[item.recurrence]}`;
-  const firstPaymentLabel =
-    discountedFirst !== undefined ? `${money(discountedFirst)} at your next renewal, then ` : "";
+  const formattedRenewal =
+    throughEnd && paymentsLeft === 1
+      ? money(renewalAmount)
+      : `${money(renewalAmount)} ${recurrenceLabels[item.recurrence]}`;
+  const firstPaymentLabel = !introductory
+    ? ""
+    : introductory.count === 1
+      ? `${money(introductory.amount)} at your next renewal, then `
+      : `${money(introductory.amount)} ${recurrenceLabels[item.recurrence]} for ${introductory.count} payments, then `;
   const terms =
     regularPayments != null
       ? `for ${regularPayments} ${regularPayments === 1 ? "payment" : "payments"}. Manage anytime from your Gumroad library.`
@@ -150,14 +154,14 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
     // zero-amount trial line tells Apple (and the buyer, on the sheet) that the first charge is
     // deferred — the case where a durable token matters most, since the token must still be alive
     // when the first real charge happens.
-    ...(discountedFirst !== undefined && nextCharge
+    ...(introductory
       ? {
           trialBilling: {
-            label: "Next payment",
-            amount: discountedFirst,
+            label: introductory.count === 1 ? "Next payment" : "Discounted payments",
+            amount: introductory.amount,
             ...interval,
-            recurringPaymentStartDate: new Date(nextCharge),
-            recurringPaymentEndDate: new Date(nextCharge),
+            recurringPaymentStartDate: renewalDate(0),
+            recurringPaymentEndDate: renewalDate(introductory.count - 1),
           },
         }
       : item.hasFreeTrial

@@ -1761,6 +1761,21 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.queryByRole("link", { name: "open Studio pass" })).toBeNull();
   });
 
+  it("shows both the discounted renewals and the price after the code ends", () => {
+    const cart = membershipCart(
+      { restart_intent: "fresh" },
+      {
+        restart_without_charge: true,
+        restart_schedule: { payments_left: null, next_charge_at: "2026-04-23T12:00:00Z", last_charge_at: null },
+      },
+    );
+    cart.discountCodes = [
+      { code: "HALF", fromUrl: false, products: { prod: { ...percent(50), duration_in_billing_cycles: 2 } } },
+    ];
+    const view = renderCheckout(buildState(), cart);
+    expect(view.getByText(/next 2 payments/u).textContent).toMatch(/\$50.*next 2 payments.*Then.*\$100/u);
+  });
+
   it("blocks a limited discount that would defer a change to a higher tier", () => {
     const cart = membershipCart(
       { restart_intent: "fresh" },
@@ -1771,21 +1786,7 @@ describe("Checkout renewal reminder notice", () => {
       },
     );
     cart.discountCodes = [
-      {
-        code: "HALF",
-        fromUrl: false,
-        products: {
-          prod: {
-            type: "percent",
-            percents: 50,
-            duration_in_billing_cycles: 1,
-            expires_at: null,
-            minimum_quantity: null,
-            minimum_amount_cents: null,
-            product_ids: null,
-          },
-        },
-      },
+      { code: "HALF", fromUrl: false, products: { prod: { ...percent(50), duration_in_billing_cycles: 1 } } },
     ];
     const view = renderCheckout(buildState(), cart);
     expect(view.queryByLabelText("Payment form")).toBeNull();

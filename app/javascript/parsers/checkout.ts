@@ -21,7 +21,7 @@ type DiscountConditions = {
   excluded_product_ids?: string[] | null;
   expires_at: string | null;
   minimum_quantity: number | null;
-  duration_in_billing_cycles: 1 | null;
+  duration_in_billing_cycles: number | null;
   minimum_amount_cents: number | null;
   option_ids_by_product?: Record<string, string[]>;
   // Display only: checkout decides whether the buyer is new to the store.
