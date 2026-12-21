@@ -16,7 +16,7 @@ func TestJobPayloadMatchesWhatSidekiqClientPushes(t *testing.T) {
 	}
 
 	// Key order as Rails pushes it: retry, queue, backtrace, args, class, jid, created_at, enqueued_at.
-	prefix := `{"retry":5,"queue":"low","backtrace":true,"args":[{"from":"\"Seller\" <seller@example.com>"}],"class":"HandleResendEventJob","jid":"`
+	prefix := `{"retry":5,"queue":"email_events","backtrace":true,"args":[{"from":"\"Seller\" <seller@example.com>"}],"class":"HandleResendEventJob","jid":"`
 	if !strings.HasPrefix(string(payload), prefix) {
 		t.Fatalf("payload = %s", payload)
 	}
