@@ -730,6 +730,7 @@ describe("cartItemsForRetry", () => {
     };
     const updated = {
       ...membership,
+      accepted_offer: null,
       product: {
         ...membership.product,
         name: "Studio pass",
