@@ -539,7 +539,7 @@ class ContactingCreatorMailer < ApplicationMailer
       @failed_ping_delivery_claim_token = FailedPingDeliveryNotifier.claim_send(@failed_ping_delivery)
       return do_not_send if @failed_ping_delivery_claim_token.nil?
 
-      @subject = "A sale ping to your endpoint failed"
+      @subject = "We couldn't send a recent sale to your ping endpoint"
     end
   end
 
