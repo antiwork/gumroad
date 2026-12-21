@@ -214,6 +214,7 @@ export const FileRow = ({
   }, [savedLocation, file.content_length, file.duration]);
   const [isExpanded, setIsExpanded] = React.useState(false);
   const [isCollapsed, setIsCollapsed] = React.useState(initialCollapsed);
+  const [isVideoWide, setIsVideoWide] = React.useState(false);
   const [isViewingImage, setIsViewingImage] = React.useState(false);
   const downloadUrl = file.download_url;
   const downloadButton = downloadUrl ? (
@@ -477,7 +478,7 @@ export const FileRow = ({
 
   return (
     <Row
-      className={cx({ embed: isEmbed }, className)}
+      className={cx({ embed: isEmbed, "video-wide": isEmbeddedVideo && !isCollapsed && isVideoWide }, className)}
       role={isTreeItem || shouldShowSubtitlesForFile(file) ? "treeitem" : undefined}
       aria-expanded={shouldShowSubtitlesForFile(file) ? isExpanded : undefined}
     >
@@ -490,6 +491,8 @@ export const FileRow = ({
             fetchMediaUrls={fetchMediaUrls}
             isFetchingMediaUrls={isFetchingMediaUrls}
             autoPlay={initialCollapsed}
+            isWide={isVideoWide}
+            onToggleWide={() => setIsVideoWide((wide) => !wide)}
           />
         </RowDetails>
       ) : null}
@@ -744,6 +747,8 @@ type VideoEmbedPreviewProps = {
   fetchMediaUrls: () => Promise<void>;
   isFetchingMediaUrls: boolean;
   autoPlay?: boolean;
+  isWide: boolean;
+  onToggleWide: () => void;
   className?: string;
 };
 const VideoEmbedPreview = ({
@@ -753,6 +758,8 @@ const VideoEmbedPreview = ({
   fetchMediaUrls,
   isFetchingMediaUrls,
   autoPlay = false,
+  isWide,
+  onToggleWide,
   className,
 }: VideoEmbedPreviewProps) => {
   const [isVideoPlayerShowing, setIsVideoPlayerShowing] = React.useState(false);
@@ -792,6 +799,7 @@ const VideoEmbedPreview = ({
     };
     let player: VideoPlayer | null = null;
     void createPlayer(videoPlayerId, {
+      showQualityControl: true,
       playlist: [
         {
           sources: mediaUrls.map((url) => ({ file: url })),
@@ -895,6 +903,15 @@ const VideoEmbedPreview = ({
   return isVideoPlayerShowing ? (
     <div className={classNames("preview", className)} style={frameStyle}>
       <div id={videoPlayerId}></div>
+      <button
+        type="button"
+        className="video-size-toggle"
+        aria-label={isWide ? "Restore video player size" : "Expand video player"}
+        aria-pressed={isWide}
+        onClick={onToggleWide}
+      >
+        {isWide ? "Normal size" : "Larger player"}
+      </button>
     </div>
   ) : (
     <figure className={classNames("preview", className)} style={frameStyle}>

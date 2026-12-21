@@ -158,6 +158,17 @@
     border-radius: border-radius(1);
     @include bg-color(filled);
 
+    @media (min-width: 64rem) {
+      &.video-wide {
+        position: relative;
+        left: 50%;
+        // Keep the expanded player inside the content area beside the page list.
+        width: min(75rem, calc(100vw - 26rem));
+        max-width: none;
+        transform: translateX(-50%);
+      }
+    }
+
     > .preview {
       background-color: var(--body-bg);
       border-radius: border-radius(1) border-radius(1) 0 0;
@@ -168,6 +179,23 @@
       margin-bottom: spacer(2);
       position: relative;
       aspect-ratio: 16 / 9;
+
+      > .video-size-toggle {
+        display: none;
+        position: absolute;
+        top: 0.75rem;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 0.25rem 0.5rem;
+        border-radius: 0.25rem;
+        background: rgb(0 0 0 / 75%);
+        color: white;
+        font-size: 0.875rem;
+
+        @media (min-width: 64rem) {
+          display: block;
+        }
+      }
 
       > :first-child {
         top: 0;

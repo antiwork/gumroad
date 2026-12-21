@@ -167,6 +167,20 @@ describe("FileList", () => {
     });
   });
 
+  it("lets a viewer widen an inline video and restore its normal size", async () => {
+    const file = videoFile();
+    renderEmbeddedRow(file, { [file.id]: ["https://example.test/index.m3u8"] });
+    fireEvent.click(screen.getByRole("button", { name: "Watch" }));
+    const expand = await screen.findByRole("button", { name: "Expand video player" });
+    const row = screen.getByRole("treeitem");
+
+    expect(row.classList.contains("video-wide")).toBe(false);
+    fireEvent.click(expand);
+    expect(row.classList.contains("video-wide")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Restore video player size" }));
+    expect(row.classList.contains("video-wide")).toBe(false);
+  });
+
   describe("native app video clicks", () => {
     it("passes the saved position to the native stream player", () => {
       const postMessage = mockReactNativeWebView();
