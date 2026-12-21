@@ -5520,6 +5520,18 @@ describe Purchase::CreateService, :vcr do
           membership_product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
         end
 
+        it "keeps a paid restart in progress until Stripe settles it", vcr: { cassette_name: setup_cassette } do
+          pending = create(:purchase_in_progress, link: membership_product, seller: user, subscription:)
+          allow(pending).to receive(:pending_buyer_presentment_settlement?).and_return(true)
+          updater = instance_double(Subscription::UpdaterService, perform: { success: true, purchase: pending })
+          allow(Subscription::UpdaterService).to receive(:new).and_return(updater)
+
+          purchase, error = Purchase::CreateService.new(product: membership_product, params: restart_params, buyer:).perform
+          expect(error).to be_nil
+          expect(purchase).to eq(pending)
+          expect(pending.reload).to be_in_progress
+        end
+
         it "passes the zero due today to the updater for a covered restart", vcr: { cassette_name: setup_cassette } do
           allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(false)
           updater = instance_double(Subscription::UpdaterService, perform: { success: true })

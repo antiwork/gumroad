@@ -190,7 +190,7 @@ class Purchase::CreateService < Purchase::BaseService
   ensure
     inventory_semaphore.unlock(inventory_lock_token) if inventory_lock_token
     handle_purchase_failure if purchase&.persisted? && purchase.in_progress? &&
-      !purchase.requires_sca? && !purchase.is_part_of_combined_charge?
+      !purchase.requires_sca? && !purchase.is_part_of_combined_charge? && !purchase.pending_buyer_presentment_settlement?
   end
 
   private

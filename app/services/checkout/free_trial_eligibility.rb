@@ -34,7 +34,6 @@ class Checkout::FreeTrialEligibility
     return :trial if buyer.blank? && !manage_cookie_verifier.call(subscription)
 
     overdue = subscription.overdue_for_charge?
-    yield subscription, overdue if block_given?
     return overdue ? :paid : :covered unless selection
 
     # Match UpdaterService's plan comparison. Downgrades take effect at renewal.
@@ -45,6 +44,7 @@ class Checkout::FreeTrialEligibility
     tier = purchase.variant_attributes.first || product.default_tier
     same_plan = tier&.external_id == selection[:option_id] && subscription.recurrence == selection[:recurrence] &&
                 purchase.quantity == quantity && (!tier&.customizable_price? || price == purchase.displayed_price_cents)
+    yield subscription, overdue, same_plan if block_given?
     return :fixed_plan_change if subscription.has_fixed_length? && !same_plan
     return :paid if overdue
     return :covered if subscription.in_free_trial? || same_plan

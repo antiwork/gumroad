@@ -1793,6 +1793,29 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.getByText(/This discount can't apply to a plan change at renewal/u)).toBeTruthy();
   });
 
+  it.each(["regional", "automatic"])("keeps the payment form for a fixed plan with a %s discount", (kind) => {
+    const cart = membershipCart(
+      { restart_intent: "fresh" },
+      {
+        name: "Studio pass",
+        restart_without_charge: true,
+        ppp_details: kind === "regional" ? { country: "US", factor: 0.5, minimum_price: 0 } : null,
+        restart_schedule: {
+          payments_left: 2,
+          current_price_cents: 5000,
+          next_charge_at: "2026-04-23T12:00:00Z",
+          last_charge_at: null,
+        },
+      },
+    );
+    if (kind === "automatic")
+      cart.discountCodes = [{ code: "SALE", automatic: true, fromUrl: true, products: { prod: percent(75) } }];
+    const view = renderCheckout(buildState(), cart);
+    expect(view.getByLabelText("Payment form")).toBeTruthy();
+    expect(view.getByText(/\$50.*year/u)).toBeTruthy();
+    expect(view.queryByText("SALE")).toBeNull();
+  });
+
   it.each([true, false])("requires removal of a new code on a fixed plan (covered: %s)", (covered) => {
     const cart = membershipCart(
       { restart_intent: "fresh" },

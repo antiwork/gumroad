@@ -25,6 +25,7 @@ export type RestartSchedule = {
   payments_left: number | null;
   plan_change_blocked?: boolean;
   has_original_discount?: boolean;
+  current_price_cents?: number;
   change_at_renewal?: boolean;
   next_charge_at: string | null;
   last_charge_at: string | null;
@@ -216,6 +217,7 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
       saved.restart_credit_cents === item.product.restart_credit_cents &&
       saved.restart_previous_price_cents === item.product.restart_previous_price_cents &&
       saved.restart_schedule?.plan_change_blocked === item.product.restart_schedule?.plan_change_blocked &&
+      saved.restart_schedule?.current_price_cents === item.product.restart_schedule?.current_price_cents &&
       saved.restart_schedule?.has_original_discount === item.product.restart_schedule?.has_original_discount &&
       saved.restart_schedule?.change_at_renewal === item.product.restart_schedule?.change_at_renewal &&
       saved.restart_schedule?.payments_left === item.product.restart_schedule?.payments_left &&
@@ -302,7 +304,8 @@ export const hasUnsupportedRestartDiscount = (item: CartItem, discounted: Discou
   const { discount } = discounted;
   const schedule = item.product.restart_schedule;
   // A fixed plan cannot replace its original purchase to add or clear a discount.
-  if (schedule?.payments_left != null) return !!schedule.has_original_discount || discount !== null;
+  if (schedule?.payments_left != null)
+    return !!schedule.has_original_discount || discount?.type === "code" || discount?.type === "cross-sell";
   return (
     !!(item.product.restart_schedule?.change_at_renewal || discounted.withoutCharge) &&
     discounted.price > 0 &&
@@ -380,9 +383,15 @@ const getNonCodeDiscountedPrice = (cart: CartState, item: CartItem): DiscountedP
       applicable = { discount: { type: "cross-sell", value: offer }, price: discounted };
     return applicable;
   }
+  const keptPrice = cart.isGift ? undefined : item.product.restart_schedule?.current_price_cents;
+  if (keptPrice !== undefined) applicable = { discount: null, price: keptPrice };
   if (item.product.ppp_details && !cart.rejectPppDiscount) {
     const pppDiscountedPrice = computeDiscountedPrice(item.price * item.quantity, null, item.product);
-    if (pppDiscountedPrice.value < applicable.price)
+    if (
+      keptPrice !== undefined
+        ? pppDiscountedPrice.value === keptPrice && keptPrice < item.price * item.quantity
+        : pppDiscountedPrice.value < applicable.price
+    )
       applicable = { discount: { type: "ppp" }, price: pppDiscountedPrice.value };
   }
   return applicable;
@@ -396,6 +405,8 @@ const getDiscountedPriceForItem = (
   let applicable = getNonCodeDiscountedPrice(cart, item);
   let winningOncePerCartAllocation: { key: string; cents: number; remaining: number } | null = null;
   for (const [discountCodeIndex, discountCode] of cart.discountCodes.entries()) {
+    // The buyer cannot remove an automatic code. Keep the agreed price on a fixed plan.
+    if (!cart.isGift && item.product.restart_schedule?.payments_left != null && discountCode.automatic) continue;
     const discount = checkoutDiscount(discountCode.products[item.product.permalink], cart.isGift);
     if (!discount) continue;
     if (!discountAppliesToOption(discount, item.product, item.option_id)) continue;

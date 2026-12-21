@@ -198,6 +198,7 @@ const paymentLaneCartKeyFor = (cart: CartState) =>
         item.force_new_subscription,
         item.product.restart_credit_cents ?? "",
         item.product.restart_previous_price_cents ?? "",
+        item.product.restart_schedule?.current_price_cents ?? "",
         item.product.native_type,
         item.product.currency_code,
       ].join(":"),
@@ -937,6 +938,7 @@ const CheckoutIndexPage = () => {
           discountCodes: result.offerCodes.map((discountCode) => ({
             ...discountCode,
             fromUrl: prev.cart.discountCodes.find(({ code }) => code === discountCode.code)?.fromUrl ?? false,
+            automatic: prev.cart.discountCodes.find(({ code }) => code === discountCode.code)?.automatic ?? false,
           })),
           rejectPppDiscount: false,
         },
@@ -994,6 +996,8 @@ const CheckoutIndexPage = () => {
                   discountCodes: retryable.offerCodes.map((discountCode) => ({
                     ...discountCode,
                     fromUrl: prev.cart.discountCodes.find(({ code }) => code === discountCode.code)?.fromUrl ?? false,
+                    automatic:
+                      prev.cart.discountCodes.find(({ code }) => code === discountCode.code)?.automatic ?? false,
                   })),
                 }
               : {}),

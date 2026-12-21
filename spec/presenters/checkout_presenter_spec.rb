@@ -321,6 +321,20 @@ describe CheckoutPresenter do
         expect(Checkout::RestartIntentToken.restart_intended?(token, product: membership, buyer: @user, lapsed_at: 1.minute.ago)).to be true
       end
 
+      it "quotes a covered restart at the member's kept price after a list price change" do
+        product = create(:subscription_product, price_cents: 800)
+        subscription = create(:subscription, link: product, user: @user)
+        create(:purchase, link: product, purchaser: @user, email: @user.email, subscription:,
+                          is_original_subscription_purchase: true, price_cents: 500)
+        product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        subscription.update!(cancelled_at: 1.hour.ago, deactivated_at: 1.hour.ago, cancelled_by_buyer: true)
+
+        item = @instance.checkout_props(params: { product: product.unique_permalink, recurrence: "monthly" }, browser_guid:)[:add_products].sole
+        expect(item[:price]).to eq(800)
+        expect(item[:product][:restart_without_charge]).to be(true)
+        expect(item[:product].dig(:restart_schedule, :current_price_cents)).to eq(500)
+      end
+
       it "quotes the remaining credit on a paid upgrade but no charge on a same-tier restart" do
         product = create(:membership_product_with_preset_tiered_pricing)
         current, higher = product.tiers.to_a
@@ -341,17 +355,17 @@ describe CheckoutPresenter do
 
         expect(props.call(current)[:restart_schedule]).to eq(payments_left: nil, next_charge_at: subscription.renews_at.iso8601, last_charge_at: nil)
         subscription.update!(charge_occurrence_count: 1)
-        expect(props.call(current)[:restart_schedule]).to eq(payments_left: 0, next_charge_at: nil, last_charge_at: nil)
+        expect(props.call(current)[:restart_schedule]).to eq(payments_left: 0, current_price_cents: 300, next_charge_at: nil, last_charge_at: nil)
         subscription.update!(charge_occurrence_count: 3)
         blocked = props.call(higher)
         expect(blocked.dig(:restart_schedule, :plan_change_blocked)).to be(true)
         expect(blocked).not_to have_key(:restart_credit_cents)
-        expect(props.call(current)[:restart_schedule]).to eq(payments_left: 2, next_charge_at: subscription.renews_at.iso8601, last_charge_at: subscription.reload.expected_final_charge_time.iso8601)
+        expect(props.call(current)[:restart_schedule]).to eq(payments_left: 2, current_price_cents: 300, next_charge_at: subscription.renews_at.iso8601, last_charge_at: subscription.reload.expected_final_charge_time.iso8601)
 
         travel 2.months do
           expect(props.call(higher).dig(:restart_schedule, :plan_change_blocked)).to be(true)
           overdue = props.call(current)
-          expect(overdue[:restart_schedule]).to eq(payments_left: 2, next_charge_at: nil, last_charge_at: nil)
+          expect(overdue[:restart_schedule]).to eq(payments_left: 2, current_price_cents: 300, next_charge_at: nil, last_charge_at: nil)
           expect(overdue[:restart_without_charge]).to be_falsey
           code = create(:offer_code, amount_cents: nil, amount_percentage: 25, products: [product], user: product.user)
           subscription.original_purchase.create_purchase_offer_code_discount!(

@@ -402,12 +402,18 @@ export const Checkout = ({
     }
   });
 
+  const linePrice = (item: CartItemProps) => {
+    const keptPrice = item.product.restart_schedule?.current_price_cents;
+    return !isGift && keptPrice !== undefined && !getDiscountedPrice(cart, item).discount
+      ? keptPrice
+      : item.price * item.quantity;
+  };
   const discount = cart.items.reduce(
     (sum, item) =>
       sum +
       convertToUSD(
         item,
-        noChargeToday(item, cart, isGift) ? 0 : item.price * item.quantity - getDiscountedPrice(cart, item).price,
+        noChargeToday(item, cart, isGift) ? 0 : linePrice(item) - getDiscountedPrice(cart, item).price,
       ),
     0,
   );
@@ -415,8 +421,7 @@ export const Checkout = ({
   const discountInputDisabled = loadingDiscount || isProcessing(state);
   const subtotal =
     cart.items.reduce(
-      (sum, item) =>
-        sum + Math.round(noChargeToday(item, cart, isGift) ? 0 : convertToUSD(item, item.price) * item.quantity),
+      (sum, item) => sum + Math.round(noChargeToday(item, cart, isGift) ? 0 : convertToUSD(item, linePrice(item))),
       0,
     ) + computeTip(state);
 
@@ -445,6 +450,14 @@ export const Checkout = ({
 
   const total = getTotalPriceFromSurcharges(summarySurcharges);
   const visibleDiscounts = cart.discountCodes.filter((code) => {
+    if (
+      code.automatic &&
+      !isGift &&
+      !cart.items.some(
+        (item) => item.product.restart_schedule?.payments_left == null && code.products[item.product.permalink],
+      )
+    )
+      return false;
     if (!code.fromUrl && !isGift) return true;
     return Object.values(code.products).some((value) => {
       const discount = checkoutDiscount(value, isGift);
@@ -507,7 +520,7 @@ export const Checkout = ({
       permalink: item.product.permalink,
       discountCents: convertToUSD(
         item,
-        noChargeToday(item, cart, isGift) ? 0 : item.price * item.quantity - getDiscountedPrice(cart, item).price,
+        noChargeToday(item, cart, isGift) ? 0 : linePrice(item) - getDiscountedPrice(cart, item).price,
       ),
     })),
   );
@@ -555,10 +568,8 @@ export const Checkout = ({
   );
   const listedAmounts = getCheckoutListedCurrencyAmounts(listedCurrency, {
     lines: cart.items.map((item) => ({
-      priceCents: noChargeToday(item, cart, isGift) ? 0 : item.price * item.quantity,
-      discountCents: noChargeToday(item, cart, isGift)
-        ? 0
-        : item.price * item.quantity - getDiscountedPrice(cart, item).price,
+      priceCents: noChargeToday(item, cart, isGift) ? 0 : linePrice(item),
+      discountCents: noChargeToday(item, cart, isGift) ? 0 : linePrice(item) - getDiscountedPrice(cart, item).price,
     })),
     // The tip is canonical USD cents in checkout state on every lane, so it has to be expressed in
     // listed minor units here. Both tip types go through the submission's own allocation rather than
@@ -599,12 +610,11 @@ export const Checkout = ({
     ...cart.items.map((item, index) => {
       const allocated = localAmounts?.linePriceCents[index];
       if (allocated != null) return allocated;
-      return toDisplayedCents(convertToUSD(item, noChargeToday(item, cart, isGift) ? 0 : item.price * item.quantity));
+      return toDisplayedCents(convertToUSD(item, noChargeToday(item, cart, isGift) ? 0 : linePrice(item)));
     }),
     // A discounted line prints its post-discount price beside the struck listed one.
     ...cart.items.flatMap((item, index) => {
-      if (noChargeToday(item, cart, isGift) || getDiscountedPrice(cart, item).price >= item.price * item.quantity)
-        return [];
+      if (noChargeToday(item, cart, isGift) || getDiscountedPrice(cart, item).price >= linePrice(item)) return [];
       const allocated = presentmentAmounts ? buyerCurrencyDisplay?.lineAllocations[index]?.price_cents : undefined;
       return [allocated ?? toDisplayedCents(convertToUSD(item, getDiscountedPrice(cart, item).price))];
     }),
@@ -657,7 +667,7 @@ export const Checkout = ({
     const canonicalCents = convertToUSD(item, discountedPrice);
     return {
       name: item.product.name,
-      isDiscounted: !trial && discountedPrice < item.price * item.quantity,
+      isDiscounted: !trial && discountedPrice < linePrice(item),
       isFree: discountedPrice === 0,
       price:
         localCents != null && localCurrency
@@ -1374,7 +1384,11 @@ const CartItemComponent = ({
 
   const option = item.product.options.find((option) => option.id === item.option_id);
   const freeTrial = !!item.product.free_trial && !isGift;
-  const price = noChargeToday(item, cart, isGift) ? 0 : item.price * item.quantity;
+  const price = noChargeToday(item, cart, isGift)
+    ? 0
+    : !isGift && !discount.discount
+      ? (item.product.restart_schedule?.current_price_cents ?? item.price * item.quantity)
+      : item.price * item.quantity;
   // Rendered below the row, across the whole line: the details column is too
   // narrow for it at phone widths.
   const renewalNotice =

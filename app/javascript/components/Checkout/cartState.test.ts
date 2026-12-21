@@ -138,6 +138,27 @@ describe("freeTrialChanges", () => {
     expect(noChargeToday(changed, { ...cart, isGift: true })).toBe(false);
   });
 
+  it("uses the member's renewal price without changing the list price or gifts", () => {
+    const covered = {
+      ...item,
+      product: {
+        ...product,
+        restart_without_charge: true,
+        restart_schedule: {
+          current_price_cents: 1200,
+          payments_left: null,
+          next_charge_at: "2026-04-23T12:00:00Z",
+          last_charge_at: null,
+        },
+      },
+    };
+    const cart = { items: [covered], discountCodes: [] };
+    const quote = getDiscountedPrice(cart, covered);
+    expect(quote.price).toBe(1200);
+    expect(getRenewalPrice(covered, quote)).toBe(1200);
+    expect(getDiscountedPrice({ ...cart, isGift: true }, covered).price).toBe(2000);
+  });
+
   it("uses a one-cycle code at the next payment when a restart charges nothing today", () => {
     const covered = { ...item, product: { ...product, restart_without_charge: true } };
     const cart = {

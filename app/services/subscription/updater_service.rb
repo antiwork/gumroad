@@ -92,7 +92,9 @@ class Subscription::UpdaterService
     end
     replacement_card = nil
     had_saved_card = false
-    seller_price_changed = is_resubscribing && price_changed?
+    # A fixed plan must keep its agreed payment amount, even if the seller changed the list price.
+    keep_fixed_price = params[:verify_restart_price] && subscription.has_fixed_length?
+    seller_price_changed = is_resubscribing && !keep_fixed_price && price_changed?
     plan_or_price_changed = !same_plan_and_price? || seller_price_changed
     original_discount = subscription.original_purchase.purchase_offer_code_discount
     discount_changed = if params[:once_per_cart_discount_allocation].present?

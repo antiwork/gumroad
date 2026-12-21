@@ -240,6 +240,18 @@ describe Subscription::UpdaterService, :vcr do
           expect(@subscription.subscription_plan_changes.alive).to be_empty
         end
 
+        it "keeps a fixed plan's regional price on a covered checkout restart",
+           vcr: { cassette_name: "Subscription_UpdaterService/_perform/tiered_membership_subscription/restarting_a_membership/using_the_existing_card/reactivates_the_subscription" } do
+          travel_to(@originally_subscribed_at + 1.month)
+          @subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, charge_occurrence_count: 4)
+          kept_price = @subscription.current_subscription_price_cents
+          @original_tier_quarterly_price.update!(price_cents: kept_price * 2)
+          params = same_plan_params.merge(verify_restart_price: true, perceived_price_cents: kept_price, perceived_upgrade_price_cents: 0)
+          service = described_class.new(subscription: @subscription, gumroad_guid: @gumroad_guid, params:, logged_in_user: @user, remote_ip: @remote_ip)
+          expect(service.perform).to include(success: true)
+          expect(@subscription.reload.current_subscription_price_cents).to eq(kept_price)
+        end
+
         it "rejects a covered checkout restart if the discount no longer applies",
            vcr: { cassette_name: "Subscription_UpdaterService/_perform/tiered_membership_subscription/restarting_a_membership/using_the_existing_card/reactivates_the_subscription" } do
           travel_to(@originally_subscribed_at + 1.month)
