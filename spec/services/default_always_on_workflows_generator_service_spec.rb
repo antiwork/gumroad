@@ -116,6 +116,18 @@ describe DefaultAlwaysOnWorkflowsGeneratorService do
     expect(ContentModeration::ModerateRecordService).not_to have_received(:check)
   end
 
+  it "lets the seller publish an unedited platform template without moderating its brand" do
+    described_class.new(seller:).generate
+    workflow = seller.workflows.find_by!(name: "Win-back")
+    allow(ContentModeration::ModerateRecordService).to receive(:check).and_return(
+      Struct.new(:passed, :reasons, :empty_storefront).new(false, ["adult_content: flagged"], false)
+    )
+
+    expect { workflow.publish! }.not_to raise_error
+    expect(workflow.reload.published_at).to be_present
+    expect(ContentModeration::ModerateRecordService).not_to have_received(:check)
+  end
+
   it "moderates a seller's edit when they choose to publish the draft" do
     described_class.new(seller:).generate
     workflow = seller.workflows.find_by!(name: "Win-back")

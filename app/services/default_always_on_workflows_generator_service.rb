@@ -24,6 +24,18 @@ class DefaultAlwaysOnWorkflowsGeneratorService
     },
   }.freeze
 
+  def self.unedited_template?(workflow)
+    template = TEMPLATES[workflow.always_on_template]
+    return false if template.nil? || workflow.first_published_at.present?
+
+    seller = workflow.seller
+    expected = template[:emails].map do |email|
+      [format(email[:name], seller: seller.display_name), format(email[:message], url: seller.profile_url)]
+    end
+    actual = workflow.installments.alive.pluck(:name, :message)
+    actual.sort == expected.sort
+  end
+
   def initialize(seller:)
     @seller = seller
   end
