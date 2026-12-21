@@ -21,19 +21,19 @@ RUN useradd -ms /bin/bash app \
 
 # Update ImageMagick configuration
 # Set memory limit to 1GiB
-RUN sed -r 's/(name="memory" value=")[^"]+"/\11GiB"/' -i /etc/ImageMagick-6/policy.xml \
+RUN sed -r 's/(name="memory" value=")[^"]+"/\11GiB"/' -i /etc/ImageMagick-7/policy.xml \
   # Set disk limit to 8GiB
-  && sed -r 's/(name="disk" value=")[^"]+"/\18GiB"/' -i /etc/ImageMagick-6/policy.xml \
+  && sed -r 's/(name="disk" value=")[^"]+"/\18GiB"/' -i /etc/ImageMagick-7/policy.xml \
   # Change width limit from 10KP to 50KP
-  && sed -r 's/(name="width" value=")[^"]+"/\150KP"/' -i /etc/ImageMagick-6/policy.xml \
+  && sed -r 's/(name="width" value=")[^"]+"/\150KP"/' -i /etc/ImageMagick-7/policy.xml \
   # Change height limit from 10KP to 50KP
-  && sed -r 's/(name="height" value=")[^"]+"/\150KP"/' -i /etc/ImageMagick-6/policy.xml \
+  && sed -r 's/(name="height" value=")[^"]+"/\150KP"/' -i /etc/ImageMagick-7/policy.xml \
   # Restrict the coders to the formats the app handles (see FILE_REGEX, web_image_content_types).
-  # Every alias needs listing: IM6 matches on the alias, so dropping JPG blocks `.jpg` writes
+  # Every alias needs listing: ImageMagick matches on the alias, so dropping JPG blocks `.jpg` writes
   # while `identify` still works. The grep pins the whole line, not a prefix: Debian's file
   # mentions a read|write policy in a comment, so a prefix match passes even when the splice misses.
-  && sed -i 's@</policymap>@  <policy domain="coder" rights="none" pattern="*" />\n  <policy domain="coder" rights="read|write" pattern="{GIF,JPEG,JPG,PNG,PNG8,PNG24,PNG32,WEBP,TIFF,TIF,BMP,BMP2,BMP3,PSD}" />\n</policymap>@' /etc/ImageMagick-6/policy.xml \
-  && grep -Fq '<policy domain="coder" rights="read|write" pattern="{GIF,JPEG,JPG,PNG,PNG8,PNG24,PNG32,WEBP,TIFF,TIF,BMP,BMP2,BMP3,PSD}" />' /etc/ImageMagick-6/policy.xml
+  && sed -i 's@</policymap>@  <policy domain="coder" rights="none" pattern="*" />\n  <policy domain="coder" rights="read|write" pattern="{GIF,JPEG,JPG,PNG,PNG8,PNG24,PNG32,WEBP,TIFF,TIF,BMP,BMP2,BMP3,PSD}" />\n</policymap>@' /etc/ImageMagick-7/policy.xml \
+  && grep -Fq '<policy domain="coder" rights="read|write" pattern="{GIF,JPEG,JPG,PNG,PNG8,PNG24,PNG32,WEBP,TIFF,TIF,BMP,BMP2,BMP3,PSD}" />' /etc/ImageMagick-7/policy.xml
 
 # Install gems using only the dependency manifests so this (slow) layer is
 # cached unless the Gemfile/lockfile changes.

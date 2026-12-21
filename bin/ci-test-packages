@@ -13,7 +13,7 @@
 
 set -euo pipefail
 
-PACKAGES=(ffmpeg file fonts-dejavu fonts-takao fonts-wqy-microhei fonts-wqy-zenhei imagemagick libtag1-dev pdftk qpdf)
+PACKAGES=(ffmpeg file fonts-dejavu fonts-takao fonts-wqy-microhei fonts-wqy-zenhei imagemagick libtag1-dev pdftk-java qpdf)
 CHROME_VERSION=125.0.6422.76-1
 CHROME_URL="https://public-files.gumroad.com/google-chrome-stable_${CHROME_VERSION}_amd64.deb"
 CHROMEDRIVER_URL="https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION%-1}/linux64/chromedriver-linux64.zip"
