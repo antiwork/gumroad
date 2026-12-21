@@ -179,15 +179,17 @@ class StripeChargeProcessor
   end
 
   def get_chargeable_for_params(params, _gumroad_guid)
-    zip_code = params[:cc_zipcode] if params[:cc_zipcode_required]
-    product_permalink = params[:product_permalink]
+    zip_code = string_param(params, :cc_zipcode) if params[:cc_zipcode_required]
+    product_permalink = string_param(params, :product_permalink)
+    stripe_token = string_param(params, :stripe_token)
+    stripe_payment_method_id = string_param(params, :stripe_payment_method_id)
 
-    if params[:stripe_token].present?
-      StripeChargeableToken.new(params[:stripe_token], zip_code, product_permalink:)
-    elsif params[:stripe_payment_method_id].present?
-      StripeChargeablePaymentMethod.new(params[:stripe_payment_method_id], customer_id: params[:stripe_customer_id],
-                                                                           stripe_setup_intent_id: params[:stripe_setup_intent_id],
-                                                                           zip_code:, product_permalink:)
+    if stripe_token.present?
+      StripeChargeableToken.new(stripe_token, zip_code, product_permalink:)
+    elsif stripe_payment_method_id.present?
+      StripeChargeablePaymentMethod.new(stripe_payment_method_id, customer_id: string_param(params, :stripe_customer_id),
+                                                                  stripe_setup_intent_id: string_param(params, :stripe_setup_intent_id),
+                                                                  zip_code:, product_permalink:)
     end
   end
 
@@ -1914,6 +1916,15 @@ class StripeChargeProcessor
   end
 
   private
+    # Request params are user-controlled: a nested or repeated param (`stripe_token[]=x`,
+    # `product_permalink[a]=b`) arrives as an Array or Parameters, where Stripe's client and
+    # `Link.find_by` raise TypeError. Only a String carries a token, id or permalink, so
+    # anything else is treated as absent.
+    def string_param(params, key)
+      value = params[key]
+      value if value.is_a?(String)
+    end
+
     def mandate_options_without_nested_currency(mandate_options)
       inner = mandate_options.dig(:payment_method_options, :card, :mandate_options) ||
         mandate_options.dig("payment_method_options", "card", "mandate_options")

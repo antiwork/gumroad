@@ -15,7 +15,9 @@ module CardParamsHelper
   def check_for_errors(params)
     if params.key?(:stripe_error)
       stripe_error = params[:stripe_error]
-      return CardDataHandlingError.new(stripe_error[:message], stripe_error[:code]) if stripe_error
+      # The browser sends an object ({ type:, message:, code: }); a forged request can send a
+      # String or Array in its place, where `stripe_error[:message]` raises TypeError.
+      return CardDataHandlingError.new(stripe_error[:message], stripe_error[:code]) if stripe_error.respond_to?(:key?)
     end
     nil
   end
