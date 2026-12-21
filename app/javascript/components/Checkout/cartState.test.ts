@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import type { Discount } from "$app/parsers/checkout";
 
-import { cartItemsForRetry, getDiscountedPrice } from "$app/components/Checkout/cartState";
+import {
+  cartItemsForRetry,
+  getDiscountedPrice,
+  withSavedFreeTrialEligibility,
+} from "$app/components/Checkout/cartState";
 import type { CartItem, CartState, Product } from "$app/components/Checkout/cartState";
 
 const product: Product = {
@@ -73,6 +77,33 @@ const discountConditions = {
 const cartWith = (discount: Discount): CartState => ({
   items: [item],
   discountCodes: [{ code: "SAVE", products: { product: discount }, fromUrl: false }],
+});
+
+describe("withSavedFreeTrialEligibility", () => {
+  const trial = { duration: { amount: 1, unit: "week" as const } };
+
+  it("applies the server's answer without losing the buyer's choices or restart token", () => {
+    const selected = {
+      ...item,
+      price: 1_500,
+      restart_intent: "signed-intent",
+      product: { ...product, free_trial: trial },
+    };
+    const cart = { items: [selected], discountCodes: [] };
+    const savedCart = { items: [{ ...item, product: { ...product, free_trial: null } }], discountCodes: [] };
+
+    const updated = withSavedFreeTrialEligibility(cart, savedCart);
+
+    expect(updated.items[0]).toMatchObject({
+      price: 1_500,
+      restart_intent: "signed-intent",
+      product: { free_trial: null },
+    });
+    expect(
+      withSavedFreeTrialEligibility(updated, { ...savedCart, items: [selected] }).items.at(0)?.product.free_trial,
+    ).toEqual(trial);
+    expect(withSavedFreeTrialEligibility(updated, savedCart)).toBe(updated);
+  });
 });
 
 describe("getDiscountedPrice", () => {

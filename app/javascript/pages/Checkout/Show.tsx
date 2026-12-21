@@ -43,6 +43,7 @@ import {
   CrossSell,
   findCartItem,
   getDiscountedPrice,
+  withSavedFreeTrialEligibility,
   type ProductToAdd,
   type Result,
 } from "$app/components/Checkout/cartState";
@@ -163,15 +164,18 @@ const buildCustomFieldValues = (
   });
 
 // Identifies the cart for the purpose of choosing a payment lane. Deliberately narrower than the
-// cart object, which also carries things the lane does not depend on — the buyer's email is written
-// into it on every keystroke, and invalidating the payment configuration on that would disable Pay
-// while someone types their address. These are the fields Checkout::StripePaymentPresenter reads to
+// cart object, which also carries things the lane does not depend on. A trial product is the
+// exception: its eligibility can change with the buyer's email, so Pay waits for a fresh quote
+// when that email changes. These are the fields Checkout::StripePaymentPresenter reads to
 // choose the lane: which seller each item belongs to, the price, whether it recurs or pays in
 // installments, preorder/free-trial status, the native type, and the listed currency. The cart's codes
 // count too: a save answers with the codes weighed for its lines, so Pay waits for that answer.
 const paymentLaneCartKeyFor = (cart: CartState) =>
   [
     cart.discountCodes.map(({ code }) => code).join(","),
+    cart.items.some((item) => item.product.free_trial_enabled || item.product.free_trial !== null)
+      ? (cart.email?.trim().toLowerCase() ?? "")
+      : "",
     ...cart.items.map((item) =>
       [
         item.product.creator.id,
@@ -1052,17 +1056,27 @@ const CheckoutIndexPage = () => {
         // the configuration describes the cart the buyer is looking at — see checkoutPaymentRefresh.
         onDelivered: (checkoutPayment, savedCart) => {
           const config = cast<CheckoutPaymentConfig>(checkoutPayment);
-          const saved = cast<CartState | undefined>(savedCart)?.discountCodes;
-          const discountCodes = saved && savedDiscountCodes(currentCartRef.current.discountCodes, saved);
-          if (!discountCodes || isEqual(discountCodes, currentCartRef.current.discountCodes)) {
+          const saved = cast<CartState | undefined>(savedCart);
+          const discountCodes =
+            saved?.discountCodes && savedDiscountCodes(currentCartRef.current.discountCodes, saved.discountCodes);
+          const trialCart = saved
+            ? withSavedFreeTrialEligibility(currentCartRef.current, saved)
+            : currentCartRef.current;
+          if (
+            (!discountCodes || isEqual(discountCodes, currentCartRef.current.discountCodes)) &&
+            trialCart === currentCartRef.current
+          ) {
             dispatch({ type: "update-checkout-payment", checkoutPayment: config });
             return;
           }
           deliveredForRepricedCartRef.current = config;
           // A claim that never meets its echo would wave through a later edit back to this key.
-          const repricedKey = paymentLaneCartKeyFor({ ...currentCartRef.current, discountCodes });
+          const repricedCart = { ...trialCart, discountCodes: discountCodes ?? trialCart.discountCodes };
+          const repricedKey = paymentLaneCartKeyFor(repricedCart);
           if (repricedKey !== paymentLaneCartKeyFor(currentCartRef.current)) laneInvalidation.claim(repricedKey);
-          cartForm.setData((prev) => ({ cart: { ...prev.cart, discountCodes } }));
+          cartForm.setData((prev) => ({
+            cart: { ...prev.cart, items: repricedCart.items, discountCodes: repricedCart.discountCodes },
+          }));
         },
         onUnrecoverable: (message) => showAlert(message, "error"),
       }),

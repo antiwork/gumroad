@@ -40,6 +40,8 @@ export type Product = {
   is_multiseat_license: boolean;
   is_quantity_enabled: boolean;
   free_trial: FreeTrial | null;
+  // The product setting stays true when this buyer's lapsed membership makes the trial unavailable.
+  free_trial_enabled?: boolean;
   // Either an SKU or a variant from the user's first alive variant_category
   options: (Option & { upsell_offered_variant_id: string | null })[];
   recurrences: Recurrences | null;
@@ -180,6 +182,30 @@ export const withRefreshedExchangeRates = (cart: CartState, refreshedRates: Read
   return items.some((item, index) => item !== cart.items[index]) ? { ...cart, items } : cart;
 };
 export const hasFreeTrial = (item: CartItem, isGift: boolean) => item.product.free_trial && !isGift;
+
+// The cart save re-quotes trial eligibility after the buyer enters an email. Keep the buyer's
+// unsaved choices and restart token; only the server's trial answer may replace this field.
+export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartState): CartState => {
+  if (!Array.isArray(savedCart.items)) return cart;
+  const savedTrials = new Map(
+    savedCart.items.map((item) => [`${item.product.permalink} ${item.option_id ?? ""}`, item.product.free_trial]),
+  );
+  const items = cart.items.map((item) => {
+    const savedTrial = savedTrials.get(`${item.product.permalink} ${item.option_id ?? ""}`);
+    if (savedTrial === undefined) return item;
+    const currentTrial = item.product.free_trial;
+    if (savedTrial === null && currentTrial === null) return item;
+    if (
+      savedTrial &&
+      currentTrial &&
+      savedTrial.duration.amount === currentTrial.duration.amount &&
+      savedTrial.duration.unit === currentTrial.duration.unit
+    )
+      return item;
+    return { ...item, product: { ...item.product, free_trial: savedTrial } };
+  });
+  return items.some((item, index) => item !== cart.items[index]) ? { ...cart, items } : cart;
+};
 
 export const findCartItem = (cart: CartState, permalink: string, optionId: string | null) =>
   cart.items.find((item) => item.product.permalink === permalink && item.option_id === optionId);

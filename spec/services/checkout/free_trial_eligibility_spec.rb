@@ -1,0 +1,31 @@
+# frozen_string_literal: true
+
+describe Checkout::FreeTrialEligibility do
+  let(:product) { create(:membership_product, free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week) }
+  let(:buyer) { create(:user) }
+
+  def lapse_membership_for(member, email: member.email)
+    subscription = create(:subscription, link: product, user: member)
+    create(:purchase, link: product, purchaser: member, email:, subscription:,
+                      is_original_subscription_purchase: true, is_free_trial_purchase: true,
+                      price_cents: product.price_cents,
+                      variant_attributes: product.tiers.to_a)
+    subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, cancelled_by_buyer: true)
+  end
+
+  it "does not offer another trial to a signed-in lapsed member unless they explicitly start a new subscription" do
+    lapse_membership_for(buyer)
+
+    expect(described_class.available?(product:, buyer:, email: buyer.email)).to be(false)
+    expect(described_class.available?(product:, buyer:, email: buyer.email, force_new_subscription: true)).to be(true)
+  end
+
+  it "uses the checkout email for a guest and the account for a signed-in buyer" do
+    lapse_membership_for(buyer)
+    other_buyer = create(:user)
+
+    expect(described_class.available?(product:, buyer: nil, email: buyer.email.upcase)).to be(false)
+    expect(described_class.available?(product:, buyer: nil, email: other_buyer.email)).to be(true)
+    expect(described_class.available?(product:, buyer: other_buyer, email: buyer.email)).to be(true)
+  end
+end

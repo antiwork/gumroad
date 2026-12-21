@@ -136,8 +136,11 @@ describe Checkout::StripePaymentPresenter do
     }
   end
 
-  def stripe_payment_props(cart: nil, add_products: [], clear_cart: false, saved_credit_card: nil, ip: nil)
-    described_class.new(cart:, add_products:, clear_cart:, saved_credit_card:, ip:).props
+  def stripe_payment_props(cart: nil, add_products: [], clear_cart: false, saved_credit_card: nil, ip: nil,
+                           buyer: nil, email: nil, force_new_subscription_product_ids: [])
+    described_class.new(
+      cart:, add_products:, clear_cart:, saved_credit_card:, ip:, buyer:, email:, force_new_subscription_product_ids:
+    ).props
   end
 
   def stub_geoip_country(ip, country_name)
@@ -769,6 +772,25 @@ describe Checkout::StripePaymentPresenter do
   it "selects Stripe Payment Element SetupIntent mode for a recurring free-trial product" do
     expect(stripe_payment_props(add_products: [flagged_seller_product(recurrence: "monthly", free_trial: true)]))
       .to eq(payment_element_props(stripe_elements_mode: described_class::STRIPE_ELEMENTS_MODE_FOR_SETUP_INTENT))
+  end
+
+  it "uses a charge-capable payment lane for a lapsed member's saved free-trial product" do
+    seller = create(:user)
+    Feature.activate_user(described_class::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME, seller)
+    product = create(:membership_product, user: seller, price_cents: 1000, free_trial_enabled: true,
+                                          free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+    buyer = create(:user)
+    cart = create(:cart, user: buyer, email: buyer.email)
+    create(:cart_product, cart:, product:, recurrence: BasePrice::Recurrence::MONTHLY, price: 1000)
+    subscription = create(:subscription, link: product, user: buyer)
+    create(:purchase, link: product, purchaser: buyer, email: buyer.email, subscription:,
+                      is_original_subscription_purchase: true, is_free_trial_purchase: true,
+                      price_cents: product.price_cents,
+                      variant_attributes: product.tiers.to_a)
+    subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, cancelled_by_buyer: true)
+
+    expect(stripe_payment_props(cart:, buyer:)[:elements_options][:stripe_elements_mode]).to eq("payment")
+    expect(stripe_payment_props(cart:, buyer:, force_new_subscription_product_ids: [product.external_id])[:elements_options][:stripe_elements_mode]).to eq("setup")
   end
 
   it "selects Stripe Payment Element SetupIntent mode for mixed future-charge products" do

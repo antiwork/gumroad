@@ -12,11 +12,13 @@ class CheckoutPresenter
   include PreorderHelper
   include CardParamsHelper
 
-  attr_reader :logged_in_user, :ip
+  attr_reader :logged_in_user, :ip, :buyer_email, :force_new_subscription_product_ids
 
-  def initialize(logged_in_user:, ip:)
+  def initialize(logged_in_user:, ip:, buyer_email: nil, force_new_subscription_product_ids: [])
     @logged_in_user = logged_in_user
     @ip = ip
+    @buyer_email = buyer_email
+    @force_new_subscription_product_ids = force_new_subscription_product_ids
   end
 
   def checkout_props(params:, browser_guid:, cart: nil, arrival_props: nil)
@@ -77,6 +79,9 @@ class CheckoutPresenter
       add_products: add_products[:add_products],
       clear_cart: add_products[:clear_cart] || false,
       saved_credit_card: CheckoutPresenter.saved_card(logged_in_user&.credit_card),
+      buyer: logged_in_user,
+      email: buyer_email,
+      force_new_subscription_product_ids:,
       ip:
     ).props
   end
@@ -149,6 +154,12 @@ class CheckoutPresenter
     bundle_products = product.bundle_products.in_order.includes(:product, :variant).alive.load
     accepted_offer = params[:accepted_offer_id] ? Upsell.available_to_customers.where(product:).find_by_external_id(params[:accepted_offer_id]) : nil
     option_id = accepted_offer&.variant&.external_id || cart_item[:option]&.fetch(:id)
+    force_new_subscription = logged_in_user.present? && ActiveModel::Type::Boolean.new.cast(
+      cart_item[:force_new_subscription] || force_new_subscription_product_ids.include?(product.external_id)
+    )
+    free_trial_available = Checkout::FreeTrialEligibility.available?(
+      product:, buyer: logged_in_user, email: buyer_email, force_new_subscription:
+    )
 
     value = {
       product: {
@@ -162,7 +173,8 @@ class CheckoutPresenter
         is_multiseat_license: product.multiseat_license_enabled?,
         is_quantity_enabled: product.quantity_enabled,
         quantity_remaining: product.remaining_for_sale_count,
-        free_trial: product.free_trial_enabled ? {
+        free_trial_enabled: product.free_trial_enabled?,
+        free_trial: free_trial_available ? {
           duration: {
             unit: product.free_trial_duration_unit,
             amount: product.free_trial_duration_amount
@@ -218,7 +230,7 @@ class CheckoutPresenter
       quantity: cart_item[:quantity],
       call_start_time: cart_item[:call_start_time],
       pay_in_installments: cart_item[:pay_in_installments],
-      force_new_subscription: logged_in_user.present? && (cart_item[:force_new_subscription] || false),
+      force_new_subscription:,
       affiliate_id: params[:affiliate_id],
       recommended_by: params[:recommended_by],
       recommender_model_name: params[:recommender_model_name],

@@ -5500,6 +5500,33 @@ describe Purchase::CreateService, :vcr do
 
       let(:restart_params) { membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer:)) }
 
+      context "when the product offers new members a free trial" do
+        before do
+          membership_product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        end
+
+        it "refuses a stale trial quote before a restart can charge the member", vcr: { cassette_name: setup_cassette } do
+          quoted_trial = restart_params.merge(perceived_free_trial_duration: { amount: 1, unit: "week" })
+          quoted_trial[:purchase][:perceived_price_cents] = 0
+          expect(Subscription::UpdaterService).not_to receive(:new)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: quoted_trial, buyer:).perform
+
+          expect(error).to eq("This membership no longer has a free trial for this checkout. Please refresh the page.")
+        end
+
+        it "restarts when checkout quoted the immediate charge without a trial", vcr: { cassette_name: setup_cassette } do
+          updater_service = instance_double(Subscription::UpdaterService)
+          allow(Subscription::UpdaterService).to receive(:new).and_return(updater_service)
+          allow(updater_service).to receive(:perform).and_return({ success: true })
+
+          purchase, error = Purchase::CreateService.new(product: membership_product, params: restart_params, buyer:).perform
+
+          expect(error).to be_nil
+          expect(purchase).to eq(subscription.original_purchase)
+        end
+      end
+
       it "restarts the subscription and returns the original purchase" do
         updater_service = instance_double(Subscription::UpdaterService)
         allow(Subscription::UpdaterService).to receive(:new).and_return(updater_service)

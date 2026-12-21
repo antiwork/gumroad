@@ -49,6 +49,16 @@ module Subscription::Restartable
       .not_is_test_subscription
   end
 
+  # Match the identity and ordering used when checkout decides whether to restart a membership.
+  def latest_lapsed_for_product_and_identity(product:, buyer:, email:)
+    return nil if buyer.blank? && email.blank?
+
+    scope = buyer.present? ?
+      lapsed_for_product_and_buyer(product:, buyer:) :
+      lapsed_for_product_and_email(product:, email:)
+    scope.order(:deactivated_at, :id).last
+  end
+
   def active_for_product_and_buyer(product:, buyer:)
     return nil unless product.is_recurring_billing
 

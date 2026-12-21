@@ -51,6 +51,28 @@ describe CartPresenter do
         create(:cart_product, cart:, product: call_product, option: call_product.variants.first, call_start_time:, pay_in_installments: true)
       end
 
+      it "quotes a lapsed member without another trial and honors an explicit new subscription" do
+        recurring_product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        subscription = create(:subscription, link: recurring_product, user:)
+        create(:purchase, link: recurring_product, purchaser: user, email: user.email, subscription:,
+                          is_original_subscription_purchase: true, is_free_trial_purchase: true,
+                          price_cents: recurring_product.price_cents,
+                          variant_attributes: recurring_product.tiers.to_a)
+        subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, cancelled_by_buyer: true)
+
+        line = presenter.cart_props[:items].find { _1.dig(:product, :permalink) == recurring_product.unique_permalink }
+        expect(line.dig(:product, :free_trial)).to be_nil
+        expect(line.dig(:product, :free_trial_enabled)).to be(true)
+
+        new_subscription = described_class.new(
+          logged_in_user: user, ip:, browser_guid:, cart:,
+          force_new_subscription_product_ids: [recurring_product.external_id]
+        )
+        line = new_subscription.cart_props[:items].find { _1.dig(:product, :permalink) == recurring_product.unique_permalink }
+        expect(line.dig(:product, :free_trial)).to be_present
+        expect(line[:force_new_subscription]).to be(true)
+      end
+
       it "returns the correct props" do
         expect(presenter.cart_props).to match(
           {

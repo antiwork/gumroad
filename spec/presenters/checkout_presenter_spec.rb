@@ -321,6 +321,28 @@ describe CheckoutPresenter do
         expect(Checkout::RestartIntentToken.restart_intended?(token, product: membership, buyer: @user, lapsed_at: 1.minute.ago)).to be true
       end
 
+      it "quotes an immediate charge for a lapsed member instead of another free trial" do
+        membership.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        subscription = create(:subscription, link: membership, user: @user)
+        create(:purchase, link: membership, purchaser: @user, email: @user.email, subscription:,
+                          is_original_subscription_purchase: true, is_free_trial_purchase: true,
+                          price_cents: membership.price_cents, variant_attributes: membership.tiers.to_a)
+        subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, cancelled_by_buyer: true)
+
+        line = @instance.checkout_props(params: { product: membership.unique_permalink }, browser_guid:)[:add_products].sole
+        expect(line.dig(:product, :free_trial)).to be_nil
+        expect(line[:restart_intent]).to be_present
+
+        new_line = @instance.checkout_props(
+          params: { product: membership.unique_permalink, force_new_subscription: "true" }, browser_guid:
+        )[:add_products].sole
+        expect(new_line.dig(:product, :free_trial)).to be_present
+
+        guest = described_class.new(logged_in_user: nil, ip: "104.193.168.19", buyer_email: @user.email)
+        guest_line = guest.checkout_props(params: { product: membership.unique_permalink }, browser_guid:)[:add_products].sole
+        expect(guest_line.dig(:product, :free_trial)).to be_nil
+      end
+
       it "omits the restart intent for a product that cannot be restarted" do
         product = create(:product, user: create(:named_user))
 
@@ -414,6 +436,7 @@ describe CheckoutPresenter do
             quantity_remaining: nil,
             is_preorder: false,
             is_multiseat_license: false,
+            free_trial_enabled: false,
             free_trial: nil,
             options: [options.first.merge({ upsell_offered_variant_id: options.second[:id] }), options.second.merge({ upsell_offered_variant_id: nil })],
             require_shipping: false,

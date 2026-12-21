@@ -69,7 +69,12 @@ vi.mock("@inertiajs/react", () => ({
   router: { reload: vi.fn(), replace: vi.fn() },
   usePage: () => ({ props: mocks.props }),
   useForm: (initial: { cart: CartState }) => {
-    const [data, setData] = React.useState(initial);
+    const [data, setFormData] = React.useState(initial);
+    const setData = (next: React.SetStateAction<{ cart: CartState }> | string, value?: string) => {
+      if (next === "cart.email") setFormData((prev) => ({ cart: { ...prev.cart, email: value ?? "" } }));
+      else if (typeof next === "string") throw new Error(`Unexpected form key: ${next}`);
+      else setFormData(next);
+    };
     const patch = vi.fn((_url: string, visit: CartSaveVisit) => {
       mocks.savedCarts.push(data.cart);
       mocks.saveVisits.push(visit);
@@ -137,6 +142,9 @@ vi.mock("$app/components/Checkout", () => ({
         <button onClick={() => updateCart({ discountCodes: [{ code: "SHOP5", products: {}, fromUrl: true }] })}>
           Apply code
         </button>
+        <button onClick={() => dispatch({ type: "set-value", email: "returning@example.com" })}>
+          Use returning email
+        </button>
         {[1, 2, 3].map((quantity) => (
           <button
             key={quantity}
@@ -146,6 +154,7 @@ vi.mock("$app/components/Checkout", () => ({
           </button>
         ))}
         <p aria-label="payment stale">{String(state.checkoutPaymentStale)}</p>
+        <p aria-label="trial available">{String(!!cart.items[0]?.product.free_trial)}</p>
       </>
     );
   },
@@ -539,6 +548,46 @@ it("drops the queued cart save when the save in flight is interrupted", async ()
   await act(() => vi.advanceTimersByTimeAsync(1000));
 
   expect(mocks.savedCarts).toHaveLength(1);
+});
+
+it("re-quotes a trial when the buyer email changes before allowing payment", async () => {
+  const cart = cast<CartState>(mocks.props.cart);
+  const trialItem = {
+    ...cast<CartItem>(cart.items[0]),
+    product: {
+      ...cast<CartItem>(cart.items[0]).product,
+      free_trial_enabled: true,
+      free_trial: { duration: { amount: 1, unit: "week" as const } },
+    },
+  };
+  mocks.props.cart = { ...cart, items: [trialItem] };
+  mocks.props.checkout_payment = config(false);
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+
+  render(<CheckoutPage />);
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  const initial = cast<CartSaveVisit>(mocks.saveVisits[0]);
+  act(() => {
+    initial.onStart?.();
+    initial.onSuccess({ props: { checkout_payment: config(false), cart: { ...cart, items: [trialItem] } } });
+    initial.onFinish({});
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
+  expect(screen.getByLabelText("payment stale").textContent).toBe("true");
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  const save = cast<CartSaveVisit>(mocks.saveVisits.at(-1));
+  const noTrialItem = { ...trialItem, product: { ...trialItem.product, free_trial: null } };
+  act(() => {
+    save.onStart?.();
+    save.onSuccess({
+      props: { checkout_payment: config(false), cart: { ...mocks.savedCarts.at(-1), items: [noTrialItem] } },
+    });
+    save.onFinish({});
+  });
+
+  expect(screen.getByLabelText("trial available").textContent).toBe("false");
+  expect(screen.getByLabelText("payment stale").textContent).toBe("false");
 });
 
 it("resumes an armed Pay only after the totals reflect the codes a save quoted", async () => {

@@ -36,14 +36,19 @@ class Checkout::StripePaymentPresenter
   # other client-confirm checkouts start in USD and remount after the quote.
   CLIENT_CONFIRM_CURRENCY = "usd"
 
-  attr_reader :cart, :add_products, :clear_cart, :saved_credit_card, :ip
+  attr_reader :cart, :add_products, :clear_cart, :saved_credit_card, :ip,
+              :buyer, :email, :force_new_subscription_product_ids
 
-  def initialize(cart:, add_products:, clear_cart:, saved_credit_card:, ip: nil)
+  def initialize(cart:, add_products:, clear_cart:, saved_credit_card:, ip: nil, buyer: nil, email: nil,
+                 force_new_subscription_product_ids: [])
     @cart = cart
     @add_products = add_products
     @clear_cart = clear_cart
     @saved_credit_card = saved_credit_card
     @ip = ip
+    @buyer = buyer
+    @email = email || cart&.email
+    @force_new_subscription_product_ids = force_new_subscription_product_ids
   end
 
   def props
@@ -672,7 +677,10 @@ class Checkout::StripePaymentPresenter
           pay_in_installments: cart_product.pay_in_installments,
           offers_installment_plan: product.installment_plan.present?,
           is_preorder: product.is_in_preorder_state,
-          has_free_trial: product.free_trial_enabled,
+          has_free_trial: Checkout::FreeTrialEligibility.available?(
+            product:, buyer:, email:,
+            force_new_subscription: force_new_subscription_product_ids.include?(product.external_id)
+          ),
           is_physical: product.is_physical || product.require_shipping?,
           native_type: product.native_type,
           buyer_currency_display: buyer_currency_display_props(product:, price_cents: cart_product.price, ip:),

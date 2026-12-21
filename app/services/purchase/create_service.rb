@@ -399,11 +399,9 @@ class Purchase::CreateService < Purchase::BaseService
       # Then check for lapsed subscriptions. Every deactivated one counts, not only restartable
       # ones: an ended or admin-cancelled membership would otherwise fall through and charge a
       # brand-new subscription from a stale cart line.
-      lapsed_subscription = (
-        buyer.present? ?
-          Subscription.lapsed_for_product_and_buyer(product:, buyer:) :
-          Subscription.lapsed_for_product_and_email(product:, email: purchase_params[:email])
-      ).order(:deactivated_at, :id).last
+      lapsed_subscription = Subscription.latest_lapsed_for_product_and_identity(
+        product:, buyer:, email: purchase_params[:email]
+      )
       return nil unless lapsed_subscription.present?
 
       # Skipping the restart is not enough: the line would fall through and buy a second
@@ -515,14 +513,22 @@ class Purchase::CreateService < Purchase::BaseService
       return if is_gift?
 
       free_trial_params = params[:perceived_free_trial_duration]
-      if product.free_trial_enabled?
+      trial_available = Checkout::FreeTrialEligibility.available?(
+        product:, buyer:, email: purchase_params[:email], force_new_subscription: @force_new_subscription
+      )
+      if trial_available
         if !free_trial_params.present? || !free_trial_params[:amount].present? || !free_trial_params[:unit].present?
           raise Purchase::PurchaseInvalid, "Invalid free trial information provided. Please try again."
         elsif free_trial_params[:amount].to_i != product.free_trial_duration_amount || free_trial_params[:unit] != product.free_trial_duration_unit
           raise Purchase::PurchaseInvalid, "The product's free trial has changed, please refresh the page!"
         end
       elsif free_trial_params.present?
-        raise Purchase::PurchaseInvalid, "Invalid free trial information provided. Please try again."
+        message = if product.free_trial_enabled?
+          "This membership no longer has a free trial for this checkout. Please refresh the page."
+        else
+          "Invalid free trial information provided. Please try again."
+        end
+        raise Purchase::PurchaseInvalid, message
       end
     end
 
@@ -602,8 +608,11 @@ class Purchase::CreateService < Purchase::BaseService
       end
       purchase.business_vat_id = (params_for_purchase[:business_vat_id] && params_for_purchase[:business_vat_id].size > 0 ? params_for_purchase[:business_vat_id] : nil)
       purchase.is_original_subscription_purchase = (product.is_recurring_billing && !params_for_purchase[:is_gift_receiver_purchase]) || purchase.is_installment_payment
-      purchase.is_free_trial_purchase = product.free_trial_enabled? && !is_gift?
-      purchase.should_exclude_product_review = product.free_trial_enabled? && !is_gift?
+      trial_available = !is_gift? && Checkout::FreeTrialEligibility.available?(
+        product:, buyer:, email: purchase_params[:email], force_new_subscription: @force_new_subscription
+      )
+      purchase.is_free_trial_purchase = trial_available
+      purchase.should_exclude_product_review = trial_available
 
       Shipment.create(purchase:) if should_ship
 

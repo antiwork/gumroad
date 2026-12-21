@@ -108,7 +108,17 @@ class CheckoutController < ApplicationController
     # render_checkout). A plain form post still gets the redirect.
     return redirect_to checkout_path, status: :see_other unless request.inertia?
 
-    render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cart.browser_guid, cart: cart.reload))
+    force_new_subscription_product_ids = if logged_in_user.present?
+      items.filter_map do |item|
+        item.dig(:product, :id) if ActiveModel::Type::Boolean.new.cast(item[:force_new_subscription])
+      end
+    else
+      []
+    end
+    render_checkout(CartPresenter.new(
+      logged_in_user:, ip: request.remote_ip, browser_guid: cart.browser_guid, cart: cart.reload,
+      force_new_subscription_product_ids:
+    ))
   rescue ActiveRecord::RecordInvalid, ActiveRecord::Deadlocked => e
     # Buyers occasionally submit absurd quantities or prices (for example by mashing digits)
     # that exceed the database column limits. Those are rejected by CartProduct's numericality
@@ -128,7 +138,10 @@ class CheckoutController < ApplicationController
     # cart, returned `cart: null` and an empty-cart `checkout_payment`, and the payment form remounted
     # in the wrong currency (gp#6033).
     def render_checkout(cart_presenter)
-      checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip)
+      checkout_presenter = CheckoutPresenter.new(
+        logged_in_user:, ip: request.remote_ip, buyer_email: cart_presenter.cart&.email,
+        force_new_subscription_product_ids: cart_presenter.force_new_subscription_product_ids
+      )
       # Keep this cache request-scoped; callers can reuse presenters across product state changes.
       arrival_props = nil
       load_arrival_props = -> { arrival_props ||= checkout_presenter.checkout_arrival_props(params: checkout_params) }
