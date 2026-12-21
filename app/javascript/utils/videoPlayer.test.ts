@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => {
     // hls.js could not be downloaded: reading the module fails.
     static unavailable = false;
     static readonly instances: FakeHls[] = [];
-    static readonly Events = { ERROR: "hlsError" };
+    static readonly Events = { ERROR: "hlsError", MANIFEST_PARSED: "manifestParsed" };
     static readonly ErrorTypes = { MEDIA_ERROR: "mediaError", NETWORK_ERROR: "networkError" };
 
     static isSupported() {
@@ -28,7 +28,15 @@ const mocks = vi.hoisted(() => {
     readonly attachMedia = vi.fn();
     readonly destroy = vi.fn();
     readonly recoverMediaError = vi.fn();
+    readonly levels = [
+      { height: 360, bitrate: 500_000 },
+      { height: 720, bitrate: 1_500_000 },
+      { height: 1080, bitrate: 3_000_000 },
+    ];
+    capLevelToPlayerSize = true;
+    currentLevel = -1;
     private readonly errorHandlers: ((event: string, data: ErrorData) => void)[] = [];
+    private readonly manifestHandlers: (() => void)[] = [];
 
     constructor(config: unknown) {
       if (FakeHls.failToStart) throw new Error("hls.js could not start");
@@ -38,10 +46,16 @@ const mocks = vi.hoisted(() => {
 
     on(event: string, handler: (event: string, data: ErrorData) => void) {
       if (event === FakeHls.Events.ERROR) this.errorHandlers.push(handler);
+      if (event === FakeHls.Events.MANIFEST_PARSED)
+        this.manifestHandlers.push(() => handler(event, { fatal: false, type: "" }));
     }
 
     fail(data: ErrorData) {
       for (const handler of this.errorHandlers) handler(FakeHls.Events.ERROR, data);
+    }
+
+    parseManifest() {
+      for (const handler of this.manifestHandlers) handler();
     }
   }
 
@@ -89,7 +103,7 @@ const setUp = async (playlist: VideoPlayerItem[]) => {
   const container =
     document.getElementById("player") ??
     document.body.appendChild(Object.assign(document.createElement("div"), { id: "player" }));
-  const player = await createPlayer("player", { playlist });
+  const player = await createPlayer("player", { playlist, showQualityControl: true });
   created.push(player);
   const video = container.querySelector("video");
   if (!video) throw new Error("The player added no video element");
@@ -226,6 +240,45 @@ describe("createPlayer", () => {
       expect(hls?.loadSource).toHaveBeenCalledWith(HLS);
       expect(hls?.attachMedia).toHaveBeenCalledWith(video);
       expect(video.hasAttribute("src")).toBe(false);
+    });
+
+    it("lets the viewer pick an HLS quality and return to automatic selection", async () => {
+      const { container } = await setUp([{ sources: [{ file: HLS }] }]);
+      await settle();
+      const [hls] = mocks.FakeHls.instances;
+      const select = container.querySelector<HTMLSelectElement>('select[aria-label="Video quality"]');
+      expect(select?.parentElement?.hidden).toBe(true);
+      hls?.parseManifest();
+
+      expect(select?.parentElement?.hidden).toBe(false);
+      expect(Array.from(select?.options ?? [], (option) => option.textContent)).toEqual([
+        "Auto",
+        "360p",
+        "720p",
+        "1080p",
+      ]);
+      if (!select || !hls) throw new Error("HLS quality control was not set up");
+      select.value = "2";
+      fire(select, "change");
+      expect(hls.currentLevel).toBe(2);
+      expect(hls.capLevelToPlayerSize).toBe(false);
+
+      select.value = "-1";
+      fire(select, "change");
+      expect(hls.currentLevel).toBe(-1);
+      expect(hls.capLevelToPlayerSize).toBe(true);
+    });
+
+    it("removes the inline size cap while picture-in-picture is open", async () => {
+      const { video } = await setUp([{ sources: [{ file: HLS }] }]);
+      await settle();
+      const [hls] = mocks.FakeHls.instances;
+      expect(hls?.capLevelToPlayerSize).toBe(true);
+
+      fire(video, "enterpictureinpicture");
+      expect(hls?.capLevelToPlayerSize).toBe(false);
+      fire(video, "leavepictureinpicture");
+      expect(hls?.capLevelToPlayerSize).toBe(true);
     });
 
     it("lets Safari play a stream itself", async () => {

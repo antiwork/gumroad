@@ -38,10 +38,56 @@ describe "MCP server purchases" do
       "currency" => "usd",
       "seller_name" => "Ada",
       "refunded" => false,
+      "variants" => nil,
       "url" => "#{PROTOCOL}://#{DOMAIN}/library"
     )
     expect(purchases.first["purchased_at"]).to be_present
     expect(purchases.first["id"]).to be_present
+  end
+
+  it "includes the chosen product variant and physical SKU" do
+    category = create(:variant_category, title: "Edition", link: @bought)
+    edition = create(:variant, variant_category: category, name: "Deluxe")
+    create(:purchase, purchaser: @buyer, link: @bought, variant_attributes: [edition], created_at: 2.days.ago)
+
+    physical = create(:physical_product, user: @seller, name: "Printed notes")
+    sku = create(:sku, link: physical, name: "Large")
+    create(:purchase, purchaser: @buyer, link: physical, variant_attributes: [sku], created_at: 1.day.ago,
+                      full_name: "Sample Buyer", street_address: "1 Test St", city: "New York", state: "NY",
+                      zip_code: "10001", country: "United States")
+
+    purchases = call_tool("list_purchases").dig("structuredContent", "purchases")
+
+    expect(purchases.map { _1["variants"] }).to eq([{ "Version" => "Large" }, { "Edition" => "Deluxe" }])
+  end
+
+  it "omits default SKUs and legacy variants without a category" do
+    physical = create(:physical_product, user: @seller)
+    create(:purchase, purchaser: @buyer, link: physical, variant_attributes: [physical.skus.sole],
+                      full_name: "Sample Buyer", street_address: "1 Test St", city: "New York", state: "NY",
+                      zip_code: "10001", country: "United States")
+
+    category = create(:variant_category, title: "Edition", link: @bought)
+    orphan = create(:variant, variant_category: category, name: "Legacy")
+    create(:purchase, purchaser: @buyer, link: @bought, variant_attributes: [orphan])
+    orphan.update_column(:variant_category_id, nil)
+
+    purchases = call_tool("list_purchases").dig("structuredContent", "purchases")
+
+    expect(purchases.map { _1["variants"] }).to eq([nil, nil])
+  end
+
+  it "omits a legacy SKU whose product was removed" do
+    physical = create(:physical_product, user: @seller)
+    sku = create(:sku, link: physical, name: "Large")
+    create(:purchase, purchaser: @buyer, link: physical, variant_attributes: [sku],
+                      full_name: "Sample Buyer", street_address: "1 Test St", city: "New York", state: "NY",
+                      zip_code: "10001", country: "United States")
+    sku.update_column(:link_id, nil)
+
+    purchase = call_tool("list_purchases").dig("structuredContent", "purchases").sole
+
+    expect(purchase["variants"]).to be_nil
   end
 
   it "leaves out purchases that belong to someone else" do

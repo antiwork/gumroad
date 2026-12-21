@@ -1,0 +1,33 @@
+<%#
+  One cell of the comparison table: an optional yes/no/dash mark, a short value, an optional one-line note.
+  locals:
+    cell:    { value:, plus: (optional, small text after the value), note: (optional), mark: (optional :yes, :no or :dash) }
+    name:    whose cell it is, shown above the value on small screens where the column headers are hidden
+    gumroad: true for the Gumroad column
+%>
+<%
+  numeric = cell[:value].to_s.match?(/\A\$?\d/)
+  value_class = numeric ? "text-4xl leading-none lg:text-5xl" : "text-2xl leading-8"
+  chip_class = gumroad ? "bg-pink text-black" : "bg-white text-black dark:border-white/35 dark:bg-black dark:text-white"
+  mark_paths = { yes: "M3 8.5l3.5 3.5L13 4.5", no: "M4 4l8 8M12 4l-8 8", dash: "M3.5 8h9" }
+  mark_class = cell[:mark] == :yes ? "bg-green text-black" : "bg-white text-black dark:border-white/35 dark:bg-black dark:text-white"
+%>
+<span class="mb-3 inline-block rounded-full border border-black px-3 py-0.5 text-xs font-bold md:hidden <%= chip_class %>" aria-hidden="true"><%= name %></span>
+<div class="flex items-start gap-3">
+  <% if cell[:mark] %>
+    <span class="flex size-8 shrink-0 items-center justify-center rounded-full border border-black <%= mark_class %>">
+      <svg class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="<%= mark_paths.fetch(cell[:mark]) %>" />
+      </svg>
+      <% if cell[:mark] == :yes %><span class="sr-only">Yes:</span><% elsif cell[:mark] == :no %><span class="sr-only">No:</span><% end %>
+    </span>
+  <% end %>
+  <div class="min-w-0">
+    <p class="font-medium <%= value_class %>">
+      <%= cell[:value] %><% if cell[:plus] %> <span class="whitespace-nowrap text-xl lg:text-2xl"><%= cell[:plus] %></span><% end %>
+    </p>
+    <% if cell[:note] %>
+      <p class="mt-2 text-pretty text-sm text-dark-gray dark:text-white/70 md:text-base"><%= cell[:note] %></p>
+    <% end %>
+  </div>
+</div>

@@ -32,6 +32,7 @@ export type SaveProductResponse = {
   // timestamps this save produced — otherwise the second save of a session
   // would echo pre-save timestamps and be rejected as stale.
   rich_content_updated_at?: Record<string, string>;
+  kept_newer_content?: boolean;
   variant_updated_at?: Record<string, string>;
   // The revision token for the state this save committed. Every successful
   // save moves the product's fingerprint, so the token the editor loaded with
@@ -64,6 +65,7 @@ const isSaveProductResponse = (value: unknown): value is SaveProductResponse =>
   optional(value.file_id_mappings, isStringMap) &&
   optional(value.rich_content_removed_file_embed_ids, (pages) => isRecordOf(pages, isStringList)) &&
   optional(value.rich_content_updated_at, isStringMap) &&
+  optional(value.kept_newer_content, isBoolean) &&
   optional(value.variant_updated_at, isStringMap) &&
   optional(value.editor_revision, (revision) => revision === null || isString(revision)) &&
   optional(value.loaded_integrations, isBooleanMap) &&

@@ -240,7 +240,7 @@ GEM
     crack (1.0.0)
       bigdecimal
       rexml
-    crass (1.0.6)
+    crass (1.0.10)
     css_parser (1.22.0)
       addressable
     csv (3.3.0)
@@ -571,7 +571,7 @@ GEM
       redis (>= 3.0)
     money (6.19.0)
       i18n (>= 0.6.4, <= 2)
-    msgpack (1.7.2)
+    msgpack (1.8.8)
     multi_json (1.15.0)
     multi_xml (0.7.1)
       bigdecimal (~> 3.1)

@@ -7,7 +7,9 @@ class PdfUnstampableNotifierJob
   # +backfill_enqueued+ is set when the save that scheduled this job already enqueued a
   # backfill for the product (ProductFile#stamp_existing_pdfs_if_needed), so one edit
   # starts one chain. A newly added file fires no such callback, so it stays false.
-  def perform(product_id, backfill_enqueued = false)
+  # A bulk flip requests one backfill if any enabled PDF proves stampable, including
+  # files checked by an earlier attempt of this job.
+  def perform(product_id, backfill_enqueued = false, backfill_requested = false)
     product = Link.find(product_id)
 
     total_files_checked = 0
@@ -20,14 +22,20 @@ class PdfUnstampableNotifierJob
       total_unstampable_files += 1 if !is_stampable
     end
 
-    return if total_files_checked == 0
+    return if total_files_checked == 0 && !backfill_requested
 
     if total_unstampable_files > 0
       ContactingCreatorMailer.unstampable_pdf_notification(product.id).deliver_later(queue: "critical")
     end
 
-    # if all files we checked are unstampable, we can stop here
-    return if total_files_checked == total_unstampable_files
+    # A retry can find no unchecked files after an earlier attempt marked some stampable.
+    # For bulk flips, decide from stored state rather than only this attempt's checks.
+    should_backfill = if backfill_requested
+      product.product_files.alive.pdf.pdf_stamp_enabled.where(stampable_pdf: true).exists?
+    else
+      total_files_checked > total_unstampable_files
+    end
+    return unless should_backfill
 
     # if some files have been newly marked as stampable, we need to stamp them for existing sales
     BackfillPdfStampsJob.perform_async(product.id) unless backfill_enqueued

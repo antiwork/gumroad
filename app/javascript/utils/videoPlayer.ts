@@ -28,6 +28,7 @@ export type VideoPlayerItem = {
 // (utils/videoFrame.ts).
 export type VideoPlayerOptions = {
   playlist: VideoPlayerItem[];
+  showQualityControl?: boolean;
 };
 
 export type VideoPlayerState = "idle" | "buffering" | "playing" | "paused" | "complete" | "error";
@@ -183,6 +184,14 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   video.playsInline = true;
   video.preload = "metadata";
   frame.append(video);
+  const qualityControl = document.createElement("label");
+  qualityControl.className = "video-quality";
+  qualityControl.hidden = true;
+  qualityControl.textContent = "Quality ";
+  const qualitySelect = document.createElement("select");
+  qualitySelect.setAttribute("aria-label", "Video quality");
+  qualityControl.append(qualitySelect);
+  frame.append(qualityControl);
   container.append(frame);
 
   // AirPlay hands the stream to a device that fetches it without the buyer's session cookies, which
@@ -198,6 +207,7 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   const { playlist } = options;
   let itemIndex = -1;
   let hls: Hls | null = null;
+  let inPictureInPicture = false;
   let recoveredMediaError = false;
   let hasSource = false;
   let isProgressive = false;
@@ -263,6 +273,8 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     isProgressive = false;
     hls?.destroy();
     hls = null;
+    qualityControl.hidden = true;
+    qualitySelect.replaceChildren();
     // An empty `src` is itself an error; removing the attribute and reloading stops the download.
     if (video.hasAttribute("src")) {
       video.removeAttribute("src");
@@ -309,7 +321,35 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
           }
           const instance = new HlsPlayer({ capLevelToPlayerSize: true });
           hls = instance;
+          // Picture-in-picture has its own larger display area. Keep automatic bandwidth
+          // selection, but stop limiting it to the size of the small inline element.
+          instance.capLevelToPlayerSize = !inPictureInPicture;
           recoveredMediaError = false;
+          instance.on(HlsPlayer.Events.MANIFEST_PARSED, () => {
+            if (
+              !options.showQualityControl ||
+              attempt !== sourceAttempt ||
+              hls !== instance ||
+              instance.levels.length < 2
+            )
+              return;
+            const option = (label: string, value: string) => {
+              const element = document.createElement("option");
+              element.textContent = label;
+              element.value = value;
+              return element;
+            };
+            qualitySelect.replaceChildren(
+              option("Auto", "-1"),
+              ...instance.levels.map((level, levelIndex) =>
+                option(
+                  level.height > 0 ? `${level.height}p` : `${Math.round(level.bitrate / 1000)} kbps`,
+                  String(levelIndex),
+                ),
+              ),
+            );
+            qualityControl.hidden = false;
+          });
           instance.on(HlsPlayer.Events.ERROR, (_event, data) => {
             if (!data.fatal || attempt !== sourceAttempt) return;
             // A decode error often clears by re-creating the media buffers once; anything else, or
@@ -565,6 +605,20 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     load(itemIndex + 1);
   });
   listen("error", () => onSourceError?.());
+  qualitySelect.addEventListener("change", () => {
+    if (!hls) return;
+    const level = Number(qualitySelect.value);
+    hls.capLevelToPlayerSize = level === -1 && !inPictureInPicture;
+    hls.currentLevel = level;
+  });
+  video.addEventListener("enterpictureinpicture", () => {
+    inPictureInPicture = true;
+    if (hls) hls.capLevelToPlayerSize = false;
+  });
+  video.addEventListener("leavepictureinpicture", () => {
+    inPictureInPicture = false;
+    if (hls && (qualityControl.hidden || qualitySelect.value === "-1")) hls.capLevelToPlayerSize = true;
+  });
   video.addEventListener("webkitcurrentplaybacktargetiswirelesschanged", () => {
     const item = playlist[itemIndex];
     if (item && Reflect.get(video, "webkitCurrentPlaybackTargetIsWireless") === true) switchToAirPlaySource(item);

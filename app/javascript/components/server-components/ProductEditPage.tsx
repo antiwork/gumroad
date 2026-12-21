@@ -767,15 +767,17 @@ const ProductEditPage = (props: Props) => {
       });
       saved = true;
       setInstallmentPlanClearConflict(null);
-      // The version pages the seller chose to keep were never loaded into this
-      // editor session (the shared-content flag hid them), so the in-memory
-      // state can't render the outcome. Reload to pick up the kept content.
-      if (conflictResolution?.choice === "keep_version") {
-        if (response.file_deletions_skipped && sentRemovedFileIds.size > 0)
-          storeSkippedFileRemovals(props.id, {
-            fileIds: [...sentRemovedFileIds],
-            editorRevision: response.editor_revision ?? null,
-          });
+      const keepVersion = conflictResolution?.choice === "keep_version";
+      if (
+        (keepVersion || response.kept_newer_content) &&
+        response.file_deletions_skipped &&
+        sentRemovedFileIds.size > 0
+      )
+        storeSkippedFileRemovals(props.id, {
+          fileIds: [...sentRemovedFileIds],
+          editorRevision: response.editor_revision ?? null,
+        });
+      if (keepVersion) {
         // Leave Save disabled until the page is gone, so a second click cannot save again.
         setReloadRequired("Your changes were saved. Reloading the page to show them.");
         setReloadModalOpen(true);
@@ -885,28 +887,27 @@ const ProductEditPage = (props: Props) => {
               unsentUploadCount > 0 ? ` Add ${unsentUploadCount === 1 ? "it" : "them"} to a page, then save again.` : ""
             }`
           : null;
+      const contentUpdated = sharedContentUpdated || contentUpdatedVariantIds.length > 0;
+      const offerContentUpdateEmail = !response.warning_message && props.successful_sales_count > 0 && contentUpdated;
+      if (offerContentUpdateEmail) {
+        const uniquePermalinkOrVariantIds = productSent.has_same_rich_content_for_all_variants
+          ? [props.unique_permalink]
+          : contentUpdatedVariantIds.map((id) => response.variant_id_mappings?.[id] ?? id);
+        setContentUpdates({ uniquePermalinkOrVariantIds });
+      }
+      if (response.kept_newer_content) {
+        // The seller may have typed while this request ran. Let them copy those edits before reloading.
+        const notice = uploadNote
+          ? "We kept newer content from another tab."
+          : "We saved your changes and kept newer content from another tab.";
+        setReloadRequired([notice, uploadNote, response.warning_message].filter(Boolean).join(" "));
+        setReloadModalOpen(true);
+        return false;
+      }
       if (response.warning_message)
         showAlert(uploadNote ? `${uploadNote} ${response.warning_message}` : response.warning_message, "warning");
-      else {
-        const contentUpdated = sharedContentUpdated || contentUpdatedVariantIds.length > 0;
-        const offerContentUpdateEmail = props.successful_sales_count > 0 && contentUpdated;
-
-        if (offerContentUpdateEmail) {
-          const uniquePermalinkOrVariantIds = productSent.has_same_rich_content_for_all_variants
-            ? [props.unique_permalink]
-            : // Report canonical ids for variants created by this very save.
-              contentUpdatedVariantIds.map((id) => response.variant_id_mappings?.[id] ?? id);
-
-          setContentUpdates({
-            uniquePermalinkOrVariantIds,
-          });
-        }
-        if (uploadNote) {
-          showAlert(uploadNote, "warning");
-        } else if (!offerContentUpdateEmail) {
-          showAlert("Changes saved!", "success");
-        }
-      }
+      else if (uploadNote) showAlert(uploadNote, "warning");
+      else if (!offerContentUpdateEmail) showAlert("Changes saved!", "success");
     } catch (e) {
       if (e instanceof HiddenVariantContentConflictError) {
         setHiddenContentConflict(e.hiddenPages);
@@ -1041,6 +1042,8 @@ const ProductEditPage = (props: Props) => {
       fileIdMappings,
       richContentRemovedFileEmbedIds,
       deletedFileIds,
+      contentUpdates,
+      reloadRequired,
       webAppUploading,
       savedWaitlistEnabled,
       discoverEligibility,
@@ -1252,7 +1255,7 @@ const ProductEditPage = (props: Props) => {
         {reloadRequired ? (
           <>
             <Modal
-              open={reloadModalOpen}
+              open={contentUpdates ? false : reloadModalOpen}
               onClose={() => setReloadModalOpen(false)}
               title="Reload the page to keep editing"
               footer={
@@ -1266,10 +1269,7 @@ const ProductEditPage = (props: Props) => {
             >
               <div className="flex flex-col gap-4">
                 <p>{reloadRequired}</p>
-                <p>
-                  Save is turned off on this page until you reload, because saving again could repeat changes. Copy
-                  anything you still need first — unsaved edits on this page are lost when you reload.
-                </p>
+                <p>Copy any unsaved edits you want to keep. You’ll lose them when you reload.</p>
               </div>
             </Modal>
             <Alert variant="danger" className="mx-4 mt-4 md:mx-8 md:mt-8">

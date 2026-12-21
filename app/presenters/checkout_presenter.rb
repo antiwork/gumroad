@@ -474,11 +474,11 @@ class CheckoutPresenter
       params[:username] && User.find_by_username(params[:username])
     end
 
-    # `product` is one permalink, or a list of them (one link that fills the cart). Unknown
-    # permalinks are skipped, and the list stops at what a cart can hold.
+    # `product` is one permalink, or a list of them (one link that fills the cart). Unknown and
+    # deleted permalinks are skipped, and the list stops at what a cart can hold.
     def url_products(params, user: checkout_user(params))
       url_permalinks(params).filter_map do |permalink|
-        user ? Link.fetch_leniently(permalink, user:) : Link.find_by_unique_permalink(permalink)
+        user ? Link.fetch_leniently(permalink, user:) : Link.fetch(permalink)
       end.uniq
     end
 

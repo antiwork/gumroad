@@ -124,6 +124,7 @@ const FORCED_CURRENCY_PAYMENT_METHODS: Record<string, string> = {
   upi: "inr",
   pix: "brl",
   blik: "pln",
+  mb_way: "eur",
 };
 
 export function paymentMethodTypesForMountCurrency(
