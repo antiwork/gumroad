@@ -944,7 +944,7 @@ GEM
       logger
     ruby2_keywords (0.0.5)
     ruby_http_client (3.5.5)
-    rubyzip (2.3.2)
+    rubyzip (3.9.0)
     safety_net_attestation (0.5.0)
       jwt (>= 2.0, < 4.0)
     sanitize (6.1.2)
@@ -1285,7 +1285,7 @@ DEPENDENCIES
   ruby-limiter (~> 2.2)
   ruby-oembed (~> 0.16)
   ruby-openai (~> 7.0)
-  rubyzip (~> 2.3)
+  rubyzip (~> 3.4)
   sassc (~> 2.4)
   secure_headers (~> 7.3)
   selenium-webdriver (~> 4.35)
