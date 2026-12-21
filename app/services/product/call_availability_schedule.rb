@@ -41,8 +41,9 @@ class Product::CallAvailabilitySchedule
 
         rules.fetch(date.wday, []).filter_map do |rule|
           start_at = local_time(zone, date, rule.start_time)
-          end_at = local_time(zone, date, rule.end_time)
-          next unless start_at && end_at
+          end_date = rule.end_time == "00:00" ? date.next_day : date
+          end_at = local_time(zone, end_date, rule.end_time)
+          next unless start_at < end_at
           next if end_at < from || start_at > through
 
           [start_at, end_at]
@@ -52,10 +53,11 @@ class Product::CallAvailabilitySchedule
 
     def local_time(zone, date, clock)
       hour, minute = clock.split(":").map(&:to_i)
-      instant = zone.local(date.year, date.month, date.day, hour, minute)
-      return unless instant.to_date == date && instant.hour == hour && instant.min == minute
-
-      instant
+      # Use the first real minute after a clock change for either boundary.
+      # An interval entirely inside the gap then has zero duration.
+      clock_time = Time.utc(date.year, date.month, date.day, hour, minute)
+      clock_time += 1.minute while zone.tzinfo.periods_for_local(clock_time).empty?
+      zone.local(clock_time.year, clock_time.month, clock_time.day, clock_time.hour, clock_time.min)
     end
 
     def group_intervals(pairs)

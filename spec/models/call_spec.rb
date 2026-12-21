@@ -83,14 +83,14 @@ describe Call do
     it "books weekly hours and respects a closed date", :freeze_time do
       travel_to(Time.utc(2026, 12, 21, 8))
       link = create(:call_product)
-      link.call_availability_rules.create!(day_of_week: 1, start_time: "09:00", end_time: "17:00")
+      create(:call_availability_rule, call: link, day_of_week: 1, start_time: "09:00", end_time: "17:00")
       zone = Time.find_zone!(link.user.timezone)
       start_time = zone.local(2026, 12, 28, 10)
       end_time = zone.local(2026, 12, 28, 11)
 
       expect(build(:call, start_time:, end_time:, link:)).to be_valid
 
-      link.call_availability_exceptions.create!(date: Date.new(2026, 12, 28))
+      create(:call_availability_exception, call: link, date: Date.new(2026, 12, 28))
       expect(build(:call, start_time:, end_time:, link:)).to be_invalid
 
       link.call_availabilities.create!(start_time:, end_time:)

@@ -31,7 +31,7 @@ describe LinksController, type: :controller do
   end
 
   it "preserves existing weekly rules when an older editor omits them" do
-    rule = product.call_availability_rules.create!(day_of_week: 1, start_time: "09:00", end_time: "17:00")
+    rule = create(:call_availability_rule, call: product, day_of_week: 1, start_time: "09:00", end_time: "17:00")
 
     post :update, params: { id: product.unique_permalink, name: "Updated call", variants: }
 
@@ -40,7 +40,7 @@ describe LinksController, type: :controller do
   end
 
   it "rejects an invalid interval without removing the existing rule" do
-    rule = product.call_availability_rules.create!(day_of_week: 1, start_time: "09:00", end_time: "17:00")
+    rule = create(:call_availability_rule, call: product, day_of_week: 1, start_time: "09:00", end_time: "17:00")
 
     post :update, params: {
       id: product.unique_permalink,

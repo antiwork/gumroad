@@ -899,8 +899,8 @@ describe ProductPresenter do
     it "shows weekly call hours and closed dates in the call editor" do
       seller = create(:user, :eligible_for_service_products)
       call_product = create(:call_product, user: seller)
-      call_product.call_availability_rules.create!(day_of_week: 0, start_time: "09:00", end_time: "17:00")
-      call_product.call_availability_exceptions.create!(date: Date.new(2026, 12, 27))
+      create(:call_availability_rule, call: call_product, day_of_week: 0, start_time: "09:00", end_time: "17:00")
+      create(:call_availability_exception, call: call_product, date: Date.new(2026, 12, 27))
 
       props = described_class.new(product: call_product, request:).edit_props[:product]
 

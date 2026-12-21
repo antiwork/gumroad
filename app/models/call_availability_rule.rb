@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class CallAvailabilityRule < ApplicationRecord
-  include ExternalId
-
   belongs_to :call, class_name: "Link"
 
   validates :day_of_week, inclusion: { in: 0..6 }
@@ -13,6 +11,7 @@ class CallAvailabilityRule < ApplicationRecord
   private
     def end_time_follows_start_time
       return if start_time.blank? || end_time.blank?
+      return if end_time == "00:00" && start_time != end_time
 
       errors.add(:end_time, "must be after the start time") if end_time <= start_time
     end

@@ -41,7 +41,7 @@ describe Product::ComputeCallAvailabilitiesService, :freeze_time do
   it "shows recurring weekly hours in the buyer's available intervals" do
     seller.update!(timezone: "UTC")
     travel_to(Time.utc(2015, 4, 1, 8))
-    call_product.call_availability_rules.create!(day_of_week: 3, start_time: "09:00", end_time: "17:00")
+    create(:call_availability_rule, call: call_product, day_of_week: 3, start_time: "09:00", end_time: "17:00")
     call_limitation_info.update!(minimum_notice_in_minutes: 0)
 
     expect(service.perform.first).to eq(start_time: Time.utc(2015, 4, 1, 9), end_time: Time.utc(2015, 4, 1, 17))

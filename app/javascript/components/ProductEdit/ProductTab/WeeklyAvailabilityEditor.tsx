@@ -28,8 +28,8 @@ export const WeeklyAvailabilityEditor = ({
       <div>
         <h3>Weekly hours</h3>
         <p className="text-muted">
-          Repeat these hours in your store's time zone. Weekly hours appear for the next eight weeks. Specific dates
-          below still apply, including on days off.
+          These hours repeat for eight weeks in your store's time zone. To end at midnight, set the end time to 12:00
+          AM. Specific dates below still apply, even on days off.
         </p>
       </div>
       {rules.map((rule, index) => (
