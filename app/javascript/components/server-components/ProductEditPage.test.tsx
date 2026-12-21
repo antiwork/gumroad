@@ -2398,6 +2398,10 @@ describe("a file removal", () => {
     expect(sentDeletedFileIds(1)).toBeUndefined();
     const sent = cast<Product | undefined>(saveProductMock.mock.calls[1]?.[2]);
     expect(sent?.files.find(({ id }) => id === "detach")?.status).toEqual({ type: "saved" });
+    // The server deleted its row, so the next save creates one and must carry the stamp setting.
+    expect(
+      cast<{ storedFileIds?: ReadonlySet<string> }>(saveProductMock.mock.calls[1]?.[4]).storedFileIds?.has("detach"),
+    ).toBe(false);
     await act(async () => {
       requests[1]?.resolve({});
       await save;

@@ -6,6 +6,65 @@ describe PdfUnstampableNotifierJob do
   describe "#perform" do
     let!(:product) { create(:product_with_pdf_file) }
 
+    it "groups failures across products for one seller without suppressing another seller's email" do
+      other = create(:product_with_pdf_file, user: product.user)
+      separate = create(:product_with_pdf_file)
+      products = [product, other, separate]
+      products.each do |item|
+        item.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true) }
+      end
+      allow(PdfStampingService).to receive(:can_stamp_file?).and_return(false)
+
+      products.each { described_class.new.perform(_1.id, false, true, _1.user_id, "same-run", _1.product_files.ids) }
+
+      expect(PdfStampingSummaryJob.jobs.map { _1["args"].first }).to contain_exactly(product.user_id, separate.user_id)
+      expect(Product::PdfStampingRun.new(product.user_id, "same-run").failed_ids).to contain_exactly(product.id, other.id)
+    end
+
+    it "ignores an earlier failure when the PDF enabled by this run passes" do
+      product.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true, stampable_pdf: false) }
+      changed = create(:readable_document, link: product, stampable_pdf: nil)
+      allow(PdfStampingService).to receive(:can_stamp_file?).and_return(true)
+
+      Product::StampAllPdfs.new(product).perform(run_id: "latest")
+      described_class.drain
+
+      expect(changed.reload.stampable_pdf).to be(true)
+      expect(PdfStampingSummaryJob.jobs).to be_empty
+    end
+
+    it "waits for later pages and queued updates before reporting failures" do
+      run = Product::PdfStampingRun.new(product.user_id, "large-run")
+      run.start_page
+      run.track(product.id)
+      run.finish(product.id, failed: true)
+      summary = PdfStampingSummaryJob.new
+
+      expect { summary.perform(product.user_id, "large-run") }.not_to have_enqueued_mail(ContactingCreatorMailer, :account_pdf_stamping_failures)
+      other = create(:product_with_pdf_file, user: product.user)
+      run.track(other.id)
+      run.finish_pages
+      expect { summary.perform(product.user_id, "large-run") }.not_to have_enqueued_mail(ContactingCreatorMailer, :account_pdf_stamping_failures)
+
+      job = { "args" => [product.user_id, other.id, other.product_files.last.id, "large-run"] }
+      StampProductPdfsJob.sidekiq_retries_exhausted_block.call(job, StandardError.new)
+      expect(run.failed_ids).to contain_exactly(product.id, other.id)
+      expect { summary.perform(product.user_id, "large-run") }.to have_enqueued_mail(ContactingCreatorMailer, :account_pdf_stamping_failures).once
+      expect($redis.ttl(RedisKey.pdf_stamping_summary(product.user_id, "large-run"))).to be > PdfStampingSummaryJob::CHECK_INTERVAL.to_i
+    end
+
+    it "reports a failed check when the notifier exhausts its retries" do
+      run = Product::PdfStampingRun.new(product.user_id, "check-run")
+      run.track(product.id)
+      product.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true, stampable_pdf: nil) }
+      job = { "args" => [product.id, false, true, product.user_id, "check-run", product.product_files.ids] }
+
+      described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new)
+
+      expect(run.pending?).to be(false)
+      expect(run.failed_ids).to eq([product.id])
+    end
+
     it "does not notify seller if a pdf is stampable" do
       product.product_files.alive.pdf.each { |product_file| product_file.update!(pdf_stamp_enabled: true) }
 

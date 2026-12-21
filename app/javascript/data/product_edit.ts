@@ -831,6 +831,7 @@ export const saveProduct = async (
   // every file — including the ones the kept pages embed. Skip the filter.
   options: {
     keepAllFiles?: boolean;
+    storedFileIds?: ReadonlySet<string>;
     lastSavedCustomPermalink?: string | null;
     lastSavedCustomizablePrice?: boolean | null;
     lastSavedPriceCents?: number | null;
@@ -864,7 +865,11 @@ export const saveProduct = async (
   // in-memory product. Removing files from it on the failed first attempt
   // would make "Keep version content" delete files embedded in the hidden
   // pages even though that retry asks us to preserve every file.
-  const files = filesForSave(product.files, fileIds, options.keepAllFiles ?? false);
+  // An open editor can predate the seller turning on stamping from the Products page.
+  const files = filesForSave(product.files, fileIds, options.keepAllFiles ?? false).map(
+    ({ pdf_stamp_changed, pdf_stamp_enabled, ...file }) =>
+      !pdf_stamp_changed && options.storedFileIds?.has(file.id) ? file : { ...file, pdf_stamp_enabled },
+  );
   const {
     custom_html: _customHtml,
     custom_permalink,

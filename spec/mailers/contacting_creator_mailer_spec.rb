@@ -2309,6 +2309,49 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "account_pdf_stamping_failures" do
+    it "skips the email after a successful retry" do
+      product = create(:product_with_pdf_file)
+      product.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true, stampable_pdf: true) }
+
+      Product::PdfStampingRun.new(product.user_id, "retry").record_failure(skipped: product.product_files.ids)
+      mail = ContactingCreatorMailer.account_pdf_stamping_failures(product.user_id, "retry")
+
+      expect(mail.to).to be_blank
+    end
+
+    it "skips a failed check after the seller turns stamping off, even with other disabled PDFs" do
+      product = create(:product_with_pdf_file)
+      file = product.product_files.alive.pdf.first
+      file.update!(pdf_stamp_enabled: true, stampable_pdf: false)
+      Product::PdfStampingRun.new(product.user_id, "resolved").record_failure(checked: [file.id])
+      file.update!(pdf_stamp_enabled: false)
+      create(:readable_document, link: product, pdf_stamp_enabled: false, stampable_pdf: false)
+
+      mail = ContactingCreatorMailer.account_pdf_stamping_failures(product.user_id, "resolved")
+
+      expect(mail.to).to be_blank
+    end
+
+    it "links only to this seller's products that still need attention" do
+      product = create(:product_with_pdf_file, name: "Color guide")
+      archived = create(:product_with_pdf_file, user: product.user, archived: true)
+      separate = create(:product_with_pdf_file)
+      [product, archived, separate].each do |item|
+        item.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true, stampable_pdf: false) }
+      end
+
+      ids = [product, archived, separate].flat_map { _1.product_files.ids }
+      Product::PdfStampingRun.new(product.user_id, "checked").record_failure(checked: ids)
+      mail = ContactingCreatorMailer.account_pdf_stamping_failures(product.user_id, "checked")
+
+      expect(mail.to).to eq([product.user.form_email])
+      expect(mail.body.encoded).to include(product.name, edit_link_url(product))
+      expect(mail.body.encoded).not_to include(edit_link_url(archived))
+      expect(mail.body.encoded).not_to include(edit_link_url(separate))
+    end
+  end
+
   describe "unstampable_pdf_notification" do
     let(:product) { create(:product) }
 
