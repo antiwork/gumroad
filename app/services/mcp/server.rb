@@ -100,6 +100,9 @@ module Mcp
     # when it is one of these or one of a tool schema's own.
     LOGGABLE_ARGUMENT_GUESSES = %w[product_permalink product slug page per_page offset].freeze
 
+    # Frozen, so the failure log keeps it as the reason.
+    PRODUCT_OF_ANOTHER_SELLER = "This product belongs to another seller. This tool works only on the connected creator's own products."
+
     # The tools that read a product from `id`. The tools that filter by a product call the same
     # argument `product_id`, and a client that carries that name over sends no `id` at all.
     PRODUCT_ID_AS_ID_TOOLS = %w[get_product update_product add_cover list_files add_file add_content_link publish_product unpublish_product update_bundle].freeze
@@ -459,7 +462,7 @@ module Mcp
                  "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: PAGE_DEFAULT_LIMIT, description: "Max products to return (1-50, default #{PAGE_DEFAULT_LIMIT})." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
-          tool("get_product", "Fetch one product by id or permalink, with its category, description, summary, additional details, tags, covers, receipt message and button text, and the products a bundle sells. The first cover is the main one.", {
+          tool("get_product", "Fetch one of the creator's own products by id or permalink, with its category, description, summary, additional details, tags, covers, receipt message and button text, and the products a bundle sells. The first cover is the main one.", {
                  "id" => { type: "string", description: "Product id or permalink." }
                }, required: %w[id], read_only: true),
           tool("list_categories", "Every product category, as a slug path joined by / with the name the product editor shows. update_product takes one of these paths as its category; the category decides where the product appears in Discover.", {}, read_only: true),
@@ -594,11 +597,11 @@ module Mcp
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
           tool("get_balance", "The creator's unpaid balance and an estimate of the next payout: its date and amount, from the same payout rules as the Payouts page. Shows whether payouts are paused and why no estimate is available. An estimate, not a promise: a payout can still be held, delayed or fail. Use list_payouts for payouts already made.", {}, read_only: true),
-          tool("search_products", "Search Gumroad's catalogue, not just the connected creator's own products. These are the same results the discover page shows. Use it when someone wants to see what exists in a topic, compare prices, or find something to learn a skill from. Give each url to the person exactly as returned.", {
+          tool("search_products", "Search Gumroad's catalogue, not just the connected creator's own products. These are the same results the discover page shows. Use it when someone wants to see what exists in a topic, compare prices, or find something to learn a skill from. Give each url to the person exactly as returned. get_product and the other product tools work only on the creator's own products and refuse the id of another seller's product.", {
                  "query" => { type: "string", description: "What to search for, e.g. \"learn to draw\" or \"tax spreadsheet\"." },
                  "limit" => { type: "integer", minimum: 1, maximum: SEARCH_MAX_LIMIT, default: SEARCH_DEFAULT_LIMIT, description: "Max products to return (1-#{SEARCH_MAX_LIMIT}, default #{SEARCH_DEFAULT_LIMIT})." }
                }, required: %w[query], read_only: true),
-          tool("list_purchases", "The products the connected creator bought, newest first, so an assistant can answer \"what did I buy?\" and open it. Each purchase links to the creator's library. When next_cursor is returned, pass it as cursor for the next page.", {
+          tool("list_purchases", "The products the connected creator bought, newest first, so an assistant can answer \"what did I buy?\" and open it. Each purchase links to the creator's library. A bought product belongs to its seller, so get_product does not read it. When next_cursor is returned, pass it as cursor for the next page.", {
                  "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: PAGE_DEFAULT_LIMIT, description: "Max purchases to return (1-50, default #{PAGE_DEFAULT_LIMIT})." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
@@ -2462,9 +2465,18 @@ module Mcp
         raise Error.new("id is required", code: -32602) if id.blank?
 
         product = user.links.find_by_external_id(id) || user.links.find_by(unique_permalink: id) || user.links.find_by(custom_permalink: id)
-        raise ToolError, "The product was not found." if product.nil? || product.deleted_at.present?
+        return product if product && product.deleted_at.nil?
 
-        product
+        raise ToolError, public_product_of_another_seller?(id) ? PRODUCT_OF_ANOTHER_SELLER : "The product was not found."
+      end
+
+      # search_products and list_purchases hand out ids and permalinks of products the caller does
+      # not own. The answer is only for a product on sale by an active seller, so it says nothing
+      # that the public product page does not.
+      def public_product_of_another_seller?(id)
+        on_sale = Link.alive.not_draft
+        product = on_sale.find_by_external_id(id) || on_sale.find_by(unique_permalink: id)
+        product&.user&.account_active?
       end
 
       # Keyset pages over (created_at, id) descending; fetches one extra row to know whether another page exists.

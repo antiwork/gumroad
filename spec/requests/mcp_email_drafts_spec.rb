@@ -49,7 +49,7 @@ describe "MCP email and workflow drafts" do
     it "refuses another creator's product" do
       other = create(:product)
 
-      expect(tool_error(call_tool("create_draft_email", { subject: "Update", body: "<p>Hi</p>", audience: "product", product_id: other.unique_permalink }))).to eq("The product was not found.")
+      expect(tool_error(call_tool("create_draft_email", { subject: "Update", body: "<p>Hi</p>", audience: "product", product_id: other.unique_permalink }))).to eq(Mcp::Server::PRODUCT_OF_ANOTHER_SELLER)
     end
 
     it "needs the edit_emails scope" do

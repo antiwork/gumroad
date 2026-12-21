@@ -464,7 +464,7 @@ describe "MCP server product files" do
       result = call_tool("add_file", { id: @product.unique_permalink, url: })
 
       expect(result.dig("isError")).to eq(true)
-      expect(result.dig("content", 0, "text")).to eq("The product was not found.")
+      expect(result.dig("content", 0, "text")).to eq(Mcp::Server::PRODUCT_OF_ANOTHER_SELLER)
     end
   end
 
