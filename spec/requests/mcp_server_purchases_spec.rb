@@ -38,10 +38,28 @@ describe "MCP server purchases" do
       "currency" => "usd",
       "seller_name" => "Ada",
       "refunded" => false,
+      "variants" => nil,
       "url" => "#{PROTOCOL}://#{DOMAIN}/library"
     )
     expect(purchases.first["purchased_at"]).to be_present
     expect(purchases.first["id"]).to be_present
+  end
+
+  it "includes the chosen product variant and physical SKU" do
+    category = create(:variant_category, title: "Edition", link: @bought)
+    edition = create(:variant, variant_category: category, name: "Deluxe")
+    create(:purchase, purchaser: @buyer, link: @bought, variant_attributes: [edition], created_at: 2.days.ago)
+
+    physical = create(:physical_product, user: @seller, name: "Printed notes")
+    sku = physical.skus.sole
+    sku.update!(name: "Large")
+    create(:purchase, purchaser: @buyer, link: physical, variant_attributes: [sku], created_at: 1.day.ago,
+                      full_name: "Sample Buyer", street_address: "1 Test St", city: "New York", state: "NY",
+                      zip_code: "10001", country: "United States")
+
+    purchases = call_tool("list_purchases").dig("structuredContent", "purchases")
+
+    expect(purchases.map { _1["variants"] }).to eq([{ "Version" => "Large" }, { "Edition" => "Deluxe" }])
   end
 
   it "leaves out purchases that belong to someone else" do
