@@ -1174,17 +1174,6 @@ describe PurchasesController, :vcr do
         expect(response).to be_successful
       end
 
-      it "applies the seller budget to resends from the web Customers page" do
-        sign_in @purchase.seller
-        allow(ReceiptResendThrottle).to receive(:check!).and_raise(ReceiptResendThrottle::Exceeded.new(120))
-
-        post :resend_receipt, params: { id: ObfuscateIds.encrypt(@purchase.id) }
-
-        expect(response).to have_http_status(:too_many_requests)
-        expect(response.headers["Retry-After"]).to eq("120")
-        expect(SendPurchaseReceiptJob.jobs.size).to eq(0)
-      end
-
       it "reports and answers 503 when the enqueue cannot reach Redis" do
         error = RedisClient::CannotConnectError.new("unreachable")
         allow(SendPurchaseReceiptJob).to receive(:perform_async).and_raise(error)
@@ -1217,6 +1206,46 @@ describe PurchasesController, :vcr do
           end.to raise_error(ActionController::RoutingError)
 
           expect(SendPurchaseReceiptJob.jobs.size).to eq(0)
+        end
+      end
+
+      it "applies the seller budget to resends from the web Customers page" do
+        sign_in @purchase.seller
+        allow(ReceiptResendThrottle).to receive(:check!).and_raise(ReceiptResendThrottle::Exceeded.new(120))
+
+        post :resend_receipt, params: { id: ObfuscateIds.encrypt(@purchase.id) }
+
+        expect(response).to have_http_status(:too_many_requests)
+        expect(response.headers["Retry-After"]).to eq("120")
+        expect(SendPurchaseReceiptJob.jobs.size).to eq(0)
+      end
+
+      it "keeps the owner's limit after switching to a different seller" do
+        other_seller = create(:user)
+        create(:team_membership, user: @purchase.seller, seller: other_seller, role: TeamMembership::ROLE_ADMIN)
+        sign_in @purchase.seller
+        cookies.encrypted[:current_seller_id] = other_seller.id
+        ReceiptResendThrottle::LIMIT.times { ReceiptResendThrottle.check!(@purchase.seller_id) }
+
+        post :resend_receipt, params: { id: @purchase.external_id }
+
+        expect(response).to have_http_status(:too_many_requests)
+        expect(SendPurchaseReceiptJob.jobs).to be_empty
+      end
+
+      [true, false].each do |active|
+        it "counts a team admin's resend when the seller is #{active ? 'active' : 'inactive'}" do
+          member = create(:user)
+          create(:team_membership, user: member, seller: @purchase.seller, role: TeamMembership::ROLE_ADMIN)
+          sign_in member
+          cookies.encrypted[:current_seller_id] = @purchase.seller_id if active
+          ReceiptResendThrottle::LIMIT.times { ReceiptResendThrottle.check!(@purchase.seller_id) }
+
+          post :resend_receipt, params: { id: @purchase.external_id }
+
+          expect(response).to have_http_status(:too_many_requests)
+          expect(response.headers["Retry-After"].to_i).to be_positive
+          expect(SendPurchaseReceiptJob.jobs).to be_empty
         end
       end
 

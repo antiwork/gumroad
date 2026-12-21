@@ -296,7 +296,7 @@ class PurchasesController < ApplicationController
   def resend_receipt
     return e404 if receipt_orderable_missing?(@purchase)
 
-    if logged_in_user == @purchase.seller
+    if logged_in_user&.member_of?(@purchase.seller)
       ReceiptResendThrottle.with_slot(@purchase.seller_id) { @purchase.resend_receipt }
     else
       @purchase.resend_receipt
