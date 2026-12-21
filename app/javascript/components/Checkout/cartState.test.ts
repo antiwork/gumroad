@@ -6,6 +6,7 @@ import {
   cartItemsForRetry,
   freeTrialChanges,
   getDiscountedPrice,
+  getRenewalPrice,
   noChargeToday,
   withSavedFreeTrialEligibility,
 } from "$app/components/Checkout/cartState";
@@ -120,7 +121,7 @@ describe("freeTrialChanges", () => {
     const upgrade = { ...paid, price: 1000, quantity: 1, product: { ...paid.product, restart_credit_cents: 300 } };
     const cart = { items: [upgrade], discountCodes: [] };
 
-    expect(getDiscountedPrice(cart, upgrade)).toMatchObject({ price: 700, renewalPrice: 1000 });
+    expect(getDiscountedPrice(cart, upgrade)).toMatchObject({ price: 700, planPrice: 1000 });
     expect(getDiscountedPrice({ ...cart, isGift: true }, upgrade).price).toBe(1000);
     expect(
       withSavedFreeTrialEligibility(cart, { ...cart, items: [paid] }).items[0]?.product.restart_credit_cents,
@@ -134,6 +135,24 @@ describe("freeTrialChanges", () => {
     expect(noChargeToday(changed, cart)).toBe(true);
     expect(noChargeToday(changed, { ...cart, discountCodes: [] })).toBe(false);
     expect(noChargeToday(changed, { ...cart, isGift: true })).toBe(false);
+  });
+
+  it("applies a one-cycle code and restart credit only to the upgrade charge", () => {
+    const changed = { ...item, product: { ...product, restart_credit_cents: 300, restart_previous_price_cents: 700 } };
+    const cart = {
+      ...cartWith({ type: "percent", percents: 50, ...discountConditions, duration_in_billing_cycles: 1 }),
+      items: [changed],
+    };
+    const price = getDiscountedPrice(cart, changed);
+    expect(price).toMatchObject({ price: 700, planPrice: 1000 });
+    expect(getRenewalPrice(changed, price)).toBe(2000);
+  });
+
+  it("shows no charge when a code covers the whole upgrade", () => {
+    const changed = { ...item, product: { ...product, restart_credit_cents: 300, restart_previous_price_cents: 700 } };
+    const cart = { ...cartWith({ type: "percent", percents: 100, ...discountConditions }), items: [changed] };
+    expect(getDiscountedPrice(cart, changed)).toMatchObject({ price: 0, deferred: true });
+    expect(noChargeToday(changed, cart)).toBe(true);
   });
 
   it("asks before a covered restart becomes a paid restart", () => {

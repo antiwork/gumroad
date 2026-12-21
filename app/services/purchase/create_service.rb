@@ -557,6 +557,10 @@ class Purchase::CreateService < Purchase::BaseService
         raise Purchase::PurchaseInvalid, "The free trial isn't available with this email. Go back to checkout to see your price."
       end
 
+      if purchase_params[:perceived_price_cents].to_s == "0"
+        raise Purchase::PurchaseInvalid, "Sign in to continue."
+      end
+
       unless Subscription::RestartAtCheckoutService.new_payment_method_submitted?(params)
         raise Purchase::PurchaseInvalid, "Enter your payment details to continue."
       end

@@ -81,6 +81,7 @@ import {
   convertToUSD,
   noChargeToday,
   getDiscountedPrice,
+  getRenewalPrice,
   type CartItem as CartItemProps,
   findCartItem,
 } from "./cartState";
@@ -1494,7 +1495,7 @@ const CartItemComponent = ({
             </span>
           );
         })()}
-        {(item.product.restart_without_charge || discount.deferred || discount.renewalPrice !== undefined) &&
+        {(item.product.restart_without_charge || discount.deferred || discount.planPrice !== undefined) &&
         !isGift &&
         item.recurrence ? (
           <>
@@ -1506,7 +1507,7 @@ const CartItemComponent = ({
             <span className="text-sm">
               {formatAmountPerRecurrence(
                 item.recurrence,
-                formatCheckoutPrice(convertToUSD(item, discount.renewalPrice ?? discount.price), buyerCurrencyDisplay, {
+                formatCheckoutPrice(convertToUSD(item, getRenewalPrice(item, discount)), buyerCurrencyDisplay, {
                   noCentsIfWhole,
                 }),
               )}

@@ -5598,6 +5598,16 @@ describe Purchase::CreateService, :vcr do
           expect(error).to include("Enter your payment details")
         end
 
+        it "asks guests to sign in when a discount leaves no payment form", vcr: { cassette_name: setup_cassette } do
+          guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil))
+          guest[:purchase].merge!(email: subscription.original_purchase.email, perceived_price_cents: 0)
+          expect(Subscription::UpdaterService).not_to receive(:new)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: guest, free_trial_quote_verifier: ->(_) { :trial_refused }).perform
+
+          expect(error).to eq("Sign in to continue.")
+        end
+
         it "accepts a guest's PayPal billing agreement after a paid quote", vcr: { cassette_name: setup_cassette } do
           allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(true)
           guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),

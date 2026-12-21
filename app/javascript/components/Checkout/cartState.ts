@@ -274,8 +274,15 @@ type DiscountedPrice = {
     | { type: "ppp" }
     | null;
   price: number;
-  renewalPrice?: number;
+  planPrice?: number;
   deferred?: boolean;
+};
+
+export const getRenewalPrice = (item: CartItem, { discount, planPrice, price }: DiscountedPrice) => {
+  // A one-cycle discount reduces the first payment only. Restart credit never applies to renewals.
+  if ((discount?.type === "code" || discount?.type === "cross-sell") && discount.value.duration_in_billing_cycles === 1)
+    return item.price * item.quantity;
+  return planPrice ?? price;
 };
 
 const hasMetCartDiscountConditions = (cart: CartState, item: CartItem, discount: Discount) =>
@@ -381,15 +388,15 @@ export function getDiscountedPrice(cart: CartState, item: CartItem, sourceItem: 
     const discountedPrice = getDiscountedPriceForItem(cart, candidate.item, remainingOncePerCartDiscounts);
     if (!candidate.isTarget) continue;
     const credit = item.product.restart_credit_cents;
-    if (cart.isGift || credit === undefined || discountedPrice.price === 0) return discountedPrice;
+    if (cart.isGift || credit === undefined) return discountedPrice;
     // A discount can turn a tier upgrade into a downgrade. The new price then starts at renewal.
-    if (discountedPrice.price < (item.product.restart_previous_price_cents ?? 0)) {
+    if (discountedPrice.price === 0 || discountedPrice.price < (item.product.restart_previous_price_cents ?? 0)) {
       return { ...discountedPrice, deferred: true };
     }
     return {
       ...discountedPrice,
       price: Math.max(discountedPrice.price - credit, getMinPriceCents(item.product.currency_code)),
-      renewalPrice: discountedPrice.price,
+      planPrice: discountedPrice.price,
     };
   }
 
