@@ -3712,30 +3712,18 @@ describe "MCP server" do
 
       result = response.parsed_body["result"]
       expect(result["resultType"]).to eq("complete")
-      expect(result["ttlMs"]).to eq(0)
+      expect(result["ttlMs"]).to eq(5.minutes.in_milliseconds)
       expect(result["cacheScope"]).to eq("private")
       expect(result["tools"].map { _1["name"] }).to include("get_account", "list_sales")
       expect(result["tools"].first.keys).to contain_exactly("name", "title", "description", "inputSchema", "annotations")
     end
 
-    it "lets a client reuse tools/list and server/discover for a seller with cache hints on" do
-      Feature.activate_user(:mcp_cache_hints, @seller)
-
+    it "lets a client reuse tools/list and server/discover" do
       post_declared(declared_request("tools/list"))
       expect(response.parsed_body["result"]).to include("ttlMs" => 5.minutes.in_milliseconds, "cacheScope" => "private")
 
       post_declared(declared_request("server/discover"))
       expect(response.parsed_body["result"]).to include("ttlMs" => 5.minutes.in_milliseconds, "cacheScope" => "private")
-    end
-
-    it "sends ttlMs 0 for tools/list and server/discover to a seller without cache hints" do
-      Feature.activate_user(:mcp_cache_hints, create(:user))
-
-      post_declared(declared_request("tools/list"))
-      expect(response.parsed_body["result"]).to include("ttlMs" => 0, "cacheScope" => "private")
-
-      post_declared(declared_request("server/discover"))
-      expect(response.parsed_body["result"]).to include("ttlMs" => 0, "cacheScope" => "public")
     end
 
     it "serves a tool call that repeats its name in the header" do
@@ -3858,8 +3846,8 @@ describe "MCP server" do
           "supportedVersions" => ["2025-03-26", "2026-07-28"],
           "capabilities" => { "tools" => { "listChanged" => false } },
           "resultType" => "complete",
-          "ttlMs" => 0,
-          "cacheScope" => "public"
+          "ttlMs" => 5.minutes.in_milliseconds,
+          "cacheScope" => "private"
         )
         expect(result["_meta"]).to eq("io.modelcontextprotocol/serverInfo" => { "name" => "gumroad", "title" => "Gumroad", "version" => "1.0.0" })
       end
