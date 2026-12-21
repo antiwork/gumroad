@@ -191,14 +191,11 @@ class Order::CreateService
 
         if purchase&.persisted?
           spent_once_per_cart_allocations << allocation_key if spends_once_per_cart_use && error.blank?
-          if Purchase::ALL_SUCCESS_STATES.include?(purchase.purchase_state)
-            # Pre-existing purchase from subscription restart — don't add to order
-            purchase_responses[line_item_uid] = purchase.purchase_response
-            if purchase_params[:restart_without_charge]
-              # A restart without a charge returns the previous purchase and its old price.
-              purchase_responses[line_item_uid].merge!(restart_without_charge: true, price: "No charge today", non_formatted_price: 0,
-                                                       has_shipping_to_show: false, has_sales_tax_to_show: false)
-            end
+          if purchase.pending_buyer_presentment_settlement?
+            purchase_responses[line_item_uid] = purchase_pending_processor_settlement_response(purchase)
+          elsif Purchase::ALL_SUCCESS_STATES.include?(purchase.purchase_state) || (purchase.test_successful? && purchase.subscription_id?)
+            # The subscription updater already handled payment for this line.
+            purchase_responses[line_item_uid] = restart_response(purchase, without_charge: purchase_params[:restart_without_charge])
           else
             order.purchases << purchase
             order.save!
@@ -288,6 +285,19 @@ class Order::CreateService
   end
 
   private
+    def restart_response(purchase, without_charge:)
+      response = purchase.purchase_response
+      return response unless without_charge
+
+      # The updater returns the original purchase when the current period still covers the buyer.
+      response.except(:buyer_presentment_currency, :buyer_presentment_total_cents, :buyer_presentment_value).merge(
+        restart_without_charge: true, price: "No charge today", non_formatted_price: 0,
+        has_shipping_to_show: false, shipping_amount: "0", has_sales_tax_to_show: false, sales_tax_amount: "0",
+        non_formatted_seller_tax_amount: "0", was_tax_excluded_from_price: false, sales_tax_label: nil,
+        has_sales_tax_or_shipping_to_show: false, total_price_including_tax_and_shipping: "0"
+      )
+    end
+
     def compute_discount_allocations(line_items)
       links_by_permalink = Link.where(unique_permalink: line_items.map { _1[:permalink] }).index_by(&:unique_permalink)
       grouped_items = line_items

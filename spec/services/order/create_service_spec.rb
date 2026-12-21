@@ -1488,6 +1488,33 @@ describe Order::CreateService, :vcr do
         params_with_membership.deep_dup.tap { _1[:line_items].first.delete(:restart_intent) }
       end
 
+      it "shows the charge and invoice for a paid upgrade instead of the full price of the plan" do
+        create(:merchant_account_paypal, user: seller_1)
+        product = create(:membership_product_with_preset_tiered_pricing, user: seller_1)
+        current, higher = product.tiers.to_a
+        sub = create(:subscription, link: product, user: buyer)
+        create(:purchase, link: product, purchaser: buyer, email: buyer.email, subscription: sub,
+                          is_original_subscription_purchase: true, price_cents: 300, variant_attributes: [current])
+        product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        sub.update!(cancelled_at: 1.hour.ago, deactivated_at: 1.hour.ago, cancelled_by_buyer: true)
+        amount = 500 - sub.reload.prorated_discount_price_cents
+        charged = nil
+        allow_any_instance_of(Subscription).to receive(:charge!) do |membership, **options|
+          expect(options[:override_params][:perceived_price_cents]).to eq(amount)
+          charged = create(:purchase, link: product, purchaser: buyer, email: buyer.email, subscription: membership,
+                                      price_cents: amount, is_upgrade_purchase: true, prorated_discount_price_cents: options[:override_params][:prorated_discount_price_cents], variant_attributes: [higher])
+        end
+        line = { uid: "one", permalink: product.unique_permalink, quantity: 1, variants: [higher.external_id],
+                 price_id: product.prices.alive.first.external_id, restart_charge_cents: amount,
+                 perceived_price_cents: 500, price_cents: 500, restart_intent: Checkout::RestartIntentToken.issue(product:, buyer:) }
+        params = common_order_params_without_payment.merge(line_items: [line], billing_agreement_id: "B-new", visual: "buyer@example.com", card_country: "US")
+
+        _, responses, = described_class.new(params:, buyer:).perform
+
+        expect(charged).to be_present
+        expect(responses.fetch("one")).to include(id: charged.external_id, non_formatted_price: amount)
+      end
+
       context "when the buyer restarts with PayPal before the next renewal" do
         let!(:subscription) do
           sub = create(:subscription, link: membership_product, user: buyer)
@@ -1505,7 +1532,10 @@ describe Order::CreateService, :vcr do
 
           _, responses, = described_class.new(params:, buyer:).perform
 
-          expect(responses.fetch("unique-id-0")).to include(restart_without_charge: true, non_formatted_price: 0)
+          response = responses.fetch("unique-id-0")
+          expect(response).to include(restart_without_charge: true, non_formatted_price: 0, non_formatted_seller_tax_amount: "0",
+                                      has_sales_tax_or_shipping_to_show: false, total_price_including_tax_and_shipping: "0")
+          expect(response.keys).not_to include(:buyer_presentment_value, :buyer_presentment_currency, :buyer_presentment_total_cents)
           expect(subscription.reload.credit_card).to have_attributes(paypal_billing_agreement_id: "B-new", visual: "buyer@example.com", card_country: "US")
           expect(subscription.deactivated_at).to be_nil
           expect(subscription.purchases.successful.count).to eq(1)

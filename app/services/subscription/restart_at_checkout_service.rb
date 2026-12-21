@@ -29,7 +29,7 @@ class Subscription::RestartAtCheckoutService
       gumroad_guid: params.dig(:purchase, :browser_guid),
       remote_ip: params[:remote_ip],
       manage_cookie_verified:
-    ).perform
+    ).perform(include_charge: true)
 
     adapt_result(result)
   end

@@ -45,7 +45,7 @@ class Subscription::UpdaterService
     end
   end
 
-  def perform
+  def perform(include_charge: false)
     error_message = validate_params
     return { success: false, error_message: } if error_message.present?
 
@@ -304,6 +304,8 @@ class Subscription::UpdaterService
     # A restart that still needs card approval is logged by Purchase::ConfirmService once the buyer approves.
     subscription.log_indian_card_mandate_restart if is_resubscribing && result[:success] && !result[:requires_card_action]
 
+    # Checkout needs the charge for its receipt. Other callers render this result as JSON.
+    result[:purchase] = upgrade_purchase if include_charge && upgrade_purchase && result[:success] && !result[:requires_card_action]
     result
   end
 
