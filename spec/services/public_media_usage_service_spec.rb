@@ -67,6 +67,23 @@ describe PublicMediaUsageService do
       .to eq(Set[on_page.id, in_description.id, in_content.id, in_variant.id, in_post.id, in_section.id])
   end
 
+  it "finds a file linked only from a published post's button" do
+    preview = media_file("Preview")
+    create(:published_installment, seller:, link: product, call_to_action_text: "View preview", call_to_action_url: url_of(preview))
+
+    expect(referenced(preview)).to eq(Set[preview.id])
+  end
+
+  it "checks legacy drafts through the seller's products, including deleted products" do
+    preview = media_file("Preview")
+    other = media_file("Other")
+    create(:product_installment, seller: nil, link: product, message: %(<img src="#{url_of(preview)}">))
+    create(:product_installment, seller: nil, link: create(:product), message: %(<img src="#{url_of(other)}">))
+    product.mark_deleted!
+
+    expect(referenced(preview, other)).to eq(Set[preview.id])
+  end
+
   it "does not look at another seller's pages" do
     file = media_file("Mine")
     create(:user).update!(custom_html: %(<img src="#{url_of(file)}">))

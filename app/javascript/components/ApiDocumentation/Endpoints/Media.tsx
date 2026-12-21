@@ -55,10 +55,11 @@ export const GetMedia = () => (
         </p>
         <p>
           Pass <code className="inline-code">include_usage=true</code> to start a background usage scan. Poll this
-          endpoint until <code className="inline-code">usage_status</code> says{" "}
-          <code className="inline-code">ready</code>. Each file then has a <code className="inline-code">used</code>{" "}
-          field. <code className="inline-code">used: false</code> means no reference was found when the scan finished.
-          Check recent page edits before deleting a file.
+          endpoint while <code className="inline-code">usage_status</code> is{" "}
+          <code className="inline-code">pending</code>. If the scan is <code className="inline-code">unavailable</code>,
+          try again later. When the scan is <code className="inline-code">ready</code>, each file has a{" "}
+          <code className="inline-code">used</code> field. <code className="inline-code">used: false</code> means no
+          reference was found when the scan finished. Check recent page edits before deleting a file.
         </p>
       </>
     }

@@ -76,7 +76,6 @@ describe Api::V2::MediaController do
         used = create_media_file(@user, display_name: "Used")
         unused = create_media_file(@user, display_name: "Unused")
         @user.update!(custom_html: %(<img src="https://public-files.gumroad.com/#{used.file.blob.key}">))
-        allow(ComputePublicMediaUsageJob).to receive(:perform_async).and_return("job-id")
         allow(PublicMediaUsageService).to receive(:new).and_call_original
 
         get @action, params: @params.merge(include_usage: "true")
@@ -85,10 +84,9 @@ describe Api::V2::MediaController do
         response.parsed_body["media"].each { |file| expect(file).not_to have_key("used") }
         expect(PublicMediaUsageService).not_to have_received(:new)
         get @action, params: @params.merge(include_usage: "true")
-        expect(ComputePublicMediaUsageJob).to have_received(:perform_async).once
+        expect(ComputePublicMediaUsageJob.jobs.size).to eq(1)
 
-        fingerprint = PublicMediaUsageReport.fingerprint([used, unused])
-        ComputePublicMediaUsageJob.new.perform(@user.id, fingerprint)
+        ComputePublicMediaUsageJob.drain
         get @action, params: @params.merge(include_usage: "true")
 
         used_by_id = response.parsed_body["media"].to_h { [_1["id"], _1["used"]] }
@@ -98,13 +96,12 @@ describe Api::V2::MediaController do
       end
 
       it "does not serve a usage snapshot after the media set changes" do
-        first = create_media_file(@user)
-        allow(ComputePublicMediaUsageJob).to receive(:perform_async).and_return("job-id")
+        create_media_file(@user)
         allow(PublicMediaUsageService).to receive(:new).and_call_original
 
         get @action, params: @params.merge(include_usage: "true")
         create_media_file(@user, display_name: "New")
-        ComputePublicMediaUsageJob.new.perform(@user.id, PublicMediaUsageReport.fingerprint([first]))
+        ComputePublicMediaUsageJob.drain
         expect(PublicMediaUsageService).not_to have_received(:new)
         get @action, params: @params.merge(include_usage: "true")
 

@@ -50,7 +50,9 @@ class PublicMediaUsageService
         [Link.where(user_id: seller.id), :description],
         [RichContent.where(entity_type: "Link", entity_id: product_ids), :description],
         [RichContent.where(entity_type: "BaseVariant", entity_id: variant_ids), :description],
-        [Installment.where(seller_id: seller.id), :message],
+        [Installment.where(seller_id: seller.id), :message, :call_to_action_url],
+        # Legacy posts belong to the seller through the product, even if the seller deleted it.
+        [Installment.where(seller_id: nil, link_id: product_ids), :message, :call_to_action_url],
         [SellerProfileSection.where(seller_id: seller.id), :json_data],
       ]
 
