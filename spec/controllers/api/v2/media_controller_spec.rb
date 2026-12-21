@@ -84,6 +84,8 @@ describe Api::V2::MediaController do
         expect(response.parsed_body["usage_status"]).to eq("pending")
         response.parsed_body["media"].each { |file| expect(file).not_to have_key("used") }
         expect(PublicMediaUsageService).not_to have_received(:new)
+        get @action, params: @params.merge(include_usage: "true")
+        expect(ComputePublicMediaUsageJob).to have_received(:perform_async).once
 
         fingerprint = PublicMediaUsageReport.fingerprint([used, unused])
         ComputePublicMediaUsageJob.new.perform(@user.id, fingerprint)

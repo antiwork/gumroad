@@ -2,7 +2,7 @@
 
 class ComputePublicMediaUsageJob
   include Sidekiq::Job
-  sidekiq_options queue: :low, retry: 3, lock: :until_executed
+  sidekiq_options queue: :low, retry: 3
 
   def perform(seller_id, fingerprint)
     complete = false
