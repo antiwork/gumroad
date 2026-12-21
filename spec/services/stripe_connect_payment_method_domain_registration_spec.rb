@@ -10,6 +10,8 @@ describe StripeConnectPaymentMethodDomainRegistration do
   before { stub_const("ROOT_DOMAIN", "gumroad.com") }
 
   describe ".register" do
+    let(:active_domain) { Stripe::PaymentMethodDomain.construct_from(apple_pay: { status: "active" }) }
+
     it "registers and validates both checkout hosts on the connected account" do
       expect(Stripe::PaymentMethodDomain).to receive(:list)
         .with({ domain_name: "gumroad.com", limit: 1 }, options).and_return(double(data: []))
@@ -19,8 +21,8 @@ describe StripeConnectPaymentMethodDomainRegistration do
         .with({ domain_name: "gumroad.com" }, options).and_return(double(id: "pmd_root"))
       expect(Stripe::PaymentMethodDomain).to receive(:create)
         .with({ domain_name: "seller.gumroad.com" }, options).and_return(double(id: "pmd_seller"))
-      expect(Stripe::PaymentMethodDomain).to receive(:validate).with("pmd_root", {}, options)
-      expect(Stripe::PaymentMethodDomain).to receive(:validate).with("pmd_seller", {}, options)
+      expect(Stripe::PaymentMethodDomain).to receive(:validate).with("pmd_root", {}, options).and_return(active_domain)
+      expect(Stripe::PaymentMethodDomain).to receive(:validate).with("pmd_seller", {}, options).and_return(active_domain)
 
       described_class.register(user:, domain: "seller.gumroad.com")
     end
@@ -33,8 +35,19 @@ describe StripeConnectPaymentMethodDomainRegistration do
       expect(Stripe::PaymentMethodDomain).not_to receive(:create)
       expect(Stripe::PaymentMethodDomain).to receive(:update)
         .with("pmd_seller", { enabled: true }, options).and_return(double(id: "pmd_seller"))
+      expect(Stripe::PaymentMethodDomain).to receive(:validate).with("pmd_root", {}, options).and_return(active_domain)
+      expect(Stripe::PaymentMethodDomain).to receive(:validate).with("pmd_seller", {}, options).and_return(active_domain)
+
+      described_class.register(user:, domain: "seller.gumroad.com")
+    end
+
+    it "reports inactive Apple Pay and still validates the next host" do
+      allow(Stripe::PaymentMethodDomain).to receive(:list).and_return(double(data: []))
+      allow(Stripe::PaymentMethodDomain).to receive(:create).and_return(double(id: "pmd_root"), double(id: "pmd_seller"))
       expect(Stripe::PaymentMethodDomain).to receive(:validate).with("pmd_root", {}, options)
-      expect(Stripe::PaymentMethodDomain).to receive(:validate).with("pmd_seller", {}, options)
+        .and_return(Stripe::PaymentMethodDomain.construct_from(apple_pay: { status: "inactive" }))
+      expect(Stripe::PaymentMethodDomain).to receive(:validate).with("pmd_seller", {}, options).and_return(active_domain)
+      expect(ErrorNotifier).to receive(:notify).with("Apple Pay is inactive on a Stripe Connect domain", user_id: user.id, domain_id: "pmd_root").once
 
       described_class.register(user:, domain: "seller.gumroad.com")
     end
@@ -51,7 +64,7 @@ describe StripeConnectPaymentMethodDomainRegistration do
       expect(ApplicationRecord).to receive(:connected_to).with(role: :writing).and_call_original
       allow(Stripe::PaymentMethodDomain).to receive(:list).and_return(double(data: []))
       allow(Stripe::PaymentMethodDomain).to receive(:create).and_return(double(id: "pmd_new"))
-      expect(Stripe::PaymentMethodDomain).to receive(:validate).twice
+      expect(Stripe::PaymentMethodDomain).to receive(:validate).twice.and_return(active_domain)
 
       described_class.register(user:, domain: "seller.gumroad.com")
     end

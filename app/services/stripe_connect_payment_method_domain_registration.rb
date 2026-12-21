@@ -3,6 +3,13 @@
 # Wallet domains belong to the Stripe account that makes the direct charge. The platform's
 # legacy ApplePayDomain registration does not register the same host on a Connect account.
 class StripeConnectPaymentMethodDomainRegistration
+  # The username callback queues both jobs before commit. Wait for that write, then release the lock before calling Stripe.
+  def self.user_after_rename(user_id)
+    ApplicationRecord.connected_to(role: :writing) do
+      User.transaction { User.lock.find_by(id: user_id) }
+    end
+  end
+
   def self.register(user:, domain:)
     # The link job can run before a replica sees the new merchant account.
     account = ApplicationRecord.connected_to(role: :writing) do
@@ -20,7 +27,10 @@ class StripeConnectPaymentMethodDomainRegistration
       else
         Stripe::PaymentMethodDomain.update(existing.id, { enabled: true }, options)
       end
-      Stripe::PaymentMethodDomain.validate(registered.id, {}, options)
+      validated = Stripe::PaymentMethodDomain.validate(registered.id, {}, options)
+      if validated.apple_pay.status == "inactive"
+        ErrorNotifier.notify("Apple Pay is inactive on a Stripe Connect domain", user_id: user.id, domain_id: registered.id)
+      end
     end
   end
 

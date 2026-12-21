@@ -15,6 +15,13 @@ describe CreateStripeApplePayDomainWorker, :vcr do
       expect(StripeApplePayDomain.last.user_id).to eq(@user.id)
     end
 
+    it "skips a registration if the user creation rolled back", vcr: false do
+      expect(Stripe::ApplePayDomain).not_to receive(:create)
+      expect(StripeConnectPaymentMethodDomainRegistration).not_to receive(:register)
+
+      described_class.new.perform(-1)
+    end
+
     it "keeps the platform registration when the connected-account API needs a retry", vcr: false do
       allow(Stripe::ApplePayDomain).to receive(:create).and_return(double(id: "apwc_new"))
       allow(StripeConnectPaymentMethodDomainRegistration).to receive(:register).and_raise(
@@ -50,6 +57,20 @@ describe CreateStripeApplePayDomainWorker, :vcr do
 
         expect { described_class.new.perform(@user.id) }.not_to raise_error
         expect(StripeApplePayDomain.find_by(domain: "sampleusername.gumroad.dev").stripe_id).to eq("apwc_own")
+      end
+
+      it "restores a reclaimed domain when Stripe deleted it but the response timed out" do
+        domain = "sampleusername.gumroad.dev"
+        StripeApplePayDomain.create!(user: @user, domain:, stripe_id: "apwc_deleted")
+        allow(Stripe::ApplePayDomain).to receive(:retrieve).with("apwc_deleted").and_raise(
+          Stripe::InvalidRequestError.new("No such domain", "domain", http_status: 404, code: "resource_missing")
+        )
+        expect(Stripe::ApplePayDomain).to receive(:create).with(domain_name: domain).and_return(double(id: "apwc_restored"))
+
+        described_class.new.perform(@user.id)
+        DeleteStripeApplePayDomainWorker.new.perform(@user.id, domain)
+
+        expect(StripeApplePayDomain.find_by!(domain:).stripe_id).to eq("apwc_restored")
       end
 
       it "keeps the host registered when the previous owner's delete job runs afterwards" do
