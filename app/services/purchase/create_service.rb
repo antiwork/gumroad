@@ -107,7 +107,7 @@ class Purchase::CreateService < Purchase::BaseService
       end
 
       # A no-charge restart must never fall through to a new paid purchase.
-      if params[:restart_without_charge]
+      if params[:restart_without_charge] || params[:restart_charge_cents].present?
         raise Purchase::PurchaseInvalid, "This membership has changed. Refresh the page to see your price."
       end
 

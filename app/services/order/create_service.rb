@@ -194,6 +194,11 @@ class Order::CreateService
           if Purchase::ALL_SUCCESS_STATES.include?(purchase.purchase_state)
             # Pre-existing purchase from subscription restart — don't add to order
             purchase_responses[line_item_uid] = purchase.purchase_response
+            if purchase_params[:restart_without_charge]
+              # A restart without a charge returns the previous purchase and its old price.
+              purchase_responses[line_item_uid].merge!(restart_without_charge: true, price: "No charge today", non_formatted_price: 0,
+                                                       has_shipping_to_show: false, has_sales_tax_to_show: false)
+            end
           else
             order.purchases << purchase
             order.save!
@@ -533,7 +538,7 @@ class Order::CreateService
       # Purchase::CreateService as a service-level param (used to record the client-confirm lane in
       # payment-flow analytics) instead of being treated as a Purchase attribute.
       additional_params = purchase_params.extract!(
-        :is_gift, :price_id, :wallet_type, :payment_details_source, :confirmation_token, :perceived_free_trial_duration, :restart_without_charge, :accepted_offer,
+        :is_gift, :price_id, :wallet_type, :payment_details_source, :confirmation_token, :perceived_free_trial_duration, :restart_without_charge, :restart_charge_cents, :accepted_offer,
         :cart_items, :variants, :bundle_products, :custom_fields, :tip_cents, :call_start_time,
         :pay_in_installments
       )

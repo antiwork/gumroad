@@ -321,6 +321,25 @@ describe CheckoutPresenter do
         expect(Checkout::RestartIntentToken.restart_intended?(token, product: membership, buyer: @user, lapsed_at: 1.minute.ago)).to be true
       end
 
+      it "quotes the remaining credit on a paid upgrade but no charge on a same-tier restart" do
+        product = create(:membership_product_with_preset_tiered_pricing)
+        current, higher = product.tiers.to_a
+        subscription = create(:subscription, link: product, user: @user)
+        create(:purchase, link: product, purchaser: @user, email: @user.email, subscription:,
+                          is_original_subscription_purchase: true, price_cents: 300, variant_attributes: [current])
+        product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        subscription.update!(cancelled_at: 1.hour.ago, deactivated_at: 1.hour.ago, cancelled_by_buyer: true)
+
+        props = ->(tier) do
+          @instance.checkout_props(params: { product: product.unique_permalink, option: tier.external_id, recurrence: "monthly" }, browser_guid:)[:add_products].sole[:product]
+        end
+        expect(props.call(current)).to include(restart_without_charge: true)
+        expect(subscription.reload.prorated_discount_price_cents).to be_positive
+        upgrade = props.call(higher)
+        expect(upgrade).to include(restart_credit_cents: subscription.prorated_discount_price_cents, free_trial: nil)
+        expect(upgrade[:restart_without_charge]).to be_falsey
+      end
+
       it "quotes no charge for a restart with time remaining and no new free trial" do
         membership.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
         subscription = create(:subscription, link: membership, user: @user, free_trial_ends_at: 2.days.from_now)
@@ -349,7 +368,7 @@ describe CheckoutPresenter do
 
         line = @instance.checkout_props(params: { product: membership.unique_permalink }, browser_guid:)[:add_products].sole
         expect(line.dig(:product, :free_trial)).to be_nil
-        expect(line.dig(:product, :restart_without_charge)).to be(false)
+        expect(line.dig(:product, :restart_without_charge)).to be_falsey
         expect(line[:restart_intent]).to be_present
 
         new_line = @instance.checkout_props(

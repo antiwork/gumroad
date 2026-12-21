@@ -1488,6 +1488,30 @@ describe Order::CreateService, :vcr do
         params_with_membership.deep_dup.tap { _1[:line_items].first.delete(:restart_intent) }
       end
 
+      context "when the buyer restarts with PayPal before the next renewal" do
+        let!(:subscription) do
+          sub = create(:subscription, link: membership_product, user: buyer)
+          create(:purchase, link: membership_product, purchaser: buyer, email: buyer.email, subscription: sub,
+                            is_original_subscription_purchase: true, price_cents: price_1, variant_attributes: membership_product.tiers.to_a)
+          sub.update!(cancelled_at: 1.day.ago, cancelled_by_buyer: true, deactivated_at: 1.day.ago)
+          sub
+        end
+
+        it "saves the PayPal agreement without charging for the remaining period" do
+          create(:merchant_account_paypal, user: seller_1)
+          line = params_with_membership[:line_items].first.merge(restart_without_charge: true, variants: membership_product.tiers.map(&:external_id),
+                                                                 perceived_price_cents: price_1, price_cents: price_1)
+          params = params_with_membership.merge(line_items: [line], billing_agreement_id: "B-new", visual: "buyer@example.com", card_country: "US")
+
+          _, responses, = described_class.new(params:, buyer:).perform
+
+          expect(responses.fetch("unique-id-0")).to include(restart_without_charge: true, non_formatted_price: 0)
+          expect(subscription.reload.credit_card).to have_attributes(paypal_billing_agreement_id: "B-new", visual: "buyer@example.com", card_country: "US")
+          expect(subscription.deactivated_at).to be_nil
+          expect(subscription.purchases.successful.count).to eq(1)
+        end
+      end
+
       it "treats submitted checkout payment data as a new card during subscription restart in a multi-seller cart" do
         multi_seller_params = {
           line_items: [

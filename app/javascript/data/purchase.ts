@@ -75,6 +75,7 @@ export type PurchaseLineItemPayload = {
   priceId: string | null;
   payInInstallments: boolean;
   restartWithoutCharge?: boolean;
+  restartChargeCents?: number | undefined;
   perceivedFreeTrialDuration: {
     unit: "hour" | "week" | "month";
     amount: number;
@@ -237,6 +238,7 @@ export type ConfirmedPurchaseResponse = {
   has_third_party_analytics: boolean;
   currency_type: string;
   non_formatted_price: number;
+  restart_without_charge?: boolean;
   is_free_purchase: boolean;
   seller_name: string;
   subscription_has_lapsed: boolean;
@@ -305,6 +307,7 @@ export const createPurchasesRequestData = (
       pay_in_installments: lineItem.payInInstallments,
       perceived_free_trial_duration: lineItem.perceivedFreeTrialDuration,
       restart_without_charge: lineItem.restartWithoutCharge || undefined,
+      restart_charge_cents: lineItem.restartChargeCents,
       accepted_offer: lineItem.acceptedOffer,
       bundle_products: lineItem.bundleProducts.map((bundleProduct) => ({
         product_id: bundleProduct.productId,

@@ -191,6 +191,7 @@ const paymentLaneCartKeyFor = (cart: CartState) =>
         item.pay_in_installments,
         item.product.is_preorder,
         noChargeToday(item, false),
+        item.product.restart_credit_cents ?? "",
         item.product.native_type,
         item.product.currency_code,
       ].join(":"),
@@ -489,14 +490,14 @@ const CheckoutIndexPage = () => {
 
   function getProducts(state: CartState): Product[] {
     return state.items.map((item) => {
-      const { price, discount } = getDiscountedPrice(state, item);
+      const { price, discount, renewalPrice: planPrice } = getDiscountedPrice(state, item);
       // What one renewal will charge, for describing the recurring agreement on the Apple Pay
       // sheet. A discount limited to the first billing cycle doesn't apply to renewals, so
       // renewals bill the undiscounted price; any other discount carries over.
       const discountLimitedToFirstCycle =
         (discount?.type === "code" || discount?.type === "cross-sell") &&
         discount.value.duration_in_billing_cycles === 1;
-      const renewalPrice = discountLimitedToFirstCycle ? item.price * item.quantity : price;
+      const renewalPrice = discountLimitedToFirstCycle ? item.price * item.quantity : (planPrice ?? price);
       return {
         permalink: item.product.permalink,
         uid: getCartItemUid(item),
@@ -731,7 +732,9 @@ const CheckoutIndexPage = () => {
               isMultiBuy: requiresReusablePaymentMethod(state),
               isPreorder: item.product.is_preorder,
               isRental: item.rent,
-              perceivedPriceCents: discountedPriceToChargeNow + (tipCents ?? 0),
+              perceivedPriceCents: (discounted.renewalPrice ?? discountedPriceToChargeNow) + (tipCents ?? 0),
+              restartChargeCents:
+                discounted.renewalPrice === undefined ? undefined : discountedPriceToChargeNow + (tipCents ?? 0),
               priceCents: item.price * item.quantity + (tipCents ?? 0),
               tipCents,
               quantity: item.quantity,

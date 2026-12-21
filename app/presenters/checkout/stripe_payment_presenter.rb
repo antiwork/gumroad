@@ -686,8 +686,9 @@ class Checkout::StripePaymentPresenter
           has_free_trial: Checkout::FreeTrialEligibility.quote(
             product:, buyer:, email:,
             force_new_subscription: force_new_subscription_product_ids.include?(product.external_id),
-            manage_cookie_verifier:
-          ) != :paid,
+            manage_cookie_verifier:,
+            selection: { price: cart_product.price, recurrence: cart_product.recurrence, quantity: cart_product.quantity, option_id: cart_product.option&.external_id }
+          ).in?([:trial, :covered]),
           offers_free_trial: product.free_trial_enabled?,
           is_physical: product.is_physical || product.require_shipping?,
           native_type: product.native_type,

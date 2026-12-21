@@ -43,6 +43,7 @@ export type Product = {
   // The product setting stays true when this buyer's lapsed membership makes the trial unavailable.
   free_trial_enabled?: boolean;
   restart_without_charge?: boolean;
+  restart_credit_cents?: number | undefined;
   // Either an SKU or a variant from the user's first alive variant_category
   options: (Option & { upsell_offered_variant_id: string | null })[];
   recurrences: Recurrences | null;
@@ -197,7 +198,8 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
     if (
       saved.free_trial?.duration.amount === item.product.free_trial?.duration.amount &&
       saved.free_trial?.duration.unit === item.product.free_trial?.duration.unit &&
-      !!saved.restart_without_charge === !!item.product.restart_without_charge
+      !!saved.restart_without_charge === !!item.product.restart_without_charge &&
+      saved.restart_credit_cents === item.product.restart_credit_cents
     )
       return item;
     return {
@@ -206,6 +208,7 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
         ...item.product,
         free_trial: saved.free_trial,
         restart_without_charge: !!saved.restart_without_charge,
+        restart_credit_cents: saved.restart_credit_cents,
       },
     };
   });
@@ -245,7 +248,12 @@ export const cartItemsForRetry = (lines: { item: CartItem; result: LineItemResul
       // The error response can include the public trial. Only a fresh cart quote can restore it.
       product:
         updated?.product && item.product.free_trial_enabled && !item.product.free_trial
-          ? { ...updated.product, free_trial: null, restart_without_charge: !!item.product.restart_without_charge }
+          ? {
+              ...updated.product,
+              free_trial: null,
+              restart_without_charge: !!item.product.restart_without_charge,
+              restart_credit_cents: item.product.restart_credit_cents,
+            }
           : (updated?.product ?? item.product),
       quantity: updated?.quantity || item.quantity,
       accepted_offer: offerRefused ? null : (item.accepted_offer ?? null),
@@ -259,6 +267,7 @@ type DiscountedPrice = {
     | { type: "ppp" }
     | null;
   price: number;
+  renewalPrice?: number;
 };
 
 const hasMetCartDiscountConditions = (cart: CartState, item: CartItem, discount: Discount) =>
@@ -362,7 +371,14 @@ export function getDiscountedPrice(cart: CartState, item: CartItem, sourceItem: 
   const remainingOncePerCartDiscounts = new Map<string, number>();
   for (const candidate of candidates) {
     const discountedPrice = getDiscountedPriceForItem(cart, candidate.item, remainingOncePerCartDiscounts);
-    if (candidate.isTarget) return discountedPrice;
+    if (!candidate.isTarget) continue;
+    const credit = item.product.restart_credit_cents;
+    if (cart.isGift || credit === undefined || discountedPrice.price === 0) return discountedPrice;
+    return {
+      ...discountedPrice,
+      price: Math.max(discountedPrice.price - credit, getMinPriceCents(item.product.currency_code)),
+      renewalPrice: discountedPrice.price,
+    };
   }
 
   throw new Error("Discount target is missing from the candidate list");

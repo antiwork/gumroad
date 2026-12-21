@@ -173,21 +173,23 @@ const SuccessfulLineItemResultEntry = ({ name, result }: { name: string; result:
                 <div className="grow text-muted">{result.test_purchase_notice}</div>
               </CardContent>
             ) : null}
-            <CardContent>
-              {/* A button, not the subdued inline link this used to be: the download page
+            {!result.restart_without_charge ? (
+              <CardContent>
+                {/* A button, not the subdued inline link this used to be: the download page
                   already promotes the same action, and the inline text was easy to miss on
                   the one screen every buyer sees after paying. Same target, same new tab.
                   Shown on every line, free ones included: the invoice page renders for a $0
                   purchase too (a business buyer still needs the paperwork for it). */}
-              <NavigationButton
-                href={Routes.new_purchase_invoice_path(result.id, { email: result.email })}
-                target="_blank"
-                rel="noreferrer"
-                className="grow basis-0"
-              >
-                Generate invoice
-              </NavigationButton>
-            </CardContent>
+                <NavigationButton
+                  href={Routes.new_purchase_invoice_path(result.id, { email: result.email })}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="grow basis-0"
+                >
+                  Generate invoice
+                </NavigationButton>
+              </CardContent>
+            ) : null}
           </section>
         </Card>
       </CardContent>
@@ -319,6 +321,8 @@ export const Receipt = ({
   const [state] = useState();
   if (state.status.type !== "finished") return null;
   const freeSignup = freeSignupSummary(results);
+  const onlyRestarts =
+    results.length > 0 && results.every(({ result }) => result.success && result.restart_without_charge);
   return (
     <Card className="mx-auto my-8 max-w-2xl">
       <CardContent asChild>
@@ -336,12 +340,16 @@ export const Receipt = ({
           <h2>
             {results.some(({ result }) => !result.success)
               ? "Summary"
-              : freeSignup.free
-                ? `You signed up${freeSignup.sellerName ? ` with ${freeSignup.sellerName}` : ""} for free`
-                : "Your purchase was successful!"}
+              : onlyRestarts
+                ? results.length === 1
+                  ? "Your membership has restarted."
+                  : "Your memberships have restarted."
+                : freeSignup.free
+                  ? `You signed up${freeSignup.sellerName ? ` with ${freeSignup.sellerName}` : ""} for free`
+                  : "Your purchase was successful!"}
           </h2>
 
-          {results.some(({ result }) => result.success) ? (
+          {!onlyRestarts && results.some(({ result }) => result.success) ? (
             <p className="text-muted">
               {results.some(
                 ({ result, item }) =>

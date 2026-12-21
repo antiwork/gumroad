@@ -160,7 +160,8 @@ class CheckoutPresenter
       cart_item[:force_new_subscription] || force_new_subscription_product_ids.include?(product.external_id)
     )
     trial_quote = Checkout::FreeTrialEligibility.quote(
-      product:, buyer: logged_in_user, email: buyer_email, force_new_subscription:, manage_cookie_verifier:
+      product:, buyer: logged_in_user, email: buyer_email, force_new_subscription:, manage_cookie_verifier:,
+      selection: cart_item.slice(:quantity, :price, :recurrence).merge(option_id:)
     )
 
     value = {
@@ -176,7 +177,6 @@ class CheckoutPresenter
         is_quantity_enabled: product.quantity_enabled,
         quantity_remaining: product.remaining_for_sale_count,
         free_trial_enabled: product.free_trial_enabled?,
-        restart_without_charge: trial_quote == :covered,
         free_trial: trial_quote == :trial ? {
           duration: {
             unit: product.free_trial_duration_unit,
@@ -239,6 +239,8 @@ class CheckoutPresenter
       recommender_model_name: params[:recommender_model_name],
       accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
     }
+    value[:product][:restart_without_charge] = true if trial_quote == :covered
+    value[:product][:restart_credit_cents] = trial_quote.credit_cents if trial_quote.is_a?(Checkout::FreeTrialEligibility::Upgrade)
     value[:restart_intent] = Checkout::RestartIntentToken.issue(product:, buyer: logged_in_user) if arrival && product.is_recurring_billing
     if include_cross_sells
       selected_option_name = value[:product][:options].find { |option| option[:id] == option_id }&.[](:name)

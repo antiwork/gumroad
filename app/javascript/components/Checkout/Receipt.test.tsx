@@ -231,6 +231,16 @@ describe("Receipt header", () => {
     expect(screen.getByText("We charged your card and sent a receipt to repeat.buyer@example.com")).toBeTruthy();
   });
 
+  it("does not show the previous invoice as a new charge on a covered restart", () => {
+    renderReceipt([
+      { item: item("Studio"), result: succeeded({ restart_without_charge: true, is_free_purchase: false }) },
+    ]);
+
+    expect(screen.getByText("Your membership has restarted.")).toBeTruthy();
+    expect(screen.queryByText(/charged your card/u)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Generate invoice" })).toBeNull();
+  });
+
   it("offers the invoice as a button on a paid purchase", () => {
     renderReceipt([
       {

@@ -114,6 +114,18 @@ describe("freeTrialChanges", () => {
     product: { ...product, permalink, free_trial: freeTrial },
   });
 
+  it("applies restart credit only to today's price and never to a gift", () => {
+    const paid = line("studio", null);
+    const upgrade = { ...paid, price: 1000, quantity: 1, product: { ...paid.product, restart_credit_cents: 300 } };
+    const cart = { items: [upgrade], discountCodes: [] };
+
+    expect(getDiscountedPrice(cart, upgrade)).toMatchObject({ price: 700, renewalPrice: 1000 });
+    expect(getDiscountedPrice({ ...cart, isGift: true }, upgrade).price).toBe(1000);
+    expect(
+      withSavedFreeTrialEligibility(cart, { ...cart, items: [paid] }).items[0]?.product.restart_credit_cents,
+    ).toBeFalsy();
+  });
+
   it("asks before a covered restart becomes a paid restart", () => {
     const paid = line("studio", null);
     const covered = { ...paid, product: { ...paid.product, restart_without_charge: true } };

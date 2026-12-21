@@ -1492,13 +1492,19 @@ const CartItemComponent = ({
             </span>
           );
         })()}
-        {item.product.restart_without_charge && !isGift && item.recurrence ? (
+        {(item.product.restart_without_charge || discount.renewalPrice !== undefined) && !isGift && item.recurrence ? (
           <>
-            <span className="text-sm">No charge until your next renewal.</span>
+            <span className="text-sm">
+              {item.product.restart_without_charge
+                ? "No charge until your next renewal."
+                : "Includes credit for time left on your plan."}
+            </span>
             <span className="text-sm">
               {formatAmountPerRecurrence(
                 item.recurrence,
-                formatCheckoutPrice(convertToUSD(item, discount.price), buyerCurrencyDisplay, { noCentsIfWhole }),
+                formatCheckoutPrice(convertToUSD(item, discount.renewalPrice ?? discount.price), buyerCurrencyDisplay, {
+                  noCentsIfWhole,
+                }),
               )}
             </span>
           </>

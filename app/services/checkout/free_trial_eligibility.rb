@@ -13,8 +13,10 @@ class Checkout::FreeTrialEligibility
     restartable_subscription(product:, buyer:, email:).nil?
   end
 
+  Upgrade = Data.define(:credit_cents)
+
   # A typed email alone must not reveal a previous membership.
-  def self.quote(product:, buyer:, email:, force_new_subscription: false, manage_cookie_verifier: nil)
+  def self.quote(product:, buyer:, email:, force_new_subscription: false, manage_cookie_verifier: nil, selection: nil)
     return :paid unless product.free_trial_enabled?
     return :trial if buyer.present? && force_new_subscription
     return :trial if buyer.blank? && manage_cookie_verifier.nil?
@@ -22,7 +24,21 @@ class Checkout::FreeTrialEligibility
     subscription = restartable_subscription(product:, buyer:, email:)
     return :trial unless subscription && (buyer.present? || manage_cookie_verifier.call(subscription))
 
-    subscription.overdue_for_charge? ? :paid : :covered
+    return :paid if subscription.overdue_for_charge?
+    return :covered if subscription.in_free_trial? || selection.nil?
+
+    # Match UpdaterService's plan comparison. Downgrades take effect at renewal.
+    purchase = subscription.original_purchase
+    quantity = selection[:quantity] || 1
+    price = selection[:price] * quantity
+    return :covered if price < purchase.displayed_price_cents
+
+    tier = purchase.variant_attributes.first || product.default_tier
+    same_plan = tier&.external_id == selection[:option_id] && subscription.recurrence == selection[:recurrence] &&
+                purchase.quantity == quantity && (!tier&.customizable_price? || price == purchase.displayed_price_cents)
+    return :covered if same_plan
+
+    Upgrade.new(credit_cents: subscription.prorated_discount_price_cents)
   end
 
   def self.quote_available?(**args)
