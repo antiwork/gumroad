@@ -69,7 +69,7 @@ export const AccountPdfStamping = () => {
         totals.products_queued ? `We'll update ${count(totals.products_queued, "product")} in the background.` : "",
         already_stamped_count ? `Stamping was already on for ${count(already_stamped_count, "PDF")}.` : "",
         unstampable_count ? `We skipped ${count(unstampable_count, "PDF")} that we can't stamp.` : "",
-        products_failed ? `${count(products_failed, "product")} failed to update. Try again to finish.` : "",
+        products_failed ? `${count(products_failed, "product")} didn't update. Select Stamp PDFs to try again.` : "",
       ];
       showAlert(result.filter(Boolean).join(" "), products_failed ? "warning" : "success");
     } catch {

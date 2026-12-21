@@ -119,5 +119,5 @@ it("warns the seller when a product failed on an earlier page", async () => {
   fireEvent.click(await openConfirmation());
   await waitFor(() => expect(state.alerts[0]?.status).toBe("warning"));
   expect(state.alerts[0]?.message).toContain("1 PDF in 1 product");
-  expect(state.alerts[0]?.message).toContain("1 product failed");
+  expect(state.alerts[0]?.message).toContain("1 product didn't update");
 });
