@@ -401,16 +401,17 @@ const remainingDiscount = (cart: CartState, item: CartItem, value?: Discount | n
 };
 
 const getNonCodeDiscountedPrice = (cart: CartState, item: CartItem): DiscountedPrice => {
-  let applicable: DiscountedPrice = { discount: null, price: item.price * item.quantity };
+  const schedule = item.product.restart_schedule;
+  const keptPrice = cart.isGift ? undefined : schedule?.current_price_cents;
+  let applicable: DiscountedPrice = { discount: null, price: keptPrice ?? item.price * item.quantity };
   const offer = remainingDiscount(cart, item, item.accepted_offer?.discount);
   if (offer) {
+    if (keptPrice !== undefined && schedule?.payments_left != null) return applicable;
     const discounted = applyOfferCodeToCents(offer, item.price) * item.quantity;
     if (discounted < applicable.price)
       applicable = { discount: { type: "cross-sell", value: offer }, price: discounted };
     return applicable;
   }
-  const keptPrice = cart.isGift ? undefined : item.product.restart_schedule?.current_price_cents;
-  if (keptPrice !== undefined) applicable = { discount: null, price: keptPrice };
   if (item.product.ppp_details && !cart.rejectPppDiscount) {
     const pppDiscountedPrice = computeDiscountedPrice(item.price * item.quantity, null, item.product);
     if (

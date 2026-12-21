@@ -35,6 +35,38 @@ describe Subscription::RestartAtCheckoutService do
   end
 
   describe "#perform" do
+    context "when a returning member accepts a cross-sell" do
+      let(:product) { create(:subscription_product, user: seller, price_cents: 1000) }
+      let(:subscription) { create(:subscription, link: product, user: buyer) }
+
+      before do
+        create(:purchase, link: product, purchaser: buyer, email:, subscription:, is_original_subscription_purchase: true, price_cents: 500)
+        subscription.update!(cancelled_at: 1.hour.ago, deactivated_at: 1.hour.ago, cancelled_by_buyer: true)
+      end
+
+      it "keeps the agreed price when the offer costs more" do
+        code = create(:percentage_offer_code, user: seller, products: [product], amount_percentage: 20)
+        params = base_params.deep_merge(purchase: { perceived_price_cents: 500 }, restart_without_charge: true)
+        service = described_class.new(subscription:, product:, params:, buyer:, accepted_offer_code: code)
+        expect(service.send(:updater_service_params)).not_to have_key(:offer_code)
+      end
+
+      it "keeps a fixed plan even when the offer costs less" do
+        subscription.update!(charge_occurrence_count: 4)
+        code = create(:percentage_offer_code, user: seller, products: [product], amount_percentage: 75)
+        params = base_params.deep_merge(purchase: { perceived_price_cents: 500 }, restart_without_charge: true)
+        service = described_class.new(subscription:, product:, params:, buyer:, accepted_offer_code: code)
+        expect(service.send(:updater_service_params)).not_to have_key(:offer_code)
+      end
+
+      it "applies an offer below the agreed price" do
+        code = create(:percentage_offer_code, user: seller, products: [product], amount_percentage: 75)
+        params = base_params.deep_merge(purchase: { perceived_price_cents: 250 }, restart_without_charge: true)
+        service = described_class.new(subscription:, product:, params:, buyer:, accepted_offer_code: code)
+        expect(service.send(:updater_service_params)[:offer_code]).to eq(code)
+      end
+    end
+
     describe "delegation to UpdaterService" do
       let!(:subscription) do
         create_subscription_for_product(

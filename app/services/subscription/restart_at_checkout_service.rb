@@ -49,11 +49,12 @@ class Subscription::RestartAtCheckoutService
       original_discount = subscription.original_purchase.purchase_offer_code_discount
       new_discount_code = params.dig(:purchase, :discount_code)
       allocation_offer_code_id = params.dig(:once_per_cart_discount_allocation, :offer_code_id)
+      verify_restart_price = params[:restart_without_charge] || params[:restart_charge_cents].present?
       new_offer_code = if new_discount_code.present?
         product.find_offer_code(code: new_discount_code.downcase.strip)
       elsif allocation_offer_code_id.present?
         OfferCode.find_by(id: allocation_offer_code_id)
-      else
+      elsif @accepted_offer_code && !(verify_restart_price && original_discount.blank? && keep_price_over_offer?(perceived_price_cents))
         @accepted_offer_code
       end
 
@@ -64,7 +65,7 @@ class Subscription::RestartAtCheckoutService
         perceived_price_cents: perceived_price_cents,
         # Checkout quotes a restart price only for a trial product. Without that quote it shows the list price,
         # so the updater must not check the kept fixed price or a $0 restart against it.
-        verify_restart_price: params[:restart_without_charge] || params[:restart_charge_cents].present?,
+        verify_restart_price:,
         perceived_upgrade_price_cents: params[:restart_without_charge] ? 0 : params[:restart_charge_cents] || perceived_price_cents,
         quantity: requested_quantity || subscription.original_purchase.quantity,
         use_existing_card: use_existing_card?,
@@ -85,6 +86,16 @@ class Subscription::RestartAtCheckoutService
         submitted_pre_discount_price_cents: params[:submitted_pre_discount_price_cents],
         once_per_cart_discount_allocation: params[:once_per_cart_discount_allocation],
       }.compact
+    end
+
+    # Checkout still sends the accepted offer for validation when the member keeps a better price.
+    def keep_price_over_offer?(perceived_price_cents)
+      return true if subscription.has_fixed_length?
+      return false if product.is_tiered_membership?
+      return false if requested_quantity && requested_quantity != subscription.original_purchase.quantity
+      return false if params[:price_id].present? && params[:price_id] != subscription.price&.external_id
+
+      perceived_price_cents >= subscription.current_subscription_price_cents(authenticated_offer_code_buyer: buyer)
     end
 
     # Checkout (Order::CreateService#build_purchase_params) sends the chosen quantity inside

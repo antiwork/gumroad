@@ -160,6 +160,38 @@ describe("freeTrialChanges", () => {
     expect(getDiscountedPrice({ ...cart, isGift: true }, covered).price).toBe(2000);
   });
 
+  it.each([
+    { percent: 20, payments: null, expected: 1000 },
+    { percent: 75, payments: null, expected: 500 },
+    { percent: 75, payments: 2, expected: 1000 },
+  ])(
+    "keeps the better restart price for a $percent% cross-sell with $payments payments left",
+    ({ percent, payments, expected }) => {
+      const offered = {
+        ...item,
+        product: {
+          ...product,
+          restart_without_charge: true,
+          restart_schedule: {
+            current_price_cents: 1000,
+            payments_left: payments,
+            next_charge_at: null,
+            last_charge_at: null,
+          },
+        },
+        accepted_offer: {
+          id: "offer",
+          discount: { type: "percent" as const, percents: percent, ...discountConditions },
+        },
+      };
+      const cart = { items: [offered], discountCodes: [] };
+      const quote = getDiscountedPrice(cart, offered);
+      expect(quote.price).toBe(expected);
+      expect(quote.discount?.type).toBe(expected === 500 ? "cross-sell" : undefined);
+      expect(getDiscountedPrice({ ...cart, isGift: true }, offered).price).toBe(2000 * (1 - percent / 100));
+    },
+  );
+
   it("compares a custom price after the discount only when restarting the same plan", () => {
     const schedule = { payments_left: null, next_charge_at: "2026-04-23T12:00:00Z", last_charge_at: null };
     const changed = {
