@@ -604,6 +604,8 @@ class LinksController < ApplicationController
           :tags,
           :section_ids,
           :availabilities,
+          :weekly_availability_rules,
+          :closed_weekly_dates,
           :custom_domain,
           :rich_content,
           :files,
@@ -761,6 +763,8 @@ class LinksController < ApplicationController
         update_removed_file_attributes
         update_custom_domain
         update_availabilities
+        update_weekly_availability_rules
+        update_closed_weekly_dates
         update_call_limitation_info
         update_installment_plan
         update_default_offer_code
@@ -2403,6 +2407,7 @@ class LinksController < ApplicationController
 
     def update_availabilities
       return unless @product.native_type == Link::NATIVE_TYPE_CALL
+      return unless product_permitted_params.key?(:availabilities)
 
       existing_availabilities = @product.call_availabilities
       availabilities_to_keep = []
@@ -2414,8 +2419,54 @@ class LinksController < ApplicationController
       (existing_availabilities - availabilities_to_keep).each(&:destroy!)
     end
 
+    def update_weekly_availability_rules
+      return unless @product.native_type == Link::NATIVE_TYPE_CALL
+      return unless product_permitted_params.key?(:weekly_availability_rules)
+
+      desired = product_permitted_params[:weekly_availability_rules].map do |rule|
+        day_of_week = rule[:day_of_week].to_s
+        unless day_of_week.match?(/\A[0-6]\z/)
+          @product.errors.add(:base, "Choose a weekday for every weekly interval")
+          raise Link::LinkInvalid
+        end
+        [day_of_week, rule[:start_time], rule[:end_time]]
+      end.uniq.sort_by { _1.map(&:to_s) }
+      existing = @product.call_availability_rules.pluck(:day_of_week, :start_time, :end_time)
+        .map { |day_of_week, start_time, end_time| [day_of_week.to_s, start_time, end_time] }
+        .sort_by { _1.map(&:to_s) }
+      return if desired == existing
+
+      @product.call_availability_rules.destroy_all
+      desired.each do |day_of_week, start_time, end_time|
+        @product.call_availability_rules.create!(day_of_week:, start_time:, end_time:)
+      end
+    end
+
+    def update_closed_weekly_dates
+      return unless @product.native_type == Link::NATIVE_TYPE_CALL
+      return unless product_permitted_params.key?(:closed_weekly_dates)
+
+      desired = product_permitted_params[:closed_weekly_dates].map do |value|
+        date = Date.iso8601(value.to_s)
+        raise Date::Error unless value.to_s == date.iso8601
+
+        date.iso8601
+      rescue Date::Error
+        @product.errors.add(:base, "Choose a valid closed date")
+        raise Link::LinkInvalid
+      end.uniq
+      existing = @product.call_availability_exceptions.pluck(:date).map(&:iso8601)
+      return if desired.sort_by(&:to_s) == existing.sort
+
+      @product.call_availability_exceptions.destroy_all
+      desired.each do |date|
+        @product.call_availability_exceptions.create!(date:)
+      end
+    end
+
     def update_call_limitation_info
       return unless @product.native_type == Link::NATIVE_TYPE_CALL
+      return unless product_permitted_params.key?(:call_limitation_info)
 
       @product.call_limitation_info.update!(product_permitted_params[:call_limitation_info])
     end
