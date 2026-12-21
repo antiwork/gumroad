@@ -114,7 +114,7 @@ class LibraryPresenter
 
     purchases = logged_in_user.purchases.visible_in_library
       .by_external_ids(external_ids)
-      .includes(:subscription, :seller, link: { alive_third_party_analytics: [] })
+      .includes(:subscription, :seller, link: [:user, :alive_third_party_analytics])
     purchases = purchases.reject { |purchase| purchase.link.is_recurring_billing && purchase.subscription && !purchase.subscription.grant_access_to_product? }
     universal_analytics_user_ids = universal_analytics_user_ids(purchases.map { _1.link.user_id })
 
@@ -483,6 +483,8 @@ class LibraryPresenter
     end
 
     def third_party_analytics?(product, universal_analytics_user_ids)
+      return false unless product.user
+
       product.alive_third_party_analytics.any? { |a| a.location == "receipt" || a.location == "all" } ||
         universal_analytics_user_ids.include?(product.user_id)
     end

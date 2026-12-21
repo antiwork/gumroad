@@ -1611,6 +1611,13 @@ describe LibraryPresenter do
     end
 
     describe "has_third_party_analytics" do
+      it "skips receipt analytics for a product without a seller" do
+        create(:third_party_analytic, user: creator, link: product, location: "receipt", analytics_code: "<script>test</script>")
+        purchase.link.update_column(:user_id, nil)
+
+        expect(receipt_purchases([purchase.external_id]).first[:has_third_party_analytics]).to eq(false)
+      end
+
       it "detects product-level receipt analytics" do
         create(:third_party_analytic, user: creator, link: product, location: "receipt", analytics_code: "<script>test</script>")
 
