@@ -2054,9 +2054,12 @@ module Mcp
 
       def tool_get_draft_email(args)
         require_scopes!(:edit_emails, :account)
-        # list_emails hands out the ids of scheduled and sent emails too, so this reads any of them.
+        # list_emails hands out the ids of scheduled and sent emails too, and list_workflows the ids of
+        # workflow emails, so this reads any of them.
         email = find_email!(args["id"])
-        { email: email_payload(email).merge(body: email.message) }
+        payload = email_payload(email).merge(body: email.message)
+        payload.merge!(workflow_id: email.workflow.external_id, edit_url: workflow_edit_link(email.workflow)) if email.workflow
+        { email: payload }
       end
 
       def tool_create_draft_email(args)
@@ -2098,7 +2101,7 @@ module Mcp
       end
 
       def find_email!(id, lock: false)
-        email = Installment.owned_by_seller(user).alive.not_workflow_installment.lock(lock).find_by_external_id(id)
+        email = Installment.owned_by_seller(user).alive.lock(lock).find_by_external_id(id)
         raise ToolError, "The email was not found." unless email
 
         email
@@ -2106,6 +2109,7 @@ module Mcp
 
       def find_draft_email!(id, lock: false)
         email = find_email!(id, lock:)
+        raise ToolError, "This email belongs to a workflow. Change it in Gumroad from the edit_url in get_draft_email." if email.workflow_id
         raise ToolError, "This email is #{email.display_type}. Change it in Gumroad." unless email.display_type == Installment::DRAFT
 
         email
@@ -2224,8 +2228,12 @@ module Mcp
             rule = email.installment_rule
             { id: email.external_id, subject: email.name, delay_amount: rule&.displayable_time_duration, delay_unit: rule&.time_period }
           end,
-          edit_url: Rails.application.routes.url_helpers.workflow_emails_url(workflow.external_id, host: UrlService.domain_with_protocol)
+          edit_url: workflow_edit_link(workflow)
         }
+      end
+
+      def workflow_edit_link(workflow)
+        Rails.application.routes.url_helpers.workflow_emails_url(workflow.external_id, host: UrlService.domain_with_protocol)
       end
 
       def find_discount_code!(args)
