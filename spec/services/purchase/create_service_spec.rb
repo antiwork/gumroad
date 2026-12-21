@@ -5552,7 +5552,7 @@ describe Purchase::CreateService, :vcr do
 
           purchase, error = Purchase::CreateService.new(product: membership_product, params: guest).perform
 
-          expect(error).to include("Check the updated price")
+          expect(error).to eq("The free trial isn't available with this email. Go back to checkout to see your price.")
           expect(purchase.error_code).to eq(PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED)
         end
 
