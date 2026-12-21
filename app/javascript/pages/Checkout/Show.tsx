@@ -509,7 +509,7 @@ const CheckoutIndexPage = () => {
           customFields: custom_fields,
         })),
         testPurchase: user ? item.product.creator.id === user.id : false,
-        requirePayment: noChargeToday(item, state) && price > 0,
+        requirePayment: noChargeToday(item, state) && item.product.restart_schedule?.payments_left !== 0 && price > 0,
         quantity: item.quantity,
         hasFreeTrial: !state.isGift && !!item.product.free_trial,
         restartWithoutCharge: !item.product.free_trial && noChargeToday(item, state),
@@ -527,6 +527,9 @@ const CheckoutIndexPage = () => {
           ? { numberOfInstallments: item.product.installment_plan.number_of_installments }
           : null,
         durationInMonths: item.product.duration_in_months,
+        ...(noChargeToday(item, state) && item.product.restart_schedule
+          ? { restartSchedule: item.product.restart_schedule }
+          : {}),
         recurrence: item.recurrence,
         forceNewSubscription: item.force_new_subscription,
         recommended_by: item.recommended_by,

@@ -80,7 +80,10 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
   // Memberships with a fixed duration stop billing on their own after the configured number of
   // months, so the agreement on the sheet is bounded by an end date rather than described as
   // billing until the buyer cancels.
-  const totalBillingCycles = item.durationInMonths != null ? Math.ceil(item.durationInMonths / months) : null;
+  const totalBillingCycles =
+    item.restartSchedule?.payments_left ??
+    (item.durationInMonths != null ? Math.ceil(item.durationInMonths / months) : null);
+  if (totalBillingCycles === 0) return null;
 
   // Single-cycle purchases are one-time Apple Pay requests unless a later off-session charge
   // still needs Apple's durable merchant token (free trials and subscription payment updates).
@@ -95,7 +98,9 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
   }
 
   let recurringPaymentEndDate: Date | undefined;
-  if (totalBillingCycles != null && totalBillingCycles > 1) {
+  if (item.restartSchedule?.last_charge_at) {
+    recurringPaymentEndDate = new Date(item.restartSchedule.last_charge_at);
+  } else if (totalBillingCycles != null && totalBillingCycles > 1) {
     // The last charge happens one interval before the total duration elapses (the first charge is
     // today), so the agreement ends after (cycles - 1) further intervals.
     recurringPaymentEndDate = addMonthsClamped(new Date(), (totalBillingCycles - 1) * months);

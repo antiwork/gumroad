@@ -244,6 +244,7 @@ export type Product = {
   requirePayment: boolean;
   hasFreeTrial: boolean;
   restartWithoutCharge?: boolean;
+  restartSchedule?: { payments_left: number; last_charge_at: string | null };
   hasTippingEnabled: boolean;
   isPreorder: boolean;
   canGift: boolean;

@@ -45,6 +45,7 @@ export type Product = {
   restart_without_charge?: boolean;
   restart_credit_cents?: number | undefined;
   restart_previous_price_cents?: number | undefined;
+  restart_schedule?: { payments_left: number; last_charge_at: string | null } | undefined;
   // Either an SKU or a variant from the user's first alive variant_category
   options: (Option & { upsell_offered_variant_id: string | null })[];
   recurrences: Recurrences | null;
@@ -204,7 +205,9 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
       saved.free_trial?.duration.unit === item.product.free_trial?.duration.unit &&
       !!saved.restart_without_charge === !!item.product.restart_without_charge &&
       saved.restart_credit_cents === item.product.restart_credit_cents &&
-      saved.restart_previous_price_cents === item.product.restart_previous_price_cents
+      saved.restart_previous_price_cents === item.product.restart_previous_price_cents &&
+      saved.restart_schedule?.payments_left === item.product.restart_schedule?.payments_left &&
+      saved.restart_schedule?.last_charge_at === item.product.restart_schedule?.last_charge_at
     )
       return item;
     return {
@@ -215,6 +218,7 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
         restart_without_charge: !!saved.restart_without_charge,
         restart_credit_cents: saved.restart_credit_cents,
         restart_previous_price_cents: saved.restart_previous_price_cents,
+        restart_schedule: saved.restart_schedule,
       },
     };
   });
@@ -260,6 +264,7 @@ export const cartItemsForRetry = (lines: { item: CartItem; result: LineItemResul
               restart_without_charge: !!item.product.restart_without_charge,
               restart_credit_cents: item.product.restart_credit_cents,
               restart_previous_price_cents: item.product.restart_previous_price_cents,
+              restart_schedule: item.product.restart_schedule,
             }
           : (updated?.product ?? item.product),
       quantity: updated?.quantity || item.quantity,

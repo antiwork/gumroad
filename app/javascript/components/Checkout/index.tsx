@@ -1495,9 +1495,13 @@ const CartItemComponent = ({
             </span>
           );
         })()}
-        {(item.product.restart_without_charge || discount.deferred || discount.planPrice !== undefined) &&
-        !isGift &&
-        item.recurrence ? (
+        {!isGift &&
+        (item.product.restart_without_charge || discount.deferred) &&
+        item.product.restart_schedule?.payments_left === 0 ? (
+          <span className="text-sm">No payments left.</span>
+        ) : (item.product.restart_without_charge || discount.deferred || discount.planPrice !== undefined) &&
+          !isGift &&
+          item.recurrence ? (
           <>
             <span className="text-sm">
               {item.product.restart_without_charge || discount.deferred

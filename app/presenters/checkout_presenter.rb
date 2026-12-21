@@ -159,10 +159,18 @@ class CheckoutPresenter
     force_new_subscription = logged_in_user.present? && ActiveModel::Type::Boolean.new.cast(
       cart_item[:force_new_subscription] || force_new_subscription_product_ids.include?(product.external_id)
     )
+    restart_schedule = nil
     trial_quote = Checkout::FreeTrialEligibility.quote(
       product:, buyer: logged_in_user, email: buyer_email, force_new_subscription:, manage_cookie_verifier:,
       selection: cart_item.slice(:quantity, :price, :recurrence).merge(option_id:)
-    )
+    ) do |subscription|
+      next unless subscription.has_fixed_length?
+
+      restart_schedule = {
+        payments_left: [subscription.remaining_charges_count, 0].max,
+        last_charge_at: subscription.expected_final_charge_time&.iso8601,
+      }
+    end
 
     value = {
       product: {
@@ -239,6 +247,7 @@ class CheckoutPresenter
       recommender_model_name: params[:recommender_model_name],
       accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
     }
+    value[:product][:restart_schedule] = restart_schedule if restart_schedule
     value[:product][:restart_without_charge] = true if trial_quote == :covered
     if trial_quote.is_a?(Checkout::FreeTrialEligibility::Upgrade)
       value[:product][:restart_credit_cents] = trial_quote.credit_cents
