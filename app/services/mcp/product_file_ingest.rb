@@ -271,7 +271,7 @@ module Mcp
       end
 
       def delete_object(key)
-        Aws::S3::Client.new.delete_object(bucket: S3_BUCKET, key:)
+        S3Deleter.delete!([key])
       rescue StandardError => e
         Rails.logger.error("Mcp::ProductFileIngest failed to delete #{key}: #{e.message}")
       end

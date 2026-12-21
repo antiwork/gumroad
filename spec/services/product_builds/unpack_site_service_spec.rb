@@ -571,6 +571,7 @@ describe ProductBuilds::UnpackSiteService do
       end
 
       it "deletes the files it already copied when a later entry cannot be decompressed" do
+        deny_s3_deletes_except_by_s3_deleter
         upload_zip({ "index.html" => "<html></html>", "assets/app.js" => "A" * 4096 }, corrupt_entry: 1)
 
         expect { described_class.perform(build) }.to raise_error(described_class::UnpackError, /could not be read/)
