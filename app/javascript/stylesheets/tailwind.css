@@ -169,7 +169,9 @@
   }
 
   > .video-quality select {
+    background-color: white;
     color: black;
+    color-scheme: light;
   }
 
   > [role="alert"],
