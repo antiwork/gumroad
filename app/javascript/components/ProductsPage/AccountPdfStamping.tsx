@@ -14,6 +14,8 @@ type Page = {
   products_changed: number;
   products_failed: number;
   products_scanned: number;
+  products_queued: number;
+  run_id: string;
   next_cursor: number | null;
 };
 
@@ -31,7 +33,9 @@ export const AccountPdfStamping = () => {
       unstampable_count: 0,
       products_changed: 0,
       products_failed: 0,
+      products_queued: 0,
     };
+    let runId: string | undefined;
     let cursor: number | null = null;
 
     try {
@@ -40,7 +44,7 @@ export const AccountPdfStamping = () => {
           method: "POST",
           url: Routes.products_pdf_stamping_path(),
           accept: "json",
-          data: cursor === null ? {} : { cursor },
+          data: cursor === null ? {} : { cursor, run_id: runId },
         });
         if (!response.ok) throw new ResponseError();
         const page = cast<Page>(await response.json());
@@ -50,6 +54,8 @@ export const AccountPdfStamping = () => {
         totals.unstampable_count += page.unstampable_count;
         totals.products_changed += page.products_changed;
         totals.products_failed += page.products_failed ?? 0;
+        totals.products_queued += page.products_queued ?? 0;
+        runId = page.run_id;
         cursor = page.next_cursor;
       } while (cursor !== null);
 
@@ -57,7 +63,10 @@ export const AccountPdfStamping = () => {
       const result = [
         stamped_count
           ? `You turned on stamping for ${count(stamped_count, "PDF")} in ${count(products_changed, "product")}.`
-          : "No PDFs changed.",
+          : totals.products_queued
+            ? ""
+            : "No PDFs changed.",
+        totals.products_queued ? `We'll update ${count(totals.products_queued, "product")} in the background.` : "",
         already_stamped_count ? `Stamping was already on for ${count(already_stamped_count, "PDF")}.` : "",
         unstampable_count ? `We skipped ${count(unstampable_count, "PDF")} that we can't stamp.` : "",
         products_failed ? `${count(products_failed, "product")} failed to update. Try again to finish.` : "",

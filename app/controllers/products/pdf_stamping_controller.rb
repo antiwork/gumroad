@@ -12,21 +12,30 @@ class Products::PdfStampingController < Sellers::BaseController
       return head :bad_request
     end
 
+    run_id = params[:run_id] || SecureRandom.hex(16)
+    return head :bad_request unless run_id.is_a?(String) && run_id.match?(/\A[0-9a-f]{32}\z/)
+
     products = current_seller.products.visible.not_archived
       .joins(:product_files).merge(ProductFile.alive.pdf)
       .where("links.id > ?", cursor&.to_i || 0)
       .group("links.id").order("links.id ASC").limit(BATCH_SIZE + 1)
-      .select("links.*, COUNT(*) AS pdf_count").to_a
+      .select("links.*, COUNT(*) AS pdf_count, MAX(product_files.id) AS last_pdf_id").to_a
     remaining = PDF_BUDGET
     page = products.first(BATCH_SIZE).take_while.with_index do |product, index|
-      # Keep a product in one transaction, even if it needs a page of its own.
+      # A product must fit on one page or run in the background.
       remaining -= product.pdf_count
       index.zero? || remaining >= 0
     end
-    counts = { stamped_count: 0, already_stamped_count: 0, unstampable_count: 0, products_changed: 0, products_failed: 0 }
+    counts = { stamped_count: 0, already_stamped_count: 0, unstampable_count: 0, products_changed: 0, products_failed: 0, products_queued: 0 }
 
     page.each do |product|
-      result = Product::StampAllPdfs.new(product).perform(account_wide: true)
+      if product.pdf_count > PDF_BUDGET
+        StampProductPdfsJob.perform_async(current_seller.id, product.id, product.last_pdf_id, run_id)
+        counts[:products_queued] += 1
+        next
+      end
+
+      result = Product::StampAllPdfs.new(product).perform(run_id:, through_file_id: product.last_pdf_id)
       counts[:stamped_count] += result.stamped_count
       counts[:already_stamped_count] += result.already_stamped_count
       counts[:unstampable_count] += result.unstampable_count
@@ -37,7 +46,7 @@ class Products::PdfStampingController < Sellers::BaseController
     end
 
     render json: counts.merge(
-      products_scanned: page.size,
+      run_id:, products_scanned: page.size,
       next_cursor: products.size > page.size ? page.last.id : nil,
     )
   end

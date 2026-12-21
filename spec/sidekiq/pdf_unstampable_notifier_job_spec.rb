@@ -16,8 +16,17 @@ describe PdfUnstampableNotifierJob do
       allow(PdfStampingService).to receive(:can_stamp_file?).and_return(false)
 
       expect do
-        products.each { described_class.new.perform(_1.id, false, true, true) }
+        products.each { described_class.new.perform(_1.id, false, true, "same-run") }
       end.to have_enqueued_mail(ContactingCreatorMailer, :account_pdf_stamping_failures).exactly(2).times
+    end
+
+    it "retains the run's summary claim beyond the delivery delay" do
+      product.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true) }
+      allow(PdfStampingService).to receive(:can_stamp_file?).and_return(false)
+
+      described_class.new.perform(product.id, false, true, "large-run")
+
+      expect($redis.ttl(RedisKey.pdf_stamping_summary(product.user_id, "large-run"))).to be > described_class::SUMMARY_DELAY.to_i
     end
 
     it "does not notify seller if a pdf is stampable" do

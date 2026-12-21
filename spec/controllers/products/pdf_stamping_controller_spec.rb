@@ -58,6 +58,34 @@ describe Products::PdfStampingController, type: :controller do
     expect(second_pdf.reload.pdf_stamp_enabled?).to be(false)
   end
 
+  it "queues an oversized product separately and leaves later uploads alone" do
+    stub_const("Products::PdfStampingController::PDF_BUDGET", 1)
+    extra_pdf = create(:readable_document, link: first_product, stampable_pdf: true)
+
+    post :create, as: :json
+
+    expect(response.parsed_body).to include("products_queued" => 1, "stamped_count" => 0, "next_cursor" => first_product.id)
+    expect(first_pdf.reload.pdf_stamp_enabled?).to be(false)
+    new_pdf = create(:readable_document, link: first_product, stampable_pdf: true)
+    StampProductPdfsJob.drain
+    expect(first_pdf.reload.pdf_stamp_enabled?).to be(true)
+    expect(extra_pdf.reload.pdf_stamp_enabled?).to be(true)
+    expect(new_pdf.reload.pdf_stamp_enabled?).to be(false)
+    expect(second_pdf.reload.pdf_stamp_enabled?).to be(false)
+    expect(PdfUnstampableNotifierJob.jobs.map { _1["args"].first }).to eq([first_product.id])
+  end
+
+  it "keeps the same summary across pages" do
+    stub_const("Products::PdfStampingController::BATCH_SIZE", 1)
+    post :create, as: :json
+    page = response.parsed_body
+    expect(page["run_id"]).to be_present
+
+    post :create, params: { cursor: page["next_cursor"], run_id: page["run_id"] }, as: :json
+
+    expect(PdfUnstampableNotifierJob.jobs.map { _1["args"].last }).to eq([page["run_id"], page["run_id"]])
+  end
+
   it "starts a new page before the next product would exceed the PDF budget" do
     stub_const("Products::PdfStampingController::PDF_BUDGET", 2)
     extra_pdf = create(:readable_document, link: first_product, stampable_pdf: true)

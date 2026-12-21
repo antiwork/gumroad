@@ -20,7 +20,7 @@ class Product::StampAllPdfs
     @product = product
   end
 
-  def perform(account_wide: false)
+  def perform(run_id: nil, through_file_id: nil)
     result = nil
 
     ActiveRecord::Base.transaction do
@@ -29,7 +29,9 @@ class Product::StampAllPdfs
         already_stamped_files = []
         unstampable_count = 0
 
-        @product.product_files.alive.pdf.in_order.each do |file|
+        files = @product.product_files.alive.pdf.in_order
+        files = files.where(id: ..through_file_id) if through_file_id
+        files.each do |file|
           if file.pdf_stamp_enabled?
             already_stamped_files << file
           elsif file.cannot_be_stamped?
@@ -48,7 +50,7 @@ class Product::StampAllPdfs
           # Enqueue before commit: a Redis failure rolls the flag updates back, so a retry can
           # still request the backfill. The delay lets the committed rows reach replicas.
           args = [@product.id, false, true]
-          args << true if account_wide
+          args << run_id if run_id
           PdfUnstampableNotifierJob.perform_in(NOTIFIER_DELAY, *args)
         end
       end

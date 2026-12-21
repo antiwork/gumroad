@@ -50,8 +50,22 @@ const openConfirmation = async () => {
 
 it("follows the server cursor and reports counts from every product page", async () => {
   state.responses.push(
-    { stamped_count: 2, already_stamped_count: 1, unstampable_count: 1, products_changed: 1, next_cursor: 42 },
-    { stamped_count: 1, already_stamped_count: 2, unstampable_count: 0, products_changed: 1, next_cursor: null },
+    {
+      stamped_count: 2,
+      already_stamped_count: 1,
+      unstampable_count: 1,
+      products_changed: 1,
+      run_id: "same-run",
+      next_cursor: 42,
+    },
+    {
+      stamped_count: 1,
+      already_stamped_count: 2,
+      unstampable_count: 0,
+      products_changed: 1,
+      products_queued: 1,
+      next_cursor: null,
+    },
   );
 
   fireEvent.click(await openConfirmation());
@@ -59,10 +73,11 @@ it("follows the server cursor and reports counts from every product page", async
   await waitFor(() => expect(state.requests).toHaveLength(2));
   expect(state.requests).toEqual([
     { method: "POST", url: "/products/pdf_stamping", accept: "json", data: {} },
-    { method: "POST", url: "/products/pdf_stamping", accept: "json", data: { cursor: 42 } },
+    { method: "POST", url: "/products/pdf_stamping", accept: "json", data: { cursor: 42, run_id: "same-run" } },
   ]);
   await waitFor(() => expect(state.alerts).toHaveLength(1));
   expect(state.alerts[0]?.message).toContain("3 PDFs in 2 products");
+  expect(state.alerts[0]?.message).toContain("1 product in the background");
   expect(state.alerts[0]?.message).toContain("Stamping was already on for 3 PDFs. We skipped 1 PDF");
 });
 
