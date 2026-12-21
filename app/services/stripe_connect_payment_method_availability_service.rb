@@ -35,6 +35,7 @@ class StripeConnectPaymentMethodAvailabilityService
     "upi" => "upi_payments",
     "pix" => "pix_payments",
     "blik" => "blik_payments",
+    "multibanco" => "multibanco_payments",
     "mb_way" => "mb_way_payments",
     "sepa_debit" => "sepa_debit_payments",
     # Alipay's account gate lives in the resolver (US-based accounts only, because this lane's

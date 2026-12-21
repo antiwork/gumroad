@@ -4121,6 +4121,20 @@ describe("paymentMethodTypesForMountCurrency", () => {
     expect(paymentMethodTypesForMountCurrency(listedEur, "cad", null)).toEqual(["card", "link"]);
   });
 
+  it("keeps Multibanco only on EUR and inside its voucher amount window", () => {
+    const multibanco = {
+      payment_method_types: ["card", "link", "multibanco"],
+      payment_method_min_amount_cents: { multibanco: 50 },
+      payment_method_max_amount_cents: { multibanco: 99_999_00 },
+    };
+
+    expect(paymentMethodTypesForMountCurrency(multibanco, "eur", 49)).toEqual(["card", "link"]);
+    expect(paymentMethodTypesForMountCurrency(multibanco, "eur", 50)).toEqual(["card", "link", "multibanco"]);
+    expect(paymentMethodTypesForMountCurrency(multibanco, "eur", 99_999_00)).toEqual(["card", "link", "multibanco"]);
+    expect(paymentMethodTypesForMountCurrency(multibanco, "eur", 99_999_01)).toEqual(["card", "link"]);
+    expect(paymentMethodTypesForMountCurrency(multibanco, "usd", null)).toEqual(["card", "link"]);
+  });
+
   it("adds UPI only after an INR remount and drops Cash App", () => {
     const usdMount = {
       payment_method_types: ["card", "link", "cashapp"],

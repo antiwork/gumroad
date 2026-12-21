@@ -234,6 +234,7 @@ class Checkout::StripePaymentPresenter
         cart_total_usd_cents: items.all? { _1[:product_currency] == Currency::USD } ? items.sum { _1[:price_cents].to_i * (_1[:quantity] || 1).to_i } : nil,
         # Only the narrow registration shape may use the recurring client-confirm lane.
         recurring_upi_registration: recurring_upi_registration_shape?(items),
+        limited_inventory: items.any? { _1[:limited_inventory] },
       )
     end
 
@@ -354,10 +355,12 @@ class Checkout::StripePaymentPresenter
         payment_method_max_amount_cents: {
           Checkout::PaymentMethodResolver::UPI_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::UPI_MAX_INR_CENTS,
           Checkout::PaymentMethodResolver::KLARNA_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::KLARNA_MAX_USD_CHARGE_CENTS,
+          Checkout::PaymentMethodResolver::MULTIBANCO_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MULTIBANCO_MAX_EUR_CHARGE_CENTS,
           Checkout::PaymentMethodResolver::MB_WAY_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MB_WAY_MAX_EUR_CHARGE_CENTS,
         },
         payment_method_min_amount_cents: {
           Checkout::PaymentMethodResolver::KLARNA_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::KLARNA_MIN_USD_CHARGE_CENTS,
+          Checkout::PaymentMethodResolver::MULTIBANCO_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MULTIBANCO_MIN_EUR_CHARGE_CENTS,
           Checkout::PaymentMethodResolver::MB_WAY_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MB_WAY_MIN_EUR_CHARGE_CENTS,
         },
         payment_method_list_token: issued_payment_method_list_token(
@@ -677,13 +680,15 @@ class Checkout::StripePaymentPresenter
           exchange_rate: listed_exchange_rate_for(product.price_currency_type),
           ppp_discounted: product.ppp_details(ip).present?,
           has_customizable_price: cart_line_buyer_can_name_price?(cart_product)
-        )
+        ).merge(limited_inventory: product.inventory_limited?)
       end
     end
 
     def add_product_items
       seller_ids = add_products.filter_map { _1.dig(:product, :creator, :id) }.uniq
       sellers_by_external_id = User.where(external_id: seller_ids).index_by(&:external_id)
+
+      products_by_external_id = Link.by_external_ids(add_products.filter_map { _1.dig(:product, :id) }).index_by(&:external_id)
 
       add_products.map do |checkout_product|
         product = checkout_product[:product]
@@ -705,7 +710,7 @@ class Checkout::StripePaymentPresenter
           exchange_rate: product[:exchange_rate],
           ppp_discounted: product[:ppp_details].present?,
           has_customizable_price: buyer_can_name_price?(checkout_product)
-        )
+        ).merge(limited_inventory: products_by_external_id[product[:id]]&.inventory_limited? != false)
       end
     end
 

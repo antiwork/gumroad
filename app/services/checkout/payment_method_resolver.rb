@@ -13,9 +13,9 @@
 class Checkout::PaymentMethodResolver
   # Buyer-present single-seller dynamic set. Apple Pay / Google Pay ride on "card" in the Payment
   # Element, so they are not separate types here.
-  ONE_TIME_PAYMENT_METHOD_TYPES = %w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik mb_way cashapp us_bank_account alipay].freeze
+  ONE_TIME_PAYMENT_METHOD_TYPES = %w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik multibanco mb_way cashapp us_bank_account alipay].freeze
   # Dropped on the general recurring lifecycle:
-  #   - afterpay_clearpay, affirm, upi: buyer-present only. The narrowly scoped UPI Autopay
+  #   - afterpay_clearpay, affirm, upi, multibanco: buyer-present only. The narrowly scoped UPI Autopay
   #     registration path below replaces this set with card + UPI.
   #   - ideal, bancontact, pix, blik: one-shot bank approvals with no stored mandate. Re-billing
   #     iDEAL/Bancontact needs a SEPA Direct Debit mandate we don't collect; Pix cannot re-bill;
@@ -23,7 +23,7 @@ class Checkout::PaymentMethodResolver
   #     separate mandate flow we do not build).
   #   - alipay: Stripe gates recurring Alipay behind approval and excludes it from subscription mode.
   #   - klarna: a launch decision, not a capability limit (gumroad-private#933).
-  RECURRING_INELIGIBLE_PAYMENT_METHOD_TYPES = %w[afterpay_clearpay affirm upi pix blik mb_way klarna alipay ideal bancontact].freeze
+  RECURRING_INELIGIBLE_PAYMENT_METHOD_TYPES = %w[afterpay_clearpay affirm upi pix blik multibanco mb_way klarna alipay ideal bancontact].freeze
   # Always-on for the client-confirmed path; cashapp is still region-gated below. Everything else is
   # flag-gated instead: the forced-currency methods (LOCAL_METHOD_LAUNCH_FEATURES on
   # Checkout::BuyerCurrencyEligibility), Klarna and Alipay (KLARNA_/ALIPAY_LAUNCH_FEATURE). SEPA is
@@ -77,9 +77,8 @@ class Checkout::PaymentMethodResolver
   # Polish buyers on PLN PaymentIntents only — BLIK runs inside Polish banks' apps, and Stripe
   # lists Poland as its only customer country. Unknown GeoIP fails safe.
   PL_LOCKED_PAYMENT_METHOD_TYPES = %w[blik].freeze
-  # Stripe offers MB WAY to customers in Portugal only, even though other euro-area
-  # buyers also pay in EUR. An unknown GeoIP must not offer this method.
-  PT_LOCKED_PAYMENT_METHOD_TYPES = %w[mb_way].freeze
+  # Multibanco vouchers can be used only by customers in Portugal. Unknown GeoIP fails safe.
+  PT_LOCKED_PAYMENT_METHOD_TYPES = %w[multibanco mb_way].freeze
   # Withheld from buyers GeoIP places outside the eurozone. Offering one mounts the whole Element in
   # EUR, so card and Link are billed in EUR too, a currency the product page never showed them.
   EUR_LOCKED_PAYMENT_METHOD_TYPES = %w[ideal bancontact].freeze
@@ -94,6 +93,9 @@ class Checkout::PaymentMethodResolver
   # surfaces through payment_intent.payment_failed like any other decline.
   PIX_MIN_BRL_CHARGE_CENTS = 50
   PIX_MAX_USD_CHARGE_CENTS = 3_000_00
+  MULTIBANCO_PAYMENT_METHOD_TYPE = "multibanco"
+  MULTIBANCO_MIN_EUR_CHARGE_CENTS = 50
+  MULTIBANCO_MAX_EUR_CHARGE_CENTS = 99_999_00
   MB_WAY_PAYMENT_METHOD_TYPE = "mb_way"
   MB_WAY_MIN_EUR_CHARGE_CENTS = 50
   MB_WAY_MAX_EUR_CHARGE_CENTS = 5_000_00
@@ -166,7 +168,7 @@ class Checkout::PaymentMethodResolver
   # intent's FINAL amount, which can drift out of it after the Element mounts — that is
   # Order::PreparePaymentIntentService#block_klarna_final_amount_outside_window's job, not this
   # input's.
-  def initialize(sellers:, recurring: false, commission: false, setup_for_future: false, buyer_country: nil, ppp_discounted: false, cart_product_currency: nil, cart_total_usd_cents: nil, recurring_upi_registration: false)
+  def initialize(sellers:, recurring: false, commission: false, setup_for_future: false, buyer_country: nil, ppp_discounted: false, cart_product_currency: nil, cart_total_usd_cents: nil, recurring_upi_registration: false, limited_inventory: false)
     @sellers = sellers
     @recurring = recurring
     @commission = commission
@@ -176,6 +178,7 @@ class Checkout::PaymentMethodResolver
     @cart_product_currency = cart_product_currency
     @cart_total_usd_cents = cart_total_usd_cents
     @recurring_upi_registration = recurring_upi_registration
+    @limited_inventory = limited_inventory
   end
 
   def resolve
@@ -204,7 +207,7 @@ class Checkout::PaymentMethodResolver
   end
 
   private
-    attr_reader :sellers, :recurring, :commission, :setup_for_future, :buyer_country, :ppp_discounted, :cart_product_currency, :cart_total_usd_cents, :recurring_upi_registration
+    attr_reader :sellers, :recurring, :commission, :setup_for_future, :buyer_country, :ppp_discounted, :cart_product_currency, :cart_total_usd_cents, :recurring_upi_registration, :limited_inventory
 
     # The client-confirm cart-shape gates, including the narrow recurring UPI exception, are applied
     # as an ordered set of reasons so a blocked cart records *why* it stayed on Lane A.
@@ -233,6 +236,9 @@ class Checkout::PaymentMethodResolver
 
       methods = ONE_TIME_PAYMENT_METHOD_TYPES
       methods -= RECURRING_INELIGIBLE_PAYMENT_METHOD_TYPES if recurring
+      # An unpaid Multibanco voucher holds its purchase in_progress for up to 7 days, and
+      # in_progress purchases count against a sales cap, so capped carts never offer it.
+      methods -= [MULTIBANCO_PAYMENT_METHOD_TYPE] if limited_inventory
       methods
     end
 

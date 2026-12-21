@@ -27,6 +27,8 @@ class CardType
   # BLIK, Poland's bank-app scheme: the buyer types a six-digit code from their banking app and
   # approves the charge there. No card brand exists on Gumroad's side.
   BLIK = "blik"
+  # Portuguese bank voucher paid outside checkout.
+  MULTIBANCO = "multibanco"
   # Portuguese wallet approved in the buyer's MB WAY app.
   MB_WAY = "mb_way"
   # Bancontact, the debit-card scheme almost every Belgian bank issues. The buyer approves the

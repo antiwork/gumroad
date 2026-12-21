@@ -24,7 +24,7 @@ describe Checkout::PaymentMethodResolver do
 
       it "resolves the full inline dynamic method set as eligible" do
         expect(resolve.eligible_payment_method_types)
-          .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik mb_way cashapp us_bank_account alipay])
+          .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik multibanco mb_way cashapp us_bank_account alipay])
       end
 
       it "enables the launched methods on Stripe for a US buyer, gating the rest behind later units" do
@@ -112,7 +112,7 @@ describe Checkout::PaymentMethodResolver do
 
         it "keeps the eligible policy set unchanged — the flag only widens the launched set" do
           expect(resolve(buyer_country: "US", cart_total_usd_cents: 10_00).eligible_payment_method_types)
-            .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik mb_way cashapp us_bank_account alipay])
+            .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik multibanco mb_way cashapp us_bank_account alipay])
         end
 
         it "drops Klarna for a non-US buyer — v1 offers it on the USD lane to US buyers only" do
@@ -237,7 +237,7 @@ describe Checkout::PaymentMethodResolver do
 
         it "keeps the eligible policy set unchanged — the flag only widens the launched set" do
           expect(resolve(buyer_country: "US").eligible_payment_method_types)
-            .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik mb_way cashapp us_bank_account alipay])
+            .to eq(%w[card link klarna afterpay_clearpay affirm ideal bancontact upi pix blik multibanco mb_way cashapp us_bank_account alipay])
         end
 
         it "offers Alipay to a non-US buyer — unlike Klarna it carries no buyer-country lock, and most of the target cohort buys from outside mainland China" do
@@ -548,6 +548,38 @@ describe Checkout::PaymentMethodResolver do
           allow(Checkout::BuyerCurrencyEligibility).to receive(:stripe_test_mode?).and_return(false)
 
           expect(resolve(buyer_country: "PL", cart_product_currency: "pln").payment_method_types).not_to include("blik")
+        end
+
+        it "offers Multibanco only to Portuguese buyers on EUR carts with its own launch flag" do
+          allow(Checkout::BuyerCurrencyEligibility).to receive(:stripe_test_mode?).and_return(false)
+          Feature.activate_user(:checkout_local_method_multibanco, seller)
+
+          expect(resolve(buyer_country: "PT", cart_product_currency: "eur").payment_method_types).to include("multibanco")
+          expect(resolve(buyer_country: "ES", cart_product_currency: "eur").payment_method_types).not_to include("multibanco")
+          expect(resolve(buyer_country: nil, cart_product_currency: "eur").payment_method_types).not_to include("multibanco")
+          expect(resolve(buyer_country: "PT", cart_product_currency: "usd").payment_method_types).not_to include("multibanco")
+        end
+
+        it "keeps Multibanco on a PPP-discounted Portuguese EUR checkout" do
+          allow(Checkout::BuyerCurrencyEligibility).to receive(:stripe_test_mode?).and_return(false)
+          Feature.activate_user(:checkout_local_method_multibanco, seller)
+
+          expect(resolve(buyer_country: "PT", cart_product_currency: "eur", ppp_discounted: true).payment_method_types).to include("multibanco")
+        end
+
+        it "keeps Multibanco off a cart with a capped product, where an unpaid voucher would hold stock for 7 days" do
+          allow(Checkout::BuyerCurrencyEligibility).to receive(:stripe_test_mode?).and_return(false)
+          Feature.activate_user(:checkout_local_method_multibanco, seller)
+
+          methods = resolve(buyer_country: "PT", cart_product_currency: "eur", limited_inventory: true).payment_method_types
+          expect(methods).to include("card")
+          expect(methods).not_to include("multibanco")
+        end
+
+        it "keeps Multibanco off when its launch flag is off" do
+          allow(Checkout::BuyerCurrencyEligibility).to receive(:stripe_test_mode?).and_return(false)
+
+          expect(resolve(buyer_country: "PT", cart_product_currency: "eur").payment_method_types).not_to include("multibanco")
         end
 
         it "offers MB WAY only to a Portuguese buyer on a EUR cart in test mode" do

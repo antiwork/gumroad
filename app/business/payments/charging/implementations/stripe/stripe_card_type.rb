@@ -27,6 +27,7 @@ class StripeCardType
     "ideal" => CardType::IDEAL,
     "pix" => CardType::PIX,
     "blik" => CardType::BLIK,
+    "multibanco" => CardType::MULTIBANCO,
     "mb_way" => CardType::MB_WAY,
     "bancontact" => CardType::BANCONTACT,
     # Klarna reports itself the same way (payment_method_details.type == "klarna"). Every

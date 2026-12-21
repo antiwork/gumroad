@@ -83,6 +83,20 @@ describe StripeConnectPaymentMethodAvailabilityService do
       expect(service.available_payment_method_types(%w[cashapp us_bank_account])).to eq(%w[cashapp])
     end
 
+    it "requires an active Multibanco capability on connected accounts" do
+      merchant_account.update!(stripe_capabilities_snapshot: {
+                                 "capabilities" => { "multibanco_payments" => "active" },
+                                 "refreshed_at" => Time.current.iso8601,
+                               })
+      expect(service.available_payment_method_types(%w[multibanco])).to eq(%w[multibanco])
+
+      merchant_account.update!(stripe_capabilities_snapshot: {
+                                 "capabilities" => { "multibanco_payments" => "inactive" },
+                                 "refreshed_at" => Time.current.iso8601,
+                               })
+      expect(service.available_payment_method_types(%w[multibanco])).to eq([])
+    end
+
     it "treats a pending capability as unavailable — only \"active\" counts" do
       merchant_account.update!(stripe_capabilities_snapshot: {
                                  "capabilities" => { "cashapp_payments" => "pending" },
