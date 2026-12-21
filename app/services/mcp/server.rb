@@ -632,8 +632,8 @@ module Mcp
                  "state" => { type: "string", enum: EMAIL_STATES, description: "Only emails in this state." },
                  **EMAIL_PAGE_FIELDS
                }, read_only: true),
-          tool("get_draft_email", "Read one of the creator's emails with its saved HTML body: a draft, a scheduled email or a sent one. Use it before editing a draft's body to preserve existing content and embedded offers.", {
-                 "id" => { type: "string", description: "Email id from list_emails or create_draft_email." }
+          tool("get_draft_email", "Read one of the creator's emails with its saved HTML body: a draft, a scheduled email, a sent one, or an email of a workflow. Use it before editing a draft's body to preserve existing content and embedded offers.", {
+                 "id" => { type: "string", description: "Email id from list_emails, create_draft_email or the emails of a workflow in list_workflows." }
                }, required: %w[id], read_only: true),
           tool("create_draft_email", "Write a draft email to the creator's audience. It is saved as a draft and never sent or scheduled by this tool: the creator reviews it and sends it from the edit link in Gumroad.", {
                  "subject" => { type: "string", description: "Email subject." },
@@ -641,12 +641,12 @@ module Mcp
                  "audience" => { type: "string", enum: EMAIL_AUDIENCES.keys, description: "Who it would go to: everyone (customers, followers, and affiliates, the default), customers, followers, or the buyers of one product." },
                  "product_id" => { type: "string", description: "Product id or permalink. Required when audience is product." }
                }, required: %w[subject body]),
-          tool("update_draft_email", "Change the subject or body of a draft email. Pass only the fields to change. Before replacing the body, read its HTML with get_draft_email. Scheduled and sent emails can only be changed in Gumroad.", {
+          tool("update_draft_email", "Change the subject or body of a draft email. Pass only the fields to change. Before replacing the body, read its HTML with get_draft_email. Scheduled, sent and workflow emails can only be changed in Gumroad.", {
                  "id" => { type: "string", description: "Email id from list_emails or create_draft_email." },
                  "subject" => { type: "string", description: "New subject." },
                  "body" => { type: "string", description: "New body as simple HTML." }
                }, required: %w[id], destructive: true),
-          tool("list_workflows", "The creator's workflows (automated email sequences), newest first: name, audience, trigger, whether it is published, its emails with their delays, and the link to edit it in Gumroad.", EMAIL_PAGE_FIELDS, read_only: true),
+          tool("list_workflows", "The creator's workflows (automated email sequences), newest first: name, audience, trigger, whether it is published, its emails with their delays, and the link to edit it in Gumroad. Read the body of one of its emails with get_draft_email.", EMAIL_PAGE_FIELDS, read_only: true),
           tool("create_draft_workflow", "Write a draft workflow: a sequence of emails that Gumroad sends after someone buys, follows, or becomes an affiliate. It is saved unpublished and sends nothing until the creator publishes it in Gumroad from the edit link.", {
                  "name" => { type: "string", description: "Workflow name, shown only to the creator." },
                  "audience" => { type: "string", enum: WORKFLOW_AUDIENCES.keys, description: "Whose actions start it: a purchase of any product (customers, the default), a purchase of one product (product), a new follower (followers), or any purchase, follow, or affiliate signup (everyone)." },
