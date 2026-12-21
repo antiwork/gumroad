@@ -2,11 +2,14 @@ import { Apple, Google, Stripe, TwitterX } from "@boxicons/react";
 import { usePage } from "@inertiajs/react";
 import * as React from "react";
 
+import { classNames } from "$app/utils/classNames";
+
 import { useFeatureFlags } from "$app/components/FeatureFlags";
 import { SocialAuthButton } from "$app/components/SocialAuthButton";
 import { useOriginalLocation } from "$app/components/useOriginalLocation";
 
-export const SocialAuth = () => {
+// `compact` is for the connect card (Authentication/Layout), where the page's own spacing is too wide.
+export const SocialAuth = ({ compact = false }: { compact?: boolean }) => {
   const { is_gumroad_mobile_app } = usePage<{ is_gumroad_mobile_app?: boolean }>().props;
   const originalLocation = useOriginalLocation();
   const featureFlags = useFeatureFlags();
@@ -19,7 +22,7 @@ export const SocialAuth = () => {
   const showApple = is_gumroad_mobile_app || !isSignupPage;
 
   return (
-    <section className="flex flex-col gap-4 pb-12">
+    <section className={classNames("flex flex-col gap-4", compact ? "pb-6" : "pb-12")}>
       {showApple ? (
         <SocialAuthButton provider="apple" href={Routes.user_apple_omniauth_authorize_path({ referer: next })}>
           <Apple pack="brands" className="size-5" />

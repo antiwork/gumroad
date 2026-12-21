@@ -25,6 +25,7 @@ describe SignupController, type: :controller, inertia: true do
         expect(inertia.component).to eq("Signup/New")
         expect(inertia.props[:email]).to be_nil
         expect(inertia.props[:application_name]).to eq(@oauth_application.name)
+        expect(inertia.props[:application_icon_url]).to eq(ActionController::Base.helpers.image_path("gumroad_app.png"))
         expect(response.headers["X-Robots-Tag"]).to eq "noindex"
       end
 

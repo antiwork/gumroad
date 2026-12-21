@@ -29,6 +29,7 @@ const PASSKEY_ERROR = "We couldn't sign you in with that passkey. Please try aga
 type PageProps = {
   email: string | null;
   application_name: string | null;
+  application_icon_url: string | null;
   migration_product_count?: number;
   authenticity_token: string;
   passkey_login_options: PasskeyAuthenticationOptions | null;
@@ -48,6 +49,7 @@ function LoginPage() {
   const {
     email: initialEmail,
     application_name,
+    application_icon_url,
     migration_product_count,
     authenticity_token,
     passkey_login_options,
@@ -163,18 +165,42 @@ function LoginPage() {
     return () => controller.abort();
   }, [passkeyLoginEnabled, passkey_login_options, runPasskeyLogin]);
 
+  // The app's own webview keeps the full page it was built around.
+  const connecting =
+    application_name && application_icon_url && migration_product_count === undefined && !is_gumroad_mobile_app
+      ? { name: application_name, iconUrl: application_icon_url }
+      : null;
+
   return (
     <Layout
+      application={connecting ?? undefined}
       header={
-        <h1>
-          {migration_product_count !== undefined
-            ? `Log in to import your ${migration_product_count === 1 ? "product" : "products"}`
-            : application_name
-              ? `Connect ${application_name} to Gumroad`
-              : "Log in"}
-        </h1>
+        connecting ? (
+          <>
+            <h1 className="text-xl">
+              Connect <strong>{connecting.name}</strong> to Gumroad
+            </h1>
+            <p>Log in to your Gumroad account to continue.</p>
+          </>
+        ) : (
+          <h1>
+            {migration_product_count !== undefined
+              ? `Log in to import your ${migration_product_count === 1 ? "product" : "products"}`
+              : application_name
+                ? `Connect ${application_name} to Gumroad`
+                : "Log in"}
+          </h1>
+        )
       }
-      headerActions={<Link href={Routes.signup_path({ next })}>Sign up</Link>}
+      headerActions={
+        connecting ? (
+          <p>
+            New to Gumroad? <Link href={Routes.signup_path({ next })}>Sign up</Link>
+          </p>
+        ) : (
+          <Link href={Routes.signup_path({ next })}>Sign up</Link>
+        )
+      }
       migration={
         migration_product_count !== undefined
           ? { productCount: migration_product_count, applicationName: application_name }
@@ -182,11 +208,11 @@ function LoginPage() {
       }
     >
       <form onSubmit={handleSubmit}>
-        <SocialAuth />
+        <SocialAuth compact={!!connecting} />
         <Separator>
           <span>or</span>
         </Separator>
-        <section className="grid gap-8 py-12">
+        <section className={connecting ? "grid gap-6 pt-6" : "grid gap-8 py-12"}>
           <AuthAlert />
           <Fieldset>
             <FieldsetTitle>

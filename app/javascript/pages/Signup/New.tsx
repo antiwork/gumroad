@@ -18,6 +18,8 @@ import { useOriginalLocation } from "$app/components/useOriginalLocation";
 type PageProps = {
   email: string | null;
   application_name: string | null;
+  application_icon_url: string | null;
+  is_gumroad_mobile_app?: boolean;
   migration_product_count?: number;
   referrer: {
     id: string;
@@ -33,6 +35,8 @@ function SignupPage() {
   const {
     email: initialEmail,
     application_name,
+    application_icon_url,
+    is_gumroad_mobile_app,
     migration_product_count,
     referrer,
     stats,
@@ -75,10 +79,37 @@ function SignupPage() {
           ? `Sign up for Gumroad and connect ${application_name}`
           : `Join over ${number_of_creators.toLocaleString()} creators who have earned over ${formatPrice("$", total_made, 0, { noCentsIfWhole: true })} on Gumroad selling digital products and memberships.`;
 
+  // The same card as the login an application sends people to (Logins/New).
+  const connecting =
+    application_name &&
+    application_icon_url &&
+    migration_product_count === undefined &&
+    !referrer &&
+    !is_gumroad_mobile_app
+      ? { name: application_name, iconUrl: application_icon_url }
+      : null;
+
   return (
     <Layout
-      header={<h1>{headerText}</h1>}
-      headerActions={<Link href={Routes.login_path({ next })}>Log in</Link>}
+      application={connecting ?? undefined}
+      header={
+        connecting ? (
+          <h1 className="text-xl">
+            Sign up for Gumroad and connect <strong>{connecting.name}</strong>
+          </h1>
+        ) : (
+          <h1>{headerText}</h1>
+        )
+      }
+      headerActions={
+        connecting ? (
+          <p>
+            Already have an account? <Link href={Routes.login_path({ next })}>Log in</Link>
+          </p>
+        ) : (
+          <Link href={Routes.login_path({ next })}>Log in</Link>
+        )
+      }
       migration={
         migration_product_count !== undefined
           ? { productCount: migration_product_count, applicationName: application_name }
@@ -86,11 +117,11 @@ function SignupPage() {
       }
     >
       <form onSubmit={handleSubmit}>
-        <SocialAuth />
+        <SocialAuth compact={!!connecting} />
         <Separator>
           <span>or</span>
         </Separator>
-        <section className="grid gap-8 py-12">
+        <section className={connecting ? "grid gap-6 pt-6" : "grid gap-8 py-12"}>
           <AuthAlert />
           <Fieldset>
             <FieldsetTitle>

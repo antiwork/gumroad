@@ -14,6 +14,7 @@ describe AuthPresenter do
           {
             email: nil,
             application_name: nil,
+            application_icon_url: nil,
           }
         )
       end
@@ -27,8 +28,23 @@ describe AuthPresenter do
           {
             email: nil,
             application_name: "Test App",
+            application_icon_url: ActionController::Base.helpers.image_path("gumroad_app.png"),
           }
         )
+      end
+
+      it "returns the application's own icon when it has one" do
+        allow(application).to receive(:icon_url).and_return("https://cdn.example.com/icon.png")
+
+        expect(presenter.login_props[:application_icon_url]).to eq("https://cdn.example.com/icon.png")
+      end
+
+      context "when the application is a dynamically registered MCP client" do
+        let(:application) { create(:oauth_application, name: "Test App", mcp_dynamic_client: true) }
+
+        it "returns Gumroad's mark, as the consent screen does" do
+          expect(presenter.login_props[:application_icon_url]).to eq(ActionController::Base.helpers.image_path("logo-g.svg"))
+        end
       end
     end
   end
@@ -45,6 +61,7 @@ describe AuthPresenter do
           {
             email: nil,
             application_name: nil,
+            application_icon_url: nil,
             referrer: nil,
             stats: {
               number_of_creators: 0,
@@ -72,6 +89,7 @@ describe AuthPresenter do
           {
             email: nil,
             application_name: "Test App",
+            application_icon_url: ActionController::Base.helpers.image_path("gumroad_app.png"),
             referrer: {
               id: referrer.external_id,
               name: referrer.name,

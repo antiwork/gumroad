@@ -17,6 +17,7 @@ class AuthPresenter
     {
       email: params[:email] || retrieve_team_invitation_email(params[:next]),
       application_name: application&.name,
+      application_icon_url:,
     }.merge(@partner_migration ? { migration_product_count: @partner_migration.catalog_size } : {})
   end
 
@@ -36,6 +37,13 @@ class AuthPresenter
   end
 
   private
+    # The icon the consent screen shows (doorkeeper/authorizations/new), so the login before it shows the same one.
+    def application_icon_url
+      return if application.nil?
+
+      application.icon_url || ActionController::Base.helpers.image_path(application.mcp_dynamic_client? ? "logo-g.svg" : "gumroad_app.png")
+    end
+
     # `stats` is not optional in the signup page, so a stalled read cannot be answered by leaving
     # it out. Serve what this process last read; before the first successful read there is nothing
     # to serve, and an unset key already reads as zero.
