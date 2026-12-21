@@ -22,7 +22,7 @@ import {
   getMatchingDirectListedAllocations,
   isRecurringUpiPaymentConfig,
 } from "$app/components/Checkout/buyerCurrencyDisplay";
-import { Creator } from "$app/components/Checkout/cartState";
+import { Creator, RestartSchedule } from "$app/components/Checkout/cartState";
 import { showAlert } from "$app/components/server-components/Alert";
 import { useDebouncedCallback } from "$app/components/useDebouncedCallback";
 import { useOriginalLocation } from "$app/components/useOriginalLocation";
@@ -244,7 +244,7 @@ export type Product = {
   requirePayment: boolean;
   hasFreeTrial: boolean;
   restartWithoutCharge?: boolean;
-  restartSchedule?: { payments_left: number; last_charge_at: string | null };
+  restartSchedule?: RestartSchedule;
   hasTippingEnabled: boolean;
   isPreorder: boolean;
   canGift: boolean;

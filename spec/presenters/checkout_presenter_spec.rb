@@ -339,10 +339,11 @@ describe CheckoutPresenter do
         expect(upgrade).to include(restart_credit_cents: subscription.prorated_discount_price_cents, restart_previous_price_cents: 300, free_trial: nil)
         expect(upgrade[:restart_without_charge]).to be_falsey
 
+        expect(props.call(current)[:restart_schedule]).to eq(payments_left: nil, next_charge_at: subscription.renews_at.iso8601, last_charge_at: nil)
         subscription.update!(charge_occurrence_count: 1)
-        expect(props.call(current)[:restart_schedule]).to eq(payments_left: 0, last_charge_at: nil)
+        expect(props.call(current)[:restart_schedule]).to eq(payments_left: 0, next_charge_at: nil, last_charge_at: nil)
         subscription.update!(charge_occurrence_count: 3)
-        expect(props.call(current)[:restart_schedule]).to eq(payments_left: 2, last_charge_at: subscription.reload.expected_final_charge_time.iso8601)
+        expect(props.call(current)[:restart_schedule]).to eq(payments_left: 2, next_charge_at: subscription.renews_at.iso8601, last_charge_at: subscription.reload.expected_final_charge_time.iso8601)
       end
 
       it "quotes no charge for a restart with time remaining and no new free trial" do

@@ -166,10 +166,17 @@ describe("getApplePayRecurringPaymentRequest", () => {
 
   it("keeps the renewal amount without advertising another trial on a covered restart", () => {
     const request = getApplePayRecurringPaymentRequest(
-      [membership({ restartWithoutCharge: true, durationInMonths: 1 })],
+      [
+        membership({
+          restartWithoutCharge: true,
+          restartSchedule: { payments_left: null, next_charge_at: "2026-04-23T12:00:00Z", last_charge_at: null },
+        }),
+      ],
       MANAGEMENT_URL,
     );
     expect(request?.regularBilling.amount).toBe(1_000);
+    expect(request?.regularBilling.recurringPaymentStartDate).toEqual(new Date("2026-04-23T12:00:00Z"));
+    expect(request?.regularBilling.recurringPaymentEndDate).toBeUndefined();
     expect(request?.trialBilling).toBeUndefined();
   });
 
@@ -177,14 +184,19 @@ describe("getApplePayRecurringPaymentRequest", () => {
     const covered = membership({ restartWithoutCharge: true, durationInMonths: 12 });
     const finalCharge = "2026-05-23T12:00:00Z";
     const request = getApplePayRecurringPaymentRequest(
-      [{ ...covered, restartSchedule: { payments_left: 2, last_charge_at: finalCharge } }],
+      [
+        {
+          ...covered,
+          restartSchedule: { payments_left: 2, next_charge_at: "2026-04-23T12:00:00Z", last_charge_at: finalCharge },
+        },
+      ],
       MANAGEMENT_URL,
     );
     expect(request?.regularBilling.recurringPaymentEndDate).toEqual(new Date(finalCharge));
     expect(request?.billingAgreement).toContain("for 2 payments");
     expect(
       getApplePayRecurringPaymentRequest(
-        [{ ...covered, restartSchedule: { payments_left: 0, last_charge_at: null } }],
+        [{ ...covered, restartSchedule: { payments_left: 0, next_charge_at: null, last_charge_at: null } }],
         MANAGEMENT_URL,
       ),
     ).toBeNull();

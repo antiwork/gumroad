@@ -21,6 +21,12 @@ import {
 } from "$app/components/Product/ConfigurationSelector";
 
 export type Creator = { name: string; profile_url: string; avatar_url: string; id: string };
+export type RestartSchedule = {
+  payments_left: number | null;
+  next_charge_at: string | null;
+  last_charge_at: string | null;
+};
+
 export type Product = {
   id: string;
   permalink: string;
@@ -45,7 +51,7 @@ export type Product = {
   restart_without_charge?: boolean;
   restart_credit_cents?: number | undefined;
   restart_previous_price_cents?: number | undefined;
-  restart_schedule?: { payments_left: number; last_charge_at: string | null } | undefined;
+  restart_schedule?: RestartSchedule | undefined;
   // Either an SKU or a variant from the user's first alive variant_category
   options: (Option & { upsell_offered_variant_id: string | null })[];
   recurrences: Recurrences | null;
@@ -207,6 +213,7 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
       saved.restart_credit_cents === item.product.restart_credit_cents &&
       saved.restart_previous_price_cents === item.product.restart_previous_price_cents &&
       saved.restart_schedule?.payments_left === item.product.restart_schedule?.payments_left &&
+      saved.restart_schedule?.next_charge_at === item.product.restart_schedule?.next_charge_at &&
       saved.restart_schedule?.last_charge_at === item.product.restart_schedule?.last_charge_at
     )
       return item;

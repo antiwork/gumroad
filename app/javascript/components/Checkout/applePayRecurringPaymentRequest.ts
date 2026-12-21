@@ -80,9 +80,11 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
   // Memberships with a fixed duration stop billing on their own after the configured number of
   // months, so the agreement on the sheet is bounded by an end date rather than described as
   // billing until the buyer cancels.
-  const totalBillingCycles =
-    item.restartSchedule?.payments_left ??
-    (item.durationInMonths != null ? Math.ceil(item.durationInMonths / months) : null);
+  const totalBillingCycles = item.restartSchedule
+    ? item.restartSchedule.payments_left
+    : item.durationInMonths != null
+      ? Math.ceil(item.durationInMonths / months)
+      : null;
   if (totalBillingCycles === 0) return null;
 
   // Single-cycle purchases are one-time Apple Pay requests unless a later off-session charge
@@ -117,6 +119,9 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
       label: item.name,
       amount: renewalAmount,
       ...interval,
+      ...(item.restartSchedule?.next_charge_at
+        ? { recurringPaymentStartDate: new Date(item.restartSchedule.next_charge_at) }
+        : {}),
       ...(recurringPaymentEndDate ? { recurringPaymentEndDate } : {}),
     },
     // A free trial charges nothing today and bills the regular price after the trial ends. The
