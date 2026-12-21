@@ -58,6 +58,30 @@ describe Api::V2::MediaController do
         expect(body["media"].first["file_group"]).to eq("image")
       end
 
+      it "returns the account's file limit and leaves out usage unless asked" do
+        create_media_file(@user)
+
+        get @action, params: @params
+
+        expect(response.parsed_body["limit"]).to eq(CreatePublicMediaService::MAX_ALIVE_MEDIA_FILES_PER_SELLER)
+        expect(response.parsed_body["media"].first).not_to have_key("used")
+
+        @user.update!(media_library_file_limit: 1500)
+        get @action, params: @params
+        expect(response.parsed_body["limit"]).to eq(1500)
+      end
+
+      it "marks which files are referenced on the creator's pages with include_usage=true" do
+        used = create_media_file(@user, display_name: "Used")
+        unused = create_media_file(@user, display_name: "Unused")
+        @user.update!(custom_html: %(<img src="https://public-files.gumroad.com/#{used.file.blob.key}">))
+
+        get @action, params: @params.merge(include_usage: "true")
+
+        used_by_id = response.parsed_body["media"].to_h { [_1["id"], _1["used"]] }
+        expect(used_by_id).to eq(used.public_id => true, unused.public_id => false)
+      end
+
       it "does not list a product's public files as account media" do
         product = create(:product, user: @user)
         create(:public_file, :with_audio, seller: @user, resource: product)

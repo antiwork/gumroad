@@ -253,6 +253,30 @@ describe CreatePublicMediaService do
       expect(result.error_message).to match(/limit/i)
     end
 
+    it "uses the seller's own limit when support has raised it" do
+      stub_const("#{described_class}::MAX_ALIVE_MEDIA_FILES_PER_SELLER", 1)
+      seller.update!(media_library_file_limit: 2)
+      create(:public_file, seller:, resource: seller)
+      url = "https://example.com/logo.png"
+      stub_remote_file(url, "smilie.png", "image/png")
+
+      expect do
+        expect(described_class.new(seller:, url:).process).to be_success
+      end.to change { PublicFile.alive.where(seller:, resource: seller).count }.from(1).to(2)
+
+      result = described_class.new(seller:, url:).process
+      expect(result).not_to be_success
+      expect(result.error_message).to eq("You've reached the limit of 2 uploaded files. Delete some before uploading more.")
+    end
+
+    it "falls back to the default limit when the override is unset or not positive" do
+      expect(described_class.file_limit_for(seller)).to eq(described_class::MAX_ALIVE_MEDIA_FILES_PER_SELLER)
+      seller.update!(media_library_file_limit: 0)
+      expect(described_class.file_limit_for(seller)).to eq(described_class::MAX_ALIVE_MEDIA_FILES_PER_SELLER)
+      seller.update!(media_library_file_limit: 1200)
+      expect(described_class.file_limit_for(seller)).to eq(1200)
+    end
+
     it "re-checks the quota under lock before saving so a concurrent upload can't exceed it" do
       stub_const("#{described_class}::MAX_ALIVE_MEDIA_FILES_PER_SELLER", 1)
       url = "https://example.com/logo.png"

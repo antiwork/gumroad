@@ -53,13 +53,39 @@ export const GetMedia = () => (
           here first and embed the returned <code className="inline-code">url</code>. Files belong to your account
           rather than to a single product, so the same image can be used across as many pages as you like.
         </p>
+        <p>
+          Pass <code className="inline-code">include_usage=true</code> to add a <code className="inline-code">used</code>{" "}
+          field to each file, telling whether its URL appears anywhere on your account: your profile and pages, product
+          pages and descriptions, product content, posts, and profile sections. Files with{" "}
+          <code className="inline-code">used: false</code> are the ones you can delete without breaking a page.
+        </p>
       </>
     }
   >
+    <ApiParameters>
+      <ApiParameter
+        name="include_usage"
+        description="(optional) - true to add the used field to each file. Slower on large accounts, since it reads all of your pages and content"
+      />
+    </ApiParameters>
     <ApiResponseFields>
       {renderFields([
         { name: "success", type: "boolean", description: "Whether the request succeeded" },
-        { name: "media", type: "array", description: "Array of media files", children: MEDIA_FIELDS },
+        {
+          name: "media",
+          type: "array",
+          description: "Array of media files",
+          children: [
+            ...MEDIA_FIELDS,
+            {
+              name: "used",
+              type: "boolean",
+              description:
+                "Only with include_usage=true. Whether the file's URL appears in any of your pages, product descriptions, product content, posts or profile sections, including deleted ones",
+            },
+          ],
+        },
+        { name: "limit", type: "number", description: "How many files your media library may hold at a time" },
       ])}
     </ApiResponseFields>
     <CodeSnippet caption="cURL example">
@@ -81,7 +107,8 @@ export const GetMedia = () => (
       "file_group": "image",
       "created_at": "2026-03-01T12:00:00Z"
     }
-  ]
+  ],
+  "limit": 500
 }`}
     </CodeSnippet>
   </ApiEndpoint>
@@ -101,7 +128,9 @@ export const CreateMedia = () => (
         <p>
           Images may be up to 10 MB, and the file type is determined by inspecting the bytes rather than trusting the
           file extension. SVG is not accepted, because these files are served from a Gumroad domain and SVG can carry
-          script. An account may hold up to 500 files at a time.
+          script. An account may hold up to 500 files at a time by default; the <code className="inline-code">limit</code>{" "}
+          field of <code className="inline-code">GET /v2/media</code> shows your account's limit, and support can raise
+          it for a large catalogue.
         </p>
         <p>
           Uploads are rate limited to 20 per 10 minutes. Accounts that are suspended or closed cannot upload, and a
