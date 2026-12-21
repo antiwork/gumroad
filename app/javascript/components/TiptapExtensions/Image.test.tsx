@@ -323,7 +323,7 @@ describe("Image alt text", () => {
 
   it("keeps the alt text on an image parsed from a description and renders it", () => {
     const { instance, img } = mount(
-      '<figure><img src="https://public-files.gumroad.com/abc" alt="A sample chart"><p class="figcaption"></p></figure>',
+      '<figure><img src="https://example.com/abc.png" alt="A sample chart"><p class="figcaption"></p></figure>',
     );
     expect(img.getAttribute("alt")).toBe("A sample chart");
     expect(instance.getHTML()).toContain('alt="A sample chart"');
@@ -331,22 +331,20 @@ describe("Image alt text", () => {
 
   it("keeps the alt text on a linked image", () => {
     const { img } = mount(
-      '<figure><a href="https://example.com"><img src="https://public-files.gumroad.com/abc" alt="Linked chart"></a><p class="figcaption"></p></figure>',
+      '<figure><a href="https://example.com"><img src="https://example.com/abc.png" alt="Linked chart"></a><p class="figcaption"></p></figure>',
     );
     expect(img.getAttribute("alt")).toBe("Linked chart");
     expect(img.closest("a")?.getAttribute("href")).toBe("https://example.com/");
   });
 
   it("keeps an empty alt attribute and leaves an image without one without an alt attribute", () => {
-    const empty = mount(
-      '<figure><img src="https://public-files.gumroad.com/abc" alt=""><p class="figcaption"></p></figure>',
-    );
+    const empty = mount('<figure><img src="https://example.com/abc.png" alt=""><p class="figcaption"></p></figure>');
     expect(empty.img.getAttribute("alt")).toBe("");
     cleanup();
     editor?.destroy();
     editor = null;
 
-    const absent = mount('<figure><img src="https://public-files.gumroad.com/abc"><p class="figcaption"></p></figure>');
+    const absent = mount('<figure><img src="https://example.com/abc.png"><p class="figcaption"></p></figure>');
     expect(absent.img.hasAttribute("alt")).toBe(false);
   });
 });
