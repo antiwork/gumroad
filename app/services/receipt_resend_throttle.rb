@@ -11,7 +11,11 @@ class ReceiptResendThrottle
 
     def initialize(retry_after)
       @retry_after = retry_after
-      super("Receipt resend limit reached. Please try again later.")
+      hours, minutes = [(retry_after / 60.0).ceil, 1].max.divmod(60)
+      wait = []
+      wait << "#{hours} hour#{'s' unless hours == 1}" if hours.positive?
+      wait << "#{minutes} minute#{'s' unless minutes == 1}" if minutes.positive?
+      super("We can't resend this receipt right now. Try again in #{wait.join(' and ')}.")
     end
   end
 

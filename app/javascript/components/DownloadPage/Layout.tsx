@@ -6,7 +6,7 @@ import { addPurchaseToLibrary } from "$app/data/account";
 import { deletePurchasedProduct } from "$app/data/library";
 import { signupAndAddPurchaseToLibrary } from "$app/data/open_in_app";
 import { asyncVoid } from "$app/utils/promise";
-import { assertResponseError, request } from "$app/utils/request";
+import { RateLimitError, ResponseError, assertResponseError, request } from "$app/utils/request";
 
 import { Button, NavigationButton } from "$app/components/Button";
 import { PageListLayout } from "$app/components/Download/PageListLayout";
@@ -96,15 +96,16 @@ export const Layout = ({
   const handleResendReceipt = asyncVoid(async (purchaseId: string) => {
     setIsResendingReceipt(true);
     try {
-      await request({
+      const response = await request({
         method: "POST",
         url: Routes.resend_receipt_purchase_path(purchaseId),
         accept: "json",
       });
+      if (!response.ok) throw new ResponseError();
       showAlert("Receipt resent", "success");
     } catch (e) {
       assertResponseError(e);
-      showAlert(e.message, "error");
+      showAlert(e instanceof RateLimitError ? e.message : "Something went wrong. Try again.", "error");
     }
     setIsResendingReceipt(false);
   });

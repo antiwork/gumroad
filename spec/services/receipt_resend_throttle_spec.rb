@@ -22,4 +22,9 @@ describe ReceiptResendThrottle do
 
     expect { described_class.check!(seller_id + 1) }.not_to raise_error
   end
+
+  it "gives the buyer a concrete retry time" do
+    expect(described_class::Exceeded.new(120).message).to eq("We can't resend this receipt right now. Try again in 2 minutes.")
+    expect(described_class::Exceeded.new(3600).message).to eq("We can't resend this receipt right now. Try again in 1 hour.")
+  end
 end

@@ -546,7 +546,8 @@ describe Api::Mobile::SalesController, :vcr do
       expect(response.parsed_body).to eq("success" => true)
     end
 
-    it "returns a retry window when the seller reaches the daily limit" do
+    it "returns a retry window when the seller reaches the daily limit",
+       vcr: { cassette_name: "Api_Mobile_SalesController/POST_resend_receipt/resends_the_receipt" } do
       allow(ReceiptResendThrottle).to receive(:check!).and_raise(ReceiptResendThrottle::Exceeded.new(120))
 
       post :resend_receipt, params: @params.merge(id: @purchase.external_id)
