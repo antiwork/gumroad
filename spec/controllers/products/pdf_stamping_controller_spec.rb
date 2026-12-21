@@ -45,6 +45,9 @@ describe Products::PdfStampingController, type: :controller do
       "next_cursor" => nil,
     )
     expect(PdfUnstampableNotifierJob.jobs).to be_empty
+    run_id = response.parsed_body.fetch("run_id")
+    expect(Product::PdfStampingRun.new(seller.id, run_id).failed_ids).to eq([second_product.id])
+    expect(PdfStampingSummaryJob.jobs.map { _1["args"] }).to eq([[seller.id, run_id]])
   end
 
   it "includes unpublished products in the list but skips deleted ones" do

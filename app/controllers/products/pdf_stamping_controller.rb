@@ -46,6 +46,7 @@ class Products::PdfStampingController < Sellers::BaseController
       counts[:stamped_count] += result.stamped_count
       counts[:already_stamped_count] += result.already_stamped_count
       counts[:unstampable_count] += result.unstampable_count
+      run.record_failure(skipped: result.unstampable_file_ids)
       pending = result.stamped_count.positive?
       counts[:products_changed] += 1 if pending
     rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotSaved, ActiveRecord::RecordNotFound => e
