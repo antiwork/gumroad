@@ -38,6 +38,15 @@ describe PublicMediaUsageService do
     expect(referenced(file)).to eq(Set[file.id])
   end
 
+  it "marks every media record using a shared blob as referenced" do
+    file = media_file("Original")
+    duplicate = create(:public_file, seller:, resource: seller, display_name: "Duplicate")
+    duplicate.file.attach(file.file.blob)
+    seller.update!(custom_html: %(<img src="#{url_of(file)}">))
+
+    expect(referenced(file, duplicate)).to eq(Set[file.id, duplicate.id])
+  end
+
   it "finds a file in a product page, a product description, rich content, a variant's rich content, a post and a profile section" do
     on_page = media_file("Page")
     in_description = media_file("Description")

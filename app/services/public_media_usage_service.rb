@@ -16,17 +16,21 @@ class PublicMediaUsageService
   def referenced_ids
     ids_by_key = public_files.each_with_object({}) do |public_file, hash|
       key = public_file.file.attached? ? public_file.file.blob.key : nil
-      hash[key] = public_file.id if key.present?
+      (hash[key] ||= []) << public_file.id if key.present?
     end
     found = Set.new
     return found if ids_by_key.empty?
 
     pattern = Regexp.union(ids_by_key.keys)
+    found_keys = Set.new
     catch(:all_found) do
       each_text do |text|
         next if text.blank?
-        text.to_s.scan(pattern) { |key| found << ids_by_key[key] }
-        throw :all_found if found.size == ids_by_key.size
+        text.to_s.scan(pattern) do |key|
+          found.merge(ids_by_key[key])
+          found_keys << key
+        end
+        throw :all_found if found_keys.size == ids_by_key.size
       end
     end
     found
