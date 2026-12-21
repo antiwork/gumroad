@@ -710,7 +710,9 @@ class Checkout::StripePaymentPresenter
           offers_installment_plan: product[:installment_plan].present?,
           is_preorder: product[:is_preorder],
           has_free_trial: product[:free_trial].present?,
-          offers_free_trial: product[:free_trial].present?,
+          # free_trial is omitted for a buyer who cannot get the trial (a lapsed member), so
+          # the product's own setting decides the listed-currency lane, matching the charge gate.
+          offers_free_trial: product[:free_trial_enabled] || product[:free_trial].present?,
           is_physical: product[:require_shipping],
           native_type: product[:native_type],
           buyer_currency_display: product[:buyer_currency_display],

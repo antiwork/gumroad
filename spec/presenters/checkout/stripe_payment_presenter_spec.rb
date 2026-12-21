@@ -2804,6 +2804,19 @@ describe Checkout::StripePaymentPresenter do
         cleanup_listed_membership(seller)
       end
 
+      it "keeps the USD element when add_products omits the trial for a lapsed member" do
+        seller, product = listed_membership_seller
+        product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        checkout_product = checkout_product_for(product, price: 1500, recurrence: "monthly", free_trial: false)
+        checkout_product[:product][:free_trial_enabled] = true
+        props = stripe_payment_props(add_products: [checkout_product], ip: "203.0.113.50")
+
+        expect(props[:elements_options][:currency]).to eq("usd")
+        expect(props[:elements_options]).not_to have_key(:direct_listed_membership)
+      ensure
+        cleanup_listed_membership(seller)
+      end
+
       it "keeps the USD element when the buyer's IP currency is not the listed currency" do
         seller, product = listed_membership_seller
         stub_geoip_country("203.0.113.51", "Canada")
