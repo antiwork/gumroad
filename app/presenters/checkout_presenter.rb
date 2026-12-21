@@ -314,7 +314,8 @@ class CheckoutPresenter
     if !prices.any? { |price| price.recurrence == subscription.recurrence }
       prices << product.prices.is_buy.where(recurrence: subscription.recurrence).order(deleted_at: :desc).take
     end
-    card_to_charge = subscription.credit_card_to_charge
+    requires_new_payment_method = product.free_trial_enabled? && subscription.deactivated? && subscription.cancelled_by_seller?
+    card_to_charge = subscription.credit_card_to_charge unless requires_new_payment_method
     used_paypal = CheckoutPresenter.saved_paypal(card_to_charge)
 
     {
@@ -365,6 +366,7 @@ class CheckoutPresenter
         quantity: subscription.original_purchase.quantity,
         alive: subscription.alive?(include_pending_cancellation: false),
         pending_cancellation: subscription.pending_cancellation?,
+        requires_new_payment_method:,
         discount:,
         option_discounts: plan_change_option_discounts(discount, product, options),
         end_time_of_subscription: subscription.end_time_of_subscription.iso8601,

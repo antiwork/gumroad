@@ -89,6 +89,7 @@ type Props = {
     quantity: number;
     alive: boolean;
     pending_cancellation: boolean;
+    requires_new_payment_method: boolean;
     prorated_discount_price_cents: number;
     discount: Discount | null;
     option_discounts: Record<string, Discount | null>;
@@ -235,7 +236,8 @@ export default function SubscriptionsManage() {
       ? Math.max(price, subscription.next_charge_price ?? 0)
       : price;
   const remainingDiscount = isResubscribing && samePlanAndPrice ? subscription.remaining_discount : null;
-  const requirePayment = renewalPrice > 0 || (remainingDiscount?.regular_price ?? 0) > 0;
+  const requirePayment =
+    subscription.requires_new_payment_method || renewalPrice > 0 || (remainingDiscount?.regular_price ?? 0) > 0;
   // Overdue charges the full new plan; subtracting stale proration would trip the price guard.
   let amountDueToday =
     coveredRestart ||

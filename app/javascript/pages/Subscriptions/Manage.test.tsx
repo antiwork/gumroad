@@ -222,6 +222,28 @@ describe("SubscriptionsManage saved payment method", () => {
     expect(screen.getByRole("button", { name: "Restart membership" })).toBeTruthy();
   });
 
+  it("submits new payment details after the creator cancels, even when nothing is due", async () => {
+    mocks.updateSubscription.mockResolvedValue({ type: "done", message: "Restarted", next: null });
+    renderManage(
+      pageProps({
+        subscription: subscription({ alive: false, requires_new_payment_method: true, next_charge_price: 0, price: 0 }),
+        used_paypal: null,
+      }),
+    );
+
+    const button = await screen.findByRole("button", { name: "Restart membership" });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(mocks.updateSubscription).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cardParams: mocks.newCard.cardParamsResult.cardParams,
+          perceived_upgrade_price_cents: 0,
+        }),
+      ),
+    );
+  });
+
   it("shows the paid renewal when a member returns during a trial", async () => {
     renderManage(
       pageProps({
