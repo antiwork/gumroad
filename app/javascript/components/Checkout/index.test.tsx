@@ -1737,6 +1737,30 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.queryByText("We'll email you a reminder 1 day before each renewal.")).not.toBeNull();
   });
 
+  it.each([true, false])("requires a fresh checkout for a saved restart, covered=%s", (covered) => {
+    const product = {
+      name: "Studio pass",
+      url: "https://gumroad.com/l/studio",
+      restart_without_charge: covered,
+      restart_schedule: {
+        payments_left: null,
+        next_charge_at: covered ? "2026-04-23T12:00:00Z" : null,
+        last_charge_at: null,
+      },
+    };
+    const view = renderCheckout(buildState(), membershipCart({}, product));
+    expect(view.queryByLabelText("Payment form")).toBeNull();
+    expect(view.getByRole("link", { name: "open Studio pass" }).getAttribute("href")).toBe(product.url);
+
+    view.rerender(
+      <StateContext.Provider value={[buildState(), vi.fn()]}>
+        <Checkout discoverUrl="#" cart={membershipCart({ restart_intent: "fresh" }, product)} updateCart={vi.fn()} />
+      </StateContext.Provider>,
+    );
+    expect(view.getByLabelText("Payment form")).toBeTruthy();
+    expect(view.queryByRole("link", { name: "open Studio pass" })).toBeNull();
+  });
+
   it("shows no charge today without promising a second free trial", () => {
     const view = renderCheckout(buildState(), membershipCart({}, { restart_without_charge: true }));
 

@@ -349,6 +349,8 @@ describe CheckoutPresenter do
           overdue = props.call(current)
           expect(overdue[:restart_schedule]).to eq(payments_left: 2, next_charge_at: nil, last_charge_at: nil)
           expect(overdue[:restart_without_charge]).to be_falsey
+          subscription.update!(charge_occurrence_count: nil)
+          expect(props.call(current)[:restart_schedule]).to eq(payments_left: nil, next_charge_at: nil, last_charge_at: nil)
         end
       end
 

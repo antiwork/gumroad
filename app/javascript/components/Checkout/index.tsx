@@ -312,6 +312,9 @@ export const Checkout = ({
   const [loadingDiscount, setLoadingDiscount] = React.useState(false);
 
   const isGift = state.gift != null;
+  const missingRestart =
+    !isGift &&
+    cart.items.find((item) => item.product.restart_schedule && !item.restart_intent && !item.force_new_subscription);
 
   async function applyDiscount(code: string, fromUrl = false) {
     setLoadingDiscount(true);
@@ -1018,15 +1021,25 @@ export const Checkout = ({
                 ) : null}
               </CartItemList>
             </div>
-            <PayRecapContext.Provider value={payRecap}>
-              <PaymentForm
-                className={classNames(
-                  recommendations && "@[64rem]:row-span-2",
-                  recommendationsAbovePaymentForm && "order-3 @[64rem]:order-none",
-                )}
-              />
-              {payConfirmation}
-            </PayRecapContext.Provider>
+            {missingRestart ? (
+              <Alert variant="warning">
+                To restart your membership,{" "}
+                <a href={missingRestart.product.url} className="underline">
+                  open {missingRestart.product.name}
+                </a>{" "}
+                and choose your plan again. To check out without it, remove it from your cart.
+              </Alert>
+            ) : (
+              <PayRecapContext.Provider value={payRecap}>
+                <PaymentForm
+                  className={classNames(
+                    recommendations && "@[64rem]:row-span-2",
+                    recommendationsAbovePaymentForm && "order-3 @[64rem]:order-none",
+                  )}
+                />
+                {payConfirmation}
+              </PayRecapContext.Provider>
+            )}
             <NavigationButton
               className={classNames("@[64rem]:hidden", recommendationsAbovePaymentForm && "order-4")}
               href={cart.returnUrl ?? discoverUrl}

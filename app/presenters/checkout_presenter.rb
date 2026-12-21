@@ -164,8 +164,6 @@ class CheckoutPresenter
       product:, buyer: logged_in_user, email: buyer_email, force_new_subscription:, manage_cookie_verifier:,
       selection: cart_item.slice(:quantity, :price, :recurrence).merge(option_id:)
     ) do |subscription, overdue|
-      next if overdue && !subscription.has_fixed_length?
-
       payments_left = [subscription.remaining_charges_count, 0].max if subscription.has_fixed_length?
       # An overdue plan starts its remaining payments today. Its old dates no longer apply.
       restart_schedule = {

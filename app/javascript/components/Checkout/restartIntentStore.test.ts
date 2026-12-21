@@ -73,6 +73,15 @@ describe("restart intent store", () => {
     ]);
   });
 
+  it("discards the restart intent when the buyer signs in or changes accounts", () => {
+    for (const buyer of [undefined, "first"]) {
+      rememberRestartIntents(cartOf(line("studio", { intent: "token" })), sessionStorage, 1_000, buyer);
+      expect(
+        restoreRestartIntents(cartOf(line("studio")), sessionStorage, 2_000, "second").items[0]?.restart_intent,
+      ).toBeUndefined();
+    }
+  });
+
   it("gives nothing to a tab that never arrived through the link (the saved cart alone)", () => {
     const cart = restoreRestartIntents(cartOf(line("fqhgoy")), sessionStorage);
 

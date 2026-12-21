@@ -12,7 +12,7 @@ const STORAGE_KEY = "checkout:restart_intents";
 // The server token lives for an hour; one held longer is useless, so it is not given back.
 const MAX_AGE_MS = 60 * 60 * 1000;
 
-type StoredIntent = { token: string; storedAt: number; newSubscriptionFor?: string };
+type StoredIntent = { token: string; storedAt: number; buyerId?: string; newSubscription?: boolean };
 type StoredIntents = Record<string, StoredIntent>;
 
 const isStoredIntent = (value: unknown): value is StoredIntent =>
@@ -45,10 +45,8 @@ export const restoreRestartIntents = (
     const entry = stored[item.product.permalink];
     if (!entry || now - entry.storedAt >= MAX_AGE_MS) continue;
     // A buyer who chose a new subscription never consented to restart the old one.
-    if (entry.newSubscriptionFor !== undefined) {
-      if (!buyerId || entry.newSubscriptionFor !== buyerId) continue;
-      item.force_new_subscription = true;
-    }
+    if (entry.buyerId !== buyerId) continue;
+    if (entry.newSubscription && buyerId) item.force_new_subscription = true;
     item.restart_intent = entry.token;
   }
   return cart;
@@ -71,7 +69,7 @@ export const rememberRestartIntents = (
     next[item.product.permalink] = {
       token: item.restart_intent,
       storedAt: kept?.token === item.restart_intent ? kept.storedAt : now,
-      ...(item.force_new_subscription && buyerId ? { newSubscriptionFor: buyerId } : {}),
+      ...(buyerId ? { buyerId, newSubscription: !!item.force_new_subscription } : {}),
     };
   }
   try {
