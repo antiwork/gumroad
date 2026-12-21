@@ -117,9 +117,9 @@ const LegalGuardianSection = ({
           <h3 className="text-lg font-bold">Age requirement</h3>
         </header>
         <Alert variant="warning">
-          You cannot get paid out until you turn 18. Our payment partner cannot verify a seller under 18 in your
-          country, even with a legal guardian on the account. Until then, you can create products and save them as
-          drafts. You can publish a product once you save a payout method in your own name.
+          You can't get paid out until you turn 18. Our payment partner can't verify sellers under 18 in your country,
+          even with a legal guardian. You can still create products and save them as drafts. To publish a product, save
+          a payout method in your own name.
         </Alert>
       </section>
     );
