@@ -896,6 +896,18 @@ describe ProductPresenter do
       )
     end
 
+    it "shows weekly call hours and closed dates in the call editor" do
+      seller = create(:user, :eligible_for_service_products)
+      call_product = create(:call_product, user: seller)
+      call_product.call_availability_rules.create!(day_of_week: 0, start_time: "09:00", end_time: "17:00")
+      call_product.call_availability_exceptions.create!(date: Date.new(2026, 12, 27))
+
+      props = described_class.new(product: call_product, request:).edit_props[:product]
+
+      expect(props[:weekly_availability_rules]).to eq([{ day_of_week: 0, start_time: "09:00", end_time: "17:00" }])
+      expect(props[:closed_weekly_dates]).to eq(["2026-12-27"])
+    end
+
     describe "custom_attribute_name_suggestions" do
       it "offers the detail names the seller uses on their other products" do
         create(:product, user: product.user).save_custom_attributes([{ "name" => "Format", "value" => "PDF" }, { "name" => "Pages", "value" => "12" }])

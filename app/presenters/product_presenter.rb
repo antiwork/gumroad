@@ -293,6 +293,12 @@ class ProductPresenter
               end_time: availability.end_time.iso8601,
             }
           end : [],
+        **(product.native_type == Link::NATIVE_TYPE_CALL ? {
+          weekly_availability_rules: product.call_availability_rules.map do |rule|
+            { day_of_week: rule.day_of_week, start_time: rule.start_time, end_time: rule.end_time }
+          end,
+          closed_weekly_dates: product.call_availability_exceptions.map { _1.date.iso8601 },
+        } : {}),
         shipping_destinations: product.shipping_destinations.alive.map do |shipping_destination|
           {
             country_code: shipping_destination.country_code,

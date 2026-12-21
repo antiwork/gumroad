@@ -80,6 +80,23 @@ describe Call do
       expect(call.errors.full_messages).to include("Selected time is no longer available")
     end
 
+    it "books weekly hours and respects a closed date", :freeze_time do
+      travel_to(Time.utc(2026, 12, 21, 8))
+      link = create(:call_product)
+      link.call_availability_rules.create!(day_of_week: 1, start_time: "09:00", end_time: "17:00")
+      zone = Time.find_zone!(link.user.timezone)
+      start_time = zone.local(2026, 12, 28, 10)
+      end_time = zone.local(2026, 12, 28, 11)
+
+      expect(build(:call, start_time:, end_time:, link:)).to be_valid
+
+      link.call_availability_exceptions.create!(date: Date.new(2026, 12, 28))
+      expect(build(:call, start_time:, end_time:, link:)).to be_invalid
+
+      link.call_availabilities.create!(start_time:, end_time:)
+      expect(build(:call, start_time:, end_time:, link:)).to be_valid
+    end
+
     it "accepts a replacement booking after a full refund releases the daily maximum", :freeze_time do
       call_limitation_info.update!(maximum_calls_per_day: 1, minimum_notice_in_minutes: nil)
       start_time = 1.day.from_now

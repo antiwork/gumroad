@@ -217,6 +217,8 @@ class Link < ApplicationRecord
   has_many :bundle_products, foreign_key: "bundle_id", inverse_of: :bundle
   has_many :wishlist_products, foreign_key: "product_id"
   has_many :call_availabilities, foreign_key: "call_id"
+  has_many :call_availability_rules, foreign_key: "call_id"
+  has_many :call_availability_exceptions, foreign_key: "call_id"
   has_one :call_limitation_info, foreign_key: "call_id"
   has_many :seller_profile_sections, foreign_key: :product_id
   has_many :public_files, as: :resource
