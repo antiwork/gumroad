@@ -4,6 +4,8 @@
 # The normal ProductFile save keeps PaperTrail and cache invalidation, while the shared
 # stampability check starts only one historical backfill after the transaction commits.
 class Product::StampAllPdfs
+  NOTIFIER_DELAY = 30.seconds
+
   Result = Struct.new(:stamped_file_ids, :already_stamped_file_ids, :unstampable_count, keyword_init: true) do
     def stamped_count
       stamped_file_ids.size
@@ -43,10 +45,9 @@ class Product::StampAllPdfs
         result = Result.new(stamped_file_ids: changed_files.map(&:external_id),
                             already_stamped_file_ids: already_stamped_files.map(&:external_id), unstampable_count:)
         if changed_files.any?
-          known_stampable_changed = changed_files.any? { _1.stampable_pdf == true }
           # Enqueue before commit: a Redis failure rolls the flag updates back, so a retry can
           # still request the backfill. The delay lets the committed rows reach replicas.
-          PdfUnstampableNotifierJob.perform_in(30.seconds, @product.id, false, known_stampable_changed)
+          PdfUnstampableNotifierJob.perform_in(NOTIFIER_DELAY, @product.id, false, true)
         end
       end
     end

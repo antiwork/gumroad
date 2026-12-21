@@ -54,6 +54,14 @@ describe LinksController, type: :controller do
     expect(BackfillPdfStampsJob.jobs).to be_empty
   end
 
+  it "requests backfill even when every newly enabled PDF still needs checking" do
+    first_pdf.update!(stampable_pdf: nil)
+
+    stamp_all
+
+    expect(PdfUnstampableNotifierJob.jobs.map { _1["args"] }).to eq([[product.id, false, true]])
+  end
+
   it "rolls flag changes back when scheduling the historical backfill fails" do
     allow(PdfUnstampableNotifierJob).to receive(:perform_in).and_raise(Redis::CannotConnectError)
 
