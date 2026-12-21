@@ -4,7 +4,8 @@
 # legacy ApplePayDomain registration does not register the same host on a Connect account.
 class StripeConnectPaymentMethodDomainRegistration
   def self.register(user:, domain:)
-    account = user.stripe_connect_account
+    # The link job can run before a replica sees the new merchant account.
+    account = ApplicationRecord.connected_to(role: :writing) { user.reload.stripe_connect_account }
     return if account.nil? || domain.blank?
 
     options = { stripe_account: account.charge_processor_merchant_id }

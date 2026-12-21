@@ -7,7 +7,10 @@ describe StripeConnectPaymentMethodDomainRegistration do
   let(:user) { double(stripe_connect_account: account) }
   let(:options) { { stripe_account: "acct_connect" } }
 
-  before { stub_const("ROOT_DOMAIN", "gumroad.com") }
+  before do
+    stub_const("ROOT_DOMAIN", "gumroad.com")
+    allow(user).to receive(:reload).and_return(user)
+  end
 
   describe ".register" do
     it "registers and validates both checkout hosts on the connected account" do
@@ -42,6 +45,21 @@ describe StripeConnectPaymentMethodDomainRegistration do
     it "does nothing without a connected account" do
       allow(user).to receive(:stripe_connect_account).and_return(nil)
       expect(Stripe::PaymentMethodDomain).not_to receive(:list)
+
+      described_class.register(user:, domain: "seller.gumroad.com")
+    end
+
+    it "registers a just-linked account even when the worker first sees a stale association" do
+      account_visible = false
+      allow(user).to receive(:stripe_connect_account) { account_visible ? account : nil }
+      allow(user).to receive(:reload) do
+        account_visible = true
+        user
+      end
+      expect(ApplicationRecord).to receive(:connected_to).with(role: :writing).and_call_original
+      allow(Stripe::PaymentMethodDomain).to receive(:list).and_return(double(data: []))
+      allow(Stripe::PaymentMethodDomain).to receive(:create).and_return(double(id: "pmd_new"))
+      expect(Stripe::PaymentMethodDomain).to receive(:validate).twice
 
       described_class.register(user:, domain: "seller.gumroad.com")
     end
