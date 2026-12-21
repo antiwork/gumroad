@@ -48,7 +48,7 @@ class UrlRedirectPresenter
   def download_page_with_content_props(extra_props = {})
     {
       content: content_props,
-      product_has_third_party_analytics: purchase&.link&.has_third_party_analytics?("receipt"),
+      product_has_third_party_analytics: product_with_creator&.has_third_party_analytics?("receipt"),
       seller_analytics: seller_analytics_props,
       video_casting_enabled: url_redirect.video_casting_enabled?,
     }.merge(download_page_layout_props).merge(extra_props)
@@ -95,6 +95,10 @@ class UrlRedirectPresenter
       PurchaseSellerAnalyticsPresenter.new(purchase).props
     end
 
+    def product_with_creator
+      purchase.link if purchase&.link&.user
+    end
+
     def download_page_layout_props(buyer_verified: true)
       review = purchase&.original_product_review
       call = purchase&.call
@@ -129,7 +133,7 @@ class UrlRedirectPresenter
           product_id: purchase.link&.external_id,
           product_name: purchase.link&.name,
           variant_id: url_redirect.with_product_files&.is_a?(BaseVariant) ? url_redirect.with_product_files.external_id : nil,
-          product_long_url: purchase.link&.long_url,
+          product_long_url: product_with_creator&.long_url,
           allows_review: purchase.allows_review?,
           product_available: !purchase.link&.deleted?,
           disable_reviews_after_year: purchase.seller.disable_reviews_after_year?,

@@ -153,7 +153,7 @@ class LibraryPresenter
         like = "%#{ActiveRecord::Base.sanitize_sql_like(query)}%"
         # The creator term mirrors the byline: User#username falls back to external_id, so the
         # display name is name, else username, else that fallback.
-        scope = scope.joins(link: :user)
+        scope = scope.left_joins(link: :user)
           .where("links.name LIKE :like OR COALESCE(users.name, NULLIF(users.username, ''), users.external_id) LIKE :like", like:)
       end
 
@@ -200,7 +200,7 @@ class LibraryPresenter
         # download link or archive state.
         billing_only = subscriptions_only && !@content_card_ids.include?(purchase.id)
         product = purchase.link
-        product_seller_data[product.user.id] ||= product.user.username && {
+        product_seller_data[product.user_id] ||= product.user&.username && {
           name: product.user.name || product.user.username,
           profile_url: product.user.profile_url(recommended_by: "library"),
           avatar_url: product.user.avatar_url
@@ -208,7 +208,7 @@ class LibraryPresenter
         {
           product: {
             name: product.name,
-            creator: product_seller_data[product.user.id],
+            creator: product_seller_data[product.user_id],
             thumbnail_url: product.thumbnail_or_cover_url,
             preview_images: product.display_asset_previews.filter_map { _1.as_json if _1.image_url? },
             native_type: product.native_type,
