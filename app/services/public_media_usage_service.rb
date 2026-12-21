@@ -1,22 +1,7 @@
 # frozen_string_literal: true
 
-# Tells which of a seller's media library files (PublicFile with resource = the seller, see
-# Api::V2::MediaController) are referenced anywhere the seller can embed one, so a seller at the
-# library cap can find the files that are safe to delete (gumroad-private#6424).
-#
-# A media URL always carries its storage blob key in the path, whatever host serves it (the
-# bucket or the CDN), so a file counts as referenced when its blob key appears in any of:
-#
-# - the seller's own pages (root profile page and slugged pages): custom_html and content
-# - each product's page (custom HTML takeover): custom_html and content
-# - product descriptions
-# - product and variant rich content (the buyer-facing content)
-# - posts and emails (installments)
-# - profile sections
-#
-# Deleted products, posts and rich content are scanned too: they can be restored, and a file wrongly
-# reported as unused is a broken image after the seller deletes it, while a file wrongly reported as
-# used only costs a slot. The scan reads in batches and stops once every file has been found.
+# Deleted content is scanned because it can be restored; a false "unused" result could lead a
+# seller to delete a file that a restored page still needs.
 class PublicMediaUsageService
   BATCH_SIZE = 100
 

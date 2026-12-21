@@ -54,19 +54,17 @@ export const GetMedia = () => (
           rather than to a single product, so the same image can be used across as many pages as you like.
         </p>
         <p>
-          Pass <code className="inline-code">include_usage=true</code> to add a{" "}
-          <code className="inline-code">used</code> field to each file. <code className="inline-code">used: true</code>{" "}
-          means the file's URL appears somewhere on your account, such as a page, product, post or profile section. You
-          can delete files with <code className="inline-code">used: false</code> without breaking a page.
+          Pass <code className="inline-code">include_usage=true</code> to start a background usage scan. Poll this
+          endpoint until <code className="inline-code">usage_status</code> says{" "}
+          <code className="inline-code">ready</code>. Each file then has a <code className="inline-code">used</code>{" "}
+          field. <code className="inline-code">used: false</code> means no reference was found when the scan finished.
+          Check recent page edits before deleting a file.
         </p>
       </>
     }
   >
     <ApiParameters>
-      <ApiParameter
-        name="include_usage"
-        description="(optional) - true to add the used field to each file. Slower on large accounts, since it reads all of your pages and content"
-      />
+      <ApiParameter name="include_usage" description="(optional) - true to start or poll a background usage scan" />
     </ApiParameters>
     <ApiResponseFields>
       {renderFields([
@@ -81,11 +79,21 @@ export const GetMedia = () => (
               name: "used",
               type: "boolean",
               description:
-                "Only with include_usage=true. Whether the file's URL appears in any of your pages, product descriptions, product content, posts or profile sections, including deleted ones",
+                "Only when usage_status is ready. Whether the file's URL appeared in any of your pages, product descriptions, product content, posts or profile sections, including deleted ones, when the scan ran",
             },
           ],
         },
         { name: "limit", type: "number", description: "How many files your media library may hold at a time" },
+        {
+          name: "usage_status",
+          type: "string",
+          description: "With include_usage=true: pending, ready, or unavailable",
+        },
+        {
+          name: "usage_checked_at",
+          type: "string",
+          description: "When a ready usage scan finished, in ISO 8601 format",
+        },
       ])}
     </ApiResponseFields>
     <CodeSnippet caption="cURL example">

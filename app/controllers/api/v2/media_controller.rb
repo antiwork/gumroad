@@ -26,18 +26,22 @@ class Api::V2::MediaController < Api::V2::BaseController
   # suspended seller should still be able to take their files down.
   before_action(only: [:create]) { render_account_inactive unless current_resource_owner&.account_active? }
 
-  # `include_usage=true` adds `used` to each file: whether its URL appears in any page, product
-  # description, product content, post or profile section of the creator (PublicMediaUsageService).
-  # It is opt-in because it reads all of that text. `limit` is how many files the account may hold.
+  # Usage runs off-request so a large seller's content cannot time out the media list.
   def index
     files = media_files.order(id: :desc).with_attached_file.to_a
-    referenced_ids = include_usage? ? PublicMediaUsageService.new(seller: current_resource_owner, public_files: files).referenced_ids : nil
+    report = PublicMediaUsageReport.new(seller: current_resource_owner, public_files: files).call if include_usage?
+    referenced_ids = report["ids"].to_set if report && report["status"] == "ready"
     media = files.map do |file|
       json = media_json(file)
       json[:used] = referenced_ids.include?(file.id) if referenced_ids
       json
     end
-    render_response(true, media:, limit: CreatePublicMediaService.file_limit_for(current_resource_owner))
+    response_data = { media:, limit: CreatePublicMediaService.file_limit_for(current_resource_owner) }
+    if report
+      response_data[:usage_status] = report["status"]
+      response_data[:usage_checked_at] = report["checked_at"] if referenced_ids
+    end
+    render_response(true, **response_data)
   end
 
   def create

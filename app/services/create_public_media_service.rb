@@ -52,8 +52,7 @@ class CreatePublicMediaService
 
   # Simple ceiling so public hosting can't be farmed as free unlimited storage. Counts only the
   # seller's own media files (resource = the seller), not the per-product public files. This is
-  # the default: support can raise it for one seller with User#media_library_file_limit
-  # (gumroad-private#6424), the same way User#daily_product_creation_limit overrides that cap.
+  # the default: support can raise it for one seller with User#media_library_file_limit.
   MAX_ALIVE_MEDIA_FILES_PER_SELLER = 500
 
   # @param seller [User]

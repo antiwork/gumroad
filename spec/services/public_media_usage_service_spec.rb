@@ -7,13 +7,12 @@ describe PublicMediaUsageService do
   let(:product) { create(:product, user: seller) }
 
   def media_file(display_name)
-    file = PublicFile.new(seller:, resource: seller, display_name:)
+    file = create(:public_file, seller:, resource: seller, display_name:)
     file.file.attach(
       io: File.open(Rails.root.join("spec/support/fixtures/smilie.png")),
       filename: "smilie.png",
       content_type: "image/png",
     )
-    file.save!
     file
   end
 
