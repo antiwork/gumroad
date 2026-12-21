@@ -42,6 +42,11 @@ class ReceiptResendThrottle
     raise Exceeded.new(retry_after.to_i) unless allowed.to_i == 1
 
     token
+  rescue *REDIS_TRANSPORT_ERRORS => e
+    # The cap guards against abuse; the receipt queue is a separate Redis. When the cache
+    # Redis is down, send the receipt uncounted rather than fail the seller's request.
+    Rails.logger.warn("Receipt resend cap skipped for seller #{seller_id}: #{e.class}")
+    nil
   end
 
   def self.with_slot(seller_id)

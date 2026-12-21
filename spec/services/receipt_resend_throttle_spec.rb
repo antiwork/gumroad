@@ -39,6 +39,12 @@ describe ReceiptResendThrottle do
     expect($redis.zcard(key)).to eq(1)
   end
 
+  it "sends the receipt uncounted when the cache Redis is unreachable" do
+    allow($redis).to receive(:eval).and_raise(RedisClient::CannotConnectError)
+
+    expect(described_class.with_slot(seller_id) { :queued }).to eq(:queued)
+  end
+
   it "keeps another seller's receipt budget separate" do
     described_class::LIMIT.times { described_class.check!(seller_id) }
 

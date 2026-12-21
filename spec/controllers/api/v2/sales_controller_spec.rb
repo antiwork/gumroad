@@ -1751,6 +1751,15 @@ describe Api::V2::SalesController do
         expect(SendPurchaseReceiptJob.jobs.size).to eq(0)
       end
 
+      it "resends the receipt when the cache Redis is unreachable" do
+        allow($redis).to receive(:eval).and_raise(RedisClient::CannotConnectError)
+
+        post :resend_receipt, params: @params
+
+        expect(response).to be_successful
+        expect(SendPurchaseReceiptJob).to have_enqueued_sidekiq_job(@sale.id, true).on("critical")
+      end
+
       it "returns a not found error when sale does not exist" do
         @params[:id] = "non-existent"
         post :resend_receipt, params: @params
