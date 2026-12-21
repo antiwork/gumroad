@@ -47,6 +47,31 @@ describe Products::PdfStampingController, type: :controller do
     expect(PdfUnstampableNotifierJob.jobs).to be_empty
   end
 
+  it "starts a new page before the next product would exceed the PDF budget" do
+    stub_const("Products::PdfStampingController::PDF_BUDGET", 2)
+    extra_pdf = create(:readable_document, link: first_product, stampable_pdf: true)
+
+    post :create, as: :json
+
+    expect(response.parsed_body).to include("stamped_count" => 2, "next_cursor" => first_product.id)
+    expect(extra_pdf.reload.pdf_stamp_enabled?).to be(true)
+    expect(second_pdf.reload.pdf_stamp_enabled?).to be(false)
+  end
+
+  it "continues after one product fails to save" do
+    service = instance_double(Product::StampAllPdfs)
+    allow(Product::StampAllPdfs).to receive(:new).and_call_original
+    allow(Product::StampAllPdfs).to receive(:new).with(first_product).and_return(service)
+    allow(service).to receive(:perform).and_raise(ActiveRecord::RecordInvalid.new(first_pdf))
+    expect(ErrorNotifier).to receive(:notify).with(an_instance_of(ActiveRecord::RecordInvalid), product_id: first_product.id)
+
+    post :create, as: :json
+
+    expect(response.parsed_body).to include("products_failed" => 1, "products_changed" => 1, "next_cursor" => nil)
+    expect(first_pdf.reload.pdf_stamp_enabled?).to be(false)
+    expect(second_pdf.reload.pdf_stamp_enabled?).to be(true)
+  end
+
   it "rejects a malformed cursor before changing files" do
     post :create, params: { cursor: "1 OR 1=1" }, as: :json
 

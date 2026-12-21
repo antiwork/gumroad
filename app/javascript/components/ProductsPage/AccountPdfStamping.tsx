@@ -12,9 +12,12 @@ type Page = {
   already_stamped_count: number;
   unstampable_count: number;
   products_changed: number;
+  products_failed: number;
   products_scanned: number;
   next_cursor: number | null;
 };
+
+const count = (number: number, noun: string) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 
 export const AccountPdfStamping = () => {
   const [confirming, setConfirming] = React.useState(false);
@@ -22,7 +25,13 @@ export const AccountPdfStamping = () => {
 
   const stampAll = async () => {
     setWorking(true);
-    const totals = { stamped_count: 0, already_stamped_count: 0, unstampable_count: 0, products_changed: 0 };
+    const totals = {
+      stamped_count: 0,
+      already_stamped_count: 0,
+      unstampable_count: 0,
+      products_changed: 0,
+      products_failed: 0,
+    };
     let cursor: number | null = null;
 
     try {
@@ -40,17 +49,23 @@ export const AccountPdfStamping = () => {
         totals.already_stamped_count += page.already_stamped_count;
         totals.unstampable_count += page.unstampable_count;
         totals.products_changed += page.products_changed;
+        totals.products_failed += page.products_failed ?? 0;
         cursor = page.next_cursor;
       } while (cursor !== null);
 
+      const { stamped_count, products_changed, already_stamped_count, unstampable_count, products_failed } = totals;
+      const result = [
+        stamped_count
+          ? `You turned on stamping for ${count(stamped_count, "PDF")} in ${count(products_changed, "product")}.`
+          : "No PDFs changed.",
+        already_stamped_count ? `Stamping was already on for ${count(already_stamped_count, "PDF")}.` : "",
+        unstampable_count ? `We skipped ${count(unstampable_count, "PDF")} that we can't stamp.` : "",
+        products_failed ? `${count(products_failed, "product")} failed to update. Try again to finish.` : "",
+      ];
+      showAlert(result.filter(Boolean).join(" "), products_failed ? "warning" : "success");
+    } catch {
       showAlert(
-        `Buyer stamping turned on for ${totals.stamped_count} PDFs across ${totals.products_changed} products. ` +
-          `${totals.already_stamped_count} PDFs were already on; ${totals.unstampable_count} known unstampable PDFs were left alone.`,
-        "success",
-      );
-    } catch (error) {
-      showAlert(
-        `${error instanceof Error ? error.message : "Could not finish PDF stamping."} You can safely run it again to finish any remaining products.`,
+        "We couldn't finish turning on PDF stamping. Try again. We'll skip the PDFs you already updated.",
         "error",
       );
     } finally {
@@ -61,31 +76,28 @@ export const AccountPdfStamping = () => {
 
   return (
     <>
-      <Button onClick={() => setConfirming(true)}>Stamp PDFs in all products</Button>
+      <Button onClick={() => setConfirming(true)}>Stamp PDFs</Button>
       {confirming ? (
         <Modal
           open
           onClose={() => !working && setConfirming(false)}
-          title="Stamp PDFs in all products?"
+          title="Turn on PDF stamping for all products?"
           footer={
             <>
               <Button disabled={working} onClick={() => setConfirming(false)}>
-                No, cancel
+                Cancel
               </Button>
               <Button color="primary" disabled={working} onClick={() => void stampAll()}>
-                {working ? "Stamping PDFs…" : "Yes, stamp all PDFs"}
+                {working ? "Stamping PDFs…" : "Turn on stamping"}
               </Button>
             </>
           }
         >
           <p>
-            This turns on buyer stamping for eligible PDFs in your live products. It does not change future uploads.
+            We'll add each buyer's email address to their copies of your existing PDFs. This includes past purchases.
           </p>
-          <p>
-            Stamped copies for past buyers will be prepared in the background, one backfill per changed product. PDFs
-            already known to be unstampable are skipped. This may take a while for a large catalog; please keep this
-            page open until the result appears.
-          </p>
+          <p>We'll skip archived products and PDFs we can't stamp. This won't change future uploads.</p>
+          <p>Keep this page open until you see the result.</p>
         </Modal>
       ) : null}
     </>
