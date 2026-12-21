@@ -106,6 +106,14 @@ describe Api::V2::PagesController do
       expect(page.seo_description).to eq("Shipping, sizes and returns.")
     end
 
+    it "lets the seller opt a page into Article structured data" do
+      post :create, params: { format: :json, access_token: @token.token, title: "Guide", article_structured_data_enabled: "true" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["page"]["article_structured_data_enabled"]).to eq(true)
+      expect(@user.pages.last.article_structured_data_enabled?).to eq(true)
+    end
+
     it "rejects an invalid explicit slug" do
       post :create, params: { format: :json, access_token: @token.token, title: "FAQ", slug: "Bad Slug!" }
 
@@ -206,6 +214,23 @@ describe Api::V2::PagesController do
 
       expect(page.reload.seo_title).to be_nil
       expect(page.seo_description).to eq("Who I am.")
+    end
+
+    it "turns Article data off when the seller sends false" do
+      page.update!(article_structured_data_enabled: true)
+
+      put :update, params: { format: :json, access_token: @token.token, id: "about", article_structured_data_enabled: "false" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["page"]["article_structured_data_enabled"]).to eq(false)
+      expect(page.reload.article_structured_data_enabled?).to eq(false)
+    end
+
+    it "rejects an ambiguous Article data setting" do
+      put :update, params: { format: :json, access_token: @token.token, id: "about", article_structured_data_enabled: "perhaps" }
+
+      expect(response.parsed_body).to include("success" => false, "message" => "article_structured_data_enabled must be true or false.")
+      expect(page.reload.article_structured_data_enabled?).to eq(false)
     end
 
     it "rejects an SEO field that is not a string" do

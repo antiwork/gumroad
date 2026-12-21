@@ -260,6 +260,32 @@ describe StripeCharge, :vcr do
       end
     end
 
+    describe "with a stripe charge paid with MB WAY" do
+      let(:stripe_charge_hash) do
+        {
+          id: "ch_test_mb_way",
+          status: "succeeded",
+          refunded: false,
+          dispute: nil,
+          currency: "eur",
+          amount: 34_30,
+          payment_method_details: { type: "mb_way" },
+          billing_details: { address: { postal_code: nil } },
+          payment_method: "pm_test_mb_way",
+          outcome: { risk_level: "normal" },
+        }
+      end
+      let(:stripe_charge_balance_transaction) do
+        { currency: "eur", amount: 34_30, fee_details: [{ type: "stripe_fee", currency: "eur", amount: 1_00 }] }
+      end
+      let(:subject) { described_class.new(Stripe::Charge.construct_from(stripe_charge_hash), stripe_charge_balance_transaction, nil, nil, nil) }
+
+      it "records the wallet instead of a generic card" do
+        expect(subject.card_type).to eq(CardType::MB_WAY)
+        expect(subject.payment_method_type).to eq("mb_way")
+      end
+    end
+
     describe "with a stripe charge paid with Bancontact" do
       let(:stripe_charge_hash) do
         {

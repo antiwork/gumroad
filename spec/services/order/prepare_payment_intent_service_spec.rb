@@ -214,6 +214,11 @@ describe Order::PreparePaymentIntentService, :vcr do
         expect(service.send(:previewed_country, preview)).to eq("PT")
       end
 
+      it "verifies an MB WAY preview as PT via the region lock" do
+        preview = preview_from(type: "mb_way", mb_way: {}, card: nil)
+        expect(service.send(:previewed_country, preview)).to eq("PT")
+      end
+
       # Klarna's US-only rule is a launch decision, not a Stripe funding-country lock: its preview
       # exposes no verifiable funding country, so PPP verification must NOT treat a Klarna payment
       # as US-funded — a nil country here means a PPP-discounted Klarna purchase fails closed.
@@ -4286,6 +4291,94 @@ describe Order::PreparePaymentIntentService, :vcr do
         allow(service).to receive(:recurring_upi_registration?).and_return(false)
         presentment = Struct.new(:presentment_currency, :presentment_total_cents).new(
           Currency::EUR, Checkout::PaymentMethodResolver::MULTIBANCO_MAX_EUR_CHARGE_CENTS + 1
+        )
+
+        expect(service.send(:intent_payment_method_types, presentment)).to eq(%w[card link])
+      end
+    end
+
+    context "with a method-forced MB WAY payment" do
+      let(:seller) { create(:user, check_merchant_account_is_linked: true, disable_buyer_local_currency: false) }
+      let(:product) { create(:product, user: seller, price_currency_type: Currency::EUR, price_cents: 34_30) }
+      let!(:connect_account) { create(:merchant_account_stripe_connect, user: seller) }
+
+      before do
+        connect_account.update!(stripe_capabilities_snapshot: {
+                                  "capabilities" => { "link_payments" => "active", "mb_way_payments" => "active" },
+                                  "refreshed_at" => Time.current.iso8601,
+                                })
+        Feature.activate_user(:buyer_local_currency, seller)
+        Feature.activate_user(Checkout::BuyerCurrencyEligibility::FEATURE_NAME, seller)
+        Feature.activate_user(:checkout_local_method_mb_way, seller)
+        allow(Stripe).to receive(:api_key).and_return("sk_test_currency")
+      end
+
+      def prepare_mb_way(buyer_country: "Portugal")
+        order, params = build_order
+        order.purchases.each { _1.update!(ip_country: buyer_country) }
+        preview = Stripe::StripeObject.construct_from(type: "mb_way", mb_way: {}, card: nil)
+        allow(Stripe::ConfirmationToken).to receive(:retrieve)
+          .and_return(Stripe::StripeObject.construct_from(payment_method_preview: preview))
+
+        intent = instance_double(StripeChargeIntent, id: "pi_mb_way", client_secret: "pi_mb_way_secret")
+        create_args = nil
+        allow(StripeDeferredPaymentIntent).to receive(:create) do |**kwargs|
+          create_args = kwargs
+          intent
+        end
+
+        [order, -> {
+          responses = described_class.new(order:, params:, confirmation_token: "ctoken_mb_way").perform
+          [create_args, responses]
+        }]
+      end
+
+      it "creates a EUR intent for a Portuguese buyer with the active capability" do
+        order, perform = prepare_mb_way
+        create_args, responses = perform.call
+
+        expect(responses["unique-id-0"][:success]).to be(true), responses.inspect
+        expect(create_args[:currency]).to eq(Currency::EUR)
+        expect(create_args[:payment_method_types]).to include("mb_way")
+        expect(order.purchases.first.reload).to be_in_progress
+      end
+
+      it "rejects an MB WAY token from a buyer outside Portugal before creating an intent" do
+        order, perform = prepare_mb_way(buyer_country: "France")
+        create_args, responses = perform.call
+
+        expect(create_args).to be_nil
+        expect(responses["unique-id-0"][:success]).to be(false)
+        expect(order.purchases.first.reload).to be_failed
+      end
+
+      it "blocks a final EUR amount above Stripe's limit before creating an intent" do
+        allow_any_instance_of(Charge::MethodForcedPresentment).to receive(:perform).and_wrap_original do |original|
+          result = original.call
+          result.presentment_total_cents = Checkout::PaymentMethodResolver::MB_WAY_MAX_EUR_CHARGE_CENTS + 1
+          result
+        end
+        order, perform = prepare_mb_way
+        create_args, responses = perform.call
+
+        expect(create_args).to be_nil
+        expect(responses["unique-id-0"]).to include(
+          success: false,
+          error_message: described_class::MB_WAY_AMOUNT_INELIGIBLE_MESSAGE
+        )
+        expect(order.purchases.first.reload).to be_failed
+        expect(ChargePresentment.count).to eq(0)
+        expect(PurchasePresentment.count).to eq(0)
+      end
+
+      it "removes MB WAY from an over-limit EUR card intent" do
+        service = described_class.allocate
+        allow(service).to receive(:resolved_payment_method_types).and_return(%w[card link mb_way])
+        allow(service).to receive(:appendable_previewed_payment_method_type).and_return("card")
+        allow(service).to receive(:klarna_final_amount_within_window?).and_return(true)
+        allow(service).to receive(:recurring_upi_registration?).and_return(false)
+        presentment = Struct.new(:presentment_currency, :presentment_total_cents).new(
+          Currency::EUR, Checkout::PaymentMethodResolver::MB_WAY_MAX_EUR_CHARGE_CENTS + 1
         )
 
         expect(service.send(:intent_payment_method_types, presentment)).to eq(%w[card link])

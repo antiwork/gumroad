@@ -356,10 +356,12 @@ class Checkout::StripePaymentPresenter
           Checkout::PaymentMethodResolver::UPI_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::UPI_MAX_INR_CENTS,
           Checkout::PaymentMethodResolver::KLARNA_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::KLARNA_MAX_USD_CHARGE_CENTS,
           Checkout::PaymentMethodResolver::MULTIBANCO_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MULTIBANCO_MAX_EUR_CHARGE_CENTS,
+          Checkout::PaymentMethodResolver::MB_WAY_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MB_WAY_MAX_EUR_CHARGE_CENTS,
         },
         payment_method_min_amount_cents: {
           Checkout::PaymentMethodResolver::KLARNA_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::KLARNA_MIN_USD_CHARGE_CENTS,
           Checkout::PaymentMethodResolver::MULTIBANCO_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MULTIBANCO_MIN_EUR_CHARGE_CENTS,
+          Checkout::PaymentMethodResolver::MB_WAY_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MB_WAY_MIN_EUR_CHARGE_CENTS,
         },
         payment_method_list_token: issued_payment_method_list_token(
           payment_method_types,

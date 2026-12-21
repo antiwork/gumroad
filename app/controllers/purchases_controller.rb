@@ -35,6 +35,8 @@ class PurchasesController < ApplicationController
     update resend_receipt change_can_contact cancel_preorder_by_seller receipt
     revoke_access undo_revoke_access confirm_receipt_email
   ]
+  before_action :verify_receipt_resend_access!, only: :resend_receipt
+  around_action :limit_receipt_resends, only: :resend_receipt
   before_action :verify_current_seller_is_seller_for_purchase, only: %i[update change_can_contact cancel_preorder_by_seller revoke_access undo_revoke_access]
   skip_before_action :set_analytics_meta_tags, only: %i[receipt confirm_receipt_email]
   before_action :set_purchase_analytics_meta_tags, only: :confirm_receipt_email
@@ -296,8 +298,15 @@ class PurchasesController < ApplicationController
   def resend_receipt
     return e404 if receipt_orderable_missing?(@purchase)
 
-    @purchase.resend_receipt
+    if logged_in_user&.member_of?(@purchase.seller)
+      ReceiptResendThrottle.with_slot(@purchase.seller_id) { @purchase.resend_receipt }
+    else
+      @purchase.resend_receipt
+    end
     head :no_content
+  rescue ReceiptResendThrottle::Exceeded => e
+    response.set_header("Retry-After", e.retry_after.to_s)
+    head :too_many_requests
   rescue *REDIS_TRANSPORT_ERRORS => e
     # The enqueue is the whole request: answer "try again" rather than claim the receipt was sent.
     ErrorNotifier.notify(e, purchase_id: @purchase.id)
@@ -404,6 +413,35 @@ class PurchasesController < ApplicationController
 
       mobile_token.bytesize == expected_token.bytesize &&
         ActiveSupport::SecurityUtils.secure_compare(mobile_token, expected_token)
+    end
+
+    def verify_receipt_resend_access!
+      user = logged_in_user
+      return if user.present? && (current_seller == @purchase.seller || @purchase.purchaser == user || user.is_team_member?)
+
+      # The download page works for guest buyers. Its token is separate from the purchase ID
+      # and may point to an earlier purchase in the same subscription or bundle.
+      token = params[:download_token]
+      return e404 unless token.is_a?(String) && token.present?
+
+      redirect = UrlRedirect.find_by(token:)
+      e404 unless redirect&.purchase&.receipt_purchase&.id == @purchase.id
+    end
+
+    def limit_receipt_resends
+      user = logged_in_user
+      actor = user&.member_of?(@purchase.seller) || user&.is_team_member? ? :seller : :buyer
+      PurchaseReceiptResendThrottle.with_slot(@purchase.id, actor:) do
+        yield
+        # A gift sender can receive a receipt even if the second enqueue fails.
+        response.status == 204 || @purchase.receipt_resend_enqueued?
+      end
+    rescue PurchaseReceiptResendThrottle::Exceeded => e
+      response.set_header("Retry-After", e.retry_after.to_s)
+      render json: { error: "You’ve reached the limit for this receipt.", retry_after: e.retry_after }, status: :too_many_requests
+    rescue *REDIS_TRANSPORT_ERRORS => e
+      ErrorNotifier.notify(e, purchase_id: @purchase.id)
+      head :service_unavailable
     end
 
     def verify_current_seller_is_seller_for_purchase

@@ -217,6 +217,8 @@ class Link < ApplicationRecord
   has_many :bundle_products, foreign_key: "bundle_id", inverse_of: :bundle
   has_many :wishlist_products, foreign_key: "product_id"
   has_many :call_availabilities, foreign_key: "call_id"
+  has_many :call_availability_rules, foreign_key: "call_id"
+  has_many :call_availability_exceptions, foreign_key: "call_id"
   has_one :call_limitation_info, foreign_key: "call_id"
   has_many :seller_profile_sections, foreign_key: :product_id
   has_many :public_files, as: :resource
@@ -1788,8 +1790,18 @@ class Link < ApplicationRecord
   # A product already in a section is left alone, so a retry after a partial add cannot list it twice.
   def add_to_profile_sections!
     user.with_profile_sections_lock(lock_wait_timeout_seconds: PROFILE_SECTIONS_LOCK_WAIT_TIMEOUT_SECONDS) do
-      user.seller_profile_products_sections.reload.each do |section|
-        next unless section.add_new_products
+      # A locking read sees edits committed since the import took its snapshot.
+      sections = user.seller_profile_products_sections.where("json_data->'$.add_new_products' = true")
+      # InnoDB can also scan a busy opted-out row. Retry after commit instead
+      # of blocking the import for the full session timeout.
+      begin
+        sections = sections.lock("FOR UPDATE NOWAIT").load
+      rescue ActiveRecord::StatementInvalid => e
+        raise unless e.cause.is_a?(Mysql2::Error) && e.cause.error_number == 3572 # ER_LOCK_NOWAIT
+
+        raise User::ProfileSectionsLockTimeout
+      end
+      sections.each do |section|
         next if section.shown_products.include?(id)
         section.update!(shown_products: section.shown_products + [id])
       end

@@ -546,6 +546,17 @@ describe Api::Mobile::SalesController, :vcr do
       expect(response.parsed_body).to eq("success" => true)
     end
 
+    it "returns a retry window when the seller reaches the daily limit",
+       vcr: { cassette_name: "Api_Mobile_SalesController/POST_resend_receipt/resends_the_receipt" } do
+      allow(ReceiptResendThrottle).to receive(:check!).and_raise(ReceiptResendThrottle::Exceeded.new(120))
+
+      post :resend_receipt, params: @params.merge(id: @purchase.external_id)
+
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.headers["Retry-After"]).to eq("120")
+      expect(response.parsed_body).to include("success" => false, "retry_after" => 120)
+    end
+
     it "responds with a controlled 404 when the chargeable order has no buyer email" do
       allow_any_instance_of(Api::Mobile::SalesController).to receive(:receipt_orderable_missing?).and_return(true)
       expect_any_instance_of(Purchase).not_to receive(:resend_receipt)

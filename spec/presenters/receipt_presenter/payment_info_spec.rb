@@ -1014,6 +1014,14 @@ describe ReceiptPresenter::PaymentInfo do
           expect(payment_info.send(:credit_card_note)).to be_nil
         end
       end
+
+      context "when the card_type is MB WAY" do
+        before { purchase.update!(card_type: CardType::MB_WAY, card_visual: nil) }
+
+        it "shows no credit-card statement line" do
+          expect(payment_info.send(:credit_card_note)).to be_nil
+        end
+      end
     end
 
     context "with a Purchase" do

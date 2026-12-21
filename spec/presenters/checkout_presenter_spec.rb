@@ -106,6 +106,20 @@ describe CheckoutPresenter do
         expect(added_permalinks(product: ["no-such-product"])).to be_empty
       end
 
+      it "skips a deleted product, with or without the seller's username" do
+        products.first.mark_deleted!
+
+        expect(added_permalinks(product: permalinks)).to eq(permalinks.drop(1))
+        expect(added_permalinks(product: [permalinks.first])).to be_empty
+        expect(added_permalinks(product: [permalinks.first], username: seller.username)).to be_empty
+      end
+
+      it "still adds an unpublished product, which the purchase refuses" do
+        products.first.unpublish!
+
+        expect(added_permalinks(product: [permalinks.first])).to eq([permalinks.first])
+      end
+
       it "adds a repeated permalink once" do
         expect(added_permalinks(product: [permalinks.first, permalinks.second, permalinks.first])).to eq(permalinks.first(2))
       end
