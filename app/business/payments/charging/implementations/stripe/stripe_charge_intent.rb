@@ -54,10 +54,23 @@ class StripeChargeIntent < ChargeIntent
   def awaiting_customer_initiated_payment?
     return false unless payment_intent.status == StripeIntentStatus::REQUIRES_ACTION
 
-    payment_intent.next_action&.type.in?(StripeIntentStatus::ASYNCHRONOUS_CUSTOMER_INITIATED_ACTION_TYPES)
+    payment_intent.next_action&.type.in?(StripeIntentStatus::ASYNCHRONOUS_CUSTOMER_INITIATED_ACTION_TYPES) || mb_way_authorization_pending?
   end
 
   private
+    # Stripe.js waits for the in-app approval, but a buyer can revisit the return URL while
+    # Stripe still reports requires_action. Key on the attached method rather than guessing
+    # a next_action subtype or trusting the intent's offered menu (which also includes card).
+    def mb_way_authorization_pending?
+      return false unless payment_intent.status == StripeIntentStatus::REQUIRES_ACTION
+      return false unless payment_intent.payment_method_types&.include?("mb_way")
+
+      return @mb_way_authorization_pending if defined?(@mb_way_authorization_pending)
+
+      stripe_account = @merchant_account&.is_a_stripe_connect_account? ? @merchant_account.charge_processor_merchant_id : nil
+      @mb_way_authorization_pending = StripeIntentStatus.attempted_payment_method_type(payment_intent, stripe_account:) == "mb_way"
+    end
+
     def load_charge(payment_intent, merchant_account)
       # TODO:: Remove the `|| payment_intent.charges.first&.id` part below
       # once all webhooks and the default API version have been upgraded to 2023-10-16 on Stripe dashboard.
@@ -77,6 +90,7 @@ class StripeChargeIntent < ChargeIntent
 
       next_action_type = payment_intent.next_action.type
       return if next_action_type == StripeIntentStatus::ACTION_TYPE_USE_SDK
+      return if mb_way_authorization_pending?
       # Actions like Cash App Pay's QR code or a client-redirect method's provider redirect
       # (iDEAL, Klarna) are handled by Stripe.js in the buyer's browser, so retrieving an
       # intent that still carries one (e.g. the buyer came back to the checkout return page
