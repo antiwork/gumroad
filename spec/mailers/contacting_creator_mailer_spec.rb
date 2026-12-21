@@ -2516,7 +2516,7 @@ describe ContactingCreatorMailer do
 
       expect(mail.to).to eq([seller.email])
       expect(mail.subject).to eq("A sale ping to your endpoint failed")
-      expect(mail.body.encoded).to include("Check the failed attempt and send a test ping", "Advanced settings")
+      expect(mail.body.encoded).to include("Your endpoint didn't get the details of a recent sale", "Test your endpoint in Advanced settings")
       expect(mail.body.encoded).not_to include(endpoint, "token=private")
     end
 
