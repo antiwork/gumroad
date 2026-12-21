@@ -8,10 +8,10 @@
       other: { value: "10%", plus: "of income", note: "For new creators. Processing, currency conversion, payout fees, and taxes are extra." } },
     { label: "What you can sell",
       gumroad: { value: "Memberships and products", note: "Courses, e-books, one-time products. Buyers can pay what they want." },
-      other: { value: "Memberships", note: "Monthly and annual." } },
-    { label: "Marketplace",
+      other: { value: "Memberships and one-time purchases", note: "Sell digital products, posts, and collections." } },
+    { label: "How buyers find you",
       gumroad: { mark: :yes, value: "Discover", note: "Flat 30% on those sales, processing included." },
-      other: { mark: :no, value: "None" } },
+      other: { mark: :yes, value: "Explore", note: "Fans can search for creators and get recommendations." } },
     { label: "Sales tax and VAT",
       gumroad: { mark: :yes, value: "Handled", note: "Merchant of record, worldwide." },
       other: { mark: :yes, value: "Handled", note: "Tax on Patreon's fees is extra." } },
@@ -36,8 +36,8 @@
   bg_color: "purple",
   gap: "gap-10 lg:gap-12",
   subtitle: "Gumroad vs #{competitor}",
-  title: "A Patreon alternative that sells more than memberships",
-  description: "Run your membership. Sell one-time products, courses, and e-books next to it. Get found by buyers on Discover." do %>
+  title: "A Patreon alternative with a marketplace",
+  description: "Sell memberships, courses, and e-books from one page. Buyers can find your products on Gumroad Discover." do %>
   <div class="relative z-10 flex flex-col items-center gap-6">
     <%= render "home/shared/button", text: "Start selling", url: signup_path %>
     <div class="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm">
@@ -51,13 +51,20 @@
   competitor: competitor,
   intro: "Fees, what you can sell, and where your buyers come from.",
   rows: rows,
-  footnote: "Gumroad's fee is 5% + $0.50 on new direct sales once your paid sales in a calendar month reach $20,000.",
+  footnote: safe_join([
+    "Gumroad's fee is 5% + $0.50 on new direct sales once your paid sales in a calendar month reach $20,000. ",
+    "See how Patreon handles ",
+    link_to("one-time purchases", "https://support.patreon.com/hc/en-us/articles/16303719836813-Selling-one-time-purchases-on-Patreon", class: "underline"),
+    " and ",
+    link_to("creator discovery", "https://support.patreon.com/hc/en-us/articles/30306733879949-How-can-fans-discover-me-on-Patreon", class: "underline"),
+    "."
+  ]),
   source_name: "patreon.com/pricing",
   source_url: "https://www.patreon.com/pricing",
   checked: "December 2026" %>
 
 <%= render "home/alternatives/why",
-  description: "A membership is one way to earn from your work. Gumroad gives you the others too.",
+  description: "Set your prices, let buyers pay more, and reach new customers on Discover.",
   reasons: reasons %>
 
 <div class="mx-auto my-16 max-w-6xl px-8 md:my-24 md:px-28 md:text-center lg:my-32">

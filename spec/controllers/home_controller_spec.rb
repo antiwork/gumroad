@@ -163,6 +163,25 @@ describe HomeController do
   end
 
   describe "GET alternative" do
+    it "shows what creators can sell and how fans find them on Patreon" do
+      Feature.activate(:alternative_pages)
+      get :alternative, params: { competitor: "patreon" }
+
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("#comparison table").text).to include("Memberships and one-time purchases", "Explore")
+      expect(document.at_css("h1").text).not_to include("more than memberships")
+      expect(controller.send(:page_title)).not_to include("more than memberships")
+    end
+
+    it "shows the payment deadline and links to the Lemon Squeezy migration guide" do
+      Feature.activate(:alternative_pages)
+      get :alternative, params: { competitor: "lemon-squeezy" }
+
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("h1").parent.text).to include("March 31, 2027")
+      expect(document.at_css('a[href="https://docs.lemonsqueezy.com/migration"]')).to be_present
+    end
+
     { "lemon-squeezy" => "Lemon Squeezy", "patreon" => "Patreon" }.each do |slug, name|
       context "for #{name}" do
         context "when the alternative_pages flag is off" do

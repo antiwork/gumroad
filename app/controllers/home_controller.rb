@@ -174,12 +174,12 @@ class HomeController < ApplicationController
     "lemon-squeezy" => {
       name: "Lemon Squeezy",
       title: "The Lemon Squeezy alternative for creators: Gumroad",
-      description: "Compare Gumroad and Lemon Squeezy: fees, taxes, and a marketplace where buyers already shop.",
+      description: "Lemon Squeezy stops processing payments on March 31, 2027. Compare fees and see how to move your products to Gumroad.",
     },
     "patreon" => {
       name: "Patreon",
-      title: "The Patreon alternative that sells more than memberships: Gumroad",
-      description: "Compare Gumroad and Patreon: sell memberships, one-time products, and courses in one place, with buyers who find you on Discover.",
+      title: "Gumroad vs. Patreon for memberships and one-time sales",
+      description: "Compare fees, memberships, one-time sales, and how buyers find your work on Gumroad and Patreon.",
     },
   }.freeze
 

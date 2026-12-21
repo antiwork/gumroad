@@ -39,8 +39,8 @@
   bg_color: "yellow",
   gap: "gap-10 lg:gap-12",
   subtitle: "Gumroad vs #{competitor}",
-  title: "The Lemon Squeezy alternative built for creators",
-  description: "Get found by buyers on Discover, the Gumroad marketplace. Lemon Squeezy has a lower base fee but no marketplace." do %>
+  title: "Move from Lemon Squeezy to Gumroad",
+  description: "Lemon Squeezy has closed sign-ups. It will stop processing payments and subscription renewals on March 31, 2027." do %>
   <div class="relative z-10 flex flex-col items-center gap-6">
     <%= render "home/shared/button", text: "Start selling", url: signup_path %>
     <div class="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm">
@@ -54,6 +54,7 @@
   competitor: competitor,
   intro: "Fees, taxes, and where your buyers come from.",
   rows: rows,
+  footnote: link_to("Read Lemon Squeezy’s migration guide", "https://docs.lemonsqueezy.com/migration", class: "underline underline-offset-4 hover:no-underline"),
   source_name: "lemonsqueezy.com/pricing",
   source_url: "https://www.lemonsqueezy.com/pricing",
   checked: "December 2026" %>
@@ -72,7 +73,7 @@
   <div class="accordion-container">
     <%= render partial: "home/shared/accordion_item", locals: {
       title: "Is Gumroad cheaper than Lemon Squeezy?",
-      content: "No. Lemon Squeezy's base fee is 5% + $0.50 per transaction. Some payments have extra fees, such as international payments, subscriptions, and PayPal. Gumroad's fee on direct sales is 10% + $0.50, plus card processing or PayPal fees. It is 5% + $0.50 on new direct sales once your paid sales in a calendar month reach $20,000. Creators pick Gumroad for Discover, not for the lowest fee."
+      content: "No. Lemon Squeezy's base fee is 5% + $0.50 per transaction. Some payments have extra fees, such as international payments, subscriptions, and PayPal. Gumroad's fee on direct sales is 10% + $0.50, plus card processing or PayPal fees. It is 5% + $0.50 on new direct sales once your paid sales in a calendar month reach $20,000."
     } %>
   </div>
   <div class="accordion-container">
