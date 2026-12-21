@@ -920,6 +920,22 @@ describe RecurringChargeWorker, :vcr do
       end
     end
 
+    it "ignores a saved version from another category when applying a billing period change",
+       vcr: { cassette_name: "RecurringChargeWorker/non-tiered_subscription_has_a_pending_plan_change/updates_the_price_before_charging" } do
+      category = create(:variant_category, link: @subscription.link, title: "Language")
+      @plan_change.update!(tier: create(:variant, variant_category: category, price_difference_cents: 300))
+
+      described_class.new.perform(@subscription.id)
+
+      expect(@plan_change.reload).to be_deleted
+      expect(@subscription.reload.price).to eq(@monthly_price)
+      expect(@subscription.original_purchase.variant_attributes).to contain_exactly(@variant)
+      renewal = @subscription.purchases.successful.last
+      expect(renewal.variant_attributes).to contain_exactly(@variant)
+      expect(renewal.displayed_price_cents).to eq(@plan_change.perceived_price_cents)
+      expect(UpdateIntegrationsOnTierChangeWorker).not_to have_enqueued_sidekiq_job(@subscription.id)
+    end
+
     it "updates the price before charging" do
       described_class.new.perform(@subscription.id)
 

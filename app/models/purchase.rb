@@ -6375,6 +6375,11 @@ class Purchase < ApplicationRecord
       return if is_recurring_subscription_charge
       return if link.native_type == Link::NATIVE_TYPE_COFFEE
 
+      # A scheduled billing period change keeps the member's versions even if the seller added a category.
+      if is_applying_plan_change && link.is_legacy_subscription? && !link.skus_enabled && original_variant_attributes.present?
+        return if variant_attributes.to_set == original_variant_attributes.to_set
+      end
+
       if link.skus_enabled
         return if variant_attributes.length == 1 && link.skus.alive.where(id: variant_attributes.first.id).exists?
         return if variant_attributes.empty? && link.skus.alive.empty?

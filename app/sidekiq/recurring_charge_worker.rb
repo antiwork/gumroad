@@ -70,7 +70,7 @@ class RecurringChargeWorker
         stored_mandate_setup_intent = subscription.active_indian_card_mandate_setup_intent if check_mandate_terms_after_plan_change
         override_params = {}
         if latest_applicable_plan_change.present?
-          same_tier = latest_applicable_plan_change.tier == subscription.tier
+          previous_versions = subscription.original_purchase.variant_attributes.to_set
           new_price = subscription.link.prices.is_buy.alive.find_by(recurrence: latest_applicable_plan_change.recurrence) ||
             subscription.link.prices.is_buy.find_by(recurrence: latest_applicable_plan_change.recurrence) # use live price if exists, else deleted price
           mandate_reauthorization_required = false
@@ -98,7 +98,8 @@ class RecurringChargeWorker
             Rails.logger.info("RecurringChargeWorker#perform(#{subscription_id}) failed: #{e.class} (#{e.message})")
             return
           end
-          subscription.reload.original_purchase.schedule_workflows_for_variants unless same_tier
+          same_tier = subscription.reload.original_purchase.variant_attributes.to_set == previous_versions
+          subscription.original_purchase.schedule_workflows_for_variants unless same_tier
           override_params[:is_upgrade_purchase] = true # avoid double charged error
           subscription.reload
 

@@ -1383,13 +1383,15 @@ class Subscription < ApplicationRecord
     end
   end
 
-  # Manage sends one category. A scheduled change can also send [nil] to keep every version.
+  # Older scheduled changes can name a version from a category the member never bought.
   def variants_for_plan_change(selected)
     return selected unless link.is_legacy_subscription?
 
-    versions = selected.compact
-    categories = versions.map(&:variant_category_id)
-    versions + original_purchase.variant_attributes.reject { |variant| categories.include?(variant.variant_category_id) }
+    current = original_purchase.variant_attributes
+    return selected.compact if current.empty?
+
+    replacements = selected.compact.index_by(&:variant_category_id)
+    current.map { |version| replacements.fetch(version.variant_category_id, version) }
   end
 
   # creates a new original subscription purchase & archives the existing one.
