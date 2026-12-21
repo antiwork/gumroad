@@ -959,6 +959,7 @@ Rails.application.routes.draw do
     namespace :checkout do
       resources :returns, only: [:show] do
         post :cancel, on: :member
+        get :voucher, on: :member
       end
     end
 

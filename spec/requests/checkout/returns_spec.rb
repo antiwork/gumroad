@@ -218,10 +218,19 @@ describe "Checkout return page", :vcr, type: :request do
         visit_return_page(order, payment_intent: charge.stripe_payment_intent_id)
       end.not_to change { SendChargeReceiptJob.jobs.size }
 
+      expect(response).to redirect_to(%r{/checkout/returns/.*/voucher})
+      voucher_url = response.location
+      follow_redirect!
       expect(response).to have_http_status(:ok), response.location.to_s
       expect(response.body).to include("Checkout/Returns/Multibanco", "12345", "123 456 789", "pay.stripe.com", "cancel_url")
       expect(purchase.reload).to be_in_progress
       expect(purchase.stripe_status).to eq(StripeIntentStatus::REQUIRES_ACTION)
+
+      travel 2.hours do
+        get voucher_url
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Checkout/Returns/Multibanco", "cancel_url")
+      end
     end
 
     it "cancels the payable voucher before restoring the cart for a card retry" do

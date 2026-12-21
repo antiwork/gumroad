@@ -8,7 +8,7 @@ class Checkout::ReturnsController < ApplicationController
   before_action :set_noindex_header
 
   # Stripe sends the buyer back here immediately after `orders#prepare` created the order.
-  around_action :use_primary_database, only: %i[show cancel]
+  around_action :use_primary_database, only: %i[show voucher cancel]
 
   def show
     order = Order.find_by_secure_external_id(params[:id], scope: "confirm")
@@ -23,11 +23,9 @@ class Checkout::ReturnsController < ApplicationController
     if results.any? && results.all? { _1[:success] && !_1[:processing] }
       redirect_to success_redirect_url(order), allow_other_host: true
     elsif results.any? { _1[:processing] } || charge_intent&.succeeded?
-      if charge_intent&.awaiting_customer_initiated_payment? && (voucher = multibanco_voucher(charge_intent))
-        set_meta_tag(title: "Pay with Multibanco")
-        cancel_token = order.secure_external_id(scope: "cancel_multibanco", expires_at: 8.days.from_now)
-        cancel_url = cancel_checkout_return_path(cancel_token, payment_intent: charge.stripe_payment_intent_id)
-        render inertia: "Checkout/Returns/Multibanco", props: { voucher:, cancel_url: }
+      if charge_intent&.awaiting_customer_initiated_payment? && multibanco_voucher(charge_intent)
+        view_token = order.secure_external_id(scope: "view_multibanco", expires_at: 8.days.from_now)
+        redirect_to voucher_checkout_return_path(view_token, payment_intent: charge.stripe_payment_intent_id)
       else
         set_meta_tag(title: "Processing your payment")
         render inertia: "Checkout/Returns/Pending"
@@ -36,6 +34,27 @@ class Checkout::ReturnsController < ApplicationController
       restore_cart(order)
       flash[:alert] = failure_message(responses)
       redirect_to checkout_path
+    end
+  end
+
+  # The card confirmation token lasts an hour, while a voucher can be paid for
+  # seven days. Keep a separately scoped view URL so a buyer can reopen it and
+  # cancel it before choosing another payment method.
+  def voucher
+    order = Order.find_by_secure_external_id(params[:id], scope: "view_multibanco")
+    e404 unless order
+
+    charge = order.charges.find { _1.stripe_payment_intent_id.present? }
+    e404 unless charge && ActiveSupport::SecurityUtils.secure_compare(charge.stripe_payment_intent_id, params[:payment_intent].to_s)
+
+    charge_intent = ChargeProcessor.get_charge_intent(charge.merchant_account, charge.stripe_payment_intent_id)
+    if charge_intent&.awaiting_customer_initiated_payment? && (details = multibanco_voucher(charge_intent))
+      set_meta_tag(title: "Pay with Multibanco")
+      cancel_token = order.secure_external_id(scope: "cancel_multibanco", expires_at: 8.days.from_now)
+      cancel_url = cancel_checkout_return_path(cancel_token, payment_intent: charge.stripe_payment_intent_id)
+      render inertia: "Checkout/Returns/Multibanco", props: { voucher: details, cancel_url: }
+    else
+      redirect_to_current_return(order, charge)
     end
   end
 
