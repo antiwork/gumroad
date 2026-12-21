@@ -202,6 +202,9 @@ const paymentLaneCartKeyFor = (cart: CartState) =>
     ),
   ].join("|");
 
+const hasCoveredRestart = (results: Result[]) =>
+  results.some(({ result }) => result.success && result.restart_without_charge);
+
 // A save answers with every code re-weighed, but only the seller's defaults are the server's to
 // rewrite. A code the buyer brought keeps the terms they saw on the lines it already covered, so a
 // change to it is refused at payment with its own message; the save only extends it to new lines.
@@ -861,7 +864,8 @@ const CheckoutIndexPage = () => {
 
       let redirectTo: null | "content-page" | "library-page" = null;
       const firstResult = results[0].result;
-      if (failedItems.length === 0) {
+      // A covered restart reuses an earlier purchase. Its content page shows the old receipt.
+      if (failedItems.length === 0 && !hasCoveredRestart(results)) {
         if (
           results.length === 1 &&
           firstResult.success &&
@@ -878,7 +882,7 @@ const CheckoutIndexPage = () => {
       }
 
       for (const { result, item } of results) {
-        if (!result.success) continue;
+        if (!result.success || result.restart_without_charge) continue;
         if (!redirectTo) {
           trackProductEvent(item.product.creator.id, {
             action: "purchased",
@@ -1285,10 +1289,11 @@ const CheckoutIndexPage = () => {
         </Head>
       ) : null}
       {redirecting ? null : results ? (
-        (!user && results.every(({ result }) => result.success && result.content_url != null)) ||
-        results.some(
-          ({ result }) => result.success && result.bundle_products?.length && result.test_purchase_notice,
-        ) ? (
+        !hasCoveredRestart(results) &&
+        ((!user && results.every(({ result }) => result.success && result.content_url != null)) ||
+          results.some(
+            ({ result }) => result.success && result.bundle_products?.length && result.test_purchase_notice,
+          )) ? (
           <TemporaryLibrary results={results} canBuyerSignUp={canBuyerSignUp} />
         ) : (
           <Receipt results={results} discoverUrl={discover_url} canBuyerSignUp={canBuyerSignUp} />

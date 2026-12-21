@@ -46,7 +46,7 @@ vi.mock("$app/utils/user_analytics", () => ({ startTrackingForSeller: vi.fn(), t
 vi.mock("$app/components/LoggedInUser", () => ({ useLoggedInUser: () => null }));
 vi.mock("$app/components/useAddThirdPartyAnalytics", () => ({ useAddThirdPartyAnalytics: () => vi.fn() }));
 vi.mock("$app/components/useIsAboveBreakpoint", () => ({ useIsAboveBreakpoint: () => true }));
-vi.mock("$app/components/Checkout/Receipt", () => ({ Receipt: () => null }));
+vi.mock("$app/components/Checkout/Receipt", () => ({ Receipt: () => <div>Checkout receipt</div> }));
 vi.mock("$app/components/Checkout/TemporaryLibrary", () => ({ TemporaryLibrary: () => null }));
 vi.mock("$app/components/Checkout/CrossSellModal", () => ({ CrossSellModal: () => null }));
 vi.mock("$app/components/Checkout/UpsellModal", () => ({ UpsellModal: () => null }));
@@ -715,6 +715,28 @@ describe("checkout free trial withdrawn by a later quote", () => {
     expect(screen.getByRole("button", { name: "Go back" })).toBeTruthy();
     expect(mocks.order).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    "shows a guest the restart receipt even with content or a bundle, bundle=%s",
+    async (bundle) => {
+      await load(null);
+      mocks.order.mockResolvedValueOnce({
+        lineItems: {
+          "test-product ": {
+            success: true,
+            restart_without_charge: true,
+            content_url: "https://app.example.test/content",
+            currency_type: "usd",
+            bundle_products: bundle ? [{ id: "book" }] : [],
+          },
+        },
+        canBuyerSignUp: false,
+        offerCodes: [],
+      });
+      await clickPay();
+      expect(screen.getByText("Checkout receipt")).toBeTruthy();
+    },
+  );
 
   it("holds a confirmation through a retry of the same answer", async () => {
     await load(trial);

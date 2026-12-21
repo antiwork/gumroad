@@ -177,12 +177,8 @@ class Subscription::UpdaterService
 
         end
 
-        if !same_plan_and_price? || overdue_for_charge
-          # Validate that prices matches what the user was shown for prorated upgrade
-          # price and ongoing subscription price. Skip this step if the plan is not
-          # changing.
-          validate_perceived_prices_match
-        end
+        keep_discount_change = is_resubscribing && discount_changed && same_plan_and_price?
+        validate_perceived_prices_match if !same_plan_and_price? || overdue_for_charge || keep_discount_change
 
         if replacement_card.present?
           mandate_validation = validate_indian_card_mandate!(replacement_card)
@@ -223,8 +219,7 @@ class Subscription::UpdaterService
         # delete pending plan changes
         subscription.subscription_plan_changes.alive.update_all(deleted_at: Time.current) if !same_plan_and_price? || overdue_for_charge
 
-        # A restart on the same plan must keep the new discount for the first unpaid renewal.
-        keep_discount_change = is_resubscribing && params[:offer_code].present? && discount_changed && same_plan_and_price?
+        # Restoring the old purchase would also undo the discount change the buyer confirmed.
         unless apply_plan_change_immediately? || keep_discount_change
           restore_original_purchase!
           # If purchase is missing tier and user is not upgrading, associate default tier.

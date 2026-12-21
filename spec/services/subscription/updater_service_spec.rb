@@ -4059,6 +4059,21 @@ describe Subscription::UpdaterService, :vcr do
         }
       end
 
+      it "removes a discount at renewal when a covered restart quotes the full price",
+         vcr: { cassette_name: "Subscription_UpdaterService/_perform/when_restarting_with_offer_code_changes/clears_the_discount_when_restarting_without_an_offer_code" } do
+        travel_to(@originally_subscribed_at + 1.month)
+        @subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+        full_price = @product.price_cents + @original_tier_quarterly_price.price_cents
+        params = restart_params.merge(clear_discount: true, perceived_price_cents: full_price, perceived_upgrade_price_cents: 0)
+        service = described_class.new(subscription: @subscription, gumroad_guid: @gumroad_guid, params:, logged_in_user: @user, remote_ip: @remote_ip)
+
+        charges = @subscription.purchases.successful.count
+        expect(service.perform).to include(success: true)
+        expect(@subscription.reload.purchases.successful.count).to eq(charges)
+        expect(@subscription.original_purchase.offer_code).to be_nil
+        expect(@subscription.next_charge_price_cents).to eq(full_price)
+      end
+
       it "clears the discount when restarting without an offer code" do
         original_purchase = @subscription.original_purchase
         expect(original_purchase.purchase_offer_code_discount).to be_present
