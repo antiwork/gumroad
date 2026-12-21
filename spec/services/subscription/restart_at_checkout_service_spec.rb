@@ -156,7 +156,7 @@ describe Subscription::RestartAtCheckoutService do
 
         transformed_params = described_class.new(subscription:, product:, params: checkout_params, buyer:).send(:updater_service_params)
 
-        expect(transformed_params).not_to have_key(:verify_restart_price)
+        expect(transformed_params.fetch(:verify_restart_price)).to be(false)
       end
 
       it "checks a quoted restart price on a fixed-length membership" do

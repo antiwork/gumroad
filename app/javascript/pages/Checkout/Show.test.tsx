@@ -706,6 +706,30 @@ describe("checkout free trial withdrawn by a later quote", () => {
   };
   const question = "Your order includes Studio pass. You'll pay $10 today.";
 
+  it("sends the quoted charge when an overdue fixed plan keeps its price", async () => {
+    const item = membership(null);
+    const cart = cast<CartState>(mocks.props.cart);
+    cart.items = [
+      {
+        ...item,
+        recurrence: "monthly",
+        restart_intent: "fresh",
+        product: {
+          ...item.product,
+          restart_schedule: { payments_left: 2, current_price_cents: 700, next_charge_at: null, last_charge_at: null },
+        },
+      },
+    ];
+    mocks.props.checkout_payment = config(false);
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    await clickPay();
+    expect(mocks.order.mock.lastCall?.[0]).toMatchObject({
+      lineItems: [{ perceivedPriceCents: 700, restartChargeCents: 700, restartWithoutCharge: false }],
+    });
+  });
+
   it("still asks before charging when the buyer changes tiers after losing a trial", async () => {
     await load(trial);
     fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));

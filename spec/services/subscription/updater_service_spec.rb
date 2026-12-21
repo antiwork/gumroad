@@ -240,6 +240,22 @@ describe Subscription::UpdaterService, :vcr do
           expect(@subscription.subscription_plan_changes.alive).to be_empty
         end
 
+        it "restarts a fixed membership without a trial when checkout has no restart quote",
+           vcr: { cassette_name: "Subscription_UpdaterService/_perform/tiered_membership_subscription/restarting_a_membership/using_the_existing_card/reactivates_the_subscription" } do
+          travel_to(@originally_subscribed_at + 1.month)
+          @subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, charge_occurrence_count: 4)
+          expect(@product.free_trial_enabled?).to be(false)
+          params = {
+            purchase: { email: @user.email, quantity: 1, perceived_price_cents: @original_tier_quarterly_price.price_cents, browser_guid: @gumroad_guid },
+            price_id: @quarterly_product_price.external_id, variants: [@original_tier.external_id], remote_ip: @remote_ip,
+          }
+          service = Subscription::RestartAtCheckoutService.new(subscription: @subscription, product: @product, buyer: @user, params:)
+          charges = @subscription.purchases.successful.count
+          expect(service.perform).to include(success: true)
+          expect(@subscription.purchases.successful.count).to eq(charges)
+          expect(@subscription.reload).to be_alive
+        end
+
         it "keeps a fixed plan's regional price on a covered checkout restart",
            vcr: { cassette_name: "Subscription_UpdaterService/_perform/tiered_membership_subscription/restarting_a_membership/using_the_existing_card/reactivates_the_subscription" } do
           travel_to(@originally_subscribed_at + 1.month)

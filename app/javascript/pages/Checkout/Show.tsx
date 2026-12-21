@@ -760,6 +760,11 @@ const CheckoutIndexPage = () => {
 
           return linePricing.map(({ item, discounted, discountedPriceToChargeNow }, index) => {
             const tipCents = lineTips[index] ?? null;
+            const restartWithoutCharge = !isGift && !!(item.product.restart_without_charge || discounted.withoutCharge);
+            const quotedCharge =
+              !isGift &&
+              !restartWithoutCharge &&
+              (discounted.planPrice !== undefined || item.product.restart_schedule?.current_price_cents !== undefined);
             return {
               permalink: item.product.permalink,
               uid: getCartItemUid(item),
@@ -767,8 +772,7 @@ const CheckoutIndexPage = () => {
               isPreorder: item.product.is_preorder,
               isRental: item.rent,
               perceivedPriceCents: (discounted.planPrice ?? discountedPriceToChargeNow) + (tipCents ?? 0),
-              restartChargeCents:
-                discounted.planPrice === undefined ? undefined : discountedPriceToChargeNow + (tipCents ?? 0),
+              restartChargeCents: quotedCharge ? discountedPriceToChargeNow + (tipCents ?? 0) : undefined,
               priceCents: item.price * item.quantity + (tipCents ?? 0),
               tipCents,
               quantity: item.quantity,
@@ -776,7 +780,7 @@ const CheckoutIndexPage = () => {
               priceId:
                 item.product.recurrences?.enabled.find(({ recurrence }) => item.recurrence === recurrence)?.id ?? null,
               perceivedFreeTrialDuration: item.product.free_trial?.duration ?? null,
-              restartWithoutCharge: !isGift && !!(item.product.restart_without_charge || discounted.withoutCharge),
+              restartWithoutCharge,
               variants: item.option_id ? [item.option_id] : [],
               callStartTime: item.call_start_time,
               payInInstallments: item.pay_in_installments,
