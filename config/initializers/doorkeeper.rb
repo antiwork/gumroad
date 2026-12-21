@@ -54,9 +54,9 @@ Doorkeeper.configure do
 
   # Dynamic registration advertises authorization_code (+ refresh) only.
   # The client credentials grant needs a secret the client can keep, so only confidential
-  # applications get it. A public application's secret ships inside apps and scripts, and the
-  # only endpoints that accept a token without a user (Api::V2::Partner) already require a
-  # confidential partner application.
+  # applications get it: a public application's secret ships inside apps and scripts. A token
+  # without a user reaches only Api::V2::Partner (which requires a confidential partner app) and
+  # Api::Internal::MobileMinimumVersionsController.
   allow_grant_flow_for_client do |grant_flow, client|
     next true if client.nil? # Doorkeeper rejects an unknown client before this check
     next grant_flow == Doorkeeper::OAuth::AUTHORIZATION_CODE if client.mcp_dynamic_client
