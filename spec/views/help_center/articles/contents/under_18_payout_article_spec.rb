@@ -10,8 +10,8 @@ describe "Filling out payout settings help article" do
   end
 
   it "says a product can be published only once a payout method is saved and after 18 where no path exists" do
-    expect(text).to include("If you are under 18 in another country, our payment partner has no legal-guardian route there yet, so we cannot pay you out until you turn 18.")
-    expect(text).to include("A product can only be published once a payout method is saved")
-    expect(text).to include("keep your product as a draft and publish it once you turn 18 and a payout method is saved.")
+    expect(text).to include("In other countries, our payment partner has no legal-guardian route there yet, so we cannot pay you out until you turn 18.")
+    expect(text).to include("To publish a product, you must save a payout method in your own name.")
+    expect(text).to include("keep your product as a draft and publish it once you turn 18.")
   end
 end
