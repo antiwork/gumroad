@@ -4595,6 +4595,38 @@ describe "MCP server" do
     end
   end
 
+  context "with product_id in place of id" do
+    before do
+      @token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "view_public edit_products")
+    end
+
+    def call_tool(name, arguments = {})
+      post_mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name:, arguments: } })
+    end
+
+    it "reads the product" do
+      call_tool("get_product", { product_id: @product.external_id })
+
+      expect(response.parsed_body.dig("result", "structuredContent", "product")).to include("id" => @product.external_id, "name" => "Field notes")
+    end
+
+    it "changes the product" do
+      call_tool("update_product", { product_id: @product.unique_permalink, name: "Field notes, vol. 2" })
+
+      expect(response.parsed_body.dig("result", "structuredContent", "product")).to include("name" => "Field notes, vol. 2")
+      expect(@product.reload.name).to eq("Field notes, vol. 2")
+    end
+
+    it "covers every tool that requires id, except the two whose id is an email" do
+      post_mcp({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+
+      with_id = response.parsed_body.dig("result", "tools").select { _1.dig("inputSchema", "required").to_a.include?("id") }
+      expect(with_id.map { _1["name"] }).to match_array(Mcp::Server::PRODUCT_ID_AS_ID_TOOLS + %w[get_draft_email update_draft_email])
+      # A tool with both arguments would give product_id a meaning of its own.
+      expect(with_id.flat_map { _1.dig("inputSchema", "properties").keys }).not_to include("product_id")
+    end
+  end
+
   context "tool failure log" do
     before do
       @token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "view_public view_profile view_sales edit_products")

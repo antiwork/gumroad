@@ -100,6 +100,10 @@ module Mcp
     # Stands in for a validation message that was built at run time.
     TOOL_FAILURE_REASON_WITHHELD = "withheld"
 
+    # The tools that read a product from `id`. The tools that filter by a product call the same
+    # argument `product_id`, and a client that carries that name over sends no `id` at all.
+    PRODUCT_ID_AS_ID_TOOLS = %w[get_product update_product add_cover list_files add_file add_content_link publish_product unpublish_product update_bundle].freeze
+
     ANALYTICS_BREAKDOWNS = %w[product referrer].freeze
     ANALYTICS_DEFAULT_DAYS = 30
     ANALYTICS_MAX_DAYS = 366
@@ -691,6 +695,7 @@ module Mcp
 
         arguments = params.fetch("arguments", {})
         raise InvalidArguments.new("arguments must be an object", code: -32602) unless arguments.is_a?(Hash)
+        arguments = product_id_as_id(name, arguments)
         validate_tool_arguments!(definition[:inputSchema], arguments)
 
         payload = send("tool_#{name}", arguments)
@@ -721,6 +726,14 @@ module Mcp
         # exception travel as it did before.
         count_tool(name, "error", e)
         raise
+      end
+
+      # With `id` present too, product_id stays an unknown argument: a call that names two
+      # products is refused, not guessed at.
+      def product_id_as_id(name, arguments)
+        return arguments unless PRODUCT_ID_AS_ID_TOOLS.include?(name) && arguments.key?("product_id") && !arguments.key?("id")
+
+        arguments.transform_keys("product_id" => "id")
       end
 
       # One counter per call, best-effort: telemetry never changes what the caller gets back.
