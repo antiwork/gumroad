@@ -121,7 +121,7 @@ GEM
       securerandom (>= 0.3)
       tzinfo (~> 2.0, >= 2.0.5)
       uri (>= 0.13.1)
-    addressable (2.9.0)
+    addressable (2.10.0)
       public_suffix (>= 2.0.2, < 8.0)
     aes_key_wrap (1.1.0)
     afm (0.2.2)
@@ -241,8 +241,10 @@ GEM
       bigdecimal
       rexml
     crass (1.0.6)
-    css_parser (1.22.0)
+    css_parser (3.6.0)
       addressable
+      base64
+      ssrf_filter (~> 1.5)
     csv (3.3.0)
     dalli (3.2.8)
     date (3.5.1)
