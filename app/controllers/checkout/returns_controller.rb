@@ -23,8 +23,13 @@ class Checkout::ReturnsController < ApplicationController
     if results.any? && results.all? { _1[:success] && !_1[:processing] }
       redirect_to success_redirect_url(order), allow_other_host: true
     elsif results.any? { _1[:processing] } || charge_intent&.succeeded?
-      set_meta_tag(title: "Processing your payment")
-      render inertia: "Checkout/Returns/Pending"
+      if charge_intent&.awaiting_customer_initiated_payment? && (voucher = multibanco_voucher(charge_intent))
+        set_meta_tag(title: "Pay with Multibanco")
+        render inertia: "Checkout/Returns/Multibanco", props: { voucher: }
+      else
+        set_meta_tag(title: "Processing your payment")
+        render inertia: "Checkout/Returns/Pending"
+      end
     else
       restore_cart(order)
       flash[:alert] = failure_message(responses)
@@ -33,6 +38,34 @@ class Checkout::ReturnsController < ApplicationController
   end
 
   private
+    def multibanco_voucher(charge_intent)
+      intent = charge_intent&.payment_intent
+      action = intent&.[](:next_action)
+      return unless action&.[](:type) == "multibanco_display_details"
+
+      details = action[:multibanco_display_details]
+      return if details.blank?
+
+      hosted_url = details[:hosted_voucher_url]
+      hosted_url = nil unless hosted_url.present? && stripe_hosted_voucher_url?(hosted_url)
+      return if hosted_url.blank? && (details[:entity].blank? || details[:reference].blank?)
+
+      {
+        entity: details[:entity],
+        reference: details[:reference],
+        amount_cents: intent[:amount],
+        expires_at: details[:expires_at],
+        hosted_url:
+      }
+    end
+
+    def stripe_hosted_voucher_url?(url)
+      uri = URI.parse(url)
+      uri.scheme == "https" && (uri.host == "stripe.com" || uri.host&.end_with?(".stripe.com"))
+    rescue URI::InvalidURIError
+      false
+    end
+
     def restore_cart(order)
       cart = Cart.find_by(order:)
       return if cart.nil? || cart.alive?

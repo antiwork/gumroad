@@ -190,6 +190,19 @@ describe StripeChargeIntent, :vcr do
       end
     end
 
+    context "when the buyer still has a Multibanco voucher to pay" do
+      before do
+        allow(processor_payment_intent.next_action).to receive(:type).and_return "multibanco_display_details"
+      end
+
+      it "keeps the purchase pending without an unsupported-action alert" do
+        expect(ErrorNotifier).not_to receive(:notify)
+        intent = described_class.new(payment_intent: processor_payment_intent)
+        expect(intent.awaiting_customer_initiated_payment?).to be(true)
+        expect(intent.requires_action?).to be(false)
+      end
+    end
+
     context "when next action type is a browser-handled redirect (iDEAL/Klarna abandoned on the provider's site)" do
       before do
         allow(processor_payment_intent.next_action).to receive(:type).and_return "redirect_to_url"

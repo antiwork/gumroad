@@ -61,7 +61,7 @@ class FailAbandonedPurchaseWorker
       end
     end
 
-    # A payable QR code can outlive the card authentication window.
+    # A payable QR code or voucher can outlive the card authentication window.
     def reschedule_for_outstanding_payment(payment_intent)
       return false unless payment_intent.status == StripeIntentStatus::REQUIRES_ACTION
 

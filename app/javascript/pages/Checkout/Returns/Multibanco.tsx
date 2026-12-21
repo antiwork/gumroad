@@ -1,0 +1,73 @@
+import * as React from "react";
+
+import { Card, CardContent } from "$app/components/ui/Card";
+
+type Voucher = {
+  entity: string | null;
+  reference: string | null;
+  amount_cents: number;
+  expires_at: number | null;
+  hosted_url: string | null;
+};
+
+export default function Multibanco({ voucher }: { voucher: Voucher }) {
+  const amount = new Intl.NumberFormat("en-PT", { style: "currency", currency: "EUR" }).format(
+    voucher.amount_cents / 100,
+  );
+  const expiresAt = voucher.expires_at
+    ? new Intl.DateTimeFormat("en-PT", { dateStyle: "long" }).format(new Date(voucher.expires_at * 1000))
+    : null;
+
+  return (
+    <Card className="mx-auto my-8 max-w-2xl">
+      <CardContent asChild>
+        <header>
+          <h2 className="grow">Pay with Multibanco</h2>
+        </header>
+      </CardContent>
+      <CardContent>
+        <p>
+          Use these details in your online banking app or at a Multibanco ATM. Your purchase will be delivered after
+          your payment is confirmed.
+        </p>
+        <dl className="mt-4 grid gap-3">
+          {Boolean(voucher.entity) && (
+            <div>
+              <dt>Entity</dt>
+              <dd className="font-semibold">{voucher.entity}</dd>
+            </div>
+          )}
+          {Boolean(voucher.reference) && (
+            <div>
+              <dt>Reference</dt>
+              <dd className="font-semibold">{voucher.reference}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Amount</dt>
+            <dd className="font-semibold">{amount}</dd>
+          </div>
+          {Boolean(expiresAt) && (
+            <div>
+              <dt>Pay by</dt>
+              <dd className="font-semibold">{expiresAt}</dd>
+            </div>
+          )}
+        </dl>
+        {Boolean(voucher.hosted_url) && (
+          <p className="mt-4">
+            <a href={voucher.hosted_url ?? undefined} target="_blank" rel="noopener noreferrer">
+              View and save your voucher
+            </a>
+          </p>
+        )}
+        <p className="mt-4">
+          Payment confirmation can take several days. Do not pay twice; your receipt will arrive by email after payment
+          succeeds.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+Multibanco.publicLayout = true;

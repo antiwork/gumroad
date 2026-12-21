@@ -154,7 +154,8 @@ describe "Checkout return page", :vcr, type: :request do
     it "renders the pending page without fulfilling" do
       order, charge = build_client_confirmed_order
       purchase = order.purchases.first
-      charge_intent = instance_double(StripeChargeIntent, succeeded?: false, processing?: true)
+      charge_intent = instance_double(StripeChargeIntent, succeeded?: false, processing?: true,
+                                                          awaiting_customer_initiated_payment?: false)
       allow(ChargeProcessor).to receive(:get_charge_intent)
         .with(charge.merchant_account, charge.stripe_payment_intent_id)
         .and_return(charge_intent)
@@ -172,7 +173,8 @@ describe "Checkout return page", :vcr, type: :request do
     it "redirects to the content page on a later visit once the intent has succeeded" do
       order, charge = build_client_confirmed_order
       purchase = order.purchases.first
-      charge_intent = instance_double(StripeChargeIntent, succeeded?: false, processing?: true)
+      charge_intent = instance_double(StripeChargeIntent, succeeded?: false, processing?: true,
+                                                          awaiting_customer_initiated_payment?: false)
       allow(ChargeProcessor).to receive(:get_charge_intent)
         .with(charge.merchant_account, charge.stripe_payment_intent_id)
         .and_return(charge_intent)
@@ -188,6 +190,38 @@ describe "Checkout return page", :vcr, type: :request do
 
       expect(purchase.reload).to be_successful
       expect(response).to redirect_to("#{purchase.url_redirect.download_page_url}?receipt=true")
+    end
+  end
+
+  context "when the buyer has a Multibanco voucher to pay" do
+    it "shows Stripe's entity, reference, amount and voucher link without fulfilling the purchase" do
+      order, charge = build_client_confirmed_order
+      purchase = order.purchases.first
+      expires_at = 7.days.from_now.to_i
+      payment_intent = Stripe::StripeObject.construct_from(
+        amount: 12_34,
+        next_action: {
+          type: "multibanco_display_details",
+          multibanco_display_details: {
+            entity: "12345", reference: "123 456 789", expires_at:,
+            hosted_voucher_url: "https://pay.stripe.com/multibanco/test"
+          }
+        }
+      )
+      charge_intent = instance_double(StripeChargeIntent, succeeded?: false, processing?: false,
+                                                          awaiting_customer_initiated_payment?: true, payment_intent:)
+      allow(ChargeProcessor).to receive(:get_charge_intent)
+        .with(charge.merchant_account, charge.stripe_payment_intent_id)
+        .and_return(charge_intent)
+
+      expect do
+        visit_return_page(order, payment_intent: charge.stripe_payment_intent_id)
+      end.not_to change { SendChargeReceiptJob.jobs.size }
+
+      expect(response).to have_http_status(:ok), response.location.to_s
+      expect(response.body).to include("Checkout/Returns/Multibanco", "12345", "123 456 789", "pay.stripe.com")
+      expect(purchase.reload).to be_in_progress
+      expect(purchase.stripe_status).to eq(StripeIntentStatus::REQUIRES_ACTION)
     end
   end
 

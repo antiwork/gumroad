@@ -269,6 +269,22 @@ describe FailAbandonedPurchaseWorker, :vcr do
           end
         end
 
+        context "when a Multibanco voucher is still payable" do
+          it "waits until the voucher expires rather than cancelling it at the card SCA deadline" do
+            expires_at = 7.days.from_now.to_i
+            stub_intent_retrieve(next_action: {
+                                   type: "multibanco_display_details",
+                                   multibanco_display_details: { expires_at: }
+                                 })
+
+            described_class.new.perform(purchase.id)
+
+            expect(ChargeProcessor).not_to have_received(:cancel_payment_intent!)
+            expect(purchase.reload).to be_in_progress
+            expect(Time.zone.at(FailAbandonedPurchaseWorker.jobs.sole["at"])).to eq(Time.zone.at(expires_at) + 1.minute)
+          end
+        end
+
         context "when a UPI QR code is still payable" do
           it "waits for the nested QR expiry, then cancels the intent before failing the purchase" do
             expires_at = 15.minutes.from_now.to_i
