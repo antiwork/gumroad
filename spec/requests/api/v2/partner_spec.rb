@@ -71,7 +71,7 @@ describe "Partner API", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["products"].map { _1["id"] }).to eq([product.external_id])
 
-      self_serve_application = create(:oauth_application, owner: create(:user))
+      self_serve_application = create(:oauth_application, owner: create(:user), confidential: true)
       post "/oauth/token", params: { grant_type: "client_credentials", scope: "partner_api", client_id: self_serve_application.uid, client_secret: self_serve_application.secret }
       expect(response).to have_http_status(:bad_request)
       expect(response.parsed_body["error"]).to eq("invalid_scope")

@@ -4,7 +4,7 @@ require "spec_helper"
 
 describe "CatchBadRequestErrors middleware" do
   let!(:user) { create(:user) }
-  let!(:oauth_application) { create(:oauth_application, owner: user) }
+  let!(:oauth_application) { create(:oauth_application, owner: user, confidential: true) }
 
   context "when a request contains invalid params" do
     it "returns 400 (Bad Request) response" do
