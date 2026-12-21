@@ -167,6 +167,8 @@ describe("Legal guardian payout setup", type: :system, js: true) do
   end
 
   describe "a seller aged 13-17 in a country with no guardian path" do
+    let(:seller) { create(:user, payment_address: nil) }
+
     before do
       create(:user_compliance_info, user: seller, birthday: minor_birthday,
                                     country: "Brazil", state: "SP", zip_code: "01000-000")
@@ -182,6 +184,16 @@ describe("Legal guardian payout setup", type: :system, js: true) do
       expect(page).to have_text("You can't get payouts until you turn 18")
       expect(page).to have_text("Once you turn 18, add a payout method in your own name to publish them")
       expect(page).not_to have_field("Guardian's first name")
+    end
+
+    it "limits the age restriction to payouts when the seller can publish" do
+      seller.update!(payment_address: "seller@example.com")
+
+      visit settings_payments_path
+
+      expect(page).to have_text("You can't get payouts until you turn 18")
+      expect(page).to have_text("This age requirement doesn't affect publishing.")
+      expect(page).not_to have_text("keep them as drafts")
     end
   end
 

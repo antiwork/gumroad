@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import LegalGuardianSection, { type Guardian } from "$app/components/Settings/PaymentsPage/LegalGuardianSection";
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), showAlert: vi.fn() }));
+const mocks = vi.hoisted(() => ({ request: vi.fn(), showAlert: vi.fn(), canPublish: false }));
+vi.mock("$app/components/CurrentSeller", () => ({
+  useCurrentSeller: () => ({ can_publish_products: mocks.canPublish }),
+}));
 vi.mock("$app/utils/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/utils/request")>()),
   request: mocks.request,
@@ -76,7 +79,10 @@ describe("LegalGuardianSection", () => {
 });
 
 describe("LegalGuardianSection in a country with no guardian path", () => {
-  it("says products stay drafts until a payout method can be saved, not that the seller can keep selling", () => {
+  afterEach(cleanup);
+
+  it.each([false, true])("shows the next step when can_publish_products is %s", (canPublish) => {
+    mocks.canPublish = canPublish;
     render(
       <LegalGuardianSection
         legalGuardian={{ required: false, unsupported: true, blocking_payouts: true, guardian: null }}
@@ -89,8 +95,13 @@ describe("LegalGuardianSection in a country with no guardian path", () => {
 
     expect(screen.getByText(/You can't get payouts until you turn 18/u)).toBeTruthy();
     expect(screen.getByText(/can't verify sellers under 18 in your country/u)).toBeTruthy();
-    expect(screen.getByText(/You can create products now and keep them as drafts/u)).toBeTruthy();
-    expect(screen.getByText(/Once you turn 18, add a payout method in your own name to publish them/u)).toBeTruthy();
-    expect(screen.queryByText(/keep selling/u)).toBeNull();
+    if (canPublish) {
+      expect(screen.getByText(/This age requirement doesn't affect publishing/u)).toBeTruthy();
+      expect(screen.queryByText(/drafts/u)).toBeNull();
+    } else {
+      expect(screen.getByText(/You can create products now and keep them as drafts/u)).toBeTruthy();
+      expect(screen.getByText(/Once you turn 18, add a payout method in your own name to publish them/u)).toBeTruthy();
+      expect(screen.queryByText(/doesn't affect publishing/u)).toBeNull();
+    }
   });
 });

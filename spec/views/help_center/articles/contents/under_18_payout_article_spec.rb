@@ -5,13 +5,15 @@ require "spec_helper"
 describe "Filling out payout settings help article" do
   let(:text) { HelpCenter::ArticleText.plain_text(HelpCenter::Article.find_by!(slug: "260-your-payout-settings-page")).squish }
 
-  it "does not tell a minor outside the US they can sell before they can save a payout method" do
-    expect(text).not_to include("you can still sell in the meantime")
+  it "limits guardian verification to US sellers" do
+    expect(text).to include("In the United States Ask your parent or legal guardian")
+    expect(text).not_to include("Until then you can sell normally")
   end
 
-  it "says a product can be published only once a payout method is saved and after 18 where no path exists" do
-    expect(text).to include("In other countries, our payment partner can't verify sellers under 18, even with a legal guardian. We can't pay you out until you turn 18.")
-    expect(text).to include("Once you turn 18, add a payout method in your own name to publish them.")
-    expect(text).to include("You can create products now and keep them as drafts.")
+  it "distinguishes publishing from getting paid outside the US" do
+    expect(text).to include("Outside the United States Our payment partner can't verify sellers under 18, even with a legal guardian.")
+    expect(text).to include("If you can already publish products, this age requirement only affects payouts.")
+    expect(text).to include("If you can't publish yet, save your products as drafts.")
+    expect(text).to include("To publish those drafts, add a payout method in your own name once you turn 18.")
   end
 end
