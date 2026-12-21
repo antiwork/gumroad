@@ -29,6 +29,17 @@ describe Checkout::FreeTrialEligibility do
     expect(described_class.available?(product:, buyer: admin_cancelled_buyer, email: admin_cancelled_buyer.email)).to be(true)
   end
 
+  it "does not offer a second trial after the first ended without a paid charge" do
+    sub = create(:subscription, link: product, user: buyer)
+    create(:free_trial_membership_purchase, link: product, subscription: sub, purchaser: buyer, email: buyer.email)
+    sub.update!(cancelled_at: 2.days.ago, deactivated_at: 2.days.ago, ended_at: 2.days.ago)
+
+    expect(described_class.quote(product:, buyer:, email: nil)).to eq(:paid)
+    expect(described_class.available?(product:, buyer:, email: buyer.email)).to be(false)
+    expect(described_class.quote(product:, buyer:, email: buyer.email, force_new_subscription: true)).to eq(:paid)
+    expect(described_class.quote(product:, buyer: nil, email: buyer.email)).to eq(:trial)
+  end
+
   it "never offers a trial on a product without one" do
     product.update!(free_trial_enabled: false)
 

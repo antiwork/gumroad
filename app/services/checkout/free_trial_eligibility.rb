@@ -1,16 +1,24 @@
 # frozen_string_literal: true
 
-# Checkout must quote a restart at its immediate charge, even when the product offers a trial
-# to new members. Only a membership the purchase path would restart takes the trial away: it
-# uses the same restartable-subscription lookup, so a buyer whose earlier membership ended or
-# was cancelled by an admin keeps the trial exactly as before.
+# A restart uses the current membership period. A new subscription must pass the
+# same check for earlier trials that Purchase uses before it saves a trial.
 class Checkout::FreeTrialEligibility
   # The purchase decision. A guest's email counts here: the purchase path restarts by it.
   def self.available?(product:, buyer:, email:, force_new_subscription: false)
     return false unless product.free_trial_enabled?
-    return true if buyer.present? && force_new_subscription
+    unless buyer.present? && force_new_subscription
+      return false if restartable_subscription(product:, buyer:, email:)
+    end
 
-    restartable_subscription(product:, buyer:, email:).nil?
+    new_trial_available?(product:, buyer:, email:)
+  end
+
+  def self.paid_previous_subscriptions?(previous_purchases)
+    ids = previous_purchases.distinct.pluck(:subscription_id).compact
+    return true if ids.empty?
+
+    paid = Purchase.successful.not_fully_refunded.not_chargedback_or_chargedback_reversed.where(subscription_id: ids)
+    Subscription.where(id: ids).where.not(id: paid.select(:subscription_id)).none?
   end
 
   Upgrade = Data.define(:credit_cents, :previous_price_cents)
@@ -18,11 +26,11 @@ class Checkout::FreeTrialEligibility
   # A typed email alone must not reveal a previous membership.
   def self.quote(product:, buyer:, email:, force_new_subscription: false, manage_cookie_verifier: nil, selection: nil)
     return :paid unless product.free_trial_enabled?
-    return :trial if buyer.present? && force_new_subscription
     return :trial if buyer.blank? && manage_cookie_verifier.nil?
 
-    subscription = restartable_subscription(product:, buyer:, email:)
-    return :trial unless subscription
+    subscription = restartable_subscription(product:, buyer:, email:) unless buyer.present? && force_new_subscription
+    return new_trial_available?(product:, buyer:, email:) ? :trial : :paid unless subscription
+
     if buyer.blank?
       proof = manage_cookie_verifier.call(subscription)
       return :trial unless proof
@@ -66,6 +74,14 @@ class Checkout::FreeTrialEligibility
     subscription.present? && manage_cookie_verifier.call(subscription)
   end
   private_class_method :verified_guest_subscription?
+
+  def self.new_trial_available?(product:, buyer:, email:)
+    # A different email can belong to someone else. Only validate its history at purchase.
+    return true if buyer&.email.blank? || (email.present? && !buyer.email.casecmp?(email.strip))
+
+    paid_previous_subscriptions?(product.sales.all_success_states.where(email: buyer.email))
+  end
+  private_class_method :new_trial_available?
 
   def self.restartable_subscription(product:, buyer:, email:)
     return Subscription.restartable_for_product_and_buyer(product:, buyer:) if buyer.present?
