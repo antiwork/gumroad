@@ -58,24 +58,40 @@ class Api::V2::SalesController < Api::V2::BaseController
   ].freeze
 
   def index
+    before = string_param(:before)
+    unless params[:before].nil? || before
+      return error_400("Invalid date format provided in field 'before'. Dates must be in the format YYYY-MM-DD.")
+    end
     begin
-      end_date = Date.strptime(params[:before], "%Y-%m-%d") if params[:before]
+      end_date = Date.strptime(before, "%Y-%m-%d") if before
     rescue ArgumentError
       return error_400("Invalid date format provided in field 'before'. Dates must be in the format YYYY-MM-DD.")
     end
 
+    after = string_param(:after)
+    unless params[:after].nil? || after
+      return error_400("Invalid date format provided in field 'after'. Dates must be in the format YYYY-MM-DD.")
+    end
     begin
-      start_date = Date.strptime(params[:after], "%Y-%m-%d") if params[:after]
+      start_date = Date.strptime(after, "%Y-%m-%d") if after
     rescue ArgumentError
       return error_400("Invalid date format provided in field 'after'. Dates must be in the format YYYY-MM-DD.")
     end
 
-    email = params[:email].present? ? params[:email].strip : nil
-    name = params[:name].present? ? params[:name].strip : nil
-    license_key = params[:license_key].present? ? params[:license_key].strip : nil
+    filters = {}
+    %i[email name license_key].each do |key|
+      next if params[key].nil?
+      return error_400("Invalid #{key}.") unless params[key].is_a?(String)
 
-    if params[:product_id].present?
-      product_id = ObfuscateIds.decrypt(params[:product_id])
+      filters[key] = params[key].strip.presence
+    end
+    email, name, license_key = filters.values_at(:email, :name, :license_key)
+
+    product_id_param = string_param(:product_id)
+    return error_400("Invalid product ID.") if !params[:product_id].nil? && product_id_param.nil?
+
+    if product_id_param.present?
+      product_id = ObfuscateIds.decrypt(product_id_param)
 
       # The de-obfuscation above will fail silently if invalid base64 string is passed.
       # Here, the user is clearly trying to scope their results to a single product,
@@ -83,10 +99,13 @@ class Api::V2::SalesController < Api::V2::BaseController
       return error_400("Invalid product ID.") if product_id.nil?
     end
 
-    if params[:order_id].present?
-      return error_400("Invalid order ID.") if params[:order_id].to_i.to_s != params[:order_id]
+    order_id = scalar_param(:order_id)
+    return error_400("Invalid order ID.") if !params[:order_id].nil? && order_id.nil?
 
-      purchase_id = ObfuscateIds.decrypt_numeric(params[:order_id].to_i)
+    if order_id.present?
+      return error_400("Invalid order ID.") if order_id.to_i.to_s != order_id.to_s
+
+      purchase_id = ObfuscateIds.decrypt_numeric(order_id.to_i)
     end
 
     if params[:page] # DEPRECATED
@@ -109,9 +128,12 @@ class Api::V2::SalesController < Api::V2::BaseController
       return
     end
 
-    if params[:page_key].present?
+    page_key = string_param(:page_key)
+    return error_400("Invalid page_key.") if !params[:page_key].nil? && page_key.nil?
+
+    if page_key.present?
       begin
-        last_purchase_created_at, last_purchase_id = decode_page_key(params[:page_key])
+        last_purchase_created_at, last_purchase_id = decode_page_key(page_key)
       rescue ArgumentError
         return error_400("Invalid page_key.")
       end
@@ -176,6 +198,10 @@ class Api::V2::SalesController < Api::V2::BaseController
     shipment = purchase.shipment || Shipment.new(purchase:)
 
     if params.key?(:tracking_url)
+      unless params[:tracking_url].nil? || params[:tracking_url].is_a?(String)
+        shipment.errors.add(:tracking_url, Shipment::VALID_TRACKING_LINK_MESSAGE)
+        return error_with_sale(shipment)
+      end
       shipment.tracking_url = params[:tracking_url]
     end
 
@@ -194,26 +220,17 @@ class Api::V2::SalesController < Api::V2::BaseController
       return error_with_sale(purchase)
     end
 
-    # The amount_cents param is denominated in the purchase's LISTED currency (the currency
-    # the product is priced/displayed in, displayed_price_currency_type) — NOT the buyer's
-    # presentment currency. Dividing by that currency's unit scaling factor turns it into a
-    # major-unit amount that Purchase#refunding_amount_cents (app/models/purchase.rb) scales
-    # back by the SAME listed currency and converts to canonical USD cents; for
-    # buyer-presentment purchases the refund path then separately derives the amount to send
-    # to Stripe in the buyer's currency via Purchase::PresentmentRefund
-    # (app/modules/purchase/refundable.rb, refund_and_save!). Listed-currency input is
-    # unambiguous today because the two denominations can never DIFFER while both being
-    # non-USD: buyer presentment (the card path) only applies to USD-priced products, and
-    # the local-method path that does charge in a non-USD currency (iDEAL/Bancontact in
-    # euros, UPI in rupees — see Checkout::BuyerCurrencyEligibility) either charges a
-    # product already priced in that same currency or converts from a USD-priced one. So
-    # the caller always sees one non-USD amount at most, and the listed currency is the
-    # only sensible reading of it. Once a product listed in one non-USD currency can be
-    # charged in a DIFFERENT non-USD presentment currency (see gumroad-private#1321), a
-    # caller reading the buyer's receipt could reasonably send the presentment amount
-    # instead, and this line would silently misinterpret it — the API contract ("amount is
-    # in the listed currency") would need to be made explicit or the param re-specified.
-    amount = params[:amount_cents].to_i / unit_scaling_factor(purchase.displayed_price_currency_type).to_f if params[:amount_cents].present?
+    # Only an omitted amount requests a full refund. Rails also treats empty collections as blank.
+    if params.key?(:amount_cents)
+      cents = refund_amount_cents
+      unless cents&.positive? && cents.to_f.finite?
+        purchase.errors.add(:base, "Invalid amount.")
+        return error_with_sale(purchase)
+      end
+
+      # The API uses the listed currency, even when the buyer paid in another currency.
+      amount = cents / unit_scaling_factor(purchase.displayed_price_currency_type).to_f
+    end
 
     if purchase.refund!(refunding_user_id: current_resource_owner.id, amount:)
       success_with_sale(purchase.as_json(version: 2, include_buyer_presentment: true, include_url_params: true))
@@ -257,6 +274,26 @@ class Api::V2::SalesController < Api::V2::BaseController
   end
 
   private
+    # Empty collections are blank in Rails. Validate the type before skipping blank filters.
+    def string_param(key)
+      value = params[key]
+      value if value.is_a?(String)
+    end
+
+    def scalar_param(key)
+      value = params[key]
+      value if value.is_a?(String) || value.is_a?(Integer)
+    end
+
+    def refund_amount_cents
+      value = params[:amount_cents]
+      case value
+      when Integer then value
+      when Float then value.to_i if value.finite? && value == value.to_i
+      when String then value.to_i if value.strip.match?(/\A[+-]?\d+(\.0+)?\z/)
+      end
+    end
+
     # The timeout is a query guard, not the point of the request: a stalled read uses the same
     # default an unset key does, so the query still runs under the guard.
     def sales_query_timeout_seconds(key)

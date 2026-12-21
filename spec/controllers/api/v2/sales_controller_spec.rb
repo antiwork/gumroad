@@ -568,6 +568,44 @@ describe Api::V2::SalesController do
         }.as_json)
       end
 
+      it "returns a 400 error when the after or before date is a non-scalar param" do
+        @params.merge!(after: ["2026-01-01"])
+        get :index, params: @params
+        expect(response.code).to eq "400"
+        expect(response.parsed_body).to eq({
+          status: 400,
+          error: "Invalid date format provided in field 'after'. Dates must be in the format YYYY-MM-DD."
+        }.as_json)
+
+        @params.delete(:after)
+        @params.merge!(before: { a: "1" })
+        get :index, params: @params
+        expect(response.code).to eq "400"
+        expect(response.parsed_body).to eq({
+          status: 400,
+          error: "Invalid date format provided in field 'before'. Dates must be in the format YYYY-MM-DD."
+        }.as_json)
+      end
+
+      it "returns a 400 error for non-scalar string filters instead of dropping them" do
+        { email: "email", name: "name", license_key: "license_key" }.each do |key, label|
+          get :index, params: @params.merge(key => ["ABC"])
+
+          expect(response.code).to eq "400"
+          expect(response.parsed_body).to eq({ status: 400, error: "Invalid #{label}." }.as_json)
+        end
+      end
+
+      it "returns a 400 error for a non-scalar order_id or page_key" do
+        get :index, params: @params.merge(order_id: ["1"])
+        expect(response.code).to eq "400"
+        expect(response.parsed_body).to eq({ status: 400, error: "Invalid order ID." }.as_json)
+
+        get :index, params: @params.merge(page_key: ["a-b"])
+        expect(response.code).to eq "400"
+        expect(response.parsed_body).to eq({ status: 400, error: "Invalid page_key." }.as_json)
+      end
+
       it "returns a 400 error if page number is invalid" do
         @params.merge!(page: "e3")
         get :index, params: @params
@@ -1274,6 +1312,24 @@ describe Api::V2::SalesController do
         }.as_json)
       end
 
+      it "marks the sale shipped without a tracking URL when tracking_url is null" do
+        put :mark_as_shipped, params: @params.merge(tracking_url: nil), as: :json
+
+        expect(response.parsed_body["success"]).to be true
+        expect(@purchase.reload.shipment.shipped?).to be true
+        expect(@purchase.shipment.tracking_url).to be_nil
+      end
+
+      it "rejects a list without changing the existing shipment" do
+        shipment = @purchase.create_shipment!(tracking_url: "https://example.com/original")
+
+        put :mark_as_shipped, params: @params.merge(tracking_url: ["https://example.com/track"])
+
+        expect(response.parsed_body).to eq({ "success" => false, "message" => "Tracking URL #{Shipment::VALID_TRACKING_LINK_MESSAGE}" })
+        expect(shipment.reload.shipped?).to be false
+        expect(shipment.tracking_url).to eq "https://example.com/original"
+      end
+
       it "rejects tracking values that are not full URLs" do
         @params.merge!(tracking_url: "1Z999AA10123456784")
 
@@ -1319,6 +1375,39 @@ describe Api::V2::SalesController do
       it "the response is 403 forbidden for incorrect scope" do
         put :mark_as_shipped, params: @params
         expect(response.code).to eq "403"
+      end
+    end
+  end
+
+  describe "PUT 'refund' with a JSON amount" do
+    before do
+      token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "edit_sales")
+      @params = { id: @purchase.external_id, access_token: token.token }
+    end
+
+    it "accepts a JSON number that represents whole cents" do
+      expect_any_instance_of(Purchase).to receive(:refund!).with(refunding_user_id: @seller.id, amount: 19.99).and_return(true)
+
+      put :refund, params: @params.merge(amount_cents: 1999.0), as: :json
+
+      expect(response.parsed_body["success"]).to be true
+    end
+
+    it "accepts a form-encoded whole amount written as a decimal" do
+      expect_any_instance_of(Purchase).to receive(:refund!).with(refunding_user_id: @seller.id, amount: 19.99).and_return(true)
+
+      put :refund, params: @params.merge(amount_cents: "1999.0")
+
+      expect(response.parsed_body["success"]).to be true
+    end
+
+    [[], {}, false, nil, "", "100x", 19.5, "19.5", 0.0, "0", -1].each do |amount|
+      it "rejects #{amount.inspect} without calling refund!" do
+        expect_any_instance_of(Purchase).not_to receive(:refund!)
+
+        put :refund, params: @params.merge(amount_cents: amount), as: :json
+
+        expect(response.parsed_body).to eq({ "success" => false, "message" => "Invalid amount." })
       end
     end
   end
@@ -1436,9 +1525,17 @@ describe Api::V2::SalesController do
           expect(@purchase.amount_refundable_cents).to eq 20_00
         end
 
+        it "rejects a non-scalar amount_cents without refunding" do
+          put :refund, params: @params.merge(amount_cents: ["50"])
+
+          expect(response.parsed_body["success"]).to eq false
+          expect(@purchase.reload.refunded?).to be false
+        end
+
         it "does nothing if refund amount is negative" do
           expect(@purchase.refunded?).to be false
 
+          expect_any_instance_of(Purchase).not_to receive(:refund!)
           put :refund, params: @params.merge(amount_cents: -1)
 
           @purchase.reload
@@ -1448,7 +1545,7 @@ describe Api::V2::SalesController do
 
           expect(response.parsed_body).to eq({
             success: false,
-            message: Purchase::Refundable::PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE
+            message: "Invalid amount."
           }.as_json)
         end
 
