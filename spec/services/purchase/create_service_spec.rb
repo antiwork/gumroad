@@ -5577,6 +5577,20 @@ describe Purchase::CreateService, :vcr do
           expect(error).to include("Enter your payment details")
         end
 
+        it "accepts a guest's PayPal billing agreement after a paid quote", vcr: { cassette_name: setup_cassette } do
+          guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
+                                          billing_agreement_id: "B-new")
+          guest[:purchase][:email] = subscription.original_purchase.email
+          updater = instance_double(Subscription::UpdaterService, perform: { success: true })
+          expect(Subscription::UpdaterService).to receive(:new).with(
+            hash_including(params: hash_including(use_existing_card: false, billing_agreement_id: "B-new"))
+          ).and_return(updater)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: guest, free_trial_quote_verifier: ->(sub) { sub == subscription }).perform
+
+          expect(error).to be_nil
+        end
+
         it "uses the guest's new payment method after a paid quote", vcr: { cassette_name: setup_cassette } do
           guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
                                           stripe_payment_method_id: "pm_new")

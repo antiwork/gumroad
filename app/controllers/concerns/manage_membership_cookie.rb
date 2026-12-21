@@ -32,7 +32,8 @@ module ManageMembershipCookie
         next unless response.is_a?(Hash) && response[:error_code] == PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED
 
         # Embedded checkout cannot restore the cart or submit a paid order without this cookie.
-        if cookies[:_gumroad_guid].blank?
+        # A guid minted on this request means the browser sent none, so it will not keep the quote cookie either.
+        if cookies[:_gumroad_guid].blank? || request.env[ApplicationController::MINTED_GUMROAD_GUID_ENV_KEY]
           response.delete(:cart_retained)
           response[:error_message] = "We couldn't start a free trial. Sign in or use the Manage membership link in your receipt to continue."
           next

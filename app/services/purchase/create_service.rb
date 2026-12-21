@@ -548,7 +548,7 @@ class Purchase::CreateService < Purchase::BaseService
         raise Purchase::PurchaseInvalid, "The free trial isn't available with this email. Check the updated price, then pay again."
       end
 
-      unless params.values_at(:stripe_payment_method_id, :stripe_setup_intent_id, :paypal_order_id).any?(&:present?)
+      unless Subscription::RestartAtCheckoutService.new_payment_method_submitted?(params)
         raise Purchase::PurchaseInvalid, "Enter your payment details or sign in to continue."
       end
     end

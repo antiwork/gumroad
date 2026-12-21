@@ -1232,14 +1232,21 @@ describe OrdersController, :vcr do
         expect(verifier.call(other_subscription)).to be(false)
       end
 
-      it "does not offer a guest trial retry that needs a blocked cookie" do
+      it "does not offer a guest trial retry when the browser sent no guid cookie" do
+        allow(controller).to receive(:skip_recaptcha?).and_return(true)
         cookies.delete(:_gumroad_guid)
-        refusal = { error_code: PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED, cart_retained: true }
+        order_purchases = double("order_purchases", successful: [])
+        allow(order_purchases).to receive(:each).and_return([])
+        order = double("order", persisted?: false, purchases: order_purchases, send_charge_receipts: nil)
+        refusal = { success: false, permalink: "trial", error_code: PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED, cart_retained: true }
+        allow(Order::CreateService).to receive(:new).and_return(instance_double(Order::CreateService, perform: [order, { "unique-id-0" => refusal }, []]))
+        allow(Order::ChargeService).to receive(:new).and_return(instance_double(Order::ChargeService, perform: {}))
 
-        controller.send(:remember_free_trial_restart_refusals, { "line" => refusal }, "guest@example.com")
+        post :create, params: { email: "guest@example.com" }
 
-        expect(refusal).not_to have_key(:cart_retained)
-        expect(refusal[:error_message]).to include("Manage membership")
+        line = response.parsed_body["line_items"]["unique-id-0"]
+        expect(line).not_to have_key("cart_retained")
+        expect(line["error_message"]).to include("Manage membership")
       end
 
       it "remembers a guest's refused trial restart so the checkout quote shows the immediate charge" do

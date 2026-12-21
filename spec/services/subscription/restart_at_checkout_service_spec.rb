@@ -240,6 +240,21 @@ describe Subscription::RestartAtCheckoutService do
         expect(transformed_params[:use_existing_card]).to be false
       end
 
+      it "passes a PayPal or Braintree payment from checkout instead of the saved card" do
+        [
+          { "billing_agreement_id" => "B-123" },
+          { "braintree_transient_customer_store_key" => "bt_key", "braintree_device_data" => "{}" },
+        ].each do |payment|
+          checkout_params = ActionController::Parameters.new(base_params.deep_stringify_keys.merge(payment)).permit!
+          service = described_class.new(subscription:, product:, params: checkout_params, buyer:)
+
+          transformed_params = service.send(:updater_service_params)
+
+          expect(transformed_params).to include(payment.symbolize_keys)
+          expect(transformed_params[:use_existing_card]).to be false
+        end
+      end
+
       it "uses default variants when not provided in params" do
         params_without_variants = base_params.except(:variants)
 

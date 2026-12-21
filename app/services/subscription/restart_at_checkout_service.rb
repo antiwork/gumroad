@@ -1,7 +1,17 @@
 # frozen_string_literal: true
 
 class Subscription::RestartAtCheckoutService
+  # Params that carry a payment method the buyer entered at this checkout (Stripe, PayPal or Braintree).
+  NEW_PAYMENT_METHOD_PARAM_KEYS = %i[
+    stripe_payment_method_id stripe_setup_intent_id paypal_order_id
+    billing_agreement_id braintree_nonce braintree_transient_customer_store_key
+  ].freeze
+
   attr_reader :subscription, :product, :params, :buyer, :manage_cookie_verified
+
+  def self.new_payment_method_submitted?(params)
+    NEW_PAYMENT_METHOD_PARAM_KEYS.any? { params[_1].present? }
+  end
 
   def initialize(subscription:, product:, params:, buyer: nil, manage_cookie_verified: false)
     @subscription = subscription
@@ -55,6 +65,10 @@ class Subscription::RestartAtCheckoutService
         card_data_handling_mode: params[:card_data_handling_mode],
         stripe_payment_method_id: params[:stripe_payment_method_id],
         paypal_order_id: params[:paypal_order_id],
+        billing_agreement_id: params[:billing_agreement_id],
+        braintree_nonce: params[:braintree_nonce],
+        braintree_transient_customer_store_key: params[:braintree_transient_customer_store_key],
+        braintree_device_data: params[:braintree_device_data],
         stripe_customer_id: params[:stripe_customer_id],
         stripe_setup_intent_id: params[:stripe_setup_intent_id],
         contact_info:,
@@ -112,10 +126,7 @@ class Subscription::RestartAtCheckoutService
     end
 
     def new_payment_method_params_present?
-      params[:stripe_payment_method_id].present? ||
-        params[:stripe_customer_id].present? ||
-        params[:stripe_setup_intent_id].present? ||
-        params[:paypal_order_id].present?
+      params[:stripe_customer_id].present? || self.class.new_payment_method_submitted?(params)
     end
 
     def adapt_result(result)
