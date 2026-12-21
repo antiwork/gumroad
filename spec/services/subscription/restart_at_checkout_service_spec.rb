@@ -242,7 +242,7 @@ describe Subscription::RestartAtCheckoutService do
 
       it "passes a PayPal or Braintree payment from checkout instead of the saved card" do
         [
-          { "billing_agreement_id" => "B-123" },
+          { "billing_agreement_id" => "B-123", "visual" => "buyer@example.com", "card_country" => "US" },
           { "braintree_transient_customer_store_key" => "bt_key", "braintree_device_data" => "{}" },
         ].each do |payment|
           checkout_params = ActionController::Parameters.new(base_params.deep_stringify_keys.merge(payment)).permit!
@@ -253,6 +253,21 @@ describe Subscription::RestartAtCheckoutService do
           expect(transformed_params).to include(payment.symbolize_keys)
           expect(transformed_params[:use_existing_card]).to be false
         end
+      end
+
+      it "passes reusable PayPal display data into the real updater's card creation" do
+        checkout_params = base_params.merge(
+          billing_agreement_id: "B-123",
+          visual: "buyer@example.com",
+          card_country: "US"
+        )
+        expect(CreditCard).to receive(:create)
+          .with(have_attributes(visual: "buyer@example.com", country: "US"), anything, buyer)
+          .and_call_original
+
+        result = described_class.new(subscription:, product:, params: checkout_params, buyer:).perform
+
+        expect(result[:error_message]).not_to include("Visual can't be blank")
       end
 
       it "uses default variants when not provided in params" do

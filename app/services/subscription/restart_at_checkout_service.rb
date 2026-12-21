@@ -66,6 +66,8 @@ class Subscription::RestartAtCheckoutService
         stripe_payment_method_id: params[:stripe_payment_method_id],
         paypal_order_id: params[:paypal_order_id],
         billing_agreement_id: params[:billing_agreement_id],
+        visual: params[:visual],
+        card_country: params[:card_country],
         braintree_nonce: params[:braintree_nonce],
         braintree_transient_customer_store_key: params[:braintree_transient_customer_store_key],
         braintree_device_data: params[:braintree_device_data],

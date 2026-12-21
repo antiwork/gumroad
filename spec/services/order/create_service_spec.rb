@@ -179,9 +179,17 @@ describe Order::CreateService, :vcr do
       allow_any_instance_of(Purchase).to receive(:get_usd_cents).and_wrap_original do |method, currency_type, quantity, **kwargs|
         method.call(currency_type, quantity, **kwargs.merge(rate: 0.5))
       end
+      paypal_details_forwarded = false
+      allow(Purchase::CreateService).to receive(:new).and_wrap_original do |method, **kwargs|
+        if kwargs[:params][:billing_agreement_id].present?
+          expect(kwargs[:params]).to include(visual: "buyer@example.com", card_country: "US")
+          paypal_details_forwarded = true
+        end
+        method.call(**kwargs)
+      end
 
       [
-        { billing_agreement_id: "B-123" },
+        { billing_agreement_id: "B-123", visual: "buyer@example.com", card_country: "US" },
         { braintree_transient_customer_store_key: "store-key", braintree_device_data: "device-data" },
       ].each_with_index do |payment_params, payment_index|
         order_params = params.deep_dup.merge(
@@ -209,6 +217,7 @@ describe Order::CreateService, :vcr do
         expect(purchase.buyer_currency_quote_canonical_components).to be_nil
         expect(purchase.reload.tip.value_usd_cents).to eq(4_50)
       end
+      expect(paypal_details_forwarded).to be true
     end
 
     it "rejects carts above the product limit before allocating discounts" do
