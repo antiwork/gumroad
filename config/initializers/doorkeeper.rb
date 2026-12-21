@@ -53,8 +53,16 @@ Doorkeeper.configure do
   custom_access_token_attributes [:resource]
 
   # Dynamic registration advertises authorization_code (+ refresh) only.
+  # The client credentials grant needs a secret the client can keep, so only confidential
+  # applications get it. A public application's secret ships inside apps and scripts, and the
+  # only endpoints that accept a token without a user (Api::V2::Partner) already require a
+  # confidential partner application.
   allow_grant_flow_for_client do |grant_flow, client|
-    !client&.mcp_dynamic_client || grant_flow == Doorkeeper::OAuth::AUTHORIZATION_CODE
+    next true if client.nil? # Doorkeeper rejects an unknown client before this check
+    next grant_flow == Doorkeeper::OAuth::AUTHORIZATION_CODE if client.mcp_dynamic_client
+    next client.confidential? if grant_flow == Doorkeeper::OAuth::CLIENT_CREDENTIALS
+
+    true
   end
 
   # A refreshed brand token keeps the team membership of the token it replaces.
