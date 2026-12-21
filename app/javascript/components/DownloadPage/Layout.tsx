@@ -83,6 +83,7 @@ export const Layout = ({
   content_unavailability_reason_code,
   is_mobile_app_web_view,
   purchase,
+  token,
   terms_page_url,
   add_to_library_option,
   headerActions,
@@ -99,6 +100,7 @@ export const Layout = ({
       await request({
         method: "POST",
         url: Routes.resend_receipt_purchase_path(purchaseId),
+        data: { download_token: token },
         accept: "json",
       });
       showAlert("Receipt resent", "success");
