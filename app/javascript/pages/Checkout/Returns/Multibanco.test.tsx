@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { router } from "@inertiajs/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import Multibanco from "$app/pages/Checkout/Returns/Multibanco";
 
+vi.mock("@inertiajs/react", () => ({ router: { post: vi.fn() } }));
 vi.mock("$app/components/ui/Card", () => ({
   Card: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   CardContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -16,6 +18,7 @@ describe("Checkout/Returns/Multibanco", () => {
   it("shows the bank voucher details and does not promise delivery before settlement", () => {
     render(
       <Multibanco
+        cancel_url="/checkout/returns/signed-order/cancel?payment_intent=pi_test"
         voucher={{
           entity: "12345",
           reference: "123 456 789",
@@ -34,5 +37,11 @@ describe("Checkout/Returns/Multibanco", () => {
       "https://pay.stripe.com/multibanco/test",
     );
     expect(screen.getByText(/delivered after your payment is confirmed/u)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel voucher and choose another payment method" }));
+    expect(router.post).toHaveBeenCalledWith(
+      "/checkout/returns/signed-order/cancel?payment_intent=pi_test",
+      {},
+      expect.any(Object),
+    );
   });
 });

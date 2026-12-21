@@ -219,9 +219,67 @@ describe "Checkout return page", :vcr, type: :request do
       end.not_to change { SendChargeReceiptJob.jobs.size }
 
       expect(response).to have_http_status(:ok), response.location.to_s
-      expect(response.body).to include("Checkout/Returns/Multibanco", "12345", "123 456 789", "pay.stripe.com")
+      expect(response.body).to include("Checkout/Returns/Multibanco", "12345", "123 456 789", "pay.stripe.com", "cancel_url")
       expect(purchase.reload).to be_in_progress
       expect(purchase.stripe_status).to eq(StripeIntentStatus::REQUIRES_ACTION)
+    end
+
+    it "cancels the payable voucher before restoring the cart for a card retry" do
+      cart = create(:cart, :guest, browser_guid: order_params[:browser_guid])
+      order, charge = build_client_confirmed_order
+      purchase = order.purchases.first
+      payment_intent = Stripe::StripeObject.construct_from(
+        status: StripeIntentStatus::REQUIRES_ACTION,
+        next_action: {
+          type: "multibanco_display_details",
+          multibanco_display_details: { entity: "12345", reference: "123 456 789" }
+        }
+      )
+      charge_intent = instance_double(StripeChargeIntent, awaiting_customer_initiated_payment?: true, payment_intent:)
+      allow(ChargeProcessor).to receive(:get_charge_intent)
+        .with(charge.merchant_account, charge.stripe_payment_intent_id)
+        .and_return(charge_intent)
+      expect(ChargeProcessor).to receive(:cancel_payment_intent!)
+        .with(charge.merchant_account, charge.stripe_payment_intent_id)
+
+      cancel_token = order.secure_external_id(scope: "cancel_multibanco", expires_at: 8.days.from_now)
+      post cancel_checkout_return_path(cancel_token, payment_intent: charge.stripe_payment_intent_id)
+
+      expect(response).to redirect_to(checkout_path)
+      expect(purchase.reload).to be_failed
+      expect(cart.reload).to be_alive
+      expect(SendChargeReceiptJob.jobs.size).to eq(0)
+    end
+
+    it "keeps the purchase and cart hold when Stripe cannot cancel the voucher" do
+      cart = create(:cart, :guest, browser_guid: order_params[:browser_guid])
+      order, charge = build_client_confirmed_order
+      payment_intent = Stripe::StripeObject.construct_from(
+        status: StripeIntentStatus::REQUIRES_ACTION,
+        next_action: { type: "multibanco_display_details", multibanco_display_details: { entity: "12345", reference: "123 456 789" } }
+      )
+      charge_intent = instance_double(StripeChargeIntent, awaiting_customer_initiated_payment?: true, payment_intent:)
+      allow(ChargeProcessor).to receive(:get_charge_intent).and_return(charge_intent)
+      allow(ChargeProcessor).to receive(:cancel_payment_intent!).and_raise(ChargeProcessorError.new("cancel failed"))
+      allow(ErrorNotifier).to receive(:notify)
+
+      cancel_token = order.secure_external_id(scope: "cancel_multibanco", expires_at: 8.days.from_now)
+      post cancel_checkout_return_path(cancel_token, payment_intent: charge.stripe_payment_intent_id)
+
+      expect(response).to redirect_to(%r{/checkout/returns/})
+      expect(order.purchases.first.reload).to be_in_progress
+      expect(cart.reload).not_to be_alive
+    end
+
+    it "rejects a confirmation token as cancellation authority" do
+      order, charge = build_client_confirmed_order
+      expect(ChargeProcessor).not_to receive(:cancel_payment_intent!)
+
+      post cancel_checkout_return_path(order.secure_external_id(scope: "confirm", expires_at: 1.hour.from_now),
+                                       payment_intent: charge.stripe_payment_intent_id)
+
+      expect(response).to have_http_status(:not_found)
+      expect(order.purchases.first.reload).to be_in_progress
     end
   end
 

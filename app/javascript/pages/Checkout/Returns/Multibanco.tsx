@@ -1,5 +1,7 @@
+import { router } from "@inertiajs/react";
 import * as React from "react";
 
+import { Button } from "$app/components/Button";
 import { Card, CardContent } from "$app/components/ui/Card";
 import { DefinitionList } from "$app/components/ui/DefinitionList";
 
@@ -11,7 +13,8 @@ type Voucher = {
   hosted_url: string | null;
 };
 
-export default function Multibanco({ voucher }: { voucher: Voucher }) {
+export default function Multibanco({ voucher, cancel_url }: { voucher: Voucher; cancel_url: string }) {
+  const [cancelling, setCancelling] = React.useState(false);
   const amount = new Intl.NumberFormat("en-PT", { style: "currency", currency: "EUR" }).format(
     voucher.amount_cents / 100,
   );
@@ -64,6 +67,19 @@ export default function Multibanco({ voucher }: { voucher: Voucher }) {
           Payment confirmation can take several days. Do not pay twice; your receipt will arrive by email after payment
           succeeds.
         </p>
+        <p className="mt-4">
+          If you want to pay by card instead, cancel this voucher first. Do not pay it after canceling.
+        </p>
+        <Button
+          className="mt-4"
+          disabled={cancelling}
+          onClick={() => {
+            setCancelling(true);
+            router.post(cancel_url, {}, { onFinish: () => setCancelling(false) });
+          }}
+        >
+          Cancel voucher and choose another payment method
+        </Button>
       </CardContent>
     </Card>
   );
