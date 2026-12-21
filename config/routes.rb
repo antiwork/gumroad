@@ -1066,6 +1066,7 @@ Rails.application.routes.draw do
       resources :affiliated, only: %i[index destroy]
       resources :collabs, only: [:index]
       resources :archived, only: %i[index create destroy]
+      resource :pdf_stamping, only: :create, controller: :pdf_stamping
     end
 
     resources :products, only: [:new], controller: "links" do

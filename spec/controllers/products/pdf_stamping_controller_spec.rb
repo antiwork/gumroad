@@ -1,0 +1,57 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+describe Products::PdfStampingController, type: :controller do
+  let(:seller) { create(:user) }
+  let(:first_product) { create(:product, user: seller) }
+  let(:second_product) { create(:product, user: seller) }
+  let!(:first_pdf) { create(:readable_document, link: first_product, stampable_pdf: true) }
+  let!(:second_pdf) { create(:readable_document, link: second_product, stampable_pdf: nil) }
+
+  before { sign_in seller }
+
+  it "processes an owned catalog in bounded pages and queues one backfill per changed product" do
+    stub_const("Products::PdfStampingController::BATCH_SIZE", 1)
+    other_pdf = create(:readable_document, link: create(:product))
+    archived_pdf = create(:readable_document, link: create(:product, user: seller, archived: true))
+
+    post :create, as: :json
+    first_page = response.parsed_body
+    expect(first_page).to include("stamped_count" => 1, "products_changed" => 1, "products_scanned" => 1)
+    expect(first_page["next_cursor"]).to be_present
+
+    post :create, params: { cursor: first_page["next_cursor"] }, as: :json
+    second_page = response.parsed_body
+    expect(second_page).to include("stamped_count" => 1, "products_changed" => 1, "products_scanned" => 1, "next_cursor" => nil)
+    expect(first_pdf.reload.pdf_stamp_enabled?).to be(true)
+    expect(second_pdf.reload.pdf_stamp_enabled?).to be(true)
+    expect(other_pdf.reload.pdf_stamp_enabled?).to be(false)
+    expect(archived_pdf.reload.pdf_stamp_enabled?).to be(false)
+    expect(PdfUnstampableNotifierJob.jobs.map { _1["args"].first }).to contain_exactly(first_product.id, second_product.id)
+  end
+
+  it "reports already enabled and unstampable PDFs without queueing another backfill" do
+    first_pdf.update!(pdf_stamp_enabled: true)
+    second_pdf.update!(stampable_pdf: false)
+    PdfUnstampableNotifierJob.jobs.clear
+
+    post :create, as: :json
+
+    expect(response.parsed_body).to include(
+      "stamped_count" => 0,
+      "already_stamped_count" => 1,
+      "unstampable_count" => 1,
+      "next_cursor" => nil,
+    )
+    expect(PdfUnstampableNotifierJob.jobs).to be_empty
+  end
+
+  it "rejects a malformed cursor before changing files" do
+    post :create, params: { cursor: "1 OR 1=1" }, as: :json
+
+    expect(response).to have_http_status(:bad_request)
+    expect(first_pdf.reload.pdf_stamp_enabled?).to be(false)
+    expect(second_pdf.reload.pdf_stamp_enabled?).to be(false)
+  end
+end

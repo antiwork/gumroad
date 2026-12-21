@@ -4,6 +4,7 @@ import React from "react";
 import { cast } from "$app/utils/cast";
 
 import { NavigationButtonInertia } from "$app/components/NavigationButton";
+import { AccountPdfStamping } from "$app/components/ProductsPage/AccountPdfStamping";
 import { Search } from "$app/components/Search";
 import { InHeaderNav } from "$app/components/ui/PageHeader";
 
@@ -23,6 +24,7 @@ export const HeaderButtons = ({ query, setQuery }: Props) => {
   return (
     <>
       {hasProducts ? <Search value={query} onSearch={setQuery} placeholder="Search products" /> : null}
+      {hasProducts && canCreateProduct ? <AccountPdfStamping /> : null}
       <InHeaderNav>
         <NavigationButtonInertia href={Routes.new_product_path()} disabled={!canCreateProduct} color="accent">
           New product
