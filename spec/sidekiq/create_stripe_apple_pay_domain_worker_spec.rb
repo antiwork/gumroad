@@ -35,6 +35,8 @@ describe CreateStripeApplePayDomainWorker, :vcr do
       it "leaves its own registration untouched" do
         StripeApplePayDomain.create!(user: @user, domain: "sampleusername.gumroad.dev", stripe_id: "apwc_own")
         expect(Stripe::ApplePayDomain).not_to receive(:create)
+        expect(StripeConnectPaymentMethodDomainRegistration).to receive(:register)
+          .with(user: have_attributes(id: @user.id), domain: "sampleusername.gumroad.dev")
 
         expect { described_class.new.perform(@user.id) }.not_to raise_error
         expect(StripeApplePayDomain.find_by(domain: "sampleusername.gumroad.dev").stripe_id).to eq("apwc_own")

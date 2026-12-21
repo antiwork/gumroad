@@ -10,6 +10,8 @@ describe DeleteStripeApplePayDomainWorker, :vcr do
     it "deletes StripeApplePayDomain record when record exists on Stripe" do
       response = Stripe::ApplePayDomain.create(domain_name: @domain)
       StripeApplePayDomain.create!(user_id: @user.id, domain: @domain, stripe_id: response.id)
+      expect(StripeConnectPaymentMethodDomainRegistration).to receive(:disable)
+        .with(user: have_attributes(id: @user.id), domain: @domain)
       described_class.new.perform(@user.id, @domain)
       expect(StripeApplePayDomain.count).to eq(0)
     end

@@ -22,6 +22,7 @@ class CreateStripeApplePayDomainWorker
     domain ||= Subdomain.from_username(user.username)
     return if domain.blank?
 
+    StripeConnectPaymentMethodDomainRegistration.register(user:, domain:)
     return if claim_existing_registration(user_id, domain)
 
     response = Stripe::ApplePayDomain.create(domain_name: domain)

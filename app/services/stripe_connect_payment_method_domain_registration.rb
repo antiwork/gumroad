@@ -1,0 +1,35 @@
+# frozen_string_literal: true
+
+# Wallet domains belong to the Stripe account that makes the direct charge. The platform's
+# legacy ApplePayDomain registration does not register the same host on a Connect account.
+class StripeConnectPaymentMethodDomainRegistration
+  def self.register(user:, domain:)
+    account = user.stripe_connect_account
+    return if account.nil? || domain.blank?
+
+    options = { stripe_account: account.charge_processor_merchant_id }
+    [ROOT_DOMAIN, domain].uniq.each do |host|
+      existing = Stripe::PaymentMethodDomain.list({ domain_name: host, limit: 1 }, options).data.first
+      registered = if existing.nil?
+        Stripe::PaymentMethodDomain.create({ domain_name: host }, options)
+      elsif existing.enabled
+        existing
+      else
+        Stripe::PaymentMethodDomain.update(existing.id, { enabled: true }, options)
+      end
+      Stripe::PaymentMethodDomain.validate(registered.id, {}, options)
+    end
+  end
+
+  # Stripe does not expose a delete endpoint for payment method domains. Disable only the
+  # seller's former subdomain; the shared root remains needed by this connected account.
+  def self.disable(user:, domain:)
+    account = user.stripe_connect_account
+    return if account.nil? || domain.blank? || domain == ROOT_DOMAIN
+
+    options = { stripe_account: account.charge_processor_merchant_id }
+    Stripe::PaymentMethodDomain.list({ domain_name: domain, limit: 1 }, options).data.each do |registered|
+      Stripe::PaymentMethodDomain.update(registered.id, { enabled: false }, options) if registered.enabled
+    end
+  end
+end

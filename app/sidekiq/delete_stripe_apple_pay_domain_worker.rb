@@ -7,6 +7,9 @@ class DeleteStripeApplePayDomainWorker
   # Holds the row lock through the Stripe call so a create taking the host over waits for it.
   # Looked up by domain alone: that create may already have handed the row to the new holder.
   def perform(user_id, domain)
+    user = User.find_by(id: user_id)
+    StripeConnectPaymentMethodDomainRegistration.disable(user:, domain:) if user
+
     StripeApplePayDomain.transaction do
       record = StripeApplePayDomain.lock.find_by(domain:)
       next unless record&.user_id == user_id
