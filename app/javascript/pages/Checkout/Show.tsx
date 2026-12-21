@@ -505,6 +505,14 @@ const CheckoutIndexPage = () => {
       const { price, discount } = discounted;
       const renewalPrice = getRenewalPrice(item, discounted);
       const firstRenewal = state.isGift ? null : getDiscountedRestartRenewal(item, discounted);
+      const paidAfterDiscount =
+        !state.isGift &&
+        item.product.restart_schedule != null &&
+        !firstRenewal?.throughEnd &&
+        renewalPrice > 0 &&
+        (item.product.restart_without_charge ||
+          discounted.withoutCharge ||
+          item.product.restart_schedule.payments_left !== 1);
       return {
         permalink: item.product.permalink,
         uid: getCartItemUid(item),
@@ -519,7 +527,9 @@ const CheckoutIndexPage = () => {
           customFields: custom_fields,
         })),
         testPurchase: user ? item.product.creator.id === user.id : false,
-        requirePayment: noChargeToday(item, state) && item.product.restart_schedule?.payments_left !== 0 && price > 0,
+        requirePayment:
+          item.product.restart_schedule?.payments_left !== 0 &&
+          ((noChargeToday(item, state) && price > 0) || (price === 0 && paidAfterDiscount)),
         quantity: item.quantity,
         hasFreeTrial: !state.isGift && !!item.product.free_trial,
         restartWithoutCharge: !item.product.free_trial && noChargeToday(item, state),

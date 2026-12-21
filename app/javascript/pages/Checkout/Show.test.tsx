@@ -136,6 +136,7 @@ vi.mock("$app/components/Checkout", () => ({
               state.surcharges.result.buyer_currency_quote?.presentment_total_cents)
             : "Updating"}
         </output>
+        <p aria-label="payment required">{String(state.products[0]?.requirePayment)}</p>
         <p>{state.warning}</p>
         <p aria-label="buyer currency">{state.buyerCurrency}</p>
         <button
@@ -614,6 +615,48 @@ describe("checkout free trial withdrawn by a later quote", () => {
       product: { ...item.product, name: "Studio pass", free_trial_enabled: true, free_trial: freeTrial },
     };
   };
+  it.each([
+    { cycles: 1, required: true },
+    { cycles: null, required: false },
+  ])("checks for a later paid renewal when a restart costs zero ($cycles cycles)", async ({ cycles, required }) => {
+    const item = membership(null);
+    const cart = cast<CartState>(mocks.props.cart);
+    cart.items = [
+      {
+        ...item,
+        recurrence: "monthly",
+        restart_intent: "fresh",
+        product: {
+          ...item.product,
+          restart_without_charge: true,
+          restart_schedule: { payments_left: null, next_charge_at: "2026-06-01T00:00:00Z", last_charge_at: null },
+        },
+      },
+    ];
+    cart.discountCodes = [
+      {
+        code: "COMP",
+        fromUrl: false,
+        products: {
+          "test-product": {
+            type: "percent",
+            percents: 100,
+            minimum_amount_cents: null,
+            minimum_quantity: null,
+            duration_in_billing_cycles: cycles,
+            expires_at: null,
+            product_ids: null,
+          },
+        },
+      },
+    ];
+    mocks.props.checkout_payment = config(false);
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(screen.getByLabelText("payment required").textContent).toBe(String(required));
+  });
+
   it("waits for the first trial quote for the email from the checkout link", async () => {
     const original = window.location.href;
     try {
