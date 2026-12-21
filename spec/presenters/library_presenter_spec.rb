@@ -84,6 +84,12 @@ describe LibraryPresenter do
       expect(results[0][:product][:thumbnail_url]).to eq(nil)
     end
 
+    it "shows the product without a byline when it has no creator" do
+      product.update_column(:user_id, nil)
+
+      expect(results.first.fetch(:product)).to include(name: "hello", creator: nil)
+    end
+
     it "still renders a byline for users without a username, whose username falls back to their external id" do
       creator.update!(username: nil)
 
@@ -186,6 +192,12 @@ describe LibraryPresenter do
       it "matches product names case-insensitively" do
         matches = results(query: "HELLO")
         expect(matches.map { _1[:product][:name] }).to eq(["hello"])
+      end
+
+      it "matches the product name when the product has no creator" do
+        other_purchase.link.update_column(:user_id, nil)
+
+        expect(results(query: "Standalone").map { _1[:product][:name] }).to eq(["Standalone Asset"])
       end
 
       it "matches creator names" do
@@ -1599,6 +1611,13 @@ describe LibraryPresenter do
     end
 
     describe "has_third_party_analytics" do
+      it "skips receipt analytics for a product without a seller" do
+        create(:third_party_analytic, user: creator, link: product, location: "receipt", analytics_code: "<script>test</script>")
+        purchase.link.update_column(:user_id, nil)
+
+        expect(receipt_purchases([purchase.external_id]).first[:has_third_party_analytics]).to eq(false)
+      end
+
       it "detects product-level receipt analytics" do
         create(:third_party_analytic, user: creator, link: product, location: "receipt", analytics_code: "<script>test</script>")
 

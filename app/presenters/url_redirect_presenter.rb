@@ -48,7 +48,7 @@ class UrlRedirectPresenter
   def download_page_with_content_props(extra_props = {})
     {
       content: content_props,
-      product_has_third_party_analytics: purchase&.link&.has_third_party_analytics?("receipt"),
+      product_has_third_party_analytics: product_with_seller&.has_third_party_analytics?("receipt"),
       seller_analytics: seller_analytics_props,
       video_casting_enabled: url_redirect.video_casting_enabled?,
     }.merge(download_page_layout_props).merge(extra_props)
@@ -68,7 +68,7 @@ class UrlRedirectPresenter
       index_to_play: videos_playlist[:index_to_play].to_i,
       url_redirect_id: url_redirect.external_id,
       purchase_id: purchase&.external_id,
-      should_show_transcoding_notice: logged_in_user == url_redirect.seller && !url_redirect.with_product_files.has_been_transcoded?,
+      should_show_transcoding_notice: show_transcoding_notice?,
       transcode_on_first_sale: product_file.link&.transcode_videos_on_purchase.present?,
       video_casting_enabled: url_redirect.video_casting_enabled?,
       token: url_redirect.token,
@@ -93,6 +93,10 @@ class UrlRedirectPresenter
   private
     def seller_analytics_props
       PurchaseSellerAnalyticsPresenter.new(purchase).props
+    end
+
+    def product_with_seller
+      purchase.link if purchase&.link&.user
     end
 
     def download_page_layout_props(buyer_verified: true)
@@ -129,7 +133,7 @@ class UrlRedirectPresenter
           product_id: purchase.link&.external_id,
           product_name: purchase.link&.name,
           variant_id: url_redirect.with_product_files&.is_a?(BaseVariant) ? url_redirect.with_product_files.external_id : nil,
-          product_long_url: purchase.link&.long_url,
+          product_long_url: product_with_seller&.long_url,
           allows_review: purchase.allows_review?,
           product_available: !purchase.link&.deleted?,
           disable_reviews_after_year: purchase.seller.disable_reviews_after_year?,
@@ -345,10 +349,14 @@ class UrlRedirectPresenter
       }
     end
 
+    def show_transcoding_notice?
+      logged_in_user.present? && logged_in_user == url_redirect.seller && !url_redirect.with_product_files.has_been_transcoded?
+    end
+
     def video_transcoding_info
       return unless url_redirect.rich_content_json.present?
       return unless url_redirect.alive_product_files.any?(&:streamable?)
-      return unless logged_in_user == url_redirect.seller && !url_redirect.with_product_files.has_been_transcoded?
+      return unless show_transcoding_notice?
 
       { transcode_on_first_sale: product&.transcode_videos_on_purchase.present? }
     end
