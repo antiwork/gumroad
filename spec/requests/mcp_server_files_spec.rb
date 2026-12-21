@@ -13,7 +13,7 @@ describe "MCP server product files" do
     @stored_objects = []
     allow_any_instance_of(Aws::S3::Client).to receive(:put_object) { |_client, params| @stored_objects << params }
     @deleted_keys = []
-    allow_any_instance_of(Aws::S3::Client).to receive(:delete_object) { |_client, params| @deleted_keys << params[:key] }
+    allow(S3Deleter).to receive(:delete!) { |keys| @deleted_keys.concat(keys) }
   end
 
   def fixture_path(name)
