@@ -13,12 +13,13 @@ class Subscription::RestartAtCheckoutService
     NEW_PAYMENT_METHOD_PARAM_KEYS.any? { params[_1].present? }
   end
 
-  def initialize(subscription:, product:, params:, buyer: nil, manage_cookie_verified: false)
+  def initialize(subscription:, product:, params:, buyer: nil, manage_cookie_verified: false, accepted_offer_code: nil)
     @subscription = subscription
     @product = product
     @params = normalize_params(params)
     @buyer = buyer
     @manage_cookie_verified = manage_cookie_verified
+    @accepted_offer_code = accepted_offer_code
   end
 
   def perform
@@ -52,6 +53,8 @@ class Subscription::RestartAtCheckoutService
         product.find_offer_code(code: new_discount_code.downcase.strip)
       elsif allocation_offer_code_id.present?
         OfferCode.find_by(id: allocation_offer_code_id)
+      else
+        @accepted_offer_code
       end
 
       {
@@ -59,6 +62,7 @@ class Subscription::RestartAtCheckoutService
         price_id: params[:price_id] || subscription.price&.external_id,
         price_range: perceived_price_cents,
         perceived_price_cents: perceived_price_cents,
+        verify_restart_price: params[:restart_without_charge],
         perceived_upgrade_price_cents: params[:restart_without_charge] ? 0 : params[:restart_charge_cents] || perceived_price_cents,
         quantity: requested_quantity || subscription.original_purchase.quantity,
         use_existing_card: use_existing_card?,

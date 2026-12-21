@@ -183,7 +183,7 @@ class Subscription::UpdaterService
         end
 
         keep_discount_change = is_resubscribing && discount_changed && same_plan_and_price?
-        validate_perceived_prices_match if !same_plan_and_price? || overdue_for_charge || keep_discount_change
+        validate_perceived_prices_match if !same_plan_and_price? || overdue_for_charge || keep_discount_change || params[:verify_restart_price]
 
         if replacement_card.present?
           mandate_validation = validate_indian_card_mandate!(replacement_card)

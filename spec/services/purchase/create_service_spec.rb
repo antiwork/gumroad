@@ -5532,6 +5532,37 @@ describe Purchase::CreateService, :vcr do
           expect(error).to be_nil
         end
 
+        context "when the buyer accepts a cross-sell on a covered restart" do
+          let(:code) { create(:offer_code, user:, products: [membership_product], amount_cents: nil, amount_percentage: 50) }
+          let(:offer) { create(:upsell, seller: user, product: membership_product, selected_products: [product], offer_code: code, cross_sell: true) }
+          let(:checkout) do
+            restart_params.deep_merge(
+              purchase: { perceived_price_cents: price / 2 },
+              restart_without_charge: true,
+              accepted_offer: { id: offer.external_id, original_product_id: product.external_id },
+              cart_items: [{ permalink: product.unique_permalink, price_cents: price }]
+            )
+          end
+
+          before { allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(false) }
+
+          it "passes the eligible discount to the updater without a typed code", vcr: { cassette_name: setup_cassette } do
+            updater = instance_double(Subscription::UpdaterService, perform: { success: true })
+            expect(Subscription::UpdaterService).to receive(:new).with(
+              hash_including(params: hash_including(offer_code: code, perceived_price_cents: price / 2, perceived_upgrade_price_cents: 0))
+            ).and_return(updater)
+
+            _, error = Purchase::CreateService.new(product: membership_product, params: checkout, buyer:).perform
+            expect(error).to be_nil
+          end
+
+          it "refuses the restart if the qualifying product left the cart", vcr: { cassette_name: setup_cassette } do
+            expect(Subscription::UpdaterService).not_to receive(:new)
+            _, error = Purchase::CreateService.new(product: membership_product, params: checkout.merge(cart_items: []), buyer:).perform
+            expect(error).to eq("The cart does not have any products to which the upsell applies.")
+          end
+        end
+
         it "stops a restart when its no-charge quote expires", vcr: { cassette_name: setup_cassette } do
           allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(true)
           expect(Subscription::UpdaterService).not_to receive(:new)

@@ -110,71 +110,8 @@ class Purchase::CreateService < Purchase::BaseService
         raise Purchase::PurchaseInvalid, "This membership has changed. Refresh the page to see your price."
       end
 
-      if purchase.offer_code&.minimum_amount_cents.present?
-        valid_items = params[:cart_items]
-        valid_items = if purchase.offer_code.universal
-          # A universal code scopes to the code owner's catalogue, so a multi-seller cart must not
-          # let another creator's lines reach this seller's minimum.
-          seller_links = Link.where(unique_permalink: valid_items.map { _1[:permalink] })
-            .where(user_id: purchase.offer_code.user_id)
-            .index_by(&:unique_permalink)
-          excluded_permalinks = purchase.offer_code.excluded_products.pluck(:unique_permalink)
-          valid_items.select do |item|
-            link = seller_links[item[:permalink]]
-            link.present? &&
-              !excluded_permalinks.include?(item[:permalink]) &&
-              purchase.offer_code.applicable_to_variants?(link, item[:variants])
-          end
-        else
-          valid_items = valid_items.filter do |item|
-            link = purchase.offer_code.products.find_by(unique_permalink: item[:permalink])
-            link.present? && purchase.offer_code.applicable_to_variants?(link, item[:variants])
-          end
-        end
-        if valid_items.map { _1[:price_cents].to_i }.sum < purchase.offer_code.minimum_amount_cents
-          raise Purchase::PurchaseInvalid, "Sorry, you have not met the offer code's minimum amount."
-        end
-      end
-
-      if params[:accepted_offer].present?
-        upsell = Upsell.available_to_customers.find_by_external_id(params[:accepted_offer][:id])
-        unless upsell.present?
-          purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
-          raise Purchase::PurchaseInvalid, "Sorry, this offer is no longer available."
-        end
-        if upsell.cross_sell?
-          if upsell.not_replace_selected_products?
-            cart_product_permalinks = params[:cart_items].reject { _1[:permalink] == product.unique_permalink }.map { _1[:permalink] }
-            if upsell.not_is_content_upsell? && (upsell.universal ? product.user.products : upsell.selected_products).where(unique_permalink: cart_product_permalinks).empty?
-              purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
-              raise Purchase::PurchaseInvalid, "The cart does not have any products to which the upsell applies."
-            end
-          end
-
-          # The original discount is retained if it is better than the upsell
-          # discount. The client can't automatically set the upsell discount
-          # because it doesn't have a "code". Thus, upsell discount should only
-          # be applied when the purchase does not already have a discount code.
-          # A gift gets no ownership-based discount (see Purchase#resolved_offer_code_discount_for_buyer).
-          if purchase.offer_code.blank? && upsell.offer_code&.evaluate_for_buyer(is_gift? ? nil : buyer, product: purchase.link).present? &&
-             (!params[:is_purchasing_power_parity_discounted] || perceived_price_matches_accepted_offer?(upsell.offer_code))
-            purchase.offer_code = upsell.offer_code
-          end
-        end
-        purchase.build_upsell_purchase(
-          upsell:,
-          selected_product: Link.find_by_external_id(params[:accepted_offer][:original_product_id]),
-          upsell_variant: params[:accepted_offer][:original_variant_id].present? ?
-            upsell.upsell_variants.alive.find_by(
-              selected_variant: BaseVariant.find_by_external_id(params[:accepted_offer][:original_variant_id])
-            ) :
-            nil
-        )
-        unless purchase.upsell_purchase.valid?
-          purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
-          raise Purchase::PurchaseInvalid, purchase.upsell_purchase.errors.first.message
-        end
-      end
+      validate_offer_minimum
+      apply_accepted_offer
 
       locked_listed_rate = listed_currency_rate_hint(purchase)
 
@@ -428,8 +365,11 @@ class Purchase::CreateService < Purchase::BaseService
         raise Purchase::PurchaseInvalid, "Your previous membership period has ended. Refresh the page to see your price."
       end
 
+      apply_accepted_offer
+      validate_offer_minimum
       result = Subscription::RestartAtCheckoutService.new(
         subscription: restartable_subscription,
+        accepted_offer_code: purchase.upsell_purchase&.upsell&.cross_sell? ? purchase.offer_code : nil,
         product: product,
         params: params,
         buyer: buyer,
@@ -505,6 +445,72 @@ class Purchase::CreateService < Purchase::BaseService
       if purchase_params[:perceived_price_cents].to_i > 0 && country_code_for_validation == Compliance::Countries::USA.alpha2 && UsZipCodes.identify_state_code(purchase_params[:zip_code]).nil?
         Rails.logger.info("Zip code #{purchase_params[:zip_code]} is invalid, customer email #{purchase_params[:email]}")
         raise Purchase::PurchaseInvalid, "You entered a ZIP Code that doesn't exist within your country."
+      end
+    end
+
+    def validate_offer_minimum
+      return unless purchase.offer_code&.minimum_amount_cents.present?
+
+      valid_items = Array(params[:cart_items])
+      valid_items = if purchase.offer_code.universal
+        # A universal code scopes to the code owner's catalogue, so a multi-seller cart must not
+        # let another creator's lines reach this seller's minimum.
+        seller_links = Link.where(unique_permalink: valid_items.map { _1[:permalink] })
+          .where(user_id: purchase.offer_code.user_id)
+          .index_by(&:unique_permalink)
+        excluded_permalinks = purchase.offer_code.excluded_products.pluck(:unique_permalink)
+        valid_items.select do |item|
+          link = seller_links[item[:permalink]]
+          link.present? &&
+            !excluded_permalinks.include?(item[:permalink]) &&
+            purchase.offer_code.applicable_to_variants?(link, item[:variants])
+        end
+      else
+        valid_items.filter do |item|
+          link = purchase.offer_code.products.find_by(unique_permalink: item[:permalink])
+          link.present? && purchase.offer_code.applicable_to_variants?(link, item[:variants])
+        end
+      end
+      if valid_items.map { _1[:price_cents].to_i }.sum < purchase.offer_code.minimum_amount_cents
+        raise Purchase::PurchaseInvalid, "Sorry, you have not met the offer code's minimum amount."
+      end
+    end
+
+    def apply_accepted_offer
+      return if params[:accepted_offer].blank?
+
+      upsell = Upsell.available_to_customers.find_by_external_id(params[:accepted_offer][:id])
+      unless upsell.present?
+        purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
+        raise Purchase::PurchaseInvalid, "Sorry, this offer is no longer available."
+      end
+      if upsell.cross_sell?
+        if upsell.not_replace_selected_products?
+          cart_product_permalinks = Array(params[:cart_items]).reject { _1[:permalink] == product.unique_permalink }.map { _1[:permalink] }
+          if upsell.not_is_content_upsell? && (upsell.universal ? product.user.products : upsell.selected_products).where(unique_permalink: cart_product_permalinks).empty?
+            purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
+            raise Purchase::PurchaseInvalid, "The cart does not have any products to which the upsell applies."
+          end
+        end
+
+        # Cross-sells have no typed code. Checkout sends a code only if it beats the offer.
+        if purchase.offer_code.blank? && upsell.offer_code&.evaluate_for_buyer(is_gift? ? nil : buyer, product: purchase.link).present? &&
+           (!params[:is_purchasing_power_parity_discounted] || perceived_price_matches_accepted_offer?(upsell.offer_code))
+          purchase.offer_code = upsell.offer_code
+        end
+      end
+      purchase.build_upsell_purchase(
+        upsell:,
+        selected_product: Link.find_by_external_id(params[:accepted_offer][:original_product_id]),
+        upsell_variant: params[:accepted_offer][:original_variant_id].present? ?
+          upsell.upsell_variants.alive.find_by(
+            selected_variant: BaseVariant.find_by_external_id(params[:accepted_offer][:original_variant_id])
+          ) :
+          nil
+      )
+      unless purchase.upsell_purchase.valid?
+        purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
+        raise Purchase::PurchaseInvalid, purchase.upsell_purchase.errors.first.message
       end
     end
 
