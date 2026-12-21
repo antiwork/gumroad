@@ -50,6 +50,7 @@ class RedisKey
     def blast_quota_admitted(blast_id) = "blast:#{blast_id}:quota_admitted"
     def blast_send_list(blast_id) = "blast:#{blast_id}:send_list"
     def temporal_down = "temporal:down"
+    def temporal_post_blasts_paused = "temporal:post_blasts:paused"
     def blast_active_slice_partition(blast_id) = "blast:#{blast_id}:active_slice_partition"
     def blast_slice_partition_chunks(blast_id, partition_key) = "blast:#{blast_id}:slice_partition:#{partition_key}:chunks"
     def blast_slice_claim(blast_id, partition_key, chunk_index) = "blast:#{blast_id}:slice_claim:#{partition_key}:#{chunk_index}"

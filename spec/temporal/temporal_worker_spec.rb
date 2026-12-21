@@ -13,7 +13,7 @@ describe TemporalWorker do
 
   def run_workflow(workflow)
     task_queue = "test-#{SecureRandom.uuid}"
-    workers = TemporalWorker.new(client: @env.client, task_queue:, blast_task_queue: "test-blasts-#{SecureRandom.uuid}").build
+    workers = TemporalWorker.new(client: @env.client, task_queue:).build
     Temporalio::Worker.run_all(*workers) do
       @env.client.execute_workflow(workflow, id: "test-#{SecureRandom.uuid}", task_queue:, execution_timeout: 30)
     end
@@ -42,39 +42,43 @@ describe TemporalWorker do
 
   describe "activity concurrency" do
     subject(:slots) do
-      workers = TemporalWorker.new(client: @env.client, task_queue: "test", blast_task_queue: "test-blasts").build
+      workers = TemporalWorker.new(client: @env.client, task_queue: "test").build
       workers.to_h { [_1.options.task_queue, _1.options.tuner.activity_slot_supplier.slots] }
     end
 
+    let(:pool_size) { 10 }
+    let(:env) { {} }
+
     before do
-      allow(ActiveRecord::Base.connection_pool).to receive(:size).and_return(10)
-      allow(ENV).to receive(:[]).and_call_original
-      allow(ENV).to receive(:[]).with("DB_POOL_SIZE").and_return(requested_size)
+      allow(ActiveRecord::Base.connection_pool).to receive(:size).and_return(pool_size)
+      allow(GlobalConfig).to receive(:get).and_call_original
+      env.each { |name, value| allow(GlobalConfig).to receive(:get).with(name, "1").and_return(value) }
     end
 
-    context "when staging raises the pool above the requested size" do
-      let(:requested_size) { "2" }
-
-      it { is_expected.to eq("test" => 1, "test-blasts" => 1) }
+    it "gives each queue one slot by default" do
+      expect(slots).to eq("test" => 1, "post-blast-audiences" => 1, "post-blasts" => 1)
     end
 
-    context "when the request exceeds the pool size" do
-      let(:requested_size) { "20" }
+    context "with a chunk budget set for the deployment" do
+      let(:env) { { "TEMPORAL_POST_BLAST_SLOTS" => "3" } }
 
-      it { is_expected.to eq("test" => 1, "test-blasts" => 9) }
+      it { is_expected.to eq("test" => 1, "post-blast-audiences" => 1, "post-blasts" => 3) }
     end
 
-    context "without a requested size" do
-      let(:requested_size) { nil }
+    context "when the slots leave no spare connection in the pool" do
+      let(:pool_size) { 5 }
+      let(:env) { { "TEMPORAL_POST_BLAST_SLOTS" => "3" } }
 
-      it { is_expected.to eq("test" => 1, "test-blasts" => 9) }
+      it "refuses to start" do
+        expect { slots }.to raise_error(ArgumentError, /need a database pool of at least 6, not 5/)
+      end
     end
 
-    context "with a single connection" do
-      let(:requested_size) { "1" }
+    context "with a queue given no slot" do
+      let(:env) { { "TEMPORAL_POST_BLAST_AUDIENCE_SLOTS" => "0" } }
 
-      it "refuses to start, since the blast queue would get no slot" do
-        expect { slots }.to raise_error(ArgumentError, /at least 2/)
+      it "refuses to start" do
+        expect { slots }.to raise_error(ArgumentError, /TEMPORAL_POST_BLAST_AUDIENCE_SLOTS must be at least 1/)
       end
     end
   end

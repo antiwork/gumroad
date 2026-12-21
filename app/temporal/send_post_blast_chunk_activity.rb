@@ -8,6 +8,41 @@ require "temporalio/activity"
 class SendPostBlastChunkActivity < Temporalio::Activity::Definition
   include PostBlastActivity
 
+  HOLD_POLL_INTERVAL = 5 # seconds
+
+  # Shared by every chunk in the process, so the replicas see a few queries a minute however many
+  # chunks are sending.
+  class ReplicaLagCheck
+    MAX_LAG = 10 # seconds
+    INTERVAL = 5 # seconds
+
+    def initialize
+      @mutex = Mutex.new
+    end
+
+    def lagging?
+      @mutex.synchronize do
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        if @checked_at.nil? || now - @checked_at >= INTERVAL
+          @lagging = check
+          @checked_at = now
+        end
+        @lagging
+      end
+    end
+
+    private
+      # A check that fails shouldn't stop sends; the pause switch is there for that.
+      def check
+        ReplicaLagWatcher.lagging_beyond?(MAX_LAG)
+      rescue StandardError => e
+        Rails.logger.warn("[SendPostBlastChunkActivity] Replica lag check failed: #{e.class}: #{e.message}")
+        false
+      end
+  end
+
+  REPLICA_LAG_CHECK = ReplicaLagCheck.new
+
   def execute(blast_id, offset, limit)
     find_blast(blast_id)
     ensure_sendable!
@@ -19,6 +54,7 @@ class SendPostBlastChunkActivity < Temporalio::Activity::Definition
     TemporalHeartbeat.during(position) do |heartbeat|
       while position < chunk_end
         stop_if_canceled!(context)
+        hold_while_told_to(context)
         member_ids = $redis.lrange(send_list_key, position, [position + recipients_slice_size, chunk_end].min - 1)
         raise Temporalio::Error::ApplicationError.new("Blast #{@blast.id} has no send list at #{position}", type: "PostBlastSendListMissing", non_retryable: true) if member_ids.empty?
 
@@ -29,9 +65,7 @@ class SendPostBlastChunkActivity < Temporalio::Activity::Definition
         heartbeat.checkpoint(position)
         next if position >= chunk_end
 
-        @blast.reload
-        @post.reload
-        ensure_sendable!
+        recheck_sendable!
       end
     end
   end
@@ -51,6 +85,33 @@ class SendPostBlastChunkActivity < Temporalio::Activity::Definition
 
       resent = $redis.smismember(RedisKey.blast_sent_emails(@blast.id), @members.map(&:email))
       @members = @members.reject.with_index { |_, index| resent[index] }
+    end
+
+    # The pause switch, or replicas falling behind the primary, holds every running chunk before its
+    # next batch. The chunk keeps its slot, so the hold can't let another chunk start in its place.
+    def hold_while_told_to(context)
+      reason = hold_reason
+      return if reason.nil?
+
+      Rails.logger.info("[#{self.class.name}] Blast #{@blast.id} holding: #{reason}")
+      loop do
+        sleep HOLD_POLL_INTERVAL
+        stop_if_canceled!(context)
+        break if hold_reason.nil?
+      end
+      recheck_sendable!
+    end
+
+    def hold_reason
+      return "paused" if $redis.exists?(RedisKey.temporal_post_blasts_paused)
+
+      "replicas lagging" if REPLICA_LAG_CHECK.lagging?
+    end
+
+    def recheck_sendable!
+      @blast.reload
+      @post.reload
+      ensure_sendable!
     end
 
     # A worker shutting down hands the rest of the chunk to another one straight away, rather than

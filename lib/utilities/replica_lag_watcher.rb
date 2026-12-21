@@ -52,16 +52,7 @@ class ReplicaLagWatcher
       self.last_checked_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
       connections.each do |connection|
-        # MySQL 8.4 removed SHOW SLAVE STATUS; the REPLICA form and its *_Source columns exist from 8.0.22.
-        status = connection.query("SHOW REPLICA STATUS").to_a[0]
-        if status.nil?
-          raise("#{connection.query_options[:host]} is in REPLICAS_HOSTS but is not replicating — it is likely the primary. " \
-                "This happens when the process boots with DATABASE_HOST set to a read replica (e.g. the read-only console): " \
-                "the replica is subtracted from REPLICAS_HOSTS, leaving the primary in the list. " \
-                "Run ReplicaLagWatcher from a process connected to the primary.")
-        end
-        lag = status["Seconds_Behind_Source"]
-        raise("#{connection.query_options[:host]} lag = null. Is this replica available and replicating?") if lag.nil?
+        lag = replica_lag(connection)
         if lag > options.fetch(:max_lag_allowed)
           puts("#{connection.query_options[:host]} lag = #{lag} #{"second".pluralize(lag)}") unless options[:silence]
           return true
@@ -69,6 +60,35 @@ class ReplicaLagWatcher
       end
 
       false
+    end
+
+    # One check on its own connections, closed afterwards, for callers that wait in their own loop. The
+    # timeouts keep an unresponsive replica from hanging the caller; it raises instead.
+    def lagging_beyond?(seconds, timeout: 2)
+      return false if REPLICAS_HOSTS.empty?
+
+      clients = []
+      REPLICAS_HOSTS.any? do |host|
+        clients << replica_client(host, connect_timeout: timeout, read_timeout: timeout, write_timeout: timeout)
+        replica_lag(clients.last) > seconds
+      end
+    ensure
+      clients&.each(&:close)
+    end
+
+    def replica_lag(connection)
+      # MySQL 8.4 removed SHOW SLAVE STATUS; the REPLICA form and its *_Source columns exist from 8.0.22.
+      status = connection.query("SHOW REPLICA STATUS").to_a[0]
+      if status.nil?
+        raise("#{connection.query_options[:host]} is in REPLICAS_HOSTS but is not replicating — it is likely the primary. " \
+              "This happens when the process boots with DATABASE_HOST set to a read replica (e.g. the read-only console): " \
+              "the replica is subtracted from REPLICAS_HOSTS, leaving the primary in the list. " \
+              "Run ReplicaLagWatcher from a process connected to the primary.")
+      end
+      lag = status["Seconds_Behind_Source"]
+      raise("#{connection.query_options[:host]} lag = null. Is this replica available and replicating?") if lag.nil?
+
+      lag
     end
 
     def check_for_lag?(check_every)
@@ -82,10 +102,12 @@ class ReplicaLagWatcher
       # skip if we're already connected to replicas
       return unless connections.nil?
 
-      self.connections = REPLICAS_HOSTS.map do |host|
-        common_options = ActiveRecord::Base.connection_db_config.configuration_hash.slice(:username, :password, :database)
-        Mysql2::Client.new(**common_options.merge(host:))
-      end
+      self.connections = REPLICAS_HOSTS.map { replica_client(_1) }
+    end
+
+    def replica_client(host, **options)
+      common_options = ActiveRecord::Base.connection_db_config.configuration_hash.slice(:username, :password, :database)
+      Mysql2::Client.new(**common_options, **options, host:)
     end
 
     [:connections, :last_checked_at].each do |accessor_name|

@@ -4,8 +4,9 @@ require "temporalio/worker"
 
 class TemporalWorker
   WORKFLOWS = [PingWorkflow, SendPostBlastWorkflow].freeze
-  ACTIVITIES = [PingActivity].freeze
-  BLAST_ACTIVITIES = [LoadPostBlastAudienceActivity, AdmitPostBlastActivity, SendPostBlastChunkActivity, FinishPostBlastActivity].freeze
+  ACTIVITIES = [PingActivity, AdmitPostBlastActivity, FinishPostBlastActivity].freeze
+  AUDIENCE_ACTIVITIES = [LoadPostBlastAudienceActivity].freeze
+  CHUNK_ACTIVITIES = [SendPostBlastChunkActivity].freeze
 
   # Nomad's kill_timeout for the worker job has to stay above this.
   GRACEFUL_SHUTDOWN_PERIOD = 25.seconds
@@ -16,25 +17,30 @@ class TemporalWorker
     new.run
   end
 
-  def initialize(client: TemporalClient.instance, task_queue: TemporalClient.task_queue, blast_task_queue: SendPostBlastWorkflow::TASK_QUEUE)
+  def initialize(client: TemporalClient.instance, task_queue: TemporalClient.task_queue)
     @client = client
     @task_queue = task_queue
-    @blast_task_queue = blast_task_queue
   end
 
   def run
     Temporalio::Worker.run_all(*build, shutdown_signals: %w[SIGINT SIGTERM])
   end
 
-  # Every activity slot holds a database connection, so the process's slots add up to its pool. The
-  # default queue keeps one, so a ping never waits behind blast chunks; the chunks get the rest.
+  # TEMPORAL_POST_BLAST_SLOTS across every worker process is the primary database's budget for blast
+  # sends, so it's set per deployment rather than derived from the pool. Every slot can hold a
+  # connection, so the slots plus a spare have to fit the pool, as database.yml asks.
   def build
-    blast_slots = activity_slots - 1
-    raise ArgumentError, "a Temporal worker needs a database pool of at least 2" unless blast_slots.positive?
+    default_slots = slot_count("TEMPORAL_ACTIVITY_SLOTS")
+    audience_slots = slot_count("TEMPORAL_POST_BLAST_AUDIENCE_SLOTS")
+    chunk_slots = slot_count("TEMPORAL_POST_BLAST_SLOTS")
+    needed = default_slots + audience_slots + chunk_slots + 1
+    pool_size = ActiveRecord::Base.connection_pool.size
+    raise ArgumentError, "Temporal activity slots need a database pool of at least #{needed}, not #{pool_size}" if needed > pool_size
 
     [
-      worker(@task_queue, workflows: WORKFLOWS, activities: ACTIVITIES, activity_slots: 1),
-      worker(@blast_task_queue, workflows: [], activities: BLAST_ACTIVITIES, activity_slots: blast_slots),
+      worker(@task_queue, workflows: WORKFLOWS, activities: ACTIVITIES, activity_slots: default_slots),
+      worker(SendPostBlastWorkflow::AUDIENCE_TASK_QUEUE, workflows: [], activities: AUDIENCE_ACTIVITIES, activity_slots: audience_slots),
+      worker(SendPostBlastWorkflow::CHUNK_TASK_QUEUE, workflows: [], activities: CHUNK_ACTIVITIES, activity_slots: chunk_slots),
     ]
   end
 
@@ -67,10 +73,10 @@ class TemporalWorker
       )
     end
 
-    # Staging raises the pool to at least 10, even for a preview that requests two connections.
-    def activity_slots
-      pool_size = ActiveRecord::Base.connection_pool.size
-      requested_size = ENV["DB_POOL_SIZE"].to_i
-      requested_size.positive? ? [pool_size, requested_size].min : pool_size
+    def slot_count(name)
+      count = Integer(GlobalConfig.get(name, "1"))
+      raise ArgumentError, "#{name} must be at least 1, not #{count}" unless count.positive?
+
+      count
     end
 end

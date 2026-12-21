@@ -103,19 +103,24 @@ describe SendPostBlastWorkflow do
 
   def plan(recipient_count, chunk_size) = { "recipient_count" => recipient_count, "chunk_size" => chunk_size }
 
-  before { stub_const("#{described_class}::TASK_QUEUE", "test-blasts-#{SecureRandom.uuid}") }
+  before do
+    stub_const("#{described_class}::CHUNK_TASK_QUEUE", "test-chunks-#{SecureRandom.uuid}")
+    stub_const("#{described_class}::AUDIENCE_TASK_QUEUE", "test-audiences-#{SecureRandom.uuid}")
+  end
 
   def with_worker(load:, admit: fake_admit.new, chunk: fake_chunk.new, finish: fake_finish.new)
     task_queue = "test-#{SecureRandom.uuid}"
-    workflow_worker = Temporalio::Worker.new(client: @env.client, task_queue:, workflows: [described_class])
+    workflow_worker = Temporalio::Worker.new(client: @env.client, task_queue:, workflows: [described_class], activities: [admit, finish])
     # Heartbeats carry cancellation to an activity, and the SDK otherwise holds them back for up to a minute.
-    activity_worker = Temporalio::Worker.new(client: @env.client, task_queue: described_class::TASK_QUEUE, activities: [load, admit, chunk, finish],
+    audience_worker = Temporalio::Worker.new(client: @env.client, task_queue: described_class::AUDIENCE_TASK_QUEUE, activities: [load],
                                              max_heartbeat_throttle_interval: 0.2)
-    Temporalio::Worker.run_all(workflow_worker, activity_worker) { yield task_queue }
+    chunk_worker = Temporalio::Worker.new(client: @env.client, task_queue: described_class::CHUNK_TASK_QUEUE, activities: [chunk],
+                                          max_heartbeat_throttle_interval: 0.2)
+    Temporalio::Worker.run_all(workflow_worker, audience_worker, chunk_worker) { yield task_queue }
   end
 
   def start(task_queue)
-    @env.client.start_workflow(described_class, blast_id, id: workflow_id, task_queue:, execution_timeout: 60, memo: { "seller_id" => 7 })
+    @env.client.start_workflow(described_class, blast_id, id: workflow_id, task_queue:, execution_timeout: 60)
   end
 
   it "loads the audience once, sends every chunk of the send list, then finishes the blast" do
@@ -131,22 +136,34 @@ describe SendPostBlastWorkflow do
     expect(result).to include("phase" => "sent", "chunk_count" => 3, "chunks_sent" => 3)
   end
 
-  it "runs the chunks on the blast queue, shared fairly between sellers" do
-    chunk = Class.new(fake_chunk) do
-      activity_name SendPostBlastWorkflow::SEND_CHUNK_ACTIVITY
-      activity_cancel_raise false
-      attr_reader :routes
+  describe "chunk routing" do
+    let(:chunk) do
+      Class.new(fake_chunk) do
+        activity_name SendPostBlastWorkflow::SEND_CHUNK_ACTIVITY
+        activity_cancel_raise false
+        attr_reader :routes
 
-      def execute(*)
-        info = Temporalio::Activity::Context.current.info
-        (@routes ||= []) << [info.task_queue, info.priority.fairness_key]
-        super
-      end
-    end.new
+        def execute(*)
+          info = Temporalio::Activity::Context.current.info
+          (@routes ||= []) << [info.task_queue, info.priority.priority_key]
+          super
+        end
+      end.new
+    end
 
-    with_worker(load: fake_load.new(plan(2, 1)), chunk:) { start(_1).result }
+    it "sends a small blast's chunks on the blast queue ahead of large blasts" do
+      with_worker(load: fake_load.new(plan(2, 1)), chunk:) { start(_1).result }
 
-    expect(chunk.routes).to eq([[described_class::TASK_QUEUE, "seller-7"]] * 2)
+      expect(chunk.routes).to eq([[described_class::CHUNK_TASK_QUEUE, described_class::SMALL_BLAST_PRIORITY]] * 2)
+    end
+
+    it "sends a large blast's chunks behind small ones" do
+      stub_const("#{described_class}::SMALL_BLAST_RECIPIENTS", 2)
+
+      with_worker(load: fake_load.new(plan(2, 1)), chunk:) { start(_1).result }
+
+      expect(chunk.routes).to eq([[described_class::CHUNK_TASK_QUEUE, described_class::LARGE_BLAST_PRIORITY]] * 2)
+    end
   end
 
   it "finishes a blast with no recipients without asking for the quota" do
@@ -246,7 +263,7 @@ describe SendPostBlastWorkflow do
       blast = create(:blast, :just_requested, post:)
 
       task_queue = "test-#{SecureRandom.uuid}"
-      workers = TemporalWorker.new(client: @env.client, task_queue:, blast_task_queue: described_class::TASK_QUEUE).build
+      workers = TemporalWorker.new(client: @env.client, task_queue:).build
       result = Temporalio::Worker.run_all(*workers) do
         @env.client.execute_workflow(described_class, blast.id, id: described_class.workflow_id(blast.id), task_queue:, execution_timeout: 60)
       end

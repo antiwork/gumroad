@@ -82,7 +82,7 @@ module PostBlastSender
         # A run that completed ended the blast; one that failed or was canceled may be started again.
         id_reuse_policy: Temporalio::WorkflowIDReusePolicy::ALLOW_DUPLICATE_FAILED_ONLY,
         static_summary: "Post #{blast.post_id} to #{blast.recipient_filter || "its audience"}",
-        memo: { SendPostBlastWorkflow::MEMO_SELLER_ID => blast.seller_id, "post_id" => blast.post_id }
+        memo: { "seller_id" => blast.seller_id, "post_id" => blast.post_id }
       }
     end
 

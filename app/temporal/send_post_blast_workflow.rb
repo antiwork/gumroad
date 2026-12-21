@@ -14,10 +14,17 @@ class SendPostBlastWorkflow < Temporalio::Workflow::Definition
   SEND_CHUNK_ACTIVITY = "SendPostBlastChunkActivity"
   FINISH_ACTIVITY = "FinishPostBlastActivity"
 
-  # The activities run on their own queue, so chunks never hold the slots other work needs, and the
-  # server shares its workers between sellers by the fairness key instead of first come, first served.
-  TASK_QUEUE = "post-blasts"
-  MEMO_SELLER_ID = "seller_id"
+  # Chunk slots across every worker are the primary database's budget for blast sends, so only chunks
+  # run on CHUNK_TASK_QUEUE. Audience loads read the replica for up to an hour and get their own queue;
+  # admitting and finishing are quick and stay on the workflow's queue.
+  CHUNK_TASK_QUEUE = "post-blasts"
+  AUDIENCE_TASK_QUEUE = "post-blast-audiences"
+
+  # The server hands out a lower priority key first, so a small blast doesn't wait behind a large
+  # blast's backlog. Large blasts share what's left in the order their chunks were scheduled.
+  SMALL_BLAST_RECIPIENTS = 50_000
+  SMALL_BLAST_PRIORITY = 2
+  LARGE_BLAST_PRIORITY = 4
 
   # Raised by an activity once the blast has ended without this workflow: its post was removed, the
   # newsletter retired, or the quota expired it. The workflow stops without retrying.
@@ -33,9 +40,11 @@ class SendPostBlastWorkflow < Temporalio::Workflow::Definition
   # The audience load alone may run for an hour (`audience_load_timeout_seconds`).
   LOAD_AUDIENCE_OPTIONS = { start_to_close_timeout: 3 * 3_600, heartbeat_timeout: 120, retry_policy: RETRY_POLICY }.freeze
   QUICK_OPTIONS = { start_to_close_timeout: 300, retry_policy: RETRY_POLICY }.freeze
-  # Waits for a canceled chunk to stop, so a closed workflow never leaves a send in flight.
+  # Waits for a canceled chunk to stop, so a closed workflow never leaves a send in flight. A held chunk
+  # keeps heartbeating, so the heartbeat timeout finds a dead worker; the long start-to-close keeps a
+  # pause from timing out attempts.
   SEND_CHUNK_OPTIONS = {
-    start_to_close_timeout: 3_600, heartbeat_timeout: 120, retry_policy: RETRY_POLICY,
+    start_to_close_timeout: 24 * 3_600, heartbeat_timeout: 120, retry_policy: RETRY_POLICY,
     cancellation_type: Temporalio::Workflow::ActivityCancellationType::WAIT_CANCELLATION_COMPLETED
   }.freeze
 
@@ -71,7 +80,7 @@ class SendPostBlastWorkflow < Temporalio::Workflow::Definition
     raise Temporalio::Workflow::ContinueAsNewError.new(blast_id, carry) if @next_chunk < @chunk_count
     raise_for_failed_chunks
 
-    Temporalio::Workflow.execute_activity(FINISH_ACTIVITY, blast_id, **QUICK_OPTIONS, **routing)
+    Temporalio::Workflow.execute_activity(FINISH_ACTIVITY, blast_id, **QUICK_OPTIONS)
     @phase = "sent"
     progress
   rescue Temporalio::Error::ActivityError => e
@@ -82,7 +91,7 @@ class SendPostBlastWorkflow < Temporalio::Workflow::Definition
 
   private
     def prepare
-      plan = Temporalio::Workflow.execute_activity(LOAD_AUDIENCE_ACTIVITY, @blast_id, **LOAD_AUDIENCE_OPTIONS, **routing)
+      plan = Temporalio::Workflow.execute_activity(LOAD_AUDIENCE_ACTIVITY, @blast_id, task_queue: AUDIENCE_TASK_QUEUE, **LOAD_AUDIENCE_OPTIONS)
       @recipient_count = plan.fetch("recipient_count")
       @chunk_size = plan.fetch("chunk_size")
       @chunk_count = @recipient_count.ceildiv(@chunk_size)
@@ -94,7 +103,7 @@ class SendPostBlastWorkflow < Temporalio::Workflow::Definition
       @phase = "waiting"
       loop do
         wakes = @wakes
-        deferred_until = Temporalio::Workflow.execute_activity(ADMIT_ACTIVITY, @blast_id, @recipient_count, **QUICK_OPTIONS, **routing)
+        deferred_until = Temporalio::Workflow.execute_activity(ADMIT_ACTIVITY, @blast_id, @recipient_count, **QUICK_OPTIONS)
         break if deferred_until.nil?
 
         @deferred_until = deferred_until
@@ -127,7 +136,8 @@ class SendPostBlastWorkflow < Temporalio::Workflow::Definition
       offset = index * @chunk_size
       Temporalio::Workflow.execute_activity(
         SEND_CHUNK_ACTIVITY, @blast_id, offset, [@chunk_size, @recipient_count - offset].min,
-        summary: "Chunk #{index + 1} of #{@chunk_count}", cancellation: @chunk_cancellation, **SEND_CHUNK_OPTIONS, **routing
+        summary: "Chunk #{index + 1} of #{@chunk_count}", cancellation: @chunk_cancellation, task_queue: CHUNK_TASK_QUEUE,
+        priority: Temporalio::Priority.new(priority_key: chunk_priority), **SEND_CHUNK_OPTIONS
       )
       @chunks_sent += 1
     rescue Temporalio::Error::ActivityError, Temporalio::Error::CanceledError => e
@@ -139,8 +149,8 @@ class SendPostBlastWorkflow < Temporalio::Workflow::Definition
       end
     end
 
-    def routing
-      { task_queue: TASK_QUEUE, priority: Temporalio::Priority.new(fairness_key: "seller-#{Temporalio::Workflow.memo[MEMO_SELLER_ID]}") }
+    def chunk_priority
+      @recipient_count < SMALL_BLAST_RECIPIENTS ? SMALL_BLAST_PRIORITY : LARGE_BLAST_PRIORITY
     end
 
     def ended?(error)

@@ -15,15 +15,16 @@ describe SendPostBlastChunkActivity, :freeze_time do
     $redis.set(RedisKey.blast_recipients_slice_size, 1)
   end
 
-  def send_chunk(offset, limit, resume_at: nil, worker_shutdown: Temporalio::Cancellation.new)
+  def send_chunk(offset, limit, resume_at: nil, worker_shutdown: Temporalio::Cancellation.new, cancellation: Temporalio::Cancellation.new,
+                 activity: described_class)
     info = Temporalio::Testing::ActivityEnvironment.default_info
     if resume_at
       payload = Temporalio::Converters::PayloadConverter.default.to_payload(resume_at)
       info = info.with(raw_heartbeat_details: [Temporalio::Converters::RawValue.new(payload)])
     end
     Temporalio::Testing::ActivityEnvironment
-      .new(info:, on_heartbeat: ->(details) { heartbeats << details }, worker_shutdown_cancellation: worker_shutdown)
-      .run(described_class, blast.id, offset, limit)
+      .new(info:, on_heartbeat: ->(details) { heartbeats << details }, worker_shutdown_cancellation: worker_shutdown, cancellation:)
+      .run(activity, blast.id, offset, limit)
   end
 
   def emailed = PostSendgridApi.mails.keys
@@ -68,6 +69,87 @@ describe SendPostBlastChunkActivity, :freeze_time do
     expect { send_chunk(0, 3) }.to raise_error(Temporalio::Error::ApplicationError) { expect(_1.type).to eq(SendPostBlastWorkflow::ENDED_ERROR_TYPE) }
     expect(emailed).to be_empty
     expect(blast.reload.expiry_reason).to eq(PostEmailBlast::EXPIRY_POST_REMOVED)
+  end
+
+  describe "holding back" do
+    let(:activity) { described_class.new }
+
+    after { $redis.del(RedisKey.temporal_post_blasts_paused) }
+
+    it "waits before the next batch while the pause switch is on, then sends the rest" do
+      $redis.set(RedisKey.temporal_post_blasts_paused, 1)
+      allow(activity).to receive(:sleep) do
+        expect(emailed).to be_empty
+        $redis.del(RedisKey.temporal_post_blasts_paused)
+      end
+
+      send_chunk(0, 3, activity:)
+
+      expect(activity).to have_received(:sleep).with(described_class::HOLD_POLL_INTERVAL).once
+      expect(emailed).to match_array(followers.map(&:email))
+    end
+
+    it "waits while replicas are behind the primary" do
+      allow(described_class::REPLICA_LAG_CHECK).to receive(:lagging?).and_return(true, false)
+      allow(activity).to receive(:sleep) { expect(emailed).to be_empty }
+
+      send_chunk(0, 3, activity:)
+
+      expect(activity).to have_received(:sleep).once
+      expect(emailed).to match_array(followers.map(&:email))
+    end
+
+    it "ends the blast instead of sending when its post was removed during the hold" do
+      $redis.set(RedisKey.temporal_post_blasts_paused, 1)
+      allow(activity).to receive(:sleep) do
+        post.update!(published_at: nil)
+        $redis.del(RedisKey.temporal_post_blasts_paused)
+      end
+
+      expect { send_chunk(0, 3, activity:) }.to raise_error(Temporalio::Error::ApplicationError) { expect(_1.type).to eq(SendPostBlastWorkflow::ENDED_ERROR_TYPE) }
+      expect(emailed).to be_empty
+    end
+
+    it "stops holding once the chunk is canceled" do
+      $redis.set(RedisKey.temporal_post_blasts_paused, 1)
+      cancellation, cancel = Temporalio::Cancellation.new
+      allow(activity).to receive(:sleep) { cancel.call }
+
+      expect { send_chunk(0, 3, activity:, cancellation:) }.to raise_error(Temporalio::Error::CanceledError)
+      expect(emailed).to be_empty
+    end
+  end
+
+  describe described_class::ReplicaLagCheck do
+    subject(:check) { described_class.new }
+
+    let(:now) { [0.0] }
+
+    before do
+      allow(Process).to receive(:clock_gettime).and_call_original
+      allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { now.first }
+    end
+
+    it "asks the replicas at most once per interval, whichever chunk asks" do
+      allow(ReplicaLagWatcher).to receive(:lagging_beyond?).with(described_class::MAX_LAG).and_return(true, false)
+
+      first = check.lagging?
+      now[0] = described_class::INTERVAL - 1
+      cached = check.lagging?
+      now[0] = described_class::INTERVAL
+      fresh = check.lagging?
+
+      expect([first, cached, fresh]).to eq([true, true, false])
+      expect(ReplicaLagWatcher).to have_received(:lagging_beyond?).twice
+    end
+
+    it "treats a check that fails as no lag" do
+      allow(ReplicaLagWatcher).to receive(:lagging_beyond?).and_raise(Mysql2::Error.new("Lost connection to server"))
+      allow(Rails.logger).to receive(:warn)
+
+      expect(check.lagging?).to be(false)
+      expect(Rails.logger).to have_received(:warn).with(/Replica lag check failed: Mysql2::Error/)
+    end
   end
 
   it "hands the chunk straight back when its worker is shutting down" do

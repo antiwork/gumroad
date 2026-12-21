@@ -8,7 +8,7 @@ long, multi-step work that today needs Sidekiq watchdogs to notice a job died mi
 Everything lives in `app/temporal/`:
 
 - `TemporalClient` connects to the server (`TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`) and names the task queue (`TEMPORAL_TASK_QUEUE`).
-- `TemporalWorker` lists the workflows and activities the worker runs. Register new ones in `WORKFLOWS` and `ACTIVITIES`. One process polls two task queues: the default one, which runs every workflow and one activity at a time, and `post-blasts`, which gets the rest of the database pool for blast activities. It needs a pool of at least 2.
+- `TemporalWorker` lists the workflows and activities the worker runs. Register new ones in `WORKFLOWS` and `ACTIVITIES`. One process polls three task queues, each with its own number of activity slots: the default queue, which runs every workflow (`TEMPORAL_ACTIVITY_SLOTS`), `post-blast-audiences` (`TEMPORAL_POST_BLAST_AUDIENCE_SLOTS`) and `post-blasts` (`TEMPORAL_POST_BLAST_SLOTS`). Each defaults to 1, and the worker refuses to start unless its database pool holds them all plus a spare connection.
 - `PingWorkflow` is a smoke test for a deployed worker.
 
 ## Running locally
@@ -70,16 +70,28 @@ from before the column read as Sidekiq's.
 
 The workflow runs four activities:
 
-1. `LoadPostBlastAudienceActivity` loads the recipients and stores their ids as the blast's send list in Redis. A retry, or a later run, reuses the list.
+1. `LoadPostBlastAudienceActivity`, on `post-blast-audiences`, loads the recipients and stores their ids as the blast's send list in Redis. A retry, or a later run, reuses the list.
 2. `AdmitPostBlastActivity` decides the seller's daily large-blast slot. When the slot is taken, the workflow sleeps until the time it returns. A `wake` signal ends the sleep early; `PostBlastQuotaOverride` sends one.
-3. `SendPostBlastChunkActivity` sends one range of the send list, a batch of provider calls at a time. It heartbeats where it got to, so a retry resumes after the last batch handed off. A chunk is retried for about three hours; one that still fails leaves the others sending and fails the run at the end.
+3. `SendPostBlastChunkActivity`, on `post-blasts`, sends one range of the send list, a batch of provider calls at a time. It heartbeats where it got to, so a retry resumes after the last batch handed off. A chunk is retried for about three hours; one that still fails leaves the others sending and fails the run at the end.
 4. `FinishPostBlastActivity` stamps the blast complete and clears its Redis state.
 
-The activities run on the `post-blasts` task queue with the seller as fairness key, so with
-`matching.enableFairness` on for that queue the server shares workers between sellers instead of
-serving the oldest chunks first. Every chunk of a run is scheduled at once, as the Sidekiq path
-enqueues every slice, so the workers' activity slots set the pace. A blast of more than 1,000
-chunks continues as new after each 1,000.
+Admitting and finishing run on the workflow's own queue.
+
+The primary database is what limits a blast, not Temporal. Every chunk writes `sent_post_emails`,
+`email_infos` and `url_redirects` rows, so the number of chunks sending at once across every worker
+is the database's budget for blasts: `TEMPORAL_POST_BLAST_SLOTS` times the worker processes. Keep it,
+together with the blast slices Sidekiq runs at once, inside what the primary handles (see
+antiwork/gumroad-private#6315). More workers must not mean more chunks.
+
+Every chunk of a run is scheduled at once, so the slots set the pace. Chunks of a blast under
+50,000 recipients get a higher priority, so a small blast doesn't wait behind a large one's backlog.
+A blast of more than 1,000 chunks continues as new after each 1,000.
+
+Before each batch, a chunk holds while `RedisKey.temporal_post_blasts_paused` is set or a replica is
+more than 10 seconds behind; each process checks the replicas at most every 5 seconds. A held chunk
+keeps heartbeating and keeps its slot, so a hold never lets another chunk start in its place, and it
+checks the blast can still send before carrying on. To pause every Temporal blast at its next batch, run
+`$redis.set(RedisKey.temporal_post_blasts_paused, 1)`; delete the key to carry on.
 
 The audience, quota and send rules are shared with the Sidekiq path through `PostBlastPreparation`,
 `PostBlastQuotaAdmission` and `PostBlastSending`. The Redis keys other code reads stay as they are:

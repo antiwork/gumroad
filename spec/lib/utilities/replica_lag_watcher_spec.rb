@@ -54,6 +54,39 @@ describe ReplicaLagWatcher do
     end
   end
 
+  describe ".lagging_beyond?" do
+    let(:clients) { [instance_double(Mysql2::Client, close: nil), instance_double(Mysql2::Client, close: nil)] }
+
+    before do
+      stub_const("REPLICAS_HOSTS", %w[replica-1 replica-2])
+      allow(described_class).to receive(:replica_client).and_return(*clients)
+    end
+
+    it "checks each replica on its own short-timeout connection, then closes them" do
+      allow(described_class).to receive(:replica_lag).with(clients[0]).and_return(3)
+      allow(described_class).to receive(:replica_lag).with(clients[1]).and_return(12)
+
+      expect(described_class.lagging_beyond?(10)).to be(true)
+      expect(described_class).to have_received(:replica_client).with("replica-1", connect_timeout: 2, read_timeout: 2, write_timeout: 2)
+      expect(clients).to all(have_received(:close))
+      expect(described_class.connections).to be_nil
+    end
+
+    it "closes the connections it opened when a replica can't answer" do
+      allow(described_class).to receive(:replica_lag).and_raise(Mysql2::Error.new("Lost connection to server"))
+
+      expect { described_class.lagging_beyond?(10) }.to raise_error(Mysql2::Error)
+      expect(clients[0]).to have_received(:close)
+    end
+
+    it "is false without replicas" do
+      stub_const("REPLICAS_HOSTS", [])
+
+      expect(described_class.lagging_beyond?(10)).to be(false)
+      expect(described_class).not_to have_received(:replica_client)
+    end
+  end
+
   describe ".lagging?" do
     before do
       @options = { check_every: 1.second, max_lag_allowed: 1.second, silence: true }
