@@ -724,6 +724,45 @@ describe("SubscriptionsManage selected plan for a new card's future charges", ()
     return call?.[1].products[0]?.subscriptionPlan;
   };
 
+  it.each([
+    { quantity: 1, price: 500, renewal: "$5" },
+    { quantity: 2, price: 1001, renewal: "$10.01" },
+  ])(
+    "keeps the trial renewal price after returning to the original tier with $quantity seats",
+    async ({ quantity, price, renewal }) => {
+      const discount = { type: "percent", percents: 50, minimum_quantity: null, minimum_amount_cents: null };
+      renderManage({
+        ...tieredProps({ monthly: 900, yearly: 9000 }),
+        subscription: subscription({
+          option_id: "tier-silver",
+          alive: false,
+          is_in_free_trial: true,
+          keeps_trial_price: true,
+          quantity,
+          price,
+          original_price: price,
+          next_charge_price: price,
+          discount,
+          option_discounts: { "tier-silver": discount, "tier-gold": discount },
+        }),
+      });
+
+      expect(screen.getByRole("radio", { name: "Silver" }).textContent).not.toContain("$2.50");
+      expect(screen.getByRole("radio", { name: "Gold" }).textContent).toContain("$4.50");
+      fireEvent.click(screen.getByRole("radio", { name: "Gold" }));
+      fireEvent.click(screen.getByRole("radio", { name: "Silver" }));
+      expect((await screen.findByText(/Your next payment is/u)).textContent).toContain(
+        `Your next payment is ${renewal} on`,
+      );
+      expect(screen.queryByText(/Restarting will update/u)).toBeNull();
+      const restart = await screen.findByRole("button", { name: "Restart membership" });
+      await waitFor(() => expect(restart).toHaveProperty("disabled", false));
+      fireEvent.click(restart);
+      await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledTimes(1));
+      expect(mocks.updateSubscription).toHaveBeenCalledWith(expect.objectContaining({ perceived_price_cents: price }));
+    },
+  );
+
   it("prepares the card with the tier and billing period the buyer picked", async () => {
     renderManage(tieredProps({ monthly: 900, yearly: 9000 }));
 

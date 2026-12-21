@@ -3880,10 +3880,8 @@ describe Subscription::UpdaterService, :vcr do
       end
 
       it "uses the logged in user when checking whether the subscription price changed" do
-        service.original_purchase = instance_double(Purchase, quantity: 2)
         allow(service).to receive(:pwyw?).and_return(false)
-        allow(subscription).to receive(:send).with(:tier_price).and_return(instance_double(Price, price_cents: 6_17))
-        expect(subscription).to receive(:current_subscription_price_cents).with(authenticated_offer_code_buyer: logged_in_user).and_return(12_34)
+        expect(subscription).to receive(:changed_tier_price_cents).with(authenticated_offer_code_buyer: logged_in_user).and_return(nil)
 
         expect(service.send(:price_changed?)).to eq(false)
       end

@@ -918,12 +918,11 @@ class Subscription < ApplicationRecord
     [indian_card_mandate_terms(billing_info:, authenticated_offer_code_buyer:, renewal_price_cents:), nil]
   end
 
-  # The updater applies a price change immediately during a trial, but restores the original purchase during paid time.
-  def trial_restart_price_before_discount
-    return unless deactivated? && in_free_trial? && !tier&.customizable_price?
-    return unless tier_price&.price_cents
+  def changed_tier_price_cents(authenticated_offer_code_buyer:)
+    price = tier_price&.price_cents
+    return if price.nil? || current_subscription_price_cents(authenticated_offer_code_buyer:) / original_purchase.quantity == price
 
-    tier_price.price_cents * original_purchase.quantity
+    price * original_purchase.quantity
   end
 
   # What restarting this ended membership will re-price it to: the tier's current price, when the

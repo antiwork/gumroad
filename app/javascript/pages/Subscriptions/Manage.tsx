@@ -83,6 +83,7 @@ type Props = {
     option_id: string | null;
     price: number;
     next_charge_price?: number;
+    keeps_trial_price: boolean;
     original_price: number;
     remaining_discount: { payments: number | null; regular_price: number } | null;
     pre_discount_price: number;
@@ -200,9 +201,15 @@ export default function SubscriptionsManage() {
     ppp_details: null,
   };
 
+  const keepsTrialPrice = isResubscribing && subscription.keeps_trial_price && !subscription.is_overdue_for_charge;
+  const optionDiscountsFor = ({ recurrence, quantity }: PriceSelection) =>
+    keepsTrialPrice && currentOption && recurrence === subscription.recurrence && quantity === subscription.quantity
+      ? { ...optionDiscounts, [currentOption.id]: null }
+      : optionDiscounts;
+
   const { isPWYW, priceCents, discountedPriceCents, discountedTotalCents } = applyPlanChangeSelection(
     configurationSelectorProduct,
-    optionDiscounts,
+    optionDiscountsFor(selection),
     pricingDiscount,
     selection,
   );
@@ -220,11 +227,14 @@ export default function SubscriptionsManage() {
           discount: pricingDiscount,
           minimumPrice: getMinPriceCents(product.currency_code),
         });
-  const price = withOncePerCartMinimum(
-    isPWYW || noChangesToNonPriceOptions ? selectedTotalPrice : discountedTotalCents,
-    pricingDiscount,
-    getMinPriceCents(product.currency_code),
-  );
+  const price =
+    keepsTrialPrice && samePlan
+      ? subscription.price
+      : withOncePerCartMinimum(
+          isPWYW || noChangesToNonPriceOptions ? selectedTotalPrice : discountedTotalCents,
+          pricingDiscount,
+          getMinPriceCents(product.currency_code),
+        );
   const previousPrice = isResubscribing ? subscription.original_price : subscription.price;
   const samePlanAndPrice = samePlan && (!isPWYW || price === previousPrice);
   const noChangesToCurrentPlan = samePlanAndPrice && !isResubscribing;
@@ -262,7 +272,11 @@ export default function SubscriptionsManage() {
     price < subscription.price;
 
   let warning = null;
-  if (selection.optionId === subscription.option_id && (hasPriceChanged || isRecurrenceChanged)) {
+  if (
+    selection.optionId === subscription.option_id &&
+    (hasPriceChanged || isRecurrenceChanged) &&
+    !(keepsTrialPrice && samePlan)
+  ) {
     const price = `${formatPriceCentsWithCurrencySymbol(product.currency_code, discountedPriceCents, { symbolFormat: "long" })} ${recurrenceLabels[selection.recurrence ?? subscription.recurrence]}`;
     // A retired recurrence is only in the dropdown because it is currently this buyer's. Once the
     // plan change applies at renewal it stops being re-added, so they cannot switch back.
@@ -585,7 +599,7 @@ export default function SubscriptionsManage() {
             initialSelection={initialSelection}
             discount={pricingDiscount}
             discountForSelection={(previewSelection) =>
-              planChangeDiscount(optionDiscounts, pricingDiscount, previewSelection)
+              planChangeDiscount(optionDiscountsFor(previewSelection), pricingDiscount, previewSelection)
             }
             pwywAmountIsAfterDiscount={subscriptionPriceIncludesDiscount(pricingDiscount)}
             pwywMinimumPriceCents={subscriptionPWYWMinimumUnitPrice(priceCents, discountedPriceCents, pricingDiscount)}
