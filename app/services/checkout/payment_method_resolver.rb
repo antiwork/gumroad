@@ -165,7 +165,7 @@ class Checkout::PaymentMethodResolver
   # intent's FINAL amount, which can drift out of it after the Element mounts — that is
   # Order::PreparePaymentIntentService#block_klarna_final_amount_outside_window's job, not this
   # input's.
-  def initialize(sellers:, recurring: false, commission: false, setup_for_future: false, buyer_country: nil, ppp_discounted: false, cart_product_currency: nil, cart_total_usd_cents: nil, recurring_upi_registration: false)
+  def initialize(sellers:, recurring: false, commission: false, setup_for_future: false, buyer_country: nil, ppp_discounted: false, cart_product_currency: nil, cart_total_usd_cents: nil, recurring_upi_registration: false, limited_inventory: false)
     @sellers = sellers
     @recurring = recurring
     @commission = commission
@@ -175,6 +175,7 @@ class Checkout::PaymentMethodResolver
     @cart_product_currency = cart_product_currency
     @cart_total_usd_cents = cart_total_usd_cents
     @recurring_upi_registration = recurring_upi_registration
+    @limited_inventory = limited_inventory
   end
 
   def resolve
@@ -203,7 +204,7 @@ class Checkout::PaymentMethodResolver
   end
 
   private
-    attr_reader :sellers, :recurring, :commission, :setup_for_future, :buyer_country, :ppp_discounted, :cart_product_currency, :cart_total_usd_cents, :recurring_upi_registration
+    attr_reader :sellers, :recurring, :commission, :setup_for_future, :buyer_country, :ppp_discounted, :cart_product_currency, :cart_total_usd_cents, :recurring_upi_registration, :limited_inventory
 
     # The client-confirm cart-shape gates, including the narrow recurring UPI exception, are applied
     # as an ordered set of reasons so a blocked cart records *why* it stayed on Lane A.
@@ -232,6 +233,9 @@ class Checkout::PaymentMethodResolver
 
       methods = ONE_TIME_PAYMENT_METHOD_TYPES
       methods -= RECURRING_INELIGIBLE_PAYMENT_METHOD_TYPES if recurring
+      # An unpaid Multibanco voucher holds its purchase in_progress for up to 7 days, and
+      # in_progress purchases count against a sales cap, so capped carts never offer it.
+      methods -= [MULTIBANCO_PAYMENT_METHOD_TYPE] if limited_inventory
       methods
     end
 

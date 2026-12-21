@@ -567,6 +567,15 @@ describe Checkout::PaymentMethodResolver do
           expect(resolve(buyer_country: "PT", cart_product_currency: "eur", ppp_discounted: true).payment_method_types).to include("multibanco")
         end
 
+        it "keeps Multibanco off a cart with a capped product, where an unpaid voucher would hold stock for 7 days" do
+          allow(Checkout::BuyerCurrencyEligibility).to receive(:stripe_test_mode?).and_return(false)
+          Feature.activate_user(:checkout_local_method_multibanco, seller)
+
+          methods = resolve(buyer_country: "PT", cart_product_currency: "eur", limited_inventory: true).payment_method_types
+          expect(methods).to include("card")
+          expect(methods).not_to include("multibanco")
+        end
+
         it "keeps Multibanco off when its launch flag is off" do
           allow(Checkout::BuyerCurrencyEligibility).to receive(:stripe_test_mode?).and_return(false)
 

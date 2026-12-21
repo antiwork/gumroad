@@ -234,6 +234,7 @@ class Checkout::StripePaymentPresenter
         cart_total_usd_cents: items.all? { _1[:product_currency] == Currency::USD } ? items.sum { _1[:price_cents].to_i * (_1[:quantity] || 1).to_i } : nil,
         # Only the narrow registration shape may use the recurring client-confirm lane.
         recurring_upi_registration: recurring_upi_registration_shape?(items),
+        limited_inventory: items.any? { _1[:limited_inventory] },
       )
     end
 
@@ -676,7 +677,8 @@ class Checkout::StripePaymentPresenter
           product_currency: product.price_currency_type.to_s.downcase,
           exchange_rate: listed_exchange_rate_for(product.price_currency_type),
           ppp_discounted: product.ppp_details(ip).present?,
-          has_customizable_price: cart_line_buyer_can_name_price?(cart_product)
+          has_customizable_price: cart_line_buyer_can_name_price?(cart_product),
+          limited_inventory: product.inventory_limited?
         )
       end
     end
@@ -684,6 +686,8 @@ class Checkout::StripePaymentPresenter
     def add_product_items
       seller_ids = add_products.filter_map { _1.dig(:product, :creator, :id) }.uniq
       sellers_by_external_id = User.where(external_id: seller_ids).index_by(&:external_id)
+
+      products_by_external_id = Link.by_external_ids(add_products.filter_map { _1.dig(:product, :id) }).index_by(&:external_id)
 
       add_products.map do |checkout_product|
         product = checkout_product[:product]
@@ -704,7 +708,9 @@ class Checkout::StripePaymentPresenter
           product_currency: product[:currency_code].to_s.downcase.presence,
           exchange_rate: product[:exchange_rate],
           ppp_discounted: product[:ppp_details].present?,
-          has_customizable_price: buyer_can_name_price?(checkout_product)
+          has_customizable_price: buyer_can_name_price?(checkout_product),
+          # Unknown product: assume a cap, so the voucher method stays off rather than on.
+          limited_inventory: products_by_external_id[product[:id]]&.inventory_limited? != false
         )
       end
     end
@@ -750,7 +756,7 @@ class Checkout::StripePaymentPresenter
 
     # quantity defaults to 1: price_cents is always the per-unit price, and the only current
     # consumer of quantity (the Klarna amount-window total) must not undercount multi-unit carts.
-    def item(seller:, price_cents:, recurrence:, pay_in_installments:, offers_installment_plan:, is_preorder:, has_free_trial:, is_physical:, native_type:, buyer_currency_display:, quantity: 1, product_currency: nil, exchange_rate: nil, ppp_discounted: false, has_customizable_price: false)
+    def item(seller:, price_cents:, recurrence:, pay_in_installments:, offers_installment_plan:, is_preorder:, has_free_trial:, is_physical:, native_type:, buyer_currency_display:, quantity: 1, product_currency: nil, exchange_rate: nil, ppp_discounted: false, has_customizable_price: false, limited_inventory: false)
       {
         seller:,
         price_cents:,
@@ -767,6 +773,7 @@ class Checkout::StripePaymentPresenter
         exchange_rate:,
         ppp_discounted:,
         has_customizable_price:,
+        limited_inventory:,
       }
     end
 

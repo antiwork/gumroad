@@ -942,6 +942,19 @@ class Link < ApplicationRecord
     currency.key?("single_unit")
   end
 
+  # True when the product, any of its live variants, or any product inside a bundle has a sales cap.
+  # Checkout offers no voucher method (Multibanco) on such a cart: an unpaid voucher keeps its
+  # purchase in_progress, which counts against the cap for up to 7 days.
+  def inventory_limited?
+    return true unless max_purchase_count.nil?
+    return true if alive_variants.where.not(max_purchase_count: nil).exists?
+    return false unless is_bundle?
+
+    bundle_products.alive.includes(:product, :variant).any? do
+      _1.product.inventory_limited? || !_1.variant&.max_purchase_count.nil?
+    end
+  end
+
   def remaining_for_sale_count
     return 0 unless variants_available?
     return tiers.first.quantity_left if tiers.size == 1

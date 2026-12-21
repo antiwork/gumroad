@@ -4253,6 +4253,31 @@ describe Order::PreparePaymentIntentService, :vcr do
         expect(PurchasePresentment.count).to eq(0)
       end
 
+      it "blocks a Multibanco token on a capped product before creating an intent" do
+        product.update!(max_purchase_count: 10)
+        order, perform = prepare_multibanco
+        create_args, responses = perform.call
+
+        expect(create_args).to be_nil
+        expect(responses["unique-id-0"]).to include(
+          success: false,
+          error_message: described_class::MULTIBANCO_LIMITED_INVENTORY_MESSAGE
+        )
+        expect(order.purchases.first.reload).to be_failed
+      end
+
+      it "removes Multibanco from a card intent on a capped product" do
+        service = described_class.allocate
+        allow(service).to receive(:resolved_payment_method_types).and_return(%w[card link multibanco])
+        allow(service).to receive(:appendable_previewed_payment_method_type).and_return("card")
+        allow(service).to receive(:klarna_final_amount_within_window?).and_return(true)
+        allow(service).to receive(:recurring_upi_registration?).and_return(false)
+        allow(service).to receive(:limited_inventory_cart?).and_return(true)
+        presentment = Struct.new(:presentment_currency, :presentment_total_cents).new(Currency::EUR, 34_30)
+
+        expect(service.send(:intent_payment_method_types, presentment)).to eq(%w[card link])
+      end
+
       it "removes Multibanco from an over-limit EUR card intent" do
         service = described_class.allocate
         allow(service).to receive(:resolved_payment_method_types).and_return(%w[card link multibanco])

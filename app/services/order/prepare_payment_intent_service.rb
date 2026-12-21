@@ -22,6 +22,7 @@ class Order::PreparePaymentIntentService
   # this cart, so telling the buyer to try again would send them in a loop.
   PIX_AMOUNT_INELIGIBLE_MESSAGE = "This order's total is outside the amount Pix supports. Please choose a different payment method (you have not been charged)."
   MULTIBANCO_AMOUNT_INELIGIBLE_MESSAGE = "This order's total is outside the amount Multibanco supports. Please choose a different payment method (you have not been charged)."
+  MULTIBANCO_LIMITED_INVENTORY_MESSAGE = "Multibanco is not available for limited-quantity products. Please choose a different payment method (you have not been charged)."
   UPI_AUTOPAY_AMOUNT_INELIGIBLE_MESSAGE = "This membership's maximum recurring total exceeds the INR 15,000 UPI Autopay limit. Please choose a card instead (you have not been charged)."
   UPI_MANDATE_DESCRIPTION = "Gumroad membership"
   # Cross-border Pix: Stripe's default (`never`) marks the buyer up 3.5%. `always` keeps the
@@ -370,6 +371,14 @@ class Order::PreparePaymentIntentService
     # The browser filters its displayed amount; the final EUR intent amount includes tax and fees.
     def block_multibanco_amount_outside_window(presentment)
       return false unless @previewed_payment_method_type == Checkout::PaymentMethodResolver::MULTIBANCO_PAYMENT_METHOD_TYPE
+
+      # The page left Multibanco off capped carts; this catches a stale page or a crafted token.
+      if limited_inventory_cart?
+        Rails.logger.info("Multibanco payment blocked for order #{order.id}: the cart has a capped product")
+        cleanup_prepare_time_presentment_records
+        fail_purchases_with(MULTIBANCO_LIMITED_INVENTORY_MESSAGE)
+        return true
+      end
 
       if presentment.blank?
         Rails.logger.error("Multibanco payment blocked for order #{order.id}: no EUR presentment record exists at prepare time")
@@ -1254,6 +1263,10 @@ class Order::PreparePaymentIntentService
           )
         method_types -= [Checkout::PaymentMethodResolver::MULTIBANCO_PAYMENT_METHOD_TYPE]
       end
+      # A product gained a cap after the page loaded: keep card working without the voucher method.
+      if method_types.include?(Checkout::PaymentMethodResolver::MULTIBANCO_PAYMENT_METHOD_TYPE) && limited_inventory_cart?
+        method_types -= [Checkout::PaymentMethodResolver::MULTIBANCO_PAYMENT_METHOD_TYPE]
+      end
 
       # The signed INR list carries UPI regardless of amount, but an over-cap UPI listing fails
       # CREATE for a card buyer too; the element already dropped UPI for this total.
@@ -1381,8 +1394,15 @@ class Order::PreparePaymentIntentService
         # Element, flag flips mid-checkout) is covered by the previewed-method append in
         # intent_payment_method_types, which runs on every lane including this USD one.
         cart_total_usd_cents: purchases_to_charge.all? { _1.link.price_currency_type.to_s.downcase == Currency::USD } ? purchases_to_charge.sum { klarna_window_price_cents(_1) } : nil,
-        recurring_upi_registration: recurring_upi_registration_shape?
+        recurring_upi_registration: recurring_upi_registration_shape?,
+        limited_inventory: limited_inventory_cart?
       ).resolve
+    end
+
+    def limited_inventory_cart?
+      return @limited_inventory_cart if defined?(@limited_inventory_cart)
+
+      @limited_inventory_cart = purchases_to_charge.any? { _1.link.inventory_limited? }
     end
 
     # Re-check the presenter shape against server-owned purchases; only prepare can detect gifts.
