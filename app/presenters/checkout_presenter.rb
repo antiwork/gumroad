@@ -172,7 +172,7 @@ class CheckoutPresenter
         last_charge_at: overdue ? nil : subscription.expected_final_charge_time&.iso8601,
       }
       restart_schedule[:custom_price_cents] = custom_price if custom_price
-      if same_plan && !subscription.has_fixed_length? && !overdue
+      if (same_plan || custom_price) && !subscription.has_fixed_length? && !overdue
         discount = subscription.original_purchase.purchase_offer_code_discount
         if discount&.duration_in_billing_cycles && !discount.once_per_cart? && discount.matches_offer_code?(discount.offer_code)
           restart_schedule[:previous_offer_id] = discount.offer_code.external_id

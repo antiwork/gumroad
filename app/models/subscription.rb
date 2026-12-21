@@ -248,6 +248,13 @@ class Subscription < ApplicationRecord
     auto_renewal_discounted_total_cents(auto, pre_discount)
   end
 
+  # When a limited discount ends, paying the agreed custom price again is not an upgrade.
+  def restart_custom_price_cents
+    return original_purchase.displayed_price_cents if has_fixed_length? || discount_applies_to_next_charge?
+
+    renewal_pre_discount_total_cents
+  end
+
   def renewal_pre_discount_total_cents
     return cached_tiered_pwyw_renewal_pre_discount_total_cents if cached_tiered_pwyw_renewal_pre_discount_total_cents.present?
 

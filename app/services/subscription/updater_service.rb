@@ -95,6 +95,9 @@ class Subscription::UpdaterService
     # A fixed plan must keep its agreed payment amount, even if the seller changed the list price.
     keep_fixed_price = params[:verify_restart_price] && subscription.has_fixed_length?
     seller_price_changed = is_resubscribing && !keep_fixed_price && price_changed?
+    if params[:verify_restart_price] && !overdue_for_charge && !subscription.in_free_trial? && pwyw? && same_plan? && same_quantity?
+      @restart_custom_price_cents = subscription.restart_custom_price_cents
+    end
     plan_or_price_changed = !same_plan_and_price? || seller_price_changed
     original_discount = subscription.original_purchase.purchase_offer_code_discount
     discount_changed = if params[:once_per_cart_discount_allocation].present?
@@ -808,8 +811,12 @@ class Subscription::UpdaterService
       [new_price_cents - prorated_discount_price_cents, min_price_for(product.price_currency_type)].max
     end
 
+    def previous_price_cents
+      @restart_custom_price_cents || original_purchase.displayed_price_cents
+    end
+
     def downgrade?
-      !same_plan_and_price? && original_purchase.displayed_price_cents > new_price_cents
+      !same_plan_and_price? && previous_price_cents > new_price_cents
     end
 
     def upgrade?
@@ -859,7 +866,7 @@ class Subscription::UpdaterService
     end
 
     def same_pwyw_price?
-      pwyw? && original_purchase.displayed_price_cents == params[:perceived_price_cents]
+      pwyw? && previous_price_cents == params[:perceived_price_cents]
     end
 
     def tiered_membership?

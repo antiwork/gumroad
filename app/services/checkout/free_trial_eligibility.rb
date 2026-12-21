@@ -43,16 +43,17 @@ class Checkout::FreeTrialEligibility
 
     tier = purchase.variant_attributes.first || product.default_tier
     same_terms = tier&.external_id == selection[:option_id] && subscription.recurrence == selection[:recurrence] && purchase.quantity == quantity
-    same_plan = same_terms && (!tier&.customizable_price? || price == purchase.displayed_price_cents)
     # A discount can bring a new custom price back to the member's current price.
-    custom_price = purchase.displayed_price_cents if same_terms && tier&.customizable_price? && !overdue && !subscription.in_free_trial?
+    custom_price = subscription.restart_custom_price_cents if same_terms && tier&.customizable_price? && !overdue && !subscription.in_free_trial?
+    previous_price = custom_price || purchase.displayed_price_cents
+    same_plan = same_terms && (!tier&.customizable_price? || price == previous_price)
     yield subscription, overdue, same_plan, custom_price if block_given?
     return :fixed_plan_change if subscription.has_fixed_length? && !same_plan
     return :paid if overdue
     return :covered if subscription.in_free_trial? || same_plan
-    return :downgrade if price < purchase.displayed_price_cents
+    return :downgrade if price < previous_price
 
-    Upgrade.new(credit_cents: subscription.prorated_discount_price_cents, previous_price_cents: purchase.displayed_price_cents)
+    Upgrade.new(credit_cents: subscription.prorated_discount_price_cents, previous_price_cents: previous_price)
   end
 
   def self.quote_available?(**args)

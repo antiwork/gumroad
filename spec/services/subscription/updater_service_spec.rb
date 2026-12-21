@@ -278,6 +278,29 @@ describe Subscription::UpdaterService, :vcr do
           expect(@subscription.reload).not_to be_alive
         end
 
+        it "keeps the renewal price on a custom tier after a discount ends without charging for an upgrade",
+           vcr: { cassette_name: "Subscription_UpdaterService/_perform/tiered_membership_subscription/restarting_a_membership/using_the_existing_card/reactivates_the_subscription" } do
+          travel_to(@originally_subscribed_at + 1.month)
+          @original_tier.update!(customizable_price: true)
+          code = create(:offer_code, amount_cents: nil, amount_percentage: 50, duration_in_billing_cycles: 1, products: [@product], user: @product.user)
+          full_price = @original_purchase.displayed_price_cents * 2
+          @original_tier_quarterly_price.update!(price_cents: full_price)
+          @original_purchase.update!(offer_code: code)
+          @original_purchase.create_purchase_offer_code_discount!(offer_code: code, offer_code_amount: 50, offer_code_is_percent: true,
+                                                                  pre_discount_minimum_price_cents: full_price, duration_in_billing_cycles: 1)
+          @subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+          expect(@subscription.reload.current_subscription_price_cents).to eq(full_price)
+          params = {
+            purchase: { email: @user.email, quantity: 1, perceived_price_cents: full_price, browser_guid: @gumroad_guid },
+            price_id: @quarterly_product_price.external_id, variants: [@original_tier.external_id], remote_ip: @remote_ip, restart_without_charge: true,
+          }
+          service = Subscription::RestartAtCheckoutService.new(subscription: @subscription, product: @product, buyer: @user, params:)
+          charges = @subscription.purchases.successful.count
+          expect(service.perform).to include(success: true)
+          expect(@subscription.purchases.successful.count).to eq(charges)
+          expect(@subscription.reload.next_charge_price_cents).to eq(full_price)
+        end
+
         it "applies a one-cycle code at the next renewal on a covered restart",
            vcr: { cassette_name: "Subscription_UpdaterService/_perform/tiered_membership_subscription/restarting_a_membership/using_the_existing_card/reactivates_the_subscription" } do
           travel_to(@originally_subscribed_at + 1.month)

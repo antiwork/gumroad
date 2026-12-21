@@ -357,6 +357,31 @@ describe CheckoutPresenter do
         expect(schedule.call).not_to have_key(:discount_payments_left)
       end
 
+      it "keeps the renewal price on a custom tier when the last discounted payment runs out" do
+        product = create(:membership_product_with_preset_tiered_pricing)
+        tier = product.tiers.first
+        tier.update!(customizable_price: true)
+        tier.prices.alive.find_by!(recurrence: "monthly").update!(price_cents: 2000)
+        subscription = create(:subscription, link: product, user: @user)
+        code = create(:percentage_offer_code, user: product.user, products: [product], amount_percentage: 50, duration_in_billing_cycles: 2)
+        purchase = create(:purchase, link: product, purchaser: @user, email: @user.email, subscription:,
+                                     is_original_subscription_purchase: true, price_cents: 1000, variant_attributes: [tier])
+        purchase.update!(offer_code: code)
+        purchase.create_purchase_offer_code_discount!(offer_code: code, offer_code_amount: 50, offer_code_is_percent: true,
+                                                      pre_discount_minimum_price_cents: 2000, duration_in_billing_cycles: 2)
+        product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        subscription.update!(cancelled_at: 1.hour.ago, deactivated_at: 1.hour.ago, cancelled_by_buyer: true)
+
+        props = -> do
+          @instance.checkout_props(params: { product: product.unique_permalink, option: tier.external_id, recurrence: "monthly", price: "2000" }, browser_guid:)[:add_products].sole[:product]
+        end
+        expect(props.call[:restart_schedule]).to include(custom_price_cents: 1000, previous_offer_id: code.external_id, discount_payments_left: 1)
+        create(:purchase, link: product, purchaser: @user, email: @user.email, subscription:, price_cents: 1000)
+        expect(subscription.reload.current_subscription_price_cents).to eq(2000)
+        expect(props.call[:restart_schedule]).to include(previous_offer_id: code.external_id, discount_payments_left: 0)
+        expect(props.call[:restart_without_charge]).to be(true)
+      end
+
       it "compares the custom price on the same tier after checkout applies the discount" do
         product = create(:membership_product_with_preset_tiered_pricing)
         current, higher = product.tiers.to_a
