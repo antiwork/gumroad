@@ -132,7 +132,7 @@ describe LinksController, type: :controller do
 
   describe "the bound's blast radius" do
     let(:seller) { create(:user) }
-    let(:product) { create(:product, user: seller) }
+    let!(:product) { create(:product, user: seller) }
 
     before { sign_in seller }
 
