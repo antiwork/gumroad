@@ -214,6 +214,7 @@ export const FileRow = ({
   }, [savedLocation, file.content_length, file.duration]);
   const [isExpanded, setIsExpanded] = React.useState(false);
   const [isCollapsed, setIsCollapsed] = React.useState(initialCollapsed);
+  const [isVideoWide, setIsVideoWide] = React.useState(false);
   const [isViewingImage, setIsViewingImage] = React.useState(false);
   const downloadUrl = file.download_url;
   const downloadButton = downloadUrl ? (
@@ -477,7 +478,7 @@ export const FileRow = ({
 
   return (
     <Row
-      className={cx({ embed: isEmbed }, className)}
+      className={cx({ embed: isEmbed, "video-wide": isEmbeddedVideo && !isCollapsed && isVideoWide }, className)}
       role={isTreeItem || shouldShowSubtitlesForFile(file) ? "treeitem" : undefined}
       aria-expanded={shouldShowSubtitlesForFile(file) ? isExpanded : undefined}
     >
@@ -490,6 +491,9 @@ export const FileRow = ({
             fetchMediaUrls={fetchMediaUrls}
             isFetchingMediaUrls={isFetchingMediaUrls}
             autoPlay={initialCollapsed}
+            isWide={isVideoWide}
+            onToggleWide={() => setIsVideoWide((wide) => !wide)}
+            onResetWide={() => setIsVideoWide(false)}
           />
         </RowDetails>
       ) : null}
@@ -744,6 +748,9 @@ type VideoEmbedPreviewProps = {
   fetchMediaUrls: () => Promise<void>;
   isFetchingMediaUrls: boolean;
   autoPlay?: boolean;
+  isWide: boolean;
+  onToggleWide: () => void;
+  onResetWide: () => void;
   className?: string;
 };
 const VideoEmbedPreview = ({
@@ -753,6 +760,9 @@ const VideoEmbedPreview = ({
   fetchMediaUrls,
   isFetchingMediaUrls,
   autoPlay = false,
+  isWide,
+  onToggleWide,
+  onResetWide,
   className,
 }: VideoEmbedPreviewProps) => {
   const [isVideoPlayerShowing, setIsVideoPlayerShowing] = React.useState(false);
@@ -792,6 +802,7 @@ const VideoEmbedPreview = ({
     };
     let player: VideoPlayer | null = null;
     void createPlayer(videoPlayerId, {
+      showQualityControl: true,
       playlist: [
         {
           sources: mediaUrls.map((url) => ({ file: url })),
@@ -849,6 +860,7 @@ const VideoEmbedPreview = ({
             if (length > 0) trackMediaLocation(length);
             publishPlaybackState(false);
             setIsVideoPlayerShowing(false);
+            onResetWide();
           });
       })
       .catch(() => {
@@ -893,8 +905,13 @@ const VideoEmbedPreview = ({
   const frameStyle = videoFrameStyle(file);
 
   return isVideoPlayerShowing ? (
-    <div className={classNames("preview", className)} style={frameStyle}>
+    <div className={classNames("preview video-playing", className)} style={frameStyle}>
       <div id={videoPlayerId}></div>
+      {!videoFrameIsPortrait(file) ? (
+        <button type="button" className="video-size-toggle" aria-pressed={isWide} onClick={onToggleWide}>
+          {isWide ? "Normal size" : "Larger player"}
+        </button>
+      ) : null}
     </div>
   ) : (
     <figure className={classNames("preview", className)} style={frameStyle}>

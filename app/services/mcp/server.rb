@@ -1775,9 +1775,14 @@ module Mcp
         require_scopes!(:view_library)
         purchases = user.purchases.all_success_states.not_is_gift_sender_purchase.not_recurring_charge
           .where.not(link_id: nil)
-          .includes(:link, :seller)
+          .includes(:link, :seller, :variant_attributes)
           .order(created_at: :desc)
         page, next_cursor = paginate(purchases, args, default: PAGE_DEFAULT_LIMIT, table: "purchases")
+        variants = page.flat_map(&:variant_attributes)
+        sku_variants = variants.grep(Sku)
+        ActiveRecord::Associations::Preloader.new(records: variants.grep(Variant), associations: :variant_category).call
+        ActiveRecord::Associations::Preloader.new(records: sku_variants, associations: :link).call
+        ActiveRecord::Associations::Preloader.new(records: sku_variants.filter_map(&:link).uniq, associations: :variant_categories_alive).call
         {
           purchases: page.filter_map do |purchase|
             next unless purchase.link
@@ -1791,11 +1796,25 @@ module Mcp
               currency: purchase.displayed_price_currency_type.to_s,
               purchased_at: purchase.created_at&.iso8601,
               refunded: purchase.refunded?,
+              variants: purchase_variant_names(purchase),
               url: "#{PROTOCOL}://#{DOMAIN}/library"
             }
           end,
           next_cursor:
         }.compact
+      end
+
+      def purchase_variant_names(purchase)
+        names = purchase.variant_attributes.each_with_object({}) do |variant, result|
+          next if variant.is_default_sku?
+
+          category = case variant
+                     when Sku then variant.link&.sku_title
+                     when Variant then variant.variant_category&.title
+          end
+          result[category.to_s] = variant.name if category.present?
+        end
+        names.presence
       end
 
       # Read-only: no payout is created or changed. The estimate is withheld while payouts are

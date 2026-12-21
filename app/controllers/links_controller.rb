@@ -60,7 +60,7 @@ class LinksController < ApplicationController
   before_action :render_custom_html_if_present, only: [:show]
   before_action :prepare_product_page, only: %i[show]
   before_action :fetch_product_and_enforce_ownership, only: %i[destroy]
-  before_action :fetch_product_and_enforce_access, only: %i[update publish unpublish release_preorder update_sections disable_downloads_for_all_files]
+  before_action :fetch_product_and_enforce_access, only: %i[update publish unpublish release_preorder update_sections disable_downloads_for_all_files stamp_all_pdfs]
 
   # Declared after #show's other before_actions on purpose: this keeps the boundary the old
   # in-action pin drew, leaving the product and seller lookups above on the replica.
@@ -555,14 +555,17 @@ class LinksController < ApplicationController
         # a stale delete is not. Rejecting every stale save is what killed #6245.
         ensure_contract_deletions_are_fresh!
 
-        # Reject a stale in-place overwrite before any mutation. Deletion
-        # guards cannot catch this — an update under an existing id deletes
-        # nothing. Seller-visible 409 is gated OFF by default
-        # (`product_editor_stale_content_block`); without the flag this only
-        # reports to Sentry. See Product::StaleContentWriteGuard.
+        # Only an actual edit can conflict after we restore untouched pages from the locked product.
+        kept_pages = Product::StaleContentWriteGuard.keep_newer_unedited_pages!(
+          product: @product,
+          page_groups: permitted_page_groups,
+          files: product_permitted_params[:files],
+          diagnostics: deletion_guard_diagnostics
+        )
+        @kept_stale_page_ids = kept_pages.map(&:external_id).to_set
         Product::StaleContentWriteGuard.ensure_fresh!(
           product: @product,
-          pages_params: snapshot_pages_params,
+          pages_params: snapshot_pages_params.reject { @kept_stale_page_ids.include?(_1[:id]) },
           variants_params: snapshot_variants_params,
           diagnostics: deletion_guard_diagnostics
         )
@@ -601,6 +604,8 @@ class LinksController < ApplicationController
           :tags,
           :section_ids,
           :availabilities,
+          :weekly_availability_rules,
+          :closed_weekly_dates,
           :custom_domain,
           :rich_content,
           :files,
@@ -694,7 +699,11 @@ class LinksController < ApplicationController
         product_permitted_params[:variants].each { rich_content_params.push(*_1[:rich_content]) } if product_permitted_params[:variants].present?
         rich_content_params = rich_content_params.flat_map { _1[:description] = _1.dig(:description, :content) }
         rich_contents_to_keep = []
-        file_id_mappings = SaveFilesService.perform(@product, product_permitted_params, rich_content_params, contract: product_save_contract)
+        file_id_mappings = SaveFilesService.perform(
+          @product, product_permitted_params, rich_content_params,
+          contract: product_save_contract,
+          preserved_file_ids: kept_pages.flat_map(&:embedded_product_file_ids_in_order).to_set
+        )
         save_id_mappings[:files].merge!(file_id_mappings) if file_id_mappings.present?
         existing_rich_contents = @product.alive_rich_contents.to_a
         rich_content.each.with_index do |product_rich_content, index|
@@ -754,6 +763,8 @@ class LinksController < ApplicationController
         update_removed_file_attributes
         update_custom_domain
         update_availabilities
+        update_weekly_availability_rules
+        update_closed_weekly_dates
         update_call_limitation_info
         update_installment_plan
         update_default_offer_code
@@ -962,6 +973,21 @@ class LinksController < ApplicationController
       disabled_file_ids: result.disabled_file_ids,
       already_disabled_count: result.already_disabled_count,
       ineligible_count: result.ineligible_count,
+    }
+  end
+
+  def stamp_all_pdfs
+    authorize @product
+
+    result = Product::StampAllPdfs.new(@product).perform
+
+    render json: {
+      success: true,
+      stamped_count: result.stamped_count,
+      stamped_file_ids: result.stamped_file_ids,
+      already_stamped_count: result.already_stamped_count,
+      already_stamped_file_ids: result.already_stamped_file_ids,
+      unstampable_count: result.unstampable_count,
     }
   end
 
@@ -1875,10 +1901,15 @@ class LinksController < ApplicationController
       @_page_rewrite_budget ||= Product::RichContentDeletionGuard.build_rewrite_budget(payload_page_descriptions)
     end
 
-    # Every page in the save payload (product-level and variant-level) with the
-    # snapshot timestamp the editor echoed for it, for the stale-write guard
-    # (Product::StaleContentWriteGuard). Reads the RAW params like
-    # payload_page_descriptions does, and runs before the save mutates anything.
+    # These are the same page objects that the save mutates, unlike the raw snapshot parameters.
+    def permitted_page_groups
+      groups = [Array.wrap(product_permitted_params[:rich_content])]
+      Array.wrap(product_permitted_params[:variants]).each do |variant|
+        groups << variant[:rich_content] if variant.respond_to?(:key?) && variant[:rich_content].is_a?(Array)
+      end
+      groups
+    end
+
     def snapshot_pages_params
       pages = params[:rich_content].is_a?(Array) ? params[:rich_content].to_a : []
       (params[:variants].is_a?(Array) ? params[:variants] : []).each do |variant|
@@ -2340,7 +2371,10 @@ class LinksController < ApplicationController
       pages = @product.alive_rich_contents.reload.to_a +
         @product.current_base_variants.flat_map { _1.alive_rich_contents.to_a }
       {
-        rich_content_updated_at: pages.to_h { [_1.external_id, _1.updated_at] },
+        # A page kept over a stale tab's copy gets no fresh time: that tab still
+        # holds the old text, and its next save must be checked the same way.
+        **(@kept_stale_page_ids.any? ? { kept_newer_content: true } : {}),
+        rich_content_updated_at: pages.reject { @kept_stale_page_ids.include?(_1.external_id) }.to_h { [_1.external_id, _1.updated_at] },
         variant_updated_at: @product.current_base_variants.to_h { [_1.external_id, Product::StaleContentWriteGuard.snapshot_at(_1)] },
       }
     end
@@ -2373,6 +2407,7 @@ class LinksController < ApplicationController
 
     def update_availabilities
       return unless @product.native_type == Link::NATIVE_TYPE_CALL
+      return unless product_permitted_params.key?(:availabilities)
 
       existing_availabilities = @product.call_availabilities
       availabilities_to_keep = []
@@ -2384,8 +2419,54 @@ class LinksController < ApplicationController
       (existing_availabilities - availabilities_to_keep).each(&:destroy!)
     end
 
+    def update_weekly_availability_rules
+      return unless @product.native_type == Link::NATIVE_TYPE_CALL
+      return unless product_permitted_params.key?(:weekly_availability_rules)
+
+      desired = product_permitted_params[:weekly_availability_rules].map do |rule|
+        day_of_week = rule[:day_of_week].to_s
+        unless day_of_week.match?(/\A[0-6]\z/)
+          @product.errors.add(:base, "Choose a weekday for every weekly interval")
+          raise Link::LinkInvalid
+        end
+        [day_of_week, rule[:start_time], rule[:end_time]]
+      end.uniq.sort_by { _1.map(&:to_s) }
+      existing = @product.call_availability_rules.pluck(:day_of_week, :start_time, :end_time)
+        .map { |day_of_week, start_time, end_time| [day_of_week.to_s, start_time, end_time] }
+        .sort_by { _1.map(&:to_s) }
+      return if desired == existing
+
+      @product.call_availability_rules.destroy_all
+      desired.each do |day_of_week, start_time, end_time|
+        @product.call_availability_rules.create!(day_of_week:, start_time:, end_time:)
+      end
+    end
+
+    def update_closed_weekly_dates
+      return unless @product.native_type == Link::NATIVE_TYPE_CALL
+      return unless product_permitted_params.key?(:closed_weekly_dates)
+
+      desired = product_permitted_params[:closed_weekly_dates].map do |value|
+        date = Date.iso8601(value.to_s)
+        raise Date::Error unless value.to_s == date.iso8601
+
+        date.iso8601
+      rescue Date::Error
+        @product.errors.add(:base, "Choose a valid closed date")
+        raise Link::LinkInvalid
+      end.uniq
+      existing = @product.call_availability_exceptions.pluck(:date).map(&:iso8601)
+      return if desired.sort_by(&:to_s) == existing.sort
+
+      @product.call_availability_exceptions.destroy_all
+      desired.each do |date|
+        @product.call_availability_exceptions.create!(date:)
+      end
+    end
+
     def update_call_limitation_info
       return unless @product.native_type == Link::NATIVE_TYPE_CALL
+      return unless product_permitted_params.key?(:call_limitation_info)
 
       @product.call_limitation_info.update!(product_permitted_params[:call_limitation_info])
     end

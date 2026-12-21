@@ -471,6 +471,24 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_04_000003) do
     t.index ["call_id"], name: "index_call_availabilities_on_call_id"
   end
 
+  create_table "call_availability_exceptions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "call_id", null: false
+    t.date "date", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["call_id", "date"], name: "index_call_availability_exceptions_on_call_id_and_date", unique: true
+  end
+
+  create_table "call_availability_rules", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "call_id", null: false
+    t.integer "day_of_week", null: false
+    t.string "start_time", limit: 5, null: false
+    t.string "end_time", limit: 5, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["call_id"], name: "index_call_availability_rules_on_call_id"
+  end
+
   create_table "call_limitation_infos", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "call_id", null: false
     t.integer "minimum_notice_in_minutes"

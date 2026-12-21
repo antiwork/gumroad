@@ -72,7 +72,7 @@ class Call < ApplicationRecord
 
     def start_time_and_end_time_available?
       seller_occupied_calls.overlaps_with(start_time, end_time).empty? &&
-        link.call_availabilities.containing(start_time, end_time).exists?
+        Product::CallAvailabilitySchedule.new(link).covers?(start_time, end_time)
     end
 
     # Capacity is the seller's calendar, not the purchased product. Two call

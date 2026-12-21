@@ -105,19 +105,70 @@ describe Link, "the profile row lock the after_create section write takes" do
       release_holder(thread, release)
     end
 
-    it "leaves a write behind the lock raising, so the caller's transaction rolls back instead of committing without it" do
+    it "uses the latest auto-add setting after acquiring the profile lock" do
+      imported = create(:product, user: seller)
+      section = create(:seller_profile_products_section, seller:, add_new_products: false)
+
+      Link.transaction do
+        expect(section.reload.add_new_products).to be false
+        Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection { SellerProfileProductsSection.find(section.id).update!(add_new_products: true) }
+        end.value
+        imported.add_to_profile_sections!
+      end
+
+      expect(section.reload.shown_products).to eq([imported.id])
+    end
+
+    it "skips a section deleted after the import took its snapshot" do
+      imported = create(:product, user: seller)
       section = create(:seller_profile_products_section, seller:, add_new_products: true)
-      original = ActiveRecord::Base.connection.select_value("SELECT @@SESSION.innodb_lock_wait_timeout")
-      # The section write keeps the session's own timeout, so shorten that rather than run the
-      # server's 50s out: the point is which wait ran out, not how long it took.
-      ActiveRecord::Base.connection.execute("SET SESSION innodb_lock_wait_timeout = 1")
+
+      Link.transaction do
+        expect(section.reload.add_new_products).to be true
+        Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection { SellerProfileProductsSection.find(section.id).destroy! }
+        end.value
+        imported.add_to_profile_sections!
+      end
+
+      expect(SellerProfileProductsSection.exists?(section.id)).to be false
+    end
+
+    it "appends to the order saved after the import took its snapshot" do
+      first, second, imported = create_list(:product, 3, user: seller)
+      section = create(:seller_profile_products_section, seller:, add_new_products: true, shown_products: [first.id, second.id])
+
+      Link.transaction do
+        expect(section.reload.shown_products).to eq([first.id, second.id])
+        Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection do
+            User.find(seller.id).with_locked_seller_profile do
+              SellerProfileProductsSection.lock.find(section.id).update!(shown_products: [second.id, first.id])
+            end
+          end
+        end.value
+        imported.add_to_profile_sections!
+      end
+
+      expect(section.reload.shown_products).to eq([second.id, first.id, imported.id])
+    end
+
+    it "commits the product and retries the section add if a section is busy" do
+      section = create(:seller_profile_products_section, seller:, add_new_products: true)
+      allow(ErrorNotifier).to receive(:notify)
       thread, release = hold_row(SellerProfileSection.where(id: section.id))
 
-      expect { create(:product, user: seller) }.to raise_error(ActiveRecord::LockWaitTimeout)
-      expect(Link.where(user_id: seller.id)).to be_empty
+      product = create(:product, user: seller)
+
+      expect(product).to be_persisted
+      expect(AddProductToProfileSectionsJob).to have_enqueued_sidekiq_job(product.id)
+      release_holder(thread, release)
+      thread = release = nil
+      AddProductToProfileSectionsJob.new.perform(product.id)
+      expect(section.reload.shown_products).to eq([product.id])
     ensure
       release_holder(thread, release)
-      ActiveRecord::Base.connection.execute("SET SESSION innodb_lock_wait_timeout = #{original}") if original
     end
   end
 

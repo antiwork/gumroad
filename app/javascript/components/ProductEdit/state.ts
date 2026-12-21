@@ -73,6 +73,12 @@ export type Availability = {
   newlyAdded?: boolean;
 };
 
+export type WeeklyAvailabilityRule = {
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+};
+
 export type RecurrencePriceValue =
   | { enabled: false; price_cents?: number | null }
   | { enabled: true; price_cents: number | null; suggested_price_cents: number | null };
@@ -197,6 +203,8 @@ export type Product = {
   };
   covers: AssetPreview[];
   availabilities: Availability[];
+  weekly_availability_rules?: WeeklyAvailabilityRule[];
+  closed_weekly_dates?: string[];
   section_ids: string[];
   taxonomy_id: string | null;
   tags: string[];
