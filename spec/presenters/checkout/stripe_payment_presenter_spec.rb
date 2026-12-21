@@ -791,6 +791,11 @@ describe Checkout::StripePaymentPresenter do
 
     expect(stripe_payment_props(cart:, buyer:)[:elements_options][:stripe_elements_mode]).to eq("payment")
     expect(stripe_payment_props(cart:, buyer:, force_new_subscription_product_ids: [product.external_id])[:elements_options][:stripe_elements_mode]).to eq("setup")
+
+    arrival = checkout_product_for(product, price: 1000, recurrence: BasePrice::Recurrence::MONTHLY)
+    arrival[:product][:id] = product.external_id
+    arrival[:force_new_subscription] = true
+    expect(stripe_payment_props(cart:, buyer:, add_products: [arrival]).dig(:elements_options, :stripe_elements_mode)).to eq("setup")
   end
 
   it "selects Stripe Payment Element SetupIntent mode for mixed future-charge products" do
@@ -2159,6 +2164,7 @@ describe Checkout::StripePaymentPresenter do
         installment: [item.deep_dup.tap { _1[:pay_in_installments] = true }],
         offered_installment_plan: [item.deep_dup.tap { _1[:product][:installment_plan] = { number_of_installments: 2 } }],
         preorder: [item.deep_dup.tap { _1[:product][:is_preorder] = true }],
+        paid_restart: [item.deep_dup.tap { _1[:product][:free_trial_enabled] = true }],
         free_trial: [item.deep_dup.tap { _1[:product][:free_trial] = { duration: { unit: "day", amount: 7 } } }],
         physical: [item.deep_dup.tap { _1[:product][:require_shipping] = true }],
         commission: [item.deep_dup.tap { _1[:product][:native_type] = Link::NATIVE_TYPE_COMMISSION }],

@@ -24,10 +24,11 @@ class Order::CreateService
   # giftee purchase that could not be created — rather than only the one the current code paths
   # produce, so that a change elsewhere cannot quietly start destroying carts. See the comment at
   # the cart-cleanup branch in `perform` for which of these are reachable today.
-  def initialize(params:, buyer: nil, manage_cookie_verifier: nil)
+  def initialize(params:, buyer: nil, manage_cookie_verifier: nil, free_trial_quote_verifier: nil)
     @params = params
     @buyer = buyer
     @manage_cookie_verifier = manage_cookie_verifier
+    @free_trial_quote_verifier = free_trial_quote_verifier
   end
 
   def perform
@@ -153,7 +154,7 @@ class Order::CreateService
             buyer_currency_quote: params[:buyer_currency_quote]
           ),
           buyer:,
-          manage_cookie_verifier:
+          manage_cookie_verifier:, free_trial_quote_verifier: @free_trial_quote_verifier
         ).perform
 
         if sca_response

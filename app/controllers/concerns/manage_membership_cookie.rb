@@ -31,6 +31,13 @@ module ManageMembershipCookie
       purchase_responses.each_value do |response|
         next unless response.is_a?(Hash) && response[:error_code] == PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED
 
+        # Embedded checkout cannot restore the cart or submit a paid order without this cookie.
+        if cookies[:_gumroad_guid].blank?
+          response.delete(:cart_retained)
+          response[:error_message] = "We couldn't start a free trial. Sign in or use the Manage membership link in your receipt to continue."
+          next
+        end
+
         product = Link.find_by(unique_permalink: response[:permalink])
         subscription = product && Subscription.restartable_for_product_and_email(product:, email:)
         next if subscription.nil?

@@ -1047,7 +1047,7 @@ describe Order::CreateService, :vcr do
         expect(Purchase::CreateService).to receive(:new).with(product: Link.find_by(unique_permalink: line_item_params[:permalink]),
                                                               params: hash_including(is_part_of_combined_charge: true),
                                                               buyer: nil,
-                                                              manage_cookie_verifier: nil).and_call_original
+                                                              manage_cookie_verifier: nil, free_trial_quote_verifier: nil).and_call_original
       end
 
       order, _ = Order::CreateService.new(params:).perform

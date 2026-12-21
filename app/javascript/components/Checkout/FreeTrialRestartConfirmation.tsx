@@ -18,7 +18,6 @@ export const FreeTrialRestartConfirmation = ({
   const [state] = useState();
   const amount = React.useContext(PayRecapContext)?.amount ?? null;
   const names = productNames ?? [];
-  const membership = names.length > 1 ? "memberships" : "membership";
   // A settled quote without an amount is a cart the Pay button does not restate either (a
   // deposit or installment next to the membership), so the summary carries the figure.
   const settled = hasSettledQuote(state);
@@ -37,10 +36,12 @@ export const FreeTrialRestartConfirmation = ({
       }
     >
       <p>
-        You had {names.join(" and ")} before, so paying restarts your {membership}
+        The free trial for {names.join(" and ")} is no longer available.{" "}
         {amount
-          ? ` and charges ${amount} today.`
-          : `. ${settled ? "The order summary shows the amount due today." : "Updating total…"}`}
+          ? `You'll pay ${amount} today.`
+          : settled
+            ? "Check the amount due today in your order summary."
+            : "Updating total…"}
       </p>
     </Modal>
   );

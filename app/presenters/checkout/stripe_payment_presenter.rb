@@ -552,7 +552,8 @@ class Checkout::StripePaymentPresenter
       return false if seller.merchant_account(StripeChargeProcessor.charge_processor_id).present?
       return false unless item[:recurrence].present?
       return false if item[:pay_in_installments] || item[:offers_installment_plan]
-      return false if item[:is_preorder] || item[:has_free_trial] || item[:is_physical]
+      # A restart needs the buyer's chosen payment method before client confirmation.
+      return false if item[:is_preorder] || item[:offers_free_trial] || item[:is_physical]
       return false if item[:native_type] == Link::NATIVE_TYPE_COMMISSION
       return false unless item[:product_currency] == Currency::INR
       return false unless (item[:quantity] || 1).to_i == 1
@@ -668,8 +669,12 @@ class Checkout::StripePaymentPresenter
     def cart_items
       return [] if cart.blank?
 
-      cart.alive_cart_products.joins(:product).merge(Link.not_archived).includes(:option, product: [:user, :installment_plan]).map do |cart_product|
+      # Like initialCheckout, replace the saved membership when the buyer selects a tier.
+      replacements = add_products.filter_map { _1.dig(:product, :id) if _1[:recurrence].present? }.to_set
+      cart.alive_cart_products.joins(:product).merge(Link.not_archived).includes(:option, product: [:user, :installment_plan]).filter_map do |cart_product|
         product = cart_product.product
+        next if replacements.include?(product.external_id)
+
         item(
           seller: product.user,
           price_cents: cart_product.price,

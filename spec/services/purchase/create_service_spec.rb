@@ -5545,6 +5545,52 @@ describe Purchase::CreateService, :vcr do
           expect(purchase.error_code).to eq(PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED)
         end
 
+        it "refuses a guest restart that omits the trial without a paid quote", vcr: { cassette_name: setup_cassette } do
+          guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil))
+          guest[:purchase][:email] = subscription.original_purchase.email
+          expect(Subscription::UpdaterService).not_to receive(:new)
+
+          purchase, error = Purchase::CreateService.new(product: membership_product, params: guest).perform
+
+          expect(error).to include("Check the updated price")
+          expect(purchase.error_code).to eq(PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED)
+        end
+
+        it "sends a guest without restart intent to the product page", vcr: { cassette_name: setup_cassette } do
+          guest = membership_params.merge(perceived_free_trial_duration: { amount: 1, unit: "week" })
+          guest[:purchase][:email] = subscription.original_purchase.email
+          expect(Subscription::UpdaterService).not_to receive(:new)
+
+          purchase, error = Purchase::CreateService.new(product: membership_product, params: guest).perform
+
+          expect(error).to eq(Purchase::CreateService.restart_not_requested_message(membership_product))
+          expect(purchase.error_code).not_to eq(PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED)
+        end
+
+        it "never uses the member's saved card for a guest with only a paid quote", vcr: { cassette_name: setup_cassette } do
+          guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil))
+          guest[:purchase][:email] = subscription.original_purchase.email
+          expect(Subscription::UpdaterService).not_to receive(:new)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: guest, free_trial_quote_verifier: ->(_) { true }).perform
+
+          expect(error).to include("Enter your payment details")
+        end
+
+        it "uses the guest's new payment method after a paid quote", vcr: { cassette_name: setup_cassette } do
+          guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
+                                          stripe_payment_method_id: "pm_new")
+          guest[:purchase][:email] = subscription.original_purchase.email
+          updater = instance_double(Subscription::UpdaterService, perform: { success: true })
+          expect(Subscription::UpdaterService).to receive(:new).with(
+            hash_including(manage_cookie_verified: false, params: hash_including(use_existing_card: false, stripe_payment_method_id: "pm_new"))
+          ).and_return(updater)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: guest, free_trial_quote_verifier: ->(sub) { sub == subscription }).perform
+
+          expect(error).to be_nil
+        end
+
         it "restarts when checkout quoted the immediate charge without a trial", vcr: { cassette_name: setup_cassette } do
           updater_service = instance_double(Subscription::UpdaterService)
           allow(Subscription::UpdaterService).to receive(:new).and_return(updater_service)

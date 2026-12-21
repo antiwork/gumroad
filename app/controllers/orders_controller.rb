@@ -22,7 +22,7 @@ class OrdersController < ApplicationController
     order, purchase_responses, offer_codes = Order::CreateService.new(
       buyer: logged_in_user,
       params: order_params,
-      manage_cookie_verifier:
+      manage_cookie_verifier:, free_trial_quote_verifier:
     ).perform
     remember_free_trial_restart_refusals(purchase_responses, order_params[:email])
 
@@ -80,7 +80,7 @@ class OrdersController < ApplicationController
     order, purchase_responses, offer_codes = Order::CreateService.new(
       buyer: logged_in_user,
       params: order_params,
-      manage_cookie_verifier:
+      manage_cookie_verifier:, free_trial_quote_verifier:
     ).perform
     remember_free_trial_restart_refusals(purchase_responses, order_params[:email])
 

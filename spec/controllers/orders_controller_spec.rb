@@ -1177,7 +1177,7 @@ describe OrdersController, :vcr do
               stripe_setup_intent_id: "seti_123",
               line_items: contain_exactly(hash_including(uid: "unique-id-0"))
             ),
-            manage_cookie_verifier: anything
+            manage_cookie_verifier: anything, free_trial_quote_verifier: anything
           ).and_return(create_service)
           allow(Order::ChargeService).to receive(:new).and_return(charge_service)
 
@@ -1230,6 +1230,16 @@ describe OrdersController, :vcr do
 
         expect(verifier.call(subscription)).to be(true)
         expect(verifier.call(other_subscription)).to be(false)
+      end
+
+      it "does not offer a guest trial retry that needs a blocked cookie" do
+        cookies.delete(:_gumroad_guid)
+        refusal = { error_code: PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED, cart_retained: true }
+
+        controller.send(:remember_free_trial_restart_refusals, { "line" => refusal }, "guest@example.com")
+
+        expect(refusal).not_to have_key(:cart_retained)
+        expect(refusal[:error_message]).to include("Manage membership")
       end
 
       it "remembers a guest's refused trial restart so the checkout quote shows the immediate charge" do
@@ -2675,7 +2685,7 @@ describe OrdersController, :vcr do
                     is_gift: "true"
                   ),
                   buyer: anything,
-                  manage_cookie_verifier: anything
+                  manage_cookie_verifier: anything, free_trial_quote_verifier: anything
                 ).and_call_original
                 expect(Purchase::CreateService).to receive(:new).with(
                   product: product_2,
@@ -2684,7 +2694,7 @@ describe OrdersController, :vcr do
                     is_gift: "true"
                   ),
                   buyer: anything,
-                  manage_cookie_verifier: anything
+                  manage_cookie_verifier: anything, free_trial_quote_verifier: anything
                 ).and_call_original
 
                 post :create, params: multiple_purchase_params
@@ -2742,7 +2752,7 @@ describe OrdersController, :vcr do
               is_gift: "true"
             ),
             buyer: anything,
-            manage_cookie_verifier: anything
+            manage_cookie_verifier: anything, free_trial_quote_verifier: anything
           ).and_call_original
           expect(Purchase::CreateService).to receive(:new).with(
             product: product_2,
@@ -2751,7 +2761,7 @@ describe OrdersController, :vcr do
               is_gift: "true"
             ),
             buyer: anything,
-            manage_cookie_verifier: anything
+            manage_cookie_verifier: anything, free_trial_quote_verifier: anything
           ).and_call_original
 
           post :create, params: multiple_purchase_params
@@ -2772,7 +2782,7 @@ describe OrdersController, :vcr do
               is_gift: "true"
             ),
             buyer: anything,
-            manage_cookie_verifier: anything
+            manage_cookie_verifier: anything, free_trial_quote_verifier: anything
           ).and_call_original
           expect(Purchase::CreateService).to receive(:new).with(
             product: product_2,
@@ -2781,7 +2791,7 @@ describe OrdersController, :vcr do
               is_gift: "true"
             ),
             buyer: anything,
-            manage_cookie_verifier: anything
+            manage_cookie_verifier: anything, free_trial_quote_verifier: anything
           ).and_call_original
 
           post :create, params: multiple_purchase_params
