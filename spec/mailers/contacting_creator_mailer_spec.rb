@@ -2533,6 +2533,14 @@ describe ContactingCreatorMailer do
       expect(ContactingCreatorMailer.failed_ping_delivery(failed_delivery_id).message).to be_a(ActionMailer::Base::NullMail)
     end
 
+    it "skips a pending warning after a successful test of the same endpoint" do
+      failed_delivery_id = failure.id
+      FailedPingDeliveryNotifier.reset_after_test(seller, endpoint, response_code: 204)
+
+      expect(ContactingCreatorMailer.failed_ping_delivery(failed_delivery_id).message).to be_a(ActionMailer::Base::NullMail)
+      expect(seller.ping_deliveries.last).to have_attributes(resource_name: "test", succeeded: true, response_code: 204)
+    end
+
     it "sends once until a successful ping resets the incident" do
       ContactingCreatorMailer.failed_ping_delivery(failure.id).deliver_now
 

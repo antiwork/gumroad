@@ -18,7 +18,7 @@ class TestPingsController < Sellers::BaseController
     if response == :no_sales
       render json: { success: true, message: "There are no sales on your account to test with. Please make a test purchase and try again." }
     elsif response.success?
-      FailedPingDeliveryNotifier.reset_after_test(current_seller, params[:url])
+      FailedPingDeliveryNotifier.reset_after_test(current_seller, params[:url], response_code: response.code)
       render json: { success: true, message: "Your last sale's data has been sent to your Ping URL. Your endpoint responded with HTTP #{response.code}." }
     else
       # The ping was delivered but the endpoint rejected it (4xx/5xx). Surface the

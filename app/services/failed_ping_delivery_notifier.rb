@@ -21,6 +21,17 @@ class FailedPingDeliveryNotifier
     return 0
   LUA
 
+  # Cancel a pending warning on recovery. Keep the hourly limit if the mailer
+  # already claimed or sent the warning, even across repeated successful tests.
+  RESET_INCIDENT = <<~LUA
+    local queued = tonumber(redis.call('GET', KEYS[2]))
+    if redis.call('DEL', KEYS[1]) == 1 then
+      redis.call('SET', KEYS[2], ARGV[2], 'XX', 'KEEPTTL')
+    elseif queued and queued < tonumber(ARGV[1]) then
+      redis.call('DEL', KEYS[2])
+    end
+  LUA
+
   def self.eligible?(delivery)
     return false if delivery.nil? || delivery.succeeded? || delivery.purchase_id.blank?
     return false unless delivery.resource_name == ResourceSubscription::SALE_RESOURCE_NAME
@@ -36,12 +47,12 @@ class FailedPingDeliveryNotifier
     return if $redis.get(notified) == SENT
 
     enqueued = RedisKey.failed_ping_delivery_enqueued(delivery.user_id, delivery.post_url)
-    return unless $redis.set(enqueued, Time.current.to_i, nx: true, ex: ENQUEUE_THROTTLE.to_i)
+    return unless $redis.set(enqueued, delivery.id, nx: true, ex: ENQUEUE_THROTTLE.to_i)
 
     begin
       ContactingCreatorMailer.failed_ping_delivery(delivery.id).deliver_later(queue: "low")
     rescue
-      $redis.del(enqueued)
+      $redis.eval(RELEASE_IF_HELD, keys: [enqueued], argv: [delivery.id])
       raise
     end
   rescue => e
@@ -51,18 +62,27 @@ class FailedPingDeliveryNotifier
   def self.reset(delivery)
     return unless eligible_success?(delivery)
 
-    $redis.del(RedisKey.failed_ping_delivery_notified(delivery.user_id, delivery.post_url))
+    reset_incident(delivery)
   rescue => e
     report(e)
   end
 
-  def self.reset_after_test(seller, url)
+  def self.reset_after_test(seller, url, response_code:)
     return unless seller.notification_endpoint == url
 
-    $redis.del(RedisKey.failed_ping_delivery_notified(seller.id, url))
+    # A warning already in the mail queue checks for a later successful delivery.
+    delivery = seller.ping_deliveries.create!(post_url: url, resource_name: "test", response_code:, succeeded: true)
+    reset_incident(delivery)
   rescue => e
     report(e)
   end
+
+  def self.reset_incident(delivery)
+    notified = RedisKey.failed_ping_delivery_notified(delivery.user_id, delivery.post_url)
+    enqueued = RedisKey.failed_ping_delivery_enqueued(delivery.user_id, delivery.post_url)
+    $redis.eval(RESET_INCIDENT, keys: [notified, enqueued], argv: [delivery.id, SENT])
+  end
+  private_class_method :reset_incident
 
   def self.recovered_since?(delivery)
     PingDelivery.where(user_id: delivery.user_id, post_url: delivery.post_url, succeeded: true)

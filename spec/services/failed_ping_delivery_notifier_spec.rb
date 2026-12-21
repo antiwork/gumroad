@@ -53,10 +53,20 @@ describe FailedPingDeliveryNotifier do
     enqueued = RedisKey.failed_ping_delivery_enqueued(seller.id, endpoint)
     $redis.set(enqueued, "queued", ex: described_class::ENQUEUE_THROTTLE.to_i)
 
-    described_class.reset_after_test(seller, endpoint)
+    described_class.reset_after_test(seller, endpoint, response_code: 200)
 
     expect($redis.exists?(notified)).to be false
     expect($redis.exists?(enqueued)).to be true
+  end
+
+  it "allows a new failure after a successful test canceled an unsent notice" do
+    described_class.notify(failure)
+    described_class.reset_after_test(seller, endpoint, response_code: 204)
+    later_failure = create(:ping_delivery, user: seller, purchase:, post_url: endpoint, response_code: 403, succeeded: false)
+
+    expect { described_class.notify(later_failure) }.to have_enqueued_mail(ContactingCreatorMailer, :failed_ping_delivery).with(later_failure.id)
+    expect(ContactingCreatorMailer.failed_ping_delivery(failure.id).message).to be_a(ActionMailer::Base::NullMail)
+    expect(ContactingCreatorMailer.failed_ping_delivery(later_failure.id).to).to eq([seller.email])
   end
 
   it "does not restore a sent marker if success clears the claim during delivery" do
