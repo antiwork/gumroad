@@ -555,14 +555,17 @@ class LinksController < ApplicationController
         # a stale delete is not. Rejecting every stale save is what killed #6245.
         ensure_contract_deletions_are_fresh!
 
-        # Reject a stale in-place overwrite before any mutation. Deletion
-        # guards cannot catch this — an update under an existing id deletes
-        # nothing. Seller-visible 409 is gated OFF by default
-        # (`product_editor_stale_content_block`); without the flag this only
-        # reports to Sentry. See Product::StaleContentWriteGuard.
+        # Only an actual edit can conflict after we restore untouched pages from the locked product.
+        kept_pages = Product::StaleContentWriteGuard.keep_newer_unedited_pages!(
+          product: @product,
+          page_groups: permitted_page_groups,
+          files: product_permitted_params[:files],
+          diagnostics: deletion_guard_diagnostics
+        )
+        @kept_stale_page_ids = kept_pages.map(&:external_id).to_set
         Product::StaleContentWriteGuard.ensure_fresh!(
           product: @product,
-          pages_params: snapshot_pages_params,
+          pages_params: snapshot_pages_params.reject { @kept_stale_page_ids.include?(_1[:id]) },
           variants_params: snapshot_variants_params,
           diagnostics: deletion_guard_diagnostics
         )
@@ -694,7 +697,11 @@ class LinksController < ApplicationController
         product_permitted_params[:variants].each { rich_content_params.push(*_1[:rich_content]) } if product_permitted_params[:variants].present?
         rich_content_params = rich_content_params.flat_map { _1[:description] = _1.dig(:description, :content) }
         rich_contents_to_keep = []
-        file_id_mappings = SaveFilesService.perform(@product, product_permitted_params, rich_content_params, contract: product_save_contract)
+        file_id_mappings = SaveFilesService.perform(
+          @product, product_permitted_params, rich_content_params,
+          contract: product_save_contract,
+          preserved_file_ids: kept_pages.flat_map(&:embedded_product_file_ids_in_order).to_set
+        )
         save_id_mappings[:files].merge!(file_id_mappings) if file_id_mappings.present?
         existing_rich_contents = @product.alive_rich_contents.to_a
         rich_content.each.with_index do |product_rich_content, index|
@@ -1890,10 +1897,15 @@ class LinksController < ApplicationController
       @_page_rewrite_budget ||= Product::RichContentDeletionGuard.build_rewrite_budget(payload_page_descriptions)
     end
 
-    # Every page in the save payload (product-level and variant-level) with the
-    # snapshot timestamp the editor echoed for it, for the stale-write guard
-    # (Product::StaleContentWriteGuard). Reads the RAW params like
-    # payload_page_descriptions does, and runs before the save mutates anything.
+    # These are the same page objects that the save mutates, unlike the raw snapshot parameters.
+    def permitted_page_groups
+      groups = [Array.wrap(product_permitted_params[:rich_content])]
+      Array.wrap(product_permitted_params[:variants]).each do |variant|
+        groups << variant[:rich_content] if variant.respond_to?(:key?) && variant[:rich_content].is_a?(Array)
+      end
+      groups
+    end
+
     def snapshot_pages_params
       pages = params[:rich_content].is_a?(Array) ? params[:rich_content].to_a : []
       (params[:variants].is_a?(Array) ? params[:variants] : []).each do |variant|
@@ -2355,7 +2367,10 @@ class LinksController < ApplicationController
       pages = @product.alive_rich_contents.reload.to_a +
         @product.current_base_variants.flat_map { _1.alive_rich_contents.to_a }
       {
-        rich_content_updated_at: pages.to_h { [_1.external_id, _1.updated_at] },
+        # A page kept over a stale tab's copy gets no fresh time: that tab still
+        # holds the old text, and its next save must be checked the same way.
+        **(@kept_stale_page_ids.any? ? { kept_newer_content: true } : {}),
+        rich_content_updated_at: pages.reject { @kept_stale_page_ids.include?(_1.external_id) }.to_h { [_1.external_id, _1.updated_at] },
         variant_updated_at: @product.current_base_variants.to_h { [_1.external_id, Product::StaleContentWriteGuard.snapshot_at(_1)] },
       }
     end

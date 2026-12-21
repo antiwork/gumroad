@@ -1976,11 +1976,30 @@ class LinksControllerUpdateTest < ActionController::TestCase
     product_page.update!(description: newer_content)
 
     post :update, params: @params.merge(
-      rich_content: [{ id: product_page.external_id, title: "Shared page", updated_at: stale_snapshot, description: { type: "doc", content: guard_content_description } }]
+      rich_content: [{ id: product_page.external_id, title: "Shared page", updated_at: stale_snapshot, description: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Session A also edited this page" }] }] } }]
     ), format: :json
 
     assert_response :conflict
     assert_equal "stale_content_conflict", response.parsed_body["error_code"]
+    assert_equal newer_content, product_page.reload.description
+  end
+
+  test "PUT update keeps a newer shared page when the older tab did not edit it" do
+    enforce_stale_content_block!
+    product_page = create_rich_content(entity: @product, description: guard_content_description, title: "Shared page")
+    stale_snapshot = product_page.updated_at.as_json
+    newer_content = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Session B's newer content" }] }]
+
+    travel 1.minute
+    product_page.update!(description: newer_content)
+
+    post :update, params: @params.merge(
+      rich_content: [{ id: product_page.external_id, title: "Shared page", updated_at: stale_snapshot, description: { type: "doc", content: guard_content_description } }]
+    ), format: :json
+
+    assert_response :success
+    assert_equal true, response.parsed_body["kept_newer_content"]
+    assert_not_includes response.parsed_body["rich_content_updated_at"], product_page.external_id
     assert_equal newer_content, product_page.reload.description
   end
 
