@@ -4595,6 +4595,38 @@ describe "MCP server" do
     end
   end
 
+  context "with product_id in place of id" do
+    before do
+      @token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "view_public edit_products")
+    end
+
+    def call_tool(name, arguments = {})
+      post_mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name:, arguments: } })
+    end
+
+    it "reads the product" do
+      call_tool("get_product", { product_id: @product.external_id })
+
+      expect(response.parsed_body.dig("result", "structuredContent", "product")).to include("id" => @product.external_id, "name" => "Field notes")
+    end
+
+    it "changes the product" do
+      call_tool("update_product", { product_id: @product.unique_permalink, name: "Field notes, vol. 2" })
+
+      expect(response.parsed_body.dig("result", "structuredContent", "product")).to include("name" => "Field notes, vol. 2")
+      expect(@product.reload.name).to eq("Field notes, vol. 2")
+    end
+
+    it "covers every tool that requires id, except the two whose id is an email" do
+      post_mcp({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+
+      with_id = response.parsed_body.dig("result", "tools").select { _1.dig("inputSchema", "required").to_a.include?("id") }
+      expect(with_id.map { _1["name"] }).to match_array(Mcp::Server::PRODUCT_ID_AS_ID_TOOLS + %w[get_draft_email update_draft_email])
+      # A tool with both arguments would give product_id a meaning of its own.
+      expect(with_id.flat_map { _1.dig("inputSchema", "properties").keys }).not_to include("product_id")
+    end
+  end
+
   context "tool failure log" do
     before do
       @token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "view_public view_profile view_sales edit_products")
@@ -4634,8 +4666,58 @@ describe "MCP server" do
       expect(response.parsed_body["error"]).to include("code" => -32602, "message" => "price_cents must be a integer")
       expect(lines).to match([failure_line(
         tool: "create_draft_product", outcome: "invalid", error_class: "Mcp::Server::InvalidArguments",
-        reason: "price_cents must be a integer", raised_at: raised_in("validate_tool_arguments!")
+        reason: "price_cents must be a integer", argument_count: 2, known_arguments: %w[name price_cents], raised_at: raised_in("validate_tool_arguments!")
       )])
+    end
+
+    it "counts the arguments of a refused call and names the ones the server holds" do
+      lines = failure_lines do
+        # A call may leave `arguments` out, and that still counts as none sent.
+        post_mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_product" } })
+        call_tool("get_product", { permalink: "field-notes", "buyer@example.com" => "field-notes" })
+        # This id is an email, so product_id does not stand in for it.
+        call_tool("get_draft_email", { product_id: @product.external_id })
+        call_tool("get_product", ["field-notes"])
+      end
+
+      expect(lines.map { _1.slice("tool", "reason", "argument_count", "known_arguments") }).to eq(
+        [
+          { "tool" => "get_product", "reason" => "id is required", "argument_count" => 0, "known_arguments" => [] },
+          { "tool" => "get_product", "reason" => "id is required", "argument_count" => 2, "known_arguments" => ["permalink"] },
+          { "tool" => "get_draft_email", "reason" => "id is required", "argument_count" => 1, "known_arguments" => ["product_id"] },
+          # A list has no names to count, and zero would read as a call with no arguments.
+          { "tool" => "get_product", "reason" => "arguments must be an object" },
+        ]
+      )
+      expect(lines.to_json).not_to include("buyer@example.com")
+    end
+
+    it "names an unknown argument only when the server holds the name" do
+      lines = failure_lines do
+        call_tool("list_sales", { id: @product.external_id })
+        call_tool("list_sales", { page: 2 })
+        call_tool("list_sales", { "buyer@example.com" => true })
+        # With id present, product_id is not renamed: a call that names two products is refused.
+        call_tool("get_product", { id: @product.external_id, product_id: @product.external_id })
+      end
+
+      expect(response.parsed_body["error"]).to include("code" => -32602, "message" => "Unknown argument: product_id")
+      expect(lines.map { _1.slice("reason", "argument_count", "known_arguments") }).to eq(
+        [
+          { "reason" => "Unknown argument: id", "argument_count" => 1, "known_arguments" => ["id"] },
+          { "reason" => "Unknown argument: page", "argument_count" => 1, "known_arguments" => ["page"] },
+          { "reason" => nil, "argument_count" => 1, "known_arguments" => [] },
+          { "reason" => "Unknown argument: product_id", "argument_count" => 2, "known_arguments" => %w[id product_id] },
+        ]
+      )
+    end
+
+    it "leaves the argument fields out of the line when the tool itself refuses the call" do
+      lines = failure_lines { call_tool("get_product", { product_id: "missing" }) }
+
+      expect(lines.map { _1.slice("outcome", "reason", "argument_count", "known_arguments") }).to eq(
+        [{ "outcome" => "error", "reason" => "The product was not found." }]
+      )
     end
 
     it "keeps the reason when a limit is outside the page range" do
@@ -4703,8 +4785,8 @@ describe "MCP server" do
         [
           failure_line(tool: "create_draft_product", outcome: "error", error_class: "Mcp::Server::ToolError", reason: nil, raised_at: raised_in("resolve_category!")),
           failure_line(tool: "expire_discount_code", outcome: "error", error_class: "Mcp::Server::ToolError", reason: nil, raised_at: raised_in("find_discount_code!")),
-          failure_line(tool: "create_draft_product", outcome: "invalid", error_class: "Mcp::Server::InvalidArguments", reason: nil, raised_at: raised_in("validate_tool_arguments!")),
-          failure_line(tool: "other", outcome: "invalid", error_class: "Mcp::Server::InvalidArguments", reason: nil, raised_at: raised_in("call_tool")),
+          failure_line(tool: "create_draft_product", outcome: "invalid", error_class: "Mcp::Server::InvalidArguments", reason: nil, argument_count: 3, known_arguments: %w[name price_cents], raised_at: raised_in("validate_tool_arguments!")),
+          failure_line(tool: "other", outcome: "invalid", error_class: "Mcp::Server::InvalidArguments", reason: nil, argument_count: 0, known_arguments: [], raised_at: raised_in("call_tool")),
         ]
       )
       expect(lines.to_json).not_to include("buyer@example.com")

@@ -87,7 +87,7 @@ module Mcp
     class Error < StandardError
       attr_reader :code, :data, :loggable
 
-      # `loggable` vouches for a message built at run time: it quotes nothing the caller typed.
+      # `loggable` vouches for a message built at run time: all of it is text the server holds.
       def initialize(message, code: -32000, data: nil, loggable: false)
         super(message)
         @code = code
@@ -99,6 +99,13 @@ module Mcp
     TOOL_FAILURE_REASON_MAX_LENGTH = 200
     # Stands in for a validation message that was built at run time.
     TOOL_FAILURE_REASON_WITHHELD = "withheld"
+    # Names a client may carry over from another API. The failure log writes a sent name only
+    # when it is one of these or one of a tool schema's own.
+    LOGGABLE_ARGUMENT_GUESSES = %w[product_permalink product slug page per_page offset].freeze
+
+    # The tools that read a product from `id`. The tools that filter by a product call the same
+    # argument `product_id`, and a client that carries that name over sends no `id` at all.
+    PRODUCT_ID_AS_ID_TOOLS = %w[get_product update_product add_cover list_files add_file add_content_link publish_product unpublish_product update_bundle].freeze
 
     ANALYTICS_BREAKDOWNS = %w[product referrer].freeze
     ANALYTICS_DEFAULT_DAYS = 30
@@ -691,6 +698,7 @@ module Mcp
 
         arguments = params.fetch("arguments", {})
         raise InvalidArguments.new("arguments must be an object", code: -32602) unless arguments.is_a?(Hash)
+        arguments = product_id_as_id(name, arguments)
         validate_tool_arguments!(definition[:inputSchema], arguments)
 
         payload = send("tool_#{name}", arguments)
@@ -701,7 +709,7 @@ module Mcp
         response
       rescue InvalidArguments => e
         # The caller never reached the tool, and the fix is on the client side.
-        count_tool(name, "invalid", e)
+        count_tool(name, "invalid", e, sent: params.fetch("arguments", {}))
         raise
       rescue InsufficientScope, MissingScope => e
         # Losing a creator to a missing scope is a funnel step, not an error to bury.
@@ -723,17 +731,25 @@ module Mcp
         raise
       end
 
+      # With `id` present too, product_id stays an unknown argument: a call that names two
+      # products is refused, not guessed at.
+      def product_id_as_id(name, arguments)
+        return arguments unless PRODUCT_ID_AS_ID_TOOLS.include?(name) && arguments.key?("product_id") && !arguments.key?("id")
+
+        arguments.transform_keys("product_id" => "id")
+      end
+
       # One counter per call, best-effort: telemetry never changes what the caller gets back.
       # A call with no name at all still counts, folded into OTHER by tool_bucket, so a malformed
       # tools/call cannot vanish from the tool counter while it shows up in the protocol counter.
-      def count_tool(name, outcome, error = nil)
+      def count_tool(name, outcome, error = nil, sent: nil)
         bucket = ProtocolTelemetry.tool_bucket(name, outcome)
         @tool_counts[bucket] += 1
-        log_tool_failure(bucket, error) if error
+        log_tool_failure(bucket, error, sent:) if error
       end
 
       # The counter says how often a tool fails; this line says why. Best-effort, like the counter.
-      def log_tool_failure(bucket, error)
+      def log_tool_failure(bucket, error, sent:)
         return unless Feature.active?(:mcp_tool_failure_log)
 
         # From the counter's bucket, so the line never holds a tool name the caller made up.
@@ -746,6 +762,7 @@ module Mcp
           seller_id: user&.id,
           error_class: error.class.name,
           reason: tool_failure_reason(error),
+          **sent_argument_fields(sent),
           raised_at: Rails.backtrace_cleaner.clean(error.backtrace.to_a).first,
           # raised_at is a line number, which means nothing without the commit it belongs to.
           revision: REVISION
@@ -775,13 +792,24 @@ module Mcp
         "#{record.class.name} #{errors.join(', ')}".truncate(TOOL_FAILURE_REASON_MAX_LENGTH)
       end
 
+      # A name the caller made up is counted and never written.
+      def sent_argument_fields(sent)
+        return {} unless sent.is_a?(Hash)
+
+        { argument_count: sent.size, known_arguments: (sent.keys & loggable_argument_names).sort }
+      end
+
+      def loggable_argument_names
+        @loggable_argument_names ||= tools.flat_map { _1[:inputSchema][:properties].keys } | LOGGABLE_ARGUMENT_GUESSES
+      end
+
       def validate_tool_arguments!(schema, arguments)
         (schema[:required] || []).each do |key|
           raise InvalidArguments.new("#{key} is required", code: -32602, loggable: true) unless arguments.key?(key)
         end
         arguments.each do |key, value|
           property = schema[:properties][key]
-          raise InvalidArguments.new("Unknown argument: #{key}", code: -32602) unless property
+          raise InvalidArguments.new("Unknown argument: #{key}", code: -32602, loggable: loggable_argument_names.include?(key)) unless property
 
           # Past this line `key` is one of the schema's own names.
           types = { "integer" => [Integer], "array" => [Array], "boolean" => [TrueClass, FalseClass] }.fetch(property[:type], [String])
