@@ -940,6 +940,7 @@ module RendersCustomHtmlPages
             var frame = document.getElementById("gumroad-landing-frame");
             var frameSrc = #{ERB::Util.json_escape(iframe_src.to_json)};
             if (!frame) return;
+            frame.dataset.gumroadFrameSrc = frameSrc;
             try {
               frame.contentWindow.location.replace(frameSrc);
             } catch (_err) {
@@ -1172,13 +1173,13 @@ module RendersCustomHtmlPages
                   if (current === known) return;
                   if (current === "absent") { window.location.reload(); return; }
                   known = current;
-                  // Rebuild from the frame's own URL instead of its path alone: the src also
-                  // carries the visitor's discount code, and dropping it would silently raise the
-                  // prices the page shows back to full price on a reload. version= is our own
-                  // cache-buster and is replaced, not appended, so reloads do not pile up.
+                  // Storage-enabled frames start at about:blank and navigate with location.replace,
+                  // so their src attribute never sees the embed URL. Keep that URL for owner reloads;
+                  // it carries the visitor's discount and this wrapper's storage token.
                   if (frame) {
-                    var url = new URL(frame.src, window.location.origin);
+                    var url = new URL(frame.dataset.gumroadFrameSrc || frame.src, window.location.origin);
                     url.searchParams.set("version", current);
+                    frame.dataset.gumroadFrameSrc = url.toString();
                     frame.src = url.toString();
                   }
                 })
