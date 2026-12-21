@@ -40,6 +40,9 @@ export type Product = {
   is_multiseat_license: boolean;
   is_quantity_enabled: boolean;
   free_trial: FreeTrial | null;
+  // Set by the server when this line restarts the signed-in buyer's lapsed membership, which is
+  // charged at once with no free trial.
+  restarts_lapsed_membership?: boolean;
   // Either an SKU or a variant from the user's first alive variant_category
   options: (Option & { upsell_offered_variant_id: string | null })[];
   recurrences: Recurrences | null;
@@ -179,7 +182,8 @@ export const withRefreshedExchangeRates = (cart: CartState, refreshedRates: Read
   });
   return items.some((item, index) => item !== cart.items[index]) ? { ...cart, items } : cart;
 };
-export const hasFreeTrial = (item: CartItem, isGift: boolean) => item.product.free_trial && !isGift;
+export const hasFreeTrial = (item: CartItem, isGift: boolean) =>
+  !!item.product.free_trial && !item.product.restarts_lapsed_membership && !isGift;
 
 export const findCartItem = (cart: CartState, permalink: string, optionId: string | null) =>
   cart.items.find((item) => item.product.permalink === permalink && item.option_id === optionId);

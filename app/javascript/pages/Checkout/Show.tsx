@@ -484,6 +484,8 @@ const CheckoutIndexPage = () => {
         (discount?.type === "code" || discount?.type === "cross-sell") &&
         discount.value.duration_in_billing_cycles === 1;
       const renewalPrice = discountLimitedToFirstCycle ? item.price * item.quantity : price;
+      // A line that restarts the buyer's lapsed membership is charged today with no trial.
+      const trial = !!item.product.free_trial && !item.product.restarts_lapsed_membership;
       return {
         permalink: item.product.permalink,
         uid: getCartItemUid(item),
@@ -498,9 +500,9 @@ const CheckoutIndexPage = () => {
           customFields: custom_fields,
         })),
         testPurchase: user ? item.product.creator.id === user.id : false,
-        requirePayment: !!item.product.free_trial && price > 0,
+        requirePayment: trial && price > 0,
         quantity: item.quantity,
-        hasFreeTrial: !!item.product.free_trial,
+        hasFreeTrial: trial,
         hasTippingEnabled: item.product.has_tipping_enabled,
         isPreorder: item.product.is_preorder,
         price: convertToUSD(item, price),
@@ -701,7 +703,9 @@ const CheckoutIndexPage = () => {
               priceRangeUnit: null,
               priceId:
                 item.product.recurrences?.enabled.find(({ recurrence }) => item.recurrence === recurrence)?.id ?? null,
-              perceivedFreeTrialDuration: item.product.free_trial?.duration ?? null,
+              perceivedFreeTrialDuration: item.product.restarts_lapsed_membership
+                ? null
+                : (item.product.free_trial?.duration ?? null),
               variants: item.option_id ? [item.option_id] : [],
               callStartTime: item.call_start_time,
               payInInstallments: item.pay_in_installments,

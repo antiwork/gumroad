@@ -77,7 +77,8 @@ class CheckoutPresenter
       add_products: add_products[:add_products],
       clear_cart: add_products[:clear_cart] || false,
       saved_credit_card: CheckoutPresenter.saved_card(logged_in_user&.credit_card),
-      ip:
+      ip:,
+      buyer: logged_in_user
     ).props
   end
 
@@ -225,6 +226,11 @@ class CheckoutPresenter
       accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
     }
     value[:restart_intent] = Checkout::RestartIntentToken.issue(product:, buyer: logged_in_user) if arrival && product.is_recurring_billing
+    # A line that restarts the signed-in buyer's lapsed membership is charged at once with no free
+    # trial (Purchase::CreateService#handle_existing_subscription), so the checkout must quote it
+    # without one. A guest is never quoted a restart: the purchase path refuses a trial-quoted
+    # restart and emails the member a verified link instead.
+    value[:product][:restarts_lapsed_membership] = true if restarts_lapsed_membership?(product, force_new_subscription: value[:force_new_subscription])
     if include_cross_sells
       selected_option_name = value[:product][:options].find { |option| option[:id] == option_id }&.[](:name)
       value[:product][:cross_sells] = product.available_cross_sells.filter_map do |cross_sell|
@@ -586,6 +592,13 @@ class CheckoutPresenter
       elsif product.user.pay_with_paypal_enabled?
         "braintree"
       end
+    end
+
+    # The same lookup the purchase path uses to decide a restart, so the quote and the charge agree.
+    def restarts_lapsed_membership?(product, force_new_subscription:)
+      return false if force_new_subscription
+
+      Subscription.restarts_at_checkout_for_buyer?(product:, buyer: logged_in_user)
     end
 
     # Answers "has the logged-in buyer already bought this exact product + variant

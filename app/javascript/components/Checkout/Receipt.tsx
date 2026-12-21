@@ -346,7 +346,7 @@ export const Receipt = ({
                   result.success &&
                   result.non_formatted_price > 0 &&
                   !item.product.is_preorder &&
-                  !item.product.free_trial,
+                  (!item.product.free_trial || item.product.restarts_lapsed_membership),
               )
                 ? `We charged your card and sent a receipt to ${state.email}`
                 : freeSignup.free

@@ -1,6 +1,13 @@
 # frozen_string_literal: true
 
 module Subscription::Restartable
+  # Whether a checkout line for this product restarts the signed-in buyer's lapsed membership,
+  # which Purchase::CreateService charges at once with no free trial. The checkout quote and the
+  # payment lane read this so they cannot disagree with the charge.
+  def restarts_at_checkout_for_buyer?(product:, buyer:)
+    buyer.present? && restartable_for_product_and_buyer(product:, buyer:).present?
+  end
+
   def restartable_for_product_and_buyer(product:, buyer:)
     return nil unless product.is_recurring_billing && product.alive?
 

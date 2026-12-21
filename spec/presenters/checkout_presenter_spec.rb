@@ -370,6 +370,49 @@ describe CheckoutPresenter do
       end
     end
 
+    describe "lapsed membership restart quote" do
+      let(:membership) do
+        create(:membership_product, user: create(:named_user)).tap do |product|
+          product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        end
+      end
+
+      def arrival_product(instance, **params)
+        instance.checkout_props(params: { product: membership.unique_permalink, **params }, browser_guid:)[:add_products].sole[:product]
+      end
+
+      it "quotes the free trial to a signed-in buyer who never had the membership" do
+        product = arrival_product(@instance)
+
+        expect(product[:free_trial]).to eq(duration: { unit: "week", amount: 1 })
+        expect(product[:restarts_lapsed_membership]).to be_nil
+      end
+
+      context "when the signed-in buyer's membership has lapsed" do
+        before { create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago) }
+
+        it "marks the line as a restart, which is charged today with no trial" do
+          expect(arrival_product(@instance)[:restarts_lapsed_membership]).to be true
+        end
+
+        it "does not mark the line when the buyer asked for a new membership" do
+          expect(arrival_product(@instance, force_new_subscription: "true")[:restarts_lapsed_membership]).to be_nil
+        end
+
+        it "does not mark the line when the lapsed membership was cancelled by the seller" do
+          membership.subscriptions.sole.update!(cancelled_by_admin: true)
+
+          expect(arrival_product(@instance)[:restarts_lapsed_membership]).to be_nil
+        end
+      end
+
+      it "never marks a guest's line, whose email is not known or verified yet" do
+        create(:subscription, link: membership, user: create(:user), cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+
+        expect(arrival_product(described_class.new(logged_in_user: nil, ip: "104.193.168.19"))[:restarts_lapsed_membership]).to be_nil
+      end
+    end
+
     it "allows adding a product" do
       product = create(:product_with_digital_versions, name: "Sample Product", description: "Simple description", user: create(:named_user), duration_in_months: 6)
       product.alive_variants.first.update!(max_purchase_count: 0)

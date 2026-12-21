@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Discount } from "$app/parsers/checkout";
 
-import { cartItemsForRetry, getDiscountedPrice } from "$app/components/Checkout/cartState";
+import { cartItemsForRetry, getDiscountedPrice, hasFreeTrial } from "$app/components/Checkout/cartState";
 import type { CartItem, CartState, Product } from "$app/components/Checkout/cartState";
 
 const product: Product = {
@@ -711,5 +711,26 @@ describe("cartItemsForRetry", () => {
       { item: offered, result: refused("accepted_offer_unavailable") },
     ]);
     expect(retried[1]?.accepted_offer).toBeNull();
+  });
+});
+
+describe("hasFreeTrial", () => {
+  const trialItem: CartItem = {
+    ...item,
+    product: { ...product, free_trial: { duration: { unit: "week", amount: 1 } } },
+  };
+
+  it("keeps the free trial for an eligible first-time buyer", () => {
+    expect(hasFreeTrial(trialItem, false)).toBe(true);
+  });
+
+  it("drops the free trial when the line restarts a lapsed membership", () => {
+    expect(
+      hasFreeTrial({ ...trialItem, product: { ...trialItem.product, restarts_lapsed_membership: true } }, false),
+    ).toBe(false);
+  });
+
+  it("drops the free trial for a gift", () => {
+    expect(hasFreeTrial(trialItem, true)).toBe(false);
   });
 });

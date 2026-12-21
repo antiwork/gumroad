@@ -5604,6 +5604,31 @@ describe Purchase::CreateService, :vcr do
           purchase: { id: "ext_id", stripe_connect_account_id: "acct_123" }
         )
       end
+
+      context "when the product has a free trial" do
+        let(:trial_params) { { perceived_free_trial_duration: { unit: "week", amount: 1 } } }
+
+        before { membership_product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week) }
+
+        it "restarts at once from a checkout that quoted the restart without the trial", vcr: { cassette_name: setup_cassette } do
+          updater_service = instance_double(Subscription::UpdaterService)
+          allow(Subscription::UpdaterService).to receive(:new).and_return(updater_service)
+          allow(updater_service).to receive(:perform).and_return({ success: true, success_message: "Membership restarted" })
+
+          purchase, error = Purchase::CreateService.new(product: membership_product, params: restart_params, buyer:).perform
+
+          expect(error).to be_nil
+          expect(purchase).to eq(subscription.original_purchase)
+        end
+
+        it "still requires the trial quote from a buyer whose lapsed membership cannot be restarted", vcr: { cassette_name: setup_cassette } do
+          subscription.update!(cancelled_by_admin: true)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: restart_params, buyer:).perform
+
+          expect(error).to eq("Invalid free trial information provided. Please try again.")
+        end
+      end
     end
 
     context "when the only subscription is not restartable" do
@@ -5807,6 +5832,25 @@ describe Purchase::CreateService, :vcr do
         _, error = Purchase::CreateService.new(product: membership_product, params: membership_params.merge(restart_intent: signed_in_intent)).perform
 
         expect(error).to eq(Purchase::CreateService.restart_not_requested_message(membership_product))
+      end
+
+      context "when the product has a free trial" do
+        let(:guest_trial_params) do
+          membership_params.merge(
+            restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
+            perceived_free_trial_duration: { unit: "week", amount: 1 }
+          )
+        end
+
+        before { membership_product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week) }
+
+        it "refuses a guest checkout that left out the trial quote", vcr: { cassette_name: setup_cassette } do
+          expect(Subscription::UpdaterService).not_to receive(:new)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: guest_trial_params.except(:perceived_free_trial_duration)).perform
+
+          expect(error).to eq("Invalid free trial information provided. Please try again.")
+        end
       end
     end
 
