@@ -54,10 +54,11 @@ export const GetMedia = () => (
           rather than to a single product, so the same image can be used across as many pages as you like.
         </p>
         <p>
-          Pass <code className="inline-code">include_usage=true</code> to add a <code className="inline-code">used</code>{" "}
-          field to each file, telling whether its URL appears anywhere on your account: your profile and pages, product
-          pages and descriptions, product content, posts, and profile sections. Files with{" "}
-          <code className="inline-code">used: false</code> are the ones you can delete without breaking a page.
+          Pass <code className="inline-code">include_usage=true</code> to add a{" "}
+          <code className="inline-code">used</code> field to each file, telling whether its URL appears anywhere on your
+          account: your profile and pages, product pages and descriptions, product content, posts, and profile sections.
+          Files with <code className="inline-code">used: false</code> are the ones you can delete without breaking a
+          page.
         </p>
       </>
     }
@@ -128,9 +129,9 @@ export const CreateMedia = () => (
         <p>
           Images may be up to 10 MB, and the file type is determined by inspecting the bytes rather than trusting the
           file extension. SVG is not accepted, because these files are served from a Gumroad domain and SVG can carry
-          script. An account may hold up to 500 files at a time by default; the <code className="inline-code">limit</code>{" "}
-          field of <code className="inline-code">GET /v2/media</code> shows your account's limit, and support can raise
-          it for a large catalogue.
+          script. An account may hold up to 500 files at a time by default; the{" "}
+          <code className="inline-code">limit</code> field of <code className="inline-code">GET /v2/media</code> shows
+          your account's limit, and support can raise it for a large catalogue.
         </p>
         <p>
           Uploads are rate limited to 20 per 10 minutes. Accounts that are suspended or closed cannot upload, and a
