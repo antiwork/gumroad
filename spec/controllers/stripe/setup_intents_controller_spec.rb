@@ -89,6 +89,21 @@ describe Stripe::SetupIntentsController, :vcr do
         expect(controller.send(:product_params_list)).to eq([{ "permalink" => "gindil", "price" => "15000" }])
       end
 
+      it "rejects a single JSON product before preparing the card" do
+        post :create, params: { products: { price: 15000, permalink: "gindil" }, stripe_payment_method_id: "pm_test" }, as: :json
+
+        expect(response).to be_unprocessable
+        expect(response.parsed_body["success"]).to be(false)
+        expect(CardParamsHelper).not_to have_received(:build_chargeable)
+      end
+
+      it "rejects a mix of indexed and unindexed products before preparing the card" do
+        post :create, params: { products: { "0" => { permalink: "gindil" }, "price" => 15000 }, stripe_payment_method_id: "pm_test" }, as: :json
+
+        expect(response).to be_unprocessable
+        expect(CardParamsHelper).not_to have_received(:build_chargeable)
+      end
+
       it "treats a non-hash products param as no products" do
         post :create, params: { products: "gindil", stripe_payment_method_id: "pm_test" }
 

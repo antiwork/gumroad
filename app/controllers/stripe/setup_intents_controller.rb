@@ -11,6 +11,12 @@ class Stripe::SetupIntentsController < ApplicationController
   before_action :validate_card_params, only: %i[create]
 
   def create
+    # Check the form keys before permit drops unindexed fields from a mixed cart.
+    products = params[:products]
+    if products.is_a?(ActionController::Parameters) && !indexed_products?(products)
+      return render json: { success: false, error_message: "Products must be sent as a list." }, status: :unprocessable_entity
+    end
+
     subscription = authenticated_subscription
     return if performed?
 
@@ -313,15 +319,16 @@ class Stripe::SetupIntentsController < ApplicationController
       billing_info.is_a?(Hash) ? billing_info : nil
     end
 
+    def indexed_products?(products)
+      products.each_pair.all? { |key, product| key.match?(/\A\d+\z/) && product.is_a?(ActionController::Parameters) }
+    end
+
     def product_params_list
       @product_params_list ||= begin
         products = params.permit(products: [:price, :subscription_id, :permalink, :force_new_subscription, :price_id, :quantity, :price_range, :perceived_price_cents, variants: []])
                        .to_h
                        .fetch("products", nil)
-        # A form-encoded body sends `products[0][permalink]=...`, which Rack parses as a keyed
-        # object and permit keeps as a Hash. Its values are the same product hashes a JSON array
-        # carries; reading the Hash directly handed `product_params` an [key, value] pair, so
-        # `product_params["subscription_id"]` raised TypeError on the String key.
+        # Rails keeps products[0][permalink] as an indexed hash.
         products = products.values if products.is_a?(Hash)
         products.is_a?(Array) ? products : []
       end
