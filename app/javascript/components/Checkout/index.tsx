@@ -263,6 +263,19 @@ const CurrencyRefusalNotice = ({ summaryCurrencyCode }: { summaryCurrencyCode: s
 const joinNames = (names: string[]) =>
   names.length > 2 ? `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}` : names.join(" and ");
 
+const removeCartItem = (cart: CartState, item: CartItemProps, updateCart: (updated: Partial<CartState>) => void) => {
+  const newItems = cart.items.filter((i) => i !== item);
+  updateCart({
+    discountCodes: cart.discountCodes.filter(({ products }) =>
+      Object.keys(products).some((permalink) => newItems.some((item) => item.product.permalink === permalink)),
+    ),
+    items: newItems.map(({ accepted_offer, ...rest }) => ({
+      ...rest,
+      accepted_offer: accepted_offer?.original_product_id === item.product.id ? null : (accepted_offer ?? null),
+    })),
+  });
+};
+
 export const Checkout = ({
   discoverUrl,
   cart,
@@ -706,6 +719,35 @@ export const Checkout = ({
       <div className="order-2 min-h-96 @[64rem]:hidden" aria-hidden data-testid="recommendations-placeholder" />
     ) : null;
 
+  const giftForm =
+    state.products.length === 1 && state.products[0]?.canGift && !state.products[0]?.payInInstallments ? (
+      <div className="border-t border-border p-4">
+        <GiftForm isMembership={state.products[0].nativeType === "membership"} />
+      </div>
+    ) : null;
+  const restart = !isGift && cart.items.find((item) => item.product.restart_url);
+  if (restart && restart.product.restart_url) {
+    return (
+      <div className="mx-auto grid w-full max-w-xl gap-4 px-4 py-8 md:py-16">
+        <h1>Restart your membership?</h1>
+        <CartItemList>
+          <div className="grid gap-4 p-4 sm:p-6">
+            <h2>{restart.product.name}</h2>
+            <p>Review your plan and see what you'll pay today before you restart.</p>
+            {cart.items.length > 1 ? (
+              <p>To pay for the other items separately, remove this membership from your cart.</p>
+            ) : null}
+            <NavigationButton color="accent" href={restart.product.restart_url}>
+              Review membership
+            </NavigationButton>
+            <Button onClick={() => removeCartItem(cart, restart, updateCart)}>Remove from cart</Button>
+          </div>
+          {giftForm}
+        </CartItemList>
+      </div>
+    );
+  }
+
   return (
     // data-checkout-scope bounds PaymentForm's scroll-to-first-error scan: wide enough to reach
     // the tip and gift fields above it, narrow enough to ignore the rest of the page.
@@ -771,11 +813,7 @@ export const Checkout = ({
                     updateCart={updateCart}
                   />
                 ))}
-                {state.products.length === 1 && state.products[0]?.canGift && !state.products[0]?.payInInstallments ? (
-                  <div className="border-t border-border p-4">
-                    <GiftForm isMembership={state.products[0]?.nativeType === "membership"} />
-                  </div>
-                ) : null}
+                {giftForm}
               </CartItemList>
               <CartItemList>
                 {displayTipSelector ? (
@@ -1437,24 +1475,7 @@ const CartItemComponent = ({
                 </PopoverContent>
               </Popover>
             ) : null}
-            <Button
-              className={cartActionButtonClasses}
-              onClick={() => {
-                const newItems = cart.items.filter((i) => i !== item);
-                updateCart({
-                  discountCodes: cart.discountCodes.filter(({ products }) =>
-                    Object.keys(products).some((permalink) =>
-                      newItems.some((item) => item.product.permalink === permalink),
-                    ),
-                  ),
-                  items: newItems.map(({ accepted_offer, ...rest }) => ({
-                    ...rest,
-                    accepted_offer:
-                      accepted_offer?.original_product_id === item.product.id ? null : (accepted_offer ?? null),
-                  })),
-                });
-              }}
-            >
+            <Button className={cartActionButtonClasses} onClick={() => removeCartItem(cart, item, updateCart)}>
               Remove
             </Button>
           </CartItemActions>
