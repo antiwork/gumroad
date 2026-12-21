@@ -104,7 +104,7 @@ export const Layout = ({
       showAlert("Receipt resent", "success");
     } catch (e) {
       assertResponseError(e);
-      showAlert("Sorry, something went wrong. Please try again.", "error");
+      showAlert(e.message, "error");
     }
     setIsResendingReceipt(false);
   });

@@ -243,8 +243,12 @@ class Api::V2::SalesController < Api::V2::BaseController
     purchase = current_resource_owner.sales.find_by_external_id(params[:id])
     return error_with_sale if purchase.nil?
 
+    ReceiptResendThrottle.check!(purchase.seller_id)
     purchase.resend_receipt
     render_response(true)
+  rescue ReceiptResendThrottle::Exceeded => e
+    response.set_header("Retry-After", e.retry_after.to_s)
+    render json: { success: false, message: e.message, retry_after: e.retry_after }, status: :too_many_requests
   end
 
   def revoke_access

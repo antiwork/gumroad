@@ -1740,6 +1740,17 @@ describe Api::V2::SalesController do
         expect(SendPurchaseReceiptJob).to have_enqueued_sidekiq_job(@sale.id, true).on("critical")
       end
 
+      it "returns a retry window when the seller reaches the daily limit" do
+        allow(ReceiptResendThrottle).to receive(:check!).and_raise(ReceiptResendThrottle::Exceeded.new(120))
+
+        post :resend_receipt, params: @params
+
+        expect(response).to have_http_status(:too_many_requests)
+        expect(response.headers["Retry-After"]).to eq("120")
+        expect(response.parsed_body).to include("success" => false, "retry_after" => 120)
+        expect(SendPurchaseReceiptJob).not_to have_enqueued_sidekiq_job(@sale.id, true)
+      end
+
       it "returns a not found error when sale does not exist" do
         @params[:id] = "non-existent"
         post :resend_receipt, params: @params
