@@ -202,6 +202,19 @@ describe "PUT /api/v2/products/:id files[] parameters", type: :request do
       expect(product.product_files.alive).to be_empty
     end
 
+    it "rejects nested arrays without replacing existing subtitles" do
+      file = create(:streamable_video, link: product)
+      subtitle = create(:subtitle_file, product_file: file)
+
+      put_product(files: [{ id: file.external_id, url: file.url, subtitles: [["English", "lesson.srt"]] }], name: "Updated")
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["success"]).to be(false)
+      expect(response.parsed_body["message"]).to eq("Subtitle files must be sent as a list.")
+      expect(file.subtitle_files.reload.alive).to eq([subtitle])
+      expect(product.reload.name).to eq("Original")
+    end
+
     it "refuses a subtitles string without crashing" do
       put_product(files: [{ url: new_file_url, subtitles: "https://s3.amazonaws.com/gumroad/attachments/1/a/original/lesson.srt" }])
 
