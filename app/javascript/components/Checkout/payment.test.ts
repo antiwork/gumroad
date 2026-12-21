@@ -868,6 +868,14 @@ describe("canUseStripePaymentElement", () => {
     ).toBe(true);
   });
 
+  it("collects the payment method for renewal when the membership still covers today", () => {
+    const membership = product({ restartWithoutCharge: true, recurrence: "monthly" });
+    expect(
+      canUseStripePaymentElement(state({ checkoutPayment: futureChargePaymentElementConfig, products: [membership] })),
+    ).toBe(true);
+    expect(canUseStripePaymentElement(state({ products: [membership] }))).toBe(false);
+  });
+
   it("falls back for setup-mode checkout when mixed with a charged product", () => {
     expect(
       canUseStripePaymentElement(

@@ -84,7 +84,13 @@ const membershipRequest = (item: Product, managementURL: string): ApplePayRecurr
 
   // Single-cycle purchases are one-time Apple Pay requests unless a later off-session charge
   // still needs Apple's durable merchant token (free trials and subscription payment updates).
-  if (totalBillingCycles !== null && totalBillingCycles <= 1 && !item.hasFreeTrial && item.subscription_id == null) {
+  if (
+    totalBillingCycles !== null &&
+    totalBillingCycles <= 1 &&
+    !item.hasFreeTrial &&
+    !item.restartWithoutCharge &&
+    item.subscription_id == null
+  ) {
     return null;
   }
 

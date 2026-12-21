@@ -37,7 +37,7 @@ export const FreeTrialRestartConfirmation = ({
     >
       <p>
         {amount
-          ? `You'll pay ${amount} today for ${names.join(" and ")}.`
+          ? `Your order includes ${names.join(" and ")}. You'll pay ${amount} today.`
           : settled
             ? "Check today's total in your order summary."
             : "Updating total…"}

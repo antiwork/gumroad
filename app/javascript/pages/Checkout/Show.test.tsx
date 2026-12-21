@@ -658,7 +658,7 @@ describe("checkout free trial withdrawn by a later quote", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pay" }));
     await act(() => vi.advanceTimersByTimeAsync(0));
   };
-  const question = "You'll pay $10 today for Studio pass.";
+  const question = "Your order includes Studio pass. You'll pay $10 today.";
 
   it("asks the buyer to confirm the amount and submits nothing until they do", async () => {
     await load(trial);

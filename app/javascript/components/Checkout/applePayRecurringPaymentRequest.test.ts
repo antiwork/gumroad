@@ -164,6 +164,15 @@ describe("getApplePayRecurringPaymentRequest", () => {
     expect(request?.billingAgreement).toContain("until you cancel");
   });
 
+  it("keeps the renewal amount without advertising another trial on a covered restart", () => {
+    const request = getApplePayRecurringPaymentRequest(
+      [membership({ restartWithoutCharge: true, durationInMonths: 1 })],
+      MANAGEMENT_URL,
+    );
+    expect(request?.regularBilling.amount).toBe(1_000);
+    expect(request?.trialBilling).toBeUndefined();
+  });
+
   it("adds a zero-amount trial line for a free trial membership", () => {
     const request = getApplePayRecurringPaymentRequest(
       [membership({ hasFreeTrial: true, price: 0, renewalPriceCents: 1_000 })],

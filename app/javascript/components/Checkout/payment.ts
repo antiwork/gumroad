@@ -243,6 +243,7 @@ export type Product = {
   testPurchase: boolean;
   requirePayment: boolean;
   hasFreeTrial: boolean;
+  restartWithoutCharge?: boolean;
   hasTippingEnabled: boolean;
   isPreorder: boolean;
   canGift: boolean;
@@ -690,7 +691,7 @@ export function canUsePaypalOneTimeOrder(state: State): boolean {
   if (product.quantity !== 1) return false;
   if (product.requireShipping) return false;
   if (product.recurrence || product.subscription_id || product.payInInstallments) return false;
-  if (product.nativeType === "commission" || product.isPreorder || product.hasFreeTrial) return false;
+  if (product.nativeType === "commission" || product.isPreorder || defersMembershipCharge(product)) return false;
   if (product.discountCode) return false;
   // An affiliate credit and a Discover recommendation each change the fee the purchase records,
   // so neither can ride an order whose fee is the plain direct-sale rate.
@@ -723,8 +724,8 @@ export function canUseStripePaymentElement(state: State): state is StateWithPaym
     if (chargeToday === null || chargeToday < STRIPE_PAYMENT_ELEMENT_MINIMUM_USD_CHARGE_CENTS) return false;
   }
 
-  // Free trials and preorders charge nothing today, so payment mode is never right for them.
-  return !state.products.some((product) => product.hasFreeTrial || product.isPreorder);
+  // The payment mode requires a charge today.
+  return !state.products.some((product) => defersMembershipCharge(product) || product.isPreorder);
 }
 
 function isRecurringUpiRegistrationCheckout(
@@ -766,7 +767,7 @@ export function canUseStripePaymentElementClientConfirm(
   return !state.products.some(
     (product) =>
       product.payInInstallments ||
-      product.hasFreeTrial ||
+      defersMembershipCharge(product) ||
       product.isPreorder ||
       (!!product.recurrence && !recurringUpiRegistration) ||
       !!product.subscription_id ||
@@ -778,10 +779,12 @@ function canUseStripePaymentElementForFutureChargeSetup(state: State) {
   return (
     !hasMultipleSellers(state) &&
     !state.products.some((product) => product.payInInstallments) &&
-    state.products.every((product) => product.isPreorder || product.hasFreeTrial) &&
+    state.products.every((product) => product.isPreorder || defersMembershipCharge(product)) &&
     getTotalPriceFromProducts(state) > 0
   );
 }
+
+const defersMembershipCharge = (item: Product) => item.hasFreeTrial || !!item.restartWithoutCharge;
 
 export function getStripePaymentElementAmount(state: State) {
   if (state.surcharges.type !== "loaded") return null;
@@ -1470,13 +1473,13 @@ export const loadSurcharges = (state: State, abortSignal?: AbortSignal) => {
   return getSurcharges(
     {
       products: state.products.map((item, index) => {
-        const tipCents = item.hasFreeTrial && !isGift ? 0 : (lineTips[index] ?? 0);
+        const tipCents = defersMembershipCharge(item) && !isGift ? 0 : (lineTips[index] ?? 0);
         const listedPriceCents = listedLinePrices[index]?.price;
         return {
           permalink: item.permalink,
           uid: item.uid,
           quantity: item.quantity,
-          price: item.hasFreeTrial && !isGift ? 0 : Math.round(item.price + tipCents),
+          price: defersMembershipCharge(item) && !isGift ? 0 : Math.round(item.price + tipCents),
           tip_cents: tipCents,
           ...(paymentElementDirectListedCurrency && listedPriceCents != null
             ? { listed_price_cents: listedPriceCents }
