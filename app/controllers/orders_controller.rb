@@ -22,9 +22,8 @@ class OrdersController < ApplicationController
     order, purchase_responses, offer_codes = Order::CreateService.new(
       buyer: logged_in_user,
       params: order_params,
-      manage_cookie_verifier:, free_trial_quote_verifier:
+      manage_cookie_verifier:
     ).perform
-    remember_free_trial_restart_refusals(purchase_responses, order_params[:email])
 
     save_meta_conversions_purchase_context(order)
 
@@ -80,9 +79,8 @@ class OrdersController < ApplicationController
     order, purchase_responses, offer_codes = Order::CreateService.new(
       buyer: logged_in_user,
       params: order_params,
-      manage_cookie_verifier:, free_trial_quote_verifier:
+      manage_cookie_verifier:
     ).perform
-    remember_free_trial_restart_refusals(purchase_responses, order_params[:email])
 
     # This is the only request in the client-confirm lane that holds the buyer's browser details,
     # and the purchase succeeds later, from #finalize.

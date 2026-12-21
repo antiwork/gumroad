@@ -53,6 +53,7 @@ describe("LineItemResultEntry for a failed line item", () => {
     vi.stubGlobal("Routes", {
       login_url: ({ host, next }: { host: string; next: string }) =>
         `https://${host}/login?next=${encodeURIComponent(next)}`,
+      short_link_url: (permalink: string, { host }: { host: string }) => `https://${host}/l/${permalink}`,
       checkout_url: ({ host }: { host: string }) => `https://${host}/checkout`,
     });
     window.history.replaceState({}, "", "/checkout?cart=1");
@@ -132,17 +133,22 @@ describe("LineItemResultEntry for a failed line item", () => {
       expect(screen.queryByRole("link", { name: "Back to checkout" })).toBeNull();
     });
 
-    it("sends a guest back to the kept cart after the trial was withdrawn from a membership restart", () => {
-      const message = "The free trial isn't available with this email. Go back to checkout to see your price.";
+    it("sends the guest to the membership page after sign-in to start a fresh checkout", () => {
+      const message =
+        "The free trial isn't available with this email. Sign in or use the Manage membership link in your receipt to continue.";
       renderEntry(
-        failedResult({ error_message: message, error_code: "free_trial_restart_unconfirmed", cart_retained: true }),
+        failedResult({
+          error_message: message,
+          error_code: "free_trial_restart_unconfirmed",
+          updated_product: cast({ product: { permalink: "studio" } }),
+        }),
       );
 
       expect(screen.getByText(message)).toBeTruthy();
-      expect(screen.queryByText(/without this code/u)).toBeNull();
-      expect(screen.getByRole<HTMLAnchorElement>("link", { name: "Back to checkout" }).getAttribute("href")).toBe(
-        "https://app.example.com/checkout",
-      );
+      expect(screen.queryByRole("link", { name: "Back to checkout" })).toBeNull();
+      const login = screen.getByRole<HTMLAnchorElement>("link", { name: "Sign in to continue" });
+      expect(login.target).toBe("_top");
+      expect(new URL(login.href).searchParams.get("next")).toBe("https://app.example.com/l/studio");
     });
 
     it("leaves every other failure without the way back", () => {

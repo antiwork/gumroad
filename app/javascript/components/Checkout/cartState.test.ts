@@ -162,7 +162,7 @@ describe("freeTrialChanges", () => {
     const after = withSavedFreeTrialEligibility(before, { items: [paid], discountCodes: [] });
 
     expect(after.items[0]?.product.restart_without_charge).toBeFalsy();
-    expect(freeTrialChanges(before, after).withdrawn).toEqual(["studio "]);
+    expect(freeTrialChanges(before, after).withdrawn).toEqual(["studio"]);
   });
 
   it("names the lines that lost a trial and the ones that got it back, and no others", () => {
@@ -171,7 +171,7 @@ describe("freeTrialChanges", () => {
       items: [line("lost", null), line("back", trial), line("kept", trial), line("new", null)],
       discountCodes: [],
     };
-    expect(freeTrialChanges(before, after)).toEqual({ withdrawn: ["lost "], restored: ["back "] });
+    expect(freeTrialChanges(before, after)).toEqual({ withdrawn: ["lost"], restored: ["back"] });
   });
 });
 

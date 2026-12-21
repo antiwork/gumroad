@@ -44,7 +44,7 @@ import {
   findCartItem,
   freeTrialChanges,
   noChargeToday,
-  freeTrialLineKey,
+  trialConfirmationKey,
   getDiscountedPrice,
   getRenewalPrice,
   withSavedFreeTrialEligibility,
@@ -192,6 +192,7 @@ const paymentLaneCartKeyFor = (cart: CartState) =>
         item.pay_in_installments,
         item.product.is_preorder,
         noChargeToday(item, cart),
+        item.force_new_subscription,
         item.product.restart_credit_cents ?? "",
         item.product.restart_previous_price_cents ?? "",
         item.product.native_type,
@@ -262,7 +263,7 @@ const CheckoutIndexPage = () => {
       documentReferrer: document.referrer,
     });
     // A reload of this tab gets back the restart intent its arrival was given (a read, no side effect).
-    restoreRestartIntents(computed.cart, sessionStorageOrNull());
+    restoreRestartIntents(computed.cart, sessionStorageOrNull(), Date.now(), user?.id);
     initialCheckoutRef.current = computed;
   }
   const initialCheckout = initialCheckoutRef.current;
@@ -311,7 +312,8 @@ const CheckoutIndexPage = () => {
       (initialEmail === "" || isValidEmail(initialEmail)) &&
       paymentLaneCartKeyFor(cart) !== paymentLaneCartKeyFor({ ...cart, email: initialEmail });
     if (updateEmail) cartForm.setData({ cart: { ...cart, email: initialEmail } });
-    if (add_products.length > 0 || updateEmail) dispatch({ type: "invalidate-checkout-payment" });
+    if (add_products.length > 0 || updateEmail || cart.items.some((item) => item.force_new_subscription))
+      dispatch({ type: "invalidate-checkout-payment" });
   });
   const configuredDirectListedCurrency = getConfiguredDirectListedCurrency(state);
   const selectableDirectListedCurrency = getSelectableDirectListedCurrency(state);
@@ -562,6 +564,7 @@ const CheckoutIndexPage = () => {
   const unconfirmedTrialRestartsRef = React.useRef(new Set<string>());
   const trialRestartConfirmedRef = React.useRef(false);
   const [trialRestartConfirmation, setTrialRestartConfirmation] = React.useState<{
+    cartKey: string;
     keys: string[];
     productNames: string[];
   } | null>(null);
@@ -569,7 +572,7 @@ const CheckoutIndexPage = () => {
     isGift
       ? []
       : cart.items.filter(
-          (item) => !noChargeToday(item, cart) && unconfirmedTrialRestartsRef.current.has(freeTrialLineKey(item)),
+          (item) => !noChargeToday(item, cart) && unconfirmedTrialRestartsRef.current.has(trialConfirmationKey(item)),
         );
 
   // The cart stays editable while the charge request is in flight — the Edit and Remove
@@ -605,7 +608,8 @@ const CheckoutIndexPage = () => {
     const trialRestarts = unconfirmedTrialRestarts(cartForm.data.cart);
     if (trialRestarts.length > 0) {
       setTrialRestartConfirmation({
-        keys: trialRestarts.map(freeTrialLineKey),
+        cartKey: paymentLaneCartKeyFor(cartForm.data.cart),
+        keys: trialRestarts.map(trialConfirmationKey),
         productNames: trialRestarts.map((item) => item.product.name),
       });
       dispatch({ type: "set-awaiting-buyer-confirmation", awaiting: true });
@@ -757,7 +761,7 @@ const CheckoutIndexPage = () => {
                 item.price !== 0,
               acceptsPppDiscount: !!item.product.ppp_details && !cartForm.data.cart.rejectPppDiscount,
               forceNewSubscription: item.force_new_subscription,
-              restartIntent: item.restart_intent ?? null,
+              restartIntent: item.force_new_subscription ? null : (item.restart_intent ?? null),
               confirmedDuplicatePurchase: confirmedDuplicateUids.has(getCartItemUid(item)),
               acceptedOffer: item.accepted_offer ?? null,
               bundleProducts: item.product.bundle_products.map((bundleProduct) => ({
@@ -998,13 +1002,6 @@ const CheckoutIndexPage = () => {
     trialRestartConfirmedRef.current = false;
     if (state.status.type === "finished") void pay();
   }, [trialRestartConfirmation]);
-  // The trial came back (or the line left) while the question was open: the amount it asked
-  // about is no longer the one due, so the buyer returns to the form rather than confirming it.
-  React.useEffect(() => {
-    if (trialRestartConfirmation === null || unconfirmedTrialRestarts(cartForm.data.cart).length > 0) return;
-    setTrialRestartConfirmation(null);
-    dispatch({ type: "cancel" });
-  }, [cartForm.data.cart, isGift]);
 
   // A save can finish without delivering a recomputed configuration (dropped connection, timeout,
   // 500). The hold on Pay is NOT released in that case — see checkoutPaymentRefresh for why a lost
@@ -1155,11 +1152,21 @@ const CheckoutIndexPage = () => {
     router.replace({ url: url.toString(), preserveState: true, preserveScroll: true });
   });
   React.useEffect(() => {
-    rememberRestartIntents(cartForm.data.cart, sessionStorageOrNull());
+    rememberRestartIntents(cartForm.data.cart, sessionStorageOrNull(), Date.now(), user?.id);
     debouncedSaveCartState();
   }, [cartForm.data.cart]);
   React.useEffect(() => {
-    if (state.status.type === "input") {
+    // Return to input before the reducer receives new products and payment details.
+    // The buyer has not confirmed a charge for this version of the cart.
+    const staleConfirmation =
+      trialRestartConfirmation !== null &&
+      (trialRestartConfirmation.cartKey !== paymentLaneCartKeyFor(pricingCart) ||
+        unconfirmedTrialRestarts(pricingCart).length === 0);
+    if (staleConfirmation) {
+      setTrialRestartConfirmation(null);
+      dispatch({ type: "cancel" });
+    }
+    if (state.status.type === "input" || staleConfirmation) {
       dispatch({ type: "update-products", products: getProducts(pricingCart) });
     }
     const delivered = deliveredForRepricedCartRef.current;

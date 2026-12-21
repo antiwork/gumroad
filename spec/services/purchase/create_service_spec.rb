@@ -5562,18 +5562,18 @@ describe Purchase::CreateService, :vcr do
 
           purchase, error = Purchase::CreateService.new(product: membership_product, params: guest_params, buyer: nil).perform
 
-          expect(error).to eq("The free trial isn't available with this email. Go back to checkout to see your price.")
+          expect(error).to eq("The free trial isn't available with this email. Sign in or use the Manage membership link in your receipt to continue.")
           expect(purchase.error_code).to eq(PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED)
         end
 
-        it "refuses a guest restart that omits the trial without a paid quote", vcr: { cassette_name: setup_cassette } do
+        it "refuses an unverified guest restart even when the guest omits the trial", vcr: { cassette_name: setup_cassette } do
           guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil))
           guest[:purchase][:email] = subscription.original_purchase.email
           expect(Subscription::UpdaterService).not_to receive(:new)
 
           purchase, error = Purchase::CreateService.new(product: membership_product, params: guest).perform
 
-          expect(error).to eq("The free trial isn't available with this email. Go back to checkout to see your price.")
+          expect(error).to eq("The free trial isn't available with this email. Sign in or use the Manage membership link in your receipt to continue.")
           expect(purchase.error_code).to eq(PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED)
         end
 
@@ -5588,64 +5588,30 @@ describe Purchase::CreateService, :vcr do
           expect(purchase.error_code).not_to eq(PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED)
         end
 
-        it "never uses the member's saved card for a guest with only a paid quote", vcr: { cassette_name: setup_cassette } do
-          guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil))
+        it "requires proof before a guest can restart with a new payment method", vcr: { cassette_name: setup_cassette } do
+          allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(true)
+          guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
+                                          stripe_payment_method_id: "pm_new")
           guest[:purchase][:email] = subscription.original_purchase.email
           expect(Subscription::UpdaterService).not_to receive(:new)
 
-          _, error = Purchase::CreateService.new(product: membership_product, params: guest, free_trial_quote_verifier: ->(_) { true }).perform
+          purchase, error = Purchase::CreateService.new(product: membership_product, params: guest, manage_cookie_verifier: ->(_) { false }).perform
 
-          expect(error).to include("Enter your payment details")
+          expect(error).to include("Manage membership")
+          expect(purchase.error_code).to eq(PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED)
         end
 
-        it "asks guests to sign in when a discount leaves no payment form", vcr: { cassette_name: setup_cassette } do
-          guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil))
-          guest[:purchase].merge!(email: subscription.original_purchase.email, perceived_price_cents: 0)
-          expect(Subscription::UpdaterService).not_to receive(:new)
-
-          _, error = Purchase::CreateService.new(product: membership_product, params: guest, free_trial_quote_verifier: ->(_) { :trial_refused }).perform
-
-          expect(error).to eq("Sign in to continue.")
-        end
-
-        it "accepts a guest's PayPal billing agreement after a paid quote", vcr: { cassette_name: setup_cassette } do
+        it "accepts PayPal when the guest has verified the membership", vcr: { cassette_name: setup_cassette } do
           allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(true)
           guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
                                           billing_agreement_id: "B-new")
           guest[:purchase][:email] = subscription.original_purchase.email
           updater = instance_double(Subscription::UpdaterService, perform: { success: true })
           expect(Subscription::UpdaterService).to receive(:new).with(
-            hash_including(params: hash_including(use_existing_card: false, billing_agreement_id: "B-new"))
+            hash_including(manage_cookie_verified: true, params: hash_including(use_existing_card: false, billing_agreement_id: "B-new"))
           ).and_return(updater)
 
-          _, error = Purchase::CreateService.new(product: membership_product, params: guest, free_trial_quote_verifier: ->(sub) { sub == subscription }).perform
-
-          expect(error).to be_nil
-        end
-
-        it "requires proof before a guest can use time left on a membership", vcr: { cassette_name: setup_cassette } do
-          guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
-                                          stripe_payment_method_id: "pm_new")
-          guest[:purchase][:email] = subscription.original_purchase.email
-          allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(false)
-          expect(Subscription::UpdaterService).not_to receive(:new)
-
-          _, error = Purchase::CreateService.new(product: membership_product, params: guest, free_trial_quote_verifier: ->(_) { :trial_refused }).perform
-
-          expect(error).to include("Manage membership")
-        end
-
-        it "uses the guest's new payment method after a paid quote", vcr: { cassette_name: setup_cassette } do
-          allow_any_instance_of(Subscription).to receive(:overdue_for_charge?).and_return(true)
-          guest = membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: nil),
-                                          stripe_payment_method_id: "pm_new")
-          guest[:purchase][:email] = subscription.original_purchase.email
-          updater = instance_double(Subscription::UpdaterService, perform: { success: true })
-          expect(Subscription::UpdaterService).to receive(:new).with(
-            hash_including(manage_cookie_verified: false, params: hash_including(use_existing_card: false, stripe_payment_method_id: "pm_new"))
-          ).and_return(updater)
-
-          _, error = Purchase::CreateService.new(product: membership_product, params: guest, free_trial_quote_verifier: ->(sub) { sub == subscription }).perform
+          _, error = Purchase::CreateService.new(product: membership_product, params: guest, manage_cookie_verifier: ->(sub) { sub == subscription }).perform
 
           expect(error).to be_nil
         end

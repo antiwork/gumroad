@@ -1177,7 +1177,7 @@ describe OrdersController, :vcr do
               stripe_setup_intent_id: "seti_123",
               line_items: contain_exactly(hash_including(uid: "unique-id-0"))
             ),
-            manage_cookie_verifier: anything, free_trial_quote_verifier: anything
+            manage_cookie_verifier: anything
           ).and_return(create_service)
           allow(Order::ChargeService).to receive(:new).and_return(charge_service)
 
@@ -1230,51 +1230,6 @@ describe OrdersController, :vcr do
 
         expect(verifier.call(subscription)).to be(true)
         expect(verifier.call(other_subscription)).to be(false)
-      end
-
-      it "does not offer a guest trial retry when the browser sent no guid cookie" do
-        allow(controller).to receive(:skip_recaptcha?).and_return(true)
-        cookies.delete(:_gumroad_guid)
-        order_purchases = double("order_purchases", successful: [])
-        allow(order_purchases).to receive(:each).and_return([])
-        order = double("order", persisted?: false, purchases: order_purchases, send_charge_receipts: nil)
-        refusal = { success: false, permalink: "trial", error_code: PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED, cart_retained: true }
-        allow(Order::CreateService).to receive(:new).and_return(instance_double(Order::CreateService, perform: [order, { "unique-id-0" => refusal }, []]))
-        allow(Order::ChargeService).to receive(:new).and_return(instance_double(Order::ChargeService, perform: {}))
-
-        post :create, params: { email: "guest@example.com" }
-
-        line = response.parsed_body["line_items"]["unique-id-0"]
-        expect(line).not_to have_key("cart_retained")
-        expect(line["error_message"]).to eq("The free trial isn't available with this email. Sign in to continue.")
-      end
-
-      it "remembers a guest's refused trial restart so the checkout quote shows the immediate charge" do
-        allow(controller).to receive(:skip_recaptcha?).and_return(true)
-        product = create(:membership_product, free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
-        member = create(:user)
-        subscription = create(:subscription, link: product, user: member)
-        create(:purchase, link: product, purchaser: member, email: "lapsed@example.com", subscription:,
-                          is_original_subscription_purchase: true, is_free_trial_purchase: true,
-                          price_cents: product.price_cents, variant_attributes: product.tiers.to_a)
-        subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, cancelled_by_buyer: true)
-        order_purchases = double("order_purchases", successful: [])
-        allow(order_purchases).to receive(:each).and_return([])
-        order = double("order", persisted?: false, purchases: order_purchases, send_charge_receipts: nil)
-        refusal = { success: false, permalink: product.unique_permalink, error_code: PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED }
-        allow(Order::CreateService).to receive(:new).and_return(instance_double(Order::CreateService, perform: [order, { "unique-id-0" => refusal }, []]))
-        allow(Order::ChargeService).to receive(:new).and_return(instance_double(Order::ChargeService, perform: {}))
-        quote = -> { Checkout::FreeTrialEligibility.quote_available?(product:, buyer: nil, email: "lapsed@example.com", manage_cookie_verifier: controller.send(:free_trial_quote_verifier)) }
-        expect(quote.call).to be(true)
-
-        post :create, params: { email: "lapsed@example.com" }
-
-        expect(quote.call).to be(false)
-        expect(controller.send(:manage_cookie_verifier).call(subscription)).to be(false)
-        subscription.update!(free_trial_ends_at: 2.days.from_now)
-        expect(subscription.reload.overdue_for_charge?).to be(false)
-        expect(Checkout::FreeTrialEligibility.quote(product:, buyer: nil, email: "lapsed@example.com",
-                                                    manage_cookie_verifier: controller.send(:free_trial_quote_verifier))).to eq(:paid)
       end
 
       it "returns once-per-cart codes when charging fails after order creation" do
@@ -2696,7 +2651,7 @@ describe OrdersController, :vcr do
                     is_gift: "true"
                   ),
                   buyer: anything,
-                  manage_cookie_verifier: anything, free_trial_quote_verifier: anything
+                  manage_cookie_verifier: anything
                 ).and_call_original
                 expect(Purchase::CreateService).to receive(:new).with(
                   product: product_2,
@@ -2705,7 +2660,7 @@ describe OrdersController, :vcr do
                     is_gift: "true"
                   ),
                   buyer: anything,
-                  manage_cookie_verifier: anything, free_trial_quote_verifier: anything
+                  manage_cookie_verifier: anything
                 ).and_call_original
 
                 post :create, params: multiple_purchase_params
@@ -2763,7 +2718,7 @@ describe OrdersController, :vcr do
               is_gift: "true"
             ),
             buyer: anything,
-            manage_cookie_verifier: anything, free_trial_quote_verifier: anything
+            manage_cookie_verifier: anything
           ).and_call_original
           expect(Purchase::CreateService).to receive(:new).with(
             product: product_2,
@@ -2772,7 +2727,7 @@ describe OrdersController, :vcr do
               is_gift: "true"
             ),
             buyer: anything,
-            manage_cookie_verifier: anything, free_trial_quote_verifier: anything
+            manage_cookie_verifier: anything
           ).and_call_original
 
           post :create, params: multiple_purchase_params
@@ -2793,7 +2748,7 @@ describe OrdersController, :vcr do
               is_gift: "true"
             ),
             buyer: anything,
-            manage_cookie_verifier: anything, free_trial_quote_verifier: anything
+            manage_cookie_verifier: anything
           ).and_call_original
           expect(Purchase::CreateService).to receive(:new).with(
             product: product_2,
@@ -2802,7 +2757,7 @@ describe OrdersController, :vcr do
               is_gift: "true"
             ),
             buyer: anything,
-            manage_cookie_verifier: anything, free_trial_quote_verifier: anything
+            manage_cookie_verifier: anything
           ).and_call_original
 
           post :create, params: multiple_purchase_params

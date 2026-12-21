@@ -31,11 +31,7 @@ class Checkout::FreeTrialEligibility
     subscription = restartable_subscription(product:, buyer:, email:) unless buyer.present? && force_new_subscription
     return new_trial_available?(product:, buyer:, email:) ? :trial : :paid unless subscription
 
-    if buyer.blank?
-      proof = manage_cookie_verifier.call(subscription)
-      return :trial unless proof
-      return :paid if proof == :trial_refused
-    end
+    return :trial if buyer.blank? && !manage_cookie_verifier.call(subscription)
 
     overdue = subscription.overdue_for_charge?
     yield subscription, overdue if block_given?

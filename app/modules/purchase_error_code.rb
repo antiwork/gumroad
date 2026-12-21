@@ -88,9 +88,7 @@ module PurchaseErrorCode
   # confirmation and retries with confirmed_duplicate_purchase, which widens only this check.
   DUPLICATE_PURCHASE_CONFIRMATION_REQUIRED = "duplicate_purchase_confirmation_required"
   ACCEPTED_OFFER_UNAVAILABLE = "accepted_offer_unavailable"
-  # A guest's typed email matches a lapsed membership the purchase would restart, but checkout
-  # quoted a trial (a typed email alone never changes the quote). The refusal returns the line
-  # without the trial, so the buyer confirms the immediate charge before paying again.
+  # A guest needs to verify membership ownership before checkout can restart it.
   FREE_TRIAL_RESTART_UNCONFIRMED = "free_trial_restart_unconfirmed"
 
   PAYPAL_ERROR_CODES = {

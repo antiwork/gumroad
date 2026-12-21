@@ -72,9 +72,10 @@ const FailedLineItemResultEntry = ({ name, result }: { name: string; result: Err
   const message = result.error_message ?? "Sorry, something went wrong.";
   // Only the server knows whether the cart survived; every line can fail after a paid one cleared it.
   const offerCodeRefused = "new_customer_offer_code_refused" in result && !!result.new_customer_offer_code_refused;
-  // The line went back to the cart without its trial; checkout asks the buyer to confirm the charge.
-  const trialWithdrawn = "error_code" in result && result.error_code === "free_trial_restart_unconfirmed";
-  const backToCheckout = (offerCodeRefused || trialWithdrawn) && !!result.cart_retained;
+  const verifyMembership = "error_code" in result && result.error_code === "free_trial_restart_unconfirmed";
+  // A saved cart has no restart token for the signed-in buyer. The product page starts a fresh checkout.
+  const membership = verifyMembership && result.updated_product?.product.permalink;
+  const backToCheckout = offerCodeRefused && !!result.cart_retained;
   return (
     <CardContent asChild details>
       <section className="space-y-3">
@@ -88,8 +89,16 @@ const FailedLineItemResultEntry = ({ name, result }: { name: string; result: Err
         <Alert variant="warning">
           <div dangerouslySetInnerHTML={{ __html: message }} />
           {"owner_sign_in_remedy" in result && result.owner_sign_in_remedy ? <OwnerSignInRemedy /> : null}
-          {backToCheckout && offerCodeRefused ? <p>Go back to checkout to continue without this code.</p> : null}
+          {backToCheckout ? <p>Go back to checkout to continue without this code.</p> : null}
         </Alert>
+        {membership ? (
+          <a
+            href={Routes.login_url({ host: appDomain, next: Routes.short_link_url(membership, { host: appDomain }) })}
+            target="_top"
+          >
+            Sign in to continue
+          </a>
+        ) : null}
         {backToCheckout ? (
           <NavigationButton href={Routes.checkout_url({ host: appDomain })}>Back to checkout</NavigationButton>
         ) : null}

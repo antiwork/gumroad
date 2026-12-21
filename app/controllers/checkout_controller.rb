@@ -11,7 +11,7 @@ class CheckoutController < ApplicationController
   before_action :process_cart_id_param, only: [:show]
 
   def show
-    render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cookies[:_gumroad_guid], manage_cookie_verifier: free_trial_quote_verifier))
+    render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cookies[:_gumroad_guid], manage_cookie_verifier:))
   end
 
   def update
@@ -119,7 +119,7 @@ class CheckoutController < ApplicationController
     end
     render_checkout(CartPresenter.new(
       logged_in_user:, ip: request.remote_ip, browser_guid: cart.browser_guid, cart: cart.reload,
-      force_new_subscription_product_ids:, manage_cookie_verifier: free_trial_quote_verifier
+      force_new_subscription_product_ids:, manage_cookie_verifier:
     ))
   rescue ActiveRecord::RecordInvalid, ActiveRecord::Deadlocked => e
     # Buyers occasionally submit absurd quantities or prices (for example by mashing digits)
@@ -143,7 +143,7 @@ class CheckoutController < ApplicationController
       checkout_presenter = CheckoutPresenter.new(
         logged_in_user:, ip: request.remote_ip, buyer_email: cart_presenter.cart&.email,
         force_new_subscription_product_ids: cart_presenter.force_new_subscription_product_ids,
-        manage_cookie_verifier: free_trial_quote_verifier
+        manage_cookie_verifier:
       )
       # Keep this cache request-scoped; callers can reuse presenters across product state changes.
       arrival_props = nil

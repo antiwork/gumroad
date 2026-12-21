@@ -16,10 +16,9 @@ class Purchase::CreateService < Purchase::BaseService
   attr_reader :product, :params, :purchase_params, :gift_params, :buyer
   attr_accessor :purchase, :gift
 
-  def initialize(product:, params:, buyer: nil, manage_cookie_verifier: nil, free_trial_quote_verifier: nil)
+  def initialize(product:, params:, buyer: nil, manage_cookie_verifier: nil)
     @product = product
     @manage_cookie_verifier = manage_cookie_verifier
-    @free_trial_quote_verifier = free_trial_quote_verifier
     @params = params
     @purchase_params = params[:purchase]
     @gift_params = params[:gift].presence
@@ -535,7 +534,7 @@ class Purchase::CreateService < Purchase::BaseService
       elsif Checkout::FreeTrialEligibility.unverified_guest_restart?(
         product:, buyer:, email: purchase_params[:email], manage_cookie_verifier: @manage_cookie_verifier
       )
-        validate_guest_restart_quote(free_trial_params)
+        refuse_unverified_guest_restart
       elsif free_trial_params.present?
         if product.free_trial_enabled?
           raise Purchase::PurchaseInvalid, "The free trial isn't available because you've had this membership before. Refresh the page to see your price."
@@ -545,29 +544,14 @@ class Purchase::CreateService < Purchase::BaseService
       end
     end
 
-    def validate_guest_restart_quote(free_trial_params)
+    def refuse_unverified_guest_restart
       subscription = Subscription.restartable_for_product_and_email(product:, email: purchase_params[:email])
       unless subscription && Checkout::RestartIntentToken.restart_intended?(@restart_intent, product:, buyer:, lapsed_at: subscription.deactivated_at)
         raise Purchase::PurchaseInvalid, self.class.restart_not_requested_message(product)
       end
 
-      # Seeing a paid quote never authorizes a guest to charge the member's saved card.
-      if free_trial_params.present? || !@free_trial_quote_verifier&.call(subscription)
-        purchase.error_code = PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED
-        raise Purchase::PurchaseInvalid, "The free trial isn't available with this email. Go back to checkout to see your price."
-      end
-
-      if purchase_params[:perceived_price_cents].to_s == "0"
-        raise Purchase::PurchaseInvalid, "Sign in to continue."
-      end
-
-      unless Subscription::RestartAtCheckoutService.new_payment_method_submitted?(params)
-        raise Purchase::PurchaseInvalid, "Enter your payment details to continue."
-      end
-
-      unless subscription.overdue_for_charge?
-        raise Purchase::PurchaseInvalid, "Sign in or use the Manage membership link in your receipt to see your price."
-      end
+      purchase.error_code = PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED
+      raise Purchase::PurchaseInvalid, "The free trial isn't available with this email. Sign in or use the Manage membership link in your receipt to continue."
     end
 
     def validate_bundle_products

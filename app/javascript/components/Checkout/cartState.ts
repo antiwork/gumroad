@@ -199,7 +199,7 @@ export const noChargeToday = (item: CartItem, cart: CartState, isGift = cart.isG
 
 // The cart save re-quotes trial eligibility after the buyer enters an email. Keep the buyer's
 // unsaved choices and restart token; only the server's trial answer may replace this field.
-export const freeTrialLineKey = (item: CartItem) => `${item.product.permalink} ${item.option_id ?? ""}`;
+const freeTrialLineKey = (item: CartItem) => `${item.product.permalink} ${item.option_id ?? ""}`;
 export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartState): CartState => {
   if (!Array.isArray(savedCart.items)) return cart;
   const savedProducts = new Map(savedCart.items.map((item) => [freeTrialLineKey(item), item.product]));
@@ -232,13 +232,15 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
   return items.some((item, index) => item !== cart.items[index]) ? { ...cart, items } : cart;
 };
 
-// Which lines a trial answer changed: a trial the buyer was shown and lost, or one that came back.
+// A change of tier must not clear a pending confirmation for this membership.
+export const trialConfirmationKey = (item: CartItem) => item.product.permalink;
+
 export const freeTrialChanges = (before: CartState, after: CartState) => {
-  const trialsBefore = new Map(before.items.map((item) => [freeTrialLineKey(item), noChargeToday(item, before)]));
+  const trialsBefore = new Map(before.items.map((item) => [trialConfirmationKey(item), noChargeToday(item, before)]));
   const withdrawn: string[] = [];
   const restored: string[] = [];
   for (const item of after.items) {
-    const key = freeTrialLineKey(item);
+    const key = trialConfirmationKey(item);
     const hadTrial = trialsBefore.get(key);
     if (hadTrial === undefined || hadTrial === noChargeToday(item, after)) continue;
     (hadTrial ? withdrawn : restored).push(key);

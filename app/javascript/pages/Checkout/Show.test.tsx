@@ -157,6 +157,9 @@ vi.mock("$app/components/Checkout", () => ({
         <button onClick={() => dispatch({ type: "set-value", email: "buyer@example.com" })}>Use first email</button>
         {/* The real summary formats this; the confirmation only repeats it. */}
         <PayRecapContext.Provider value={payRecap}>{payConfirmation}</PayRecapContext.Provider>
+        <button onClick={() => updateCart({ items: cart.items.map((item) => ({ ...item, option_id: "premium" })) })}>
+          Change tier
+        </button>
         {[1, 2, 3].map((quantity) => (
           <button
             key={quantity}
@@ -660,6 +663,17 @@ describe("checkout free trial withdrawn by a later quote", () => {
   };
   const question = "Your order includes Studio pass. You'll pay $10 today.";
 
+  it("still asks before charging when the buyer changes tiers after losing a trial", async () => {
+    await load(trial);
+    fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
+    await answerSave(null);
+    fireEvent.click(screen.getByRole("button", { name: "Change tier" }));
+    await answerSave(null);
+    await clickPay();
+    expect(screen.getByText(question)).toBeTruthy();
+    expect(mocks.order).not.toHaveBeenCalled();
+  });
+
   it("asks the buyer to confirm the amount and submits nothing until they do", async () => {
     await load(trial);
     fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
@@ -692,9 +706,13 @@ describe("checkout free trial withdrawn by a later quote", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Quantity 2" }));
     expect(screen.getByLabelText("payment stale").textContent).toBe("true");
-    expect(screen.getByRole("button", { name: "Pay $10" }).hasAttribute("disabled")).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Pay $10" }));
-    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.queryByText(question)).toBeNull();
+    expect(mocks.order).not.toHaveBeenCalled();
+
+    await answerSave(null);
+    expect(screen.getByLabelText("payment stale").textContent).toBe("false");
+    await clickPay();
+    expect(screen.getByRole("button", { name: "Go back" })).toBeTruthy();
     expect(mocks.order).not.toHaveBeenCalled();
   });
 

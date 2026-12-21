@@ -12,7 +12,7 @@ const STORAGE_KEY = "checkout:restart_intents";
 // The server token lives for an hour; one held longer is useless, so it is not given back.
 const MAX_AGE_MS = 60 * 60 * 1000;
 
-type StoredIntent = { token: string; storedAt: number };
+type StoredIntent = { token: string; storedAt: number; newSubscriptionFor?: string };
 type StoredIntents = Record<string, StoredIntent>;
 
 const isStoredIntent = (value: unknown): value is StoredIntent =>
@@ -32,27 +32,47 @@ const read = (storage: Storage): StoredIntents => {
 };
 
 /** Gives each restartable line without an intent the one this tab stored for its product. */
-export const restoreRestartIntents = (cart: CartState, storage: Storage | null, now = Date.now()): CartState => {
+export const restoreRestartIntents = (
+  cart: CartState,
+  storage: Storage | null,
+  now = Date.now(),
+  buyerId?: string,
+): CartState => {
   if (!storage) return cart;
   const stored = read(storage);
   for (const item of cart.items) {
     if (item.restart_intent || !item.product.recurrences) continue;
     const entry = stored[item.product.permalink];
-    if (entry && now - entry.storedAt < MAX_AGE_MS) item.restart_intent = entry.token;
+    if (!entry || now - entry.storedAt >= MAX_AGE_MS) continue;
+    // A buyer who chose a new subscription never consented to restart the old one.
+    if (entry.newSubscriptionFor !== undefined) {
+      if (!buyerId || entry.newSubscriptionFor !== buyerId) continue;
+      item.force_new_subscription = true;
+    }
+    item.restart_intent = entry.token;
   }
   return cart;
 };
 
 /** Keeps exactly the intents of the lines now in the cart; a removed line loses its intent. */
-export const rememberRestartIntents = (cart: CartState, storage: Storage | null, now = Date.now()) => {
+export const rememberRestartIntents = (
+  cart: CartState,
+  storage: Storage | null,
+  now = Date.now(),
+  buyerId?: string,
+) => {
   if (!storage) return;
   const previous = read(storage);
   const next: StoredIntents = {};
   for (const item of cart.items) {
     if (!item.restart_intent) continue;
     const kept = previous[item.product.permalink];
-    next[item.product.permalink] =
-      kept?.token === item.restart_intent ? kept : { token: item.restart_intent, storedAt: now };
+    if (item.force_new_subscription && !buyerId) continue;
+    next[item.product.permalink] = {
+      token: item.restart_intent,
+      storedAt: kept?.token === item.restart_intent ? kept.storedAt : now,
+      ...(item.force_new_subscription && buyerId ? { newSubscriptionFor: buyerId } : {}),
+    };
   }
   try {
     if (Object.keys(next).length) storage.setItem(STORAGE_KEY, JSON.stringify(next));

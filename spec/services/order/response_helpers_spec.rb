@@ -48,26 +48,6 @@ describe Order::ResponseHelpers do
       expect(response[:error_code]).to eq(PurchaseErrorCode::TAX_VALIDATION_FAILED)
     end
 
-    describe "updated_product free trial" do
-      let(:membership) { create(:membership_product, user: seller, free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week) }
-
-      it "drops the trial from the retry line when the purchase would restart a lapsed membership" do
-        purchase = create(:failed_purchase, link: membership, variant_attributes: membership.tiers.to_a, error_code: PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED)
-
-        response = test_instance.send(:error_response, "The free trial isn't available with this email.", purchase:)
-
-        expect(response[:updated_product][:product][:free_trial]).to be_nil
-      end
-
-      it "keeps the trial on the retry line for any other refusal" do
-        purchase = create(:failed_purchase, link: membership, variant_attributes: membership.tiers.to_a, error_code: "generic_decline")
-
-        response = test_instance.send(:error_response, "Payment declined", purchase:)
-
-        expect(response[:updated_product][:product][:free_trial]).to eq(duration: { unit: "week", amount: 1 })
-      end
-    end
-
     describe "updated_product price for a pay-what-you-want purchase" do
       let(:pwyw_product) { create(:product, user: seller, price_cents: 10_00, customizable_price: true) }
 

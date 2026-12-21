@@ -45,6 +45,19 @@ describe("restart intent store", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps the new subscription choice on reload only for the same buyer", () => {
+    const item = { ...line("studio", { intent: "signed" }), force_new_subscription: true };
+    rememberRestartIntents(cartOf(item), sessionStorage, 1_000, "owner");
+    expect(
+      restoreRestartIntents(cartOf(line("studio")), sessionStorage, 2_000, "owner").items[0]?.force_new_subscription,
+    ).toBe(true);
+    for (const buyerId of ["other", undefined]) {
+      const restored = restoreRestartIntents(cartOf(line("studio")), sessionStorage, 2_000, buyerId);
+      expect(restored.items[0]?.force_new_subscription).toBeFalsy();
+      expect(restored.items[0]?.restart_intent).toBeUndefined();
+    }
+  });
+
   it("gives a reloaded page's membership line the intent its arrival was given", () => {
     rememberRestartIntents(cartOf(line("fqhgoy", { intent: "signed-intent" })), sessionStorage, 1_000);
 

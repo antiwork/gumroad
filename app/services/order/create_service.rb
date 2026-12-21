@@ -24,11 +24,10 @@ class Order::CreateService
   # giftee purchase that could not be created — rather than only the one the current code paths
   # produce, so that a change elsewhere cannot quietly start destroying carts. See the comment at
   # the cart-cleanup branch in `perform` for which of these are reachable today.
-  def initialize(params:, buyer: nil, manage_cookie_verifier: nil, free_trial_quote_verifier: nil)
+  def initialize(params:, buyer: nil, manage_cookie_verifier: nil)
     @params = params
     @buyer = buyer
     @manage_cookie_verifier = manage_cookie_verifier
-    @free_trial_quote_verifier = free_trial_quote_verifier
   end
 
   def perform
@@ -155,7 +154,7 @@ class Order::CreateService
             buyer_currency_quote: params[:buyer_currency_quote]
           ),
           buyer:,
-          manage_cookie_verifier:, free_trial_quote_verifier: @free_trial_quote_verifier
+          manage_cookie_verifier:
         ).perform
 
         if sca_response
@@ -249,16 +248,10 @@ class Order::CreateService
       end
     end
 
-    # Removing a refused new-customer code, and confirming the charge of a membership restart that
-    # lost its trial, happen at checkout, so the way back is offered only when the cart survived the
-    # decision above; later charge or confirm failures never bring it back.
+    # Removing a refused new-customer code happens at checkout, so the way back is offered only when
+    # the cart survived the decision above; later charge or confirm failures never bring it back.
     if cart&.alive?
-      purchase_responses.each_value do |response|
-        next unless response[:new_customer_offer_code_refused] ||
-          response[:error_code] == PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED
-
-        response[:cart_retained] = true
-      end
+      purchase_responses.each_value { _1[:cart_retained] = true if _1[:new_customer_offer_code_refused] }
     end
 
     offer_codes = offer_codes.map do |offer_code, products|
