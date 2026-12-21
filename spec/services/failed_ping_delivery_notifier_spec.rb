@@ -1,0 +1,50 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+describe FailedPingDeliveryNotifier do
+  let(:endpoint) { "https://example.com/hook?token=private" }
+  let(:seller) { create(:user, notification_endpoint: endpoint) }
+  let(:purchase) { create(:free_purchase, seller:, link: create(:product, user: seller)) }
+  let(:failure) { create(:ping_delivery, user: seller, purchase:, post_url: endpoint, response_code: 403, succeeded: false) }
+
+  it "enqueues one render for a burst of failed sales" do
+    expect do
+      3.times { described_class.notify(failure) }
+    end.to have_enqueued_mail(ContactingCreatorMailer, :failed_ping_delivery).once.with(failure.id)
+  end
+
+  it "does not notify for a successful delivery or a different endpoint" do
+    success = create(:ping_delivery, user: seller, purchase:, post_url: endpoint)
+    app_endpoint_failure = create(:ping_delivery, user: seller, purchase:, post_url: "https://app.example.com/hook", succeeded: false)
+
+    expect do
+      described_class.notify(success)
+      described_class.notify(app_endpoint_failure)
+    end.not_to have_enqueued_mail(ContactingCreatorMailer, :failed_ping_delivery)
+  end
+
+  it "clears the incident after a successful ping, so a later failure can notify again" do
+    token = described_class.claim_send(failure)
+    described_class.record_sent(failure, token)
+    key = RedisKey.failed_ping_delivery_notified(seller.id, endpoint)
+    expect($redis.get(key)).to eq(described_class::SENT)
+
+    success = create(:ping_delivery, user: seller, purchase:, post_url: endpoint)
+    described_class.reset(success)
+
+    expect($redis.exists?(key)).to be false
+    expect do
+      described_class.notify(create(:ping_delivery, user: seller, purchase:, post_url: endpoint, response_code: 403, succeeded: false))
+    end.to have_enqueued_mail(ContactingCreatorMailer, :failed_ping_delivery).once
+  end
+
+  it "does not restore a sent marker if success clears the claim during delivery" do
+    token = described_class.claim_send(failure)
+    described_class.reset(create(:ping_delivery, user: seller, purchase:, post_url: endpoint))
+
+    described_class.record_sent(failure, token)
+
+    expect($redis.exists?(RedisKey.failed_ping_delivery_notified(seller.id, endpoint))).to be false
+  end
+end
