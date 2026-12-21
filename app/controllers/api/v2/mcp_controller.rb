@@ -6,7 +6,10 @@ class Api::V2::McpController < Api::V2::BaseController
   prepend_before_action :validate_mcp_origin, :parse_rpc_body, only: :mcp
   # view_public is the access-token default scope but is absent from public_scopes, so a
   # default-scope token was rejected here before any tool's own scope check ran.
-  before_action(only: [:mcp]) { doorkeeper_authorize!(*Doorkeeper.configuration.public_scopes, :view_public) }
+  before_action(only: [:mcp]) do
+    @caller_token = doorkeeper_token
+    doorkeeper_authorize!(*Doorkeeper.configuration.public_scopes, :view_public)
+  end
 
   def status
     render json: { status: "success" }
@@ -74,6 +77,17 @@ class Api::V2::McpController < Api::V2::BaseController
   end
 
   private
+    # The ids that LogrageHelper logs for the public API, so the request log shows how much each
+    # connection sends. No token lookup here: without a bearer header it reads params, and that
+    # raises on malformed JSON.
+    def append_info_to_payload(payload)
+      super
+      return unless @caller_token
+
+      payload[:auth_user_id] = @caller_token.resource_owner_id
+      payload[:auth_token_id] = @caller_token.id
+    end
+
     def validate_mcp_origin
       origin = request.headers["Origin"]
       head :forbidden unless origin.nil? || origin == base_url

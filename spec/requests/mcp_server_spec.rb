@@ -4669,6 +4669,42 @@ describe "MCP server" do
     end
   end
 
+  context "request log" do
+    before { @token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "view_public") }
+
+    # The params of the request log line, built the way production builds them.
+    def logged_params(&)
+      events = []
+      ActiveSupport::Notifications.subscribed(->(event) { events << event }, "process_action.action_controller", &)
+      Rails.application.config.lograge.custom_options.call(events.sole)["params"]
+    end
+
+    it "names the creator and the token behind a request" do
+      params = logged_params { post_mcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }
+
+      expect(response).to be_successful
+      expect(params).to include(auth_user_id: @seller.id, auth_token_id: @token.id)
+    end
+
+    it "names them for a request that is refused, so a probing client counts too" do
+      params = logged_params { get "/muse/v1/mcp", headers: { "HOST" => DOMAIN, "Authorization" => "Bearer #{@token.token}" } }
+
+      expect(response).to have_http_status(:method_not_allowed)
+      expect(params).to include(auth_user_id: @seller.id, auth_token_id: @token.id)
+    end
+
+    it "names nobody without a token, and still reports invalid JSON as a parse error" do
+      expect(logged_params { post_mcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, token: nil) }.keys).not_to include(:auth_user_id, :auth_token_id)
+      expect(response).to have_http_status(:unauthorized)
+
+      params = logged_params { post "/muse/v1/mcp", params: "{", headers: { "HOST" => DOMAIN, "CONTENT_TYPE" => "application/json" } }
+
+      expect(response).to have_http_status(:bad_request)
+      expect(response.parsed_body).to include("error" => include("code" => -32700))
+      expect(params.keys).not_to include(:auth_user_id, :auth_token_id)
+    end
+  end
+
   context "tool failure log" do
     before do
       @token = create("doorkeeper/access_token", application: @app, resource_owner_id: @seller.id, scopes: "view_public view_profile view_sales edit_products")
