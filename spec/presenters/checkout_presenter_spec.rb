@@ -335,6 +335,23 @@ describe CheckoutPresenter do
         expect(item[:product].dig(:restart_schedule, :current_price_cents)).to eq(500)
       end
 
+      it "compares the custom price on the same tier after checkout applies the discount" do
+        product = create(:membership_product_with_preset_tiered_pricing)
+        current, higher = product.tiers.to_a
+        current.update!(customizable_price: true)
+        subscription = create(:subscription, link: product, user: @user)
+        create(:purchase, link: product, purchaser: @user, email: @user.email, subscription:,
+                          is_original_subscription_purchase: true, price_cents: 500, variant_attributes: [current])
+        product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        subscription.update!(cancelled_at: 1.hour.ago, deactivated_at: 1.hour.ago, cancelled_by_buyer: true)
+
+        props = ->(tier) do
+          @instance.checkout_props(params: { product: product.unique_permalink, option: tier.external_id, recurrence: "monthly", price: "1000" }, browser_guid:)[:add_products].sole[:product]
+        end
+        expect(props.call(current).dig(:restart_schedule, :custom_price_cents)).to eq(500)
+        expect(props.call(higher).dig(:restart_schedule, :custom_price_cents)).to be_nil
+      end
+
       it "quotes the remaining credit on a paid upgrade but no charge on a same-tier restart" do
         product = create(:membership_product_with_preset_tiered_pricing)
         current, higher = product.tiers.to_a

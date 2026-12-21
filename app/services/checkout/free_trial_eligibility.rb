@@ -42,9 +42,11 @@ class Checkout::FreeTrialEligibility
     price = selection[:price] * quantity
 
     tier = purchase.variant_attributes.first || product.default_tier
-    same_plan = tier&.external_id == selection[:option_id] && subscription.recurrence == selection[:recurrence] &&
-                purchase.quantity == quantity && (!tier&.customizable_price? || price == purchase.displayed_price_cents)
-    yield subscription, overdue, same_plan if block_given?
+    same_terms = tier&.external_id == selection[:option_id] && subscription.recurrence == selection[:recurrence] && purchase.quantity == quantity
+    same_plan = same_terms && (!tier&.customizable_price? || price == purchase.displayed_price_cents)
+    # A discount can bring a new custom price back to the member's current price.
+    custom_price = purchase.displayed_price_cents if same_terms && tier&.customizable_price? && !overdue && !subscription.in_free_trial?
+    yield subscription, overdue, same_plan, custom_price if block_given?
     return :fixed_plan_change if subscription.has_fixed_length? && !same_plan
     return :paid if overdue
     return :covered if subscription.in_free_trial? || same_plan

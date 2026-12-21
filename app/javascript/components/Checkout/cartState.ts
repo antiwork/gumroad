@@ -26,6 +26,7 @@ export type RestartSchedule = {
   plan_change_blocked?: boolean;
   has_original_discount?: boolean;
   current_price_cents?: number;
+  custom_price_cents?: number;
   change_at_renewal?: boolean;
   next_charge_at: string | null;
   last_charge_at: string | null;
@@ -217,6 +218,7 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
       saved.restart_credit_cents === item.product.restart_credit_cents &&
       saved.restart_previous_price_cents === item.product.restart_previous_price_cents &&
       saved.restart_schedule?.plan_change_blocked === item.product.restart_schedule?.plan_change_blocked &&
+      saved.restart_schedule?.custom_price_cents === item.product.restart_schedule?.custom_price_cents &&
       saved.restart_schedule?.current_price_cents === item.product.restart_schedule?.current_price_cents &&
       saved.restart_schedule?.has_original_discount === item.product.restart_schedule?.has_original_discount &&
       saved.restart_schedule?.change_at_renewal === item.product.restart_schedule?.change_at_renewal &&
@@ -306,8 +308,12 @@ export const hasUnsupportedRestartDiscount = (item: CartItem, discounted: Discou
   // A fixed plan cannot replace its original purchase to add or clear a discount.
   if (schedule?.payments_left != null)
     return !!schedule.has_original_discount || discount?.type === "code" || discount?.type === "cross-sell";
+  const deferred =
+    schedule?.custom_price_cents !== undefined
+      ? (discounted.planPrice ?? discounted.price) < schedule.custom_price_cents
+      : schedule?.change_at_renewal || discounted.withoutCharge;
   return (
-    !!(item.product.restart_schedule?.change_at_renewal || discounted.withoutCharge) &&
+    !!deferred &&
     discounted.price > 0 &&
     (discount?.type === "code" || discount?.type === "cross-sell") &&
     discount.value.duration_in_billing_cycles != null
@@ -453,7 +459,11 @@ export function getDiscountedPrice(cart: CartState, item: CartItem, sourceItem: 
     const credit = item.product.restart_credit_cents;
     if (cart.isGift || credit === undefined) return discountedPrice;
     // A free plan starts now. A cheaper paid plan starts at renewal. Neither charges today.
-    if (discountedPrice.price === 0 || discountedPrice.price < (item.product.restart_previous_price_cents ?? 0)) {
+    if (
+      discountedPrice.price === 0 ||
+      discountedPrice.price === item.product.restart_schedule?.custom_price_cents ||
+      discountedPrice.price < (item.product.restart_previous_price_cents ?? 0)
+    ) {
       return { ...discountedPrice, withoutCharge: true };
     }
     return {

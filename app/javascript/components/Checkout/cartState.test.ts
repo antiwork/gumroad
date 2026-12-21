@@ -8,6 +8,7 @@ import {
   getDiscountedPrice,
   getRenewalPrice,
   getDiscountedRestartRenewal,
+  hasUnsupportedRestartDiscount,
   noChargeToday,
   withSavedFreeTrialEligibility,
 } from "$app/components/Checkout/cartState";
@@ -157,6 +158,35 @@ describe("freeTrialChanges", () => {
     expect(quote.price).toBe(1200);
     expect(getRenewalPrice(covered, quote)).toBe(1200);
     expect(getDiscountedPrice({ ...cart, isGift: true }, covered).price).toBe(2000);
+  });
+
+  it("compares a custom price after the discount only when restarting the same plan", () => {
+    const schedule = { payments_left: null, next_charge_at: "2026-04-23T12:00:00Z", last_charge_at: null };
+    const changed = {
+      ...item,
+      product: {
+        ...product,
+        restart_credit_cents: 300,
+        restart_previous_price_cents: 1000,
+        restart_schedule: { ...schedule, custom_price_cents: 1000 },
+      },
+    };
+    const code = { ...discountConditions, type: "percent" as const, percents: 50, duration_in_billing_cycles: 1 };
+    const cart = {
+      items: [changed],
+      discountCodes: [{ code: "HALF", automatic: true, fromUrl: true, products: { product: code } }],
+    };
+    const price = getDiscountedPrice(cart, changed);
+    expect(price).toMatchObject({ price: 1000, withoutCharge: true });
+    expect(noChargeToday(changed, cart)).toBe(true);
+    expect(hasUnsupportedRestartDiscount(changed, price)).toBe(false);
+    expect(getDiscountedRestartRenewal(changed, price)).toMatchObject({ price: 1000, count: 1 });
+    expect(getDiscountedPrice({ ...cart, discountCodes: [] }, changed)).toMatchObject({ price: 1700, planPrice: 2000 });
+    const higherTier = { ...changed, product: { ...changed.product, restart_schedule: schedule } };
+    expect(getDiscountedPrice({ ...cart, items: [higherTier] }, higherTier)).toMatchObject({
+      price: 700,
+      planPrice: 1000,
+    });
   });
 
   it("uses a one-cycle code at the next payment when a restart charges nothing today", () => {

@@ -163,7 +163,7 @@ class CheckoutPresenter
     trial_quote = Checkout::FreeTrialEligibility.quote(
       product:, buyer: logged_in_user, email: buyer_email, force_new_subscription:, manage_cookie_verifier:,
       selection: cart_item.slice(:quantity, :price, :recurrence).merge(option_id:)
-    ) do |subscription, overdue, same_plan|
+    ) do |subscription, overdue, same_plan, custom_price|
       payments_left = [subscription.remaining_charges_count, 0].max if subscription.has_fixed_length?
       # An overdue plan starts its remaining payments today. Its old dates no longer apply.
       restart_schedule = {
@@ -171,6 +171,7 @@ class CheckoutPresenter
         next_charge_at: overdue || payments_left == 0 ? nil : subscription.renews_at.iso8601,
         last_charge_at: overdue ? nil : subscription.expected_final_charge_time&.iso8601,
       }
+      restart_schedule[:custom_price_cents] = custom_price if custom_price
       if same_plan && (subscription.has_fixed_length? || !product.is_tiered_membership?)
         if subscription.original_purchase.purchase_offer_code_discount.blank?
           restart_schedule[:current_price_cents] = subscription.current_subscription_price_cents(authenticated_offer_code_buyer: logged_in_user)

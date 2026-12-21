@@ -62,7 +62,7 @@ class Subscription::RestartAtCheckoutService
         price_id: params[:price_id] || subscription.price&.external_id,
         price_range: perceived_price_cents,
         perceived_price_cents: perceived_price_cents,
-        verify_restart_price: params[:restart_without_charge] || subscription.has_fixed_length?,
+        verify_restart_price: params[:restart_without_charge] || params[:restart_charge_cents].present? || subscription.has_fixed_length?,
         perceived_upgrade_price_cents: params[:restart_without_charge] ? 0 : params[:restart_charge_cents] || perceived_price_cents,
         quantity: requested_quantity || subscription.original_purchase.quantity,
         use_existing_card: use_existing_card?,
