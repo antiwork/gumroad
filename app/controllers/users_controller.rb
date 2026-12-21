@@ -343,7 +343,6 @@ class UsersController < ApplicationController
       storage_token = SecureRandom.hex(16) if Feature.active?(:custom_page_storage_bridge, user)
       iframe_src = profile_landing_src(user, "embed")
       iframe_src += "#gumroad-storage=#{storage_token}" if storage_token
-      iframe_src = ERB::Util.h(iframe_src)
       title = ERB::Util.h(user.name_or_username.to_s)
       document_title = ERB::Util.h(profile_home_title(user))
       canonical = ERB::Util.h(user.profile_url(custom_domain_url: seller_custom_domain_url).to_s)
@@ -398,12 +397,12 @@ class UsersController < ApplicationController
             #{profile_custom_html_analytics_head(user)}
             <meta name="csrf-token" content="#{CsrfTokenInjector::TOKEN_PLACEHOLDER}">
             <style>html,body{margin:0;padding:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}#{custom_html_wrapper_theme_background_css(user)}#{CUSTOM_HTML_FLASH_BANNER_CSS}</style>
-            #{custom_html_storage_wrapper_script(seller_external_id: user.external_id, token: storage_token, nonce:) if storage_token}
+            #{custom_html_storage_wrapper_script(seller_external_id: user.external_id, token: storage_token, iframe_src:, nonce:) if storage_token}
           </head>
           <body>
             <iframe
               id="gumroad-landing-frame"
-              src="#{iframe_src}"
+              src="#{ERB::Util.h(storage_token ? 'about:blank' : iframe_src)}"
               title="#{title}"
               sandbox="#{CUSTOM_HTML_SANDBOX}"
               #{'referrerpolicy="no-referrer"' if storage_token}

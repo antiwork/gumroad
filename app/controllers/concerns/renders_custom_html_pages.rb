@@ -154,20 +154,29 @@ module RendersCustomHtmlPages
   # asynchronous storage API with a per-render capability in the URL fragment;
   # the fragment never goes to the server or in an HTTP referrer. Seller scripts
   # must call this API explicitly because localStorage.getItem is synchronous.
+  STORAGE_MAX_KEYS = 32
+  STORAGE_MAX_KEY_LENGTH = 64
+  STORAGE_MAX_VALUE_LENGTH = 1024
+  STORAGE_TIMEOUT_MS = 5000
+
   STORAGE_BRIDGE_SCRIPT = <<~HTML
     <script data-cfasync="false" data-gumroad-storage-bridge>
       (function () {
-        if (window.parent === window) return;
         var match = /^#gumroad-storage=([0-9a-f]{32})$/.exec(window.location.hash);
-        if (!match) return;
-        var token = match[1];
+        var token = match ? match[1] : null;
+        if (token) {
+          try {
+            window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+          } catch (_err) {}
+        }
         function send(action, key, value) {
+          if (!token || window.parent === window) return Promise.resolve({ success: false });
           return new Promise(function (resolve) {
             var channel = new MessageChannel();
             var timer = setTimeout(function () {
               channel.port1.close();
               resolve({ success: false });
-            }, 5000);
+            }, #{STORAGE_TIMEOUT_MS});
             channel.port1.onmessage = function (e) {
               var d = e.data;
               if (!d || d.type !== "gumroad:storage:result" || d.token !== token) return;
@@ -920,13 +929,20 @@ module RendersCustomHtmlPages
     # Only this seller's opaque-origin frame can ask the trusted wrapper for a
     # small persistent value. The nonce is per wrapper response and carried in
     # the iframe fragment, so a later navigation of that frame cannot claim it.
-    def custom_html_storage_wrapper_script(seller_external_id:, token:, nonce:)
+    def custom_html_storage_wrapper_script(seller_external_id:, token:, iframe_src:, nonce:)
       prefix = ERB::Util.json_escape("gumroad:custom-page:#{seller_external_id}:".to_json)
       capability = ERB::Util.json_escape(token.to_json)
       <<~HTML
         <script nonce="#{ERB::Util.h(nonce)}" data-cfasync="false" data-gumroad-storage-wrapper>
           (function () {
             var prefix = #{prefix}, capability = #{capability};
+            var frameSrc = #{ERB::Util.json_escape(iframe_src.to_json)};
+            // A restored subframe can keep its old fragment across a Firefox
+            // reload. Set the URL after restoration with this render's token.
+            window.addEventListener("pageshow", function () {
+              var frame = document.getElementById("gumroad-landing-frame");
+              if (frame) frame.src = frameSrc;
+            });
             window.addEventListener("message", function (e) {
               var frame = document.getElementById("gumroad-landing-frame");
               if (!frame || e.source !== frame.contentWindow) return;
@@ -934,7 +950,7 @@ module RendersCustomHtmlPages
               if (!d || typeof d !== "object" || d.type !== "gumroad:storage" || d.token !== capability) return;
               if (!e.ports || e.ports.length !== 1) return;
               var result = { type: "gumroad:storage:result", token: capability, success: false };
-              if (typeof d.key === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(d.key)) {
+              if (typeof d.key === "string" && /^[A-Za-z0-9._-]{1,#{STORAGE_MAX_KEY_LENGTH}}$/.test(d.key)) {
                 try {
                   var store = window.localStorage, key = prefix + d.key;
                   if (d.action === "get") {
@@ -943,14 +959,14 @@ module RendersCustomHtmlPages
                   } else if (d.action === "remove") {
                     store.removeItem(key);
                     result.success = true;
-                  } else if (d.action === "set" && typeof d.value === "string" && d.value.length <= 1024) {
+                  } else if (d.action === "set" && typeof d.value === "string" && d.value.length <= #{STORAGE_MAX_VALUE_LENGTH}) {
                     var allowed = store.getItem(key) !== null;
                     if (!allowed) {
                       var count = 0;
                       for (var i = 0; i < store.length; i++) {
                         if ((store.key(i) || "").startsWith(prefix)) count++;
                       }
-                      allowed = count < 32;
+                      allowed = count < #{STORAGE_MAX_KEYS};
                     }
                     if (allowed) {
                       store.setItem(key, d.value);

@@ -38,12 +38,16 @@ describe "Profile custom HTML rendering", type: :request do
 
     get "http://seller.example.com/"
     expect(response.body).to match(/#gumroad-storage=[0-9a-f]{32}/)
+    expect(response.body).to include('src="about:blank"')
+    expect(response.body).to include("frame.src = frameSrc")
     expect(response.body).to include('referrerpolicy="no-referrer"')
     expect(response.body).to include("data-gumroad-storage-wrapper")
     expect(response.body).to include(%(sandbox="#{RendersCustomHtmlPages::CUSTOM_HTML_SANDBOX}"))
 
     get "http://seller.example.com/landing/embed"
     expect(response.body).to include("data-gumroad-storage-bridge")
+    expect(response.body).to include("window.history.replaceState")
+    expect(response.body).to include("window.gumroadStorage = Object.freeze")
     expect(response.headers["Content-Security-Policy"]).to eq(RendersCustomHtmlPages::CUSTOM_HTML_CSP)
   end
 
