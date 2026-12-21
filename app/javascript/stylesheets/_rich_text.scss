@@ -158,7 +158,9 @@
     border-radius: border-radius(1);
     @include bg-color(filled);
 
-    @media (min-width: 64rem) {
+    $wide-player-breakpoint: 76rem;
+
+    @media (min-width: $wide-player-breakpoint) {
       &.video-wide {
         position: relative;
         left: 50%;
@@ -180,8 +182,10 @@
       position: relative;
       aspect-ratio: 16 / 9;
 
-      &.video-playing {
-        margin-bottom: 3rem;
+      @media (min-width: $wide-player-breakpoint) {
+        &.video-playing:has(> .video-size-toggle) {
+          margin-bottom: 3rem;
+        }
       }
 
       > .video-size-toggle {
@@ -195,7 +199,7 @@
         color: white;
         font-size: 0.875rem;
 
-        @media (min-width: 76rem) {
+        @media (min-width: $wide-player-breakpoint) {
           display: block;
         }
       }
