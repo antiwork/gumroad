@@ -254,29 +254,29 @@ describe PostToIndividualPingEndpointWorker do
     end
 
     it "emails for a terminal failure at the seller's own sale endpoint" do
-      seller.update!(notification_endpoint: "http://notification.com")
+      seller.update!(notification_endpoint: "https://example.com/hook")
       allow(SsrfFilter).to receive(:post).and_return(Net::HTTPExpectationFailed.new("1.1", "417", "Expectation Failed"))
 
       expect do
-        described_class.new.perform("http://notification.com", { "a" => 1 }, Mime[:url_encoded_form].to_s, seller.id, ping)
+        described_class.new.perform("https://example.com/hook", { "a" => 1 }, Mime[:url_encoded_form].to_s, seller.id, ping)
       end.to have_enqueued_mail(ContactingCreatorMailer, :failed_ping_delivery).once
     end
 
     it "waits for the last retry before emailing about a transient failure" do
-      seller.update!(notification_endpoint: "http://notification.com")
+      seller.update!(notification_endpoint: "https://example.com/hook")
       allow(SsrfFilter).to receive(:post).and_return(Net::HTTPInternalServerError.new("1.1", "500", "Internal Server Error"))
 
       expect do
-        described_class.new.perform("http://notification.com", { "a" => 1 }, Mime[:url_encoded_form].to_s, seller.id, ping)
+        described_class.new.perform("https://example.com/hook", { "a" => 1 }, Mime[:url_encoded_form].to_s, seller.id, ping)
       end.not_to have_enqueued_mail(ContactingCreatorMailer, :failed_ping_delivery)
 
       expect do
-        described_class.new.perform("http://notification.com", { "a" => 1, "retry_count" => 3 }, Mime[:url_encoded_form].to_s, seller.id, ping)
+        described_class.new.perform("https://example.com/hook", { "a" => 1, "retry_count" => 3 }, Mime[:url_encoded_form].to_s, seller.id, ping)
       end.to have_enqueued_mail(ContactingCreatorMailer, :failed_ping_delivery).once
     end
 
     it "does not email for a failed application endpoint" do
-      seller.update!(notification_endpoint: "http://notification.com")
+      seller.update!(notification_endpoint: "https://example.com/hook")
       allow(SsrfFilter).to receive(:post).and_return(Net::HTTPExpectationFailed.new("1.1", "417", "Expectation Failed"))
 
       expect do

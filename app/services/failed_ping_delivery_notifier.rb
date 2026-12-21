@@ -51,10 +51,15 @@ class FailedPingDeliveryNotifier
   def self.reset(delivery)
     return unless eligible_success?(delivery)
 
-    $redis.del(
-      RedisKey.failed_ping_delivery_notified(delivery.user_id, delivery.post_url),
-      RedisKey.failed_ping_delivery_enqueued(delivery.user_id, delivery.post_url)
-    )
+    $redis.del(RedisKey.failed_ping_delivery_notified(delivery.user_id, delivery.post_url))
+  rescue => e
+    report(e)
+  end
+
+  def self.reset_after_test(seller, url)
+    return unless seller.notification_endpoint == url
+
+    $redis.del(RedisKey.failed_ping_delivery_notified(seller.id, url))
   rescue => e
     report(e)
   end

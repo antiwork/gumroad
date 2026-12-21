@@ -24,10 +24,12 @@ describe FailedPingDeliveryNotifier do
     end.not_to have_enqueued_mail(ContactingCreatorMailer, :failed_ping_delivery)
   end
 
-  it "clears the incident after a successful ping, so a later failure can notify again" do
+  it "clears the incident after a successful ping but keeps the hourly notice floor" do
     token = described_class.claim_send(failure)
     described_class.record_sent(failure, token)
     key = RedisKey.failed_ping_delivery_notified(seller.id, endpoint)
+    enqueued = RedisKey.failed_ping_delivery_enqueued(seller.id, endpoint)
+    $redis.set(enqueued, "queued", ex: described_class::ENQUEUE_THROTTLE.to_i)
     expect($redis.get(key)).to eq(described_class::SENT)
 
     success = create(:ping_delivery, user: seller, purchase:, post_url: endpoint)
@@ -36,7 +38,25 @@ describe FailedPingDeliveryNotifier do
     expect($redis.exists?(key)).to be false
     expect do
       described_class.notify(create(:ping_delivery, user: seller, purchase:, post_url: endpoint, response_code: 403, succeeded: false))
+    end.not_to have_enqueued_mail(ContactingCreatorMailer, :failed_ping_delivery)
+
+    $redis.del(enqueued)
+    expect do
+      described_class.notify(create(:ping_delivery, user: seller, purchase:, post_url: endpoint, response_code: 403, succeeded: false))
     end.to have_enqueued_mail(ContactingCreatorMailer, :failed_ping_delivery).once
+  end
+
+  it "rearms a repaired endpoint after a successful test without lifting the hourly floor" do
+    token = described_class.claim_send(failure)
+    described_class.record_sent(failure, token)
+    notified = RedisKey.failed_ping_delivery_notified(seller.id, endpoint)
+    enqueued = RedisKey.failed_ping_delivery_enqueued(seller.id, endpoint)
+    $redis.set(enqueued, "queued", ex: described_class::ENQUEUE_THROTTLE.to_i)
+
+    described_class.reset_after_test(seller, endpoint)
+
+    expect($redis.exists?(notified)).to be false
+    expect($redis.exists?(enqueued)).to be true
   end
 
   it "does not restore a sent marker if success clears the claim during delivery" do
