@@ -59,7 +59,7 @@ class Api::V2::SalesController < Api::V2::BaseController
 
   def index
     before = string_param(:before)
-    unless params[:before].blank? || before
+    unless params[:before].nil? || before
       return error_400("Invalid date format provided in field 'before'. Dates must be in the format YYYY-MM-DD.")
     end
     begin
@@ -69,7 +69,7 @@ class Api::V2::SalesController < Api::V2::BaseController
     end
 
     after = string_param(:after)
-    unless params[:after].blank? || after
+    unless params[:after].nil? || after
       return error_400("Invalid date format provided in field 'after'. Dates must be in the format YYYY-MM-DD.")
     end
     begin
@@ -80,15 +80,18 @@ class Api::V2::SalesController < Api::V2::BaseController
 
     filters = {}
     %i[email name license_key].each do |key|
-      next if params[key].blank?
+      next if params[key].nil?
       return error_400("Invalid #{key}.") unless params[key].is_a?(String)
 
       filters[key] = params[key].strip.presence
     end
     email, name, license_key = filters.values_at(:email, :name, :license_key)
 
-    if params[:product_id].present?
-      product_id = ObfuscateIds.decrypt(params[:product_id])
+    product_id_param = string_param(:product_id)
+    return error_400("Invalid product ID.") if !params[:product_id].nil? && product_id_param.nil?
+
+    if product_id_param.present?
+      product_id = ObfuscateIds.decrypt(product_id_param)
 
       # The de-obfuscation above will fail silently if invalid base64 string is passed.
       # Here, the user is clearly trying to scope their results to a single product,
@@ -96,9 +99,11 @@ class Api::V2::SalesController < Api::V2::BaseController
       return error_400("Invalid product ID.") if product_id.nil?
     end
 
-    if params[:order_id].present?
-      order_id = scalar_param(:order_id)
-      return error_400("Invalid order ID.") if order_id.nil? || order_id.to_i.to_s != order_id.to_s
+    order_id = scalar_param(:order_id)
+    return error_400("Invalid order ID.") if !params[:order_id].nil? && order_id.nil?
+
+    if order_id.present?
+      return error_400("Invalid order ID.") if order_id.to_i.to_s != order_id.to_s
 
       purchase_id = ObfuscateIds.decrypt_numeric(order_id.to_i)
     end
@@ -123,10 +128,10 @@ class Api::V2::SalesController < Api::V2::BaseController
       return
     end
 
-    if params[:page_key].present?
-      page_key = string_param(:page_key)
-      return error_400("Invalid page_key.") unless page_key
+    page_key = string_param(:page_key)
+    return error_400("Invalid page_key.") if !params[:page_key].nil? && page_key.nil?
 
+    if page_key.present?
       begin
         last_purchase_created_at, last_purchase_id = decode_page_key(page_key)
       rescue ArgumentError
@@ -269,7 +274,7 @@ class Api::V2::SalesController < Api::V2::BaseController
   end
 
   private
-    # Nested or repeated params (`?after[]=x`) arrive as Array/Parameters; treat them as absent.
+    # Empty collections are blank in Rails. Validate the type before skipping blank filters.
     def string_param(key)
       value = params[key]
       value if value.is_a?(String)
