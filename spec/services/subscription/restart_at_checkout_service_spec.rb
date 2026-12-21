@@ -150,6 +150,24 @@ describe Subscription::RestartAtCheckoutService do
         )
       end
 
+      it "restarts a fixed-length membership when checkout quoted no restart price" do
+        subscription.update!(charge_occurrence_count: 4)
+        checkout_params = base_params.deep_merge(purchase: { perceived_price_cents: subscription.current_subscription_price_cents })
+
+        transformed_params = described_class.new(subscription:, product:, params: checkout_params, buyer:).send(:updater_service_params)
+
+        expect(transformed_params).not_to have_key(:verify_restart_price)
+      end
+
+      it "checks a quoted restart price on a fixed-length membership" do
+        subscription.update!(charge_occurrence_count: 4)
+        checkout_params = base_params.merge(restart_without_charge: true)
+
+        transformed_params = described_class.new(subscription:, product:, params: checkout_params, buyer:).send(:updater_service_params)
+
+        expect(transformed_params).to include(verify_restart_price: true, perceived_upgrade_price_cents: 0)
+      end
+
       it "does not save the tax country election" do
         checkout_params = base_params.deep_merge(purchase: { perceived_price_cents: 500, sales_tax_country_code_election: "FR" })
 
@@ -799,6 +817,30 @@ describe Subscription::RestartAtCheckoutService do
 
           expect(result).to include(success: true)
           expect(subscription.original_purchase.reload).to have_attributes(country: "Germany", zip_code: "10115")
+        end
+      end
+
+      context "when a fixed-length membership on a product without a trial restarts at checkout" do
+        let(:product) { create(:membership_product, user: seller, price_cents: 500) }
+        let!(:subscription) do
+          create(:subscription, link: product, user: buyer, charge_occurrence_count: 4).tap do |subscription|
+            create(:purchase, link: product, purchaser: buyer, email:, subscription:, is_original_subscription_purchase: true,
+                              price_cents: 500, variant_attributes: product.tiers.to_a)
+            subscription.update!(cancelled_at: 1.day.ago, cancelled_by_buyer: true, deactivated_at: 1.day.ago)
+          end
+        end
+
+        before do
+          allow_any_instance_of(Subscription::UpdaterService).to receive(:charge_user!).and_return(success: true)
+        end
+
+        it "restarts at the list price checkout showed" do
+          checkout_params = base_params.deep_merge(purchase: { perceived_price_cents: 500 })
+
+          result = described_class.new(subscription:, product:, params: checkout_params, buyer:).perform
+
+          expect(result).to include(success: true)
+          expect(subscription.reload).to be_alive
         end
       end
 

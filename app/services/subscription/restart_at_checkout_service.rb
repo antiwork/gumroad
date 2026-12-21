@@ -62,7 +62,9 @@ class Subscription::RestartAtCheckoutService
         price_id: params[:price_id] || subscription.price&.external_id,
         price_range: perceived_price_cents,
         perceived_price_cents: perceived_price_cents,
-        verify_restart_price: params[:restart_without_charge] || params[:restart_charge_cents].present? || subscription.has_fixed_length?,
+        # Checkout quotes a restart price only for a trial product. Without that quote it shows the list price,
+        # so the updater must not check the kept fixed price or a $0 restart against it.
+        verify_restart_price: params[:restart_without_charge] || params[:restart_charge_cents].present?,
         perceived_upgrade_price_cents: params[:restart_without_charge] ? 0 : params[:restart_charge_cents] || perceived_price_cents,
         quantity: requested_quantity || subscription.original_purchase.quantity,
         use_existing_card: use_existing_card?,
