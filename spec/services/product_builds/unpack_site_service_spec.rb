@@ -444,8 +444,9 @@ describe ProductBuilds::UnpackSiteService do
         bytes = zip_bytes({ "index.html" => SecureRandom.bytes(1.megabyte), "assets/a.js" => "a", "assets/b.js" => "b" })
         s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: point_entries_at_first_local_header(bytes, 2))
 
-        expect { described_class.perform(build) }.to raise_error(described_class::UnpackError, /reads more of its own bytes/)
-        expect(build.reload.site_unpack_error).to match(/reads more of its own bytes/)
+        # rubyzip 3 rejects the mismatched local header before exhausting the read budget.
+        expect { described_class.perform(build) }.to raise_error(described_class::UnpackError, /reads more of its own bytes|could not be read/)
+        expect(build.reload.site_unpack_error).to match(/reads more of its own bytes|could not be read/)
         expect(site_keys).to be_empty
       end
 
@@ -536,7 +537,7 @@ describe ProductBuilds::UnpackSiteService do
         tail = described_class::ZIP64_EOCD_LOCATOR_SIGNATURE + ("\0" * 16) + described_class::ZIP64_EOCD_SIGNATURE +
                [44, 45, 45, 0, 0, 1, 1, 0, cdir_offset].pack("Q<vvVVQ<Q<Q<Q<")
         s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: base[0, eocd_at + 20] + [tail.bytesize].pack("v") + tail)
-        expect(ErrorNotifier).to receive(:notify).with(an_instance_of(TypeError))
+        expect(ErrorNotifier).not_to receive(:notify)
 
         expect { described_class.perform(build) }.to raise_error(described_class::UnpackError, /could not be read/)
         expect(build.reload.site_unpack_error).to match(/could not be read/)

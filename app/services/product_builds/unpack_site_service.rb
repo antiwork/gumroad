@@ -34,6 +34,8 @@ class ProductBuilds::UnpackSiteService
   # rejected instead of opened.
   CENTRAL_DIRECTORY_ENTRY_SIGNATURE = "PK\x01\x02".b
   CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE = 46
+  LOCAL_ENTRY_SIGNATURE = "PK\x03\x04".b
+  LOCAL_ENTRY_FIXED_SIZE = 30
   EOCD_SIGNATURE = "PK\x05\x06".b
   ZIP64_EOCD_SIGNATURE = "PK\x06\x06".b
   ZIP64_EOCD_LOCATOR_SIGNATURE = "PK\x06\x07".b
@@ -240,7 +242,9 @@ class ProductBuilds::UnpackSiteService
       file.seek([file.size - EOCD_SEARCH_WINDOW, 0].max)
       tail = file.read
 
-      if tail.include?(ZIP64_EOCD_SIGNATURE) && tail.include?(ZIP64_EOCD_LOCATOR_SIGNATURE) && (zip64 = tail.rindex(ZIP64_EOCD_SIGNATURE))
+      if tail.include?(ZIP64_EOCD_SIGNATURE) && (locator = tail.rindex(ZIP64_EOCD_LOCATOR_SIGNATURE)) && (zip64 = tail.rindex(ZIP64_EOCD_SIGNATURE))
+        raise UnpackError, UNREADABLE_ARCHIVE if locator < zip64 + 56
+
         return { offset: tail[zip64 + 48, 8]&.unpack1("Q<"), entries: tail[zip64 + 32, 8]&.unpack1("Q<") }
       end
 
@@ -270,10 +274,49 @@ class ProductBuilds::UnpackSiteService
         raise UnpackError, "The zip has more entries than a build may hold." if entries > max_archive_entries
         raise UnpackError, "The zip's entry names and folders take up more room than a build may hold." if metadata_bytes > ARCHIVE_METADATA_BYTE_BUDGET
 
-        file.seek(record_size - CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE, IO::SEEK_CUR)
+        name = file.read(name_length)
+        extra = file.read(extra_length)
+        file.seek(comment_length, IO::SEEK_CUR)
+        raise UnpackError, UNREADABLE_ARCHIVE if name&.bytesize != name_length || extra&.bytesize != extra_length
+
+        # rubyzip 3 normalizes backslashes and accepts truncated extra fields, so validate the
+        # bytes from both headers before giving the seller's archive to it.
+        normalize_entry_name(name)
+        check_extra_fields(extra)
+        check_local_entry(file, header[42, 4].unpack1("V"))
       end
 
       entries
+    end
+
+    def check_extra_fields(extra)
+      offset = 0
+      while offset < extra.bytesize
+        raise UnpackError, UNREADABLE_ARCHIVE if offset + 4 > extra.bytesize
+
+        length = extra[offset + 2, 2].unpack1("v")
+        offset += 4 + length
+        raise UnpackError, UNREADABLE_ARCHIVE if offset > extra.bytesize
+      end
+    end
+
+    def check_local_entry(file, offset)
+      directory_position = file.pos
+      raise UnpackError, UNREADABLE_ARCHIVE if offset >= file.size || offset + LOCAL_ENTRY_FIXED_SIZE > file.size
+
+      file.seek(offset)
+      header = file.read(LOCAL_ENTRY_FIXED_SIZE)
+      raise UnpackError, UNREADABLE_ARCHIVE unless header&.start_with?(LOCAL_ENTRY_SIGNATURE)
+
+      name_length, extra_length = header[26, 4].unpack("vv")
+      raise UnpackError, UNREADABLE_ARCHIVE if file.pos + name_length + extra_length > file.size
+
+      name = file.read(name_length)
+      extra = file.read(extra_length)
+      normalize_entry_name(name)
+      check_extra_fields(extra)
+    ensure
+      file.seek(directory_position) if directory_position
     end
 
     # Copies one entry into the build's site prefix, stopping as soon as it passes the bytes left in
