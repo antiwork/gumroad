@@ -28,7 +28,7 @@ describe TemporalClient do
     it "gives up when the server doesn't answer in time, which the RPC timeout can't do while connecting" do
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-      expect { described_class.call(timeout: 0.1) { sleep 2 } }.to raise_error(described_class::Unavailable)
+      expect { described_class.call(timeout: 0.1) { sleep 2 } }.to raise_error(described_class::TimedOut)
       expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 1
     end
 
@@ -36,7 +36,13 @@ describe TemporalClient do
       unavailable = Temporalio::Error::RPCError.new("down", code: Temporalio::Error::RPCError::Code::UNAVAILABLE, raw_grpc_status: nil)
 
       expect { described_class.call(timeout: 1) { raise Temporalio::Internal::Bridge::Error, "Failed client connect" } }.to raise_error(described_class::Unavailable)
-      expect { described_class.call(timeout: 1) { raise unavailable } }.to raise_error(described_class::Unavailable)
+      expect { described_class.call(timeout: 1) { raise unavailable } }.to raise_error(described_class::Unavailable) { expect(_1).not_to be_a(described_class::TimedOut) }
+    end
+
+    it "reports a call that ran out of time as timed out, since the server may still have acted on it" do
+      deadline = Temporalio::Error::RPCError.new("deadline", code: Temporalio::Error::RPCError::Code::DEADLINE_EXCEEDED, raw_grpc_status: nil)
+
+      expect { described_class.call(timeout: 1) { raise deadline } }.to raise_error(described_class::TimedOut)
     end
 
     it "lets other server errors through" do

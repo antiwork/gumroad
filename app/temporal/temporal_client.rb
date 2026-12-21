@@ -24,6 +24,8 @@ module TemporalClient
   end
 
   class Unavailable < StandardError; end
+  # No answer in time: the server may still have acted on the request.
+  class TimedOut < Unavailable; end
   # What a call can raise for a server-side reason; callers that must not fail on Temporal rescue these.
   ERRORS = [Unavailable, Temporalio::Error].freeze
 
@@ -34,14 +36,15 @@ module TemporalClient
     thread.report_on_exception = false
     unless thread.join(timeout.to_f)
       thread.kill
-      raise Unavailable, "no answer within #{timeout.to_f}s"
+      raise TimedOut, "no answer within #{timeout.to_f}s"
     end
 
     thread.value
   rescue Temporalio::Internal::Bridge::Error => e
     raise Unavailable, e.message
   rescue Temporalio::Error::RPCError => e
-    raise unless [Temporalio::Error::RPCError::Code::UNAVAILABLE, Temporalio::Error::RPCError::Code::DEADLINE_EXCEEDED].include?(e.code)
+    raise TimedOut, e.message if e.code == Temporalio::Error::RPCError::Code::DEADLINE_EXCEEDED
+    raise unless e.code == Temporalio::Error::RPCError::Code::UNAVAILABLE
 
     raise Unavailable, e.message
   end

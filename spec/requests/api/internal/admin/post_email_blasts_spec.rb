@@ -128,8 +128,48 @@ describe "Post email blasts admin API", type: :request do
       post path, params: { reason: "override" }, headers:, as: :json
 
       expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("wake_confirmed" => true)
       expect(client).to have_received(:signal_with_start_workflow).once
       expect(SendPostBlastEmailsJob.jobs).to be_empty
+    end
+
+    it "keeps the decision when the wake times out, since the workflow may already be sending on it" do
+      allow(client).to receive(:signal_with_start_workflow)
+        .and_raise(Temporalio::Error::RPCError.new("deadline", code: Temporalio::Error::RPCError::Code::DEADLINE_EXCEEDED, raw_grpc_status: nil))
+
+      post path, params: { reason: "override" }, headers:, as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("success" => true, "wake_confirmed" => false)
+      expect($redis.get(RedisKey.blast_quota_admitted(blast.id))).to be_present
+      expect(seller.comments.count).to eq(1)
+    end
+
+    it "sends the wake again when staff retry after one timed out, keeping the first decision" do
+      calls = 0
+      allow(client).to receive(:signal_with_start_workflow) do
+        calls += 1
+        raise Temporalio::Error::RPCError.new("deadline", code: Temporalio::Error::RPCError::Code::DEADLINE_EXCEEDED, raw_grpc_status: nil) if calls == 1
+      end
+      post path, params: { reason: "override" }, headers:, as: :json
+      decision = $redis.get(RedisKey.blast_quota_admitted(blast.id))
+
+      post path, params: { reason: "override, again" }, headers:, as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("wake_confirmed" => true)
+      expect(calls).to eq(2)
+      expect($redis.get(RedisKey.blast_quota_admitted(blast.id))).to eq(decision)
+    end
+
+    it "refuses once the workflow has admitted the blast" do
+      $redis.set(RedisKey.blast_quota_admitted(blast.id), Time.current.utc.iso8601)
+      $redis.del(RedisKey.blast_quota_deferred_until(blast.id))
+
+      post path, params: { reason: "override" }, headers:, as: :json
+
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["message"]).to include("not waiting for the daily limit")
     end
 
     it "changes nothing when Temporal doesn't take the wake, so the override can be tried again" do

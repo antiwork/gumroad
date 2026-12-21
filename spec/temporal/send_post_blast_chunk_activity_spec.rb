@@ -120,6 +120,84 @@ describe SendPostBlastChunkActivity, :freeze_time do
     end
   end
 
+  describe "the chunk claim" do
+    let(:activity) { described_class.new }
+    let(:claim_key) { RedisKey.temporal_blast_chunk_claim(blast.id, 0) }
+
+    after { $redis.del(claim_key) }
+
+    it "waits, sending nothing, while an earlier attempt still holds the chunk" do
+      $redis.set(claim_key, "earlier attempt")
+      allow(activity).to receive(:sleep) do
+        expect(emailed).to be_empty
+        $redis.del(claim_key)
+      end
+
+      send_chunk(0, 3, activity:)
+
+      expect(activity).to have_received(:sleep).with(described_class::HOLD_POLL_INTERVAL).once
+      expect(emailed).to match_array(followers.map(&:email))
+      expect($redis.exists?(claim_key)).to eq(false)
+    end
+
+    context "with several provider calls to a batch" do
+      before do
+        $redis.set(RedisKey.blast_recipients_slice_size, 3)
+        allow(PostEmailApi).to receive(:max_recipients_for).and_return(1)
+      end
+
+      it "stops before the next provider call once another attempt took the chunk" do
+        allow(activity).to receive(:deliver_provider_slice).and_wrap_original do |method, **kwargs|
+          method.call(**kwargs).tap { $redis.set(claim_key, "later attempt") }
+        end
+
+        expect { send_chunk(0, 3, activity:) }.to raise_error(Temporalio::Error::ApplicationError) { expect(_1.type).to eq("PostBlastChunkClaimLost") }
+        expect(emailed.size).to eq(1)
+        expect($redis.get(claim_key)).to eq("later attempt")
+      end
+
+      it "takes back a claim that lapsed with nobody else taking it" do
+        allow(activity).to receive(:deliver_provider_slice).and_wrap_original do |method, **kwargs|
+          method.call(**kwargs).tap { $redis.del(claim_key) }
+        end
+
+        send_chunk(0, 3, activity:)
+
+        expect(emailed).to match_array(followers.map(&:email))
+      end
+
+      it "stops before the next provider call once the chunk is canceled" do
+        cancellation, cancel = Temporalio::Cancellation.new
+        allow(activity).to receive(:deliver_provider_slice).and_wrap_original do |method, **kwargs|
+          method.call(**kwargs).tap { cancel.call }
+        end
+
+        expect { send_chunk(0, 3, activity:, cancellation:) }.to raise_error(Temporalio::Error::CanceledError)
+        expect(emailed.size).to eq(1)
+      end
+    end
+  end
+
+  it "resolves the post's audience filters only once it may send" do
+    calls = []
+    $redis.set(RedisKey.temporal_post_blasts_paused, 1)
+    activity = described_class.new
+    allow(activity).to receive(:sleep) do
+      calls << :held
+      $redis.del(RedisKey.temporal_post_blasts_paused)
+    end
+    allow_any_instance_of(Installment).to receive(:audience_members_filter_params).and_wrap_original do |method|
+      calls << :filters
+      method.call
+    end
+
+    send_chunk(0, 3, activity:)
+
+    expect(calls.first(2)).to eq([:held, :filters])
+  ensure
+    $redis.del(RedisKey.temporal_post_blasts_paused)
+  end
+
   describe described_class::ReplicaLagCheck do
     subject(:check) { described_class.new }
 

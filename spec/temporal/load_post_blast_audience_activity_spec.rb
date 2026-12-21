@@ -37,6 +37,17 @@ describe LoadPostBlastAudienceActivity, :freeze_time do
     expect(load_audience).to include("recipient_count" => 2)
   end
 
+  it "keeps the list another attempt published while this one was loading, since chunks read it by position" do
+    send_list_key = RedisKey.blast_send_list(blast.id)
+    allow_any_instance_of(described_class).to receive(:load_recipients).and_wrap_original do |method|
+      method.call.tap { $redis.rpush(send_list_key, [11, 12]) }
+    end
+
+    expect(load_audience).to include("recipient_count" => 2)
+    expect(send_list).to eq([11, 12])
+    expect($redis.scan_each(match: "#{send_list_key}:tmp:*").to_a).to be_empty
+  end
+
   it "stores nothing when everyone in the audience was already emailed" do
     followers.each { SentPostEmail.create!(post:, email: _1.email) }
 

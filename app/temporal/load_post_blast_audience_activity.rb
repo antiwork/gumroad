@@ -19,14 +19,20 @@ class LoadPostBlastAudienceActivity < Temporalio::Activity::Definition
     recipient_count = $redis.llen(send_list_key)
     if recipient_count.zero?
       TemporalHeartbeat.during { raise_ended("its audience fell below the behavior floor") unless load_recipients }
-      # Renamed into place whole, like the audience snapshot: a partial list would read as the full one.
-      write_audience_snapshot(send_list_key, @members)
-      recipient_count = @members.size
+      recipient_count = publish_send_list
     end
     { "recipient_count" => recipient_count, "chunk_size" => chunk_size }
   end
 
   private
+    # Written like the audience snapshot, so a partial list never reads as the full one. An attempt the
+    # server gave up on can still be loading after its retry published a list and chunks started reading
+    # it by position, so the first list in place stays.
+    def publish_send_list
+      write_audience_snapshot(send_list_key, @members, replace: false)
+      $redis.llen(send_list_key)
+    end
+
     # The Sidekiq path's slice-size key, so one setting sizes both.
     def chunk_size
       ($redis.get(RedisKey.blast_child_slice_size) || SendPostBlastEmailsJob::CHILD_SLICE_SIZE).to_i.clamp(1..1_000_000)

@@ -213,16 +213,28 @@ module PostBlastPreparation
     # leave a partial list there — that would make a retry send to a fraction of the
     # audience and mark the blast completed. With the rename, the real key either
     # doesn't exist (retry re-runs the filter) or is complete with its TTL already set.
-    def write_audience_snapshot(snapshot_key, members)
+    # replace: false keeps a list another attempt already put in place.
+    def write_audience_snapshot(snapshot_key, members, replace: true)
       return if members.empty?
 
-      tmp_key = "#{snapshot_key}:tmp"
-      $redis.del(tmp_key)
-      members.each_slice(REDIS_WRITE_SLICE_SIZE) do |slice|
-        $redis.rpush(tmp_key, slice.map(&:id))
+      write_then_rename(snapshot_key, members.map(&:id), :rpush, replace:)
+    end
+
+    # Each write has its own temporary key, so attempts writing at once can't mix their slices, and
+    # every slice sets its TTL, so a writer killed midway leaves nothing behind for long.
+    def write_then_rename(key, values, command, replace: true)
+      tmp_key = "#{key}:tmp:#{SecureRandom.uuid}"
+      values.each_slice(REDIS_WRITE_SLICE_SIZE) do |slice|
+        $redis.pipelined do |pipeline|
+          pipeline.public_send(command, tmp_key, slice)
+          pipeline.expire(tmp_key, AUDIENCE_SNAPSHOT_TTL.to_i)
+        end
       end
-      $redis.expire(tmp_key, AUDIENCE_SNAPSHOT_TTL.to_i)
-      $redis.rename(tmp_key, snapshot_key)
+      if replace
+        $redis.rename(tmp_key, key)
+      elsif !$redis.renamenx(tmp_key, key)
+        $redis.del(tmp_key)
+      end
     end
 
     # Recipient emails for a resend blast. Checkpointed in Redis by blast id — the open-tracking
@@ -255,13 +267,7 @@ module PostBlastPreparation
     def write_resend_checkpoint(checkpoint_key, emails)
       return if emails.empty?
 
-      tmp_key = "#{checkpoint_key}:tmp"
-      $redis.del(tmp_key)
-      emails.each_slice(REDIS_WRITE_SLICE_SIZE) do |slice|
-        $redis.sadd(tmp_key, slice)
-      end
-      $redis.expire(tmp_key, AUDIENCE_SNAPSHOT_TTL.to_i)
-      $redis.rename(tmp_key, checkpoint_key)
+      write_then_rename(checkpoint_key, emails, :sadd)
     end
 
     # A blank-email member reaches the provider slice and raises there, and every retry re-reads

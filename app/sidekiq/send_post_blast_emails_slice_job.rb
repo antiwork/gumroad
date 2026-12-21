@@ -49,18 +49,6 @@ class SendPostBlastEmailsSliceJob
     CHUNK_LOAD_TIMEOUT = 20.minutes
     # Wait this long past a held claim's expiry before looking again.
     CLAIM_RECHECK_SLACK = 1.minute
-    RELEASE_CHUNK_CLAIM_IF_HELD = <<~LUA
-      if redis.call("GET", KEYS[1]) == ARGV[1] then
-        return redis.call("DEL", KEYS[1])
-      end
-      return 0
-    LUA
-    RENEW_CHUNK_CLAIM_IF_HELD = <<~LUA
-      if redis.call("GET", KEYS[1]) == ARGV[1] then
-        return redis.call("EXPIRE", KEYS[1], ARGV[2])
-      end
-      return 0
-    LUA
 
     def active_partition?(partition_key)
       $redis.get(RedisKey.blast_active_slice_partition(@blast.id)) == partition_key
@@ -91,6 +79,8 @@ class SendPostBlastEmailsSliceJob
 
       raise "slice claim was lost for blast #{@blast.id}"
     end
+
+    def before_provider_call = renew_chunk_claim!
 
     def release_chunk_claim(_partition_key, _chunk_index)
       $redis.eval(RELEASE_CHUNK_CLAIM_IF_HELD, keys: [@chunk_claim_key], argv: [@chunk_claim_token])

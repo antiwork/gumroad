@@ -36,6 +36,20 @@ module PostBlastSending
     return 0
   LUA
 
+  # A sender's claim on its chunk, held by a random token, so only the holder renews or releases it.
+  RELEASE_CHUNK_CLAIM_IF_HELD = <<~LUA
+    if redis.call("GET", KEYS[1]) == ARGV[1] then
+      return redis.call("DEL", KEYS[1])
+    end
+    return 0
+  LUA
+  RENEW_CHUNK_CLAIM_IF_HELD = <<~LUA
+    if redis.call("GET", KEYS[1]) == ARGV[1] then
+      return redis.call("EXPIRE", KEYS[1], ARGV[2])
+    end
+    return 0
+  LUA
+
   # Same IN-list bound as PostBlastPreparation::REVALIDATION_SLICE_SIZE: past a few
   # thousand entries MySQL silently abandons the indexed plan, and the parent's first
   # attempt passes its full (six-figure) audience through here.
@@ -97,7 +111,6 @@ module PostBlastSending
   # blast completes short with no signal. A kill between acceptance and the write costs at most
   # one duplicate provider slice, which is visible and bounded.
   def send_provider_slice(provider:, members:, cache:)
-    renew_chunk_claim! if respond_to?(:renew_chunk_claim!, true)
     # Skipped first: a recipient an earlier execution already charged and recorded must not be
     # sent to or charged twice. The count is then taken BEFORE the sent-row filter, because an
     # execution is charged for every member the published count still holds — including one whose
@@ -132,6 +145,7 @@ module PostBlastSending
   # Renders these members, hands them to the provider and records the ones it took, before any further call.
   # Returns the members the handoff withheld, or nil once the newsletter retired.
   def hand_off_members(provider:, members:, cache:)
+    before_provider_call
     withheld_emails = Set.new
     begin
       deliver_provider_slice(provider:, recipients: prepare_recipients(members), cache:, on_withheld: ->(withheld) { withheld_emails.merge(withheld.pluck(:email)) })
@@ -327,7 +341,7 @@ module PostBlastSending
                     RedisKey.blast_pending_recipients(@blast.id), RedisKey.blast_done_slices(@blast.id),
                     RedisKey.blast_active_slice_partition(@blast.id), partition_chunks_key,
                     RedisKey.blast_quota_deferred_until(@blast.id), (RedisKey.blast_quota_admitted(@blast.id) unless keep_quota_decision),
-                    RedisKey.blast_skipped_emails(@blast.id), RedisKey.blast_send_list(@blast.id), "#{RedisKey.blast_send_list(@blast.id)}:tmp"].compact)
+                    RedisKey.blast_skipped_emails(@blast.id), RedisKey.blast_send_list(@blast.id)].compact)
   end
 
   # Re-checked right before each provider call: the chunk-level filter ran once at the start
@@ -472,6 +486,9 @@ module PostBlastSending
     return @has_files if defined?(@has_files)
     @has_files = @post.has_files?
   end
+
+  # Runs right before every provider call. A sender that fences its chunk with a claim renews it here.
+  def before_provider_call; end
 
   def product
     @post.link if @post.product_type? || @post.variant_type?

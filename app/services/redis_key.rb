@@ -48,6 +48,7 @@ class RedisKey
     def blast_send_list(blast_id) = "blast:#{blast_id}:send_list"
     def temporal_down = "temporal:down"
     def temporal_post_blasts_paused = "temporal:post_blasts:paused"
+    def temporal_blast_chunk_claim(blast_id, offset) = "blast:#{blast_id}:temporal_chunk_claim:#{offset}"
     def blast_pending_recipients(blast_id) = "blast:#{blast_id}:pending_recipients"
     def blast_quota_deferred_until(blast_id) = "blast:#{blast_id}:quota_deferred_until"
     def blast_quota_admitted(blast_id) = "blast:#{blast_id}:quota_admitted"

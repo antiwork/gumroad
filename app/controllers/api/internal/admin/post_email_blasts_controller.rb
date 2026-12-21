@@ -25,6 +25,7 @@ class Api::Internal::Admin::PostEmailBlastsController < Api::Internal::Admin::Ba
         blast_id: blast.id,
         user_id: seller.external_id,
         removed_scheduled_copies: result[:removed_scheduled_copies],
+        wake_confirmed: result[:wake_confirmed],
         comment_id: comment.id
       }
     rescue PostBlastQuotaOverride::NotOverridable => e
