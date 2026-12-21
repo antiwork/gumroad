@@ -47,6 +47,15 @@ describe Subscription::RestartAtCheckoutService do
         )
       end
 
+      it "keeps the membership cancelled when the PayPal session expires" do
+        params = base_params.merge(braintree_transient_customer_store_key: SecureRandom.hex)
+
+        result = described_class.new(subscription:, product:, params:, buyer:).perform
+
+        expect(result).to include(success: false, error_message: "We couldn't verify your payment details. Try again or use a different payment method.")
+        expect(subscription.reload).not_to be_alive
+      end
+
       it "delegates to Subscription::UpdaterService with transformed params" do
         updater_service = instance_double(Subscription::UpdaterService)
         expect(Subscription::UpdaterService).to receive(:new).with(

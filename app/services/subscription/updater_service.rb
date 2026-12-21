@@ -406,6 +406,9 @@ class Subscription::UpdaterService
       elsif !chargeable.present?
         "We couldn't charge your card. Try again or use a different card."
       end
+    rescue ChargeProcessorError => e
+      logger.info("SubscriptionUpdater: Could not build payment method for subscription #{subscription.external_id}: #{e.class}")
+      "We couldn't verify your payment details. Try again or use a different payment method."
     end
 
     def validate_indian_card_mandate!(credit_card)
