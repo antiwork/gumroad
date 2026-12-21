@@ -604,6 +604,9 @@ type Action =
 // Display-ready recap of what the buyer is about to pay, supplied by the checkout summary (which owns
 // currency formatting). A null `amount` means no amount is settled yet, so the button keeps its plain label;
 // a null line `price` is pending for the same reason.
+// The quote on screen is the one a charge would use: loaded, and for the payment setup of this cart.
+export const hasSettledQuote = (state: State) => state.surcharges.type === "loaded" && !state.checkoutPaymentStale;
+
 export type PayRecap = { amount: string | null; paidLines: { name: string; price: string | null }[] };
 export const PayRecapContext = React.createContext<PayRecap | null>(null);
 

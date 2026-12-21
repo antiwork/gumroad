@@ -42,6 +42,8 @@ import {
   convertToUSD,
   CrossSell,
   findCartItem,
+  freeTrialChanges,
+  freeTrialLineKey,
   getDiscountedPrice,
   withSavedFreeTrialEligibility,
   type ProductToAdd,
@@ -59,6 +61,7 @@ import {
   useCheckoutStyle,
 } from "$app/components/Checkout/checkoutTheme";
 import { CrossSellModal } from "$app/components/Checkout/CrossSellModal";
+import { FreeTrialRestartConfirmation } from "$app/components/Checkout/FreeTrialRestartConfirmation";
 import { computeInitialCheckout, type InitialCheckout } from "$app/components/Checkout/initialCheckout";
 import {
   BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE,
@@ -544,6 +547,21 @@ const CheckoutIndexPage = () => {
     productNames: string[];
   } | null>(null);
 
+  // Lines whose free trial a quote withdrew after the buyer had seen it, and that they have not
+  // yet agreed to pay for. A line the server priced without a trial at load is never in here.
+  const unconfirmedTrialRestartsRef = React.useRef(new Set<string>());
+  const trialRestartConfirmedRef = React.useRef(false);
+  const [trialRestartConfirmation, setTrialRestartConfirmation] = React.useState<{
+    keys: string[];
+    productNames: string[];
+  } | null>(null);
+  const unconfirmedTrialRestarts = (cart: CartState) =>
+    isGift
+      ? []
+      : cart.items.filter(
+          (item) => item.product.free_trial === null && unconfirmedTrialRestartsRef.current.has(freeTrialLineKey(item)),
+        );
+
   // The cart stays editable while the charge request is in flight — the Edit and Remove
   // controls in the cart rows are not disabled during processing — so the buyer can change a
   // quantity, an option, or a pay-what-you-want price, or drop an item entirely, between
@@ -571,6 +589,15 @@ const CheckoutIndexPage = () => {
     if (state.status.type !== "finished") return;
     if (isTipSuspiciouslyLarge(state) && !largeTipConfirmedRef.current) {
       setShowLargeTipConfirmation(true);
+      dispatch({ type: "set-awaiting-buyer-confirmation", awaiting: true });
+      return;
+    }
+    const trialRestarts = unconfirmedTrialRestarts(cartForm.data.cart);
+    if (trialRestarts.length > 0) {
+      setTrialRestartConfirmation({
+        keys: trialRestarts.map(freeTrialLineKey),
+        productNames: trialRestarts.map((item) => item.product.name),
+      });
       dispatch({ type: "set-awaiting-buyer-confirmation", awaiting: true });
       return;
     }
@@ -953,6 +980,18 @@ const CheckoutIndexPage = () => {
   React.useEffect(() => {
     largeTipConfirmedRef.current = false;
   }, [state.tip]);
+  React.useEffect(() => {
+    if (!trialRestartConfirmedRef.current) return;
+    trialRestartConfirmedRef.current = false;
+    if (state.status.type === "finished") void pay();
+  }, [trialRestartConfirmation]);
+  // The trial came back (or the line left) while the question was open: the amount it asked
+  // about is no longer the one due, so the buyer returns to the form rather than confirming it.
+  React.useEffect(() => {
+    if (trialRestartConfirmation === null || unconfirmedTrialRestarts(cartForm.data.cart).length > 0) return;
+    setTrialRestartConfirmation(null);
+    dispatch({ type: "cancel" });
+  }, [cartForm.data.cart, isGift]);
 
   // A save can finish without delivering a recomputed configuration (dropped connection, timeout,
   // 500). The hold on Pay is NOT released in that case — see checkoutPaymentRefresh for why a lost
@@ -1062,6 +1101,10 @@ const CheckoutIndexPage = () => {
           const trialCart = saved
             ? withSavedFreeTrialEligibility(currentCartRef.current, saved)
             : currentCartRef.current;
+          // A new trial answer for a line ends whatever the buyer confirmed for the last one.
+          const trialChanges = freeTrialChanges(currentCartRef.current, trialCart);
+          for (const key of trialChanges.withdrawn) unconfirmedTrialRestartsRef.current.add(key);
+          for (const key of trialChanges.restored) unconfirmedTrialRestartsRef.current.delete(key);
           if (
             (!discountCodes || isEqual(discountCodes, currentCartRef.current.discountCodes)) &&
             trialCart === currentCartRef.current
@@ -1245,6 +1288,23 @@ const CheckoutIndexPage = () => {
             soldOutArrival={props.sold_out_arrival ?? null}
             ownedInCart={props.owned_in_cart ?? []}
             shareUrl={props.cart_share_url ?? arrivalUrl}
+            payConfirmation={
+              <FreeTrialRestartConfirmation
+                productNames={trialRestartConfirmation?.productNames ?? null}
+                onCancel={() => {
+                  setTrialRestartConfirmation(null);
+                  dispatch({ type: "cancel" });
+                }}
+                onConfirm={() => {
+                  for (const key of trialRestartConfirmation?.keys ?? [])
+                    unconfirmedTrialRestartsRef.current.delete(key);
+                  trialRestartConfirmedRef.current = true;
+                  setTrialRestartConfirmation(null);
+                  // The retry above resubmits on `finished`; until it does, Pay is charging again.
+                  dispatch({ type: "set-awaiting-buyer-confirmation", awaiting: false });
+                }}
+              />
+            }
           />
         </CheckoutThemeProvider>
       )}

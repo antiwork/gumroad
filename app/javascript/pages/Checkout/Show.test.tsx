@@ -12,7 +12,7 @@ import { cast } from "$app/utils/cast";
 
 import { type CartItem, type CartState } from "$app/components/Checkout/cartState";
 import { type CartSaveCallbacks } from "$app/components/Checkout/checkoutPaymentRefresh";
-import { type CheckoutPaymentConfig, useState } from "$app/components/Checkout/payment";
+import { type CheckoutPaymentConfig, PayRecapContext, useState } from "$app/components/Checkout/payment";
 
 type CartSaveVisit = CartSaveCallbacks & { onStart?: () => void };
 
@@ -82,10 +82,19 @@ vi.mock("@inertiajs/react", () => ({
     return { data, setData, patch, cancel: vi.fn() };
   },
 }));
+const payRecap = { amount: "$10", paidLines: [] };
 // Replace only collection of payment credentials. Show's real pay(), reducer, quote fetch,
 // and choice of order endpoint remain in the test; no processor or payment is contacted.
 vi.mock("$app/components/Checkout", () => ({
-  Checkout: ({ cart, updateCart }: { cart: CartState; updateCart: (updated: Partial<CartState>) => void }) => {
+  Checkout: ({
+    cart,
+    updateCart,
+    payConfirmation,
+  }: {
+    cart: CartState;
+    updateCart: (updated: Partial<CartState>) => void;
+    payConfirmation?: React.ReactNode;
+  }) => {
     const [state, dispatch] = useState();
     React.useEffect(() => {
       if (state.status.type === "validating") dispatch({ type: "start-payment" });
@@ -145,6 +154,9 @@ vi.mock("$app/components/Checkout", () => ({
         <button onClick={() => dispatch({ type: "set-value", email: "returning@example.com" })}>
           Use returning email
         </button>
+        <button onClick={() => dispatch({ type: "set-value", email: "buyer@example.com" })}>Use first email</button>
+        {/* The real summary formats this; the confirmation only repeats it. */}
+        <PayRecapContext.Provider value={payRecap}>{payConfirmation}</PayRecapContext.Provider>
         {[1, 2, 3].map((quantity) => (
           <button
             key={quantity}
@@ -588,6 +600,156 @@ it("re-quotes a trial when the buyer email changes before allowing payment", asy
 
   expect(screen.getByLabelText("trial available").textContent).toBe("false");
   expect(screen.getByLabelText("payment stale").textContent).toBe("false");
+});
+
+describe("checkout free trial withdrawn by a later quote", () => {
+  const trial = { duration: { amount: 1, unit: "week" as const } };
+  const membership = (freeTrial: typeof trial | null) => {
+    const item = cast<CartItem>(cast<CartState>(mocks.props.cart).items[0]);
+    return {
+      ...item,
+      product: { ...item.product, name: "Studio pass", free_trial_enabled: true, free_trial: freeTrial },
+    };
+  };
+  const load = async (freeTrial: typeof trial | null) => {
+    mocks.props.cart = { ...cast<CartState>(mocks.props.cart), items: [membership(freeTrial)] };
+    mocks.props.checkout_payment = config(false);
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    render(<CheckoutPage />);
+    await answerSave(freeTrial);
+  };
+  // The server's answer to the newest cart save, with its trial eligibility for the email saved.
+  const answerSave = async (freeTrial: typeof trial | null) => {
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    const save = cast<CartSaveVisit>(mocks.saveVisits.at(-1));
+    act(() => {
+      save.onStart?.();
+      save.onSuccess({
+        props: {
+          checkout_payment: config(false),
+          cart: { ...mocks.savedCarts.at(-1), items: [membership(freeTrial)] },
+        },
+      });
+      save.onFinish({});
+    });
+    await act(() => vi.advanceTimersByTimeAsync(400));
+  };
+  const clickPay = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+  };
+  const question =
+    "The free trial does not apply because you had Studio pass before. Paying restarts your membership, and you will be charged $10 today.";
+
+  it("asks the buyer to confirm the amount and submits nothing until they do", async () => {
+    await load(trial);
+    fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
+    await answerSave(null);
+
+    await clickPay();
+    expect(screen.getByText(question)).toBeTruthy();
+    expect(mocks.order).not.toHaveBeenCalled();
+
+    // Going back charges nothing and leaves the question owed.
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.queryByText(question)).toBeNull();
+    expect(mocks.order).not.toHaveBeenCalled();
+
+    await clickPay();
+    expect(mocks.order).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Pay $10" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.queryByText(question)).toBeNull();
+    expect(mocks.order).toHaveBeenCalledTimes(1);
+    expect(mocks.order.mock.lastCall?.[0]).toMatchObject({ lineItems: [{ perceivedFreeTrialDuration: null }] });
+  });
+
+  it("cannot confirm while the quote behind the amount is being replaced", async () => {
+    await load(trial);
+    fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
+    await answerSave(null);
+    await clickPay();
+
+    fireEvent.click(screen.getByRole("button", { name: "Quantity 2" }));
+    expect(screen.getByLabelText("payment stale").textContent).toBe("true");
+    expect(screen.getByRole("button", { name: "Pay $10" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Pay $10" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(mocks.order).not.toHaveBeenCalled();
+  });
+
+  it("holds a confirmation through a retry of the same answer", async () => {
+    await load(trial);
+    fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
+    await answerSave(null);
+    await clickPay();
+    mocks.order.mockResolvedValueOnce({
+      lineItems: {
+        "test-product ": {
+          ...refusal(membership(null), "duplicate_purchase_confirmation_required"),
+          permalink: "test-product",
+        },
+      },
+      canBuyerSignUp: false,
+      offerCodes: [],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Pay $10" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(mocks.order).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Buy again" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.queryByText(question)).toBeNull();
+    expect(mocks.order).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks again once the trial has come back and been withdrawn again", async () => {
+    await load(trial);
+    fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
+    await answerSave(null);
+    fireEvent.click(screen.getByRole("button", { name: "Use first email" }));
+    await answerSave(trial);
+    fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
+    await answerSave(null);
+
+    await clickPay();
+    expect(screen.getByText(question)).toBeTruthy();
+    expect(mocks.order).not.toHaveBeenCalled();
+  });
+
+  it("does not ask once the email changes back and the trial returns", async () => {
+    await load(trial);
+    fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
+    await answerSave(null);
+    fireEvent.click(screen.getByRole("button", { name: "Use first email" }));
+    await answerSave(trial);
+
+    await clickPay();
+    expect(screen.queryByText(question)).toBeNull();
+    expect(mocks.order).toHaveBeenCalledTimes(1);
+    expect(mocks.order.mock.lastCall?.[0]).toMatchObject({
+      lineItems: [{ perceivedFreeTrialDuration: trial.duration }],
+    });
+  });
+
+  it("pays without asking when an eligible buyer keeps the trial", async () => {
+    await load(trial);
+    fireEvent.click(screen.getByRole("button", { name: "Use returning email" }));
+    await answerSave(trial);
+
+    await clickPay();
+    expect(screen.queryByText(question)).toBeNull();
+    expect(mocks.order).toHaveBeenCalledTimes(1);
+  });
+
+  it("pays without asking when the page loaded without the trial", async () => {
+    await load(null);
+
+    await clickPay();
+    expect(screen.queryByText(question)).toBeNull();
+    expect(mocks.order).toHaveBeenCalledTimes(1);
+  });
 });
 
 it("resumes an armed Pay only after the totals reflect the codes a save quoted", async () => {

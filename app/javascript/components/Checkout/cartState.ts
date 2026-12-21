@@ -185,13 +185,12 @@ export const hasFreeTrial = (item: CartItem, isGift: boolean) => item.product.fr
 
 // The cart save re-quotes trial eligibility after the buyer enters an email. Keep the buyer's
 // unsaved choices and restart token; only the server's trial answer may replace this field.
+export const freeTrialLineKey = (item: CartItem) => `${item.product.permalink} ${item.option_id ?? ""}`;
 export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartState): CartState => {
   if (!Array.isArray(savedCart.items)) return cart;
-  const savedTrials = new Map(
-    savedCart.items.map((item) => [`${item.product.permalink} ${item.option_id ?? ""}`, item.product.free_trial]),
-  );
+  const savedTrials = new Map(savedCart.items.map((item) => [freeTrialLineKey(item), item.product.free_trial]));
   const items = cart.items.map((item) => {
-    const savedTrial = savedTrials.get(`${item.product.permalink} ${item.option_id ?? ""}`);
+    const savedTrial = savedTrials.get(freeTrialLineKey(item));
     if (savedTrial === undefined) return item;
     const currentTrial = item.product.free_trial;
     if (savedTrial === null && currentTrial === null) return item;
@@ -205,6 +204,20 @@ export const withSavedFreeTrialEligibility = (cart: CartState, savedCart: CartSt
     return { ...item, product: { ...item.product, free_trial: savedTrial } };
   });
   return items.some((item, index) => item !== cart.items[index]) ? { ...cart, items } : cart;
+};
+
+// Which lines a trial answer changed: a trial the buyer was shown and lost, or one that came back.
+export const freeTrialChanges = (before: CartState, after: CartState) => {
+  const trialsBefore = new Map(before.items.map((item) => [freeTrialLineKey(item), item.product.free_trial !== null]));
+  const withdrawn: string[] = [];
+  const restored: string[] = [];
+  for (const item of after.items) {
+    const key = freeTrialLineKey(item);
+    const hadTrial = trialsBefore.get(key);
+    if (hadTrial === undefined || hadTrial === (item.product.free_trial !== null)) continue;
+    (hadTrial ? withdrawn : restored).push(key);
+  }
+  return { withdrawn, restored };
 };
 
 export const findCartItem = (cart: CartState, permalink: string, optionId: string | null) =>

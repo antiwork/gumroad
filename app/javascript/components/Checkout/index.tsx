@@ -100,6 +100,7 @@ import {
   getPaymentSplit,
   getTotalPriceFromSurcharges,
   getUnshippableProducts,
+  hasSettledQuote,
   isProcessing,
   isTippingEnabled,
   PayRecapContext,
@@ -272,6 +273,7 @@ export const Checkout = ({
   soldOutArrival,
   ownedInCart = [],
   shareUrl = null,
+  payConfirmation = null,
 }: {
   discoverUrl: string;
   cart: CartState;
@@ -286,6 +288,8 @@ export const Checkout = ({
   ownedInCart?: { permalink: string; option_id: string | null; name: string }[];
   // What the in-app browser notice's "Copy link" copies; the current address when null.
   shareUrl?: string | null;
+  // A confirmation the page owes the buyer before charging; rendered where it can read the pay recap.
+  payConfirmation?: React.ReactNode;
 }) => {
   const ownedLines = cart.items.flatMap((item) => {
     const owned = ownedInCart.find(
@@ -619,9 +623,8 @@ export const Checkout = ({
     commissionCompletionTotal > 0 ||
     futureInstallmentsWithoutTipsTotal > 0 ||
     state.products.some((item) => item.isPreorder || item.testPurchase);
-  const hasSettledQuote = state.surcharges.type === "loaded" && !state.checkoutPaymentStale;
   const payRecapAmount =
-    total != null && total > 0 && hasSettledQuote && !awaitingBuyerAction && !isRequoting && !hasSplitCharge
+    total != null && total > 0 && hasSettledQuote(state) && !awaitingBuyerAction && !isRequoting && !hasSplitCharge
       ? localAmounts && localCurrency
         ? formatPresentmentCents(localAmounts.totalCents, localCurrency, { noCentsIfWhole })
         : formatCheckoutPrice(total, localCurrency, { noCentsIfWhole })
@@ -1017,6 +1020,7 @@ export const Checkout = ({
                   recommendationsAbovePaymentForm && "order-3 @[64rem]:order-none",
                 )}
               />
+              {payConfirmation}
             </PayRecapContext.Provider>
             <NavigationButton
               className={classNames("@[64rem]:hidden", recommendationsAbovePaymentForm && "order-4")}

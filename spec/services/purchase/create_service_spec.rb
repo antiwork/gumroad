@@ -3072,6 +3072,21 @@ describe Purchase::CreateService, :vcr do
         expect(purchase.subscription.free_trial_ends_at.to_date).to eq 1.week.from_now.to_date
       end
 
+      it "keeps the trial for a returning buyer whose earlier membership ended and cannot be restarted" do
+        ended_subscription = create(:subscription, link: product)
+        create(:purchase, link: product, email:, subscription: ended_subscription, is_original_subscription_purchase: true, is_free_trial_purchase: true,
+                          price_cents: product.price_cents, variant_attributes: [product.tiers.first])
+        ended_subscription.update!(deactivated_at: 2.days.ago, ended_at: 2.days.ago)
+        params = free_trial_membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product:, buyer: nil))
+
+        purchase, error = Purchase::CreateService.new(product:, params:).perform
+
+        expect(error).to be_nil
+        expect(purchase.is_free_trial_purchase).to be(true)
+        expect(purchase.purchase_state).to eq "not_charged"
+        expect(purchase.subscription).not_to eq ended_subscription
+      end
+
       it "creates a credit card" do
         purchase, _ = Purchase::CreateService.new(
           product:,

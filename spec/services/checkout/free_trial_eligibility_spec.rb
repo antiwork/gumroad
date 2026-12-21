@@ -4,13 +4,35 @@ describe Checkout::FreeTrialEligibility do
   let(:product) { create(:membership_product, free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week) }
   let(:buyer) { create(:user) }
 
-  def lapse_membership_for(member, email: member.email)
+  def lapse_membership_for(member, email: member.email, **ended)
     subscription = create(:subscription, link: product, user: member)
     create(:purchase, link: product, purchaser: member, email:, subscription:,
                       is_original_subscription_purchase: true, is_free_trial_purchase: true,
                       price_cents: product.price_cents,
                       variant_attributes: product.tiers.to_a)
-    subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, cancelled_by_buyer: true)
+    subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, cancelled_by_buyer: true, **ended)
+  end
+
+  it "offers the trial to a first-time buyer, signed in or not" do
+    expect(described_class.available?(product:, buyer:, email: buyer.email)).to be(true)
+    expect(described_class.available?(product:, buyer: nil, email: buyer.email)).to be(true)
+    expect(described_class.available?(product:, buyer: nil, email: nil)).to be(true)
+  end
+
+  it "keeps the trial when the earlier membership cannot be restarted" do
+    lapse_membership_for(buyer, ended_at: 1.day.ago)
+    admin_cancelled_buyer = create(:user)
+    lapse_membership_for(admin_cancelled_buyer, cancelled_by_buyer: false, cancelled_by_admin: true)
+
+    expect(described_class.available?(product:, buyer:, email: buyer.email)).to be(true)
+    expect(described_class.available?(product:, buyer: nil, email: buyer.email)).to be(true)
+    expect(described_class.available?(product:, buyer: admin_cancelled_buyer, email: admin_cancelled_buyer.email)).to be(true)
+  end
+
+  it "never offers a trial on a product without one" do
+    product.update!(free_trial_enabled: false)
+
+    expect(described_class.available?(product:, buyer:, email: buyer.email)).to be(false)
   end
 
   it "does not offer another trial to a signed-in lapsed member unless they explicitly start a new subscription" do

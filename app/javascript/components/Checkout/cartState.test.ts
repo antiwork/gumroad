@@ -4,6 +4,7 @@ import type { Discount } from "$app/parsers/checkout";
 
 import {
   cartItemsForRetry,
+  freeTrialChanges,
   getDiscountedPrice,
   withSavedFreeTrialEligibility,
 } from "$app/components/Checkout/cartState";
@@ -103,6 +104,23 @@ describe("withSavedFreeTrialEligibility", () => {
       withSavedFreeTrialEligibility(updated, { ...savedCart, items: [selected] }).items.at(0)?.product.free_trial,
     ).toEqual(trial);
     expect(withSavedFreeTrialEligibility(updated, savedCart)).toBe(updated);
+  });
+});
+
+describe("freeTrialChanges", () => {
+  const trial = { duration: { amount: 1, unit: "week" as const } };
+  const line = (permalink: string, freeTrial: typeof trial | null) => ({
+    ...item,
+    product: { ...product, permalink, free_trial: freeTrial },
+  });
+
+  it("names the lines that lost a trial and the ones that got it back, and no others", () => {
+    const before = { items: [line("lost", trial), line("back", null), line("kept", trial)], discountCodes: [] };
+    const after = {
+      items: [line("lost", null), line("back", trial), line("kept", trial), line("new", null)],
+      discountCodes: [],
+    };
+    expect(freeTrialChanges(before, after)).toEqual({ withdrawn: ["lost "], restored: ["back "] });
   });
 });
 
