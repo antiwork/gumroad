@@ -32,8 +32,8 @@ RUN sed -r 's/(name="memory" value=")[^"]+"/\11GiB"/' -i /etc/ImageMagick-7/poli
   # Every alias needs listing: ImageMagick matches on the alias, so dropping JPG blocks `.jpg` writes
   # while `identify` still works. The grep pins the whole line, not a prefix: Debian's file
   # mentions a read|write policy in a comment, so a prefix match passes even when the splice misses.
-  && sed -i 's@</policymap>@  <policy domain="coder" rights="none" pattern="*" />\n  <policy domain="coder" rights="read|write" pattern="{GIF,JPEG,JPG,PNG,PNG8,PNG24,PNG32,WEBP,TIFF,TIF,BMP,BMP2,BMP3,PSD}" />\n</policymap>@' /etc/ImageMagick-7/policy.xml \
-  && grep -Fq '<policy domain="coder" rights="read|write" pattern="{GIF,JPEG,JPG,PNG,PNG8,PNG24,PNG32,WEBP,TIFF,TIF,BMP,BMP2,BMP3,PSD}" />' /etc/ImageMagick-7/policy.xml
+  && sed -i 's@</policymap>@  <policy domain="coder" rights="none" pattern="*" />\n  <policy domain="coder" rights="read|write" pattern="{GIF,JPEG,JPG,JPE,PNG,PNG8,PNG24,PNG32,WEBP,TIFF,TIF,BMP,BMP2,BMP3,PSD}" />\n</policymap>@' /etc/ImageMagick-7/policy.xml \
+  && grep -Fq '<policy domain="coder" rights="read|write" pattern="{GIF,JPEG,JPG,JPE,PNG,PNG8,PNG24,PNG32,WEBP,TIFF,TIF,BMP,BMP2,BMP3,PSD}" />' /etc/ImageMagick-7/policy.xml
 
 # Install gems using only the dependency manifests so this (slow) layer is
 # cached unless the Gemfile/lockfile changes.
