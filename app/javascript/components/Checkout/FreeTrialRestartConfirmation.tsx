@@ -36,11 +36,10 @@ export const FreeTrialRestartConfirmation = ({
       }
     >
       <p>
-        The free trial for {names.join(" and ")} is no longer available.{" "}
         {amount
-          ? `You'll pay ${amount} today.`
+          ? `You'll pay ${amount} today for ${names.join(" and ")}.`
           : settled
-            ? "Check the amount due today in your order summary."
+            ? "Check today's total in your order summary."
             : "Updating total…"}
       </p>
     </Modal>

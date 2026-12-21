@@ -133,7 +133,7 @@ describe("LineItemResultEntry for a failed line item", () => {
     });
 
     it("sends a guest back to the kept cart after the trial was withdrawn from a membership restart", () => {
-      const message = "The free trial isn't available with this email. Check the updated price, then pay again.";
+      const message = "The free trial isn't available with this email. Go back to checkout to see your price.";
       renderEntry(
         failedResult({ error_message: message, error_code: "free_trial_restart_unconfirmed", cart_retained: true }),
       );

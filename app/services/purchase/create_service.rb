@@ -529,7 +529,7 @@ class Purchase::CreateService < Purchase::BaseService
         validate_guest_restart_quote(free_trial_params)
       elsif free_trial_params.present?
         if product.free_trial_enabled?
-          raise Purchase::PurchaseInvalid, "You've had this membership before, so the free trial isn't available. Refresh the page to see your price."
+          raise Purchase::PurchaseInvalid, "The free trial isn't available because you've had this membership before. Refresh the page to see your price."
         end
 
         raise Purchase::PurchaseInvalid, "Invalid free trial information provided. Please try again."
@@ -545,7 +545,7 @@ class Purchase::CreateService < Purchase::BaseService
       # Seeing a paid quote never authorizes a guest to charge the member's saved card.
       if free_trial_params.present? || !@free_trial_quote_verifier&.call(subscription)
         purchase.error_code = PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED
-        raise Purchase::PurchaseInvalid, "The free trial isn't available with this email. Check the updated price, then pay again."
+        raise Purchase::PurchaseInvalid, "The free trial isn't available with this email. Go back to checkout to see your price."
       end
 
       unless Subscription::RestartAtCheckoutService.new_payment_method_submitted?(params)

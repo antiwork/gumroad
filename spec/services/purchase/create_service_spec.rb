@@ -5527,7 +5527,7 @@ describe Purchase::CreateService, :vcr do
 
           _, error = Purchase::CreateService.new(product: membership_product, params: quoted_trial, buyer:).perform
 
-          expect(error).to eq("You've had this membership before, so the free trial isn't available. Refresh the page to see your price.")
+          expect(error).to eq("The free trial isn't available because you've had this membership before. Refresh the page to see your price.")
         end
 
         it "refuses an unverified guest's trial purchase without naming the membership", vcr: { cassette_name: setup_cassette } do
@@ -5541,7 +5541,7 @@ describe Purchase::CreateService, :vcr do
 
           purchase, error = Purchase::CreateService.new(product: membership_product, params: guest_params, buyer: nil).perform
 
-          expect(error).to eq("The free trial isn't available with this email. Check the updated price, then pay again.")
+          expect(error).to eq("The free trial isn't available with this email. Go back to checkout to see your price.")
           expect(purchase.error_code).to eq(PurchaseErrorCode::FREE_TRIAL_RESTART_UNCONFIRMED)
         end
 
