@@ -40,13 +40,10 @@ export type Product = {
   is_multiseat_license: boolean;
   is_quantity_enabled: boolean;
   free_trial: FreeTrial | null;
-<<<<<<< HEAD
   // Set by the server when this line restarts the signed-in buyer's lapsed membership, which is
   // charged at once with no free trial.
   restarts_lapsed_membership?: boolean;
-=======
   restart_url?: string;
->>>>>>> origin/main
   // Either an SKU or a variant from the user's first alive variant_category
   options: (Option & { upsell_offered_variant_id: string | null })[];
   recurrences: Recurrences | null;
