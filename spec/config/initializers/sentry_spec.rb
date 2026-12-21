@@ -161,7 +161,8 @@ describe "Sentry configuration" do
     end
 
     before do
-      setup_sentry_test
+      # Every attempt opens a transaction, and a sampled one lands in sentry_events beside the error.
+      setup_sentry_test { |configuration| configuration.traces_sample_rate = 0.0 }
       # Synthetic failure in place of SMTP: delivery stays on the test transport.
       allow_any_instance_of(Mail::TestMailer).to receive(:deliver!).and_raise(Net::ReadTimeout)
     end
