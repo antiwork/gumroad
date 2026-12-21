@@ -1227,7 +1227,8 @@ describe PurchasesController, :vcr do
         cookies.encrypted[:current_seller_id] = other_seller.id
         ReceiptResendThrottle::LIMIT.times { ReceiptResendThrottle.check!(@purchase.seller_id) }
 
-        post :resend_receipt, params: { id: @purchase.external_id }
+        redirect = create(:url_redirect, purchase: @purchase)
+        post :resend_receipt, params: { id: @purchase.external_id, download_token: redirect.token }
 
         expect(response).to have_http_status(:too_many_requests)
         expect(SendPurchaseReceiptJob.jobs).to be_empty
@@ -1241,7 +1242,9 @@ describe PurchasesController, :vcr do
           cookies.encrypted[:current_seller_id] = @purchase.seller_id if active
           ReceiptResendThrottle::LIMIT.times { ReceiptResendThrottle.check!(@purchase.seller_id) }
 
-          post :resend_receipt, params: { id: @purchase.external_id }
+          params = { id: @purchase.external_id }
+          params[:download_token] = create(:url_redirect, purchase: @purchase).token unless active
+          post(:resend_receipt, params:)
 
           expect(response).to have_http_status(:too_many_requests)
           expect(response.headers["Retry-After"].to_i).to be_positive
