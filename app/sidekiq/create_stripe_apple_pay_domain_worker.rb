@@ -22,23 +22,29 @@ class CreateStripeApplePayDomainWorker
     domain ||= Subdomain.from_username(user.username)
     return if domain.blank?
 
+    register_platform_domain(user_id, domain)
     StripeConnectPaymentMethodDomainRegistration.register(user:, domain:)
-    return if claim_existing_registration(user_id, domain)
-
-    response = Stripe::ApplePayDomain.create(domain_name: domain)
-    return unless response
-
-    StripeApplePayDomain.create(
-      user_id:,
-      domain:,
-      stripe_id: response.id
-    )
-  rescue ActiveRecord::RecordNotUnique
-    # A concurrent create inserted first. Claim its row, or retry if it is gone here or on Stripe.
-    raise unless claim_existing_registration(user_id, domain)
   end
 
   private
+    # Keep the existing platform registration independent of the connected account's API call.
+    # If that call fails, Sidekiq retries and this platform step is idempotent.
+    def register_platform_domain(user_id, domain)
+      return if claim_existing_registration(user_id, domain)
+
+      response = Stripe::ApplePayDomain.create(domain_name: domain)
+      return unless response
+
+      StripeApplePayDomain.create(
+        user_id:,
+        domain:,
+        stripe_id: response.id
+      )
+    rescue ActiveRecord::RecordNotUnique
+      # A concurrent create inserted first. Claim its row, or retry if it is gone here or on Stripe.
+      raise unless claim_existing_registration(user_id, domain)
+    end
+
     # The row lock serializes with a delete queued or running for the username's previous holder.
     # Commits before returning false: two creates holding an empty lookup's gap lock across the
     # Stripe call would deadlock on their inserts.

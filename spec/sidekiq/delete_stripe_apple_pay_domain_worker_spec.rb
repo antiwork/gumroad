@@ -21,5 +21,16 @@ describe DeleteStripeApplePayDomainWorker, :vcr do
       described_class.new.perform(@user.id, @domain)
       expect(StripeApplePayDomain.count).to eq(0)
     end
+
+    it "removes the platform row even if disabling the connected-account host needs a retry", vcr: false do
+      StripeApplePayDomain.create!(user_id: @user.id, domain: @domain, stripe_id: "apwc_old")
+      allow(Stripe::ApplePayDomain).to receive(:delete).and_return(double(deleted: true))
+      allow(StripeConnectPaymentMethodDomainRegistration).to receive(:disable).and_raise(
+        Stripe::APIConnectionError.new("Connected account unavailable")
+      )
+
+      expect { described_class.new.perform(@user.id, @domain) }.to raise_error(Stripe::APIConnectionError)
+      expect(StripeApplePayDomain.find_by(domain: @domain)).to be_nil
+    end
   end
 end

@@ -15,6 +15,16 @@ describe CreateStripeApplePayDomainWorker, :vcr do
       expect(StripeApplePayDomain.last.user_id).to eq(@user.id)
     end
 
+    it "keeps the platform registration when the connected-account API needs a retry", vcr: false do
+      allow(Stripe::ApplePayDomain).to receive(:create).and_return(double(id: "apwc_new"))
+      allow(StripeConnectPaymentMethodDomainRegistration).to receive(:register).and_raise(
+        Stripe::APIConnectionError.new("Connected account unavailable")
+      )
+
+      expect { described_class.new.perform(@user.id) }.to raise_error(Stripe::APIConnectionError)
+      expect(StripeApplePayDomain.find_by(domain: "sampleusername.gumroad.dev")&.user_id).to eq(@user.id)
+    end
+
     # No HTTP from here on: the domain index is the case under test, and Stripe is stubbed out.
     context "when the host already has a row", vcr: false do
       before { allow(Stripe::ApplePayDomain).to receive(:retrieve) { |stripe_id| double(id: stripe_id) } }
