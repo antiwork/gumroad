@@ -53,8 +53,17 @@ class Checkout::ReturnsController < ApplicationController
       cancel_token = order.secure_external_id(scope: "cancel_multibanco", expires_at: 8.days.from_now)
       cancel_url = cancel_checkout_return_path(cancel_token, payment_intent: charge.stripe_payment_intent_id)
       render inertia: "Checkout/Returns/Multibanco", props: { voucher: details, cancel_url: }
+    elsif charge_intent&.succeeded?
+      responses, = finalize_client_confirmed_order(order)
+      settled = responses.values.present? && responses.values.all? { _1[:success] && !_1[:processing] }
+      set_meta_tag(title: settled ? "Payment confirmed" : "Processing your payment")
+      render inertia: "Checkout/Returns/Pending", props: { settled: }
+    elsif charge_intent&.processing?
+      set_meta_tag(title: "Processing your payment")
+      render inertia: "Checkout/Returns/Pending"
     else
-      redirect_to_current_return(order, charge)
+      flash[:alert] = "This voucher is no longer payable. Check your email before starting another payment."
+      redirect_to checkout_path
     end
   end
 
@@ -75,7 +84,7 @@ class Checkout::ReturnsController < ApplicationController
     if status != StripeIntentStatus::CANCELED
       unless cancellable
         flash[:alert] = "This payment may already be complete. Check its status before paying again."
-        return redirect_to_current_return(order, charge)
+        return redirect_to_voucher_view(order, charge)
       end
 
       ChargeProcessor.cancel_payment_intent!(charge.merchant_account, charge.stripe_payment_intent_id)
@@ -92,13 +101,13 @@ class Checkout::ReturnsController < ApplicationController
   rescue ChargeProcessorError => e
     ErrorNotifier.notify(e) { _1.add_metadata(:order, { id: order.id }) }
     flash[:alert] = "The voucher could not be canceled. Check its status before paying again."
-    redirect_to_current_return(order, charge)
+    redirect_to_voucher_view(order, charge)
   end
 
   private
-    def redirect_to_current_return(order, charge)
-      confirm_token = order.secure_external_id(scope: "confirm", expires_at: 1.hour.from_now)
-      redirect_to checkout_return_path(confirm_token, payment_intent: charge.stripe_payment_intent_id)
+    def redirect_to_voucher_view(order, charge)
+      view_token = order.secure_external_id(scope: "view_multibanco", expires_at: 8.days.from_now)
+      redirect_to voucher_checkout_return_path(view_token, payment_intent: charge.stripe_payment_intent_id)
     end
 
     def multibanco_voucher(charge_intent)

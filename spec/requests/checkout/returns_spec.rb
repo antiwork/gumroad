@@ -290,6 +290,20 @@ describe "Checkout return page", :vcr, type: :request do
       expect(response).to have_http_status(:not_found)
       expect(order.purchases.first.reload).to be_in_progress
     end
+
+    it "never turns a long-lived voucher view token into a download link after payment" do
+      order, charge = build_client_confirmed_order
+      Stripe::PaymentIntent.confirm(charge.stripe_payment_intent_id, { payment_method: "pm_card_visa" })
+      view_token = order.secure_external_id(scope: "view_multibanco", expires_at: 8.days.from_now)
+
+      get voucher_checkout_return_path(view_token, payment_intent: charge.stripe_payment_intent_id)
+
+      expect(response).to have_http_status(:ok)
+      page = JSON.parse(Nokogiri::HTML(response.body).at_css("[data-page]")["data-page"])
+      expect(page).to include("component" => "Checkout/Returns/Pending")
+      expect(page.dig("props", "settled")).to eq(true)
+      expect(order.purchases.first.reload).to be_successful
+    end
   end
 
   context "when the intent succeeded but no purchase could be finalized" do
