@@ -343,6 +343,8 @@ describe HomeController do
 
             document = Nokogiri::HTML(response.body)
             expect(document.at_css("h1").text).to include(name)
+            expect(document.text.squish).to include("our standard fee on new direct sales drops to 5% + $0.50")
+            expect(document.at_css("#faq").text).to include("If you have a custom fee, it still applies.")
             expect(document.at_css(%(link[rel="canonical"]))["href"]).to eq(alternative_url(competitor: slug))
             expect(document.css(%(a[href="#{signup_path}"])).map { _1.text.squish }).to include("Sign up for Gumroad")
             expect(document.css(%(a[href="#{features_path}"])).map { _1.text.squish }).to include("See all features")
