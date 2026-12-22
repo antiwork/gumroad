@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { HomeFooter } from "$app/components/Home/Shared/Footer";
 
@@ -15,7 +15,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("names the newsletter controls and the five social destinations", () => {
+beforeEach(() => {
   vi.stubGlobal("Routes", {
     discover_path: () => "/discover",
     gumroad_blog_root_path: () => "/blog",
@@ -26,7 +26,20 @@ it("names the newsletter controls and the five social destinations", () => {
     help_center_root_path: () => "/help",
     terms_path: () => "/terms",
     privacy_path: () => "/privacy",
+    alternative_path: (competitor: string) => `/${competitor}-alternative`,
   });
+});
+
+it("links to the comparison pages", () => {
+  render(<HomeFooter />);
+
+  expect(screen.getByRole("link", { name: "Patreon alternative" }).getAttribute("href")).toBe("/patreon-alternative");
+  expect(screen.getByRole("link", { name: "Lemon Squeezy alternative" }).getAttribute("href")).toBe(
+    "/lemon-squeezy-alternative",
+  );
+});
+
+it("names the newsletter controls and the five social destinations", () => {
   render(<HomeFooter />);
   expect(screen.getByRole("textbox", { name: "Email address" }).getAttribute("type")).toBe("email");
   expect(screen.getByRole("button", { name: "Subscribe" }).getAttribute("type")).toBe("submit");
