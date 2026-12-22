@@ -456,5 +456,11 @@ describe "Web build player", type: :request, inertia: true do
 
       expect(response).to have_http_status(:not_found)
     end
+
+    it "returns 404 for a path longer than an S3 key may be" do
+      get "#{frame_path}#{'a' * 1050}.js"
+
+      expect(response).to have_http_status(:not_found)
+    end
   end
 end
