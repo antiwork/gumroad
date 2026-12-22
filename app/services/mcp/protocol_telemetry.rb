@@ -10,7 +10,7 @@ module Mcp
   #
   # A second counter counts tool calls: connector, tool and outcome, read with `tool_mix`. That is
   # the only place the surface says what creators actually DO through an assistant — publishing
-  # versus reading sales — because the MCP route logs nothing per request anywhere else.
+  # versus reading sales — because the request log names the caller but not the tool.
   module ProtocolTelemetry
     CONNECTORS = %w[muse claude chatgpt cursor antigravity].freeze
     # Every published revision, so a client declaring one we do not serve is still named.

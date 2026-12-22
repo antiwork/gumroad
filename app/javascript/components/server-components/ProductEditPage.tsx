@@ -662,7 +662,8 @@ const ProductEditPage = (props: Props) => {
   const [richContentIdMappings, setRichContentIdMappings] = React.useState<Record<string, string>>({});
   const [fileIdMappings, setFileIdMappings] = React.useState<Record<string, string>>({});
   // Every file the server has stored for this product: the loaded ones and each file a save sent,
-  // under the id the save mapped it to. Append-only: a second copy of a library file maps the same id.
+  // under the id the save mapped it to, less the ones a save deleted. A second copy of a library file
+  // maps the same id.
   const storedFileIdsRef = React.useRef(new Set(props.product.files.map((file) => file.id)));
   const [richContentRemovedFileEmbedIds, setRichContentRemovedFileEmbedIds] = React.useState<Record<string, string[]>>(
     {},
@@ -751,6 +752,7 @@ const ProductEditPage = (props: Props) => {
       setSaving(true);
       const response = await saveProduct(props.unique_permalink, props.id, productSent, currencyType, {
         keepAllFiles: conflictResolution?.choice === "keep_version",
+        storedFileIds: storedFileIdsRef.current,
         lastSavedCustomPermalink: lastSavedProductRef.current.custom_permalink,
         lastSavedCustomizablePrice: lastSavedProductRef.current.customizable_price,
         lastSavedPriceCents: lastSavedProductRef.current.price_cents,
@@ -839,8 +841,18 @@ const ProductEditPage = (props: Props) => {
       });
       setFileIdMappings((previous) => ({ ...previous, ...response.file_id_mappings }));
       // A file the save named by an id this product already has is kept without a mapping.
-      for (const file of filesSentBySave(productSent))
-        storedFileIdsRef.current.add(response.file_id_mappings?.[file.id] ?? file.id);
+      const sentStampSettings = new Map<string, boolean>();
+      for (const file of filesSentBySave(productSent)) {
+        const id = response.file_id_mappings?.[file.id] ?? file.id;
+        storedFileIdsRef.current.add(id);
+        if (file.pdf_stamp_changed) sentStampSettings.set(id, file.pdf_stamp_enabled);
+      }
+      // The rows this save deleted are gone. A file restored (undo) while it ran is stored anew by the
+      // next save, so that save must send its stamp setting like a new upload's.
+      const keptFileIds = new Set(
+        productSent.files.filter((file) => file.status.type !== "removed").map((file) => file.id),
+      );
+      for (const id of spentFileIds) if (!keptFileIds.has(id)) storedFileIdsRef.current.delete(id);
       setRichContentRemovedFileEmbedIds(response.rich_content_removed_file_embed_ids ?? {});
       updateProduct((current) => {
         applyCanonicalIds(current, response, sentPagesById);
@@ -866,6 +878,11 @@ const ProductEditPage = (props: Props) => {
         // The marker this request carried is spent. A description edited while
         // the save was in flight was not part of it, so its marker stays.
         if (current.description === productSent.description) current.description_changed = false;
+        if (sentStampSettings.size > 0) {
+          current.files = current.files.map((file) =>
+            sentStampSettings.get(file.id) === file.pdf_stamp_enabled ? { ...file, pdf_stamp_changed: false } : file,
+          );
+        }
       });
 
       const sentPages = allScopedRichContentPages(productSent).map(({ page }) => page);

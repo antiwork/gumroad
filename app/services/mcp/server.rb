@@ -29,12 +29,9 @@ module Mcp
     HEADER_MISMATCH = -32020
     UNSUPPORTED_PROTOCOL_VERSION = -32022
     TRANSPORT_ERROR_CODES = [HEADER_MISMATCH, UNSUPPORTED_PROTOCOL_VERSION].freeze
-    # While :mcp_cache_hints is off, a client fetches both results every time.
-    TOOLS_LIST_CACHE = { ttlMs: 0, cacheScope: "private" }.freeze
-    DISCOVER_CACHE = { ttlMs: 0, cacheScope: "public" }.freeze
-    # Both results change only with a deploy or a flag, so a client may reuse them for a while.
-    # Private, because this flag and the events capability are per seller: a shared cache would
-    # serve one seller's result to another.
+    # tools/list and server/discover change only with a deploy or a flag, so a client may reuse them
+    # for a while. Private, because the events capability follows a per-seller flag: a shared cache
+    # would serve one seller's result to another.
     CACHE_HINTS = { ttlMs: 5.minutes.in_milliseconds, cacheScope: "private" }.freeze
     # Mcp::Events follows ChatGPT's draft of the extension, which another client would misread.
     EVENTS_CONNECTOR = "chatgpt"
@@ -87,7 +84,7 @@ module Mcp
     class Error < StandardError
       attr_reader :code, :data, :loggable
 
-      # `loggable` vouches for a message built at run time: it quotes nothing the caller typed.
+      # `loggable` vouches for a message built at run time: all of it is text the server holds.
       def initialize(message, code: -32000, data: nil, loggable: false)
         super(message)
         @code = code
@@ -99,6 +96,16 @@ module Mcp
     TOOL_FAILURE_REASON_MAX_LENGTH = 200
     # Stands in for a validation message that was built at run time.
     TOOL_FAILURE_REASON_WITHHELD = "withheld"
+    # Names a client may carry over from another API. The failure log writes a sent name only
+    # when it is one of these or one of a tool schema's own.
+    LOGGABLE_ARGUMENT_GUESSES = %w[product_permalink product slug page per_page offset].freeze
+
+    # Frozen, so the failure log keeps it as the reason.
+    PRODUCT_OF_ANOTHER_SELLER = "This product belongs to another seller. This tool works only on the connected creator's own products."
+
+    # The tools that read a product from `id`. The tools that filter by a product call the same
+    # argument `product_id`, and a client that carries that name over sends no `id` at all.
+    PRODUCT_ID_AS_ID_TOOLS = %w[get_product update_product add_cover list_files add_file add_content_link publish_product unpublish_product update_bundle].freeze
 
     ANALYTICS_BREAKDOWNS = %w[product referrer].freeze
     ANALYTICS_DEFAULT_DAYS = 30
@@ -373,7 +380,7 @@ module Mcp
         if era == :modern
           case method
           when "server/discover" then discover_result
-          when "tools/list" then { tools: tools, **(cache_hints? ? CACHE_HINTS : TOOLS_LIST_CACHE) }
+          when "tools/list" then { tools: tools, **CACHE_HINTS }
           when "tools/call" then call_tool(params)
           else raise Error.new("Method not found: #{method}", code: -32601)
           end
@@ -395,19 +402,13 @@ module Mcp
       end
 
       def discover_result
-        cache = cache_hints? ? CACHE_HINTS : DISCOVER_CACHE
         {
           supportedVersions: supported_versions,
           capabilities:,
           _meta: { SERVER_INFO_META_KEY => SERVER_INFO },
           instructions: INSTRUCTIONS,
-          # The events capability follows a per-seller flag, so a result that carries it is the caller's own.
-          **(events_enabled? ? cache.merge(cacheScope: "private") : cache)
+          **CACHE_HINTS
         }
-      end
-
-      def cache_hints?
-        Feature.active?(:mcp_cache_hints, user)
       end
 
       def capabilities
@@ -461,7 +462,7 @@ module Mcp
                  "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: PAGE_DEFAULT_LIMIT, description: "Max products to return (1-50, default #{PAGE_DEFAULT_LIMIT})." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
-          tool("get_product", "Fetch one product by id or permalink, with its category, description, summary, additional details, tags, covers, receipt message and button text, and the products a bundle sells. The first cover is the main one.", {
+          tool("get_product", "Fetch one of the creator's own products by id or permalink, with its category, description, summary, additional details, tags, covers, receipt message and button text, and the products a bundle sells. The first cover is the main one.", {
                  "id" => { type: "string", description: "Product id or permalink." }
                }, required: %w[id], read_only: true),
           tool("list_categories", "Every product category, as a slug path joined by / with the name the product editor shows. update_product takes one of these paths as its category; the category decides where the product appears in Discover.", {}, read_only: true),
@@ -596,11 +597,11 @@ module Mcp
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
           tool("get_balance", "The creator's unpaid balance and an estimate of the next payout: its date and amount, from the same payout rules as the Payouts page. Shows whether payouts are paused and why no estimate is available. An estimate, not a promise: a payout can still be held, delayed or fail. Use list_payouts for payouts already made.", {}, read_only: true),
-          tool("search_products", "Search Gumroad's catalogue, not just the connected creator's own products. These are the same results the discover page shows. Use it when someone wants to see what exists in a topic, compare prices, or find something to learn a skill from. Give each url to the person exactly as returned.", {
+          tool("search_products", "Search Gumroad's catalogue, not just the connected creator's own products. These are the same results the discover page shows. Use it when someone wants to see what exists in a topic, compare prices, or find something to learn a skill from. Give each url to the person exactly as returned. get_product and the other product tools work only on the creator's own products and refuse the id of another seller's product.", {
                  "query" => { type: "string", description: "What to search for, e.g. \"learn to draw\" or \"tax spreadsheet\"." },
                  "limit" => { type: "integer", minimum: 1, maximum: SEARCH_MAX_LIMIT, default: SEARCH_DEFAULT_LIMIT, description: "Max products to return (1-#{SEARCH_MAX_LIMIT}, default #{SEARCH_DEFAULT_LIMIT})." }
                }, required: %w[query], read_only: true),
-          tool("list_purchases", "The products the connected creator bought, newest first, so an assistant can answer \"what did I buy?\" and open it. Each purchase links to the creator's library. When next_cursor is returned, pass it as cursor for the next page.", {
+          tool("list_purchases", "The products the connected creator bought, newest first, so an assistant can answer \"what did I buy?\" and open it. Each purchase links to the creator's library. A bought product belongs to its seller, so get_product does not read it. When next_cursor is returned, pass it as cursor for the next page.", {
                  "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: PAGE_DEFAULT_LIMIT, description: "Max purchases to return (1-50, default #{PAGE_DEFAULT_LIMIT})." },
                  "cursor" => { type: "string", description: "next_cursor from the previous page." }
                }, read_only: true),
@@ -631,8 +632,8 @@ module Mcp
                  "state" => { type: "string", enum: EMAIL_STATES, description: "Only emails in this state." },
                  **EMAIL_PAGE_FIELDS
                }, read_only: true),
-          tool("get_draft_email", "Read one of the creator's emails with its saved HTML body: a draft, a scheduled email or a sent one. Use it before editing a draft's body to preserve existing content and embedded offers.", {
-                 "id" => { type: "string", description: "Email id from list_emails or create_draft_email." }
+          tool("get_draft_email", "Read one of the creator's emails with its saved HTML body: a draft, a scheduled email, a sent one, or an email of a workflow. Use it before editing a draft's body to preserve existing content and embedded offers.", {
+                 "id" => { type: "string", description: "Email id from list_emails, create_draft_email or the emails of a workflow in list_workflows." }
                }, required: %w[id], read_only: true),
           tool("create_draft_email", "Write a draft email to the creator's audience. It is saved as a draft and never sent or scheduled by this tool: the creator reviews it and sends it from the edit link in Gumroad.", {
                  "subject" => { type: "string", description: "Email subject." },
@@ -640,12 +641,12 @@ module Mcp
                  "audience" => { type: "string", enum: EMAIL_AUDIENCES.keys, description: "Who it would go to: everyone (customers, followers, and affiliates, the default), customers, followers, or the buyers of one product." },
                  "product_id" => { type: "string", description: "Product id or permalink. Required when audience is product." }
                }, required: %w[subject body]),
-          tool("update_draft_email", "Change the subject or body of a draft email. Pass only the fields to change. Before replacing the body, read its HTML with get_draft_email. Scheduled and sent emails can only be changed in Gumroad.", {
+          tool("update_draft_email", "Change the subject or body of a draft email. Pass only the fields to change. Before replacing the body, read its HTML with get_draft_email. Scheduled, sent and workflow emails can only be changed in Gumroad.", {
                  "id" => { type: "string", description: "Email id from list_emails or create_draft_email." },
                  "subject" => { type: "string", description: "New subject." },
                  "body" => { type: "string", description: "New body as simple HTML." }
                }, required: %w[id], destructive: true),
-          tool("list_workflows", "The creator's workflows (automated email sequences), newest first: name, audience, trigger, whether it is published, its emails with their delays, and the link to edit it in Gumroad.", EMAIL_PAGE_FIELDS, read_only: true),
+          tool("list_workflows", "The creator's workflows (automated email sequences), newest first: name, audience, trigger, whether it is published, its emails with their delays, and the link to edit it in Gumroad. Read the body of one of its emails with get_draft_email.", EMAIL_PAGE_FIELDS, read_only: true),
           tool("create_draft_workflow", "Write a draft workflow: a sequence of emails that Gumroad sends after someone buys, follows, or becomes an affiliate. It is saved unpublished and sends nothing until the creator publishes it in Gumroad from the edit link.", {
                  "name" => { type: "string", description: "Workflow name, shown only to the creator." },
                  "audience" => { type: "string", enum: WORKFLOW_AUDIENCES.keys, description: "Whose actions start it: a purchase of any product (customers, the default), a purchase of one product (product), a new follower (followers), or any purchase, follow, or affiliate signup (everyone)." },
@@ -691,6 +692,7 @@ module Mcp
 
         arguments = params.fetch("arguments", {})
         raise InvalidArguments.new("arguments must be an object", code: -32602) unless arguments.is_a?(Hash)
+        arguments = product_id_as_id(name, arguments)
         validate_tool_arguments!(definition[:inputSchema], arguments)
 
         payload = send("tool_#{name}", arguments)
@@ -701,7 +703,7 @@ module Mcp
         response
       rescue InvalidArguments => e
         # The caller never reached the tool, and the fix is on the client side.
-        count_tool(name, "invalid", e)
+        count_tool(name, "invalid", e, sent: params.fetch("arguments", {}))
         raise
       rescue InsufficientScope, MissingScope => e
         # Losing a creator to a missing scope is a funnel step, not an error to bury.
@@ -723,17 +725,25 @@ module Mcp
         raise
       end
 
+      # With `id` present too, product_id stays an unknown argument: a call that names two
+      # products is refused, not guessed at.
+      def product_id_as_id(name, arguments)
+        return arguments unless PRODUCT_ID_AS_ID_TOOLS.include?(name) && arguments.key?("product_id") && !arguments.key?("id")
+
+        arguments.transform_keys("product_id" => "id")
+      end
+
       # One counter per call, best-effort: telemetry never changes what the caller gets back.
       # A call with no name at all still counts, folded into OTHER by tool_bucket, so a malformed
       # tools/call cannot vanish from the tool counter while it shows up in the protocol counter.
-      def count_tool(name, outcome, error = nil)
+      def count_tool(name, outcome, error = nil, sent: nil)
         bucket = ProtocolTelemetry.tool_bucket(name, outcome)
         @tool_counts[bucket] += 1
-        log_tool_failure(bucket, error) if error
+        log_tool_failure(bucket, error, sent:) if error
       end
 
       # The counter says how often a tool fails; this line says why. Best-effort, like the counter.
-      def log_tool_failure(bucket, error)
+      def log_tool_failure(bucket, error, sent:)
         return unless Feature.active?(:mcp_tool_failure_log)
 
         # From the counter's bucket, so the line never holds a tool name the caller made up.
@@ -746,6 +756,7 @@ module Mcp
           seller_id: user&.id,
           error_class: error.class.name,
           reason: tool_failure_reason(error),
+          **sent_argument_fields(sent),
           raised_at: Rails.backtrace_cleaner.clean(error.backtrace.to_a).first,
           # raised_at is a line number, which means nothing without the commit it belongs to.
           revision: REVISION
@@ -775,13 +786,24 @@ module Mcp
         "#{record.class.name} #{errors.join(', ')}".truncate(TOOL_FAILURE_REASON_MAX_LENGTH)
       end
 
+      # A name the caller made up is counted and never written.
+      def sent_argument_fields(sent)
+        return {} unless sent.is_a?(Hash)
+
+        { argument_count: sent.size, known_arguments: (sent.keys & loggable_argument_names).sort }
+      end
+
+      def loggable_argument_names
+        @loggable_argument_names ||= tools.flat_map { _1[:inputSchema][:properties].keys } | LOGGABLE_ARGUMENT_GUESSES
+      end
+
       def validate_tool_arguments!(schema, arguments)
         (schema[:required] || []).each do |key|
           raise InvalidArguments.new("#{key} is required", code: -32602, loggable: true) unless arguments.key?(key)
         end
         arguments.each do |key, value|
           property = schema[:properties][key]
-          raise InvalidArguments.new("Unknown argument: #{key}", code: -32602) unless property
+          raise InvalidArguments.new("Unknown argument: #{key}", code: -32602, loggable: loggable_argument_names.include?(key)) unless property
 
           # Past this line `key` is one of the schema's own names.
           types = { "integer" => [Integer], "array" => [Array], "boolean" => [TrueClass, FalseClass] }.fetch(property[:type], [String])
@@ -2032,9 +2054,12 @@ module Mcp
 
       def tool_get_draft_email(args)
         require_scopes!(:edit_emails, :account)
-        # list_emails hands out the ids of scheduled and sent emails too, so this reads any of them.
+        # list_emails hands out the ids of scheduled and sent emails too, and list_workflows the ids of
+        # workflow emails, so this reads any of them.
         email = find_email!(args["id"])
-        { email: email_payload(email).merge(body: email.message) }
+        payload = email_payload(email).merge(body: email.message)
+        payload.merge!(workflow_id: email.workflow.external_id, edit_url: workflow_edit_link(email.workflow)) if email.workflow
+        { email: payload }
       end
 
       def tool_create_draft_email(args)
@@ -2076,7 +2101,7 @@ module Mcp
       end
 
       def find_email!(id, lock: false)
-        email = Installment.owned_by_seller(user).alive.not_workflow_installment.lock(lock).find_by_external_id(id)
+        email = Installment.owned_by_seller(user).alive.lock(lock).find_by_external_id(id)
         raise ToolError, "The email was not found." unless email
 
         email
@@ -2084,6 +2109,7 @@ module Mcp
 
       def find_draft_email!(id, lock: false)
         email = find_email!(id, lock:)
+        raise ToolError, "This email belongs to a workflow. Change it in Gumroad from the edit_url in get_draft_email." if email.workflow_id
         raise ToolError, "This email is #{email.display_type}. Change it in Gumroad." unless email.display_type == Installment::DRAFT
 
         email
@@ -2202,8 +2228,12 @@ module Mcp
             rule = email.installment_rule
             { id: email.external_id, subject: email.name, delay_amount: rule&.displayable_time_duration, delay_unit: rule&.time_period }
           end,
-          edit_url: Rails.application.routes.url_helpers.workflow_emails_url(workflow.external_id, host: UrlService.domain_with_protocol)
+          edit_url: workflow_edit_link(workflow)
         }
+      end
+
+      def workflow_edit_link(workflow)
+        Rails.application.routes.url_helpers.workflow_emails_url(workflow.external_id, host: UrlService.domain_with_protocol)
       end
 
       def find_discount_code!(args)
@@ -2443,9 +2473,18 @@ module Mcp
         raise Error.new("id is required", code: -32602) if id.blank?
 
         product = user.links.find_by_external_id(id) || user.links.find_by(unique_permalink: id) || user.links.find_by(custom_permalink: id)
-        raise ToolError, "The product was not found." if product.nil? || product.deleted_at.present?
+        return product if product && product.deleted_at.nil?
 
-        product
+        raise ToolError, public_product_of_another_seller?(id) ? PRODUCT_OF_ANOTHER_SELLER : "The product was not found."
+      end
+
+      # search_products and list_purchases hand out ids and permalinks of products the caller does
+      # not own. The answer is only for a product on sale by an active seller, so it says nothing
+      # that the public product page does not.
+      def public_product_of_another_seller?(id)
+        on_sale = Link.alive.not_draft
+        product = on_sale.find_by_external_id(id) || on_sale.find_by(unique_permalink: id)
+        product&.user&.account_active?
       end
 
       # Keyset pages over (created_at, id) descending; fetches one extra row to know whether another page exists.

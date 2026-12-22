@@ -259,7 +259,7 @@ describe("removing a file by deleting its blocks", () => {
   });
 });
 
-describe("saveProduct with a failed upload", () => {
+describe("saveProduct with files", () => {
   const failedId = "failed-file";
   const productWithFailedEmbed = () => ({
     files: [
@@ -291,6 +291,34 @@ describe("saveProduct with a failed upload", () => {
     allow_installment_plan: false,
     product_refund_policy_enabled: false,
     refund_policy: { title: "No refunds allowed", max_refund_period_in_days: 0, fine_print: null },
+  });
+
+  it("leaves stamping alone on an unrelated edit but sends explicit changes and new files", async () => {
+    Object.assign(globalThis, { Routes: { link_path: () => "/p/demo" } });
+    requestMock.mockReset().mockResolvedValue({ ok: true, status: 204 });
+    const existing = { id: "saved-file", status: { type: "saved" }, display_name: "New name" };
+    const upload = { id: "new", status: { type: "unsaved" }, pdf_stamp_enabled: true };
+    const storedUpload = { ...upload, id: "stored" };
+    const changed = { ...existing, id: "edited", pdf_stamp_enabled: false };
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- fixture only carries the fields the save reads
+    const product = productWithFailedEmbed() as unknown as Parameters<typeof saveProduct>[2];
+    Object.assign(product, {
+      files: [{ ...existing, pdf_stamp_enabled: false }, { ...changed, pdf_stamp_changed: true }, upload, storedUpload],
+    });
+
+    await saveProduct("demo", "product-id", product, "usd", {
+      keepAllFiles: true,
+      storedFileIds: new Set(["saved-file", "edited", "stored"]),
+    });
+
+    expect(requestMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          files: [existing, changed, upload, { id: "stored", status: storedUpload.status }],
+        }),
+      }),
+    );
+    expect(product.files[0]?.pdf_stamp_enabled).toBe(false);
   });
 
   it("saves neither the failed file nor the embed it left in the content", async () => {

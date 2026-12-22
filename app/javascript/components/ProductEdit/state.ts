@@ -470,6 +470,7 @@ export type FileEntry = {
   file_size: null | number;
   is_pdf: boolean;
   pdf_stamp_enabled: boolean;
+  pdf_stamp_changed?: boolean;
   hide_kindle_and_read_buttons: boolean;
   is_streamable: boolean;
   // Downloads-off eligibility from the server; absent on a file the editor just built, which judges

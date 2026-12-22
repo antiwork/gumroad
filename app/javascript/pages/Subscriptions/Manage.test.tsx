@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getReusablePaymentMethodResult } from "$app/data/payment_method_result";
 import SubscriptionsManage from "$app/pages/Subscriptions/Manage";
 
+import { getApplePayRecurringPaymentRequest } from "$app/components/Checkout/applePayRecurringPaymentRequest";
 import { LoggedInUserProvider } from "$app/components/LoggedInUser";
 
+vi.mock("$app/components/Checkout/applePayRecurringPaymentRequest", { spy: true });
 vi.stubGlobal("Routes", new Proxy({}, { get: () => () => "#" }));
 vi.stubGlobal("SSR", false);
 
@@ -56,14 +58,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("$app/data/subscription", () => ({ updateSubscription: mocks.updateSubscription }));
 vi.mock("$app/data/purchase", () => ({ confirmLineItem: vi.fn() }));
 vi.mock("$app/data/customer_surcharge", () => ({
-  getSurcharges: vi.fn(() =>
+  getSurcharges: vi.fn(({ products }: { products: { price: number }[] }) =>
     Promise.resolve({
       vat_id_valid: false,
       has_vat_id_input: false,
       shipping_rate_cents: 0,
       tax_cents: 0,
       tax_included_cents: 0,
-      subtotal: 0,
+      subtotal: products[0]?.price ?? 0,
       buyer_currency_quote: null,
     }),
   ),
@@ -136,6 +138,7 @@ const pageProps = (overrides: Record<string, unknown> = {}) => ({
     recurrence: "monthly",
     option_id: null,
     price: 500,
+    original_price: 500,
     pre_discount_price: 500,
     quantity: 1,
     alive: true,
@@ -208,6 +211,128 @@ const submitUpdate = async () => {
 describe("SubscriptionsManage saved payment method", () => {
   beforeEach(() => mocks.updateSubscription.mockReset());
   afterEach(cleanup);
+
+  it("shows no charge when the member restarts before the current period ends", async () => {
+    renderManage(pageProps({ subscription: subscription({ alive: false, next_charge_price: 700 }) }));
+    expect(
+      await screen.findByText(
+        /You won't pay anything today. Your next payment is \$7 on .*209[89]. We bill you monthly./u,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Restart membership" })).toBeTruthy();
+  });
+
+  it("submits new payment details after the creator cancels, even when nothing is due", async () => {
+    mocks.updateSubscription.mockResolvedValue({ type: "done", message: "Restarted", next: null });
+    renderManage(
+      pageProps({
+        subscription: subscription({ alive: false, requires_new_payment_method: true, next_charge_price: 0, price: 0 }),
+        used_paypal: null,
+      }),
+    );
+
+    const button = await screen.findByRole("button", { name: "Restart membership" });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(mocks.updateSubscription).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cardParams: mocks.newCard.cardParamsResult.cardParams,
+          perceived_upgrade_price_cents: 0,
+        }),
+      ),
+    );
+  });
+
+  it("shows the paid renewal when a member returns during a trial", async () => {
+    renderManage(
+      pageProps({
+        subscription: subscription({ alive: false, is_in_free_trial: true, price: 0, next_charge_price: 700 }),
+      }),
+    );
+    expect(
+      await screen.findByText(
+        /You won't pay anything today. Your next payment is \$7 on .*209[89]. We bill you monthly./u,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("discloses the first paid renewal after a free cycle", async () => {
+    renderManage(
+      pageProps({
+        request_apple_pay_merchant_tokens: true,
+        subscription: subscription({
+          alive: false,
+          price: 0,
+          next_charge_price: 0,
+          remaining_discount: { payments: 1, regular_price: 500 },
+        }),
+      }),
+    );
+    expect(await screen.findByText(/Your next renewal is free. After that, you pay \$5 a month./u)).toBeTruthy();
+    expect(getApplePayRecurringPaymentRequest).toHaveReturnedWith(
+      expect.objectContaining({ regularBilling: expect.objectContaining({ amount: 500 }) }),
+    );
+  });
+
+  it("requires payment details when the overdue cycle is free and later renewals are paid", async () => {
+    renderManage(
+      pageProps({
+        product: {
+          ...pageProps().product,
+          price_cents: 0,
+          recurrences: [{ id: "monthly", recurrence: "monthly", price_cents: 0 }],
+        },
+        subscription: subscription({
+          alive: false,
+          price: 0,
+          is_overdue_for_charge: true,
+          remaining_discount: { payments: 1, regular_price: 500 },
+        }),
+        used_card: savedCard,
+        used_paypal: null,
+      }),
+    );
+    expect(
+      await screen.findByText(/Your discount covers this billing period. After that, you pay \$5 a month./u),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Saved credit card").textContent).toBe("**** 4242");
+  });
+
+  it("discloses a paid plan after a free renewal with an ownership discount", async () => {
+    renderManage(
+      pageProps({
+        subscription: subscription({
+          alive: false,
+          price: 0,
+          next_charge_price: 0,
+          remaining_discount: { payments: null, regular_price: 500 },
+        }),
+      }),
+    );
+    expect(
+      await screen.findByText(/Your next renewal is free. If your discount changes, you may pay up to \$5 a month./u),
+    ).toBeTruthy();
+  });
+
+  it("names the last discounted payment", async () => {
+    renderManage(
+      pageProps({
+        subscription: subscription({
+          alive: false,
+          next_charge_price: 400,
+          remaining_discount: { payments: 1, regular_price: 500 },
+        }),
+      }),
+    );
+    expect(await screen.findByText(/Your next payment is \$4.*Your discount ends after that payment./u)).toBeTruthy();
+  });
+
+  it("shows the full amount before the member confirms an overdue restart", async () => {
+    renderManage(pageProps({ subscription: subscription({ alive: false, is_overdue_for_charge: true }) }));
+    expect(await screen.findByText(/charged .*5.* today/u)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Restart membership" })).toBeTruthy();
+  });
 
   it("opens on the saved PayPal account, labelled with its payer email", () => {
     renderManage(pageProps());
@@ -449,6 +574,22 @@ describe("SubscriptionsManage pay-what-you-want hint", () => {
     expect(screen.getByLabelText("Saved credit card").textContent).toBe("**** 4242");
   });
 
+  it("compares the entered price to the original payment after a discount ends", async () => {
+    const props = pwywProps({});
+    renderManage({
+      ...props,
+      subscription: {
+        ...props.subscription,
+        alive: false,
+        original_price: 0,
+        price: 2400,
+        discount: null,
+        option_discounts: {},
+      },
+    });
+    expect(await screen.findByText("You'll be charged US$24 today.")).toBeTruthy();
+  });
+
   const pwywInput = () => {
     const inputs = screen
       .getAllByLabelText("Name a fair price:")
@@ -582,6 +723,45 @@ describe("SubscriptionsManage selected plan for a new card's future charges", ()
     const call = vi.mocked(getReusablePaymentMethodResult).mock.lastCall;
     return call?.[1].products[0]?.subscriptionPlan;
   };
+
+  it.each([
+    { quantity: 1, price: 500, renewal: "$5" },
+    { quantity: 2, price: 1001, renewal: "$10.01" },
+  ])(
+    "keeps the trial renewal price after returning to the original tier with $quantity seats",
+    async ({ quantity, price, renewal }) => {
+      const discount = { type: "percent", percents: 50, minimum_quantity: null, minimum_amount_cents: null };
+      renderManage({
+        ...tieredProps({ monthly: 900, yearly: 9000 }),
+        subscription: subscription({
+          option_id: "tier-silver",
+          alive: false,
+          is_in_free_trial: true,
+          keeps_trial_price: true,
+          quantity,
+          price,
+          original_price: price,
+          next_charge_price: price,
+          discount,
+          option_discounts: { "tier-silver": discount, "tier-gold": discount },
+        }),
+      });
+
+      expect(screen.getByRole("radio", { name: "Silver" }).textContent).not.toContain("$2.50");
+      expect(screen.getByRole("radio", { name: "Gold" }).textContent).toContain("$4.50");
+      fireEvent.click(screen.getByRole("radio", { name: "Gold" }));
+      fireEvent.click(screen.getByRole("radio", { name: "Silver" }));
+      expect((await screen.findByText(/Your next payment is/u)).textContent).toContain(
+        `Your next payment is ${renewal} on`,
+      );
+      expect(screen.queryByText(/Restarting will update/u)).toBeNull();
+      const restart = await screen.findByRole("button", { name: "Restart membership" });
+      await waitFor(() => expect(restart).toHaveProperty("disabled", false));
+      fireEvent.click(restart);
+      await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledTimes(1));
+      expect(mocks.updateSubscription).toHaveBeenCalledWith(expect.objectContaining({ perceived_price_cents: price }));
+    },
+  );
 
   it("prepares the card with the tier and billing period the buyer picked", async () => {
     renderManage(tieredProps({ monthly: 900, yearly: 9000 }));
