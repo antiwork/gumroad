@@ -78,6 +78,7 @@ class Refund < ApplicationRecord
   }
 
   attr_json_data_accessor :note
+  attr_json_data_accessor :fraud_refund_block_job_id
   attr_json_data_accessor :business_vat_id
   attr_json_data_accessor :debited_stripe_transfer
   attr_json_data_accessor :retained_fee_cents

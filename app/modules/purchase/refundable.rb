@@ -49,7 +49,7 @@ class Purchase
     # refunding_user_id can't be enforced from console, in which case it will be nil
     #
     # * amount - the amount to refund (out of `Purchase#price_cents`, VAT-exclusive). VAT will be refunded proportinally to this amount.
-    def refund_and_save!(refunding_user_id, amount_cents: nil, is_for_fraud: false, reason: nil)
+    def refund_and_save!(refunding_user_id, amount_cents: nil, is_for_fraud: false, reason: nil, block_job_id: nil)
       if stripe_transaction_id.blank? || stripe_refunded || amount_refundable_cents <= 0
         # Returning nil (not false) is deliberate: callers like refund_for_fraud! use nil
         # to mean "nothing left to refund, skip cleanly". Still populate errors so UIs
@@ -175,7 +175,7 @@ class Purchase
         refunded = refund_purchase!(charge_refund.flow_of_funds, refunding_user_id, charge_refund.refund, is_for_fraud,
                                     canonical_gross_refund_cents: (presentment_refund ? (gross_amount_cents.presence || gross_amount_refundable_cents) : nil),
                                     presentment_refund: document_refund,
-                                    note: reason)
+                                    note: reason, block_job_id:)
         unless refunded
           ErrorNotifier.notify("Processor refund succeeded but no local refund was recorded",
                                context: { purchase_id: id, processor_refund_id: charge_refund.id })
@@ -297,7 +297,7 @@ class Purchase
   # cents as canonical USD.
   def refund_purchase!(flow_of_funds, refunding_user_id, stripe_refund = nil, is_for_fraud = false,
                        canonical_gross_refund_cents: nil, presentment_refund: nil, note: nil, gumroad_funded: false,
-                       balance_reconciliation_needed: false)
+                       balance_reconciliation_needed: false, block_job_id: nil)
     if buyer_presentment? && canonical_gross_refund_cents.nil?
       derived = derive_presentment_refund_from_flow_of_funds(flow_of_funds)
       return false if derived.blank?
@@ -359,6 +359,8 @@ class Purchase
       # Free-text explanation of why the refund happened (e.g. "Buyer was charged twice").
       # Shown to the creator in the notification email when a team member issued the refund.
       refund.note = note if note.present?
+      # A capped refund and the remaining refund can belong to different jobs.
+      refund.fraud_refund_block_job_id = block_job_id if is_for_fraud && block_job_id
       refunds << refund
       self.is_refund_chargeback_fee_waived = !charged_using_gumroad_merchant_account? || is_for_fraud
       mark_giftee_purchase_as_refunded(is_partially_refunded: self.stripe_partially_refunded?) if is_gift_sender_purchase
@@ -549,6 +551,10 @@ class Purchase
     end
   end
 
+  def refunded_by_fraud_job?(job_id)
+    job_id.present? && refunds.any? { |refund| refund.fraud_refund_block_job_id == job_id }
+  end
+
   def refund_for_fraud_and_block_buyer!(refunding_user_id, skip_already_refunded: false)
     result = refund_for_fraud!(refunding_user_id, skip_already_refunded:)
     # nil means there was nothing to refund (see refund_for_fraud!); in that case the
@@ -558,8 +564,8 @@ class Purchase
     block_buyer!(blocking_user_id: refunding_user_id)
   end
 
-  def refund_for_fraud!(refunding_user_id, skip_already_refunded: false)
-    result = refund_and_save!(refunding_user_id, is_for_fraud: true)
+  def refund_for_fraud!(refunding_user_id, skip_already_refunded: false, block_job_id: nil)
+    result = refund_and_save!(refunding_user_id, is_for_fraud: true, block_job_id:)
     return false if result == false
     # refund_and_save! returns nil (not false) when there is nothing left to refund:
     # already refunded, no processor transaction, or nothing refundable. Bulk callers

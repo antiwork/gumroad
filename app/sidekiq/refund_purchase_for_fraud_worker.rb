@@ -8,7 +8,7 @@
 # and are treated as a clean skip — no blocking, no subscription side effects.
 # Failures are reported to ErrorNotifier and re-raised so Sidekiq retries them.
 #
-# The refund primitives block the buyer only after the refund succeeds, and a refund can be
+# The worker blocks a buyer after a successful refund. A refund can be
 # refused for good: a ring paid through its own connected PayPal account can empty or
 # disconnect it. When the retries run out, the buyer is blocked without the refund.
 class RefundPurchaseForFraudWorker
@@ -17,18 +17,30 @@ class RefundPurchaseForFraudWorker
 
   sidekiq_retries_exhausted do |job, _exception|
     purchase_id, admin_user_id, block_buyers = job.fetch("args")
-    Purchase.find(purchase_id).block_buyer!(blocking_user_id: admin_user_id) if block_buyers
+    next unless block_buyers
+
+    # Apply the block now, before support can clear it. Sidekiq does not retry the callback.
+    args = [purchase_id, admin_user_id, job.fetch("jid")]
+    begin
+      BlockFraudBuyerJob.new.perform(*args)
+    rescue StandardError => e
+      BlockFraudBuyerJob.perform_async(*args)
+      ErrorNotifier.notify(e)
+    end
   end
 
   def perform(purchase_id, admin_user_id, block_buyers = false)
     purchase = Purchase.find(purchase_id)
 
-    result =
-      if block_buyers
-        purchase.refund_for_fraud_and_block_buyer!(admin_user_id, skip_already_refunded: true)
-      else
-        purchase.refund_for_fraud!(admin_user_id, skip_already_refunded: true)
+    if block_buyers
+      block_job_id = jid || SecureRandom.hex(12)
+      result = purchase.refund_for_fraud!(admin_user_id, skip_already_refunded: true, block_job_id:)
+      if result == true || (result.nil? && purchase.refunded_by_fraud_job?(block_job_id))
+        BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id)
       end
+    else
+      result = purchase.refund_for_fraud!(admin_user_id, skip_already_refunded: true)
+    end
 
     # nil means there was nothing left to refund (already refunded elsewhere) — a
     # clean skip. false means the refund failed with a purchase error; raise so the
