@@ -13,7 +13,12 @@ class SendPaypalTopupNotificationJob
   def perform(notify_only_if_topup_needed = false)
     return unless Rails.env.production?
 
-    balance_check = PaypalBalanceCheckService.new
+    balance_check = begin
+      PaypalBalanceCheckService.new
+    rescue StandardError
+      $redis.set(RedisKey.paypal_topup_needed, true)
+      raise
+    end
 
     $redis.set(RedisKey.paypal_topup_needed, balance_check.topup_needed?)
 
@@ -25,7 +30,9 @@ class SendPaypalTopupNotificationJob
 
     notification_msg += "Top-up amount in transit is #{formatted_dollar_amount(balance_check.topup_in_transit_cents)}.\n" if balance_check.topup_in_transit_cents > 0
 
-    notification_msg += if balance_check.topup_needed? && balance_check.topup_in_transit_cents > 0
+    notification_msg += if balance_check.topup_needed? && balance_check.topup_in_transit_cents > 0 && balance_check.topup_amount_cents > 0
+      "At least #{formatted_dollar_amount(balance_check.topup_amount_cents)} is still unfunded even if the uncleared top-up clears. Check PayPal Activity before adding money."
+    elsif balance_check.topup_needed? && balance_check.topup_in_transit_cents > 0
       "An uncleared top-up may not be available for Friday's payout. Check PayPal Activity before adding money."
     elsif balance_check.topup_needed?
       "A top-up of #{formatted_dollar_amount(balance_check.topup_amount_cents)} is needed."

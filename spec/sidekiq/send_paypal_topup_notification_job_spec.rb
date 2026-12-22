@@ -38,7 +38,7 @@ describe SendPaypalTopupNotificationJob do
         notification_msg = "PayPal balance needs to be $367,425.18 by Friday, September 11 to payout all creators.\n"\
                          "Current PayPal balance is $125,000.\n"\
                          "Top-up amount in transit is $100,000.\n"\
-                         "An uncleared top-up may not be available for Friday's payout. Check PayPal Activity before adding money."
+                         "At least $142,425.18 is still unfunded even if the uncleared top-up clears. Check PayPal Activity before adding money."
 
         described_class.new.perform
 
@@ -66,6 +66,14 @@ describe SendPaypalTopupNotificationJob do
         described_class.new.perform
 
         expect($redis.get(RedisKey.paypal_topup_needed)).to eq("false")
+      end
+
+      it "keeps the healthcheck red when PayPal cannot report in-transit topups" do
+        allow(PaypalPayoutProcessor).to receive(:topup_amount_in_transit).and_raise("PayPal TransactionSearch failed")
+
+        expect { described_class.new.perform }.to raise_error("PayPal TransactionSearch failed")
+        expect($redis.get(RedisKey.paypal_topup_needed)).to eq("true")
+        expect(InternalNotificationWorker.jobs.size).to eq(0)
       end
 
       context "when notify_only_if_topup_needed is true" do

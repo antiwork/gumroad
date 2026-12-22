@@ -1562,10 +1562,10 @@ describe PaypalPayoutProcessor do
       expect(described_class.topup_amount_in_transit).to eq(BigDecimal("25000.50"))
     end
 
-    it "returns 0 when ACK is not success" do
+    it "raises when the first TransactionSearch request fails" do
       allow(HTTParty).to receive(:post).and_return(paypal_nvp("ACK" => "Failure"))
 
-      expect(described_class.topup_amount_in_transit).to eq(0)
+      expect { described_class.topup_amount_in_transit }.to raise_error(/ACK="Failure"/)
     end
 
     it "pages older windows when TransactionSearch is truncated" do
