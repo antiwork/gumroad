@@ -33,6 +33,18 @@ describe Api::V2::LinksController do
       expect(stored_html).not_to include("javascript:")
     end
 
+    it "rejects a card collection field without publishing the product page" do
+      put :update, params: {
+        format: :json, access_token: @token.token, id: @product.external_id,
+        custom_html: '<form><input name="card_number"></form>'
+      }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["success"]).to eq(false)
+      expect(response.parsed_body["message"]).to include("cannot collect card numbers")
+      expect(@product.reload.custom_html).to be_nil
+    end
+
     it "locks the seller row before the product row when it also claims a custom permalink" do
       statements = []
       subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql].to_s }
