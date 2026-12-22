@@ -450,6 +450,12 @@ describe CheckoutPresenter do
           expect(arrival_product(@instance, force_new_subscription: "true")[:restarts_lapsed_membership]).to be_nil
         end
 
+        it "does not quote an older lapsed plan when another membership is active" do
+          create(:subscription, link: membership, user: @user)
+
+          expect(arrival_product(@instance)[:restarts_lapsed_membership]).to be_nil
+        end
+
         it "does not mark the line when the lapsed membership was cancelled by the seller" do
           membership.subscriptions.sole.update!(cancelled_by_admin: true)
 

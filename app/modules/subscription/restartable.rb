@@ -5,7 +5,9 @@ module Subscription::Restartable
   # which Purchase::CreateService charges at once with no free trial. The checkout quote and the
   # payment lane read this so they cannot disagree with the charge.
   def restarts_at_checkout_for_buyer?(product:, buyer:)
-    buyer.present? && restartable_for_product_and_buyer(product:, buyer:).present?
+    buyer.present? &&
+      restartable_for_product_and_buyer(product:, buyer:).present? &&
+      active_for_product_and_buyer(product:, buyer:).blank?
   end
 
   def restartable_for_product_and_buyer(product:, buyer:)
