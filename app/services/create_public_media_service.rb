@@ -51,8 +51,16 @@ class CreatePublicMediaService
   FETCH_MAX_REDIRECTS = 3
 
   # Simple ceiling so public hosting can't be farmed as free unlimited storage. Counts only the
-  # seller's own media files (resource = the seller), not the per-product public files.
+  # seller's own media files (resource = the seller), not the per-product public files. This is
+  # the default: support can raise it for one seller with User#media_library_file_limit.
   MAX_ALIVE_MEDIA_FILES_PER_SELLER = 500
+
+  # @param seller [User]
+  # @return [Integer] how many alive media files the seller may hold at once
+  def self.file_limit_for(seller)
+    override = seller.media_library_file_limit.to_i
+    override.positive? ? override : MAX_ALIVE_MEDIA_FILES_PER_SELLER
+  end
 
   MODERATION_NOUN = "file"
 
@@ -76,7 +84,7 @@ class CreatePublicMediaService
     return failure("Please provide a url or signed_blob_id.") if url.blank? && signed_blob_id.blank?
     # Cheap fast-fail before we spend a download on a request that can't succeed. The
     # authoritative, race-safe check happens again under a lock right before the record is saved.
-    if alive_media_files.count >= MAX_ALIVE_MEDIA_FILES_PER_SELLER
+    if alive_media_files.count >= file_limit
       return failure(quota_error_message)
     end
 
@@ -149,13 +157,18 @@ class CreatePublicMediaService
     def save_within_quota(public_file)
       PublicFile.transaction do
         seller.lock!
-        raise QuotaExceeded if alive_media_files.count >= MAX_ALIVE_MEDIA_FILES_PER_SELLER
+        # lock! reloads the seller, so this reads the limit as it stands under the lock.
+        raise QuotaExceeded if alive_media_files.count >= file_limit
         public_file.save
       end
     end
 
+    def file_limit
+      self.class.file_limit_for(seller)
+    end
+
     def quota_error_message
-      "You've reached the limit of #{MAX_ALIVE_MEDIA_FILES_PER_SELLER} uploaded files. Delete some before uploading more."
+      "You've reached the limit of #{file_limit} uploaded files. Delete some before uploading more."
     end
 
     def existing_blob

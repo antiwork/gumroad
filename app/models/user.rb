@@ -271,6 +271,8 @@ class User < ApplicationRecord
   attr_json_data_accessor :custom_fee_per_thousand
   attr_json_data_accessor :payouts_paused_by
   attr_json_data_accessor :daily_product_creation_limit
+  # Per-seller override of CreatePublicMediaService::MAX_ALIVE_MEDIA_FILES_PER_SELLER; nil = the default.
+  attr_json_data_accessor :media_library_file_limit
   attr_json_data_accessor :tiktok_pixel_id
   # Google Search Console's HTML-tag verification lives in json_data, not a `users` column:
   # docs/migrations.md freezes `users` against ALTER.

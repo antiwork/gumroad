@@ -35,13 +35,13 @@ describe DeleteStripeApplePayDomainWorker, "while the username's new holder regi
     0.15
   end
 
-  def waiting_on_domain_row_lock?(waiting_process_id, blocking_process_id)
+  def waiting_on_row_lock?(waiting_process_id, blocking_process_id, table: "stripe_apple_pay_domains")
     ActiveRecord::Base.connection.uncached do
       ActiveRecord::Base.connection.select_value(<<~SQL.squish).to_i.positive?
         SELECT COUNT(*) FROM sys.innodb_lock_waits
         WHERE waiting_pid = #{waiting_process_id.to_i}
           AND blocking_pid = #{blocking_process_id.to_i}
-          AND locked_table = CONCAT('`', DATABASE(), '`.`stripe_apple_pay_domains`')
+          AND locked_table = CONCAT('`', DATABASE(), '`.`#{table}`')
       SQL
     end
   end
@@ -53,6 +53,46 @@ describe DeleteStripeApplePayDomainWorker, "while the username's new holder regi
         block.call
       end
     end
+  end
+
+  def during_rename(rollback: false, &block)
+    ids = Queue.new
+    worker = nil
+    previous_holder.with_lock do
+      previous_holder.update!(username: "renamedseller")
+      worker = on_own_connection(ids, &block)
+      worker_id = ids.pop(timeout: 10) || raise("the worker never got a connection")
+      deadline = 10.seconds.from_now
+      until waiting_on_row_lock?(worker_id, connection_id, table: "users")
+        raise "the worker did not wait for the rename" unless worker.alive? && Time.current < deadline
+        sleep lock_wait_poll_seconds
+      end
+      raise ActiveRecord::Rollback if rollback
+    end
+  ensure
+    worker&.value
+  end
+
+  it "waits for the rename to commit before registering the new domain" do
+    expected_domain = Subdomain.from_username("renamedseller")
+    expect(Stripe::ApplePayDomain).to receive(:create).with(domain_name: expected_domain).and_return(double(id: "apwc_new"))
+    expect(StripeConnectPaymentMethodDomainRegistration).to receive(:register).with(user: previous_holder, domain: expected_domain)
+
+    during_rename { CreateStripeApplePayDomainWorker.new.perform(previous_holder.id) }
+  ensure
+    StripeApplePayDomain.where(domain: expected_domain).delete_all
+  end
+
+  it "keeps the old domain after a rollback" do
+    previous_holder.update!(username: "reusedseller")
+    allow(Subdomain).to receive(:from_username).with("reusedseller").and_return(domain)
+    allow(Subdomain).to receive(:from_username).with("renamedseller").and_call_original
+    expect(Stripe::ApplePayDomain).not_to receive(:delete)
+    expect(StripeConnectPaymentMethodDomainRegistration).not_to receive(:disable)
+
+    during_rename(rollback: true) { described_class.new.perform(previous_holder.id, domain) }
+
+    expect(StripeApplePayDomain.exists?(domain:)).to be(true)
   end
 
   it "makes the takeover wait for an in-flight delete and then register the host afresh" do
@@ -83,7 +123,7 @@ describe DeleteStripeApplePayDomainWorker, "while the username's new holder regi
     create_waited = false
     until create_waited || !create_job.alive? || Time.current > deadline
       sleep lock_wait_poll_seconds
-      create_waited = waiting_on_domain_row_lock?(create_process_id, delete_process_id)
+      create_waited = waiting_on_row_lock?(create_process_id, delete_process_id)
     end
     release_delete << true
     [delete_job, create_job].each { |job| job.join(10) || raise("a worker did not finish") }
