@@ -50,6 +50,17 @@ describe "Marketing page edge caching", type: :request do
       end
     end
 
+    it "does not look up a seller's rate for the shared SaaS page" do
+      allow(Feature).to receive(:active?).and_call_original
+      expect(Feature).not_to receive(:active?).with(:high_volume_seller_fee, anything)
+
+      get "/saas"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to eq(public_cache_control)
+      expect(response.body).to include("This estimate uses the standard fee")
+    end
+
     it "keeps the default private behavior when the request has UTM parameters" do
       # UTM visit tracking needs the _gumroad_guid cookie, so these requests
       # must not be served from a shared cache.
@@ -84,6 +95,19 @@ describe "Marketing page edge caching", type: :request do
     let(:user) { create(:user) }
 
     before { sign_in user }
+
+    it "keeps the standard estimate private if Redis cannot return the volume pricing flag" do
+      allow(Feature).to receive(:active?).and_call_original
+      allow(Feature).to receive(:active?).with(:high_volume_seller_fee, user).and_raise(Redis::TimeoutError)
+
+      get "/saas"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["Cache-Control"]).to include("private")
+      calculator = Nokogiri::HTML(response.body).at_css("[data-saas-calc]")
+      expect(JSON.parse(calculator["data-saas-calc-fees"])["volumePricing"]).to be(false)
+      expect(response.body).to include("This estimate uses the standard fee")
+    end
 
     it "keeps the default private cache behavior" do
       get "/about"

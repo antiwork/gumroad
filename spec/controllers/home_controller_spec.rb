@@ -117,6 +117,7 @@ describe HomeController do
     end
 
     it "builds the fee copy from the constants that billing uses" do
+      sign_in create(:user)
       Feature.activate(:high_volume_seller_fee)
       stub_const("Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND", 125)
       stub_const("Purchase::GUMROAD_FIXED_FEE_CENTS", 60)

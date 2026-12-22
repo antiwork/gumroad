@@ -5,9 +5,8 @@
   fixed_fee = formatted_dollar_amount(Purchase::GUMROAD_FIXED_FEE_CENTS)
   processing_fee = "#{rate_label.(Purchase::PROCESSOR_FEE_PER_THOUSAND)} + #{formatted_dollar_amount(Purchase::PROCESSOR_FIXED_FEE_CENTS)}"
   volume_threshold = formatted_dollar_amount(User::HIGH_VOLUME_FEE_THRESHOLD_CENTS)
-  volume_pricing = Feature.active?(:high_volume_seller_fee, logged_in_user)
   calculator_fees = {
-    volumePricing: volume_pricing,
+    volumePricing: @volume_pricing,
     volumeThresholdCents: User::HIGH_VOLUME_FEE_THRESHOLD_CENTS,
     gumroadPerThousand: Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND,
     volumePerThousand: User::HIGH_VOLUME_FEE_PER_THOUSAND,
@@ -273,7 +272,7 @@
               <input type="range" class="gr-slider" aria-label="<%= label %>" aria-valuetext="<%= prefix %><%= number_with_delimiter(value) %>" data-saas-calc-input="<%= key %>" data-saas-calc-prefix="<%= prefix %>" min="<%= min %>" max="<%= max %>" step="<%= step %>" value="<%= value %>" style="--fill: <%= ((value - min).to_f / (max - min) * 100).round %>%">
             </div>
           <% end %>
-          <p class="text-pretty text-sm text-dark-gray dark:text-white/70 md:text-base">For direct sales paid by card. <% if volume_pricing %>Our fee is <%= standard_rate %> + <%= fixed_fee %> per sale until you reach <%= volume_threshold %> in the month, then <%= volume_rate %> + <%= fixed_fee %>.<% else %>This estimate uses the standard fee of <%= standard_rate %> + <%= fixed_fee %> per sale.<% end %> Card processing is <%= processing_fee %> per sale.</p>
+          <p class="text-pretty text-sm text-dark-gray dark:text-white/70 md:text-base">For direct sales paid by card. <% if @volume_pricing %>Our fee is <%= standard_rate %> + <%= fixed_fee %> per sale until you reach <%= volume_threshold %> in the month, then <%= volume_rate %> + <%= fixed_fee %>.<% else %>This estimate uses the standard fee of <%= standard_rate %> + <%= fixed_fee %> per sale.<% end %> Card processing is <%= processing_fee %> per sale.</p>
         </div>
 
         <div class="flex flex-col justify-between gap-6 bg-purple dark:text-black p-7 sm:p-10 lg:p-14" data-saas-calc-result-panel>
