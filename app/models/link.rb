@@ -96,8 +96,7 @@ class Link < ApplicationRecord
   SERVICE_TYPES = [NATIVE_TYPE_COMMISSION, NATIVE_TYPE_CALL, NATIVE_TYPE_COFFEE].freeze
 
   NEW_PAYPAL_SELLER_PERIOD = 30.days
-  MISSING_DELIVERABLE_MESSAGE = "You need to add a file or some content for buyers to receive after they pay before you can publish this product. " \
-                                "Add it on the Content tab, then publish again."
+  MISSING_DELIVERABLE_MESSAGE = "Add a file or text for buyers on the Content tab before you publish."
   LEGACY_TYPES = ["podcast", "newsletter", "audiobook"].freeze
   TAXJAR_SAAS_TAX_CODE = "30070"
 

@@ -85,6 +85,38 @@ describe Link, "deliverable gate for new PayPal sellers" do
     expect_published
   end
 
+  context "with separate pages for each version" do
+    let!(:variant) { create(:variant, variant_category: create(:variant_category, link: product)) }
+    let(:lesson) { [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Lesson one" }] }] }
+
+    before { product.update!(has_same_rich_content_for_all_variants: false) }
+
+    it "ignores text on the hidden product page" do
+      create(:rich_content, entity: product, description: lesson)
+
+      expect_held
+    end
+
+    it "ignores files that no version delivers" do
+      create(:product_file, link: product, analyze_completed: true)
+
+      expect_held
+    end
+
+    it "accepts text on a version page" do
+      create(:rich_content, entity: variant, description: lesson)
+
+      expect_published
+    end
+
+    it "accepts product text when versions share the page" do
+      product.update!(has_same_rich_content_for_all_variants: true)
+      create(:rich_content, entity: product, description: lesson)
+
+      expect_published
+    end
+  end
+
   it "publishes once the Content tab has text" do
     create(:rich_content, entity: product, description: [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Your license key is on this page." }] }])
 

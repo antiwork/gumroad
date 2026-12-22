@@ -158,7 +158,8 @@ class ContentModeration::ModerateRecordService
   end
 
   def self.product_has_substantive_deliverable?(product)
-    new(product, :product).send(:product_has_substantive_deliverable?)
+    content_owners = product.has_product_level_rich_content? ? [product] : product.alive_variants
+    new(product, :product).send(:product_has_substantive_deliverable?, content_owners:)
   end
 
   def self.off_platform_fulfillment_reason?(reason)
@@ -313,23 +314,29 @@ class ContentModeration::ModerateRecordService
     # Stricter than product_has_deliverable? (that one only gates a model
     # question). Title-only pages, empty bundles, tips, unfinished uploads,
     # and Zoom/Calendar plumbing do not count; Circle/Discord invites do.
-    def product_has_substantive_deliverable?
+    def product_has_substantive_deliverable?(content_owners: nil)
       return true if record.is_physical?
       return true if record.is_bundle? && record.bundle_products.alive.any?
       return true if record.native_type.in?([Link::NATIVE_TYPE_CALL, Link::NATIVE_TYPE_COMMISSION])
       return true if gumroad_fulfilled_community_integration?
 
+      # Publishing checks only the pages buyers receive. Check text before any storage calls.
+      return true if content_owners&.any? { |owner| has_readable_body_content?(owner) }
+
       # One budget for the whole product, not one per file list — otherwise the worst case
       # multiplies by the number of variants a single save can contain.
       budget = StorageCheckBudget.new(seconds: STORAGE_CHECK_TIME_BUDGET_SECONDS)
 
-      found_file = has_deliverable_file?(record, budget:) ||
-        record.alive_variants.any? { |variant| has_deliverable_file?(variant, budget:) }
+      has_deliverable =
+        if content_owners
+          content_owners.any? { |owner| has_deliverable_file?(owner, budget:) }
+        else
+          has_deliverable_file?(record, budget:) ||
+            record.alive_variants.any? { |variant| has_deliverable_file?(variant, budget:) } ||
+            has_readable_body_content?(record) ||
+            record.alive_variants.any? { |variant| has_readable_body_content?(variant) }
+        end
 
-      has_deliverable = found_file || has_readable_body_content?(record)
-
-      # After the content check so a product that ran out of file budget but
-      # passed on page content does not log a failure-shaped warning.
       if !has_deliverable && budget.unchecked_file_count.positive?
         Rails.logger.warn(
           "ContentModeration: storage check budget spent with " \
@@ -374,13 +381,10 @@ class ContentModeration::ModerateRecordService
     # Ignore title-only pages and blocks that deliver nothing (empty posts,
     # missing fileEmbed, recommendations/upsells/forms). Attached files are
     # covered by product_has_substantive_deliverable?.
-    def has_readable_body_content?(product)
-      has_own_body_content = ->(rich_content) do
+    def has_readable_body_content?(owner)
+      owner.alive_rich_contents.any? do |rich_content|
         rich_content.has_body_content?(excluding_node_types: RichContent::NODE_TYPES_WITHOUT_OWN_CONTENT)
       end
-
-      product.alive_rich_contents.any?(&has_own_body_content) ||
-        product.alive_variants.any? { |variant| variant.alive_rich_contents.any?(&has_own_body_content) }
     end
 
     # An integration whose invite IS what the buyer receives, and which Gumroad
