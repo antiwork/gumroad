@@ -895,12 +895,12 @@ const FileEmbedNodeView = ({
 
               {file.is_pdf || file.extension === "EPUB" ? (
                 <Switch
-                  checked={!file.hide_kindle_and_read_buttons || file.stream_only}
-                  disabled={file.stream_only}
+                  checked={!file.hide_kindle_and_read_buttons}
                   onChange={(e) => updateFile({ hide_kindle_and_read_buttons: !e.target.checked })}
                   label={
+                    // With downloads disabled, buyers always keep Read: it is their only way to open the file.
                     file.stream_only
-                      ? "Send to Kindle and Read buttons stay on while downloads are disabled"
+                      ? 'Show "Send to Kindle" button on the download page'
                       : 'Show "Send to Kindle" and "Read" buttons on the download page'
                   }
                 />
