@@ -1,0 +1,25 @@
+<%#
+  A heading and three full-width panels, each with brand artwork above one short point.
+  locals:
+    title:
+    panels: array of { image:, color: (full class), title:, body: }
+%>
+<section id="features" class="border-b border-black bg-white dark:border-white/35 dark:bg-black">
+  <div class="mx-auto flex max-w-7xl flex-col gap-6 px-8 py-20 md:flex-row md:items-end md:justify-between lg:px-12 lg:py-24">
+    <h2 class="max-w-3xl text-balance text-4xl font-medium leading-none tracking-tight md:text-6xl"><%= title %></h2>
+    <p class="shrink-0 text-lg md:text-xl"><%= link_to "See all features", features_path, class: "underline underline-offset-4 hover:no-underline" %></p>
+  </div>
+  <ul class="grid list-none border-t border-black p-0 dark:border-white/35 lg:grid-cols-3">
+    <% panels.each do |panel| %>
+      <li class="flex flex-col border-black not-last:border-b dark:border-white/35 lg:not-last:border-r lg:not-last:border-b-0">
+        <div class="flex h-80 items-center justify-center overflow-hidden border-b border-black p-10 xl:h-96 <%= panel[:color] %>">
+          <%= image_tag panel[:image], alt: "", loading: "lazy", class: "h-full w-full object-contain" %>
+        </div>
+        <div class="px-8 py-10 lg:px-10">
+          <h3 class="text-balance text-2xl font-medium leading-tight lg:text-3xl"><%= panel[:title] %></h3>
+          <p class="mt-3 max-w-md text-pretty text-lg"><%= panel[:body] %></p>
+        </div>
+      </li>
+    <% end %>
+  </ul>
+</section>

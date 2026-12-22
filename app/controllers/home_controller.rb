@@ -172,30 +172,33 @@ class HomeController < ApplicationController
   # the flag can be on for one signed-in account, so a shared cache must not hold the page.
   ALTERNATIVES = {
     "lemon-squeezy" => {
-      name: "Lemon Squeezy",
-      title: "The Lemon Squeezy alternative for creators: Gumroad",
-      description: "Lemon Squeezy stops processing payments on March 31, 2027. Compare fees and see how to move your products to Gumroad.",
+      title: "Lemon Squeezy is shutting down: move to Gumroad",
+      description: "Lemon Squeezy stops payments on March 31, 2027. See how to move your products to Gumroad, what it costs, and what you cannot bring.",
     },
     "patreon" => {
-      name: "Patreon",
-      title: "Gumroad vs. Patreon for memberships and one-time sales",
-      description: "Compare fees, memberships, one-time sales, and how buyers find your work on Gumroad and Patreon.",
+      title: "Patreon alternative for memberships and products: Gumroad",
+      description: "Compare Gumroad and Patreon: fees, membership tiers, one-time sales, and how people find you. See when each one costs less.",
     },
   }.freeze
+
+  LEMON_SQUEEZY_PAYMENTS_END_ON = Date.new(2027, 3, 31)
 
   def alternative
     e404 unless Feature.active?(:alternative_pages, logged_in_user)
 
     slug = params[:competitor]
-    @alternative = ALTERNATIVES.fetch(slug)
+    alternative = ALTERNATIVES.fetch(slug)
     url = alternative_url(competitor: slug)
-    set_meta_tag(title: @alternative[:title])
-    set_meta_tag(name: "description", content: @alternative[:description])
+    set_meta_tag(title: alternative[:title])
+    set_meta_tag(name: "description", content: alternative[:description])
     set_meta_tag(tag_name: "link", rel: "canonical", href: url, head_key: "canonical")
-    set_meta_tag(property: "og:title", content: @alternative[:title])
-    set_meta_tag(property: "og:description", content: @alternative[:description])
+    set_meta_tag(property: "og:title", content: alternative[:title])
+    set_meta_tag(property: "og:description", content: alternative[:description])
     set_meta_tag(property: "og:type", content: "website")
     set_meta_tag(property: "og:url", content: url)
+    @prev_week_payout_usd = prev_week_payout_usd
+    # The page describes the importer only to visitors who can open it.
+    @lemon_squeezy_import_available = Feature.active?(:lemon_squeezy_import, logged_in_user)
 
     render "home/alternatives/#{slug.underscore}"
   end

@@ -1,107 +1,152 @@
 <%
-  competitor = @alternative[:name]
-  features_link = link_to("See all features", features_path, class: "underline underline-offset-4 hover:no-underline")
+  days_left = (HomeController::LEMON_SQUEEZY_PAYMENTS_END_ON - Date.current).to_i
+  link_class = "underline underline-offset-4 hover:no-underline"
 
-  rows = [
-    { label: "Fee on direct sales",
-      gumroad: { value: "10%", plus: "+ $0.50", note: "Plus card processing (2.9% + $0.30) or PayPal fees." },
-      other: { value: "5%", plus: "+ $0.50", note: "Plus extra fees on international payments, subscriptions, and PayPal." } },
-    { label: "High-volume rate",
-      gumroad: { value: "5%", plus: "+ $0.50", note: "New direct sales, once a calendar month's paid sales reach $20,000." },
-      other: { mark: :dash, value: "None listed", note: "The base fee stays 5% + $0.50." } },
-    { label: "Marketplace",
-      gumroad: { mark: :yes, value: "Discover", note: "Flat 30% on those sales, processing included." },
-      other: { mark: :no, value: "None" } },
-    { label: "Monthly fees",
-      gumroad: { value: "$0" },
-      other: { value: "$0", note: "Email marketing costs extra each month above 500 subscribers." } },
-    { label: "Sales tax and VAT",
-      gumroad: { mark: :yes, value: "Handled", note: "Merchant of record, worldwide." },
-      other: { mark: :yes, value: "Handled", note: "Merchant of record." } },
-    { label: "Made for",
-      gumroad: { value: "Creators", note: "Digital products, e-books, courses, memberships." },
-      other: { value: "Software", note: "And digital products." } }
+  steps = if @lemon_squeezy_import_available
+    [
+      { title: "Get your API key", body: "Sign up for Gumroad. Then create an API key in Lemon Squeezy and copy it." },
+      { title: "Import one-time products", body: safe_join(["Paste your key on ", link_to("the import page", lemon_squeezy_import_path, class: link_class), ". We copy your one-time products as drafts, with their prices, versions, and files."]) },
+      { title: "Review and publish", body: "Check the drafts and publish them. Then replace your Lemon Squeezy links with your Gumroad links." }
+    ]
+  else
+    [
+      { title: "Add your products", body: "Sign up for Gumroad. Then create each product and upload the files your buyers need." },
+      { title: "Set your prices", body: "If you sell several versions of a product, add each version and set its price." },
+      { title: "Update your sales links", body: "Publish your products. Then replace your Lemon Squeezy links with your Gumroad links." }
+    ]
+  end
+
+  included = [
+    { title: "File delivery", body: "We host your files and deliver them to buyers." },
+    { title: "License keys", body: "Turn them on, and each buyer gets a key that your app can check." },
+    { title: "Sales tax and VAT", body: "We are the merchant of record. We collect and pay the tax, worldwide." },
+    { title: "Email and affiliates", body: "Email your customers, and let other people promote your products for a commission." }
   ]
 
-  reasons = [
-    { icon: :search, title: "Buyers find you",
-      body: "Discover is the Gumroad marketplace. Buyers browse it to find new creators." },
-    { icon: :heart, title: "Pay what you want",
-      body: "Set a minimum price and let buyers pay more." },
-    { icon: :boxes, title: "Built for creators",
-      body: safe_join(["Products, courses, memberships, affiliates, and email. ", features_link, "."]) },
-    { icon: :receipt, title: "Sales tax handled",
-      body: "We collect and pay sales tax and VAT for you, worldwide." }
+  panels = [
+    { image: "features/features-5.svg", color: "bg-purple", title: "Software, templates, and files",
+      body: "Sell an app, a template, an e-book, or a course. Offer several versions of one product at different prices." },
+    { image: "features/features-3.svg", color: "bg-orange", title: "Monthly and yearly plans",
+      body: "Set a price for each membership tier. You can also bill quarterly or every six months." },
+    { image: "features/features-4.svg", color: "bg-yellow", title: "Payouts by direct deposit or PayPal",
+      body: "Your country determines which payout options you can use." }
+  ]
+
+  questions = [
+    { question: "Can my app check a Gumroad license key?",
+      answer: safe_join(["Yes. Update your app to check keys with ", link_to("Gumroad's license API", help_center_article_path("76-license-keys"), class: link_class), ". Your Lemon Squeezy keys cannot be imported, so buyers need new ones."]) },
+    { question: "What should I tell my subscribers?",
+      answer: "Tell them when renewals stop and how to subscribe again. Include the new link, the price, and the billing period. Check how much time each person has already paid for before you suggest a start date." },
+    { question: "Will I pay more than on Lemon Squeezy?",
+      answer: "Usually, yes. Lemon Squeezy's base fee is 5% + $0.50, with extra fees on some payments. After $20,000 in sales in a month, Gumroad's fee on new direct sales is also 5% + $0.50, plus processing." },
+    { question: "Can my buyers pay with PayPal?",
+      answer: "Yes, if you connect your PayPal account. PayPal is not available to sellers in some countries." },
+    { question: "Should I use Stripe Managed Payments instead?",
+      answer: "Look at it first if most of your income is subscriptions. Lemon Squeezy can move most card subscriptions there, and the fee is lower. It does not deliver files or license keys, so you build that yourself or connect another service. It does not support PayPal." },
+    { question: "Can I get more time after March 31, 2027?",
+      answer: "No. Lemon Squeezy says it will not extend the deadline." }
   ]
 %>
 
-<%= render "home/shared/header",
-  bg_color: "yellow",
-  gap: "gap-10 lg:gap-12",
-  subtitle: "Gumroad vs #{competitor}",
-  title: "Move from Lemon Squeezy to Gumroad",
-  description: "Lemon Squeezy has closed sign-ups. It will stop processing payments and subscription renewals on March 31, 2027." do %>
-  <div class="relative z-10 flex flex-col items-center gap-6">
-    <%= render "home/shared/button", text: "Start selling", url: signup_path %>
-    <div class="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm">
-      <span>✓ No monthly fees</span>
-      <span>✓ We handle the sales tax</span>
+<%= render layout: "home/alternatives/hero", locals: {
+  eyebrow: "Move to Gumroad",
+  title: "Lemon Squeezy is shutting down",
+  description: safe_join(["Payments and subscription renewals stop on ", tag.span("March 31, 2027", class: "whitespace-nowrap"), ". A move can take up to 8 weeks, so Lemon Squeezy recommends starting by ", tag.span("mid-January", class: "whitespace-nowrap"), "."]),
+  points: ["No monthly fees", "File delivery included"],
+  copy_color: "bg-yellow",
+  scene_color: "bg-pink",
+  secondary: { text: "See how to move", url: "#move" }
+} do %>
+  <div class="relative aspect-[10/9]">
+    <div class="absolute left-0 top-[4%] w-[56%] -rotate-6">
+      <div class="overflow-hidden rounded-[2.5cqw] border border-black bg-white shadow-[1.6cqw_1.6cqw_0_#000]">
+        <div class="bg-black py-[2.2cqw] text-center text-[4.6cqw] leading-tight text-white">March 2027</div>
+        <div class="pb-[1cqw] pt-[3cqw] text-center text-[34cqw] font-medium leading-[0.85] tracking-tighter">31</div>
+        <div class="mx-[4cqw] border-t border-black py-[3cqw] text-center text-[3.8cqw] leading-tight">Lemon Squeezy stops processing payments</div>
+      </div>
     </div>
+    <div class="hero-coin absolute right-[5%] top-0 w-[33%]" data-parallax-intensity="-0.012" data-scroll-intensity="-0.02">
+      <div class="rotate-6">
+        <%= render "home/alternatives/scene_product", image: "features/design-and-tech.svg", color: "bg-purple", title: "UI kit", price: "$29" %>
+      </div>
+    </div>
+    <div class="hero-coin absolute bottom-0 right-0 w-[40%]" data-parallax-intensity="0.016" data-scroll-intensity="-0.04">
+      <div class="-rotate-3">
+        <%= render "home/alternatives/scene_product", image: "discover/software.svg", color: "bg-green", title: "Mac app", price: "$49" %>
+      </div>
+    </div>
+    <% if days_left.positive? %>
+      <div class="absolute bottom-[6%] left-[8%] rotate-3 rounded-full border border-black bg-yellow px-[4cqw] py-[1.8cqw] text-[5cqw] font-medium leading-tight tabular-nums shadow-[0.8cqw_0.8cqw_0_#000]"><%= pluralize(days_left, "day") %> left</div>
+    <% end %>
   </div>
 <% end %>
 
-<%= render "home/alternatives/comparison_table",
-  competitor: competitor,
-  intro: "Fees, taxes, and where your buyers come from.",
-  rows: rows,
-  footnote: link_to("Read Lemon Squeezy’s migration guide", "https://docs.lemonsqueezy.com/migration", class: "underline underline-offset-4 hover:no-underline"),
-  source_name: "lemonsqueezy.com/pricing",
-  source_url: "https://www.lemonsqueezy.com/pricing",
-  checked: "December 2026" %>
+<section id="move" class="scroll-mt-20 border-b border-black bg-white dark:border-white/35 dark:bg-black">
+  <div class="mx-auto max-w-7xl px-8 py-20 lg:px-12 lg:py-28">
+    <h2 class="text-balance text-4xl font-medium leading-none tracking-tight md:text-6xl">How to move to Gumroad</h2>
+    <ol class="mt-12 grid list-none gap-10 p-0 lg:mt-16 lg:grid-cols-3 lg:gap-12">
+      <% steps.each.with_index(1) do |step, number| %>
+        <li class="flex gap-5 border-t border-black pt-6 dark:border-white/35 lg:flex-col lg:gap-8">
+          <span class="text-5xl font-medium leading-none tabular-nums lg:text-7xl" aria-hidden="true"><%= number %></span>
+          <div>
+            <h3 class="text-2xl font-medium leading-tight lg:text-3xl"><%= step[:title] %></h3>
+            <p class="mt-2 max-w-sm text-pretty text-lg"><%= step[:body] %></p>
+          </div>
+        </li>
+      <% end %>
+    </ol>
+    <div class="mt-14 flex flex-col gap-3 rounded border border-black bg-gray p-6 text-lg dark:border-white/35 dark:bg-dark-gray md:flex-row md:items-center md:justify-between md:gap-10 md:px-8">
+      <p class="max-w-2xl text-pretty"><strong class="font-medium">What we cannot import:</strong> customers, subscriptions, discount codes, and license keys. Your subscribers must subscribe again, and your software buyers need new keys.</p>
+      <%= link_to "Read Lemon Squeezy’s migration guide", "https://docs.lemonsqueezy.com/migration", class: "shrink-0 #{link_class}", rel: "noopener", target: "_blank" %>
+    </div>
+  </div>
+</section>
 
-<%= render "home/alternatives/why",
-  description: "Buyers find you on Discover, and the tools are made for creators.",
-  reasons: reasons %>
+<section id="fees" class="border-b border-black bg-gray dark:border-white/35 dark:bg-dark-gray">
+  <div class="mx-auto max-w-7xl px-8 py-20 lg:px-12 lg:py-28">
+    <h2 class="text-balance text-4xl font-medium leading-none tracking-tight md:text-6xl">What Gumroad’s fee includes</h2>
+    <div class="mt-12 grid gap-12 lg:mt-16 lg:grid-cols-[5fr_7fr] lg:gap-16">
+      <div class="flex flex-col gap-8 self-start rounded border border-black bg-pink p-6 text-black shadow-[6px_6px_0_#000] md:p-10">
+        <div>
+          <p class="text-6xl font-medium leading-none tracking-tight lg:text-7xl">10% <span class="whitespace-nowrap text-2xl tracking-normal lg:text-3xl">+ $0.50</span></p>
+          <p class="mt-4 text-pretty text-lg">For each direct sale, plus card processing <span class="whitespace-nowrap">(2.9% + $0.30)</span> or PayPal fees. No monthly fee.</p>
+        </div>
+        <dl class="border-b border-black text-lg">
+          <% [["You sell", "$49.00"], ["Fees, paid by card", "$7.12"], ["You keep", "$41.88"]].each do |label, amount| %>
+            <div class="flex items-baseline justify-between gap-4 border-t border-black py-3 last:font-medium">
+              <dt><%= label %></dt>
+              <dd class="tabular-nums"><%= amount %></dd>
+            </div>
+          <% end %>
+        </dl>
+        <p class="text-pretty text-lg">After $20,000 in sales in a month, the fee on new direct sales drops to <span class="whitespace-nowrap">5% + $0.50</span>. <%= link_to "See all fees", pricing_path, class: "whitespace-nowrap #{link_class}" %>.</p>
+      </div>
+      <ul class="grid list-none gap-x-12 gap-y-10 p-0 sm:grid-cols-2">
+        <% included.each do |item| %>
+          <li class="border-t border-black pt-6 dark:border-white/35">
+            <h3 class="text-2xl font-medium leading-tight lg:text-3xl"><%= item[:title] %></h3>
+            <p class="mt-2 max-w-sm text-pretty text-lg"><%= item[:body] %></p>
+          </li>
+        <% end %>
+      </ul>
+    </div>
+  </div>
+</section>
 
-<div class="mx-auto my-16 max-w-6xl px-8 md:my-24 md:px-28 md:text-center lg:my-32">
-  <h2 class="text-5xl font-medium md:text-6xl lg:text-7xl">
-    Frequently asked questions
-  </h2>
-</div>
+<%= render "home/alternatives/feature_panels", title: "What you can sell on Gumroad", panels: panels %>
 
-<div class="mx-auto mb-16 px-8 md:px-28">
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "Is Gumroad cheaper than Lemon Squeezy?",
-      content: "No. Lemon Squeezy's base fee is 5% + $0.50 per transaction. Some payments have extra fees, such as international payments, subscriptions, and PayPal. Gumroad's fee on direct sales is 10% + $0.50, plus card processing or PayPal fees. It is 5% + $0.50 on new direct sales once your paid sales in a calendar month reach $20,000."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "What is Discover, and what does it cost?",
-      content: "Discover is the marketplace on gumroad.com where buyers browse and find new creators. Sales there cost a flat 30%, with all processing fees included. Sales through your own profile or links stay at the direct rate. Lemon Squeezy has no marketplace."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "Can I move my products from Lemon Squeezy?",
-      content: "Yes, but by hand. Create each product on Gumroad, upload your files, and set a price. We don't support importing customers or subscribers, so people with a subscription on Lemon Squeezy would need to subscribe again on Gumroad."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "Does Gumroad handle taxes?",
-      content: "Yes. Gumroad has been a merchant of record since January 1, 2025. We collect and pay sales tax and VAT for you, worldwide. Lemon Squeezy is also a merchant of record."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "How do I get paid?",
-      content: "By direct deposit or PayPal, depending on your country."
-    } %>
-  </div>
-</div>
+<%= render "home/alternatives/discover" %>
 
-<%= render "home/shared/section_cta", title: "Bring your work.<br>Buyers are already browsing." %>
+<%= render "home/alternatives/proof",
+  quote: "Gumroad lets creators be creators. It handles payments, affiliates, discounts, etc, so that you can stick to what you know best.",
+  name: "Steph Smith",
+  sells: "Sells informational courses",
+  avatar: "creators/steph-full.png" %>
+
+<%= render "home/alternatives/faq", heading: "Questions about the move", items: questions %>
+
+<%= render "home/shared/section_cta", title: "Move your first<br>product to Gumroad", button_text: "Sign up for Gumroad" %>
 
 <%= render "home/shared/footer" %>
+
+<%= render "home/shared/hero_parallax" %>

@@ -1,0 +1,17 @@
+<%# Native disclosures, so the answers work by keyboard and stay in the page. The first one starts open. locals: heading:, items: array of { question:, answer: } %>
+<section id="faq" class="bg-white dark:bg-dark-gray">
+  <div class="mx-auto grid max-w-7xl gap-12 px-8 py-20 lg:grid-cols-[1fr_2fr] lg:gap-16 lg:px-12 lg:py-28">
+    <h2 class="text-balance text-4xl font-medium leading-none tracking-tight md:text-6xl lg:text-5xl"><%= heading %></h2>
+    <div class="border-b border-black dark:border-white/35">
+      <% items.each_with_index do |item, index| %>
+        <details class="group border-t border-black dark:border-white/35" <%= "open" if index.zero? %>>
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-6 py-6 [&::-webkit-details-marker]:hidden">
+            <h3 class="text-xl font-medium leading-tight md:text-2xl"><%= item[:question] %></h3>
+            <svg class="size-6 shrink-0 transition-transform duration-200 ease-out group-open:rotate-45 motion-reduce:transition-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16" /></svg>
+          </summary>
+          <p class="max-w-2xl text-pretty pb-8 text-lg"><%= item[:answer] %></p>
+        </details>
+      <% end %>
+    </div>
+  </div>
+</section>
