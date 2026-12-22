@@ -92,6 +92,46 @@ describe HomeController do
       expect(controller.send(:page_title)).to include("Gumroad for SaaS")
       expect(assigns(:hide_layouts)).to be(true)
     end
+
+    it "states the monthly sales threshold for the 5% rate" do
+      get :saas
+
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("#pricing").text).to include("After $20,000 in a month")
+      expect(document.at_css("#faq").text).to include("Once your paid sales in a calendar month reach $20,000")
+      expect(document.text).not_to match(/lifetime sales/i)
+    end
+
+    it "builds the fee copy from the constants that billing uses" do
+      stub_const("Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND", 125)
+      stub_const("Purchase::GUMROAD_FIXED_FEE_CENTS", 60)
+      stub_const("Purchase::PROCESSOR_FEE_PER_THOUSAND", 31)
+      stub_const("Purchase::PROCESSOR_FIXED_FEE_CENTS", 40)
+      stub_const("User::HIGH_VOLUME_FEE_PER_THOUSAND", 70)
+
+      get :saas
+
+      text = Nokogiri::HTML(response.body).text
+      expect(text).to include("12.5% + $0.60 per sale to start", "Plus card processing (3.1% + $0.40).")
+      expect(text).to include("then 7% + $0.60. Card processing is 3.1% + $0.40 per sale.")
+      expect(text).to include("When does the rate drop to 7%?", "are 7% + $0.60 instead of 12.5% + $0.60")
+      expect(text).not_to include("$0.50", "$0.30", "2.9%")
+    end
+
+    it "gives the calculator every fee that billing charges on a direct card sale" do
+      get :saas
+
+      calculator = Nokogiri::HTML(response.body).at_css("[data-saas-calc]")
+      expect(JSON.parse(calculator["data-saas-calc-fees"])).to eq(
+        "volumeThresholdCents" => User::HIGH_VOLUME_FEE_THRESHOLD_CENTS,
+        "gumroadPerThousand" => Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND,
+        "volumePerThousand" => User::HIGH_VOLUME_FEE_PER_THOUSAND,
+        "gumroadFixedCents" => Purchase::GUMROAD_FIXED_FEE_CENTS,
+        "processorPerThousand" => Purchase::PROCESSOR_FEE_PER_THOUSAND,
+        "processorFixedCents" => Purchase::PROCESSOR_FIXED_FEE_CENTS
+      )
+      expect(calculator.text).to include("Gumroad fee", "Card processing")
+    end
   end
 
   describe "GET sell_3d" do

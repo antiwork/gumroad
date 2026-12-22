@@ -1,3 +1,19 @@
+<%
+  rate_label = ->(per_thousand) { number_to_percentage(per_thousand / 10.0, precision: 1, strip_insignificant_zeros: true) }
+  standard_rate = rate_label.(Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND)
+  volume_rate = rate_label.(User::HIGH_VOLUME_FEE_PER_THOUSAND)
+  fixed_fee = formatted_dollar_amount(Purchase::GUMROAD_FIXED_FEE_CENTS)
+  processing_fee = "#{rate_label.(Purchase::PROCESSOR_FEE_PER_THOUSAND)} + #{formatted_dollar_amount(Purchase::PROCESSOR_FIXED_FEE_CENTS)}"
+  volume_threshold = formatted_dollar_amount(User::HIGH_VOLUME_FEE_THRESHOLD_CENTS)
+  calculator_fees = {
+    volumeThresholdCents: User::HIGH_VOLUME_FEE_THRESHOLD_CENTS,
+    gumroadPerThousand: Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND,
+    volumePerThousand: User::HIGH_VOLUME_FEE_PER_THOUSAND,
+    gumroadFixedCents: Purchase::GUMROAD_FIXED_FEE_CENTS,
+    processorPerThousand: Purchase::PROCESSOR_FEE_PER_THOUSAND,
+    processorFixedCents: Purchase::PROCESSOR_FIXED_FEE_CENTS
+  }
+%>
 <style>
   .gr-slider {
     -webkit-appearance: none;
@@ -123,7 +139,7 @@
       </div>
       <div class="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-dark-gray dark:text-white/70">
         <span>✓ No monthly fee</span>
-        <span>✓ 10% flat rate to start</span>
+        <span>✓ <%= standard_rate %> + <%= fixed_fee %> per sale to start</span>
         <span>✓ Only pay when you sell</span>
       </div>
     </div>
@@ -216,7 +232,7 @@
   <div class="bg-gray dark:bg-black border-b border-black dark:border-white/35">
     <div class="mx-auto max-w-7xl px-8 py-20 lg:px-12 lg:py-24">
       <div class="mx-auto max-w-2xl text-center">
-        <h2 class="text-balance text-4xl font-medium leading-[1.05] sm:text-5xl md:text-6xl">Just a percentage. No monthly bill.</h2>
+        <h2 class="text-balance text-4xl font-medium leading-[1.05] sm:text-5xl md:text-6xl">Pay when you sell. No monthly bill.</h2>
         <p class="mt-3 text-pretty text-lg text-dark-gray dark:text-white/70 md:text-xl">We only earn when you earn.</p>
       </div>
     </div>
@@ -225,28 +241,27 @@
   <div class="flex flex-col overflow-hidden border-b border-black dark:border-white/35 lg:flex-row">
     <div class="flex flex-col items-center justify-center border-b border-black dark:border-white/35 bg-purple dark:text-black p-8 py-16 text-center sm:p-12 md:p-16 lg:w-1/2 lg:border-b-0 lg:border-r xl:p-32">
       <div class="mb-6 text-xs font-semibold uppercase tracking-widest text-black/60">Starting out</div>
-      <div class="text-7xl font-bold leading-[0.9] tracking-tight md:text-8xl lg:text-[128px]">10%</div>
-      <div class="mt-4 text-lg font-medium md:text-xl">Flat rate</div>
-      <p class="mt-4 max-w-sm text-pretty text-sm leading-relaxed text-black/70 md:text-base">No setup costs. No catch.</p>
+      <div class="text-7xl font-bold leading-[0.9] tracking-tight md:text-8xl lg:text-[128px]"><%= standard_rate %></div>
+      <div class="mt-4 text-lg font-medium md:text-xl">+ <%= fixed_fee %> per sale</div>
+      <p class="mt-4 max-w-sm text-pretty text-sm leading-relaxed text-black/70 md:text-base">Plus card processing (<%= processing_fee %>).</p>
     </div>
     <div class="flex flex-col items-center justify-center bg-yellow dark:text-black p-8 py-16 text-center sm:p-12 md:p-16 lg:w-1/2 xl:p-32">
-      <div class="mb-6 text-xs font-semibold uppercase tracking-widest text-black/60">After $100K lifetime sales</div>
-      <div class="text-7xl font-bold leading-[0.9] tracking-tight md:text-8xl lg:text-[128px]">5%</div>
-      <div class="mt-4 text-lg font-medium md:text-xl">Half the rate</div>
-      <p class="mt-4 max-w-sm text-pretty text-sm leading-relaxed text-black/70 md:text-base">Kicks in automatically.</p>
+      <div class="mb-6 text-xs font-semibold uppercase tracking-widest text-black/60">After <%= volume_threshold %> in a month</div>
+      <div class="text-7xl font-bold leading-[0.9] tracking-tight md:text-8xl lg:text-[128px]"><%= volume_rate %></div>
+      <div class="mt-4 text-lg font-medium md:text-xl">+ <%= fixed_fee %> per sale</div>
+      <p class="mt-4 max-w-sm text-pretty text-sm leading-relaxed text-black/70 md:text-base">Automatic. Resets on the first of each month.</p>
     </div>
   </div>
 
   <div class="bg-gray dark:bg-black border-b border-black dark:border-white/35">
     <div class="mx-auto max-w-7xl px-8 py-20 lg:px-12 lg:py-24">
-      <div class="grid grid-cols-1 overflow-hidden rounded border border-black dark:border-white/35 bg-white dark:bg-dark-gray shadow-[4px_4px_0_#000] dark:shadow-[4px_4px_0_rgba(255,255,255,0.25)] lg:grid-cols-2 lg:min-h-[520px]" data-saas-calc>
+      <div class="grid grid-cols-1 overflow-hidden rounded border border-black dark:border-white/35 bg-white dark:bg-dark-gray shadow-[4px_4px_0_#000] dark:shadow-[4px_4px_0_rgba(255,255,255,0.25)] lg:grid-cols-2 lg:min-h-[520px]" data-saas-calc data-saas-calc-fees="<%= calculator_fees.to_json %>">
         <div class="flex flex-col border-b border-black dark:border-white/35 p-7 sm:p-10 lg:border-b-0 lg:border-r lg:p-14">
           <div class="mb-6 text-xs font-semibold uppercase tracking-widest text-black/60 dark:text-white/60">Do the math</div>
 
           <% [
             ["price", "Price per sale", 49, 1, 500, 1, "$"],
-            ["sales", "Sales per month", 100, 1, 2000, 1, ""],
-            ["lifetime", "Lifetime sales so far", 0, 0, 500_000, 5_000, "$"]
+            ["sales", "Sales per month", 100, 1, 2000, 1, ""]
           ].each do |key, label, value, min, max, step, prefix| %>
             <div class="mb-7">
               <div class="mb-3 flex items-baseline justify-between">
@@ -256,15 +271,16 @@
               <input type="range" class="gr-slider" aria-label="<%= label %>" aria-valuetext="<%= prefix %><%= number_with_delimiter(value) %>" data-saas-calc-input="<%= key %>" data-saas-calc-prefix="<%= prefix %>" min="<%= min %>" max="<%= max %>" step="<%= step %>" value="<%= value %>" style="--fill: <%= ((value - min).to_f / (max - min) * 100).round %>%">
             </div>
           <% end %>
+          <p class="text-pretty text-sm text-dark-gray dark:text-white/70 md:text-base">For direct sales paid by card. Our fee is <%= standard_rate %> + <%= fixed_fee %> per sale until you reach <%= volume_threshold %> in the month, then <%= volume_rate %> + <%= fixed_fee %>. Card processing is <%= processing_fee %> per sale.</p>
         </div>
 
         <div class="flex flex-col justify-between gap-6 bg-purple dark:text-black p-7 sm:p-10 lg:p-14" data-saas-calc-result-panel>
           <div>
             <div class="mb-6 text-xs font-semibold uppercase tracking-widest text-black/60">You'd keep</div>
             <div class="text-5xl font-bold leading-[0.95] tracking-tight tabular-nums sm:text-6xl md:text-7xl lg:text-[88px]">
-              $<span data-saas-calc-keep>4,410</span>
+              $<span data-saas-calc-keep>4,188</span>
             </div>
-            <div class="mt-3 text-base text-black/70">per month, at a <span data-saas-calc-rate>10</span>% rate</div>
+            <div class="mt-3 text-base text-black/70">per month, after all fees</div>
           </div>
 
           <div class="grid gap-1.5 rounded border border-black dark:border-white/35 bg-white dark:bg-dark-gray dark:text-white p-4">
@@ -273,12 +289,16 @@
               <span>$<span data-saas-calc-revenue>4,900</span></span>
             </div>
             <div class="flex justify-between text-xs text-[#8a8a85] tabular-nums sm:text-sm">
-              <span>Gumroad fee (<span data-saas-calc-rate>10</span>%)</span>
-              <span>−$<span data-saas-calc-fee>490</span></span>
+              <span>Gumroad fee</span>
+              <span>−$<span data-saas-calc-fee>540</span></span>
+            </div>
+            <div class="flex justify-between text-xs text-[#8a8a85] tabular-nums sm:text-sm">
+              <span>Card processing</span>
+              <span>−$<span data-saas-calc-processing>172</span></span>
             </div>
             <div class="mt-1 flex items-baseline justify-between border-t border-black dark:border-white/35 pt-2.5">
               <span class="text-sm font-semibold">You keep</span>
-              <span class="text-base font-bold tabular-nums">$<span data-saas-calc-keep>4,410</span></span>
+              <span class="text-base font-bold tabular-nums">$<span data-saas-calc-keep>4,188</span></span>
             </div>
           </div>
         </div>
@@ -297,7 +317,7 @@
         ["Do I need to write code to use this?", "No. You set up products and tiers in the Gumroad dashboard and share a checkout link. If you want to verify license keys from your app, you can call our REST API — no SDK required."],
         ["How does the license key API work?", "Every sale creates a unique license key. You hit our API to verify, disable, or rotate it — the response includes a use counter so you can enforce activation limits from your app."],
         ["What does 'merchant of record' actually mean?", "Gumroad is the seller on the invoice. We charge the buyer, collect and file VAT and sales tax in every country that requires it, handle chargebacks, and absorb fraud. You receive a net payout."],
-        ["When does the rate drop to 5%?", "Once your lifetime sales on Gumroad cross $100,000, every sale after that is 5% instead of 10%."],
+        ["When does the rate drop to #{volume_rate}?", "Once your paid sales in a calendar month reach #{volume_threshold}, new direct sales that month are #{volume_rate} + #{fixed_fee} instead of #{standard_rate} + #{fixed_fee}. The rate changes automatically and resets on the first of each month. If you have a custom fee, it still applies."],
         ["Can I use my own domain?", "Yes. Point your own domain at Gumroad and sell from there instead of gumroad.com — your branding stays consistent through checkout."]
       ].each do |question, answer| %>
         <div class="accordion-item border-b border-black dark:border-white/35">
@@ -332,17 +352,19 @@
       if (!root) return;
 
       const formatNumber = (n) => Number(n).toLocaleString('en-US');
+      const formatAmount = (cents) => (cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0 });
       const formatValueText = (input) => (input.dataset.saasCalcPrefix || '') + formatNumber(input.value);
       const inputs = Array.from(root.querySelectorAll('[data-saas-calc-input]')).map((input) => ({
         input,
         key: input.dataset.saasCalcInput,
         display: root.querySelector('[data-saas-calc-value="' + input.dataset.saasCalcInput + '"]'),
       }));
+      const fees = JSON.parse(root.dataset.saasCalcFees);
       const resultPanel = root.querySelector('[data-saas-calc-result-panel]');
       const revenueOutputs = root.querySelectorAll('[data-saas-calc-revenue]');
       const feeOutputs = root.querySelectorAll('[data-saas-calc-fee]');
       const keepOutputs = root.querySelectorAll('[data-saas-calc-keep]');
-      const rateOutputs = root.querySelectorAll('[data-saas-calc-rate]');
+      const processingOutputs = root.querySelectorAll('[data-saas-calc-processing]');
 
       function recompute() {
         const state = {};
@@ -354,15 +376,23 @@
         });
 
         const revenue = state.price * state.sales;
-        const crossed = state.lifetime >= 100000;
-        const rate = crossed ? 0.05 : 0.10;
-        const fee = Math.round(revenue * rate);
-        const keep = revenue - fee;
+        const priceCents = state.price * 100;
+        // Purchase#calculate_fees rounds the combined rate once. Rounding each fee matches it only for whole-dollar prices.
+        const perSaleCents = (perThousand, fixedCents) => Math.round((priceCents * perThousand) / 1000) + fixedCents;
+        // The sale that reaches the threshold still pays the full rate; only later sales pay the volume rate.
+        const fullRateSales = Math.min(state.sales, Math.ceil(fees.volumeThresholdCents / priceCents));
+        const volumeSales = state.sales - fullRateSales;
+        const crossed = volumeSales > 0;
+        const feeCents =
+          fullRateSales * perSaleCents(fees.gumroadPerThousand, fees.gumroadFixedCents) +
+          volumeSales * perSaleCents(fees.volumePerThousand, fees.gumroadFixedCents);
+        const processingCents = state.sales * perSaleCents(fees.processorPerThousand, fees.processorFixedCents);
+        const keepCents = priceCents * state.sales - feeCents - processingCents;
 
         revenueOutputs.forEach((el) => el.textContent = formatNumber(revenue));
-        feeOutputs.forEach((el) => el.textContent = formatNumber(fee));
-        keepOutputs.forEach((el) => el.textContent = formatNumber(keep));
-        rateOutputs.forEach((el) => el.textContent = (rate * 100).toFixed(0));
+        feeOutputs.forEach((el) => el.textContent = formatAmount(feeCents));
+        keepOutputs.forEach((el) => el.textContent = formatAmount(keepCents));
+        processingOutputs.forEach((el) => el.textContent = formatAmount(processingCents));
 
         if (resultPanel) {
           resultPanel.classList.toggle('bg-purple', !crossed);

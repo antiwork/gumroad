@@ -27,13 +27,17 @@ function initHeroCoinParallax() {
     return start + (end - start) * factor;
   }
 
+  function positionCoin(coin) {
+    const combinedY = coin.currentMouseY + coin.scrollOffsetY;
+    coin.style.transform = `translate3d(${coin.currentMouseX}px, ${combinedY}px, 0)`;
+  }
+
   function animate() {
     coins.forEach((coin) => {
       coin.currentMouseX = lerp(coin.currentMouseX, coin.targetMouseX, 0.1);
       coin.currentMouseY = lerp(coin.currentMouseY, coin.targetMouseY, 0.1);
 
-      const combinedY = coin.currentMouseY + coin.scrollOffsetY;
-      coin.style.transform = `translate3d(${coin.currentMouseX}px, ${combinedY}px, 0)`;
+      positionCoin(coin);
     });
 
     animationFrameId = requestAnimationFrame(animate);
@@ -87,6 +91,8 @@ function initHeroCoinParallax() {
     coins.forEach((coin) => {
       const scrollIntensity = parseFloat(coin.dataset.scrollIntensity) || -0.05;
       coin.scrollOffsetY = scrollY * scrollIntensity;
+      // The observer needs the current position even while animation is paused.
+      if (animationFrameId === null) positionCoin(coin);
     });
   };
 
@@ -96,19 +102,28 @@ function initHeroCoinParallax() {
     container.addEventListener("mousemove", throttledMouseMove);
   }
 
-  animationFrameId = requestAnimationFrame(animate);
+  // Watch the coins too: some sit outside the container, so they can be on screen when it is not.
+  const onScreen = new Set();
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) onScreen.add(entry.target);
+      else onScreen.delete(entry.target);
+    });
+
+    if (onScreen.size > 0) {
+      animationFrameId ??= requestAnimationFrame(animate);
+    } else if (animationFrameId !== null) {
+      cancelAnimationFrame(animationFrameId);
+      animationFrameId = null;
+    }
+  });
+  [container, ...coins].forEach((element) => observer.observe(element));
 
   const throttledScroll = throttle(handleScroll, 16);
 
   window.addEventListener("scroll", throttledScroll);
 
   handleScroll();
-
-  return () => {
-    if (animationFrameId) {
-      cancelAnimationFrame(animationFrameId);
-    }
-  };
 }
 
 if (document.readyState === "loading") {
