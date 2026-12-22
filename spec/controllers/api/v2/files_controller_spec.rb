@@ -216,6 +216,25 @@ describe Api::V2::FilesController do
         expect(response.parsed_body["error"]).to eq("part_number and etag must each be a string or a number")
       end
 
+      it "sends numeric and string JSON parts to S3 in order" do
+        expect_any_instance_of(Aws::S3::Client).to receive(:complete_multipart_upload).with(
+          hash_including(multipart_upload: { parts: [{ part_number: 1, etag: "123" }, { part_number: 2, etag: "abc" }] })
+        )
+
+        post action, params: params.merge(parts: [{ part_number: 1, etag: 123 }, { part_number: "2", etag: "abc" }]), as: :json
+
+        expect(response.status).to eq(200)
+      end
+
+      it "returns 400 when a JSON number overflows" do
+        expect_any_instance_of(Aws::S3::Client).not_to receive(:complete_multipart_upload)
+
+        post action, body: params.to_json.sub('"part_number":1', '"part_number":1e400'), as: :json
+
+        expect(response.status).to eq(400)
+        expect(response.parsed_body["error"]).to eq("part_number and etag must each be a string or a number")
+      end
+
       it "returns 400 when part_number is a boolean" do
         post action, params: params.merge(parts: [{ part_number: true, etag: '"etag-abc"' }]), as: :json
         expect(response.status).to eq(400)

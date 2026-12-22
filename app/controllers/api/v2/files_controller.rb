@@ -93,7 +93,7 @@ class Api::V2::FilesController < Api::V2::BaseController
 
   private
     def valid_part_value?(value)
-      value.is_a?(String) || value.is_a?(Numeric)
+      value.is_a?(String) || (value.is_a?(Numeric) && value.finite?)
     end
 
     def s3_key_prefix
