@@ -165,7 +165,10 @@ class Page < ApplicationRecord
       # so a tag removed on save cannot hide an adjacent card caption.
       fragment = Nokogiri::HTML5.fragment(Ai::PageSanitizer.sanitize(custom_html))
       fragment.xpath(".//comment()").remove
-      fragment.css("script, style, template, link").remove
+      # Template contents can be rendered later by JavaScript; inspect their
+      # static fields while removing the wrapper from caption adjacency.
+      fragment.css("template").reverse_each { _1.replace(_1.children) }
+      fragment.css("script, style, link").remove
       labels = fragment.css("label[for]").group_by { _1["for"] }
       nodes_by_id = fragment.css("[id]").group_by { _1["id"] }
       description_bytes_left = MAX_CARD_DESCRIPTION_BYTES
