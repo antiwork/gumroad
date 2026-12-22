@@ -421,6 +421,17 @@ describe CheckoutPresenter do
           expect(arrival_product(@instance)[:restarts_lapsed_membership]).to be true
         end
 
+        it "sends a saved-cart line to Manage when it has no fresh restart intent" do
+          cart = create(:cart, user: @user)
+          create(:cart_product, cart:, product: membership)
+
+          line = CartPresenter.new(logged_in_user: @user, ip: "104.193.168.19", browser_guid:, cart:).cart_props[:items].sole
+
+          expect(line[:product][:restarts_lapsed_membership]).to be true
+          expect(line[:product][:restart_url]).to eq(manage_subscription_path(membership.subscriptions.sole.external_id))
+          expect(line).not_to have_key(:restart_intent)
+        end
+
         it "does not mark the line when the buyer asked for a new membership" do
           expect(arrival_product(@instance, force_new_subscription: "true")[:restarts_lapsed_membership]).to be_nil
         end

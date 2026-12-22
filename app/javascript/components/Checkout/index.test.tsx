@@ -1740,7 +1740,11 @@ describe("Checkout renewal reminder notice", () => {
   it("offers a restart review before showing a trial or asking for payment", () => {
     const cart = membershipCart(
       {},
-      { restart_url: "/subscriptions/123/manage", free_trial: { duration: { amount: 1, unit: "week" } } },
+      {
+        restart_url: "/subscriptions/123/manage",
+        free_trial: { duration: { amount: 1, unit: "week" } },
+        restarts_lapsed_membership: true,
+      },
     );
     const view = renderCheckout(buildState(), cart);
     expect(view.getByRole("link", { name: "Review membership" }).getAttribute("href")).toBe(
