@@ -37,10 +37,11 @@ import time
 TRAILER = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):[ \t]+(\S.*)$")
 PLACEHOLDER = re.compile(r"^<[^>]*>$|^(tbd|todo|n/a|na|\?+|-+|\.\.\.)$", re.I)
 NONE = {"none", "no", "human"}
-# Older IDs such as gpt-5.4 are complete. GPT-6 needs a name, such as sol or astra.
+# Only reject known families. Some older IDs end in a version, such as gpt-5.4 and claude-2.1.
 GENERIC_MODEL = re.compile(
-    r"(?:[\w.-]+/)*(?:gpt(?:[-\u2010\u2011]?[6-9](?:\.\d+)?)?|chatgpt|codex|cursor|gemini|"
-    r"claude(?:-?code)?|(?:claude-?)?(?:opus|sonnet|haiku))",
+    r"(?:[\w.-]+/)*(?:"
+    r"(?:gpt[-\u2010\u2011]?[6-9]|claude-?[3-5]|gemini-?[23])(?:\.\d+)?|"
+    r"gpt|chatgpt|codex|cursor|gemini|claude(?:-?code)?|(?:claude-?)?(?:opus|sonnet|haiku))",
     re.I,
 )
 
@@ -304,6 +305,10 @@ def self_test():
         ("tool with a label", f"Text.\n\n{block.replace('claude-opus-5-5', 'Cursor Agent')}", False),
         ("generic id in a list", f"Text.\n\n{block.replace('claude-opus-5-5', 'gpt-6-sol,gpt-6')}", False),
         ("two exact ids", f"Text.\n\nAI-Model: gpt-6-sol\n{block}", True),
+        ("claude family", f"Text.\n\n{block.replace('claude-opus-5-5', 'claude-3')}", False),
+        ("gemini family", f"Text.\n\n{block.replace('claude-opus-5-5', 'google/gemini-2.5')}", False),
+        ("older claude id", f"Text.\n\n{block.replace('claude-opus-5-5', 'claude-2.1')}", True),
+        ("full gemini id", f"Text.\n\n{block.replace('claude-opus-5-5', 'gemini-2.5-flash')}", True),
         ("family with attribution", f"Text.\n\n{block.replace('claude-opus-5-5', 'claude-opus (agent)')}", False),
         ("full gpt id", f"Text.\n\n{block.replace('claude-opus-5-5', 'gpt-6.3-astra')}", True),
         ("full gpt id without a minor version", f"Text.\n\n{block.replace('claude-opus-5-5', 'gpt-6-sol')}", True),
