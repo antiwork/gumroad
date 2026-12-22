@@ -30,10 +30,10 @@ class Page < ApplicationRecord
   MAX_SEO_DESCRIPTION_LENGTH = 320
   CARD_FIELD_PATTERN = %r{
     card[[:space:]\p{Z}\p{Cf}_\[\].:/-]*number |
-    card[[:space:]\p{Z}\p{Cf}_\[\].:/-]*(?:no|num)(?:(?![[:alpha:]])|input\b|field\b) |
+    card[[:space:]\p{Z}\p{Cf}_\[\].:/-]*(?:no|num)(?:(?![[:alpha:]])|(?-i:[A-Z])|input|field|value) |
     (?:credit|debit)[[:space:]\p{Z}\p{Cf}_\[\].:/-]*card |
     cvv | cvc |
-    cc[[:space:]\p{Z}\p{Cf}_\[\].:/-]*(?:number|num(?:(?![[:alpha:]])|input\b|field\b)|csc)
+    cc[[:space:]\p{Z}\p{Cf}_\[\].:/-]*(?:number|num(?:(?![[:alpha:]])|(?-i:[A-Z])|input|field|value)|csc)
   }ix
   CARD_CAPTION_PATTERN = /\A(?:card(?:number|no|num)|(?:credit|debit)card(?:number)?|cvv2?|cvc2?|cc(?:number|num|csc))\z/i
 
