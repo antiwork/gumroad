@@ -92,7 +92,7 @@ AI-Prompt: Make the receipt preview stop restyling the product editor.
 AI-Prompt: Use an iframe, the way the cart recovery preview does.
 ```
 
-- **`AI-Model`** is the exact model id the tool reports (`claude-opus-5-5`, `gpt-5.4`), not a product name like "Claude" or "Cursor". Repeat the line if more than one model wrote the change.
+- **`AI-Model`** must match the exact ID that the tool reports, such as `claude-opus-5-5`, `gpt-6.3-astra` or `gpt-6-sol`. The check rejects product names such as `Claude` or `Cursor` and family names such as `gpt-6`. For Codex, copy `model` from the session file under `~/.codex/sessions`. Use one ID per line. Repeat the line if more than one model wrote the change.
 - **`AI-Provider`** is who served the model: `Anthropic`, `OpenAI`, `Amazon Bedrock`, `Google Vertex AI` and so on.
 - **`AI-Prompt`** is one line per prompt, in the order given, in the words that were used. Keep every line of the block within 72 characters and continue a long prompt on lines that start with a space: GitHub wraps the squash commit at 72 columns without that space, and git then reads no trailers. List the prompts that shaped the change; "yes" and "continue" can be left out.
 - A change no model touched says `AI-Model: none` and nothing else.
