@@ -37,6 +37,12 @@ import time
 TRAILER = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):[ \t]+(\S.*)$")
 PLACEHOLDER = re.compile(r"^<[^>]*>$|^(tbd|todo|n/a|na|\?+|-+|\.\.\.)$", re.I)
 NONE = {"none", "no", "human"}
+# Older IDs such as gpt-5.4 are complete. GPT-6 needs a name, such as sol or astra.
+GENERIC_MODEL = re.compile(
+    r"(?:[\w.-]+/)*(?:gpt(?:[-\u2010\u2011]?[6-9](?:\.\d+)?)?|chatgpt|codex|cursor|gemini|"
+    r"claude(?:-?code)?|(?:claude-?)?(?:opus|sonnet|haiku))",
+    re.I,
+)
 
 # What must never ride along in a prompt. Each is deliberately loose: a false alarm costs one
 # `[redacted]`, a miss publishes someone's address or a live key in the history of `main`.
@@ -187,6 +193,20 @@ def too_long(line):
     return len(line.rstrip()) > WIDTH and len(line.split()) > 1
 
 
+def model_error(trailers):
+    for key, model in trailers or []:
+        if key.lower() != "ai-model":
+            continue
+        if re.search(r"[\s,;]", model):
+            return "Use one exact model ID per AI-Model line. Repeat the line for each model."
+        if GENERIC_MODEL.fullmatch(model.strip("`*_")):
+            return (
+                f"AI-Model: {model} is too broad. Copy the exact model ID from your session, such as"
+                " gpt-6.3-astra or gpt-6-sol. Codex stores it as `model` under ~/.codex/sessions."
+            )
+    return ""
+
+
 def check(body, draft=False, title=""):
     """(ok, detail). A draft is skipped: it cannot merge, and the block is owed before it is
     presented for merge (the check re-runs on ready_for_review)."""
@@ -232,6 +252,8 @@ def check(body, draft=False, title=""):
         return True, "no model"
     if any(m.lower() in NONE for m in models):
         return False, "AI-Model lists both a model and none"
+    if error := model_error(trailers):
+        return False, error
     if not providers or any(not _real(p) for p in providers):
         return False, "AI-Provider is missing or still a placeholder"
     if not prompts:
@@ -273,6 +295,20 @@ def self_test():
         ("no provider", "Text.\n\nAI-Model: gpt-5.4\nAI-Prompt: Fix the receipt preview.", False),
         ("no prompt", "Text.\n\nAI-Model: gpt-5.4\nAI-Provider: OpenAI", False),
         ("placeholder model", "Text.\n\nAI-Model: <model id>\nAI-Provider: OpenAI\nAI-Prompt: Fix the preview.", False),
+        ("family only", f"Text.\n\n{block.replace('claude-opus-5-5', 'gpt-6')}", False),
+        ("family only, with a provider prefix", f"Text.\n\n{block.replace('claude-opus-5-5', 'openai/GPT-6.3')}", False),
+        ("family only, beside a full id", f"Text.\n\nAI-Model: gpt-6\n{block}", False),
+        ("family with a nonbreaking hyphen", f"Text.\n\n{block.replace('claude-opus-5-5', 'GPT‑6')}", False),
+        ("tool name", f"Text.\n\n{block.replace('claude-opus-5-5', '`Cursor`')}", False),
+        ("product name", f"Text.\n\n{block.replace('claude-opus-5-5', 'Claude')}", False),
+        ("tool with a label", f"Text.\n\n{block.replace('claude-opus-5-5', 'Cursor Agent')}", False),
+        ("generic id in a list", f"Text.\n\n{block.replace('claude-opus-5-5', 'gpt-6-sol,gpt-6')}", False),
+        ("two exact ids", f"Text.\n\nAI-Model: gpt-6-sol\n{block}", True),
+        ("family with attribution", f"Text.\n\n{block.replace('claude-opus-5-5', 'claude-opus (agent)')}", False),
+        ("full gpt id", f"Text.\n\n{block.replace('claude-opus-5-5', 'gpt-6.3-astra')}", True),
+        ("full gpt id without a minor version", f"Text.\n\n{block.replace('claude-opus-5-5', 'gpt-6-sol')}", True),
+        ("older gpt id without a name", f"Text.\n\n{block.replace('claude-opus-5-5', 'gpt-5.4')}", True),
+        ("full id with a provider prefix", f"Text.\n\n{block.replace('claude-opus-5-5', 'deepseek/deepseek-v4.1-flash')}", True),
         ("placeholder prompt", "Text.\n\nAI-Model: gpt-5.4\nAI-Provider: OpenAI\nAI-Prompt: <the prompt>", False),
         ("none with a prompt", "Text.\n\nAI-Model: none\nAI-Prompt: Fix the receipt preview.", False),
         ("email", f"Text.\n\n{block}\nAI-Prompt: Refund the buyer jo@example.com today.", False),
