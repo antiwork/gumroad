@@ -141,6 +141,18 @@ describe Api::V2::UsersController do
       expect(@user.reload.custom_html).to be_nil
     end
 
+    it "rejects a card collection field without publishing the page" do
+      put :update_custom_html, params: {
+        format: :json, access_token: @token.token,
+        custom_html: '<form><label for="number">Card number</label><input id="number"></form>'
+      }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["success"]).to eq(false)
+      expect(response.parsed_body["message"]).to include("cannot collect card numbers")
+      expect(@user.reload.custom_html).to be_nil
+    end
+
     it "rejects a non-string custom_html with a controlled error, not a 500" do
       put :update_custom_html, params: { format: :json, access_token: @token.token, custom_html: ["<section>HTML</section>"] }
 
