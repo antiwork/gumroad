@@ -157,6 +157,11 @@ class ContentModeration::ModerateRecordService
     new(record, entity_type, skip_images:).check
   end
 
+  # Whether a buyer of this product receives something for their money.
+  def self.product_has_deliverable?(product)
+    new(product, :product).send(:product_has_deliverable?)
+  end
+
   def self.off_platform_fulfillment_reason?(reason)
     reason.to_s.start_with?("off_platform_fulfillment:")
   end

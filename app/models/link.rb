@@ -94,6 +94,10 @@ class Link < ApplicationRecord
     self.const_set("NATIVE_TYPE_#{native_type.upcase}", native_type)
   end
   SERVICE_TYPES = [NATIVE_TYPE_COMMISSION, NATIVE_TYPE_CALL, NATIVE_TYPE_COFFEE].freeze
+
+  NEW_PAYPAL_SELLER_PERIOD = 30.days
+  MISSING_DELIVERABLE_MESSAGE = "You need to add a file or some content for buyers to receive after they pay before you can publish this product. " \
+                                "Add it on the Content tab, then publish again."
   LEGACY_TYPES = ["podcast", "newsletter", "audiobook"].freeze
   TAXJAR_SAAS_TAX_CODE = "30070"
 
@@ -2124,6 +2128,7 @@ class Link < ApplicationRecord
       enforce_user_email_confirmation!
       enforce_seller_plan! unless skip_seller_plan_gate
       enforce_merchant_account_exits_for_new_users!
+      enforce_deliverable_for_new_paypal_sellers!
     end
 
     def enforce_no_active_sales_hold!(lock: false)
@@ -2178,6 +2183,19 @@ class Link < ApplicationRecord
 
       errors.add(:base, publish_blocked_message)
       raise LinkInvalid, publish_blocked_message
+    end
+
+    # PayPal Connect pays a sale straight into the seller's own account, so Gumroad cannot hold the
+    # money while a new account is unproven. Card testers use that to charge stolen cards on empty
+    # listings from day one. A $0 listing counts too: buyers can name a price on it.
+    def enforce_deliverable_for_new_paypal_sellers!
+      return unless draft? && user.created_at > NEW_PAYPAL_SELLER_PERIOD.ago
+      return unless Feature.active?(:new_paypal_seller_deliverable_gate, user)
+      return if user.paypal_connect_account.blank?
+      return if community_chat_enabled? || ContentModeration::ModerateRecordService.product_has_deliverable?(self)
+
+      errors.add(:base, MISSING_DELIVERABLE_MESSAGE)
+      raise LinkInvalid, MISSING_DELIVERABLE_MESSAGE
     end
 
     # A seller whose payout setup Stripe rejected has a saved bank account and no rail, so telling

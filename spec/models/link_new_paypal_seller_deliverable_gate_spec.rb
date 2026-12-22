@@ -1,0 +1,106 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+describe Link, "deliverable gate for new PayPal sellers" do
+  let(:seller) { create(:user) }
+  let(:product) { create(:product, user: seller, draft: true, purchase_disabled_at: Time.current) }
+
+  before do
+    Feature.activate_user(:new_paypal_seller_deliverable_gate, seller)
+    create(:merchant_account_paypal, user: seller)
+  end
+
+  def expect_held
+    expect(product.publish_precheck_error).to eq(Link::MISSING_DELIVERABLE_MESSAGE)
+    expect { product.publish! }.to raise_error(Link::LinkInvalid, Link::MISSING_DELIVERABLE_MESSAGE)
+    expect(product.reload).to be_draft
+  end
+
+  def expect_published
+    product.publish!
+    expect(product.reload).to be_published
+  end
+
+  it "holds the first publish of a paid product with nothing to deliver" do
+    expect_held
+  end
+
+  it "holds a product whose Content tab has only the editor's blank placeholder" do
+    create(:rich_content, entity: product, description: [{ "type" => "paragraph" }])
+
+    expect_held
+  end
+
+  it "holds a $0 product, because buyers can name a price on it" do
+    product.update!(price_cents: 0)
+    expect(product).to be_customizable_price
+
+    expect_held
+  end
+
+  context "with a membership" do
+    let(:product) { create(:membership_product_with_preset_tiered_pricing, user: seller, draft: true, purchase_disabled_at: Time.current) }
+
+    it "holds paid tiers with nothing to deliver" do
+      expect_held
+    end
+  end
+
+  it "publishes once a file is attached" do
+    create(:product_file, link: product)
+
+    expect_published
+  end
+
+  it "publishes when a variant holds the file" do
+    variant = create(:variant, variant_category: create(:variant_category, link: product))
+    variant.product_files << create(:product_file, link: product)
+
+    expect_published
+  end
+
+  it "publishes once the Content tab has text" do
+    create(:rich_content, entity: product, description: [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Your license key is on this page." }] }])
+
+    expect_published
+  end
+
+  context "with a bundle" do
+    let(:product) { create(:product, :bundle, user: seller, draft: true, purchase_disabled_at: Time.current) }
+
+    it "publishes, because it delivers its component products" do
+      expect_published
+    end
+  end
+
+  it "publishes when buyers get the product's community chat" do
+    product.update!(community_chat_enabled: true)
+
+    expect_published
+  end
+
+  it "publishes for a seller without a connected PayPal account" do
+    seller.merchant_accounts.each(&:mark_deleted!)
+
+    expect_published
+  end
+
+  it "publishes for an account older than the new-seller period" do
+    seller.update!(created_at: (Link::NEW_PAYPAL_SELLER_PERIOD + 1.day).ago)
+
+    expect_published
+  end
+
+  it "lets a listing that was already live go live again" do
+    product.update!(draft: false)
+
+    expect_published
+  end
+
+  it "publishes while the flag is off" do
+    Feature.deactivate_user(:new_paypal_seller_deliverable_gate, seller)
+
+    expect_published
+  end
+end
