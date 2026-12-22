@@ -42,6 +42,8 @@ describe Page do
       '<label>CVV <input name="code"></label>',
       '<input autocomplete="cc-csc">',
       '<span id="card-label">Card number</span><input aria-labelledby="card-label">',
+      '<span id="hint">Card number</span><span id="hint">Nickname</span><input aria-labelledby="hint">',
+      '<span id="card-hint">CVV</span><span>Other</span><input aria-describedby="card-hint">',
       '<input name="payment_card_number">',
       '<input name="billing_cvv">',
       '<input name="cvv2">',

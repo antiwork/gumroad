@@ -167,7 +167,7 @@ class Page < ApplicationRecord
       fragment.xpath(".//comment()").remove
       fragment.css("script, style, template, link").remove
       labels = fragment.css("label[for]").group_by { _1["for"] }
-      nodes_by_id = fragment.css("[id]").index_by { _1["id"] }
+      nodes_by_id = fragment.css("[id]").group_by { _1["id"] }
       description_bytes_left = MAX_CARD_DESCRIPTION_BYTES
       description_limit_exceeded = false
       match_cache = {}.compare_by_identity
@@ -197,10 +197,14 @@ class Page < ApplicationRecord
           next true if label_match_by_id[id]
         end
 
-        aria_labelledby = field["aria-labelledby"].to_s
-        if aria_labelledby.present?
-          aria_match_by_value[aria_labelledby] = aria_labelledby.split.uniq.any? { card_description.call(nodes_by_id[_1]) } unless aria_match_by_value.key?(aria_labelledby)
-          next true if aria_match_by_value[aria_labelledby]
+        next true if %w[aria-labelledby aria-describedby].any? do |attribute|
+          references = field[attribute].to_s
+          next false if references.blank?
+
+          aria_match_by_value[references] = references.split.uniq.any? do |reference|
+            nodes_by_id.fetch(reference, []).any? { card_description.call(_1) }
+          end unless aria_match_by_value.key?(references)
+          aria_match_by_value[references]
         end
 
         ancestor_label = field.parent
