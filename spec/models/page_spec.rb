@@ -67,7 +67,9 @@ describe Page do
       '<div>CVV</div><input name="sec">',
       '<p>Card number</p><input name="n">',
       '<div>CVV</div><!-- invisible --><input name="sec">',
+      "<div>CVV</div>" + "<!-- invisible -->" * 100 + '<input name="sec">',
       '<p>Card number</p><style>p { color: red; }</style><input name="n">',
+      '<p>Card number</p><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter"><input name="n">',
       '<div>CVV</div><x>removed by sanitizer</x><input name="sec">',
       '<svg><style><div></div><input name="card_number"><input name="cvv"></style></svg>',
     ].each do |html|

@@ -164,6 +164,8 @@ class Page < ApplicationRecord
       # The stored HTML is sanitized after validation; inspect that same form
       # so a tag removed on save cannot hide an adjacent card caption.
       fragment = Nokogiri::HTML5.fragment(Ai::PageSanitizer.sanitize(custom_html))
+      fragment.xpath(".//comment()").remove
+      fragment.css("script, style, template, link").remove
       labels = fragment.css("label[for]").group_by { _1["for"] }
       nodes_by_id = fragment.css("[id]").index_by { _1["id"] }
       description_bytes_left = MAX_CARD_DESCRIPTION_BYTES
@@ -217,9 +219,7 @@ class Page < ApplicationRecord
 
     def card_field_caption?(field)
       caption = field.previous_sibling
-      while caption && (caption.comment? || (caption.text? && caption.text.match?(/\A[[:space:]\p{Z}\p{Cf}]*\z/)) || (caption.element? && %w[script style template].include?(caption.name)))
-        caption = caption.previous_sibling
-      end
+      caption = caption.previous_sibling while caption&.text? && caption.text.match?(/\A[[:space:]\p{Z}\p{Cf}]*\z/)
       return false if caption.nil?
 
       caption.text.gsub(%r{[[:space:]\p{Z}\p{Cf}_\[\]:*./-]}, "").match?(CARD_CAPTION_PATTERN)
