@@ -76,6 +76,7 @@ describe "MB WAY checkout in Stripe test mode", :vcr, type: :request do
     expect(elements_options).to include("currency" => Currency::EUR)
     expect(elements_options.fetch("payment_method_types")).to include("mb_way")
 
+    token = confirmation_token_id(phone:)
     post "/orders/prepare", params: {
       line_items: [{ uid: "unique-id-0", permalink: product.unique_permalink,
                      perceived_price_cents: product.price_cents, quantity: 1 }],
@@ -88,7 +89,7 @@ describe "MB WAY checkout in Stripe test mode", :vcr, type: :request do
       payment_element_mount_currency: Currency::EUR,
       payment_method_list_token: elements_options.fetch("payment_method_list_token"),
       direct_listed_amount_token: direct_listed_amount_token(elements_options),
-      confirmation_token: confirmation_token_id(phone: phone),
+      confirmation_token: token,
     }, headers: { "REMOTE_ADDR" => buyer_ip }, as: :json
 
     expect(response).to be_successful
@@ -98,12 +99,12 @@ describe "MB WAY checkout in Stripe test mode", :vcr, type: :request do
     expect([intent.currency, intent.amount, intent.status]).to eq([Currency::EUR, MB_WAY_PRICE_CENTS, "requires_payment_method"])
     expect(intent.payment_method_types).to include("mb_way")
     expect(Purchase.last).to be_in_progress
-    [Order.last, intent]
+    [Order.last, intent, token]
   end
 
-  def confirm_mb_way(intent, phone:)
+  def confirm_mb_way(intent, token)
     confirmed = Stripe::PaymentIntent.confirm(intent.id, {
-                                                payment_method_data: { type: "mb_way", billing_details: { phone: phone } },
+                                                confirmation_token: token,
                                                 return_url: "https://example.com/checkout",
                                               })
     sleep MB_WAY_SETTLE_WAIT_SECONDS if VCR.current_cassette.recording?
@@ -117,8 +118,8 @@ describe "MB WAY checkout in Stripe test mode", :vcr, type: :request do
   end
 
   it "prepares, finalizes, exports and refunds a EUR MB WAY payment" do
-    order, intent = prepare_order(phone: "+351911111117")
-    expect(confirm_mb_way(intent, phone: "+351911111117")).to eq(["requires_action", "succeeded", nil])
+    order, intent, token = prepare_order(phone: "+351911111117")
+    expect(confirm_mb_way(intent, token)).to eq(["requires_action", "succeeded", nil])
 
     post "/orders/#{order.secure_external_id(scope: "confirm")}/finalize"
     expect(response).to be_successful
@@ -143,8 +144,8 @@ describe "MB WAY checkout in Stripe test mode", :vcr, type: :request do
     "expiry" => ["+351911111115", "payment_intent_payment_attempt_expired"],
   }.each do |scenario, (phone, error_code)|
     it "keeps the purchase unfulfilled when MB WAY test mode reports #{scenario}" do
-      order, intent = prepare_order(phone: phone)
-      expect(confirm_mb_way(intent, phone: phone)).to eq(["requires_action", "requires_payment_method", error_code])
+      order, intent, token = prepare_order(phone: phone)
+      expect(confirm_mb_way(intent, token)).to eq(["requires_action", "requires_payment_method", error_code])
 
       post "/orders/#{order.secure_external_id(scope: "confirm")}/finalize"
       expect(response).to be_successful
