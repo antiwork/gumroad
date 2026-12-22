@@ -241,6 +241,11 @@ describe ApplicationController do
       request.env["HTTP_USER_AGENT"] = "something new googlebot"
       expect(subject.is_bot?).to be(true)
     end
+
+    it "returns true for Bytespider traffic" do
+      request.env["HTTP_USER_AGENT"] = "Mozilla/5.0 (compatible; Bytespider; spider-feedback@bytedance.com) AppleWebKit/537.36"
+      expect(subject.is_bot?).to be(true)
+    end
   end
 
   describe "is_mobile?" do
