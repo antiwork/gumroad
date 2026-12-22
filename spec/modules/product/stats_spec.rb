@@ -349,6 +349,7 @@ describe Product::Stats do
     it "returns the views total", :sidekiq_inline, :elasticsearch_wait_for_refresh do
       product = create(:product)
       2.times { add_page_view(product) }
+      add_page_view(product, Time.current.iso8601, browser_fingerprint: ProductPageView::BYTESPIDER_FINGERPRINT)
       expect(product.number_of_views).to eq(2)
     end
   end
