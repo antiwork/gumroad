@@ -81,7 +81,7 @@ class Page < ApplicationRecord
   # ends up sanitized. The API v2 controller still calls sanitize_with_report
   # ahead of time so it can return the report; that's idempotent with this.
   before_save :sanitize_html
-  validate :reject_card_collection_fields, if: -> { custom_html_changed? && custom_html.present? }
+  validate :reject_card_collection_fields, if: -> { custom_html_changed? && custom_html.present? && custom_html.length <= MAX_CUSTOM_HTML_LENGTH }
 
   # Only on a content change: a page is touched by unrelated saves (a slug
   # rename, a `touch` from its owner) and re-moderating those would spend a

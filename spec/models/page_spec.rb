@@ -97,6 +97,15 @@ describe Page do
       expect(page.errors[:custom_html]).to include("cannot contain more than 5,000 editable fields")
     end
 
+    it "does not scan custom HTML already over the size limit" do
+      page = described_class.new(pageable: user, custom_html: "x" * (described_class::MAX_CUSTOM_HTML_LENGTH + 1))
+      allow(page).to receive(:content_moderation_check)
+
+      expect(page).not_to receive(:reject_card_collection_fields)
+      expect(page).not_to be_valid
+      expect(page.errors[:custom_html]).not_to be_empty
+    end
+
     it "checks a repeated aria-labelledby reference once" do
       page = described_class.new(pageable: user, custom_html: %(<p id="hint">#{"c" * 20_000}</p><input aria-labelledby="#{"hint " * 100}">))
 
