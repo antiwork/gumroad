@@ -718,8 +718,6 @@ describe DiscoverController, type: :controller, inertia: true do
       end
 
       context "crafted nested search params" do
-        # Each of these reached Elasticsearch as a nested object and 400ed the whole query
-        # (public 500). They read as no filter instead.
         [
           { ids: { "a" => "b" } },
           { exclude_ids: { "a" => "b" } },

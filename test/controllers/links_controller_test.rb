@@ -6889,6 +6889,7 @@ class LinksControllerSearchTest < ActionController::TestCase
     get :search, params: { ids: { "a" => "b" }, is_subscription: { "a" => "b" }, is_alive: "" }
 
     assert_response :success
+    assert_equal 1, response.parsed_body["total"]
   end
 
   test "normalize_search_param_values! collapses crafted nested user_id and min_reviews_count" do
