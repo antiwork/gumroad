@@ -48,7 +48,14 @@ vi.mock("$app/components/useAddThirdPartyAnalytics", () => ({ useAddThirdPartyAn
 vi.mock("$app/components/useIsAboveBreakpoint", () => ({ useIsAboveBreakpoint: () => true }));
 vi.mock("$app/components/Checkout/Receipt", () => ({ Receipt: () => null }));
 vi.mock("$app/components/Checkout/TemporaryLibrary", () => ({ TemporaryLibrary: () => null }));
-vi.mock("$app/components/Checkout/CrossSellModal", () => ({ CrossSellModal: () => null }));
+vi.mock("$app/components/Checkout/CrossSellModal", () => ({
+  CrossSellModal: ({ cart, accept }: { cart: CartState; accept: () => void }) => (
+    <>
+      <output data-testid="cross-sell-force">{String(cart.items.at(-1)?.force_new_subscription)}</output>
+      <button onClick={accept}>Accept cross-sell</button>
+    </>
+  ),
+}));
 vi.mock("$app/components/Checkout/UpsellModal", () => ({ UpsellModal: () => null }));
 vi.mock("$app/components/Modal", () => ({
   Modal: ({ open, children, footer }: { open?: boolean; children?: React.ReactNode; footer?: React.ReactNode }) =>
@@ -116,6 +123,7 @@ vi.mock("$app/components/Checkout", () => ({
         >
           Pay
         </button>
+        <button onClick={() => dispatch({ type: "offer" })}>Offer</button>
         <output>
           {state.surcharges.type === "loaded"
             ? (state.surcharges.result.direct_listed_line_allocations?.[0]?.total_cents ??
@@ -268,6 +276,66 @@ afterEach(() => {
   vi.useRealTimers();
   vi.resetAllMocks();
   document.cookie = "gumroad_buyer_currency=; path=/; max-age=0";
+});
+
+it.each([false, true])("keeps the trial choice on the same product (same product: %s)", async (sameProduct) => {
+  mocks.props.checkout_payment = config(false);
+  const cart = cast<CartState>(mocks.props.cart);
+  const original = cast<CartItem>(cart.items[0]);
+  const offered = {
+    ...original,
+    option_id: "another-tier",
+    product: {
+      ...original.product,
+      id: sameProduct ? original.product.id : "offered-product",
+      permalink: sameProduct ? original.product.permalink : "offered-product",
+      free_trial: { duration: { unit: "week" as const, amount: 1 } },
+      restarts_lapsed_membership: true,
+      cross_sells: [],
+    },
+  };
+  mocks.props.cart = {
+    ...cart,
+    items: [
+      {
+        ...original,
+        force_new_subscription: true,
+        product: {
+          ...original.product,
+          cross_sells: [
+            {
+              id: "offer",
+              replace_selected_products: sameProduct,
+              text: "Try another membership",
+              description: "",
+              offered_product: offered,
+              discount: null,
+              ratings: null,
+            },
+          ],
+        },
+      },
+    ],
+  };
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+
+  render(<CheckoutPage />);
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByRole("button", { name: "Offer" }));
+  await act(() => vi.advanceTimersByTimeAsync(400));
+
+  expect(screen.getByTestId("cross-sell-force").textContent).toBe(String(sameProduct));
+  expect(mocks.surcharges.mock.lastCall?.[0]).toMatchObject({
+    products: sameProduct
+      ? [expect.objectContaining({ permalink: original.product.permalink })]
+      : [expect.anything(), expect.objectContaining({ permalink: "offered-product" })],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Accept cross-sell" }));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(mocks.savedCarts.at(-1)?.items.at(-1)).toMatchObject({
+    force_new_subscription: sameProduct,
+    product: { permalink: offered.product.permalink, restarts_lapsed_membership: true },
+  });
 });
 
 it("keeps the automatic owner discount off a gift through submission and quote recovery", async () => {

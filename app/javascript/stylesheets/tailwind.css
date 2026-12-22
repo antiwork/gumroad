@@ -154,6 +154,26 @@
     object-fit: contain;
   }
 
+  > .video-quality:not([hidden]) {
+    position: absolute;
+    top: 0.75rem;
+    left: 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.5rem;
+    border-radius: 0.25rem;
+    background: rgb(0 0 0 / 75%);
+    color: white;
+    font-size: 0.875rem;
+  }
+
+  > .video-quality select {
+    background-color: white;
+    color: black;
+    color-scheme: light;
+  }
+
   > [role="alert"],
   > [role="status"] {
     position: absolute;

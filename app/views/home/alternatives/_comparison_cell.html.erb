@@ -1,0 +1,22 @@
+<%#
+  One cell of the comparison table: an optional check mark, a short value, an optional one-line note.
+  locals:
+    cell: { value:, plus: (optional, small text after the value), note: (optional), check: (optional, true) }
+    name: whose cell it is, shown above the value on small screens where the column headers are hidden
+%>
+<%
+  numeric = cell[:value].to_s.match?(/\A\d/)
+  value_class = numeric ? "text-4xl leading-none lg:text-5xl" : "text-xl leading-tight lg:text-2xl"
+%>
+<span class="mb-3 block text-sm md:hidden" aria-hidden="true"><%= name %></span>
+<p class="font-medium <%= value_class %> <%= "flex gap-2" if cell[:check] %>">
+  <% if cell[:check] %>
+    <svg class="mt-[0.15em] size-5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.5 3.5L13 4.5" /></svg>
+    <span class="sr-only">Yes:</span>
+  <% end %>
+  <span><%= cell[:value] %></span>
+  <% if cell[:plus] %><span class="whitespace-nowrap text-lg lg:text-2xl"><%= cell[:plus] %></span><% end %>
+</p>
+<% if cell[:note] %>
+  <p class="mt-2 text-pretty text-sm leading-snug md:text-base md:leading-snug"><%= cell[:note] %></p>
+<% end %>

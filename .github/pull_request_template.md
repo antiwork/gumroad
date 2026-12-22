@@ -21,6 +21,13 @@ Verification: verified @ <head-sha> (ran: <command or flow>; saw: <what it print
 - class: <!-- low = mergeable on green CI; high = a human merges -->
 - flag / rollback:
 
+## Stage
+
+- [ ] Scope
+- [ ] Design
+- [ ] Build
+- [ ] QA
+
 <!-- AI provenance (CONTRIBUTING.md): keep this block as the LAST lines of the description, with no
      blank lines inside it. It becomes the squash commit's trailers on main. One AI-Prompt line per
      prompt, in order; keep each line within 72 characters and continue a long prompt on lines

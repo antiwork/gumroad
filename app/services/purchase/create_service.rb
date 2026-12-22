@@ -13,6 +13,15 @@ class Purchase::CreateService < Purchase::BaseService
     "You weren't charged for this membership. To rejoin, visit its #{link}.".html_safe
   end
 
+  def self.inventory_lock_for(product)
+    options = { acquisition_timeout: INVENTORY_LOCK_ACQUISITION_TIMEOUT }
+    return SuoSemaphore.seller_call_inventory(product.user_id, options) if product.native_type == Link::NATIVE_TYPE_CALL
+
+    # A version switch can charge the card before inventory updates. Cover the full 120-second request.
+    options[:stale_lock_expiration] = 3.minutes.to_i if product.is_legacy_subscription?
+    SuoSemaphore.product_inventory(product.id, options)
+  end
+
   attr_reader :product, :params, :purchase_params, :gift_params, :buyer
   attr_accessor :purchase, :gift
 
@@ -29,7 +38,7 @@ class Purchase::CreateService < Purchase::BaseService
 
   def perform
     unless @product.allow_parallel_purchases?
-      inventory_semaphore = inventory_lock_client
+      inventory_semaphore = self.class.inventory_lock_for(@product)
       inventory_lock_token = inventory_semaphore.lock
       if inventory_lock_token.nil?
         Rails.logger.warn("Could not acquire lock for product_inventory semaphore (product id: #{@product.id})")
@@ -99,7 +108,7 @@ class Purchase::CreateService < Purchase::BaseService
 
         # Check for existing subscriptions (active or restartable)
         if should_check_for_restartable_subscription?
-          existing_purchase, error, sca_response = handle_existing_subscription
+          existing_purchase, error, sca_response = handle_existing_subscription(inventory_locked: inventory_lock_token.present?)
           return nil, nil, sca_response if sca_response.present?
           return existing_purchase, error if existing_purchase.present? || error.present?
         end
@@ -329,20 +338,11 @@ class Purchase::CreateService < Purchase::BaseService
       !!params[:is_gift]
     end
 
-    def inventory_lock_client
-      extra = { acquisition_timeout: INVENTORY_LOCK_ACQUISITION_TIMEOUT }
-      if @product.native_type == Link::NATIVE_TYPE_CALL
-        SuoSemaphore.seller_call_inventory(@product.user_id, extra)
-      else
-        SuoSemaphore.product_inventory(@product.id, extra)
-      end
-    end
-
     def should_check_for_restartable_subscription?
       product.is_recurring_billing && !is_gift? && !(buyer.present? && @force_new_subscription)
     end
 
-    def handle_existing_subscription
+    def handle_existing_subscription(inventory_locked: false)
       return nil if buyer.blank? && purchase_params[:email].blank?
 
       active_subscription = buyer.present? ?
@@ -421,13 +421,23 @@ class Purchase::CreateService < Purchase::BaseService
 
       return nil unless restartable_subscription.present?
 
+      if params[:perceived_free_trial_duration].present?
+        if buyer.blank? && !restartable_subscription.gift?
+          restartable_subscription.reusable_token
+          CustomerMailer.subscription_magic_link(restartable_subscription.id, restartable_subscription.original_purchase.email).deliver_later(queue: "critical")
+          return nil, "You weren't charged for this membership. Check your email to review the price and restart."
+        end
+
+        return nil, "You weren't charged for this membership. To restart it, select Manage membership in your receipt."
+      end
+
       result = Subscription::RestartAtCheckoutService.new(
         subscription: restartable_subscription,
         product: product,
         params: params,
         buyer: buyer,
         manage_cookie_verified: !!@manage_cookie_verifier&.call(restartable_subscription)
-      ).perform
+      ).perform(inventory_locked:)
 
       if result[:success]
         if result[:requires_card_action]
@@ -511,11 +521,19 @@ class Purchase::CreateService < Purchase::BaseService
       purchase.offer_code = original_offer_code if purchase
     end
 
+    # The trial may be left out only by a quote for a line that restarts the signed-in buyer's lapsed
+    # membership, which is charged at once with no trial.
+    def restart_quoted_without_trial?
+      should_check_for_restartable_subscription? && Subscription.restarts_at_checkout_for_buyer?(product:, buyer:)
+    end
+
     def validate_perceived_free_trial_params
       return if is_gift?
 
       free_trial_params = params[:perceived_free_trial_duration]
       if product.free_trial_enabled?
+        return if free_trial_params.blank? && restart_quoted_without_trial?
+
         if !free_trial_params.present? || !free_trial_params[:amount].present? || !free_trial_params[:unit].present?
           raise Purchase::PurchaseInvalid, "Invalid free trial information provided. Please try again."
         elsif free_trial_params[:amount].to_i != product.free_trial_duration_amount || free_trial_params[:unit] != product.free_trial_duration_unit

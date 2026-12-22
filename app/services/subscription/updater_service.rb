@@ -45,7 +45,14 @@ class Subscription::UpdaterService
     end
   end
 
-  def perform
+  def perform(inventory_locked: false)
+    # Keep checkout and Manage under the same lock until the inventory callbacks run after commit.
+    if !inventory_locked && product.is_legacy_subscription? && !product.allow_parallel_purchases?
+      inventory = Purchase::CreateService.inventory_lock_for(product)
+      token = inventory.lock
+      return { success: false, error_message: "Sorry, something went wrong. Please try again." } unless token
+    end
+
     error_message = validate_params
     return { success: false, error_message: } if error_message.present?
 
@@ -245,8 +252,10 @@ class Subscription::UpdaterService
             discount_changed:,
             seller_price_changed:
           )
-        # Restart subscription if necessary
-        subscription.resubscribe! if is_resubscribing
+        if is_resubscribing
+          check_restart_inventory! if subscription.deactivated? && product.is_legacy_subscription?
+          subscription.resubscribe!
+        end
 
         if saved_card_mandate_terms_changed && !should_charge_user?
           subscription.require_indian_card_mandate_reauthorization!
@@ -305,6 +314,8 @@ class Subscription::UpdaterService
     subscription.log_indian_card_mandate_restart if is_resubscribing && result[:success] && !result[:requires_card_action]
 
     result
+  ensure
+    inventory.unlock(token) if token
   end
 
   def selected_plan_indian_card_mandate_terms(billing_info:)
@@ -341,6 +352,8 @@ class Subscription::UpdaterService
     def validate_params
       price_error = submitted_price_range_error
       return price_error if price_error.present?
+
+      return version_selection_error if product.is_legacy_subscription? && params[:variants].present?
 
       return if !tiered_membership? || (variants.present? && price.present?)
 
@@ -612,8 +625,14 @@ class Subscription::UpdaterService
     end
 
     def record_plan_change!
+      # A deferred change can store only one replacement version.
+      changed = variants - original_purchase.variant_attributes.to_a
+      if product.is_legacy_subscription? && changed.size > 1
+        raise Subscription::UpdateFailed, "To change versions at renewal, select one new version at a time."
+      end
+
       subscription.subscription_plan_changes.create!(
-        tier: new_tier,
+        tier: changed.first || new_tier,
         recurrence: price.recurrence,
         quantity: new_purchase.quantity,
         perceived_price_cents: new_price_cents,
@@ -770,8 +789,45 @@ class Subscription::UpdaterService
 
     def variants
       @variants ||= (params[:variants] || []).map do |id|
-        product.base_variants.find_by_external_id(id)
+        product.base_variants.find_by_external_id(id.is_a?(BaseVariant) ? id.external_id : id)
       end.compact
+    end
+
+    def version_selection_error
+      unavailable = "This version isn't available. Choose another version."
+      return unavailable unless variants.size == params[:variants].size
+      current = subscription.original_purchase.variant_attributes
+      return if variants.map(&:id).sort == current.map(&:id).sort
+      return unavailable unless variants.all?(Variant)
+
+      categories = variants.map(&:variant_category_id)
+      existing = current.map(&:variant_category_id)
+      if categories.one?
+        unless existing.empty? || existing.include?(categories.first)
+          return unavailable unless subscription.deactivated? && subscription.overdue_for_charge? && product.option_records.include?(variants.first)
+        end
+      elsif categories.uniq.size != categories.size
+        return "Choose one version per category."
+      elsif categories.sort != existing.sort
+        return unavailable
+      end
+
+      quantity = params[:quantity] || subscription.original_purchase.quantity
+      (variants - current).each do |version|
+        return unavailable unless version.variant_category&.alive? && version.available?
+        if quantity > 1 && version.max_purchase_count && version.quantity_left < quantity
+          return "This version doesn't have enough seats. Choose fewer seats or another version."
+        end
+      end
+      nil
+    end
+
+    def check_restart_inventory!
+      # A lapse frees the seats. A deferred change restores the old purchase until renewal.
+      purchase = new_purchase&.persisted? ? new_purchase : original_purchase
+      product_full = product.max_purchase_count && product.sales_count_for_inventory.to_i + purchase.quantity > product.max_purchase_count
+      version_full = purchase.variant_attributes.any? { |version| version.max_purchase_count && version.quantity_left < purchase.quantity }
+      raise Subscription::UpdateFailed, "Sold out, please go back and pick another option." if product_full || version_full
     end
 
     def restart_tiers
@@ -826,7 +882,7 @@ class Subscription::UpdaterService
     end
 
     def same_variants?
-      variant_ids = variants.map(&:id)
+      variant_ids = subscription.variants_for_plan_change(variants).map(&:id)
       if tiered_membership? && original_purchase.variant_attributes.empty?
         # Handle older subscriptions whose original purchases don't have tiers associated.
         # We should allow these to update to the default tier without being charged.
@@ -849,10 +905,7 @@ class Subscription::UpdaterService
     end
 
     def price_changed?
-      return false if pwyw?
-      tier_price = subscription.send(:tier_price)
-      return false unless tier_price.present?
-      current_subscription_price_cents / original_purchase.quantity != tier_price.price_cents
+      !pwyw? && subscription.changed_tier_price_cents(authenticated_offer_code_buyer: logged_in_user).present?
     end
 
     def same_pwyw_price?

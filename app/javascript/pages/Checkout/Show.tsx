@@ -43,6 +43,7 @@ import {
   CrossSell,
   findCartItem,
   getDiscountedPrice,
+  usesFreeTrial,
   type ProductToAdd,
   type Result,
 } from "$app/components/Checkout/cartState";
@@ -182,7 +183,7 @@ const paymentLaneCartKeyFor = (cart: CartState) =>
         item.recurrence ?? "",
         item.pay_in_installments,
         item.product.is_preorder,
-        item.product.free_trial !== null,
+        usesFreeTrial(item),
         item.product.native_type,
         item.product.currency_code,
       ].join(":"),
@@ -484,6 +485,8 @@ const CheckoutIndexPage = () => {
         (discount?.type === "code" || discount?.type === "cross-sell") &&
         discount.value.duration_in_billing_cycles === 1;
       const renewalPrice = discountLimitedToFirstCycle ? item.price * item.quantity : price;
+      // A line quoted as a restart is due today with no trial.
+      const trial = usesFreeTrial(item);
       return {
         permalink: item.product.permalink,
         uid: getCartItemUid(item),
@@ -498,9 +501,9 @@ const CheckoutIndexPage = () => {
           customFields: custom_fields,
         })),
         testPurchase: user ? item.product.creator.id === user.id : false,
-        requirePayment: !!item.product.free_trial && price > 0,
+        requirePayment: trial && price > 0,
         quantity: item.quantity,
-        hasFreeTrial: !!item.product.free_trial,
+        hasFreeTrial: trial,
         hasTippingEnabled: item.product.has_tipping_enabled,
         isPreorder: item.product.is_preorder,
         price: convertToUSD(item, price),
@@ -701,7 +704,7 @@ const CheckoutIndexPage = () => {
               priceRangeUnit: null,
               priceId:
                 item.product.recurrences?.enabled.find(({ recurrence }) => item.recurrence === recurrence)?.id ?? null,
-              perceivedFreeTrialDuration: item.product.free_trial?.duration ?? null,
+              perceivedFreeTrialDuration: usesFreeTrial(item) ? (item.product.free_trial?.duration ?? null) : null,
               variants: item.option_id ? [item.option_id] : [],
               callStartTime: item.call_start_time,
               payInInstallments: item.pay_in_installments,
@@ -1165,7 +1168,9 @@ const CheckoutIndexPage = () => {
               referrer: originalCartItem.referrer,
               recommender_model_name: null,
               pay_in_installments: originalCartItem.pay_in_installments,
-              force_new_subscription: originalCartItem.force_new_subscription,
+              force_new_subscription: originalCartItems.some(
+                (item) => item.product.id === currentOffer.offered_product.product.id && item.force_new_subscription,
+              ),
               accepted_offer: {
                 id: currentOffer.id,
                 original_product_id: originalCartItem.product.id,

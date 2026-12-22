@@ -31,6 +31,7 @@ class CheckoutController < ApplicationController
     end
 
     cart = nil
+    new_subscription_ids = []
     ActiveRecord::Base.transaction do
       browser_guid = cookies[:_gumroad_guid]
       cart = Cart.fetch_by(user: logged_in_user, browser_guid:) || Cart.new(user: logged_in_user, browser_guid:)
@@ -94,6 +95,9 @@ class CheckoutController < ApplicationController
         cart_product.call_start_time = item[:call_start_time].present? ? Time.zone.parse(item[:call_start_time]) : nil
         cart_product.pay_in_installments = !!item[:pay_in_installments] && product.allow_installment_plan?
         cart_product.save!
+        if logged_in_user && product.is_recurring_billing && ActiveModel::Type::Boolean.new.cast(item[:force_new_subscription])
+          new_subscription_ids << cart_product.id
+        end
         cart_product
       end
 
@@ -108,7 +112,9 @@ class CheckoutController < ApplicationController
     # render_checkout). A plain form post still gets the redirect.
     return redirect_to checkout_path, status: :see_other unless request.inertia?
 
-    render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cart.browser_guid, cart: cart.reload))
+    cart.reload
+    cart.new_subscription_cart_product_ids = new_subscription_ids
+    render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cart.browser_guid, cart:))
   rescue ActiveRecord::RecordInvalid, ActiveRecord::Deadlocked => e
     # Buyers occasionally submit absurd quantities or prices (for example by mashing digits)
     # that exceed the database column limits. Those are rejected by CartProduct's numericality

@@ -154,6 +154,44 @@ describe "Partner API migrations", type: :request do
     expect(response.parsed_body["message"]).to eq("Send email and profile with part 1.")
   end
 
+  describe "a later batch" do
+    let(:draft) { products.first.merge(external_product_id: "draft-1", name: "Unpublished Pack") }
+
+    before do
+      post_migration(external_user_id: "ext-1", products:)
+      migration = PartnerMigration.last
+      migration.claim!(create(:user), expected_code_digest: migration.code_digest)
+    end
+
+    it "is refused while the feature is off" do
+      post_migration(external_user_id: "ext-1", products: [draft], batch: 2)
+
+      expect(response).to have_http_status(:bad_request)
+      expect(PartnerMigration.count).to eq(1)
+    end
+
+    it "returns its own link and the products that it skipped" do
+      Feature.activate(:partner_migration_batches)
+
+      post_migration(external_user_id: "ext-1", products: [*products, draft], batch: 2)
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).to include("batch" => 2, "part" => 1, "status" => "pending", "onboarding_url" => be_present)
+      expect(response.parsed_body["skipped_external_product_ids"]).to eq(products.map { _1[:external_product_id] })
+    end
+
+    it "rejects a batch that is not valid, and an email or profile" do
+      Feature.activate(:partner_migration_batches)
+
+      [0, "2", PartnerMigration::MAX_BATCHES + 1].each do |batch|
+        post_migration(external_user_id: "ext-1", products: [draft], batch:)
+        expect(response).to have_http_status(:bad_request)
+      end
+      post_migration(external_user_id: "ext-1", products: [draft], batch: 2, email: "seller@example.com")
+      expect(response).to have_http_status(:bad_request)
+    end
+  end
+
   it "keeps the accepted catalog when a changed export conflicts with it" do
     post_migration(external_user_id: "ext-1", products:)
     migration = PartnerMigration.last

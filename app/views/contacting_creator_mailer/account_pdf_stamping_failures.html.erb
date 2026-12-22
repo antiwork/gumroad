@@ -1,0 +1,8 @@
+<%= header_section("We couldn't stamp some of your PDFs") %>
+<p>Products with PDFs that need attention:</p>
+<ul>
+  <% @products.each do |product| %>
+    <li><%= link_to product.name, edit_link_url(product) %></li>
+  <% end %>
+</ul>
+<p>Open each product and replace any PDF that's too large, encrypted, or password-protected. Then go to Products and select Stamp PDFs.</p>

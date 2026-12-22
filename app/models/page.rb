@@ -20,12 +20,29 @@ class Page < ApplicationRecord
   attr_accessor :moderation_preview
 
   MAX_CUSTOM_HTML_LENGTH = 500_000
+  MAX_CUSTOM_HTML_FIELDS = 5_000
+  MAX_CARD_DESCRIPTION_BYTES = 1_000_000
+  FORM_FIELD_TAGS = %w[input textarea select].freeze
+  FORM_FIELD_TOKEN_PATTERN = /<\s*(?:input|textarea|select)\b|\bcontenteditable\b|\brole\s*=\s*["']?textbox\b/i
   MAX_CONTENT_LENGTH = 500_000
   MAX_TITLE_LENGTH = 255
   MAX_SLUG_LENGTH = 100
   # Roughly what a search result shows before it cuts the text off.
   MAX_SEO_TITLE_LENGTH = 70
   MAX_SEO_DESCRIPTION_LENGTH = 320
+  NONPAYMENT_CARD_PATTERN = %r{
+    \A(?:[[:word:]]+\[)?[[:space:]]*(?:please[[:space:]]+)?(?:enter[[:space:]]+)?(?:your[[:space:]]+)?
+    (?:gift|library|membership)[[:space:]_./-]*card[[:space:]_./\[\]-]*(?:number|num|no)
+    (?:[[:space:]]*\(optional\))?[[:space:]:*\]]*\z
+  }ix
+  CARD_FIELD_PATTERN = %r{
+    card[[:space:]\p{Z}\p{Cf}_\[\].:/-]*number |
+    card[[:space:]\p{Z}\p{Cf}_\[\].:/-]*(?:no|num)(?:(?![[:alpha:]])|(?-i:[A-Z])|input|field|value) |
+    (?:credit|debit)[[:space:]\p{Z}\p{Cf}_\[\].:/-]*card |
+    cvv | cvc |
+    cc[[:space:]\p{Z}\p{Cf}_\[\].:/-]*(?:number|num(?:(?![[:alpha:]])|(?-i:[A-Z])|input|field|value)|csc)
+  }ix
+  CARD_CAPTION_PATTERN = /\A(?:please)?(?:enter|provide|type)?(?:your|the)?(?:card(?:number|no|num)|(?:credit|debit)card(?:number)?|cvv2?|cvc2?|cc(?:number|num|csc))\z/i
 
   # Slugs serve at the root of the username subdomain and custom domains, so
   # they must never shadow a path those domains already route. Keep this list
@@ -70,6 +87,7 @@ class Page < ApplicationRecord
   # ends up sanitized. The API v2 controller still calls sanitize_with_report
   # ahead of time so it can return the report; that's idempotent with this.
   before_save :sanitize_html
+  validate :reject_card_collection_fields, if: -> { custom_html_changed? && custom_html.present? && custom_html.length <= MAX_CUSTOM_HTML_LENGTH }
 
   # Only on a content change: a page is touched by unrelated saves (a slug
   # rename, a `touch` from its owner) and re-moderating those would spend a
@@ -134,6 +152,110 @@ class Page < ApplicationRecord
   end
 
   private
+    # A seller page can run scripts, but it must not ask buyers for card details.
+    # Inspect parsed fields as well as their labels so API, editor and preview
+    # saves all reject the same form before it can be published.
+    def reject_card_collection_fields
+      # Bound a form-field flood before any DOM parsing or sanitizer traversal.
+      field_tokens = 0
+      custom_html.scan(FORM_FIELD_TOKEN_PATTERN) do
+        field_tokens += 1
+        break if field_tokens > MAX_CUSTOM_HTML_FIELDS
+      end
+      if field_tokens > MAX_CUSTOM_HTML_FIELDS
+        errors.add(:custom_html, "cannot contain more than 5,000 editable fields")
+        return
+      end
+
+      # The stored HTML is sanitized after validation; inspect that same form
+      # so a tag removed on save cannot hide an adjacent card caption.
+      fragment = Nokogiri::HTML5.fragment(Ai::PageSanitizer.sanitize(custom_html))
+      fragment.xpath(".//comment()").remove
+      fragment.css("script, style, link").remove
+      # Template fields can be rendered by JavaScript. Check them with their
+      # original labels, then remove templates so their hidden contents cannot
+      # mask a visible caption beside an ordinary field.
+      templates = fragment.css("template")
+      result = card_collection_result(fragment, template_fields_only: true) if templates.any?
+      unless result
+        templates.remove
+        result = card_collection_result(fragment)
+      end
+      if result == :limit
+        errors.add(:custom_html, "contains too much form label text")
+      elsif result == :card
+        errors.add(:custom_html, "cannot collect card numbers or security codes")
+      end
+    end
+
+    def card_collection_result(fragment, template_fields_only: false)
+      labels = Hash.new { |hash, id| hash[id] = [] }
+      nodes_by_id = Hash.new { |hash, id| hash[id] = [] }
+      fields = []
+      fragment.xpath(".//*").each do |node|
+        labels[node["for"]] << node if node.name == "label" && node.attribute("for")
+        nodes_by_id[node["id"]] << node if node.attribute("id")
+        fields << node if FORM_FIELD_TAGS.include?(node.name) || node.attribute("contenteditable") || node["role"] == "textbox"
+      end
+      fields.select! { _1.ancestors.any? { |ancestor| ancestor.name == "template" } } if template_fields_only
+      description_bytes_left = MAX_CARD_DESCRIPTION_BYTES
+      description_limit_exceeded = false
+      match_cache = {}.compare_by_identity
+      card_description = lambda do |source|
+        next false if source.nil?
+        next match_cache[source] if match_cache.key?(source)
+
+        text = source.is_a?(Nokogiri::XML::Node) ? source.text : source.to_s
+        description_bytes_left -= text.bytesize
+        if description_bytes_left.negative?
+          description_limit_exceeded = true
+          true
+        else
+          # Only plain text can identify a nonpayment card. A nested element can hide part of a label.
+          plain = !source.is_a?(Nokogiri::XML::Node) || source.element_children.all? { FORM_FIELD_TAGS.include?(_1.name) && _1.children.empty? }
+          match_cache[source] = text.match?(CARD_FIELD_PATTERN) && !(plain && text.match?(NONPAYMENT_CARD_PATTERN))
+        end
+      end
+      label_match_by_id = {}
+      aria_match_by_id = {}
+      has_card_field = fields.any? do |field|
+        next false if !FORM_FIELD_TAGS.include?(field.name) && field["contenteditable"].to_s.casecmp("false").zero? && field["role"] != "textbox"
+
+        next true if %w[name id label aria-label placeholder autocomplete title].any? { card_description.call(field[_1]) }
+
+        id = field["id"]
+        if id.present?
+          label_match_by_id[id] = labels.fetch(id, []).any? { card_description.call(_1) } unless label_match_by_id.key?(id)
+          next true if label_match_by_id[id]
+        end
+
+        next true if %w[aria-labelledby aria-describedby].any? do |attribute|
+          field[attribute].to_s.split.uniq.any? do |reference|
+            aria_match_by_id[reference] = nodes_by_id.fetch(reference, []).any? { card_description.call(_1) } unless aria_match_by_id.key?(reference)
+            aria_match_by_id[reference]
+          end
+        end
+
+        ancestor_label = field.parent
+        ancestor_label = ancestor_label.parent until ancestor_label.nil? || ancestor_label.name == "label"
+        next true if ancestor_label && card_description.call(ancestor_label)
+        next true if (field.attribute("contenteditable") || field["role"] == "textbox") && card_description.call(field)
+
+        card_field_caption?(field)
+      end
+      return :limit if description_limit_exceeded
+
+      :card if has_card_field
+    end
+
+    def card_field_caption?(field)
+      caption = field.previous_sibling
+      caption = caption.previous_sibling while caption&.text? && caption.text.match?(/\A[[:space:]\p{Z}\p{Cf}]*\z/)
+      return false if caption.nil?
+
+      caption.text.gsub(%r{[[:space:]\p{Z}\p{Cf}_\[\]:*./-]}, "").match?(CARD_CAPTION_PATTERN)
+    end
+
     def sanitize_html
       self.custom_html = custom_html.nil? ? nil : Ai::PageSanitizer.sanitize(custom_html).presence
       self.content = content.nil? ? nil : Pages::RichContentSanitizer.sanitize(content)

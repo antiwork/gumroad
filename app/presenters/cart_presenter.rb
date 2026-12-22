@@ -101,6 +101,7 @@ class CartPresenter
       }
       cart_item = cart_product.product.cart_item(
         price: cart_product.price,
+        force_new_subscription: cart.new_subscription?(cart_product),
         option: cart_product.option&.external_id,
         rent: cart_product.rent,
         recurrence: cart_product.recurrence,

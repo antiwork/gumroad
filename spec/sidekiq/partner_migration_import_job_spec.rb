@@ -438,6 +438,7 @@ describe PartnerMigrationImportJob do
   end
 
   it "deletes the files it uploaded when a later file fails" do
+    deny_s3_deletes_except_by_s3_deleter
     migration = create_claimed_migration([product_attributes.merge(files: [{ url: "https://files.example.com/pack.zip" }, { url: "https://files.example.com/missing.zip" }])])
 
     described_class.new.perform(migration.id)
@@ -447,6 +448,7 @@ describe PartnerMigrationImportJob do
   end
 
   it "deletes the files it uploaded when the product cannot be created" do
+    deny_s3_deletes_except_by_s3_deleter
     allow_any_instance_of(PartnerMigration::ProductImporter).to receive(:create_product!).and_raise(Link::LinkInvalid, "Invalid product")
     migration = create_claimed_migration([product_attributes])
 
@@ -454,6 +456,19 @@ describe PartnerMigrationImportJob do
 
     expect(migration.reload.results["0"]).to eq("error" => "Invalid product")
     expect(Aws::S3::Resource.new.bucket(S3_BUCKET).objects(prefix: "attachments/#{seller.external_id}/").count).to eq(0)
+  end
+
+  it "reports the uploaded files that S3 refuses to delete" do
+    refusing_client = Aws::S3::Client.new(stub_responses: { delete_objects: { errors: [{ key: "attachments/refused", code: "AccessDenied", message: "Access Denied" }] } })
+    allow(S3Deleter).to receive(:client).and_return(refusing_client)
+    allow(ErrorNotifier).to receive(:notify)
+    allow_any_instance_of(PartnerMigration::ProductImporter).to receive(:create_product!).and_raise(Link::LinkInvalid, "Invalid product")
+    migration = create_claimed_migration([product_attributes])
+
+    described_class.new.perform(migration.id)
+
+    expect(migration.reload.results["0"]).to eq("error" => "Invalid product")
+    expect(ErrorNotifier).to have_received(:notify).with(an_instance_of(S3Deleter::Error), partner_migration_s3_keys: [a_string_starting_with("attachments/#{seller.external_id}/")])
   end
 
   it "deletes a thumbnail upload that fails validation" do

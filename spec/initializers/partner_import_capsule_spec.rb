@@ -1,18 +1,12 @@
 # frozen_string_literal: true
 
 require "spec_helper"
-require "sidekiq/capsule"
 
 describe PartnerImportCapsule do
-  def config_for(queues, concurrency: 10)
-    Sidekiq::Config.new.tap do |config|
-      config.queues = queues
-      config.default_capsule.concurrency = concurrency
-    end
-  end
+  include SidekiqCapsuleHelpers
 
   it "gives partner imports their own threads in the long-running process" do
-    config = config_for(%w[long])
+    config = sidekiq_config_for(%w[long])
 
     described_class.configure(config, pool_size: 15)
 
@@ -21,7 +15,7 @@ describe PartnerImportCapsule do
   end
 
   it "takes only the database connections that the default capsule leaves free, less one spare" do
-    config = config_for(%w[long])
+    config = sidekiq_config_for(%w[long])
 
     described_class.configure(config, pool_size: 12)
 
@@ -29,7 +23,7 @@ describe PartnerImportCapsule do
   end
 
   it "does not start without a free database connection, and reports it at startup" do
-    config = config_for(%w[long])
+    config = sidekiq_config_for(%w[long])
     allow(ErrorNotifier).to receive(:notify)
 
     described_class.configure(config, pool_size: 11)
@@ -40,7 +34,7 @@ describe PartnerImportCapsule do
   end
 
   it "leaves the other worker processes alone" do
-    config = config_for(%w[critical default low exports])
+    config = sidekiq_config_for(%w[critical default low exports])
 
     described_class.configure(config, pool_size: 15)
 
@@ -48,7 +42,7 @@ describe PartnerImportCapsule do
   end
 
   it "sizes itself from the database pool that the app is configured with" do
-    config = config_for(%w[long], concurrency: 1)
+    config = sidekiq_config_for(%w[long], concurrency: 1)
     expected = [described_class::CONCURRENCY, ActiveRecord::Base.connection_pool.db_config.max_connections - 2].min
 
     described_class.configure(config)
@@ -57,9 +51,7 @@ describe PartnerImportCapsule do
   end
 
   it "attaches in the worker process that the long-running nodes start" do
-    worker_script = Rails.root.join("docker/web/sidekiq_worker.sh").read
-    long_worker_queues = worker_script[/if \[ "\$1" = "long" \]; then\s+bundle exec sidekiq(.*?)\n\s*else/m, 1].scan(/-q (\S+)/).flatten
-    config = config_for(long_worker_queues)
+    config = sidekiq_config_for(sidekiq_worker_script_queues(:long))
 
     described_class.configure(config, pool_size: 15)
 

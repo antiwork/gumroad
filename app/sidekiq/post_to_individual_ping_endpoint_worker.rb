@@ -69,15 +69,18 @@ class PostToIndividualPingEndpointWorker
 
     if response.is_a?(Net::HTTPRedirection)
       Rails.logger.info("PostToIndividualPingEndpointWorker exhausted redirect limit response=#{response.code} content_type=#{content_type} user_id=#{user_id}")
-      record_delivery(post_url:, user_id:, ping:, retry_count:, response_code: response.code)
+      record_delivery(post_url:, user_id:, ping:, retry_count:, response_code: response.code, terminal_failure: true)
       return
     end
 
     Rails.logger.info("PostToIndividualPingEndpointWorker response=#{response.code} content_type=#{content_type} user_id=#{user_id}")
-    record_delivery(post_url:, user_id:, ping:, retry_count:, response_code: response.code, succeeded: response.is_a?(Net::HTTPSuccess))
+    retryable_response = ERROR_CODES_TO_RETRY.include?(response.code.to_i)
+    record_delivery(post_url:, user_id:, ping:, retry_count:, response_code: response.code,
+                    succeeded: response.is_a?(Net::HTTPSuccess),
+                    terminal_failure: !response.is_a?(Net::HTTPSuccess) && (!retryable_response || retry_count.to_i >= BACKOFF_STRATEGY.length - 1))
 
     unless response.is_a?(Net::HTTPSuccess)
-      enqueue_retry(post_url, params, content_type, user_id, retry_count, ping) if ERROR_CODES_TO_RETRY.include?(response.code.to_i)
+      enqueue_retry(post_url, params, content_type, user_id, retry_count, ping) if retryable_response
     end
 
   # Must precede the blanket INTERNET_EXCEPTIONS rescue: SsrfFilter::Error is in that
@@ -85,12 +88,13 @@ class PostToIndividualPingEndpointWorker
   # falling through to a plain drop.
   rescue *RETRYABLE_EXCEPTIONS => e
     Rails.logger.info("[#{e.class}] PostToIndividualPingEndpointWorker error content_type=#{content_type} user_id=#{user_id} retry_count=#{retry_count}")
-    record_delivery(post_url:, user_id:, ping:, retry_count:, error_class: e.class.name)
+    record_delivery(post_url:, user_id:, ping:, retry_count:, error_class: e.class.name,
+                    terminal_failure: retry_count.to_i >= BACKOFF_STRATEGY.length - 1)
     enqueue_retry(post_url, params, content_type, user_id, retry_count, ping)
   # Permanent URL / connect verdicts (private IP, bad scheme, invalid URI).
   rescue *INTERNET_EXCEPTIONS => e
     Rails.logger.info("[#{e.class}] PostToIndividualPingEndpointWorker error content_type=#{content_type} user_id=#{user_id}")
-    record_delivery(post_url:, user_id:, ping:, retry_count:, error_class: e.class.name)
+    record_delivery(post_url:, user_id:, ping:, retry_count:, error_class: e.class.name, terminal_failure: true)
   end
 
   private
@@ -113,10 +117,10 @@ class PostToIndividualPingEndpointWorker
 
     # Best-effort: the ping is the job's real work, so a failed write here is logged and dropped
     # rather than raised inside a :critical queue.
-    def record_delivery(post_url:, user_id:, ping:, retry_count:, response_code: nil, error_class: nil, succeeded: false)
+    def record_delivery(post_url:, user_id:, ping:, retry_count:, response_code: nil, error_class: nil, succeeded: false, terminal_failure: false)
       return if user_id.blank? || !ping.is_a?(Hash)
 
-      PingDelivery.create!(
+      delivery = PingDelivery.create!(
         user_id:,
         purchase_id: ping["purchase_id"],
         subscription_id: ping["subscription_id"],
@@ -127,6 +131,8 @@ class PostToIndividualPingEndpointWorker
         error_class:,
         succeeded:
       )
+      FailedPingDeliveryNotifier.reset(delivery) if succeeded
+      FailedPingDeliveryNotifier.notify(delivery) if terminal_failure
     rescue => e
       Rails.logger.warn("PingDelivery record failed for user #{user_id}: #{e.class}: #{e.message}")
     end

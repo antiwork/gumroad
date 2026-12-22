@@ -36,7 +36,7 @@ export const restoreRestartIntents = (cart: CartState, storage: Storage | null, 
   if (!storage) return cart;
   const stored = read(storage);
   for (const item of cart.items) {
-    if (item.restart_intent || !item.product.recurrences) continue;
+    if (item.force_new_subscription || item.restart_intent || !item.product.recurrences) continue;
     const entry = stored[item.product.permalink];
     if (entry && now - entry.storedAt < MAX_AGE_MS) item.restart_intent = entry.token;
   }
@@ -49,7 +49,7 @@ export const rememberRestartIntents = (cart: CartState, storage: Storage | null,
   const previous = read(storage);
   const next: StoredIntents = {};
   for (const item of cart.items) {
-    if (!item.restart_intent) continue;
+    if (item.force_new_subscription || !item.restart_intent) continue;
     const kept = previous[item.product.permalink];
     next[item.product.permalink] =
       kept?.token === item.restart_intent ? kept : { token: item.restart_intent, storedAt: now };

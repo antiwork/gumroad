@@ -26,6 +26,7 @@ class ContactingCreatorMailer < ApplicationMailer
   # It runs for every action on this mailer, and the ivar check inside is what scopes it: an `only:`
   # here would be accepted and silently ignored, since deliver callbacks take `:if`/`:unless` only.
   around_deliver :settle_undeliverable_ping_subscription_notice
+  around_deliver :settle_failed_ping_delivery_notice
   around_deliver :settle_undelivered_receipts_notice
   around_deliver :settle_review_notification
 
@@ -488,6 +489,18 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "We were unable to remove a Discord member from your server"
   end
 
+  def account_pdf_stamping_failures(seller_id, run_id)
+    @seller = User.find_by(id: seller_id)
+    return do_not_send unless @seller&.account_active?
+
+    # A retry can finish while this email waits in the queue.
+    ids = Product::PdfStampingRun.new(seller_id, run_id).failed_ids
+    @products = @seller.products.visible.not_archived.where(id: ids).order(:id).to_a
+    return do_not_send if @products.empty?
+
+    @subject = "We couldn't stamp some of your PDFs"
+  end
+
   def unstampable_pdf_notification(link_id)
     @product = Link.find(link_id)
     @seller = @product.user
@@ -526,6 +539,20 @@ class ContactingCreatorMailer < ApplicationMailer
     @application_name = @resource_subscription.oauth_application&.name
     @missing_post_url = rendered_reason == UndeliverablePingSubscriptionNotifier::MISSING_POST_URL
     @subject = "Your #{@resource_subscription.resource_name} webhook is not being sent"
+  end
+
+  def failed_ping_delivery(delivery_id)
+    ApplicationRecord.connected_to(role: :writing) do
+      @failed_ping_delivery = PingDelivery.find_by(id: delivery_id)
+      return do_not_send unless FailedPingDeliveryNotifier.eligible?(@failed_ping_delivery)
+      return do_not_send if FailedPingDeliveryNotifier.recovered_since?(@failed_ping_delivery)
+
+      @seller = User.find_by(id: @failed_ping_delivery.user_id)
+      @failed_ping_delivery_claim_token = FailedPingDeliveryNotifier.claim_send(@failed_ping_delivery)
+      return do_not_send if @failed_ping_delivery_claim_token.nil?
+
+      @subject = "We couldn't send a recent sale to your ping endpoint"
+    end
   end
 
   # `purchase_ids` is everything the sweep found for this seller, untruncated: the list is cut down
@@ -1120,6 +1147,17 @@ class ContactingCreatorMailer < ApplicationMailer
           settle, @resource_subscription.id, @undeliverable_ping_subscription_reason,
           @undeliverable_ping_subscription_claim_token
         )
+      end
+    end
+
+    def settle_failed_ping_delivery_notice
+      delivered = false
+      yield
+      delivered = message.to.present? && message.perform_deliveries
+    ensure
+      if @failed_ping_delivery_claim_token.present?
+        settle = delivered ? :record_sent : :release_claim
+        FailedPingDeliveryNotifier.public_send(settle, @failed_ping_delivery, @failed_ping_delivery_claim_token)
       end
     end
 

@@ -35,6 +35,8 @@ class PurchasesController < ApplicationController
     update resend_receipt change_can_contact cancel_preorder_by_seller receipt
     revoke_access undo_revoke_access confirm_receipt_email
   ]
+  before_action :verify_receipt_resend_access!, only: :resend_receipt
+  around_action :limit_receipt_resends, only: :resend_receipt
   before_action :verify_current_seller_is_seller_for_purchase, only: %i[update change_can_contact cancel_preorder_by_seller revoke_access undo_revoke_access]
   skip_before_action :set_analytics_meta_tags, only: %i[receipt confirm_receipt_email]
   before_action :set_purchase_analytics_meta_tags, only: :confirm_receipt_email
@@ -200,7 +202,7 @@ class PurchasesController < ApplicationController
     per_page = SEARCH_RESULTS_PER_PAGE
     # A malformed or zero page would send ES a negative offset (400) and a page past the last
     # window an out-of-range one, so clamp into the legal window instead of failing the request.
-    page = params[:page].to_i.clamp(1, MAX_RESULT_WINDOW / per_page)
+    page = scalar_page_param.to_i.clamp(1, MAX_RESULT_WINDOW / per_page)
     offset = (page - 1) * per_page
     query = params[:query].to_s.strip
 
@@ -237,30 +239,32 @@ class PurchasesController < ApplicationController
   def update
     authorize [:audience, @purchase]
 
-    @purchase.email = params[:email].strip if params[:email].present?
+    email = scalar_string_param(:email)
+    @purchase.email = email.strip if email.present?
     @purchase.full_name = params[:full_name] if params[:full_name].present?
     @purchase.street_address = params[:street_address] if params[:street_address].present?
     @purchase.city = params[:city] if params[:city].present?
     @purchase.state = params[:state] if params[:state].present?
     @purchase.zip_code = params[:zip_code] if params[:zip_code].present?
     @purchase.country = Compliance::Countries.find_by_name(params[:country])&.common_name if params[:country].present?
-    @purchase.quantity = params[:quantity] if @purchase.is_multiseat_license? && params[:quantity].to_i > 0
+    @purchase.quantity = scalar_param(:quantity) if @purchase.is_multiseat_license? && scalar_param(:quantity).to_i > 0
     @purchase.save
 
-    if params[:email].present? && @purchase.is_bundle_purchase?
-      @purchase.product_purchases.each { _1.update!(email: params[:email]) }
+    if email.present? && @purchase.is_bundle_purchase?
+      @purchase.product_purchases.each { _1.update!(email:) }
     end
 
-    if params[:giftee_email] && @purchase.gift
+    giftee_email = scalar_string_param(:giftee_email)
+    if giftee_email && @purchase.gift
       gift = @purchase.gift
       giftee_purchase = gift.giftee_purchase
 
-      gift.giftee_email = params[:giftee_email]
+      gift.giftee_email = giftee_email
       gift.save!
 
       # A gift can lack a linked giftee purchase; then only gift.giftee_email changes and nothing is re-sent.
       if giftee_purchase.present?
-        giftee_purchase.email = params[:giftee_email]
+        giftee_purchase.email = giftee_email
         giftee_purchase.save!
 
         giftee_purchase.resend_receipt
@@ -296,8 +300,15 @@ class PurchasesController < ApplicationController
   def resend_receipt
     return e404 if receipt_orderable_missing?(@purchase)
 
-    @purchase.resend_receipt
+    if logged_in_user&.member_of?(@purchase.seller)
+      ReceiptResendThrottle.with_slot(@purchase.seller_id) { @purchase.resend_receipt }
+    else
+      @purchase.resend_receipt
+    end
     head :no_content
+  rescue ReceiptResendThrottle::Exceeded => e
+    response.set_header("Retry-After", e.retry_after.to_s)
+    head :too_many_requests
   rescue *REDIS_TRANSPORT_ERRORS => e
     # The enqueue is the whole request: answer "try again" rather than claim the receipt was sent.
     ErrorNotifier.notify(e, purchase_id: @purchase.id)
@@ -406,6 +417,35 @@ class PurchasesController < ApplicationController
         ActiveSupport::SecurityUtils.secure_compare(mobile_token, expected_token)
     end
 
+    def verify_receipt_resend_access!
+      user = logged_in_user
+      return if user.present? && (current_seller == @purchase.seller || @purchase.purchaser == user || user.is_team_member?)
+
+      # The download page works for guest buyers. Its token is separate from the purchase ID
+      # and may point to an earlier purchase in the same subscription or bundle.
+      token = params[:download_token]
+      return e404 unless token.is_a?(String) && token.present?
+
+      redirect = UrlRedirect.find_by(token:)
+      e404 unless redirect&.purchase&.receipt_purchase&.id == @purchase.id
+    end
+
+    def limit_receipt_resends
+      user = logged_in_user
+      actor = user&.member_of?(@purchase.seller) || user&.is_team_member? ? :seller : :buyer
+      PurchaseReceiptResendThrottle.with_slot(@purchase.id, actor:) do
+        yield
+        # A gift sender can receive a receipt even if the second enqueue fails.
+        response.status == 204 || @purchase.receipt_resend_enqueued?
+      end
+    rescue PurchaseReceiptResendThrottle::Exceeded => e
+      response.set_header("Retry-After", e.retry_after.to_s)
+      render json: { error: "You’ve reached the limit for this receipt.", retry_after: e.retry_after }, status: :too_many_requests
+    rescue *REDIS_TRANSPORT_ERRORS => e
+      ErrorNotifier.notify(e, purchase_id: @purchase.id)
+      head :service_unavailable
+    end
+
     def verify_current_seller_is_seller_for_purchase
       e404_json if @purchase.nil? || @purchase.seller != current_seller
     end
@@ -485,6 +525,24 @@ class PurchasesController < ApplicationController
     def authenticate_preorder!
       @preorder = Preorder.find_by_external_id(params[:id])
       e404 if @preorder.blank?
+    end
+
+    # A page, quantity or email can arrive as a nested query (`?page[a]=1`), which Rails
+    # parses to ActionController::Parameters or an Array; only a scalar carries a value, so
+    # anything else is treated as absent (first page, unchanged field).
+    def scalar_page_param
+      page = params[:page]
+      page if page.is_a?(String) || page.is_a?(Integer)
+    end
+
+    def scalar_string_param(key)
+      value = params[key]
+      value if value.is_a?(String)
+    end
+
+    def scalar_param(key)
+      value = params[key]
+      value if value.is_a?(String) || value.is_a?(Integer)
     end
 
     def skip_recaptcha?

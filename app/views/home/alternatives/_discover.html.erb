@@ -1,0 +1,11 @@
+<section id="discover" class="overflow-hidden border-b border-black bg-gray py-20 dark:border-white/35 dark:bg-black lg:py-28">
+  <div class="mx-auto mb-14 grid max-w-7xl gap-6 px-8 lg:mb-20 lg:grid-cols-2 lg:gap-16 lg:px-12">
+    <h2 class="text-balance text-4xl font-medium leading-none tracking-tight md:text-6xl">Buyers can find you on Discover</h2>
+    <div class="max-w-xl space-y-4 text-pretty text-lg md:text-xl">
+      <p>Discover is the marketplace on gumroad.com. People browse it to find products from creators.</p>
+      <p>You pay a flat 30% on sales that Discover brings you, with processing included. Sales through your own links stay at the direct rate.</p>
+      <p><%= link_to "Browse Discover", discover_path, class: "underline underline-offset-4 hover:no-underline" %></p>
+    </div>
+  </div>
+  <%= render "home/shared/discovery_category" %>
+</section>

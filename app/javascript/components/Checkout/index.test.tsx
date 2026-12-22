@@ -1737,6 +1737,89 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.queryByText("We'll email you a reminder 1 day before each renewal.")).not.toBeNull();
   });
 
+  it("shows the full amount for an overdue restart without a trial reminder", () => {
+    const cart = membershipCart(
+      {},
+      { restarts_lapsed_membership: true, free_trial: { duration: { amount: 1, unit: "week" } } },
+    );
+    const view = renderCheckout(buildState(), cart);
+    expect(view.getByLabelText("Price").textContent).toBe("US$100");
+    expect(view.queryByText(/free trial/iu)).toBeNull();
+    expect(view.queryByRole("link", { name: "Review membership" })).toBeNull();
+  });
+
+  it("shows the overdue price when this tab restores the restart intent", () => {
+    const cart = membershipCart(
+      { restart_intent: "signed" },
+      {
+        restart_url: "/subscriptions/123/manage",
+        restarts_lapsed_membership: true,
+        free_trial: { duration: { amount: 1, unit: "week" } },
+      },
+    );
+    const view = renderCheckout(buildState(), cart);
+    expect(view.queryByRole("link", { name: "Review membership" })).toBeNull();
+    expect(view.getByLabelText("Price").textContent).toBe("US$100");
+  });
+
+  it("keeps a new subscription at checkout even if the offered product has a restart link", () => {
+    const cart = membershipCart(
+      { force_new_subscription: true },
+      { restart_url: "/subscriptions/123/manage", free_trial: { duration: { amount: 1, unit: "week" } } },
+    );
+    const view = renderCheckout(buildState(), cart);
+    expect(view.queryByRole("link", { name: "Review membership" })).toBeNull();
+    expect(view.getByLabelText("Price").textContent).toContain("US$0");
+  });
+
+  it("offers a restart review before showing a trial or asking for payment", () => {
+    const cart = membershipCart(
+      {},
+      {
+        restart_url: "/subscriptions/123/manage",
+        free_trial: { duration: { amount: 1, unit: "week" } },
+        restarts_lapsed_membership: true,
+      },
+    );
+    const view = renderCheckout(buildState(), cart);
+    expect(view.getByRole("link", { name: "Review membership" }).getAttribute("href")).toBe(
+      "/subscriptions/123/manage",
+    );
+    expect(view.queryByText(/free trial/iu)).toBeNull();
+    expect(view.queryByText("Email address")).toBeNull();
+  });
+
+  it("lets a buyer remove the membership and pay for the other items", () => {
+    const cart = membershipCart(
+      {},
+      { restart_url: "/subscriptions/123/manage", free_trial: { duration: { amount: 1, unit: "week" } } },
+    );
+    const other = cartItem({ product: cartProduct({ permalink: "other" }) });
+    cart.items.push(other);
+    const updateCart = vi.fn();
+    const view = render(
+      <StateContext.Provider value={[buildState(), vi.fn()]}>
+        <Checkout discoverUrl="#" cart={cart} updateCart={updateCart} />
+      </StateContext.Provider>,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Remove from cart" }));
+    expect(updateCart).toHaveBeenCalledWith(
+      expect.objectContaining({ items: [expect.objectContaining({ product: other.product })] }),
+    );
+  });
+
+  it("lets returning members give the membership as a gift", () => {
+    const view = renderCheckout(
+      buildState({ gift: { type: "normal", email: "giftee@example.com", note: "" } }),
+      membershipCart(
+        {},
+        { restart_url: "/subscriptions/123/manage", free_trial: { duration: { amount: 1, unit: "week" } } },
+      ),
+    );
+    expect(view.queryByRole("link", { name: "Review membership" })).toBeNull();
+    expect(view.getByText("Remove")).toBeTruthy();
+  });
+
   it("names the trial-ending email when the item starts with a free trial", () => {
     const view = renderCheckout(
       buildState(),

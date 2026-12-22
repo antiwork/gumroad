@@ -19,6 +19,7 @@ describe CreatorAnalytics::ProductPageViews do
     before do
       add_page_view(@products[0], Time.utc(2021, 1, 1))
       add_page_view(@products[0], Time.utc(2021, 1, 1, 1))
+      add_page_view(@products[0], Time.utc(2021, 1, 1, 1), browser_fingerprint: ProductPageView::BYTESPIDER_FINGERPRINT)
       add_page_view(@products[1], Time.utc(2021, 1, 1, 2))
       add_page_view(@products[0], Time.utc(2021, 1, 3, 23, 30))
       add_page_view(@products[0], Time.utc(2021, 1, 4))

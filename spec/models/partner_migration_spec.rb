@@ -485,6 +485,153 @@ describe PartnerMigration do
       expect(head.parts.count).to eq(2)
     end
 
+    describe "a later batch" do
+      let(:first) { send_part(1, "Texture Pack").first }
+
+      def send_batch(names, batch: 2, **options)
+        products, = described_class.normalize_products(names.map { { external_product_id: _1, name: _1, price: 500 } })
+        described_class.create_for!(oauth_application: partner_application, external_user_id: "ext-1", products:, batch:, **options)
+      end
+
+      it "waits until the seller confirms the batch before it" do
+        expect { send_batch(["Draft"]) }.to raise_error(described_class::PartError, "The seller must confirm batch 1 before you send batch 2.")
+        first
+        expect { send_batch(["Draft"]) }.to raise_error(described_class::PartError)
+      end
+
+      it "takes new products after the confirmation and leaves the first batch as it was" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        first.update!(status: described_class::STATUS_COMPLETED, completed_at: Time.current, notified_at: Time.current)
+
+        second, code = send_batch(["Draft"])
+
+        expect(second).to be_pending
+        expect(described_class.find_by_code(code)).to eq(second)
+        expect(second.catalog_size).to eq(1)
+        expect(first.reload.catalog_status).to eq(described_class::STATUS_COMPLETED)
+
+        second.claim!(seller, expected_code_digest: second.code_digest)
+        expect(PartnerMigrationImportJob).to have_enqueued_sidekiq_job(second.id)
+        expect(first.reload.status).to eq(described_class::STATUS_COMPLETED)
+      end
+
+      it "skips the products of the earlier batch, and keeps the link when the same export comes again" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+
+        second, = send_batch(["Texture Pack", "Draft"])
+        again, code = send_batch(["Texture Pack", "Draft"])
+
+        expect(second.products.map { _1["external_product_id"] }).to eq(["Draft"])
+        expect(second.skipped_in_catalog).to eq([{ "external_product_id" => "Texture Pack", "name" => "Texture Pack", "reason" => described_class::ALREADY_EXPORTED_REASON }])
+        expect(again).to eq(second)
+        expect(code).to be_nil
+      end
+
+      it "lets a later batch correct a failed product without importing it twice on retry" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "error" => "Invalid product" } })
+
+        second, = send_batch(["Texture Pack", "Draft"])
+        expect(second.products.pluck("external_product_id")).to eq(["Texture Pack", "Draft"])
+        expect(second.skipped_in_catalog).to be_empty
+        second.claim!(seller, expected_code_digest: second.code_digest)
+
+        send_part(1, "Texture Pack")
+        expect(first.reload.results.dig("0", "error")).to eq("Invalid product")
+      end
+
+      it "lets the first batch retry before a later batch is confirmed and rejects a stale confirmation" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "error" => "Expired URL" } })
+        second, old_code = send_batch(["Texture Pack", "Draft"])
+
+        send_part(1, "Texture Pack")
+
+        expect(first.reload.status).to eq(described_class::STATUS_CLAIMED)
+        expect(first.results).to be_empty
+        expect { second.claim!(seller, expected_code_digest: second.code_digest) }.to raise_error(described_class::ClaimError, /Ask Example App to send a new link/)
+        expect(second.reload).to be_pending
+
+        refreshed, new_code = send_batch(["Texture Pack", "Draft"])
+        expect(described_class.find_by_code(old_code)).to be_nil
+        expect(described_class.find_by_code(new_code)).to eq(refreshed)
+        expect(refreshed.products.pluck("external_product_id")).to eq(["Draft"])
+        refreshed.claim!(seller, expected_code_digest: refreshed.code_digest)
+      end
+
+      it "preserves the confirmed split when an earlier import fails after confirmation" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        second, = send_batch(["Texture Pack", "Draft"])
+        second.claim!(seller, expected_code_digest: second.code_digest)
+        first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "error" => "Expired URL" } })
+
+        refreshed, = send_batch(["Texture Pack", "Draft"])
+
+        expect(refreshed.products.pluck("external_product_id")).to eq(["Draft"])
+        expect(refreshed.skipped_products).to eq(second.skipped_products)
+        expect { send_batch(["Texture Pack", "Draft", "Changed"]) }.to raise_error(described_class::CatalogConflict)
+      end
+
+      it "keeps a recorded failure available while a different product retries" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        first.update!(results: { "0" => { "error" => "Expired URL" } })
+        second, = send_batch(["Texture Pack", "Draft"])
+        expect(second.products.pluck("external_product_id")).to eq(["Texture Pack", "Draft"])
+      end
+
+      it "can finish a failed batch that already saved every product" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "product_id" => "existing" } })
+
+        send_part(1, "Texture Pack")
+
+        expect(first.reload.status).to eq(described_class::STATUS_CLAIMED)
+        expect(first.results.dig("0", "product_id")).to eq("existing")
+      end
+
+      it "keeps an imported product out of a new batch even when the rest of its part failed" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "product_id" => "existing" } })
+
+        second, = send_batch(["Texture Pack", "Draft"])
+        expect(second.products.pluck("external_product_id")).to eq(["Draft"])
+      end
+
+      it "limits later batches to the original seller after a partner link is released" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        second, = send_batch(["Draft"])
+        PartnerSeller.find_by!(user: seller, oauth_application: partner_application).mark_deleted!
+
+        expect { second.claim!(create(:user), expected_code_digest: second.code_digest) }.to raise_error(described_class::ClaimError, /different Gumroad account/)
+        expect(second.reload).to be_pending
+      end
+
+      it "rejects a part that has nothing new" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+
+        expect { send_batch(["Texture Pack"]) }.to raise_error(described_class::PartError, /already in another batch/)
+        expect(described_class.count).to eq(1)
+      end
+
+      it "imports only into the account that confirmed the first batch" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        second, = send_batch(["Draft"])
+
+        expect { second.claim!(create(:user), expected_code_digest: second.code_digest) }.to raise_error(described_class::ClaimError, /already linked to a different Gumroad account/)
+        expect(second.reload).to be_pending
+      end
+
+      it "finds the products that share a name with one that the seller has" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        create(:product, user: seller, name: "Brush set")
+        second, = send_batch(["Draft"])
+        send_batch(["Brush Set"], part: 2)
+
+        expect(second.names_already_in_catalog(seller)).to eq(["Brush Set"])
+        expect(first.names_already_in_catalog(seller)).to eq([])
+      end
+    end
+
     it "rejects a later part before part 1" do
       expect { send_part(2, "Brush Set") }.to raise_error(described_class::PartError, "Send part 1 before part 2.")
     end

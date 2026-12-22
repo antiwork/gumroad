@@ -9,32 +9,69 @@ rescue LoadError
   warn "sidekiq-pro is not installed"
 end
 
+# Gives QUEUE its own CONCURRENCY threads in each worker process that works HOST_QUEUE.
+module SidekiqCapsule
+  def configure(config, pool_size: ActiveRecord::Base.configurations.configs_for(env_name: Rails.env).filter_map(&:max_connections).min)
+    return unless config.queues.include?(self::HOST_QUEUE)
+
+    # Reserve one connection for work outside the job threads.
+    available = pool_size.to_i - config.total_concurrency - 1
+    concurrency = [self::CONCURRENCY, available].min
+    if concurrency < 1
+      if self::HOST_QUEUE == "long"
+        config.on(:startup) { ErrorNotifier.notify("No free database connections for the #{self::QUEUE} capsule, so nothing processes #{self::QUEUE}. Raise DB_POOL_SIZE.") }
+        return
+      end
+
+      # Producers can deploy before the larger pool. Keep a consumer for each
+      # mail queue without letting every main thread send blast slices.
+      config.on(:startup) { ErrorNotifier.notify("Sharing the main worker budget with #{self::QUEUE}. Raise DB_POOL_SIZE.") }
+      config.concurrency = [config.concurrency + available, 1].max
+      if config.concurrency == 1
+        # With strict priority, a busy main queue could starve both mail queues.
+        weights = config.default_capsule.weights.merge(self::QUEUE => 1)
+        config.queues = weights.map { |queue, weight| [queue, [weight, 1].max] }
+        return
+      end
+
+      config.concurrency -= 1
+      concurrency = 1
+    end
+
+    config.capsule(self::QUEUE) do |capsule|
+      capsule.concurrency = concurrency
+      capsule.queues = [self::QUEUE]
+    end
+  end
+end
+
 # Partner imports run on their own threads inside the `long` process, so a migration wave cannot
 # hold back the buyer-facing PDF stamping that shares the `long` queue's nodes. Each import holds
 # its thread for hours and moves up to gigabytes, so the thread count also caps the node's load.
 module PartnerImportCapsule
+  extend SidekiqCapsule
+  HOST_QUEUE = "long"
   QUEUE = "partner_import"
   CONCURRENCY = 3
+end
 
-  # Every job thread needs a database connection, so the capsule takes only the connections that the
-  # default capsule leaves free, less one spare, as database.yml asks. It never starves the jobs on
-  # `long`, whatever DB_POOL_SIZE is.
-  def self.configure(config, pool_size: ActiveRecord::Base.configurations.configs_for(env_name: Rails.env).filter_map(&:max_connections).min)
-    return unless config.queues.include?("long")
+# One slice per process, so scaling the fleet out for any backlog no longer widens a blast past
+# what the primary database's read IOPS can take (gumroad-private#6315). The bound is CONCURRENCY
+# times the processes at the worker ASG's maximum, so raising either raises it.
+module PostBlastCapsule
+  extend SidekiqCapsule
+  HOST_QUEUE = "default"
+  QUEUE = "post_blasts"
+  CONCURRENCY = 1
+end
 
-    concurrency = [CONCURRENCY, pool_size.to_i - config.default_capsule.concurrency - 1].min
-    if concurrency < 1
-      # Raising would stop the `long` process and its buyer-facing jobs, so report it instead. App
-      # classes load after this initializer, so the report waits for startup.
-      config.on(:startup) { ErrorNotifier.notify("No free database connections for the #{QUEUE} capsule, so nothing processes #{QUEUE}. Raise DB_POOL_SIZE.") }
-      return
-    end
-
-    config.capsule(QUEUE) do |capsule|
-      capsule.concurrency = concurrency
-      capsule.queues = [QUEUE]
-    end
-  end
+# Callbacks arrive in huge bursts after a large blast. On threads of their own they drain without
+# holding back `low`, and gumroad-private's update_stats.sh scales on them separately.
+module EmailEventCapsule
+  extend SidekiqCapsule
+  HOST_QUEUE = "default"
+  QUEUE = "email_events"
+  CONCURRENCY = 3
 end
 
 Sidekiq.configure_server do |config|
@@ -65,6 +102,9 @@ Sidekiq.configure_server do |config|
   SidekiqUniqueJobs::Server.configure(config)
 
   PartnerImportCapsule.configure(config)
+  # Reserve the single blast thread before sizing the callback pool.
+  PostBlastCapsule.configure(config)
+  EmailEventCapsule.configure(config)
 end
 
 Sidekiq.configure_client do |config|

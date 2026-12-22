@@ -300,7 +300,7 @@ class SellerLifecycleDailyRefreshService
         query: { bool: { filter: [
           { terms: { seller_id: ids } },
           { range: { timestamp: { gte: (now - PAGE_VIEW_WINDOW).iso8601 } } },
-        ] } },
+        ], must_not: [ProductPageView.analytics_bot_exclusion] } },
         aggs: { by_seller: { terms: { field: "seller_id", size: ids.size, min_doc_count: PAGE_VIEW_SIGNAL_THRESHOLD + 1 } } },
       }
       buckets = EsClient.search(index: ProductPageView.index_name, body:)["aggregations"]["by_seller"]["buckets"]

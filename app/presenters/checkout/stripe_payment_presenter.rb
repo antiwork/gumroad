@@ -36,9 +36,10 @@ class Checkout::StripePaymentPresenter
   # other client-confirm checkouts start in USD and remount after the quote.
   CLIENT_CONFIRM_CURRENCY = "usd"
 
-  attr_reader :cart, :add_products, :clear_cart, :saved_credit_card, :ip
+  attr_reader :cart, :add_products, :clear_cart, :saved_credit_card, :ip, :buyer
 
-  def initialize(cart:, add_products:, clear_cart:, saved_credit_card:, ip: nil)
+  def initialize(cart:, add_products:, clear_cart:, saved_credit_card:, ip: nil, buyer: nil)
+    @buyer = buyer
     @cart = cart
     @add_products = add_products
     @clear_cart = clear_cart
@@ -234,6 +235,7 @@ class Checkout::StripePaymentPresenter
         cart_total_usd_cents: items.all? { _1[:product_currency] == Currency::USD } ? items.sum { _1[:price_cents].to_i * (_1[:quantity] || 1).to_i } : nil,
         # Only the narrow registration shape may use the recurring client-confirm lane.
         recurring_upi_registration: recurring_upi_registration_shape?(items),
+        limited_inventory: items.any? { _1[:limited_inventory] },
       )
     end
 
@@ -354,9 +356,13 @@ class Checkout::StripePaymentPresenter
         payment_method_max_amount_cents: {
           Checkout::PaymentMethodResolver::UPI_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::UPI_MAX_INR_CENTS,
           Checkout::PaymentMethodResolver::KLARNA_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::KLARNA_MAX_USD_CHARGE_CENTS,
+          Checkout::PaymentMethodResolver::MULTIBANCO_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MULTIBANCO_MAX_EUR_CHARGE_CENTS,
+          Checkout::PaymentMethodResolver::MB_WAY_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MB_WAY_MAX_EUR_CHARGE_CENTS,
         },
         payment_method_min_amount_cents: {
           Checkout::PaymentMethodResolver::KLARNA_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::KLARNA_MIN_USD_CHARGE_CENTS,
+          Checkout::PaymentMethodResolver::MULTIBANCO_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MULTIBANCO_MIN_EUR_CHARGE_CENTS,
+          Checkout::PaymentMethodResolver::MB_WAY_PAYMENT_METHOD_TYPE => Checkout::PaymentMethodResolver::MB_WAY_MIN_EUR_CHARGE_CENTS,
         },
         payment_method_list_token: issued_payment_method_list_token(
           payment_method_types,
@@ -657,8 +663,12 @@ class Checkout::StripePaymentPresenter
     def cart_items
       return [] if cart.blank?
 
-      cart.alive_cart_products.joins(:product).merge(Link.not_archived).includes(:option, product: [:user, :installment_plan]).map do |cart_product|
+      # initialCheckout replaces every saved tier of a membership with the incoming line.
+      replaced_ids = add_products.filter_map { _1.dig(:product, :id) if _1[:recurrence] }.to_set
+      cart.alive_cart_products.joins(:product).merge(Link.not_archived).includes(:option, product: [:user, :installment_plan]).filter_map do |cart_product|
         product = cart_product.product
+        next if replaced_ids.include?(product.external_id)
+
         item(
           seller: product.user,
           price_cents: cart_product.price,
@@ -667,7 +677,7 @@ class Checkout::StripePaymentPresenter
           pay_in_installments: cart_product.pay_in_installments,
           offers_installment_plan: product.installment_plan.present?,
           is_preorder: product.is_in_preorder_state,
-          has_free_trial: product.free_trial_enabled,
+          has_free_trial: product.free_trial_enabled && (cart.new_subscription?(cart_product) || !Subscription.restarts_at_checkout_for_buyer?(product:, buyer:)),
           is_physical: product.is_physical || product.require_shipping?,
           native_type: product.native_type,
           buyer_currency_display: buyer_currency_display_props(product:, price_cents: cart_product.price, ip:),
@@ -675,13 +685,15 @@ class Checkout::StripePaymentPresenter
           exchange_rate: listed_exchange_rate_for(product.price_currency_type),
           ppp_discounted: product.ppp_details(ip).present?,
           has_customizable_price: cart_line_buyer_can_name_price?(cart_product)
-        )
+        ).merge(limited_inventory: product.inventory_limited?)
       end
     end
 
     def add_product_items
       seller_ids = add_products.filter_map { _1.dig(:product, :creator, :id) }.uniq
       sellers_by_external_id = User.where(external_id: seller_ids).index_by(&:external_id)
+
+      products_by_external_id = Link.by_external_ids(add_products.filter_map { _1.dig(:product, :id) }).index_by(&:external_id)
 
       add_products.map do |checkout_product|
         product = checkout_product[:product]
@@ -693,7 +705,7 @@ class Checkout::StripePaymentPresenter
           pay_in_installments: checkout_product[:pay_in_installments],
           offers_installment_plan: product[:installment_plan].present?,
           is_preorder: product[:is_preorder],
-          has_free_trial: product[:free_trial].present?,
+          has_free_trial: product[:free_trial].present? && (!product[:restarts_lapsed_membership] || checkout_product[:force_new_subscription]),
           is_physical: product[:require_shipping],
           native_type: product[:native_type],
           buyer_currency_display: product[:buyer_currency_display],
@@ -703,7 +715,7 @@ class Checkout::StripePaymentPresenter
           exchange_rate: product[:exchange_rate],
           ppp_discounted: product[:ppp_details].present?,
           has_customizable_price: buyer_can_name_price?(checkout_product)
-        )
+        ).merge(limited_inventory: products_by_external_id[product[:id]]&.inventory_limited? != false)
       end
     end
 

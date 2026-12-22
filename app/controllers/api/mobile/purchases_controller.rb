@@ -105,6 +105,11 @@ class Api::Mobile::PurchasesController < Api::Mobile::BaseController
 
     def purchases_to_json(purchases, include_product_updates: true)
       purchases_array = purchases.to_a
+      # Each row serializes `link.as_json(mobile: true)`, which reads
+      # `thumbnail_or_cover_url` -> `thumbnail_alive.url`. `for_mobile_listing` loads the
+      # Thumbnail row, but not its Active Storage chain: without the one below, the
+      # attachment, blob, variant record and variant image were one SELECT per row
+      # (GUMROAD-2GQ). Same chain as `DashboardProductsPagePresenter::THUMBNAIL_INCLUDES`.
       ActiveRecord::Associations::Preloader.new(
         records: purchases_array,
         associations: [
@@ -114,7 +119,10 @@ class Api::Mobile::PurchasesController < Api::Mobile::BaseController
           :url_redirect,
           :product_review,
           :refunds,
-          { link: { user: { avatar_attachment: :blob } } },
+          { link: {
+            user: { avatar_attachment: :blob },
+            thumbnail_alive: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } },
+          } },
           { subscription: { true_original_purchase: :product_review } }
         ]
       ).call

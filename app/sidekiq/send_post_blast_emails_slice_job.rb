@@ -6,7 +6,8 @@ class SendPostBlastEmailsSliceJob
   include Sidekiq::Job
   include ActionView::Helpers::SanitizeHelper
   include PostBlastSending
-  sidekiq_options retry: 10, queue: :default
+  # Its own capsule bounds how many slices run at once (PostBlastCapsule, config/initializers/sidekiq.rb).
+  sidekiq_options retry: 10, queue: :post_blasts
 
   def perform(blast_id, partition_key, chunk_index, total_chunks, member_ids)
     @blast = PostEmailBlast.find(blast_id)
@@ -37,6 +38,8 @@ class SendPostBlastEmailsSliceJob
     ensure
       release_chunk_claim(partition_key, chunk_index)
     end
+  ensure
+    QueuedPostBlastSlices.remove(blast_id, partition_key, jid) if jid.present?
   end
 
   private

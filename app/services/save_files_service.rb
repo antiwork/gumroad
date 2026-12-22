@@ -54,11 +54,12 @@ class SaveFilesService
   #   * deletion happens only via explicit deleted_ids / clear-all (Rule 2)
   # With the flag off (contract.enforced? == false) behaviour is byte-identical
   # to the legacy path below.
-  def initialize(owner, params, rich_content_params = [], contract: nil)
+  def initialize(owner, params, rich_content_params = [], contract: nil, preserved_file_ids: [])
     @owner = owner
     @params = params
     @rich_content_params = rich_content_params
     @contract = contract
+    @preserved_file_ids = preserved_file_ids
   end
 
   def perform
@@ -72,9 +73,7 @@ class SaveFilesService
     # that path we keep the writes and drop the implicit deletion: the request
     # never asked for one, and not deleting is recoverable while deleting is
     # not. See Product::SaveContract#degraded?.
-    return owner.save_files!(save_files_params, rich_content_params, delete_missing: false) if contract&.degraded?
-
-    owner.save_files!(save_files_params, rich_content_params)
+    owner.save_files!(save_files_params, rich_content_params, delete_missing: !contract&.degraded?, preserved_file_ids: @preserved_file_ids)
   end
 
   private
@@ -101,7 +100,7 @@ class SaveFilesService
         # point the new upload at a row this same request then removes.
         file_id_mappings = owner.save_files!(
           updated_file_params(params[:files]), rich_content_params,
-          delete_missing: false, unreusable_external_ids: files_to_delete.map(&:external_id)
+          delete_missing: false, unreusable_external_ids: files_to_delete.map(&:external_id), preserved_file_ids: @preserved_file_ids
         )
       end
       # else: absent or [] means "this request isn't about files" (Rule 1) —

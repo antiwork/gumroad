@@ -1,7 +1,17 @@
 # frozen_string_literal: true
 
+require "digest"
+
 class ProductPageView
   include Elasticsearch::Model
+
+  # Older crawler views remain indexed, so seller-facing counts exclude their recorded fingerprint.
+  BYTESPIDER_USER_AGENT = "Mozilla/5.0 (compatible; Bytespider; spider-feedback@bytedance.com) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/70.0.0.0 Safari/537.36"
+  BYTESPIDER_FINGERPRINT = Digest::MD5.hexdigest([BYTESPIDER_USER_AGENT, nil].join(","))
+
+  def self.analytics_bot_exclusion
+    { term: { browser_fingerprint: BYTESPIDER_FINGERPRINT } }
+  end
 
   index_name "product_page_views#{ENV.fetch("ES_INDEX_SUFFIX", "")}"
 

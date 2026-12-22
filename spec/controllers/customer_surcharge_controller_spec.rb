@@ -48,6 +48,15 @@ describe CustomerSurchargeController, :vcr do
     expect(response).to have_http_status(:bad_request)
   end
 
+  it "does not quote a deleted product" do
+    @product.update!(deleted_at: Time.current)
+
+    post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, price: 100, quantity: 1 }] }, as: :json
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body).to include("subtotal" => 0, "buyer_currency_quote" => nil)
+  end
+
   it "returns 0 if price input is invalid" do
     post "calculate_all", params: { products: [{ permalink: @physical_product.unique_permalink, price: "invalid", quantity: 1 }] }, as: :json
     expect(response.parsed_body).to include(expected_surcharge_response)

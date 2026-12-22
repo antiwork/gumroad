@@ -16,12 +16,15 @@ describe Checkout::StripePaymentPresenter do
                            native_type: product.native_type, buyer_currency_display: nil, ppp_details: nil,
                            pwyw: product.customizable_price? ? { suggested_price_cents: product.suggested_price_cents } : nil,
                            options: product.options, option_id: nil,
-                           is_tiered_membership: product.is_tiered_membership)
+                           is_tiered_membership: product.is_tiered_membership,
+                           restarts_lapsed_membership: false, force_new_subscription: false)
     {
       product: {
+        id: product.external_id,
         creator: { id: product.user.external_id },
         is_preorder:,
         free_trial: free_trial ? { duration: { unit: "day", amount: 1 } } : nil,
+        restarts_lapsed_membership:,
         native_type:,
         buyer_currency_display:,
         ppp_details:,
@@ -53,6 +56,7 @@ describe Checkout::StripePaymentPresenter do
       # The tier the buyer selected, set by CheckoutPresenter#checkout_product from the accepted
       # upsell variant or the cart item's option. nil for a product with no options to pick.
       option_id:,
+      force_new_subscription:,
     }
   end
 
@@ -101,8 +105,8 @@ describe Checkout::StripePaymentPresenter do
           (currency == "usd" ? nil : { currency:, subunit_to_unit: 100 }),
         payment_method_types:,
         inr_local_methods:,
-        payment_method_max_amount_cents: { "upi" => 100_000_00, "klarna" => 4_000_00 },
-        payment_method_min_amount_cents: { "klarna" => 1_00 },
+        payment_method_max_amount_cents: { "upi" => 100_000_00, "klarna" => 4_000_00, "multibanco" => 99_999_00, "mb_way" => 5_000_00 },
+        payment_method_min_amount_cents: { "klarna" => 1_00, "multibanco" => 50, "mb_way" => 50 },
         # The presenter signs the list it mounted, so the fixture pins the post-strip list: a
         # region or amount strip that failed to reach the issuer would show up here.
         payment_method_list_token: "issued:#{payment_method_types.join(",")}",
@@ -135,8 +139,8 @@ describe Checkout::StripePaymentPresenter do
     }
   end
 
-  def stripe_payment_props(cart: nil, add_products: [], clear_cart: false, saved_credit_card: nil, ip: nil)
-    described_class.new(cart:, add_products:, clear_cart:, saved_credit_card:, ip:).props
+  def stripe_payment_props(cart: nil, add_products: [], clear_cart: false, saved_credit_card: nil, ip: nil, buyer: nil)
+    described_class.new(cart:, add_products:, clear_cart:, saved_credit_card:, ip:, buyer:).props
   end
 
   def stub_geoip_country(ip, country_name)
@@ -150,6 +154,21 @@ describe Checkout::StripePaymentPresenter do
     Feature.activate_user(described_class::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME, seller)
 
     expect(stripe_payment_props(add_products: [checkout_product_for(product)])).to eq(payment_element_props)
+  end
+
+  it "tells the method resolver when a cart product has a sales cap, so no voucher method is offered" do
+    seller = create(:user)
+    capped = create(:product, user: seller, price_cents: 1234, max_purchase_count: 5)
+    uncapped = create(:product, user: seller, price_cents: 1234)
+    Feature.activate_user(described_class::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME, seller)
+    Feature.activate_user(described_class::STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_FEATURE_NAME, seller)
+    allow(Checkout::PaymentMethodResolver).to receive(:new).and_call_original
+
+    stripe_payment_props(add_products: [checkout_product_for(uncapped)])
+    expect(Checkout::PaymentMethodResolver).to have_received(:new).with(hash_including(limited_inventory: false)).at_least(:once)
+
+    stripe_payment_props(add_products: [checkout_product_for(capped)])
+    expect(Checkout::PaymentMethodResolver).to have_received(:new).with(hash_including(limited_inventory: true)).at_least(:once)
   end
 
   it "exposes the India mandate flag for one eligible seller" do
@@ -734,6 +753,37 @@ describe Checkout::StripePaymentPresenter do
 
   it "selects Stripe Payment Element SetupIntent mode for a free-trial product" do
     expect(stripe_payment_props(add_products: [flagged_seller_product(free_trial: true, recurrence: "monthly")]))
+      .to eq(payment_element_props(stripe_elements_mode: described_class::STRIPE_ELEMENTS_MODE_FOR_SETUP_INTENT))
+  end
+
+  it "keeps SetupIntent for a buyer who starts a new trial instead of restarting a lapsed membership" do
+    product = flagged_seller_product(free_trial: true, recurrence: "monthly", restarts_lapsed_membership: true,
+                                     force_new_subscription: true)
+
+    expect(stripe_payment_props(add_products: [product]))
+      .to eq(payment_element_props(stripe_elements_mode: described_class::STRIPE_ELEMENTS_MODE_FOR_SETUP_INTENT))
+  end
+
+  it "uses PaymentIntent for a lapsed membership restart without a trial" do
+    product = flagged_seller_product(free_trial: true, recurrence: "monthly", restarts_lapsed_membership: true)
+
+    expect(stripe_payment_props(add_products: [product])).to eq(payment_element_props)
+  end
+
+  it "uses PaymentIntent for a saved cart line quoted as a lapsed membership restart" do
+    seller = create(:user)
+    buyer = create(:user)
+    product = create(:membership_product, :with_free_trial_enabled, user: seller)
+    subscription = create(:subscription, link: product, user: buyer, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, free_trial_ends_at: 1.day.ago)
+    create(:free_trial_membership_purchase, link: product, purchaser: buyer, subscription:)
+    cart = create(:cart, :guest)
+    create(:cart_product, cart:, product:, price: 1234)
+    Feature.activate_user(described_class::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME, seller)
+
+    expect(stripe_payment_props(cart:, buyer:)).to eq(payment_element_props)
+
+    new_plan = checkout_product_for(product, price: 1234, recurrence: "monthly", force_new_subscription: true)
+    expect(stripe_payment_props(cart:, buyer:, add_products: [new_plan]))
       .to eq(payment_element_props(stripe_elements_mode: described_class::STRIPE_ELEMENTS_MODE_FOR_SETUP_INTENT))
   end
 

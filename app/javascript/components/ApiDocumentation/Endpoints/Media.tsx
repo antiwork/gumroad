@@ -53,13 +53,48 @@ export const GetMedia = () => (
           here first and embed the returned <code className="inline-code">url</code>. Files belong to your account
           rather than to a single product, so the same image can be used across as many pages as you like.
         </p>
+        <p>
+          Pass <code className="inline-code">include_usage=true</code> to start a background usage scan. Poll this
+          endpoint while <code className="inline-code">usage_status</code> is{" "}
+          <code className="inline-code">pending</code>. If the scan is <code className="inline-code">unavailable</code>,
+          try again later. When the scan is <code className="inline-code">ready</code>, each file has a{" "}
+          <code className="inline-code">used</code> field. <code className="inline-code">used: false</code> means no
+          reference was found when the scan finished. Check recent page edits before deleting a file.
+        </p>
       </>
     }
   >
+    <ApiParameters>
+      <ApiParameter name="include_usage" description="(optional) - true to start or poll a background usage scan" />
+    </ApiParameters>
     <ApiResponseFields>
       {renderFields([
         { name: "success", type: "boolean", description: "Whether the request succeeded" },
-        { name: "media", type: "array", description: "Array of media files", children: MEDIA_FIELDS },
+        {
+          name: "media",
+          type: "array",
+          description: "Array of media files",
+          children: [
+            ...MEDIA_FIELDS,
+            {
+              name: "used",
+              type: "boolean",
+              description:
+                "Only when usage_status is ready. Whether the file's URL appeared in any of your pages, product descriptions, product content, posts or profile sections, including deleted ones, when the scan ran",
+            },
+          ],
+        },
+        { name: "limit", type: "number", description: "How many files your media library may hold at a time" },
+        {
+          name: "usage_status",
+          type: "string",
+          description: "With include_usage=true: pending, ready, or unavailable",
+        },
+        {
+          name: "usage_checked_at",
+          type: "string",
+          description: "When a ready usage scan finished, in ISO 8601 format",
+        },
       ])}
     </ApiResponseFields>
     <CodeSnippet caption="cURL example">
@@ -81,7 +116,8 @@ export const GetMedia = () => (
       "file_group": "image",
       "created_at": "2026-03-01T12:00:00Z"
     }
-  ]
+  ],
+  "limit": 500
 }`}
     </CodeSnippet>
   </ApiEndpoint>
@@ -101,7 +137,9 @@ export const CreateMedia = () => (
         <p>
           Images may be up to 10 MB, and the file type is determined by inspecting the bytes rather than trusting the
           file extension. SVG is not accepted, because these files are served from a Gumroad domain and SVG can carry
-          script. An account may hold up to 500 files at a time.
+          script. An account can hold 500 files by default. To see your limit, check the{" "}
+          <code className="inline-code">limit</code> field of <code className="inline-code">GET /v2/media</code>. To
+          raise it, contact support.
         </p>
         <p>
           Uploads are rate limited to 20 per 10 minutes. Accounts that are suspended or closed cannot upload, and a

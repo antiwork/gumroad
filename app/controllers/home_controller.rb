@@ -167,6 +167,51 @@ class HomeController < ApplicationController
     @subcategories = sell_3d_subcategories
   end
 
+  # Pages for creators who compare Gumroad with another platform, one per competitor.
+  # Off for everyone until the alternative_pages flag is on. Not in EDGE_CACHEABLE_ACTIONS:
+  # the flag can be on for one signed-in account, so a shared cache must not hold the page.
+  ALTERNATIVES = {
+    "lemon-squeezy" => {
+      title: "Lemon Squeezy is shutting down: move to Gumroad",
+      description: "Lemon Squeezy stops payments on March 31, 2027. See how to move your products to Gumroad, what it costs, and what you cannot bring.",
+    },
+    "patreon" => {
+      title: "Patreon alternative for memberships and products: Gumroad",
+      description: "Compare Gumroad and Patreon: fees, membership tiers, one-time sales, and how people find you. See when each one costs less.",
+    },
+  }.freeze
+
+  LEMON_SQUEEZY_PAYMENTS_END_ON = Date.new(2027, 3, 31)
+  LEMON_SQUEEZY_START_MOVE_BY = Date.new(2027, 1, 15)
+  LEMON_SQUEEZY_AFTER_DEADLINE = {
+    title: "Move from Lemon Squeezy to Gumroad",
+    description: "Set up your products on Gumroad. Replace your old sales links and show subscribers how to sign up again.",
+  }.freeze
+
+  def alternative
+    e404 unless Feature.active?(:alternative_pages, logged_in_user)
+
+    slug = params[:competitor]
+    alternative = ALTERNATIVES.fetch(slug)
+    if slug == "lemon-squeezy"
+      @days_until_payments_end = (LEMON_SQUEEZY_PAYMENTS_END_ON - Date.current).to_i
+      alternative = LEMON_SQUEEZY_AFTER_DEADLINE if @days_until_payments_end.negative?
+    end
+    url = alternative_url(competitor: slug)
+    set_meta_tag(title: alternative[:title])
+    set_meta_tag(name: "description", content: alternative[:description])
+    set_meta_tag(tag_name: "link", rel: "canonical", href: url, head_key: "canonical")
+    set_meta_tag(property: "og:title", content: alternative[:title])
+    set_meta_tag(property: "og:description", content: alternative[:description])
+    set_meta_tag(property: "og:type", content: "website")
+    set_meta_tag(property: "og:url", content: url)
+    @prev_week_payout_usd = prev_week_payout_usd
+    # The page describes the importer only to visitors who can open it, so this uses current_user, as the importer does.
+    @lemon_squeezy_import_available = Feature.active?(:lemon_squeezy_import, current_user)
+
+    render "home/alternatives/#{slug.underscore}"
+  end
+
   def small_bets
     set_meta_tag(title: "Small Bets by Gumroad")
     set_meta_tag(name: "description", content: "Explore the Small Bets initiative by Gumroad. Learn, experiment, and grow with small, actionable projects.")

@@ -704,13 +704,8 @@ class PaypalPayoutProcessor
       paypal_response = HTTParty.post(PAYPAL_ENDPOINT, body: params)
       response = Rack::Utils.parse_nested_query(paypal_response.parsed_response)
       unless %w[Success SuccessWithWarning].include?(response["ACK"])
-        # First request still fail-opens to 0 (pre-existing). A later page
-        # that fails after a truncated success would otherwise publish a
-        # partial in-transit total and over-recommend a bank top-up.
-        if seen.any? || end_date
-          raise "PayPal TransactionSearch failed (ACK=#{response["ACK"].inspect})"
-        end
-        return topup_amount
+        # An unknown in-transit amount cannot safely clear the funding check.
+        raise "PayPal TransactionSearch failed (ACK=#{response["ACK"].inspect})"
       end
 
       count = response.keys.count { _1.include?("L_TRANSACTIONID") }

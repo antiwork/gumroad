@@ -14,6 +14,10 @@ class RemoveDeletedFilesFromS3Job
   # single job a day can't get through a burst of deletions.
   ROWS_PER_JOB = 2_000
 
+  # Characters XML 1.0 forbids. S3 puts them into a listing or a delete batch as character references, and the
+  # response parser rejects those references, so a key holding one has to be listed and deleted on its own.
+  XML_INVALID_CHAR = /[^\u{9}\u{A}\u{D}\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/
+
   # To go further back than the window, for every model or for one:
   # RemoveDeletedFilesFromS3Job.perform_async(60)
   # RemoveDeletedFilesFromS3Job.perform_async(60, "TranscodedVideo")
@@ -63,12 +67,10 @@ class RemoveDeletedFilesFromS3Job
       end
     end
 
-    def bucket
-      @_bucket ||= s3.bucket(S3_BUCKET)
-    end
-
     def delete_s3_objects!(s3_keys)
-      s3_keys.each_slice(1_000) do |keys_slice|
+      batched_keys, single_keys = s3_keys.partition { !XML_INVALID_CHAR.match?(_1) }
+      single_keys.each { s3.client.delete_object(bucket: S3_BUCKET, key: _1) }
+      batched_keys.each_slice(1_000) do |keys_slice|
         s3_objects = keys_slice.map { { key: _1 } }
         result = s3.client.delete_objects(bucket: S3_BUCKET, delete: { objects: s3_objects, quiet: true })
         if (error = result.errors.first)
@@ -81,7 +83,14 @@ class RemoveDeletedFilesFromS3Job
       key = file.transcoded_video_key
       return [] unless /\/hls\/(index\.m3u8)?$/.match?(key) # sanity check: only deal with keys ending with /hls/ or /hls/index.m3u8
       hls_dir = key.delete_suffix("index.m3u8")
-      keys = bucket.objects(prefix: hls_dir).map(&:key)
+      keys = list_hls_keys(hls_dir)
       keys.delete_if { _1.delete_prefix(hls_dir).include?("/") } # sanity check: ignore any sub-directories in /hls/
+    end
+
+    # list_objects (v1), not list_objects_v2: the SDK's UrlEncodedKeys plugin asks S3 for URL-encoded keys only on
+    # the v1 listing calls and decodes them itself. A v2 listing of a folder whose key holds an XML-invalid byte
+    # answers XML the parser rejects before a single key is read.
+    def list_hls_keys(prefix)
+      s3.client.list_objects(bucket: S3_BUCKET, prefix:).flat_map { |page| page.contents.map(&:key) }
     end
 end

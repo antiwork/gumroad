@@ -1,0 +1,55 @@
+<%#
+  Side-by-side table: Gumroad against one competitor. Pink means Gumroad and nothing else.
+  From md up the Gumroad cells join into one raised column. On small screens each row is a label
+  above two boxes; the ARIA roles keep the table semantics when the display changes.
+  locals:
+    competitor:  the competitor's name, e.g. "Patreon"
+    heading:
+    rows:        array of { label:, gumroad: cell, other: cell }; see _comparison_cell.html.erb.
+                 Keep value to a few words.
+    intro:       one line under the heading
+    source_name: the page the competitor's pricing was read from, e.g. "patreon.com/pricing"
+    source_url:  its full URL
+    checked:     month and year the competitor's pricing was last read, e.g. "December 2026"
+%>
+<%
+  row_line = "md:border-b md:border-black/20 md:dark:border-white/20"
+  # Each cell draws its own piece of the column's hard shadow, because a table column cannot have one.
+  shadow = { first: "md:shadow-[6px_6px_0_#000]", middle: "md:shadow-[6px_0_0_#000]", last: "md:shadow-[6px_0_0_#000,6px_6px_0_#000]" }
+%>
+<section id="comparison" class="border-b border-black bg-gray dark:border-white/35 dark:bg-dark-gray">
+  <div class="mx-auto max-w-7xl px-8 py-20 lg:px-12 lg:py-28">
+    <h2 class="text-balance text-4xl font-medium leading-none tracking-tight md:text-6xl"><%= heading %></h2>
+    <p class="mt-4 max-w-2xl text-pretty text-lg md:text-xl"><%= intro %></p>
+
+    <table role="table" class="mt-12 block w-full border-separate border-spacing-0 break-normal text-left md:table md:table-fixed lg:mt-16">
+      <caption class="sr-only">Gumroad compared with <%= competitor %></caption>
+      <thead role="rowgroup" class="max-md:sr-only">
+        <tr role="row">
+          <th role="columnheader" scope="col" class="w-[24%] <%= row_line %>"><span class="sr-only">Compared</span></th>
+          <th role="columnheader" scope="col" class="w-[38%] rounded-t border-x border-t border-black bg-pink p-6 text-2xl font-medium text-black lg:px-8 lg:text-3xl <%= shadow[:first] %>">Gumroad</th>
+          <th role="columnheader" scope="col" class="p-6 text-2xl font-medium lg:pl-14 lg:text-3xl <%= row_line %>"><%= competitor %></th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup" class="block space-y-10 md:table-row-group">
+        <% rows.each_with_index do |row, index| %>
+          <% last = index == rows.size - 1 %>
+          <tr role="row" class="grid gap-3 min-[360px]:grid-cols-2 md:table-row">
+            <th role="rowheader" scope="row" class="col-span-full text-xl font-medium md:py-6 md:pr-6 md:align-top md:text-lg lg:text-xl <%= row_line unless last %>"><%= row[:label] %></th>
+            <td role="cell" class="rounded border border-black bg-pink p-4 text-black md:rounded-none md:border-t-0 md:p-6 md:align-top lg:px-8 <%= last ? "md:rounded-b #{shadow[:last]}" : "md:border-b-black/20 #{shadow[:middle]}" %>">
+              <%= render "home/alternatives/comparison_cell", cell: row[:gumroad], name: "Gumroad" %>
+            </td>
+            <td role="cell" class="rounded border border-black/20 p-4 dark:border-white/35 md:rounded-none md:border-0 md:p-6 md:align-top lg:pl-14 <%= row_line unless last %>">
+              <%= render "home/alternatives/comparison_cell", cell: row[:other], name: competitor %>
+            </td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+
+    <p class="mt-12 max-w-3xl text-pretty text-base">
+      <%= competitor %> pricing from <%= link_to source_name, source_url, class: "underline underline-offset-4 hover:no-underline", rel: "noopener nofollow", target: "_blank" %>, checked <%= checked %>.
+      <%= link_to "See Gumroad's fees", pricing_path, class: "underline underline-offset-4 hover:no-underline" %>.
+    </p>
+  </div>
+</section>

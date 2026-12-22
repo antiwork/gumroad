@@ -77,7 +77,8 @@ class CheckoutPresenter
       add_products: add_products[:add_products],
       clear_cart: add_products[:clear_cart] || false,
       saved_credit_card: CheckoutPresenter.saved_card(logged_in_user&.credit_card),
-      ip:
+      ip:,
+      buyer: logged_in_user
     ).props
   end
 
@@ -224,7 +225,16 @@ class CheckoutPresenter
       recommender_model_name: params[:recommender_model_name],
       accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
     }
-    value[:restart_intent] = Checkout::RestartIntentToken.issue(product:, buyer: logged_in_user) if arrival && product.is_recurring_billing
+    unless value[:force_new_subscription]
+      membership = Subscription.checkout_restart_for_buyer(product:, buyer: logged_in_user) if !arrival || product.free_trial_enabled?
+      if membership
+        overdue = membership.overdue_for_charge?
+        value[:product][:restarts_lapsed_membership] = true if overdue
+        # Manage applies any remaining credit. Saved lines also need it unless this tab restores a signed intent.
+        value[:product][:restart_url] = manage_subscription_path(membership.external_id) unless overdue && arrival
+      end
+      value[:restart_intent] = Checkout::RestartIntentToken.issue(product:, buyer: logged_in_user) if arrival && product.is_recurring_billing
+    end
     if include_cross_sells
       selected_option_name = value[:product][:options].find { |option| option[:id] == option_id }&.[](:name)
       value[:product][:cross_sells] = product.available_cross_sells.filter_map do |cross_sell|
@@ -274,17 +284,40 @@ class CheckoutPresenter
     # still offered. A retired recurrence is only present via subscription_attrs.
     show_current_prices = subscription.deactivated? ||
       (current_recurrence_alive && (subscription.alive? || subscription.overdue_for_charge?))
-    options = (variant_category = product.variant_categories_alive.first) ? variant_category.variants.in_order.alive.map do |variant|
+    versions = subscription.original_purchase.variant_attributes
+    categories = product.variant_categories_alive
+    if product.is_legacy_subscription? && versions.any?
+      categories = categories.where(id: versions.map(&:variant_category_id))
+    end
+    variant_category = categories.first
+    options = variant_category ? variant_category.variants.in_order.alive.map do |variant|
       subscribed = !subscription.deactivated? && tier_attrs[:variants].include?(variant)
       show_current_prices ? variant.to_option(subscribed:) : variant.to_option(subscription_attrs: tier_attrs, subscribed:)
     end : []
-    tier = subscription.original_purchase.variant_attributes.first
+    tier = versions.find { |version| version.variant_category_id == variant_category&.id } || versions.first
+    # Manage lets the member change one category at a time.
+    retained_versions = product.is_legacy_subscription? ? versions - [tier] : []
+    retained_price = retained_versions.sum { |version| version.price_difference_cents.to_i }
     if tier.present? && !options.any? { |option| option[:id] == tier.external_id }
       options << tier.to_option(subscription_attrs: tier_attrs, subscribed: !subscription.deactivated?)
     end
     # A plan change keeps the subscription's code without rechecking its spend minimum.
     discount = subscription_discount_for_next_charge(subscription, buyer: logged_in_user)&.except(:minimum_amount_cents)
     subscription_price = subscription.current_subscription_price_cents(authenticated_offer_code_buyer: logged_in_user)
+    # During a trial the updater applies a changed tier price now. Paid time keeps the original purchase.
+    fixed_trial_restart = subscription.deactivated? && subscription.in_free_trial? && subscription.tier.present? && !subscription.tier.customizable_price?
+    restart_price = subscription.changed_tier_price_cents(authenticated_offer_code_buyer: logged_in_user) if fixed_trial_restart
+    next_charge_price = subscription.charges_completed? ? 0 : subscription.next_charge_price_cents(restart_price:)
+    discount_duration = subscription.original_purchase.purchase_offer_code_discount&.duration_in_billing_cycles if discount
+    remaining_discount = if discount_duration
+      payments = discount_duration - subscription.charges_under_current_discount_count
+      if payments.positive? && (!subscription.has_fixed_length? || payments < subscription.remaining_charges_count)
+        { payments:, regular_price: restart_price || subscription.renewal_pre_discount_total_cents }
+      end
+    elsif subscription.deactivated? && next_charge_price.zero? && !subscription.renews_free? && !subscription.charges_completed?
+      { payments: nil, regular_price: restart_price || subscription.renewal_pre_discount_total_cents }
+    end
+
     pre_discount_price = if subscription.is_installment_plan
       subscription_price
     elsif discount&.dig(:type) == "fixed" && discount[:once_per_cart]
@@ -296,7 +329,8 @@ class CheckoutPresenter
     if !prices.any? { |price| price.recurrence == subscription.recurrence }
       prices << product.prices.is_buy.where(recurrence: subscription.recurrence).order(deleted_at: :desc).take
     end
-    card_to_charge = subscription.credit_card_to_charge
+    requires_new_payment_method = product.free_trial_enabled? && subscription.deactivated? && subscription.cancelled_by_seller?
+    card_to_charge = subscription.credit_card_to_charge unless requires_new_payment_method
     used_paypal = CheckoutPresenter.saved_paypal(card_to_charge)
 
     {
@@ -310,7 +344,7 @@ class CheckoutPresenter
         require_shipping: product.require_shipping?,
         recurrences: subscription.is_installment_plan ? [] : prices
                        .sort_by { |price| BasePrice::Recurrence.number_of_months_in_recurrence(price.recurrence) }
-                       .map { |price| { id: price.external_id, recurrence: price.recurrence, price_cents: price.price_cents } },
+                       .map { |price| { id: price.external_id, recurrence: price.recurrence, price_cents: price.price_cents + retained_price } },
         options:,
       },
       contact_info: {
@@ -334,19 +368,23 @@ class CheckoutPresenter
       request_apple_pay_merchant_tokens: Feature.active?(Checkout::StripePaymentPresenter::APPLE_PAY_MERCHANT_TOKENS_FEATURE_NAME, subscription.seller),
       subscription: {
         id: subscription.external_id,
-        option_id: (subscription.original_purchase.variant_attributes[0] || product.default_tier)&.external_id,
+        option_id: (tier || product.default_tier)&.external_id,
         recurrence: subscription.recurrence,
         price: subscription_price,
+        original_price: subscription.original_purchase.displayed_price_cents,
         # Display only: priced for the subscription's account, as the renewal charge is, not for whoever is viewing.
         # A fixed-length membership that has collected every charge never bills again.
-        next_charge_price: subscription.charges_completed? ? 0 : subscription.next_charge_price_cents,
+        next_charge_price:,
+        keeps_trial_price: fixed_trial_restart && restart_price.nil?,
+        remaining_discount:,
         pre_discount_price:,
         prorated_discount_price_cents: subscription.prorated_discount_price_cents,
         quantity: subscription.original_purchase.quantity,
         alive: subscription.alive?(include_pending_cancellation: false),
         pending_cancellation: subscription.pending_cancellation?,
+        requires_new_payment_method:,
         discount:,
-        option_discounts: plan_change_option_discounts(discount, product, options),
+        option_discounts: plan_change_option_discounts(discount, subscription, options, retained_versions),
         end_time_of_subscription: subscription.end_time_of_subscription.iso8601,
         successful_purchases_count: subscription.purchases.successful.count,
         # Charges still owed for fixed-length subscriptions (installment plans, fixed-duration
@@ -474,11 +512,11 @@ class CheckoutPresenter
       params[:username] && User.find_by_username(params[:username])
     end
 
-    # `product` is one permalink, or a list of them (one link that fills the cart). Unknown
-    # permalinks are skipped, and the list stops at what a cart can hold.
+    # `product` is one permalink, or a list of them (one link that fills the cart). Unknown and
+    # deleted permalinks are skipped, and the list stops at what a cart can hold.
     def url_products(params, user: checkout_user(params))
       url_permalinks(params).filter_map do |permalink|
-        user ? Link.fetch_leniently(permalink, user:) : Link.find_by_unique_permalink(permalink)
+        user ? Link.fetch_leniently(permalink, user:) : Link.fetch(permalink)
       end.uniq
     end
 
@@ -610,10 +648,22 @@ class CheckoutPresenter
 
     # The discount each option keeps on a plan change: the subscription's code on the options in its
     # scope. Only the seat minimum is left to the page, because the buyer picks the seat count there.
-    def plan_change_option_discounts(discount, product, options)
+    def plan_change_option_discounts(discount, subscription, options, retained_versions)
       return {} if discount.nil?
 
+      product = subscription.link
       option_ids = discount.dig(:option_ids_by_product, product.external_id)
+      if option_ids && retained_versions.any?
+        purchase = subscription.original_purchase
+        code = subscription.auto_renewal_offer_code(authenticated_offer_code_buyer: logged_in_user)&.offer_code ||
+          purchase.purchase_offer_code_discount&.offer_code || purchase.offer_code
+        # The selector can only check the visible version. Resolve the full selection here.
+        resolved = discount.except(:option_ids_by_product)
+        return options.to_h do |option|
+          [option[:id], (resolved if code&.applicable_to_variants?(product, retained_versions + [option[:id]]))]
+        end
+      end
+
       options.to_h { |option| [option[:id], (discount if option_ids.nil? || option_ids.include?(option[:id]))] }
     end
 

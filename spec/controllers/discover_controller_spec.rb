@@ -717,6 +717,30 @@ describe DiscoverController, type: :controller, inertia: true do
         end
       end
 
+      context "crafted nested search params" do
+        [
+          { ids: { "a" => "b" } },
+          { exclude_ids: { "a" => "b" } },
+          { filetypes: { "a" => "b" } },
+          { is_subscription: { "a" => "b" } },
+          { is_bundle: { "a" => "b" } },
+          { is_call: { "a" => "b" } },
+          { is_alive: { "a" => "b" } },
+          { is_alive_on_profile: { "a" => "b" } },
+          { is_subscription: "b" },
+          { is_bundle: [""] },
+          { is_call: "not-a-flag" },
+          { is_alive: [""] },
+          { is_alive_on_profile: "b" },
+        ].each do |crafted|
+          it "answers 200 for #{crafted.keys.first}=#{crafted.values.first.inspect}" do
+            get :index, params: crafted
+
+            expect(response).to be_successful
+          end
+        end
+      end
+
       context "tag filtering" do
         # normalize_search_param_values! rewrites "-" to a space before the query, so a URL cannot
         # say whether the reader meant a hyphenated tag or its spaced twin — match both.

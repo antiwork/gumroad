@@ -1,0 +1,38 @@
+<%#
+  Split hero: copy on the left, a decorative scene (the block) on the right.
+  The copy lines up with the max-w-7xl sections below it.
+  locals:
+    eyebrow, title, description
+    copy_color, scene_color: full Tailwind background classes
+    points: array of short strings under the button
+    secondary: { text:, url: } link next to the button
+%>
+<header class="grid border-b border-black text-black dark:border-white/35 lg:min-h-[42rem] lg:grid-cols-2" data-hero-parallax-container>
+  <div class="flex flex-col justify-center gap-10 border-b border-black px-8 py-16 md:py-20 lg:border-b-0 lg:border-r lg:pl-[max(3rem,calc((100vw-80rem)/2+3rem))] lg:pr-12 <%= copy_color %>">
+    <div class="flex max-w-xl flex-col gap-6">
+      <p class="text-lg md:text-xl"><%= eyebrow %></p>
+      <h1 class="text-balance text-[clamp(2.25rem,12.5vw,3rem)] font-medium leading-none tracking-tight md:text-6xl xl:text-7xl"><%= title %></h1>
+      <p class="text-pretty text-xl leading-snug md:text-2xl md:leading-snug"><%= description %></p>
+    </div>
+    <div class="flex flex-col items-start gap-6">
+      <div class="flex flex-wrap items-center gap-x-8 gap-y-5">
+        <%= render "home/shared/button", text: "Sign up for Gumroad", url: signup_path %>
+        <%= link_to secondary[:text], secondary[:url], class: "py-2 text-lg underline underline-offset-4 hover:no-underline md:text-xl" %>
+      </div>
+      <ul class="flex list-none flex-wrap gap-x-6 gap-y-2 p-0 text-base">
+        <% points.each do |point| %>
+          <li class="flex items-center gap-2">
+            <svg class="size-4 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.5 3.5L13 4.5" /></svg>
+            <%= point %>
+          </li>
+        <% end %>
+      </ul>
+    </div>
+  </div>
+  <div class="flex items-center justify-center overflow-hidden px-6 py-12 md:py-16 <%= scene_color %>" aria-hidden="true">
+    <%# The scene is sized in cqw, so it keeps its proportions at every width. %>
+    <div class="@container w-full max-w-md lg:max-w-lg">
+      <%= yield %>
+    </div>
+  </div>
+</header>

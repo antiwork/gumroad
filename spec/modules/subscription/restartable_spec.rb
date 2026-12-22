@@ -24,6 +24,15 @@ describe Subscription::Restartable, :sidekiq_inline do
     subscription
   end
 
+  describe ".restarts_at_checkout_for_buyer?" do
+    it "excludes an older lapsed plan when the buyer also has an active membership" do
+      create_subscription_with_purchase(product:, purchaser: buyer, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+      create_subscription_with_purchase(product:, purchaser: buyer)
+
+      expect(Subscription.restarts_at_checkout_for_buyer?(product:, buyer:)).to be false
+    end
+  end
+
   describe ".restartable_for_product_and_buyer" do
     context "when product is not a membership" do
       let(:regular_product) { create(:product, user: seller) }

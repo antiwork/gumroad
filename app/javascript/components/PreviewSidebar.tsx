@@ -228,7 +228,7 @@ export const PreviewSidebar = ({
           which is why changing the zoom can start or stop it. */}
       <aside
         className={cx(
-          "sticky top-0 hidden h-[calc(100dvh-var(--dashboard-header-height,0px))] flex-col gap-4 self-start overflow-y-auto bg-background p-6 [scrollbar-gutter:stable] lg:flex lg:border-l lg:border-border",
+          "sticky top-0 hidden h-[calc(100dvh-var(--dashboard-header-height,0px))] [scrollbar-gutter:stable] flex-col gap-4 self-start overflow-y-auto bg-background p-6 lg:flex lg:border-l lg:border-border",
           className,
         )}
         // The old visible "Preview" heading is gone (the PreviewChrome bar announces the

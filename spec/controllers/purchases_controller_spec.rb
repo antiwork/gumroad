@@ -258,6 +258,16 @@ describe PurchasesController, :vcr do
         expect(purchase.reload.quantity).to eq(2)
       end
 
+      it "ignores a quantity or email that arrives in a non-scalar shape" do
+        purchase = create(:purchase, link: @product)
+        purchase.update!(email: "buyer@example.com")
+
+        put :update, params: { id: purchase.external_id, quantity: { a: "2" }, email: ["other@example.com"] }
+        expect(response.parsed_body["success"]).to be(true)
+        expect(purchase.reload.quantity).to eq(1)
+        expect(purchase.email).to eq("buyer@example.com")
+      end
+
       it "does not update quantity for purchase with multiseat license disabled" do
         @product.update(is_multiseat_license: false)
         purchase = create(:purchase, link: @product)
@@ -529,6 +539,14 @@ describe PurchasesController, :vcr do
 
         get :search, params: { page: "zzz" }
 
+        expect(response).to have_http_status(:ok)
+      end
+
+      it "serves the first page when the page param is not a scalar" do
+        get :search, params: { query: "bob", page: { a: "1" } }
+        expect(response).to have_http_status(:ok)
+
+        get :search, params: { query: "bob", page: ["2"] }
         expect(response).to have_http_status(:ok)
       end
 
@@ -1166,12 +1184,118 @@ describe PurchasesController, :vcr do
       before do
         @product = create(:product)
         @purchase = create(:purchase, link: @product)
+        sign_in @product.user
       end
 
       it "resends the receipt and returns true" do
         post :resend_receipt, params: { id: ObfuscateIds.encrypt(@purchase.id) }
         expect(SendPurchaseReceiptJob).to have_enqueued_sidekiq_job(@purchase.id, true).on("critical")
         expect(response).to be_successful
+      end
+
+      it "does not let an anonymous request with only a purchase ID resend" do
+        sign_out @product.user
+
+        expect do
+          post :resend_receipt, params: { id: @purchase.external_id }
+        end.to raise_error(ActionController::RoutingError)
+
+        expect(SendPurchaseReceiptJob.jobs.size).to eq(0)
+      end
+
+      it "lets a guest on the download page resend with its token" do
+        redirect = create(:url_redirect, purchase: @purchase, link: @product)
+        sign_out @product.user
+
+        post :resend_receipt, params: { id: @purchase.external_id, download_token: redirect.token }
+
+        expect(response).to have_http_status(:no_content)
+        expect(SendPurchaseReceiptJob).to have_enqueued_sidekiq_job(@purchase.id, true).on("critical")
+      end
+
+      it "does not accept another purchase's download token" do
+        redirect = create(:url_redirect, purchase: create(:purchase))
+        sign_out @product.user
+
+        expect do
+          post :resend_receipt, params: { id: @purchase.external_id, download_token: redirect.token }
+        end.to raise_error(ActionController::RoutingError)
+
+        expect(SendPurchaseReceiptJob.jobs.size).to eq(0)
+      end
+
+      it "does not let a signed-in seller resend another seller's receipt" do
+        other_product = create(:product)
+        other_purchase = create(:purchase, link: other_product)
+
+        expect do
+          post :resend_receipt, params: { id: other_purchase.external_id }
+        end.to raise_error(ActionController::RoutingError)
+
+        expect(SendPurchaseReceiptJob.jobs.size).to eq(0)
+      end
+
+      it "lets the signed-in buyer resend their own receipt" do
+        buyer = create(:user)
+        @purchase.update!(purchaser: buyer)
+        sign_in buyer
+
+        post :resend_receipt, params: { id: @purchase.external_id }
+
+        expect(response).to have_http_status(:no_content)
+      end
+
+      it "caps authorized requests for a purchase across the day" do
+        PurchaseReceiptResendThrottle::LIMIT.times do
+          post :resend_receipt, params: { id: @purchase.external_id }
+          expect(response).to have_http_status(:no_content)
+        end
+        sent = SendPurchaseReceiptJob.jobs.size
+
+        post :resend_receipt, params: { id: @purchase.external_id }
+
+        expect(response).to have_http_status(:too_many_requests)
+        expect(response.headers["Retry-After"].to_i).to be_positive
+        expect(SendPurchaseReceiptJob.jobs.size).to eq(sent)
+      end
+
+      it "keeps seller support available after a buyer reaches the limit" do
+        sign_out @product.user
+        redirect = create(:url_redirect, purchase: @purchase)
+        PurchaseReceiptResendThrottle::LIMIT.times do
+          post :resend_receipt, params: { id: @purchase.external_id, download_token: redirect.token }
+          expect(response).to have_http_status(:no_content)
+        end
+        post :resend_receipt, params: { id: @purchase.external_id, download_token: redirect.token }
+        expect(response).to have_http_status(:too_many_requests)
+        expect(response.parsed_body["retry_after"]).to be_positive
+
+        sign_in @product.user
+        post :resend_receipt, params: { id: @purchase.external_id }
+        expect(response).to have_http_status(:no_content)
+      end
+
+      it "keeps the original failure response if releasing the slot also fails" do
+        allow(ErrorNotifier).to receive(:notify)
+        allow(SendPurchaseReceiptJob).to receive(:perform_async).and_raise(RedisClient::CannotConnectError.new("unreachable"))
+        allow($redis).to receive(:srem).and_raise(RedisClient::CannotConnectError.new("unreachable"))
+
+        post :resend_receipt, params: { id: @purchase.external_id }
+
+        expect(response).to have_http_status(:service_unavailable)
+      end
+
+      it "releases the slot after each failed enqueue" do
+        allow(SendPurchaseReceiptJob).to receive(:perform_async).and_raise(RedisClient::CannotConnectError.new("unreachable"))
+        allow(ErrorNotifier).to receive(:notify)
+        PurchaseReceiptResendThrottle::LIMIT.times do
+          post :resend_receipt, params: { id: @purchase.external_id }
+          expect(response).to have_http_status(:service_unavailable)
+        end
+
+        allow(SendPurchaseReceiptJob).to receive(:perform_async).and_call_original
+        post :resend_receipt, params: { id: @purchase.external_id }
+        expect(response).to have_http_status(:no_content)
       end
 
       it "reports and answers 503 when the enqueue cannot reach Redis" do
@@ -1209,6 +1333,49 @@ describe PurchasesController, :vcr do
         end
       end
 
+      it "applies the seller budget to resends from the web Customers page" do
+        sign_in @purchase.seller
+        allow(ReceiptResendThrottle).to receive(:check!).and_raise(ReceiptResendThrottle::Exceeded.new(120))
+
+        post :resend_receipt, params: { id: ObfuscateIds.encrypt(@purchase.id) }
+
+        expect(response).to have_http_status(:too_many_requests)
+        expect(response.headers["Retry-After"]).to eq("120")
+        expect(SendPurchaseReceiptJob.jobs.size).to eq(0)
+      end
+
+      it "keeps the owner's limit after switching to a different seller" do
+        other_seller = create(:user)
+        create(:team_membership, user: @purchase.seller, seller: other_seller, role: TeamMembership::ROLE_ADMIN)
+        sign_in @purchase.seller
+        cookies.encrypted[:current_seller_id] = other_seller.id
+        ReceiptResendThrottle::LIMIT.times { ReceiptResendThrottle.check!(@purchase.seller_id) }
+
+        redirect = create(:url_redirect, purchase: @purchase)
+        post :resend_receipt, params: { id: @purchase.external_id, download_token: redirect.token }
+
+        expect(response).to have_http_status(:too_many_requests)
+        expect(SendPurchaseReceiptJob.jobs).to be_empty
+      end
+
+      [true, false].each do |active|
+        it "counts a team admin's resend when the seller is #{active ? 'active' : 'inactive'}" do
+          member = create(:user)
+          create(:team_membership, user: member, seller: @purchase.seller, role: TeamMembership::ROLE_ADMIN)
+          sign_in member
+          cookies.encrypted[:current_seller_id] = @purchase.seller_id if active
+          ReceiptResendThrottle::LIMIT.times { ReceiptResendThrottle.check!(@purchase.seller_id) }
+
+          params = { id: @purchase.external_id }
+          params[:download_token] = create(:url_redirect, purchase: @purchase).token unless active
+          post(:resend_receipt, params:)
+
+          expect(response).to have_http_status(:too_many_requests)
+          expect(response.headers["Retry-After"].to_i).to be_positive
+          expect(SendPurchaseReceiptJob.jobs).to be_empty
+        end
+      end
+
       describe "gift purchase" do
         before do
           @product = create(:product_with_pdf_file)
@@ -1239,6 +1406,7 @@ describe PurchasesController, :vcr do
 
           gift.mark_successful
           gift.save!
+          sign_in @product.user
         end
 
         it "resends the receipt to both gifter and giftee for gift purchases" do
@@ -1247,6 +1415,20 @@ describe PurchasesController, :vcr do
 
           expect(SendPurchaseReceiptJob).to have_enqueued_sidekiq_job(@gifter_purchase.id, true).on("critical")
           expect(SendPurchaseReceiptJob).to have_enqueued_sidekiq_job(@giftee_purchase.id, true).on("critical")
+        end
+
+        it "counts a sender receipt when the recipient enqueue fails" do
+          allow(ErrorNotifier).to receive(:notify)
+          allow(SendPurchaseReceiptJob).to receive(:perform_async).and_call_original
+          allow(SendPurchaseReceiptJob).to receive(:perform_async).with(@giftee_purchase.id, true).and_raise(RedisClient::CannotConnectError.new("unreachable"))
+          PurchaseReceiptResendThrottle::LIMIT.times do
+            post :resend_receipt, params: { id: @gifter_purchase.external_id }
+            expect(response).to have_http_status(:service_unavailable)
+          end
+
+          post :resend_receipt, params: { id: @gifter_purchase.external_id }
+          expect(response).to have_http_status(:too_many_requests)
+          expect(SendPurchaseReceiptJob.jobs.size).to eq(PurchaseReceiptResendThrottle::LIMIT)
         end
 
         context "when the product has stampable PDFs" do

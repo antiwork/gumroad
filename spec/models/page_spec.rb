@@ -35,6 +35,155 @@ describe Page do
     end
   end
 
+  describe "card collection guard" do
+    [
+      '<input name="card_number">',
+      '<label for="payment">Card number</label><input id="payment">',
+      '<label>CVV <input name="code"></label>',
+      '<input autocomplete="cc-csc">',
+      '<span id="card-label">Card number</span><input aria-labelledby="card-label">',
+      '<span id="hint">Card number</span><span id="hint">Nickname</span><input aria-labelledby="hint">',
+      '<span id="card-hint">CVV</span><span>Other</span><input aria-describedby="card-hint">',
+      '<template><label>Card number <input name="n"></label></template>',
+      '<template><template><label>CVV <input name="n"></label></template></template>',
+      '<p>CVV</p><template id="hidden"></template><input name="sec">',
+      '<div>CVV</div><template><b>hidden text</b></template><input name="sec">',
+      '<p>Card number</p><template>hidden text</template><input name="n">',
+      '<label>CVV <template><input name="sec"></template></label>',
+      '<input name="number" aria-label="Credit or gift card number">',
+      '<input name="payment_card_number">',
+      '<input name="billing_cvv">',
+      '<input name="cvv2">',
+      '<input name="cardNumberInput">',
+      '<input name="card_number_1">',
+      '<input name="cardNo">',
+      '<input name="cardNoInput">',
+      '<input name="cardNoInput1">',
+      '<input name="cardNumValue">',
+      '<input name="card_num">',
+      '<input name="cc_num">',
+      '<input name="ccNumField">',
+      '<input name="ccNumFieldId">',
+      '<input name="card[number]">',
+      '<input name="payment[card][number]">',
+      '<input name="card.number">',
+      '<input name="cc/number">',
+      '<label for="n">Card num</label><input id="n">',
+      '<label for="c">Card&nbsp;number</label><input id="c">',
+      "<label>Card\u200Bnumber<input></label>",
+      '<label for="c">Credit card</label><div id="c" contenteditable="true"></div>',
+      '<div contenteditable="true" aria-label="Card number"></div>',
+      '<div>CVV</div><input name="sec">',
+      '<p>Card number</p><input name="n">',
+      '<div>CVV</div><!-- invisible --><input name="sec">',
+      "<div>CVV</div>" + "<!-- invisible -->" * 100 + '<input name="sec">',
+      '<p>Card number</p><style>p { color: red; }</style><input name="n">',
+      '<p>Card number</p><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter"><input name="n">',
+      '<div>CVV</div><x>removed by sanitizer</x><input name="sec">',
+      '<svg><style><div></div><input name="card_number"><input name="cvv"></style></svg>',
+    ].each do |html|
+      it "rejects #{html}" do
+        page = described_class.new(pageable: user, custom_html: html)
+
+        expect(page).not_to be_valid
+        expect(page.errors[:custom_html]).to include("cannot collect card numbers or security codes")
+      end
+    end
+
+    it "recognizes a request to enter a card number beside an input" do
+      page = described_class.new(pageable: user, custom_html: '<p>Please enter your card number:</p><input name="number">')
+
+      expect(page).not_to be_valid
+      expect(page.errors[:custom_html]).to include("cannot collect card numbers or security codes")
+    end
+
+    it "allows nonpayment card numbers without ignoring a separate payment field" do
+      page = described_class.new(pageable: user, custom_html: '<input name="gift_card_number"><input name="gift_card[number]"><input name="user[library_card_number]"><label>Library card number<input></label><input placeholder="Membership card number">')
+      expect(page).to be_valid
+
+      page.custom_html += '<input autocomplete="cc-number">'
+      expect(page).not_to be_valid
+    end
+
+    it "allows plain requests for nonpayment card numbers" do
+      html = '<input placeholder="Enter your gift card number"><label>Your library card number<input></label><input title="Gift card number (optional)">'
+      expect(described_class.new(pageable: user, custom_html: html)).to be_valid
+    end
+
+    it "uses the visible card prompt when a label contains hidden text" do
+      html = "<label><span hidden>Gift </span>Card number<input></label>"
+      expect(described_class.new(pageable: user, custom_html: html)).not_to be_valid
+    end
+
+    it "does not use textarea content to identify a nonpayment card" do
+      html = '<label for="n">Please enter your <textarea hidden>gift </textarea>card number</label><input id="n">'
+      expect(described_class.new(pageable: user, custom_html: html)).not_to be_valid
+    end
+
+    it "allows ordinary email and login code fields" do
+      page = described_class.new(pageable: user, custom_html: '<p>We do not collect card numbers</p><label>Security code <input name="login_code"></label><input type="email" name="email"><input name="cardNotification"><div contenteditable="false" aria-label="Card number">Example</div>')
+
+      expect(page).to be_valid
+    end
+
+    it "ignores hidden template text beside an ordinary field" do
+      page = described_class.new(pageable: user, custom_html: '<template>CVV</template><input name="login_code">')
+
+      expect(page).to be_valid
+    end
+
+    it "rejects a field flood before inspecting captions" do
+      page = described_class.new(pageable: user, custom_html: "<input>" * (described_class::MAX_CUSTOM_HTML_FIELDS + 1))
+
+      expect(Nokogiri::HTML).not_to receive(:fragment)
+      expect(Ai::PageSanitizer).not_to receive(:sanitize)
+      page.send(:reject_card_collection_fields)
+
+      expect(page.errors[:custom_html]).to include("cannot contain more than 5,000 editable fields")
+    end
+
+    it "does not scan custom HTML already over the size limit" do
+      page = described_class.new(pageable: user, custom_html: "x" * (described_class::MAX_CUSTOM_HTML_LENGTH + 1))
+      allow(page).to receive(:content_moderation_check)
+
+      expect(page).not_to receive(:reject_card_collection_fields)
+      expect(page).not_to be_valid
+      expect(page.errors[:custom_html]).not_to be_empty
+    end
+
+    it "checks a repeated aria-labelledby reference once" do
+      page = described_class.new(pageable: user, custom_html: %(<p id="hint">#{"c" * 20_000}</p><input aria-labelledby="#{"hint " * 100}">))
+
+      page.send(:reject_card_collection_fields)
+
+      expect(page.errors[:custom_html]).to be_empty
+    end
+
+    it "checks labels shared by many fields once" do
+      page = described_class.new(pageable: user, custom_html: %(<label for="n">#{"c" * 20_000}</label>) + '<input id="n">' * 100)
+
+      page.send(:reject_card_collection_fields)
+
+      expect(page.errors[:custom_html]).to be_empty
+    end
+
+    it "rejects excessive distinct form label text" do
+      stub_const("Page::MAX_CARD_DESCRIPTION_BYTES", 80)
+      page = described_class.new(pageable: user, custom_html: %(<div id="one"><div id="two">#{"c" * 50}</div></div><input aria-labelledby="one two">))
+
+      page.send(:reject_card_collection_fields)
+
+      expect(page.errors[:custom_html]).to include("contains too much form label text")
+    end
+
+    it "allows removing a previously published page" do
+      page = described_class.create!(pageable: user, custom_html: "<h1>Store</h1>")
+      page.custom_html = nil
+
+      expect(page).to be_valid
+    end
+  end
+
   describe "concurrent root page saves" do
     # Each save runs on its own connection and has to see the other's committed
     # rows, so this group cannot run inside the fixture transaction.

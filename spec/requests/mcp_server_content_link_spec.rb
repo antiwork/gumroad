@@ -138,7 +138,7 @@ describe "MCP server content links" do
       result = call_tool("add_content_link", { id: @product.unique_permalink, url: "https://notion.so/template" })
 
       expect(result.dig("isError")).to eq(true)
-      expect(result.dig("content", 0, "text")).to eq("The product was not found.")
+      expect(result.dig("content", 0, "text")).to eq(Mcp::Server::PRODUCT_OF_ANOTHER_SELLER)
     end
 
     context "when the product gives each version its own pages" do

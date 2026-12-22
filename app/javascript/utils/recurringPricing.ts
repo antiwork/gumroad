@@ -78,8 +78,9 @@ export const formatRecurrenceWithDuration = (recurrenceId: RecurrenceId, product
 const formatDays = (days: number) => `${days} ${days === 1 ? "day" : "days"}`;
 
 // Lead times come from BasePrice::Recurrence via `recurrences.enabled[].renewal_reminder_days`. A free trial's
-// first charge gets only the trial-ending email (`free_trial_reminder_days`). The trial is conditional because a
-// line that restarts a lapsed membership is charged at once with no trial, and the cart can't tell before checkout.
+// first charge gets only the trial-ending email (`free_trial_reminder_days`). The trial is conditional on the product
+// page because a line that restarts a lapsed membership is charged at once with no trial; the checkout quotes such a
+// line without one (`restarts_lapsed_membership`).
 export const renewalReminderNotice = (
   recurrences: {
     enabled: { recurrence: RecurrenceId; renewal_reminder_days?: number[] }[];

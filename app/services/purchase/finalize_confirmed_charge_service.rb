@@ -29,7 +29,7 @@ class Purchase::FinalizeConfirmedChargeService < Purchase::BaseService
         purchase.update!(stripe_status: StripeIntentStatus::PROCESSING)
         :pending
       elsif charge_intent.awaiting_customer_initiated_payment?
-        # The buyer can still pay the Pix or UPI QR code after the browser returns.
+        # The buyer can still pay the Pix or UPI QR code, or the Multibanco voucher, after returning.
         purchase.update!(stripe_status: StripeIntentStatus::REQUIRES_ACTION)
         :pending
       else

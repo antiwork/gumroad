@@ -11,7 +11,7 @@ class Subscription::RestartAtCheckoutService
     @manage_cookie_verified = manage_cookie_verified
   end
 
-  def perform
+  def perform(inventory_locked: false)
     result = Subscription::UpdaterService.new(
       subscription: subscription,
       params: updater_service_params,
@@ -19,7 +19,7 @@ class Subscription::RestartAtCheckoutService
       gumroad_guid: params.dig(:purchase, :browser_guid),
       remote_ip: params[:remote_ip],
       manage_cookie_verified:
-    ).perform
+    ).perform(inventory_locked:)
 
     adapt_result(result)
   end

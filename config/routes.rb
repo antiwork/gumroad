@@ -92,6 +92,7 @@ Rails.application.routes.draw do
       # an AI agent needs to be able to SEE them so it stops telling sellers that headings on
       # their own storefront do not exist (gumroad-private#1466).
       get "/user/profile_layout", to: "users#profile_layout"
+      put "/user/profile_sections/:id/product_order", to: "users#update_profile_product_order"
       match "/user", to: "users#update", via: [:put, :patch]
       get "/user/custom_html", to: "users#custom_html"
       match "/user/custom_html", to: "users#update_custom_html", via: [:put, :patch]
@@ -611,6 +612,7 @@ Rails.application.routes.draw do
     get "/small-bets", to: "home#small_bets"
     get "/saas", to: "home#saas"
     get "/sell/3d", to: "home#sell_3d", as: :sell_3d
+    get "/:competitor-alternative", to: "home#alternative", as: :alternative, constraints: { competitor: /lemon-squeezy|patreon/ }
 
     namespace :gumroad_blog, path: "blog" do
       root to: "posts#index"
@@ -957,7 +959,10 @@ Rails.application.routes.draw do
     resource :checkout, only: [:show, :update], controller: :checkout
 
     namespace :checkout do
-      resources :returns, only: [:show]
+      resources :returns, only: [:show] do
+        post :cancel, on: :member
+        get :voucher, on: :member
+      end
     end
 
     resources :licenses, only: [:update]
@@ -1029,6 +1034,7 @@ Rails.application.routes.draw do
         # One explicit action for the whole file set; the editor's save cannot do it,
         # because it submits only the files embedded in the version being edited.
         post :disable_downloads_for_all_files
+        post :stamp_all_pdfs
       end
     end
 
@@ -1063,6 +1069,7 @@ Rails.application.routes.draw do
       resources :affiliated, only: %i[index destroy]
       resources :collabs, only: [:index]
       resources :archived, only: %i[index create destroy]
+      resource :pdf_stamping, only: :create, controller: :pdf_stamping
     end
 
     resources :products, only: [:new], controller: "links" do

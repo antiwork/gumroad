@@ -236,13 +236,20 @@ class Subscription < ApplicationRecord
 
   # The price the next charge will bill. Differs from current_subscription_price_cents only for an
   # ownership-duration tiered code, whose tier is read as of the charge date instead of today.
-  def next_charge_price_cents(authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, as_of: nil)
-    return current_subscription_price_cents(authenticated_offer_code_buyer:) if is_installment_plan || reuse_original_discount_on_next_charge?
+  def next_charge_price_cents(authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, as_of: nil, restart_price: nil)
+    if is_installment_plan || reuse_original_discount_on_next_charge?
+      return original_purchase.minimum_paid_price_cents if restart_price
+      return current_subscription_price_cents(authenticated_offer_code_buyer:)
+    end
 
     as_of = [as_of || (renews_at if persisted?), Time.current].compact.max
-    pre_discount = renewal_pre_discount_total_cents
+    pre_discount = restart_price || renewal_pre_discount_total_cents
     buyer = authenticated_offer_code_buyer.equal?(AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED) ? user : authenticated_offer_code_buyer
-    auto = compute_auto_renewal_offer_code(buyer, as_of:)
+    # A trial restart copies today's code to the new purchase before the renewal checks its minimum.
+    retained = auto_renewal_offer_code(authenticated_offer_code_buyer:) if restart_price
+    return auto_renewal_discounted_total_cents(retained, pre_discount) if retained && !retained.offer_code.tiered?
+
+    auto = compute_auto_renewal_offer_code(buyer, as_of:, pre_discount:, retained_code: retained&.offer_code)
     return pre_discount unless auto
 
     auto_renewal_discounted_total_cents(auto, pre_discount)
@@ -911,6 +918,13 @@ class Subscription < ApplicationRecord
     [indian_card_mandate_terms(billing_info:, authenticated_offer_code_buyer:, renewal_price_cents:), nil]
   end
 
+  def changed_tier_price_cents(authenticated_offer_code_buyer:)
+    price = tier_price&.price_cents
+    return if price.nil? || current_subscription_price_cents(authenticated_offer_code_buyer:) / original_purchase.quantity == price
+
+    price * original_purchase.quantity
+  end
+
   # What restarting this ended membership will re-price it to: the tier's current price, when the
   # seller changed it since purchase. Nil when the restart keeps the honored price.
   def restart_tier_price_cents
@@ -1368,6 +1382,22 @@ class Subscription < ApplicationRecord
     end
   end
 
+  def variants_for_plan_change(selected, scheduled: false)
+    return selected unless link.is_legacy_subscription?
+
+    current = original_purchase.variant_attributes
+    return selected.compact if current.empty?
+
+    replacements = selected.compact.index_by(&:variant_category_id)
+    # Checkout can offer a new category. Older scheduled changes can name one the member never bought.
+    if !scheduled && replacements.one? && current.none? { |version| replacements.key?(version.variant_category_id) }
+      active_categories = link.variant_categories_alive.ids
+      return replacements.values + current.select { |version| active_categories.include?(version.variant_category_id) }
+    end
+
+    current.map { |version| replacements.fetch(version.variant_category_id, version) }
+  end
+
   # creates a new original subscription purchase & archives the existing one.
   # Any changes to the subscription made here must be reverted in `Subscription::UpdaterService#restore_original_purchase`
   def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, once_per_cart_discount_allocation: nil)
@@ -1392,7 +1422,7 @@ class Subscription < ApplicationRecord
       new_purchase.is_applying_plan_change = is_applying_plan_change
       # avoid preparing chargeable, in cases where we simply want to calculate the new price
       new_purchase.skip_preparing_for_charge = skip_preparing_for_charge
-      new_purchase.variant_attributes = link.is_tiered_membership? ? new_variants : original_purchase.variant_attributes
+      new_purchase.variant_attributes = variants_for_plan_change(new_variants, scheduled: is_applying_plan_change)
       new_purchase.is_original_subscription_purchase = true
       new_purchase.perceived_price_cents = perceived_price_cents
       new_purchase.submitted_pre_discount_price_cents = submitted_pre_discount_price_cents
@@ -2033,38 +2063,40 @@ class Subscription < ApplicationRecord
       PostToPingEndpointsWorker.perform_in(*args)
     end
 
-    def compute_auto_renewal_offer_code(offer_code_buyer, as_of: nil)
+    def compute_auto_renewal_offer_code(offer_code_buyer, as_of: nil, pre_discount: nil, retained_code: nil)
       return nil if is_installment_plan
       return nil if link.nil? || original_purchase.nil?
       return nil if reuse_original_discount_on_next_charge?
 
       product_codes = link.offer_codes.alive.renewal_eligible.includes(:ownership_products, :ownership_variants)
       universal_codes = link.universal_offer_codes.renewal_eligible.includes(:ownership_products, :ownership_variants)
-      original_tiered_offer_code = original_renewal_offer_code if original_renewal_offer_code&.tiered?
+      retained_code ||= original_renewal_offer_code
+      original_tiered_offer_code = retained_code if retained_code&.tiered?
       candidates = (product_codes.to_a + universal_codes.to_a + [original_tiered_offer_code].compact).uniq
       return nil if candidates.empty?
 
+      pre_discount ||= renewal_pre_discount_total_cents
       candidates
         .filter_map do |offer_code|
-          next unless eligible_auto_renewal_offer_code?(offer_code)
+          next unless eligible_auto_renewal_offer_code?(offer_code, pre_discount, retained_code)
 
           resolved = offer_code.evaluate_for_buyer(offer_code_buyer, product: link, fallback_purchase: original_purchase, as_of:)
           auto_discount = auto_renewal_discount_for(offer_code, resolved)
           next if auto_discount.nil?
-          discounted_total = auto_renewal_discounted_total_cents(auto_discount, renewal_pre_discount_total_cents)
-          [auto_discount, renewal_pre_discount_total_cents - discounted_total]
+          discounted_total = auto_renewal_discounted_total_cents(auto_discount, pre_discount)
+          [auto_discount, pre_discount - discounted_total]
         end
         .max_by(&:last)
         &.first
     end
 
-    def eligible_auto_renewal_offer_code?(offer_code)
-      is_original = offer_code == original_renewal_offer_code
+    def eligible_auto_renewal_offer_code?(offer_code, pre_discount, retained_code)
+      is_original = offer_code == retained_code
       return false if offer_code.inactive? && !is_original
       return false if offer_code.duration_in_billing_cycles.present?
       return false unless is_original || offer_code.is_valid_for_purchase?(purchase_quantity: renewal_purchase_quantity)
       return false if !is_original && offer_code.minimum_quantity.present? && offer_code.minimum_quantity > renewal_purchase_quantity
-      return false if !is_original && offer_code.minimum_amount_cents.present? && offer_code.minimum_amount_cents > renewal_pre_discount_total_cents
+      return false if !is_original && offer_code.minimum_amount_cents.present? && offer_code.minimum_amount_cents > pre_discount
 
       true
     end

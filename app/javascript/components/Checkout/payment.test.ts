@@ -4081,6 +4081,20 @@ describe("counting submits refused by client-side validation", () => {
 });
 
 describe("paymentMethodTypesForMountCurrency", () => {
+  it("keeps MB WAY only on a EUR mount within Stripe's transaction window", () => {
+    const methods = {
+      payment_method_types: ["card", "link", "mb_way"],
+      payment_method_max_amount_cents: { mb_way: 5_000_00 },
+      payment_method_min_amount_cents: { mb_way: 50 },
+    };
+
+    expect(paymentMethodTypesForMountCurrency(methods, "eur", 49)).toEqual(["card", "link"]);
+    expect(paymentMethodTypesForMountCurrency(methods, "eur", 50)).toEqual(["card", "link", "mb_way"]);
+    expect(paymentMethodTypesForMountCurrency(methods, "eur", 5_000_00)).toEqual(["card", "link", "mb_way"]);
+    expect(paymentMethodTypesForMountCurrency(methods, "eur", 5_000_01)).toEqual(["card", "link"]);
+    expect(paymentMethodTypesForMountCurrency(methods, "usd", 50)).toEqual(["card", "link"]);
+  });
+
   describe("with Klarna's amount window", () => {
     const klarna = {
       payment_method_types: ["card", "link", "klarna"],
@@ -4105,6 +4119,20 @@ describe("paymentMethodTypesForMountCurrency", () => {
   it("keeps iDEAL on an EUR mount and drops it on a CAD remount", () => {
     expect(paymentMethodTypesForMountCurrency(listedEur, "eur", null)).toEqual(["card", "link", "ideal", "bancontact"]);
     expect(paymentMethodTypesForMountCurrency(listedEur, "cad", null)).toEqual(["card", "link"]);
+  });
+
+  it("keeps Multibanco only on EUR and inside its voucher amount window", () => {
+    const multibanco = {
+      payment_method_types: ["card", "link", "multibanco"],
+      payment_method_min_amount_cents: { multibanco: 50 },
+      payment_method_max_amount_cents: { multibanco: 99_999_00 },
+    };
+
+    expect(paymentMethodTypesForMountCurrency(multibanco, "eur", 49)).toEqual(["card", "link"]);
+    expect(paymentMethodTypesForMountCurrency(multibanco, "eur", 50)).toEqual(["card", "link", "multibanco"]);
+    expect(paymentMethodTypesForMountCurrency(multibanco, "eur", 99_999_00)).toEqual(["card", "link", "multibanco"]);
+    expect(paymentMethodTypesForMountCurrency(multibanco, "eur", 99_999_01)).toEqual(["card", "link"]);
+    expect(paymentMethodTypesForMountCurrency(multibanco, "usd", null)).toEqual(["card", "link"]);
   });
 
   it("adds UPI only after an INR remount and drops Cash App", () => {

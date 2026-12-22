@@ -140,7 +140,7 @@ class PostEmailBlast < ApplicationRecord
 
   # Seller-facing state of this send. A zero pending count reads as "sent": every recipient
   # reached the ESP and only the completion stamp is missing (SendPostBlastEmailsJob.fully_delivered?).
-  def delivery_status
+  def delivery_status(include_queue: true)
     return "sent" if completed_at.present?
     # Ahead of the pending count: a chunk mid-call when the newsletter retired can still settle into it.
     return "stopped" if expired_at.present? && expiry_reason == EXPIRY_NEWSLETTER_RETIRED
@@ -150,10 +150,15 @@ class PostEmailBlast < ApplicationRecord
     return "waiting" if quota_deferred_until&.future?
     return "sending" if [requested_at, last_email_delivered_at].compact.max > AlertOnStalledPostEmailBlastsJob::EMAIL_ACTIVITY_THRESHOLD.ago
 
+    return "incomplete" unless include_queue
+
+    partition = $redis.get(RedisKey.blast_active_slice_partition(id))
+    return "sending" if partition.present? && QueuedPostBlastSlices.queued?(id, partition)
+
     "incomplete"
   end
 
-  def ended_unsent? = delivery_status.in?(%w[expired abandoned])
+  def ended_unsent? = delivery_status(include_queue: false).in?(%w[expired abandoned])
 
   # Recipients the sender still owes, from its pending count; nil once that key is gone.
   def remaining_recipient_count
