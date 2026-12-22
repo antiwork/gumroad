@@ -165,6 +165,40 @@ describe LinksController, type: :controller, versioning: true do
       expect(product.reload.name).to eq("Updated course")
     end
 
+    it "rejects a keyed variant with invalid recurrence prices before the stale check" do
+      category = create(:variant_category, link: product)
+      variant = create(:variant, variant_category: category)
+      variants = { "0" => { id: variant.external_id, updated_at: loaded_at.iso8601, recurrence_price_values: [{ enabled: true }] } }
+
+      post :update, params: editor_save_params(variants:), as: :json
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["error_message"]).to include("Recurrence prices")
+      expect(ErrorNotifier).not_to have_received(:notify)
+    end
+
+    it "rejects a stale edit submitted as a keyed variant" do
+      category = create(:variant_category, link: product)
+      variant = travel_to(loaded_at) { create(:variant, variant_category: category, name: "First") }
+      travel_to(newer_at) { variant.update!(name: "Newer name") }
+      variants = { "0" => { id: variant.external_id, name: "Stale edit", updated_at: loaded_at.iso8601 } }
+
+      post :update, params: editor_save_params(variants:), as: :json
+
+      expect(response).to have_http_status(:conflict)
+      expect(variant.reload.name).to eq("Newer name")
+    end
+
+    it "rejects a stale edit submitted as a keyed page" do
+      page = page_saved_again_elsewhere(product)
+      pages = { "0" => stale_page_params(page, text: "Another change") }
+
+      post :update, params: editor_save_params(rich_content: pages), as: :json
+
+      expect(response).to have_http_status(:conflict)
+      expect(page.reload.description).to eq(doc("Newer chapter written in another tab"))
+    end
+
     it "still rejects a conflicting edit to the same page" do
       page = page_saved_again_elsewhere(product)
 

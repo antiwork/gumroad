@@ -1177,16 +1177,16 @@ class LinksController < ApplicationController
         next unless permitted.key?(key)
         permitted[key] = fold_object_list_param(permitted[key])
       end
-      permitted[:rich_content].each { |page| sanitize_rich_content_page_shape!(page) } if permitted[:rich_content].is_a?(Array)
+      validate_page_shapes!(params[:rich_content])
       sanitize_variant_shapes!(permitted[:variants]) if permitted[:variants].is_a?(Array)
-      sanitize_public_file_shapes!(permitted[:public_files]) if permitted[:public_files].is_a?(Array)
+      validate_public_file_shapes!
       PRODUCT_OBJECT_KEYS.each do |key|
         next unless permitted.key?(key)
         value = permitted[key]
         next if object_param?(value)
         raise Link::LinkInvalid, "#{key.to_s.humanize} must be sent as an object."
       end
-      sanitize_integrations_shape!(permitted)
+      validate_integration_shapes!(permitted)
       sanitize_cancellation_discount_shape!(permitted)
       sanitize_provenance_version_shape!(permitted)
       if permitted.key?(:taxonomy_attribute_values) && !object_param?(permitted[:taxonomy_attribute_values])
@@ -1219,55 +1219,61 @@ class LinksController < ApplicationController
       value.respond_to?(:key?) && !value.is_a?(Array) && !keyed_param_mapping?(value)
     end
 
-    def sanitize_rich_content_page_shape!(page)
-      return unless page.respond_to?(:key?)
-      return unless page.key?(:description)
-      page.delete(:description) unless object_param?(page[:description])
+    # Strong parameters can discard an invalid description. A missing description clears
+    # the saved page, so check the submitted value before the editor treats it as a deletion.
+    def validate_page_shapes!(pages)
+      fold_object_list_param(pages).each do |page|
+        next unless page.key?(:description)
+        description = page[:description]
+        next if object_param?(description) && description[:content].is_a?(Array)
+
+        raise Link::LinkInvalid, "Content is invalid. Send each page description with a content list."
+      end
     end
 
     def sanitize_variant_shapes!(variants)
-      variants.each do |variant|
-        next unless variant.respond_to?(:key?)
-        variant.delete(:integrations) unless object_param?(variant[:integrations]) || variant[:integrations].nil?
-        if variant.key?(:rich_content)
-          variant[:rich_content] = fold_object_list_param(variant[:rich_content])
-          variant[:rich_content].each { |page| sanitize_rich_content_page_shape!(page) }
+      snapshot_variants_params.each do |variant|
+        validate_page_shapes!(variant[:rich_content])
+        if !variant[:integrations].nil? && !object_param?(variant[:integrations])
+          raise Link::LinkInvalid, "Variant integrations must be sent as an object."
         end
-        next unless variant.key?(:recurrence_price_values)
-        recurrence_values = variant[:recurrence_price_values]
-        malformed = !object_param?(recurrence_values) ||
-          (recurrence_values.respond_to?(:values) && recurrence_values.values.any? { |entry| !object_param?(entry) })
-        variant.delete(:recurrence_price_values) if malformed
+        prices = variant[:recurrence_price_values]
+        next if prices.nil? || (object_param?(prices) && prices.values.all? { |entry| object_param?(entry) })
+
+        raise Link::LinkInvalid, "Recurrence prices must include settings for each billing period."
+      end
+      variants.each do |variant|
+        variant[:rich_content] = fold_object_list_param(variant[:rich_content]) if variant.key?(:rich_content)
       end
     end
 
-    def sanitize_public_file_shapes!(public_files)
-      public_files.each do |entry|
-        next unless entry.respond_to?(:key?)
-        entry.delete(:status) if entry.key?(:status) && !object_param?(entry[:status])
+    def validate_public_file_shapes!
+      fold_object_list_param(params[:public_files]).each do |entry|
+        status = entry[:status]
+        next if object_param?(status) && status[:type].is_a?(String) && status[:type].present?
+
+        raise Link::LinkInvalid, "Each public file must include a status type."
       end
     end
 
-    # `integrations` must be one object keyed by provider name. Each provider
-    # value must be a non-empty object; a blank one reached
-    # SaveIntegrationsService as `assign_attributes()` with no arguments and
-    # raised ArgumentError. A provider whose integration_details is not an
-    # object is dropped down to its connection settings (or removed).
-    def sanitize_integrations_shape!(permitted)
-      return unless permitted.key?(:integrations)
+    # Removing a malformed provider from the submitted list can disconnect it.
+    def validate_integration_shapes!(permitted)
+      return unless params.key?(:integrations)
       value = permitted[:integrations]
-      raise Link::LinkInvalid, "Integrations must be sent as an object." unless object_param?(value) || value.respond_to?(:key?) && value.empty?
-      value.keys.each do |name|
+      raise Link::LinkInvalid, "Integrations must be sent as an object." unless object_param?(value)
+
+      params[:integrations].each_pair do |name, submitted|
+        # The editor sends null for each disconnected provider.
+        next if submitted.nil?
+
         provider = value[name]
         unless object_param?(provider) && provider.present?
-          value.delete(name)
-          next
+          raise Link::LinkInvalid, "Each integration must include its settings."
         end
-        if provider.key?(:integration_details)
-          details = provider[:integration_details]
-          provider.delete(:integration_details) unless object_param?(details) && details.present?
+        details = provider[:integration_details]
+        if provider.key?(:integration_details) && (!object_param?(details) || (details.empty? && provider.size == 1))
+          raise Link::LinkInvalid, "Integration details must be sent as an object."
         end
-        value.delete(name) if provider.empty?
       end
     end
 
@@ -2053,12 +2059,9 @@ class LinksController < ApplicationController
     end
 
     def snapshot_pages_params
-      pages = params[:rich_content].is_a?(Array) ? params[:rich_content].to_a : []
-      (params[:variants].is_a?(Array) ? params[:variants] : []).each do |variant|
-        next unless variant.respond_to?(:key?)
-        pages.concat(variant[:rich_content].to_a) if variant[:rich_content].is_a?(Array)
-      end
-      pages.filter_map { |page| { id: page[:id], updated_at: page[:updated_at] } if page.is_a?(ActionController::Parameters) || page.is_a?(Hash) }
+      pages = fold_object_list_param(params[:rich_content])
+      snapshot_variants_params.each { |variant| pages.concat(fold_object_list_param(variant[:rich_content])) }
+      pages.map { |page| { id: page[:id], updated_at: page[:updated_at] } }
     end
 
     # Every variant in the save payload with the snapshot timestamp the editor
@@ -2068,8 +2071,7 @@ class LinksController < ApplicationController
     # is also bumped by ordinary sales, so a newer timestamp alone doesn't mean
     # another editor session saved.
     def snapshot_variants_params
-      variants = params[:variants].is_a?(Array) ? params[:variants] : []
-      variants.select { |variant| variant.is_a?(ActionController::Parameters) || variant.is_a?(Hash) }
+      fold_object_list_param(params[:variants])
     end
 
     # Non-PII diagnostics attached to every blocked-save notification so an

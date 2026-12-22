@@ -108,12 +108,51 @@ describe LinksController, type: :controller do
     expect(ErrorNotifier).not_to have_received(:notify)
   end
 
-  it "ignores an empty integrations object without creating a blank integration" do
-    json_put(integrations: { discord: {} })
+  it "accepts the editor's null values for disconnected providers" do
+    json_put(integrations: { discord: nil, circle: nil, google_calendar: nil }, files: kept_files)
 
     expect(response).to be_successful
-    expect(Integration.count).to eq(0)
+    expect(product.reload.active_integrations).to be_empty
+  end
+
+  it "rejects an empty provider without disconnecting the existing integration" do
+    integration = create(:discord_integration)
+    product.active_integrations << integration
+    allow_any_instance_of(DiscordIntegration).to receive(:disconnect!).and_return(true)
+
+    json_put(integrations: { discord: {} }, files: kept_files)
+
+    expect(product.reload.active_integrations).to include(integration)
+    expect(response).to have_http_status(:unprocessable_entity)
     expect(ErrorNotifier).not_to have_received(:notify)
+  end
+
+  [[], {}].each do |description|
+    it "keeps the saved page when the description is #{description.inspect}" do
+      body = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Keep me" }] }]
+      page = create(:rich_content, entity: product, title: "Page", description: body)
+
+      json_put(rich_content: [{ id: page.external_id, title: page.title, description: }], files: kept_files)
+
+      expect(page.reload.description).to eq(body)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(ErrorNotifier).not_to have_received(:notify)
+    end
+  end
+
+  [[{ type: "saved" }], {}].each do |status|
+    it "keeps the public file when the status is #{status.inspect}" do
+      file = create(:public_file, :with_audio, resource: product)
+      content = %(<public-file-embed id="#{file.public_id}"></public-file-embed>)
+      product.update!(description: content)
+
+      json_put(public_files: [{ id: file.public_id, status: }], description: content, files: kept_files)
+
+      expect(file.reload).not_to be_scheduled_for_deletion
+      expect(product.reload.description).to include(file.public_id)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(ErrorNotifier).not_to have_received(:notify)
+    end
   end
 
   it "refuses array-shaped refund_policy, installment_plan, call_limitation_info and cancellation_discount" do
@@ -154,13 +193,13 @@ describe LinksController, type: :controller do
     end
   end
 
-  it "ignores a non-object public_files status and a non-object recurrence_price_values" do
+  it "rejects a non-object public file status or variant integration list" do
     json_put(public_files: [{ id: "x", name: "n", status: ["saved"] }])
     expect(ErrorNotifier).not_to have_received(:notify)
-    expect(response.status).to be_between(200, 499)
+    expect(response).to have_http_status(:unprocessable_entity)
 
     json_put(variants: [{ name: "A", price_difference_cents: 100, integrations: ["discord"], recurrence_price_values: [{ enabled: true }] }])
     expect(ErrorNotifier).not_to have_received(:notify)
-    expect(response.status).to be_between(200, 499)
+    expect(response).to have_http_status(:unprocessable_entity)
   end
 end
