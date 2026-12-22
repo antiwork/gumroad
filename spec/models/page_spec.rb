@@ -50,6 +50,7 @@ describe Page do
       '<div>CVV</div><template><b>hidden text</b></template><input name="sec">',
       '<p>Card number</p><template>hidden text</template><input name="n">',
       '<label>CVV <template><input name="sec"></template></label>',
+      '<input name="number" aria-label="Credit or gift card number">',
       '<input name="payment_card_number">',
       '<input name="billing_cvv">',
       '<input name="cvv2">',
@@ -87,6 +88,21 @@ describe Page do
         expect(page).not_to be_valid
         expect(page.errors[:custom_html]).to include("cannot collect card numbers or security codes")
       end
+    end
+
+    it "recognizes a request to enter a card number beside an input" do
+      page = described_class.new(pageable: user, custom_html: '<p>Please enter your card number:</p><input name="number">')
+
+      expect(page).not_to be_valid
+      expect(page.errors[:custom_html]).to include("cannot collect card numbers or security codes")
+    end
+
+    it "allows nonpayment card numbers without ignoring a separate payment field" do
+      page = described_class.new(pageable: user, custom_html: '<input name="gift_card_number"><input name="gift_card[number]"><input name="user[library_card_number]"><label>Library card number<input></label><input placeholder="Membership card number">')
+      expect(page).to be_valid
+
+      page.custom_html += '<input autocomplete="cc-number">'
+      expect(page).not_to be_valid
     end
 
     it "allows ordinary email and login code fields" do
