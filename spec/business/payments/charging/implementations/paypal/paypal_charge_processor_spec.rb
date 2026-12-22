@@ -1755,7 +1755,7 @@ describe PaypalChargeProcessor, :vcr do
         before do
           allow_any_instance_of(PaypalRestApi).to receive(:fetch_order)
             .with(order_id: paypal_order_id)
-            .and_return(OpenStruct.new(result: fake_order))
+            .and_return(OpenStruct.new(status_code: 200, result: fake_order))
         end
 
         it "uses the PayPal-recorded item amount instead of USD→GBP conversion" do
@@ -1785,6 +1785,45 @@ describe PaypalChargeProcessor, :vcr do
                           merchant_account: gbp_merchant_account,
                           paypal_order_purchase_unit_refund: true,
                           purchase:)
+        end
+
+        [401, 503].each do |status|
+          it "waits for the order after HTTP #{status} before it saves or sends a shared refund" do
+            account = gbp_merchant_account
+            allow_any_instance_of(PaypalRestApi).to receive(:fetch_order).and_call_original
+            credentials = PaypalPartnerRestCredentials
+            allow_any_instance_of(credentials).to receive(:auth_token).and_call_original
+            credentials::REDIS_KEY_STORAGE_NS.set(credentials::TOKEN_KEY, "Bearer initial")
+            allow(credentials).to receive(:post).and_return("token_type" => "Bearer", "access_token" => "fresh", "expires_in" => 300)
+            http = instance_double(PayPal::PayPalHttpClient)
+            allow(PayPal::PayPalHttpClient).to receive(:new).and_return(http)
+            responses = [
+              OpenStruct.new(status_code: status, result: OpenStruct.new(name: "LOOKUP_FAILED")),
+              OpenStruct.new(status_code: 200, result: fake_order)
+            ]
+            headers = []
+            allow(http).to receive(:execute) do |request|
+              headers << request.headers.fetch("Authorization")
+              responses.shift
+            end
+            sent = []
+            allow_any_instance_of(PaypalRestApi).to receive(:refund) do |_, **args|
+              sent << args
+              OpenStruct.new(status_code: 201, result: OpenStruct.new(id: "REFUND_ID", status: "COMPLETED"))
+            end
+            refund = lambda do
+              subject.refund!(capture_id, amount_cents: 1427, merchant_account: account,
+                                          paypal_order_purchase_unit_refund: true, purchase:, paypal_request_id: "fraud-lookup")
+            end
+
+            expect { refund.call }.to raise_error(ChargeProcessorUnavailableError)
+            expect(sent).to be_empty
+            expect($redis.get("paypal:refund:#{capture_id}:fraud-lookup")).to be_nil
+
+            expect(refund.call.id).to eq("REFUND_ID")
+            expect(sent.sole).to include(amount: 10.59, request_id: "fraud-lookup")
+            expect(headers).to eq(["Bearer initial", status == 401 ? "Bearer fresh" : "Bearer initial"])
+          end
         end
 
         it "replays a timed-out fraud refund after it consumes the last of the capture" do

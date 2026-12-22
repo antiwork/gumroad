@@ -1001,7 +1001,7 @@ class PaypalChargeProcessor
       # A timeout can empty a shared capture. Replay the original amount for the
       # same job and keep it through PayPal's 45-day window from the last request.
       saved_amount = $redis.get(amount_key) if amount_key
-      refund_amount_cents = saved_amount&.to_i || refund_amount_in_merchant_currency_cents(paypal_rest_api, capture_id, amount_cents, merchant_account, purchase)
+      refund_amount_cents = saved_amount&.to_i || refund_amount_in_merchant_currency_cents(paypal_rest_api, capture_id, amount_cents, merchant_account, purchase, require_order: amount_key.present?)
       if amount_cents.present? && refund_amount_cents <= 0
         raise ChargeProcessorAlreadyRefundedError, "Capture #{capture_id} has no remaining balance to refund"
       end
@@ -1032,10 +1032,17 @@ class PaypalChargeProcessor
     # from PayPal's recorded per-item value (avoiding USD→merchant-currency drift) and capped
     # at the capture's remaining balance. Otherwise falls back to converting the USD amount,
     # rounded down to never overshoot the capture.
-    def refund_amount_in_merchant_currency_cents(paypal_rest_api, capture_id, amount_cents, merchant_account, purchase)
-      if purchase&.paypal_order_id.present? && purchase.respond_to?(:is_part_of_combined_charge?) && purchase.is_part_of_combined_charge?
-        paypal_order = paypal_rest_api.fetch_order(order_id: purchase.paypal_order_id)&.result
-        purchase_unit = paypal_order&.purchase_units&.find { |pu| pu.payments&.captures&.any? { |c| c.id == capture_id } }
+    def refund_amount_in_merchant_currency_cents(paypal_rest_api, capture_id, amount_cents, merchant_account, purchase, require_order:)
+      if require_order || (purchase&.paypal_order_id.present? && purchase.respond_to?(:is_part_of_combined_charge?) && purchase.is_part_of_combined_charge?)
+        response = paypal_rest_api.fetch_order(order_id: purchase.paypal_order_id) if purchase.paypal_order_id.present?
+        if require_order && !(response && paypal_rest_api.successful_response?(response))
+          raise ChargeProcessorUnavailableError, "PayPal could not load the order for this refund."
+        end
+
+        purchase_unit = response&.result&.purchase_units&.find { |pu| pu.payments&.captures&.any? { |c| c.id == capture_id } }
+        if require_order && !purchase_unit
+          raise ChargeProcessorUnavailableError, "PayPal did not return the capture for this refund."
+        end
         if purchase_unit
           desired = item_refund_cents_from_paypal(purchase_unit, purchase, amount_cents)
           return [desired, remaining_capture_cents(purchase_unit, capture_id)].min if desired

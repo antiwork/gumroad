@@ -75,7 +75,7 @@ class PaypalRestApi
 
   def fetch_order(order_id:)
     @request = new_request(path: "/v2/checkout/orders/#{order_id}", verb: "GET")
-    execute_request
+    execute_with_token_check
   end
 
   def capture(order_id:, billing_agreement_id:)
@@ -117,9 +117,7 @@ class PaypalRestApi
     @request.headers["Prefer"] = "return=representation"
     @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(paypal_account_id)
     @request.body = refund_body(amount, currency)
-    response = execute_request
-    PaypalPartnerRestCredentials.invalidate_if_current(@request.headers.fetch("Authorization")) if response.status_code == 401
-    response
+    execute_with_token_check
   end
 
   def successful_response?(api_response)
@@ -221,6 +219,12 @@ class PaypalRestApi
 
     def money_object(currency:, value:)
       { currency_code: currency.upcase, value: }
+    end
+
+    def execute_with_token_check
+      response = execute_request
+      PaypalPartnerRestCredentials.invalidate_if_current(@request.headers.fetch("Authorization")) if response.status_code == 401
+      response
     end
 
     def execute_request
