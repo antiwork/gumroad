@@ -622,7 +622,9 @@ class PartnerMigration < ApplicationRecord
 
             # An earlier export can retry before the seller confirms this one.
             reserved = self.class.reserved_product_ids(earlier)
-            raise ClaimError, OUT_OF_DATE_MESSAGE if parts.any? { |part| part.products.any? { reserved.include?(_1["external_product_id"]) } }
+            if parts.any? { |part| part.products.any? { reserved.include?(_1["external_product_id"]) } }
+              raise ClaimError, "An earlier import now includes products in this list. Ask #{oauth_application.name} to send a new link for any remaining products."
+            end
           end
           link_partner_seller!(claimer)
           # The link opens the whole catalog, so the claim takes every part.

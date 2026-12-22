@@ -543,16 +543,18 @@ describe PartnerMigration do
       it "lets the first batch retry before a later batch is confirmed and rejects a stale confirmation" do
         first.claim!(seller, expected_code_digest: first.code_digest)
         first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "error" => "Expired URL" } })
-        second, = send_batch(["Texture Pack", "Draft"])
+        second, old_code = send_batch(["Texture Pack", "Draft"])
 
         send_part(1, "Texture Pack")
 
         expect(first.reload.status).to eq(described_class::STATUS_CLAIMED)
         expect(first.results).to be_empty
-        expect { second.claim!(seller, expected_code_digest: second.code_digest) }.to raise_error(described_class::ClaimError, described_class::OUT_OF_DATE_MESSAGE)
+        expect { second.claim!(seller, expected_code_digest: second.code_digest) }.to raise_error(described_class::ClaimError, /Ask Example App to send a new link/)
         expect(second.reload).to be_pending
 
-        refreshed, = send_batch(["Texture Pack", "Draft"])
+        refreshed, new_code = send_batch(["Texture Pack", "Draft"])
+        expect(described_class.find_by_code(old_code)).to be_nil
+        expect(described_class.find_by_code(new_code)).to eq(refreshed)
         expect(refreshed.products.pluck("external_product_id")).to eq(["Draft"])
         refreshed.claim!(seller, expected_code_digest: refreshed.code_digest)
       end
