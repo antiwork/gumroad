@@ -29,6 +29,10 @@ describe "Subscription restart at checkout", :js, type: :system do
 
   context "with existing card" do
     before do
+      # A restart with paid time left is reviewed in Manage; these examples exercise an overdue restart.
+      @subscription.original_purchase.update!(succeeded_at: 2.months.ago)
+      expect(@subscription.overdue_for_charge?).to be(true)
+
       # Stub UpdaterService to avoid real Stripe charges while keeping RestartAtCheckoutService integration
       updater_double = instance_double(Subscription::UpdaterService)
       allow(Subscription::UpdaterService).to receive(:new).and_return(updater_double)
@@ -243,38 +247,29 @@ describe "Subscription restart at checkout", :js, type: :system do
       create(:cart_product, cart:, product: @product, option: @tier, created_at: 1.year.ago)
     end
 
-    it "refuses the membership with a product-page message and buys only the other product" do
+    it "asks the buyer to review the membership and buys only the other product after removal" do
       expect(Subscription::UpdaterService).not_to receive(:new)
 
       login_as @buyer
       visit "/checkout?product=#{other_product.unique_permalink}&quantity=1"
 
-      expect(page).to have_cart_item(@product.name)
+      expect(page).to have_text("Restart your membership?")
+      expect(page).to have_link("Review membership", href: manage_subscription_path(@subscription.external_id))
+      click_on "Remove from cart"
       expect(page).to have_cart_item(other_product.name)
       fill_checkout_form(other_product, logged_in_user: @buyer, email: @buyer.email)
 
       expect do
         click_on "Pay", text: CheckoutHelpers::PAY_BUTTON_TEXT
-        expect(page).to have_selector("[role=alert]", text: "You weren't charged for this membership. To rejoin, visit its product page.", exact_text: true)
+        expect(page).to have_text("Your purchase was successful!")
       end.to change { other_product.sales.successful.count }.by(1)
 
-      # The unrelated purchase is the only charge and the membership is still inactive before recovery.
+      # The unrelated purchase is the only charge and the membership is still inactive.
       expect(@product.subscriptions.count).to eq(1)
       expect(@subscription.reload).not_to be_alive
       expect(@subscription.deactivated_at).to be_present
       expect(@product.sales.successful.count).to eq(1)
       expect(Charge.count).to eq(1)
-
-      recovery_link = find("[role=alert]").find_link("product page")
-      expect(recovery_link[:href]).to eq(@product.long_url)
-      expect(recovery_link[:target]).to eq("_blank")
-      expect(recovery_link[:rel]).to eq("noopener noreferrer")
-
-      product_tab = window_opened_by { recovery_link.send_keys(:enter) }
-      within_window(product_tab) do
-        expect(page).to have_current_path(URI.parse(@product.long_url).request_uri, ignore_query: true)
-        expect(URI.parse(page.current_url).host).to eq(URI.parse(@product.long_url).host)
-      end
     end
 
     it "restarts the membership when the buyer arrives at checkout asking for it" do
