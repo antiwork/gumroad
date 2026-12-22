@@ -38,7 +38,7 @@ describe LinksController, type: :controller do
     expect(ErrorNotifier).not_to have_received(:notify)
   end
 
-  it "folds keyed custom_attributes and fails a form-shaped entry instead of raising" do
+  it "keeps saved custom attributes when a form contains an invalid entry" do
     form_put(custom_attributes: { "0" => { name: "a", value: "b" } })
 
     expect(response).to be_successful
@@ -48,7 +48,8 @@ describe LinksController, type: :controller do
     form_put(custom_attributes: { "0" => "x" })
 
     expect(ErrorNotifier).not_to have_received(:notify)
-    expect(response).to be_successful
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(product.reload.custom_attributes).to eq([{ "name" => "a", "value" => "b" }])
   end
 
   it "folds keyed variants and rich_content mappings from a form post" do
@@ -78,10 +79,35 @@ describe LinksController, type: :controller do
     expect(response).to be_successful
   end
 
-  it "ignores a non-object page or variant in the raw params" do
-    json_put(variants: ["x"], rich_content: ["x"])
+  it "rejects non-object pages and variants before the save" do
+    [:variants, :rich_content].each do |key|
+      json_put(key => ["x"])
 
-    expect(ErrorNotifier).not_to have_received(:notify)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(ErrorNotifier).not_to have_received(:notify)
+    end
+  end
+
+  it "keeps files when a mixed list would drop an invalid entry" do
+    original = product.alive_product_files.pluck(:id)
+    json_put(files: [*kept_files, "x"])
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(product.reload.alive_product_files.pluck(:id)).to eq(original)
+  end
+
+  it "orders numbered content nodes from a form" do
+    content = { "1" => { type: "paragraph" }, "0" => { type: "heading" } }
+    form_put(rich_content: { "0" => { title: "Page", description: { type: "doc", content: } } })
+
+    expect(response).to be_successful
+    expect(product.reload.alive_rich_contents.first.description.pluck("type")).to eq(%w[heading paragraph])
+  end
+
+  it "ignores a disabled discount setting" do
+    Feature.deactivate_user(:cancellation_discounts, seller)
+    json_put(cancellation_discount: "x", files: kept_files)
+
     expect(response).to be_successful
   end
 
@@ -132,6 +158,20 @@ describe LinksController, type: :controller do
     expect(controller.send(:submitted_page_count)).to eq(2)
   end
 
+  [nil, { unknown: { enabled: true } }].each do |settings|
+    it "keeps active integrations when the settings are #{settings.inspect}" do
+      Feature.deactivate_user(Product::SaveContract::FEATURE_NAME, seller)
+      integration = create(:discord_integration)
+      product.active_integrations << integration
+      expect_any_instance_of(DiscordIntegration).not_to receive(:disconnect!)
+
+      json_put(integrations: settings, files: kept_files)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(product.reload.active_integrations).to include(integration)
+    end
+  end
+
   it "rejects an empty provider without disconnecting the existing integration" do
     integration = create(:discord_integration)
     product.active_integrations << integration
@@ -158,6 +198,23 @@ describe LinksController, type: :controller do
         expect(offer.reload.deleted_at).to be_nil
         expect(response).to have_http_status(:unprocessable_entity)
         expect(response.parsed_body["error_message"]).to include("Cancellation discount")
+      end
+    end
+
+    [
+      { type: "percent", percents: "x" },
+      { type: "fixed", cents: "x" },
+      { type: "fixed", cents: "100abc" },
+      { type: "fixed", cents: 2**31 },
+      { type: "percent", cents: 5 },
+      { type: "other", percents: 5 },
+    ].each do |discount|
+      it "rejects #{discount.inspect} without replacing the discount" do
+        json_put(cancellation_discount: { discount: }, variants:)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body["error_message"]).to include("Cancellation discount")
+        expect(offer.reload).to have_attributes(deleted_at: nil, amount_percentage: 1, amount_cents: nil)
       end
     end
 
@@ -235,6 +292,7 @@ describe LinksController, type: :controller do
     expect(response).to have_http_status(:unprocessable_entity)
     expect(ErrorNotifier).not_to have_received(:notify)
 
+    Feature.activate_user(:cancellation_discounts, seller)
     json_put(cancellation_discount: { discount: [] })
     expect(response).to have_http_status(:unprocessable_entity)
     expect(ErrorNotifier).not_to have_received(:notify)

@@ -1166,7 +1166,8 @@ class LinksController < ApplicationController
     # parameters keep as ActionController::Parameters; every caller of these
     # keys then called Array methods on it (Sentry GUMROAD-2GS: `.map` on
     # Parameters in #update_removed_file_attributes). Fold a numeric-keyed
-    # mapping into a list, wrap a lone object, and drop non-object entries.
+    # mapping into a list and wrap a lone object. Reject malformed entries
+    # before strong parameters silently turn a replacement list into a deletion.
     PRODUCT_OBJECT_LIST_KEYS = %i[
       file_attributes custom_attributes public_files files variants rich_content
       availabilities weekly_availability_rules shipping_destinations
@@ -1176,8 +1177,13 @@ class LinksController < ApplicationController
 
     def sanitize_product_param_shapes!(permitted)
       PRODUCT_OBJECT_LIST_KEYS.each do |key|
-        next unless permitted.key?(key)
-        permitted[key] = fold_object_list_param(permitted[key])
+        next unless params.key?(key)
+        submitted = key == :variants ? snapshot_variants_params : fold_object_list_param(params[key])
+        entries = fold_object_list_param(permitted[key])
+        if submitted.length != entries.length || entries.any?(&:empty?)
+          raise Link::LinkInvalid, "#{key.to_s.humanize} must contain valid entries."
+        end
+        permitted[key] = entries if permitted.key?(key)
       end
       sanitize_variant_shapes!(permitted[:variants]) if permitted[:variants].is_a?(Array)
       validate_public_file_shapes!
@@ -1188,7 +1194,7 @@ class LinksController < ApplicationController
         raise Link::LinkInvalid, "#{key.to_s.humanize} must be sent as an object."
       end
       validate_integration_shapes!(permitted)
-      sanitize_cancellation_discount_shape!(permitted)
+      sanitize_cancellation_discount_shape!(permitted) if params.key?(:cancellation_discount) && Feature.active?(:cancellation_discounts, @product.user)
       sanitize_provenance_version_shape!(permitted)
       if permitted.key?(:taxonomy_attribute_values) && !object_param?(permitted[:taxonomy_attribute_values])
         permitted.delete(:taxonomy_attribute_values)
@@ -1197,14 +1203,16 @@ class LinksController < ApplicationController
     end
 
     def fold_object_list_param(value)
-      return value.select { |entry| entry.respond_to?(:key?) } if value.is_a?(Array)
-      return [] unless value.respond_to?(:key?)
-      return [] if value.empty?
-      if keyed_param_mapping?(value)
-        value.keys.sort_by(&:to_i).filter_map { |key| entry = value[key]; entry if entry.respond_to?(:key?) }
+      return [] if value.nil? || (value.respond_to?(:key?) && value.empty?)
+
+      entries = if keyed_param_mapping?(value)
+        value.keys.sort_by(&:to_i).map { |key| value[key] }
       else
-        [value]
+        Array.wrap(value)
       end
+      raise Link::LinkInvalid, "Each list entry must be an object." unless entries.all? { |entry| object_param?(entry) }
+
+      entries
     end
 
     # A permitted hash whose keys are all numeric strings ("0", "1", ...):
@@ -1212,7 +1220,7 @@ class LinksController < ApplicationController
     def keyed_param_mapping?(value)
       return false if value.is_a?(Array)
       return false unless value.respond_to?(:key?) && value.present?
-      value.keys.all? { |key| key.to_s.match?(/\A\d+\z/) }
+      value.keys.all? { |key| key.to_s.match?(/\A-?\d+\z/) }
     end
 
     # A permitted nested object: hash-like, not a list, not a numeric-keyed mapping.
@@ -1227,7 +1235,14 @@ class LinksController < ApplicationController
         next unless page.key?(:description)
         description = page[:description]
         next if description.nil? && decrypt_rich_content_external_id(page[:id]).nil?
-        next if object_param?(description) && description[:content].is_a?(Array)
+        if object_param?(description)
+          content = description[:content]
+          next if content.is_a?(Array)
+          if keyed_param_mapping?(content)
+            description[:content] = fold_object_list_param(content)
+            next
+          end
+        end
         if description.is_a?(Array) && description.any? && description.all? { |node| object_param?(node) && node[:type].is_a?(String) }
           page[:description] = { type: "doc", content: description }
           next
@@ -1268,6 +1283,8 @@ class LinksController < ApplicationController
       raise Link::LinkInvalid, "Integrations must be sent as an object." unless object_param?(value)
 
       params[:integrations].each_pair do |name, submitted|
+        # A filtered provider can disconnect a live integration when the save contract is off.
+        raise Link::LinkInvalid, "Unknown integration." unless Integration::ALL_NAMES.include?(name)
         # The editor sends null for each disconnected provider.
         next if submitted.nil?
 
@@ -1288,9 +1305,16 @@ class LinksController < ApplicationController
 
       value = permitted[:cancellation_discount]
       discount = value[:discount] if object_param?(value)
-      return if object_param?(discount) && discount.present?
+      raise Link::LinkInvalid, "Cancellation discount must be sent as an object." unless object_param?(discount)
 
-      raise Link::LinkInvalid, "Cancellation discount must be sent as an object."
+      amount = case discount[:type]
+               when "fixed" then discount[:cents]
+               when "percent" then discount[:percents]
+      end
+      # Active Record casts nonnumeric strings to zero and would overwrite the seller's discount.
+      return if amount.to_s.match?(/\A[0-9]+\z/) && amount.to_i <= 2_147_483_647
+
+      raise Link::LinkInvalid, "Cancellation discount must include a whole number of cents or a whole percentage."
     end
 
     # Only one integer version marker: the raw `true`/hash form reached `.to_i`
@@ -2072,7 +2096,13 @@ class LinksController < ApplicationController
     # is also bumped by ordinary sales, so a newer timestamp alone doesn't mean
     # another editor session saved.
     def snapshot_variants_params
-      fold_object_list_param(params[:variants])
+      variants = params[:variants]
+      # The save contract treats a scalar dropped by strong parameters as an omitted list.
+      if !variants.nil? && !variants.is_a?(Array) && !variants.respond_to?(:key?) && Feature.active?(Product::SaveContract::FEATURE_NAME, @product.user)
+        return []
+      end
+
+      fold_object_list_param(variants)
     end
 
     # Non-PII diagnostics attached to every blocked-save notification so an

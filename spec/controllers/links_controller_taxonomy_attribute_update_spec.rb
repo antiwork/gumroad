@@ -37,6 +37,17 @@ describe LinksController, type: :controller do
     }.merge(overrides)
   end
 
+  it "keeps named attributes when the editor sends a numbered map" do
+    product = create(:product, user: seller, taxonomy: fonts)
+    product.save_taxonomy_attribute_values("format" => "OTF")
+
+    params = editor_save_params(product, taxonomy_attribute_values: { "0" => { format: "TTF" } })
+    post :update, params:, as: :json
+
+    expect(response).to be_successful
+    expect(product.reload.seller_taxonomy_attribute_values).to eq("format" => "OTF")
+  end
+
   it "clears the old taxonomy's attribute values on a category-only save that omits taxonomy_attribute_values" do
     product = create(:product, user: seller, taxonomy: fonts)
     product.save_taxonomy_attribute_values("format" => "OTF")
