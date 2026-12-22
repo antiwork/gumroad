@@ -140,7 +140,10 @@ class PartnerMigration < ApplicationRecord
         # A new part 1 already has its link. An update would also clear previously_new_record?, which the
         # response reads.
         head&.update!(expires_at: EXPIRES_IN.from_now, **(keep_link ? {} : { code_digest: digest(code) }))
-        migration.retry_failed_products!
+        if migration.status == STATUS_FAILED
+          later = where(oauth_application:, external_user_id:, batch: (batch + 1)..)
+          migration.retry_failed_products!(reserved_ids: external_product_ids(later).to_set)
+        end
         code = nil if keep_link
         [migration, code]
       end
@@ -153,11 +156,17 @@ class PartnerMigration < ApplicationRecord
   # Gumroad products do not store the partner's ID, so the earlier batches are the record of what the
   # seller already has. Returns [the new products, the skipped ones], and the caller holds the application's lock.
   def self.skip_products_in_other_batches(products, oauth_application:, external_user_id:, batch:)
-    other_batches = where(oauth_application:, external_user_id:).where.not(batch:)
-    previous = other_batches.find_by(batch: batch - 1, part: 1)
+    earlier_batches = where(oauth_application:, external_user_id:, batch: ...batch)
+    previous = earlier_batches.find_by(batch: batch - 1, part: 1)
     raise PartError, "The seller must confirm batch #{batch - 1} before you send batch #{batch}." if previous.nil? || previous.pending?
 
-    known_ids = external_product_ids(other_batches).to_set
+    known_ids = external_product_ids(earlier_batches.where.not(status: STATUS_FAILED)).to_set
+    # Only a recorded failure releases the product. A missing result can still import on retry.
+    earlier_batches.where(status: STATUS_FAILED).find_each do |part|
+      part.products.each_with_index do |product, index|
+        known_ids << product["external_product_id"] unless part.results&.dig(index.to_s, "error").present?
+      end
+    end
     skipped, new_products = products.partition { known_ids.include?(_1["external_product_id"]) }
     raise PartError, "Every product here is already in another batch. Send only the products that are not." if new_products.empty?
 
@@ -592,6 +601,9 @@ class PartnerMigration < ApplicationRecord
         raise ClaimError, INVALID_LINK_MESSAGE unless claimable_by?(claimer)
 
         unless status == STATUS_CLAIMED
+          if batch > 1 && !self.class.exists?(oauth_application_id:, external_user_id:, batch: 1, part: 1, user_id: claimer.id)
+            raise ClaimError, "This #{oauth_application.name} account is already linked to a different Gumroad account."
+          end
           link_partner_seller!(claimer)
           # The link opens the whole catalog, so the claim takes every part.
           parts.lock.each { _1.update!(user: claimer, status: STATUS_CLAIMED, claimed_at: Time.current) }
@@ -606,7 +618,7 @@ class PartnerMigration < ApplicationRecord
 
   # Imports the failed products again and keeps the ones that imported. Runs when the partner sends
   # the export again, for example with fresh download links, so the seller never has to retry.
-  def retry_failed_products!
+  def retry_failed_products!(reserved_ids: Set.new)
     return unless status == STATUS_FAILED
 
     # Its own savepoint: create_for! calls this inside a transaction, and the rollback below must undo
@@ -614,7 +626,13 @@ class PartnerMigration < ApplicationRecord
     queued = with_lock(requires_new: true) do
       next false unless status == STATUS_FAILED && user&.account_active?
 
-      update!(results: results.to_h.reject { |_index, result| result.key?("error") }, status: STATUS_CLAIMED, failure_reason: nil, completed_at: nil, notified_at: nil, notification_failed_email: nil, resumes_count: 0, import_started_at: nil)
+      # A later batch can take a failed product while the original export still accepts retries.
+      retained = results.to_h.reject do |index, result|
+        result.key?("error") && !reserved_ids.include?(products.dig(index.to_i, "external_product_id"))
+      end
+      next false if retained.size == products.size && retained == results && retained.values.any? { _1.key?("error") }
+
+      update!(results: retained, status: STATUS_CLAIMED, failure_reason: nil, completed_at: nil, notified_at: nil, notification_failed_email: nil, resumes_count: 0, import_started_at: nil)
       # The result email reads a rejected address from part 1, so the retry clears it there too.
       # create_for! has already locked part 1.
       head.update!(notification_failed_email: nil) if part > 1

@@ -527,6 +527,46 @@ describe PartnerMigration do
         expect(code).to be_nil
       end
 
+      it "lets a later batch correct a failed product without importing it twice on retry" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "error" => "Invalid product" } })
+
+        second, = send_batch(["Texture Pack", "Draft"])
+        expect(second.products.pluck("external_product_id")).to eq(["Texture Pack", "Draft"])
+        expect(second.skipped_in_catalog).to be_empty
+        second.claim!(seller, expected_code_digest: second.code_digest)
+
+        send_part(1, "Texture Pack")
+        expect(first.reload.results.dig("0", "error")).to eq("Invalid product")
+      end
+
+      it "can finish a failed batch that already saved every product" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "product_id" => "existing" } })
+
+        send_part(1, "Texture Pack")
+
+        expect(first.reload.status).to eq(described_class::STATUS_CLAIMED)
+        expect(first.results.dig("0", "product_id")).to eq("existing")
+      end
+
+      it "keeps an imported product out of a new batch even when the rest of its part failed" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "product_id" => "existing" } })
+
+        second, = send_batch(["Texture Pack", "Draft"])
+        expect(second.products.pluck("external_product_id")).to eq(["Draft"])
+      end
+
+      it "limits later batches to the original seller after a partner link is released" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        second, = send_batch(["Draft"])
+        PartnerSeller.find_by!(user: seller, oauth_application: partner_application).mark_deleted!
+
+        expect { second.claim!(create(:user), expected_code_digest: second.code_digest) }.to raise_error(described_class::ClaimError, /different Gumroad account/)
+        expect(second.reload).to be_pending
+      end
+
       it "rejects a part that has nothing new" do
         first.claim!(seller, expected_code_digest: first.code_digest)
 
