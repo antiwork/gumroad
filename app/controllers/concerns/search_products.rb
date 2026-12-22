@@ -75,11 +75,34 @@ module SearchProducts
       end
 
       # These reach ES as `terms` clauses (or a curated boost) that reject a nested structure
-      # with a 400, or a NoMethodError at the call site.
+      # with a 400, or a NoMethodError at the call site. A keyed hash (`?ids[a]=b`) has no list
+      # reading, so it is dropped and the search runs unfiltered by it — `tags`,
+      # `taxonomy_attribute_filters` and `curated_product_ids` hash forms were already turned
+      # into Arrays above.
       %i[tags filetypes ids exclude_ids taxonomy_attribute_filters curated_product_ids].each do |key|
-        next unless search_params[key].is_a?(Array)
+        value = search_params[key]
+        if value.is_a?(ActionController::Parameters) || value.is_a?(Hash)
+          search_params.delete(key)
+        elsif value.is_a?(Array)
+          search_params[key] = value.filter_map { |element| scalar_search_value(element)&.to_s }
+        end
+      end
 
-        search_params[key] = search_params[key].filter_map { |element| scalar_search_value(element)&.to_s }
+      # Each of these reaches ES as a `term` on a boolean field, which takes only `true` or
+      # `false` (or the strings "true"/"false"). A nested hash, an array, or any other string
+      # (`?is_subscription=b`) 400s the whole query → public 500, so a value with no boolean
+      # reading drops the key and the search runs unfiltered.
+      %i[is_subscription is_bundle is_call is_alive is_alive_on_profile].each do |key|
+        next unless search_params.key?(key)
+
+        value = search_params[key]
+        value = value.first if value.is_a?(Array)
+        value = { "true" => true, "false" => false }.fetch(value, value) if value.is_a?(String)
+        if value == true || value == false
+          search_params[key] = value
+        else
+          search_params.delete(key)
+        end
       end
 
       if search_params[:taxonomy_attribute_filters].is_a?(Array)
