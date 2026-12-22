@@ -25,6 +25,7 @@ class Comment < ApplicationRecord
   MAX_ALLOWED_DEPTH = 4 # Depth of a root comment starts with 0.
 
   attr_json_data_accessor :was_alive_before_marking_subtree_deleted
+  attr_json_data_accessor :radar_block_ids
 
   has_ancestry cache_depth: true
   has_paper_trail

@@ -12,32 +12,44 @@
 # disconnect that account. A retry does not clear such a refusal, so it is noted on the purchase
 # for a manual refund instead of raised.
 #
-# The refund primitives block the buyer only after the refund succeeds. When PayPal refuses the
-# refund, or the retries run out, the buyer is blocked without it.
+# The worker blocks a buyer after a successful refund. When PayPal refuses the refund, or the
+# retries run out, the buyer is blocked without it.
 class RefundPurchaseForFraudWorker
   include Sidekiq::Job
   sidekiq_options retry: 5, queue: :default
 
   sidekiq_retries_exhausted do |job, _exception|
     purchase_id, admin_user_id, block_buyers = job.fetch("args")
-    Purchase.find(purchase_id).block_buyer!(blocking_user_id: admin_user_id) if block_buyers
+    next unless block_buyers
+
+    # Apply the block now, before support can clear it. Sidekiq does not retry the callback.
+    args = [purchase_id, admin_user_id, job.fetch("jid")]
+    begin
+      BlockFraudBuyerJob.new.perform(*args)
+    rescue StandardError => e
+      BlockFraudBuyerJob.perform_async(*args)
+      ErrorNotifier.notify(e)
+    end
   end
 
   def perform(purchase_id, admin_user_id, block_buyers = false)
     purchase = Purchase.find(purchase_id)
 
-    result =
-      if block_buyers
-        purchase.refund_for_fraud_and_block_buyer!(admin_user_id, skip_already_refunded: true)
-      else
-        purchase.refund_for_fraud!(admin_user_id, skip_already_refunded: true)
+    if block_buyers
+      block_job_id = jid || SecureRandom.hex(12)
+      result = purchase.refund_for_fraud!(admin_user_id, skip_already_refunded: true, block_job_id:)
+      if result == true || (result.nil? && purchase.refunded_by_fraud_job?(block_job_id))
+        BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id)
       end
+    else
+      result = purchase.refund_for_fraud!(admin_user_id, skip_already_refunded: true)
+    end
 
     # nil means there was nothing left to refund (already refunded elsewhere) — a
     # clean skip. false means the refund failed with a purchase error; raise so the
     # failure is visible in Sentry and Sidekiq retries it.
     if result == false
-      return record_paypal_refusal!(purchase, admin_user_id, block_buyers) if purchase.paypal_charge_processor? && purchase.refund_refused?
+      return record_paypal_refusal!(purchase, admin_user_id, block_job_id) if purchase.paypal_charge_processor? && purchase.refund_refused?
 
       raise "Bulk fraud refund failed for purchase #{purchase.external_id_numeric}: " \
             "#{purchase.errors.full_messages.presence&.to_sentence || "refund was not processed"}"
@@ -55,9 +67,9 @@ class RefundPurchaseForFraudWorker
 
   private
     # Blocks before noting: if either write fails the job retries, and the note must not repeat.
-    def record_paypal_refusal!(purchase, admin_user_id, block_buyers)
+    def record_paypal_refusal!(purchase, admin_user_id, block_job_id)
       reason = purchase.errors.full_messages.to_sentence
-      purchase.block_buyer!(blocking_user_id: admin_user_id) if block_buyers
+      BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id) if block_job_id
       purchase.comments.create!(
         content: "Fraud refund not made: PayPal refused it and it will not be retried. " \
                  "The buyer's money has to be returned in PayPal. Reason: #{reason}",
