@@ -38,7 +38,7 @@ const FILE_ID = "file-1";
 
 const context = vi.hoisted(() => ({
   id: "product-id",
-  updateProduct: (_update: unknown) => {},
+  updateProduct: (_update: (product: { files: FileEntry[] }) => void) => {},
   filesById: new Map<string, FileEntry>(),
 }));
 
@@ -457,8 +457,69 @@ it("offers download-disabling on a document, with copy for the reader rather tha
 
   expect(screen.getByText(/buyers read it in the browser instead/u)).toBeTruthy();
   expect(screen.queryByText(/stream only/u)).toBeNull();
-  // The reader is the only way to open a document whose downloads are disabled.
-  expect(screen.getByText(/stay on while downloads are disabled/u)).toBeTruthy();
+});
+
+it.each([
+  { extension: "PDF", fileSize: 15_500_000 },
+  { extension: "EPUB", fileSize: 16_000_000 },
+  { extension: "PDF", fileSize: null },
+])(
+  "does not offer Kindle for a $extension of $fileSize bytes with downloads disabled",
+  async ({ extension, fileSize }) => {
+    const file: FileEntry = {
+      ...documentFile,
+      extension,
+      is_pdf: extension === "PDF",
+      file_size: fileSize,
+      stream_only: true,
+      status: { type: "saved" },
+    };
+    context.filesById = new Map<string, FileEntry>([[FILE_ID, file]]);
+
+    render(<FileEmbedEditor config={{ filesById: context.filesById }} />);
+    await act(() => Promise.resolve());
+
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    });
+
+    expect(screen.getByText(/buyers read it in the browser instead/u)).toBeTruthy();
+    expect(screen.queryByText(/Send to Kindle/u)).toBeNull();
+  },
+);
+
+it.each([
+  { hidden: false, action: "hide" },
+  { hidden: true, action: "show" },
+])("lets the seller $action Send to Kindle while downloads are disabled", async ({ hidden }) => {
+  const file: FileEntry = {
+    ...documentFile,
+    stream_only: true,
+    hide_kindle_and_read_buttons: hidden,
+    status: { type: "saved" },
+  };
+  context.filesById = new Map<string, FileEntry>([[FILE_ID, file]]);
+  const product = { files: [file] };
+  const updateProduct = vi.spyOn(context, "updateProduct").mockImplementation((update) => {
+    update(product);
+  });
+
+  render(<FileEmbedEditor config={{ filesById: context.filesById }} />);
+  await act(() => Promise.resolve());
+
+  act(() => {
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  });
+
+  const kindleSwitch = screen.getByRole<HTMLInputElement>("switch", {
+    name: 'Show "Send to Kindle" button on the download page',
+  });
+  expect(kindleSwitch.checked).toBe(!hidden);
+  expect(kindleSwitch.disabled).toBe(false);
+
+  fireEvent.click(kindleSwitch);
+  updateProduct.mockRestore();
+  expect(product.files[0]).toMatchObject({ hide_kindle_and_read_buttons: !hidden, stream_only: true });
 });
 
 it("offers no download switch for a file with no other way to open it", async () => {

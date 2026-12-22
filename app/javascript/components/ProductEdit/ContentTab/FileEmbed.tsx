@@ -127,6 +127,9 @@ const FileEmbedNodeView = ({
     file && !canDisableDownloads && (file.is_pdf || file.extension === "EPUB"),
   );
 
+  // With downloads disabled, the switch controls only Kindle. See ProductFile#can_send_to_kindle?.
+  const canSendToKindle = file?.file_size != null && file.file_size < 15_500_000;
+
   const playerRef = React.useRef<VideoPlayer | null>(null);
   const subtitleUploadSettled = React.useRef(new Map<string, () => void>());
   const uploadedSubtitleFiles =
@@ -893,14 +896,14 @@ const FileEmbedNodeView = ({
                 />
               ) : null}
 
-              {file.is_pdf || file.extension === "EPUB" ? (
+              {(file.is_pdf || file.extension === "EPUB") && (!file.stream_only || canSendToKindle) ? (
                 <Switch
-                  checked={!file.hide_kindle_and_read_buttons || file.stream_only}
-                  disabled={file.stream_only}
+                  checked={!file.hide_kindle_and_read_buttons}
                   onChange={(e) => updateFile({ hide_kindle_and_read_buttons: !e.target.checked })}
                   label={
+                    // With downloads disabled, buyers always keep Read: it is their only way to open the file.
                     file.stream_only
-                      ? "Send to Kindle and Read buttons stay on while downloads are disabled"
+                      ? 'Show "Send to Kindle" button on the download page'
                       : 'Show "Send to Kindle" and "Read" buttons on the download page'
                   }
                 />
