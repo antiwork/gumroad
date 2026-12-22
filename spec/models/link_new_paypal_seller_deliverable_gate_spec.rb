@@ -54,6 +54,15 @@ describe Link, "deliverable gate for new PayPal sellers" do
     expect_held
   end
 
+  it "asks the seller to retry when the file check runs out of time" do
+    stub_const("ContentModeration::ModerateRecordService::STORAGE_CHECK_TIME_BUDGET_SECONDS", 0)
+    create(:product_file, link: product, analyze_completed: false)
+    expect_any_instance_of(ProductFile).not_to receive(:stored_file_present?)
+
+    expect { product.publish! }.to raise_error(Link::LinkInvalid, "We couldn't check your files in time. Please try again.")
+    expect(product.reload).to be_draft
+  end
+
   it "holds a draft with only a page title" do
     create(:rich_content, entity: product, title: "Welcome", description: [{ "type" => "paragraph" }])
 
@@ -101,6 +110,12 @@ describe Link, "deliverable gate for new PayPal sellers" do
       create(:product_file, link: product, analyze_completed: true)
 
       expect_held
+    end
+
+    it "accepts a stored file on a version page" do
+      variant.product_files << create(:product_file, link: product, analyze_completed: true)
+
+      expect_published
     end
 
     it "accepts text on a version page" do

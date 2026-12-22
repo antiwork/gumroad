@@ -39,6 +39,13 @@ describe ProductPublishSchedule do
       expect(described_class.where(product:)).not_to exist
     end
 
+    it "rejects archived products before checking storage" do
+      product.update!(archived: true)
+      expect(product).not_to receive(:publish_deliverable_error)
+
+      expect { schedule!("2026-12-02T09:30") }.to raise_error(described_class::Invalid, "This product can't be scheduled.")
+    end
+
     it "requires the lead time" do
       expect { schedule!("2026-12-01T04:03") }.to raise_error(described_class::Invalid, /at least 5 minutes/)
     end

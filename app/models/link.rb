@@ -675,7 +675,10 @@ class Link < ApplicationRecord
     return if user.paypal_connect_account.blank?
     return if native_type == NATIVE_TYPE_COFFEE
     return if community_chat_enabled? && communities.alive.exists?
-    return if ContentModeration::ModerateRecordService.product_has_substantive_deliverable?(self)
+    case ContentModeration::ModerateRecordService.new(self, :product).publish_deliverable_status
+    when :present then return
+    when :unchecked then return "We couldn't check your files in time. Please try again."
+    end
     return "Add a product to this bundle on the Content tab before you publish." if is_bundle?
 
     MISSING_DELIVERABLE_MESSAGE

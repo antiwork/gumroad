@@ -52,12 +52,15 @@ class ProductPublishSchedule < ApplicationRecord
       publish_at = parse_local_time(local_time, seller)
       raise Invalid, "Choose a time at least #{MIN_LEAD_TIME.in_minutes.to_i} minutes from now." if publish_at < now + MIN_LEAD_TIME
 
+      reason = schedule_restriction(product)
+      raise Invalid, reason if reason
+
       # Storage checks can call S3. Keep them outside the row lock. Publication checks again.
       deliverable_error = product.publish_deliverable_error
       transaction do
         # Serializes concurrent requests for one product; the unique index is the backstop.
         product.lock!
-        reason = ineligibility_reason(product, deliverable_error:)
+        reason = schedule_restriction(product) || product.publish_precheck_error(deliverable_error:)
         raise Invalid, reason if reason
 
         where(product_id: product.id, status: "failed").delete_all
@@ -67,14 +70,12 @@ class ProductPublishSchedule < ApplicationRecord
       end
     end
 
-    def ineligibility_reason(product, deliverable_error: product.publish_deliverable_error)
+    def schedule_restriction(product)
       return "Only products that have never been published can be scheduled." unless product.draft? && product.first_published_at.nil?
       # `purchase_disabled_at` is not a blocker: LinksController#create stamps it on every new draft.
       return "This product can't be scheduled." if product.deleted_at || product.banned_at || product.archived?
       return "Pre-orders can't be scheduled." if product.is_in_preorder_state
-      return "Your account can't publish products right now." if product.user.suspended?
-
-      product.publish_precheck_error(deliverable_error:)
+      "Your account can't publish products right now." if product.user.suspended?
     end
 
     def parse_local_time(local_time, seller)

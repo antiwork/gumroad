@@ -157,9 +157,10 @@ class ContentModeration::ModerateRecordService
     new(record, entity_type, skip_images:).check
   end
 
-  def self.product_has_substantive_deliverable?(product)
-    content_owners = product.has_product_level_rich_content? ? [product] : product.alive_variants
-    new(product, :product).send(:product_has_substantive_deliverable?, content_owners:)
+  def publish_deliverable_status
+    content_owners = record.has_product_level_rich_content? ? [record] : record.alive_variants
+    present = product_has_substantive_deliverable?(content_owners:) { return :unchecked }
+    present ? :present : :missing
   end
 
   def self.off_platform_fulfillment_reason?(reason)
@@ -343,6 +344,7 @@ class ContentModeration::ModerateRecordService
           "#{budget.unchecked_file_count} unverifiable file(s) left unchecked on " \
           "#{record.class.name} ##{record.id}"
         )
+        yield if block_given?
       end
 
       has_deliverable
