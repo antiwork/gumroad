@@ -48,7 +48,7 @@ describe LinksController, type: :controller do
     form_put(custom_attributes: { "0" => "x" })
 
     expect(ErrorNotifier).not_to have_received(:notify)
-    expect(response.status).to be_between(200, 499)
+    expect(response).to be_successful
   end
 
   it "folds keyed variants and rich_content mappings from a form post" do
@@ -68,28 +68,28 @@ describe LinksController, type: :controller do
 
     form_put(public_files: { "0" => { id: "x", name: "n", status: { type: "saved" } } })
     expect(ErrorNotifier).not_to have_received(:notify)
-    expect(response.status).to be_between(200, 499)
+    expect(response).to be_successful
   end
 
   it "reads a non-scalar rich content provenance version without raising" do
     form_put(rich_content_provenance_version: true)
 
     expect(ErrorNotifier).not_to have_received(:notify)
-    expect(response.status).to be_between(200, 499)
+    expect(response).to be_successful
   end
 
   it "ignores a non-object page or variant in the raw params" do
     json_put(variants: ["x"], rich_content: ["x"])
 
     expect(ErrorNotifier).not_to have_received(:notify)
-    expect(response.status).to be_between(200, 499)
+    expect(response).to be_successful
   end
 
   it "does not raise for a page whose description is not an object" do
     json_put(rich_content: [{ title: "Page", description: "hello" }])
 
     expect(ErrorNotifier).not_to have_received(:notify)
-    expect(response.status).to be_between(200, 499)
+    expect(response).to have_http_status(:unprocessable_entity)
   end
 
   it "still answers a clean validation error for a description whose content is a string" do
@@ -115,6 +115,23 @@ describe LinksController, type: :controller do
     expect(product.reload.active_integrations).to be_empty
   end
 
+  it "rejects empty integration details without notifying an exception" do
+    json_put(integrations: { discord: { integration_details: {} } }, files: kept_files)
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response.parsed_body["error_message"]).to include("Integration details")
+    expect(ErrorNotifier).not_to have_received(:notify)
+  end
+
+  it "counts keyed product and version pages for the rewrite check" do
+    body = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "One" }] }]
+    page = { title: "Page", description: { type: "doc", content: body } }
+    form_put(rich_content: { "0" => page }, variants: { "0" => { name: "A", rich_content: { "0" => page } } })
+
+    expect(controller.send(:payload_page_descriptions)).to eq([body, body])
+    expect(controller.send(:submitted_page_count)).to eq(2)
+  end
+
   it "rejects an empty provider without disconnecting the existing integration" do
     integration = create(:discord_integration)
     product.active_integrations << integration
@@ -125,6 +142,38 @@ describe LinksController, type: :controller do
     expect(product.reload.active_integrations).to include(integration)
     expect(response).to have_http_status(:unprocessable_entity)
     expect(ErrorNotifier).not_to have_received(:notify)
+  end
+
+  context "with an existing cancellation discount" do
+    let(:product) { create(:membership_product, user: seller) }
+    let(:variants) { product.tiers.map { |tier| { id: tier.external_id, name: tier.name, rich_content: [] } } }
+    let!(:offer) { create(:percentage_cancellation_discount_offer_code, user: seller, products: [product], amount_percentage: 1) }
+
+    before { Feature.activate_user(:cancellation_discounts, seller) }
+
+    ["x", {}, { discount: "x" }, { discount: nil }, { discount: {} }, { discount: { unknown: "x" } }].each do |value|
+      it "preserves the discount when the editor sends #{value.inspect}" do
+        json_put(cancellation_discount: value, variants:)
+
+        expect(offer.reload.deleted_at).to be_nil
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body["error_message"]).to include("Cancellation discount")
+      end
+    end
+
+    it "leaves the discount alone when the editor omits it" do
+      json_put(variants:)
+
+      expect(response).to be_successful
+      expect(offer.reload.deleted_at).to be_nil
+    end
+
+    it "removes the discount when the editor sends null" do
+      json_put(cancellation_discount: nil, variants:)
+
+      expect(response).to be_successful
+      expect(offer.reload.deleted_at).to be_present
+    end
   end
 
   it "keeps stored nodes when a client sends them without a document wrapper" do

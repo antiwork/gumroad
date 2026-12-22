@@ -672,7 +672,7 @@ class LinksController < ApplicationController
           @product.save_shipping_exclusions!(product_permitted_params[:shipping_excluded_country_codes])
         end
 
-        if Feature.active?(:cancellation_discounts, @product.user) && (product_permitted_params[:cancellation_discount].present? || @product.cancellation_discount_offer_code.present?)
+        if params.key?(:cancellation_discount) && Feature.active?(:cancellation_discounts, @product.user)
           begin
             Product::SaveCancellationDiscountService.new(@product, product_permitted_params[:cancellation_discount]).perform
           rescue ActiveRecord::RecordInvalid => e
@@ -1276,23 +1276,21 @@ class LinksController < ApplicationController
           raise Link::LinkInvalid, "Each integration must include its settings."
         end
         details = provider[:integration_details]
-        if provider.key?(:integration_details) && (!object_param?(details) || (details.empty? && provider.size == 1))
+        if provider.key?(:integration_details) && (!object_param?(details) || (details.empty? && provider.keys.one?))
           raise Link::LinkInvalid, "Integration details must be sent as an object."
         end
       end
     end
 
     def sanitize_cancellation_discount_shape!(permitted)
-      return unless permitted.key?(:cancellation_discount)
+      # Only an explicit null removes the discount. Strong parameters can drop malformed values.
+      return if params[:cancellation_discount].nil?
+
       value = permitted[:cancellation_discount]
-      unless object_param?(value)
-        raise Link::LinkInvalid, "Cancellation discount must be sent as an object."
-      end
-      return unless value.key?(:discount)
-      discount = value[:discount]
-      unless object_param?(discount) && discount.present?
-        raise Link::LinkInvalid, "Cancellation discount must be sent as an object."
-      end
+      discount = value[:discount] if object_param?(value)
+      return if object_param?(discount) && discount.present?
+
+      raise Link::LinkInvalid, "Cancellation discount must be sent as an object."
     end
 
     # Only one integer version marker: the raw `true`/hash form reached `.to_i`
@@ -2029,15 +2027,9 @@ class LinksController < ApplicationController
     # params may have been consumed by earlier steps.
     def payload_page_descriptions
       @_payload_page_descriptions ||= begin
-        pages = params[:rich_content].is_a?(Array) ? params[:rich_content].to_a : []
-        (params[:variants].is_a?(Array) ? params[:variants] : []).each do |variant|
-          next unless variant.respond_to?(:key?)
-          pages.concat(variant[:rich_content].to_a) if variant[:rich_content].is_a?(Array)
-        end
         known_page_ids = (@product.alive_rich_contents.map(&:external_id) +
           @product.current_base_variants.flat_map { |variant| variant.alive_rich_contents.map(&:external_id) }).to_set
-        pages.filter_map do |page|
-          next unless page.respond_to?(:key?)
+        submitted_pages.filter_map do |page|
           next if page[:id].present? && known_page_ids.include?(page[:id])
           description = page[:description]
           description.respond_to?(:key?) ? description[:content].as_json : nil
@@ -2063,10 +2055,14 @@ class LinksController < ApplicationController
       groups
     end
 
-    def snapshot_pages_params
+    def submitted_pages
       pages = fold_object_list_param(params[:rich_content])
       snapshot_variants_params.each { |variant| pages.concat(fold_object_list_param(variant[:rich_content])) }
-      pages.map { |page| { id: page[:id], updated_at: page[:updated_at] } }
+      pages
+    end
+
+    def snapshot_pages_params
+      submitted_pages.map { |page| { id: page[:id], updated_at: page[:updated_at] } }
     end
 
     # Every variant in the save payload with the snapshot timestamp the editor
@@ -2102,8 +2098,7 @@ class LinksController < ApplicationController
     end
 
     def submitted_page_count
-      count = params[:rich_content].is_a?(Array) ? params[:rich_content].size : 0
-      count + (params[:variants].is_a?(Array) ? params[:variants].sum { |variant| variant.respond_to?(:key?) && variant[:rich_content].is_a?(Array) ? variant[:rich_content].size : 0 } : 0)
+      submitted_pages.size
     end
 
     # Named-but-unapplied deletions look like a real 200 to the seller. After
