@@ -98,8 +98,18 @@ class PartnerMigration < ApplicationRecord
         raise PartError, "Send part 1 before part #{part}." if part > 1 && head.nil?
         raise PartError, "total_parts must be at least #{part}." if total_parts && total_parts < part
 
-        # Computed again on each attempt, from the products that the partner sent.
-        products, skipped_products = batch == 1 ? [exported_products, nil] : skip_products_in_other_batches(exported_products, oauth_application:, external_user_id:, batch:)
+        migration = part == 1 ? head : find_by(oauth_application:, external_user_id:, batch:, part:)
+        # The seller confirms every part at once, so after that no part can change its catalog.
+        confirmed = head.present? && !head.pending?
+        products, skipped_products = if batch == 1
+          [exported_products, nil]
+        elsif confirmed && migration
+          # A URL refresh cannot change the split that the seller confirmed.
+          skipped_ids = migration.skipped_products.to_a.pluck("external_product_id").to_set
+          [exported_products.reject { skipped_ids.include?(_1["external_product_id"]) }, migration.skipped_products]
+        else
+          skip_products_in_other_batches(exported_products, oauth_application:, external_user_id:, batch:)
+        end
 
         siblings = where(oauth_application:, external_user_id:, batch:)
         # A catalog that shrank drops the parts above total_parts, before the seller confirms.
@@ -108,9 +118,6 @@ class PartnerMigration < ApplicationRecord
         shared_id = external_product_ids(siblings.where.not(part:).where.not(id: obsolete_parts.select(:id))).intersection(products.map { _1["external_product_id"] }).first
         raise PartError, "external_product_id #{shared_id.inspect} is already in another part." if shared_id
 
-        migration = part == 1 ? head : find_by(oauth_application:, external_user_id:, batch:, part:)
-        # The seller confirms every part at once, so after that no part can change its catalog.
-        confirmed = head.present? && !head.pending?
         if migration
           same_catalog = catalog_identity(migration.products) == catalog_identity(products)
           if confirmed && !same_catalog
@@ -141,7 +148,7 @@ class PartnerMigration < ApplicationRecord
         # response reads.
         head&.update!(expires_at: EXPIRES_IN.from_now, **(keep_link ? {} : { code_digest: digest(code) }))
         if migration.status == STATUS_FAILED
-          later = where(oauth_application:, external_user_id:, batch: (batch + 1)..)
+          later = where(oauth_application:, external_user_id:, batch: (batch + 1)..).where.not(status: STATUS_PENDING)
           migration.retry_failed_products!(reserved_ids: external_product_ids(later).to_set)
         end
         code = nil if keep_link
@@ -160,17 +167,23 @@ class PartnerMigration < ApplicationRecord
     previous = earlier_batches.find_by(batch: batch - 1, part: 1)
     raise PartError, "The seller must confirm batch #{batch - 1} before you send batch #{batch}." if previous.nil? || previous.pending?
 
-    known_ids = external_product_ids(earlier_batches.where.not(status: STATUS_FAILED)).to_set
-    # Only a recorded failure releases the product. A missing result can still import on retry.
-    earlier_batches.where(status: STATUS_FAILED).find_each do |part|
-      part.products.each_with_index do |product, index|
-        known_ids << product["external_product_id"] unless part.results&.dig(index.to_s, "error").present?
-      end
-    end
+    known_ids = reserved_product_ids(earlier_batches)
     skipped, new_products = products.partition { known_ids.include?(_1["external_product_id"]) }
     raise PartError, "Every product here is already in another batch. Send only the products that are not." if new_products.empty?
 
     [new_products, skipped.map { { "external_product_id" => _1["external_product_id"], "name" => _1["name"], "reason" => ALREADY_EXPORTED_REASON } }.presence]
+  end
+
+  # A part can retry while keeping an error for a product that another batch took.
+  # Only the recorded error releases the product. A missing result can still import.
+  def self.reserved_product_ids(migrations)
+    known_ids = external_product_ids(migrations.where(status: STATUS_COMPLETED)).to_set
+    migrations.where.not(status: STATUS_COMPLETED).find_each(batch_size: 10) do |part|
+      part.products.each_with_index do |product, index|
+        known_ids << product["external_product_id"] unless part.results&.dig(index.to_s, "error").present?
+      end
+    end
+    known_ids
   end
 
   def self.external_product_ids(migrations)
@@ -601,8 +614,15 @@ class PartnerMigration < ApplicationRecord
         raise ClaimError, INVALID_LINK_MESSAGE unless claimable_by?(claimer)
 
         unless status == STATUS_CLAIMED
-          if batch > 1 && !self.class.exists?(oauth_application_id:, external_user_id:, batch: 1, part: 1, user_id: claimer.id)
-            raise ClaimError, "This #{oauth_application.name} account is already linked to a different Gumroad account."
+          if batch > 1
+            earlier = self.class.where(oauth_application_id:, external_user_id:, batch: ...batch)
+            unless earlier.exists?(batch: 1, part: 1, user_id: claimer.id)
+              raise ClaimError, "This #{oauth_application.name} account is already linked to a different Gumroad account."
+            end
+
+            # An earlier export can retry before the seller confirms this one.
+            reserved = self.class.reserved_product_ids(earlier)
+            raise ClaimError, OUT_OF_DATE_MESSAGE if parts.any? { |part| part.products.any? { reserved.include?(_1["external_product_id"]) } }
           end
           link_partner_seller!(claimer)
           # The link opens the whole catalog, so the claim takes every part.

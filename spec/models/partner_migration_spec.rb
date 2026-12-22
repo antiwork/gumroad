@@ -540,6 +540,43 @@ describe PartnerMigration do
         expect(first.reload.results.dig("0", "error")).to eq("Invalid product")
       end
 
+      it "lets the first batch retry before a later batch is confirmed and rejects a stale confirmation" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "error" => "Expired URL" } })
+        second, = send_batch(["Texture Pack", "Draft"])
+
+        send_part(1, "Texture Pack")
+
+        expect(first.reload.status).to eq(described_class::STATUS_CLAIMED)
+        expect(first.results).to be_empty
+        expect { second.claim!(seller, expected_code_digest: second.code_digest) }.to raise_error(described_class::ClaimError, described_class::OUT_OF_DATE_MESSAGE)
+        expect(second.reload).to be_pending
+
+        refreshed, = send_batch(["Texture Pack", "Draft"])
+        expect(refreshed.products.pluck("external_product_id")).to eq(["Draft"])
+        refreshed.claim!(seller, expected_code_digest: refreshed.code_digest)
+      end
+
+      it "preserves the confirmed split when an earlier import fails after confirmation" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        second, = send_batch(["Texture Pack", "Draft"])
+        second.claim!(seller, expected_code_digest: second.code_digest)
+        first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "error" => "Expired URL" } })
+
+        refreshed, = send_batch(["Texture Pack", "Draft"])
+
+        expect(refreshed.products.pluck("external_product_id")).to eq(["Draft"])
+        expect(refreshed.skipped_products).to eq(second.skipped_products)
+        expect { send_batch(["Texture Pack", "Draft", "Changed"]) }.to raise_error(described_class::CatalogConflict)
+      end
+
+      it "keeps a recorded failure available while a different product retries" do
+        first.claim!(seller, expected_code_digest: first.code_digest)
+        first.update!(results: { "0" => { "error" => "Expired URL" } })
+        second, = send_batch(["Texture Pack", "Draft"])
+        expect(second.products.pluck("external_product_id")).to eq(["Texture Pack", "Draft"])
+      end
+
       it "can finish a failed batch that already saved every product" do
         first.claim!(seller, expected_code_digest: first.code_digest)
         first.update!(status: described_class::STATUS_FAILED, completed_at: Time.current, results: { "0" => { "product_id" => "existing" } })
