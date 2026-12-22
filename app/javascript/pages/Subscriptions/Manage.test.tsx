@@ -725,6 +725,106 @@ describe("SubscriptionsManage selected plan for a new card's future charges", ()
   };
 
   it.each([
+    {
+      scenario: "a discounted upgrade",
+      monthly: 1000,
+      credit: 300,
+      due: 500,
+      plan: 800,
+      message: "You'll be charged US$5 today.",
+    },
+    {
+      scenario: "an upgrade during the remaining trial",
+      monthly: 1000,
+      credit: 0,
+      due: 0,
+      plan: 800,
+      message: "You won't pay anything today. Your next payment is $8. We bill you monthly.",
+      inTrial: true,
+    },
+    {
+      scenario: "a downgrade with time left",
+      monthly: 400,
+      credit: 100,
+      due: 0,
+      plan: 320,
+      message: "You won't pay anything today. Your next payment is $3.20. We bill you monthly.",
+    },
+    {
+      scenario: "credit that covers the price of a different tier",
+      monthly: 625,
+      credit: 500,
+      due: 99,
+      plan: 500,
+      message: "You'll be charged US$0.99 today.",
+    },
+    {
+      scenario: "an overdue restart with a discount on a retained version",
+      monthly: 1300,
+      credit: 300,
+      due: 1040,
+      plan: 1040,
+      message: "You'll be charged US$10.40 today.",
+      overdue: true,
+    },
+  ])("submits the price shown for $scenario", async ({ monthly, credit, due, plan, message, inTrial, overdue }) => {
+    const discount = {
+      type: "percent",
+      percents: 20,
+      minimum_quantity: null,
+      minimum_amount_cents: null,
+      product_ids: null,
+    };
+    renderManage({
+      ...tieredProps({ monthly, yearly: 9000 }),
+      subscription: subscription({
+        option_id: "tier-silver",
+        alive: false,
+        is_in_free_trial: !!inTrial,
+        is_overdue_for_charge: !!overdue,
+        prorated_discount_price_cents: credit,
+        discount: overdue ? { ...discount, option_ids_by_product: { "product-id": ["retained"] } } : discount,
+        option_discounts: { "tier-gold": discount },
+      }),
+    });
+
+    fireEvent.click(screen.getByRole("radio", { name: "Gold" }));
+    expect(await screen.findByText(message)).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Restart membership" });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    fireEvent.click(button);
+
+    await waitFor(() =>
+      expect(mocks.updateSubscription).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variants: ["tier-gold"],
+          perceived_price_cents: plan,
+          perceived_upgrade_price_cents: due,
+        }),
+      ),
+    );
+  });
+
+  it("submits zero when an installment restarts before the next payment is due", async () => {
+    renderManage(
+      pageProps({
+        subscription: subscription({ alive: false, is_installment_plan: true, remaining_charges_count: 2 }),
+        used_paypal: null,
+        used_card: savedCard,
+      }),
+    );
+    const button = screen.getByRole("button", { name: "Restart installment plan" });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    expect(screen.queryByText(/charged .* today/u)).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(mocks.updateSubscription).toHaveBeenCalledWith(
+        expect.objectContaining({ perceived_upgrade_price_cents: 0 }),
+      ),
+    );
+  });
+
+  it.each([
     { quantity: 1, price: 500, renewal: "$5" },
     { quantity: 2, price: 1001, renewal: "$10.01" },
   ])(

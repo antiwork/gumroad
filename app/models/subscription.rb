@@ -1382,6 +1382,22 @@ class Subscription < ApplicationRecord
     end
   end
 
+  def variants_for_plan_change(selected, scheduled: false)
+    return selected unless link.is_legacy_subscription?
+
+    current = original_purchase.variant_attributes
+    return selected.compact if current.empty?
+
+    replacements = selected.compact.index_by(&:variant_category_id)
+    # Checkout can offer a new category. Older scheduled changes can name one the member never bought.
+    if !scheduled && replacements.one? && current.none? { |version| replacements.key?(version.variant_category_id) }
+      active_categories = link.variant_categories_alive.ids
+      return replacements.values + current.select { |version| active_categories.include?(version.variant_category_id) }
+    end
+
+    current.map { |version| replacements.fetch(version.variant_category_id, version) }
+  end
+
   # creates a new original subscription purchase & archives the existing one.
   # Any changes to the subscription made here must be reverted in `Subscription::UpdaterService#restore_original_purchase`
   def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, once_per_cart_discount_allocation: nil)
@@ -1406,7 +1422,7 @@ class Subscription < ApplicationRecord
       new_purchase.is_applying_plan_change = is_applying_plan_change
       # avoid preparing chargeable, in cases where we simply want to calculate the new price
       new_purchase.skip_preparing_for_charge = skip_preparing_for_charge
-      new_purchase.variant_attributes = link.is_tiered_membership? ? new_variants : original_purchase.variant_attributes
+      new_purchase.variant_attributes = variants_for_plan_change(new_variants, scheduled: is_applying_plan_change)
       new_purchase.is_original_subscription_purchase = true
       new_purchase.perceived_price_cents = perceived_price_cents
       new_purchase.submitted_pre_discount_price_cents = submitted_pre_discount_price_cents

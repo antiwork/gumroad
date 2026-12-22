@@ -248,28 +248,16 @@ export default function SubscriptionsManage() {
   const remainingDiscount = isResubscribing && samePlanAndPrice ? subscription.remaining_discount : null;
   const requirePayment =
     subscription.requires_new_payment_method || renewalPrice > 0 || (remainingDiscount?.regular_price ?? 0) > 0;
-  // Overdue charges the full new plan; subtracting stale proration would trip the price guard.
-  let amountDueToday =
-    coveredRestart ||
-    (!subscription.is_overdue_for_charge &&
-      (subscription.alive || subscription.pending_cancellation) &&
-      (price < subscription.price || subscription.is_in_free_trial || noChangesToCurrentPlan))
-      ? 0
-      : subscription.is_overdue_for_charge
-        ? price
-        : Math.max(price - subscription.prorated_discount_price_cents, 0);
-  if (amountDueToday > 0) amountDueToday = Math.max(amountDueToday, getMinPriceCents(product.currency_code));
-
-  // Mirrors `Subscription::UpdaterService#apply_plan_change_immediately?`. Reading this off
-  // `amountDueToday` is not equivalent: the server floors a chargeable change to the product
-  // minimum, so a change whose prorated credit covers the new price still charges and applies
-  // at once while the client computes nothing due. Only a strict price decrease defers.
+  // Billing compares the new total with the original purchase, even if a discount has since expired.
+  const downgrade = !samePlanAndPrice && price < subscription.original_price;
   const deferredToRenewal =
-    requirePayment &&
-    !isResubscribing &&
-    !subscription.is_in_free_trial &&
-    !subscription.is_overdue_for_charge &&
-    price < subscription.price;
+    price > 0 && !subscription.is_in_free_trial && !subscription.is_overdue_for_charge && downgrade;
+  const amountDueToday =
+    subscription.is_overdue_for_charge || price === 0
+      ? price
+      : subscription.is_in_free_trial || samePlanAndPrice || downgrade
+        ? 0
+        : Math.max(price - subscription.prorated_discount_price_cents, getMinPriceCents(product.currency_code));
 
   let warning = null;
   if (
