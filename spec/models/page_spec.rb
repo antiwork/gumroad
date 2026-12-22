@@ -49,6 +49,7 @@ describe Page do
       '<p>CVV</p><template id="hidden"></template><input name="sec">',
       '<div>CVV</div><template><b>hidden text</b></template><input name="sec">',
       '<p>Card number</p><template>hidden text</template><input name="n">',
+      '<label>CVV <template><input name="sec"></template></label>',
       '<input name="payment_card_number">',
       '<input name="billing_cvv">',
       '<input name="cvv2">',
@@ -90,6 +91,12 @@ describe Page do
 
     it "allows ordinary email and login code fields" do
       page = described_class.new(pageable: user, custom_html: '<p>We do not collect card numbers</p><label>Security code <input name="login_code"></label><input type="email" name="email"><input name="cardNotification"><div contenteditable="false" aria-label="Card number">Example</div>')
+
+      expect(page).to be_valid
+    end
+
+    it "ignores hidden template text beside an ordinary field" do
+      page = described_class.new(pageable: user, custom_html: '<template>CVV</template><input name="login_code">')
 
       expect(page).to be_valid
     end

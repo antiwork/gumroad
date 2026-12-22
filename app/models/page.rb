@@ -166,21 +166,24 @@ class Page < ApplicationRecord
       # so a tag removed on save cannot hide an adjacent card caption.
       fragment = Nokogiri::HTML5.fragment(Ai::PageSanitizer.sanitize(custom_html))
       fragment.xpath(".//comment()").remove
-      # Template contents can be rendered later by JavaScript. Inspect their
-      # static fields in a separate subtree so hidden text cannot cover a
-      # visible caption beside an ordinary field.
-      templates = fragment.css("template")
-      if templates.any?
-        template_pool = Nokogiri::XML::Node.new("div", fragment.document)
-        fragment.add_child(template_pool)
-        templates.each do |template|
-          wrapper = Nokogiri::XML::Node.new("div", fragment.document)
-          wrapper.add_child(template.children)
-          template_pool.add_child(wrapper)
-          template.remove
-        end
-      end
       fragment.css("script, style, link").remove
+      # Template fields can be rendered by JavaScript. Check them with their
+      # original labels, then remove templates so their hidden contents cannot
+      # mask a visible caption beside an ordinary field.
+      templates = fragment.css("template")
+      result = card_collection_result(fragment, template_fields_only: true) if templates.any?
+      unless result
+        templates.remove
+        result = card_collection_result(fragment)
+      end
+      if result == :limit
+        errors.add(:custom_html, "contains too much form label text")
+      elsif result == :card
+        errors.add(:custom_html, "cannot collect card numbers or security codes")
+      end
+    end
+
+    def card_collection_result(fragment, template_fields_only: false)
       labels = Hash.new { |hash, id| hash[id] = [] }
       nodes_by_id = Hash.new { |hash, id| hash[id] = [] }
       fields = []
@@ -189,6 +192,7 @@ class Page < ApplicationRecord
         nodes_by_id[node["id"]] << node if node.attribute("id")
         fields << node if FORM_FIELD_TAGS.include?(node.name) || node.attribute("contenteditable") || node["role"] == "textbox"
       end
+      fields.select! { _1.ancestors.any? { |ancestor| ancestor.name == "template" } } if template_fields_only
       description_bytes_left = MAX_CARD_DESCRIPTION_BYTES
       description_limit_exceeded = false
       match_cache = {}.compare_by_identity
@@ -232,11 +236,9 @@ class Page < ApplicationRecord
 
         card_field_caption?(field)
       end
-      if description_limit_exceeded
-        errors.add(:custom_html, "contains too much form label text")
-      elsif has_card_field
-        errors.add(:custom_html, "cannot collect card numbers or security codes")
-      end
+      return :limit if description_limit_exceeded
+
+      :card if has_card_field
     end
 
     def card_field_caption?(field)
