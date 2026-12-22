@@ -52,6 +52,16 @@ describe("Checkout/Returns/Pending", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it("shows a settled voucher status without exposing access or polling again", () => {
+    vi.useFakeTimers();
+    render(<Pending settled />);
+
+    expect(screen.getByRole("heading", { name: "Payment confirmed" })).toBeTruthy();
+    expect(screen.getByText(/receipt and access link will arrive by email/u)).toBeTruthy();
+    vi.advanceTimersByTime(PENDING_RELOAD_MS);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("does not reload after the give-up window for this return URL", () => {
     vi.useFakeTimers();
     sessionStorage.setItem(`${PENDING_RELOAD_STARTED_AT_KEY}:${PATH}`, String(Date.now() - PENDING_RELOAD_GIVE_UP_MS));

@@ -1,0 +1,107 @@
+<%
+  competitor = @alternative[:name]
+  features_link = link_to("See all features", features_path, class: "underline underline-offset-4 hover:no-underline")
+
+  rows = [
+    { label: "Fee on direct sales",
+      gumroad: { value: "10%", plus: "+ $0.50", note: "Plus card processing (2.9% + $0.30) or PayPal fees." },
+      other: { value: "5%", plus: "+ $0.50", note: "Plus extra fees on international payments, subscriptions, and PayPal." } },
+    { label: "High-volume rate",
+      gumroad: { value: "5%", plus: "+ $0.50", note: "New direct sales, once a calendar month's paid sales reach $20,000." },
+      other: { mark: :dash, value: "None listed", note: "The base fee stays 5% + $0.50." } },
+    { label: "Marketplace",
+      gumroad: { mark: :yes, value: "Discover", note: "Flat 30% on those sales, processing included." },
+      other: { mark: :no, value: "None" } },
+    { label: "Monthly fees",
+      gumroad: { value: "$0" },
+      other: { value: "$0", note: "Email marketing costs extra each month above 500 subscribers." } },
+    { label: "Sales tax and VAT",
+      gumroad: { mark: :yes, value: "Handled", note: "Merchant of record, worldwide." },
+      other: { mark: :yes, value: "Handled", note: "Merchant of record." } },
+    { label: "Made for",
+      gumroad: { value: "Creators", note: "Digital products, e-books, courses, memberships." },
+      other: { value: "Software", note: "And digital products." } }
+  ]
+
+  reasons = [
+    { icon: :search, title: "Buyers find you",
+      body: "Discover is the Gumroad marketplace. Buyers browse it to find new creators." },
+    { icon: :heart, title: "Pay what you want",
+      body: "Set a minimum price and let buyers pay more." },
+    { icon: :boxes, title: "Built for creators",
+      body: safe_join(["Products, courses, memberships, affiliates, and email. ", features_link, "."]) },
+    { icon: :receipt, title: "Sales tax handled",
+      body: "We collect and pay sales tax and VAT for you, worldwide." }
+  ]
+%>
+
+<%= render "home/shared/header",
+  bg_color: "yellow",
+  gap: "gap-10 lg:gap-12",
+  subtitle: "Gumroad vs #{competitor}",
+  title: "Move from Lemon Squeezy to Gumroad",
+  description: "Lemon Squeezy has closed sign-ups. It will stop processing payments and subscription renewals on March 31, 2027." do %>
+  <div class="relative z-10 flex flex-col items-center gap-6">
+    <%= render "home/shared/button", text: "Start selling", url: signup_path %>
+    <div class="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm">
+      <span>✓ No monthly fees</span>
+      <span>✓ We handle the sales tax</span>
+    </div>
+  </div>
+<% end %>
+
+<%= render "home/alternatives/comparison_table",
+  competitor: competitor,
+  intro: "Fees, taxes, and where your buyers come from.",
+  rows: rows,
+  footnote: link_to("Read Lemon Squeezy’s migration guide", "https://docs.lemonsqueezy.com/migration", class: "underline underline-offset-4 hover:no-underline"),
+  source_name: "lemonsqueezy.com/pricing",
+  source_url: "https://www.lemonsqueezy.com/pricing",
+  checked: "December 2026" %>
+
+<%= render "home/alternatives/why",
+  description: "Buyers find you on Discover, and the tools are made for creators.",
+  reasons: reasons %>
+
+<div class="mx-auto my-16 max-w-6xl px-8 md:my-24 md:px-28 md:text-center lg:my-32">
+  <h2 class="text-5xl font-medium md:text-6xl lg:text-7xl">
+    Frequently asked questions
+  </h2>
+</div>
+
+<div class="mx-auto mb-16 px-8 md:px-28">
+  <div class="accordion-container">
+    <%= render partial: "home/shared/accordion_item", locals: {
+      title: "Is Gumroad cheaper than Lemon Squeezy?",
+      content: "No. Lemon Squeezy's base fee is 5% + $0.50 per transaction. Some payments have extra fees, such as international payments, subscriptions, and PayPal. Gumroad's fee on direct sales is 10% + $0.50, plus card processing or PayPal fees. It is 5% + $0.50 on new direct sales once your paid sales in a calendar month reach $20,000."
+    } %>
+  </div>
+  <div class="accordion-container">
+    <%= render partial: "home/shared/accordion_item", locals: {
+      title: "What is Discover, and what does it cost?",
+      content: "Discover is the marketplace on gumroad.com where buyers browse and find new creators. Sales there cost a flat 30%, with all processing fees included. Sales through your own profile or links stay at the direct rate. Lemon Squeezy has no marketplace."
+    } %>
+  </div>
+  <div class="accordion-container">
+    <%= render partial: "home/shared/accordion_item", locals: {
+      title: "Can I move my products from Lemon Squeezy?",
+      content: "Yes, but by hand. Create each product on Gumroad, upload your files, and set a price. We don't support importing customers or subscribers, so people with a subscription on Lemon Squeezy would need to subscribe again on Gumroad."
+    } %>
+  </div>
+  <div class="accordion-container">
+    <%= render partial: "home/shared/accordion_item", locals: {
+      title: "Does Gumroad handle taxes?",
+      content: "Yes. Gumroad has been a merchant of record since January 1, 2025. We collect and pay sales tax and VAT for you, worldwide. Lemon Squeezy is also a merchant of record."
+    } %>
+  </div>
+  <div class="accordion-container">
+    <%= render partial: "home/shared/accordion_item", locals: {
+      title: "How do I get paid?",
+      content: "By direct deposit or PayPal, depending on your country."
+    } %>
+  </div>
+</div>
+
+<%= render "home/shared/section_cta", title: "Bring your work.<br>Buyers are already browsing." %>
+
+<%= render "home/shared/footer" %>

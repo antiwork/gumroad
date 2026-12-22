@@ -253,6 +253,7 @@ export const Image = TiptapNode.create({
   isolating: true,
   addAttributes: () => ({
     src: { default: null },
+    alt: { default: null },
     link: { default: null },
     uploading: { default: undefined },
   }),
@@ -265,9 +266,9 @@ export const Image = TiptapNode.create({
         if (childNode instanceof HTMLAnchorElement) {
           const img = childNode.childNodes[0];
           if (!(img instanceof HTMLImageElement)) return false;
-          return { src: img.src, link: childNode.href };
+          return { src: img.src, alt: img.getAttribute("alt"), link: childNode.href };
         } else if (childNode instanceof HTMLImageElement) {
-          return { src: childNode.src };
+          return { src: childNode.src, alt: childNode.getAttribute("alt") };
         }
 
         return false;

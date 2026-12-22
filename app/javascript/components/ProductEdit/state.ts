@@ -73,6 +73,12 @@ export type Availability = {
   newlyAdded?: boolean;
 };
 
+export type WeeklyAvailabilityRule = {
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+};
+
 export type RecurrencePriceValue =
   | { enabled: false; price_cents?: number | null }
   | { enabled: true; price_cents: number | null; suggested_price_cents: number | null };
@@ -197,6 +203,8 @@ export type Product = {
   };
   covers: AssetPreview[];
   availabilities: Availability[];
+  weekly_availability_rules?: WeeklyAvailabilityRule[];
+  closed_weekly_dates?: string[];
   section_ids: string[];
   taxonomy_id: string | null;
   tags: string[];
@@ -462,6 +470,7 @@ export type FileEntry = {
   file_size: null | number;
   is_pdf: boolean;
   pdf_stamp_enabled: boolean;
+  pdf_stamp_changed?: boolean;
   hide_kindle_and_read_buttons: boolean;
   is_streamable: boolean;
   // Downloads-off eligibility from the server; absent on a file the editor just built, which judges

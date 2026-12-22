@@ -26,7 +26,7 @@ class CustomerSurchargeController < ApplicationController
     # subscription), the quote is withheld and the cart falls back to canonical USD.
     all_lines_quotable = true
     products.each_with_index do |item, line_index|
-      product = Link.find_by_unique_permalink(item[:permalink])
+      product = Link.visible.find_by(unique_permalink: item[:permalink])
       unless product
         all_lines_quotable = false
         next

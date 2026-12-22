@@ -20,6 +20,11 @@ describe StripeIntentStatus do
       expect(described_class.client_handled_next_action?("blik_authorize", %w[card link blik])).to eq(true)
     end
 
+    it "accepts Multibanco's voucher action and keeps it in the asynchronous bucket" do
+      expect(described_class.client_handled_next_action?("multibanco_display_details", %w[card multibanco])).to eq(true)
+      expect(described_class::ASYNCHRONOUS_CUSTOMER_INITIATED_ACTION_TYPES).to include("multibanco_display_details")
+    end
+
     it "rejects non-redirect action types even when a client-redirect method is offered" do
       expect(described_class.client_handled_next_action?("boleto_display_details", %w[card klarna])).to eq(false)
     end

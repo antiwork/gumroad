@@ -294,6 +294,27 @@ describe Api::V2::VariantsController do
           expect(@variant.alive_rich_contents.count).to eq 0
         end
 
+        it "rejects a non-array description instead of wiping the page" do
+          existing_rc = create(:rich_content, entity: @variant, title: "Page 1", description: [{ "type" => "paragraph" }], position: 0)
+          put @action, params: @params.merge(
+            rich_content: [{ id: existing_rc.external_id, title: "Page 1", description: "Hello" }]
+          )
+
+          expect(response.parsed_body["success"]).to eq false
+          expect(response.parsed_body["message"]).to include("description must be a JSON object or array")
+          expect(existing_rc.reload.description).to eq([{ "type" => "paragraph" }])
+        end
+
+        it "rejects description nodes that normalize into arrays" do
+          put @action, params: @params.merge(
+            rich_content: [{ title: "Page", description: [{ "0" => { type: "paragraph" } }] }]
+          ), as: :json
+
+          expect(response).to be_successful
+          expect(response.parsed_body["success"]).to eq false
+          expect(response.parsed_body["message"]).to include("content node must be a JSON object")
+        end
+
         it "updates variant with rich content pages" do
           put @action, params: @params.merge(
             rich_content: [

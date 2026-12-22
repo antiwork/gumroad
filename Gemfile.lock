@@ -121,7 +121,7 @@ GEM
       securerandom (>= 0.3)
       tzinfo (~> 2.0, >= 2.0.5)
       uri (>= 0.13.1)
-    addressable (2.9.0)
+    addressable (2.10.0)
       public_suffix (>= 2.0.2, < 8.0)
     aes_key_wrap (1.1.0)
     afm (0.2.2)
@@ -240,9 +240,11 @@ GEM
     crack (1.0.0)
       bigdecimal
       rexml
-    crass (1.0.6)
-    css_parser (1.22.0)
+    crass (1.0.10)
+    css_parser (3.6.0)
       addressable
+      base64
+      ssrf_filter (~> 1.5)
     csv (3.3.0)
     dalli (3.2.8)
     date (3.5.1)
@@ -571,7 +573,7 @@ GEM
       redis (>= 3.0)
     money (6.19.0)
       i18n (>= 0.6.4, <= 2)
-    msgpack (1.7.2)
+    msgpack (1.8.8)
     multi_json (1.15.0)
     multi_xml (0.7.1)
       bigdecimal (~> 3.1)
@@ -942,7 +944,7 @@ GEM
       logger
     ruby2_keywords (0.0.5)
     ruby_http_client (3.5.5)
-    rubyzip (2.3.2)
+    rubyzip (3.9.0)
     safety_net_attestation (0.5.0)
       jwt (>= 2.0, < 4.0)
     sanitize (6.1.2)
@@ -1283,7 +1285,7 @@ DEPENDENCIES
   ruby-limiter (~> 2.2)
   ruby-oembed (~> 0.16)
   ruby-openai (~> 7.0)
-  rubyzip (~> 2.3)
+  rubyzip (~> 3.4)
   sassc (~> 2.4)
   secure_headers (~> 7.3)
   selenium-webdriver (~> 4.35)

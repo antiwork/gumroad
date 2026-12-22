@@ -49,20 +49,21 @@ module WithProductFiles
   # editor's save contract (Product::SaveContract, gumroad-private#1379) passes
   # false: under the contract, omission never deletes; deletion happens only
   # through explicit operations applied by the caller (SaveFilesService).
-  def save_files!(files_params, rich_content_params = [], delete_missing: true, unreusable_external_ids: [])
-    files_to_keep = []
+  def save_files!(files_params, rich_content_params = [], delete_missing: true, unreusable_external_ids: [], preserved_file_ids: [])
     new_product_files = []
     # dup: rows created below are appended to this list, and `alive_product_files`
     # is memoized — mutating it in place grows callers' own snapshots of what was
     # alive before the save (SaveFilesService's clear-all target).
     existing_files = alive_product_files.dup
+    # The other tab can add a file to a page the stale editor never changed.
+    files_to_keep = existing_files.select { preserved_file_ids.include?(_1.id) }
     existing_files_by_external_id = existing_files.index_by(&:external_id)
     # Rows the payload names by their canonical id are off-limits as dedupe
     # targets: a retry can't name an id the client never received, so a named
     # row means the client wants BOTH — the picker re-embedding a file already
     # on the product, or a sibling version attaching it.
     directly_addressed_files = files_params.filter_map { existing_files_by_external_id[_1[:external_id] || _1[:id]] }
-    unreusable_files = existing_files.select { unreusable_external_ids.include?(_1.external_id) }
+    unreusable_files = existing_files.select { unreusable_external_ids.include?(_1.external_id) } | files_to_keep
     should_check_pdf_stampability = false
     backfill_enqueued = false
     file_id_mappings = {}
@@ -83,6 +84,8 @@ module WithProductFiles
         client_id = file_params.delete(:id)
         external_id = client_external_id || client_id
         addressed_file = existing_files_by_external_id[external_id]
+        next if addressed_file && preserved_file_ids.include?(addressed_file.id)
+
         product_file = addressed_file || reusable_product_file_for(file_params, existing_files - directly_addressed_files - unreusable_files)
         # An editor tab keeps the URL it loaded, so after a rename moved the object it still sends the old one.
         file_params[:url] = addressed_file.url if addressed_file && stale_storage_url?(file_params[:url], addressed_file)
@@ -106,8 +109,8 @@ module WithProductFiles
         end
         file_params.delete(:folder_id) if file_params[:folder_id].nil? && !(product_file.folder&.alive?)
         # TODO(product_edit_react) remove fallback
-        subtitle_files_params = file_params.delete(:subtitle_files) || file_params.delete(:subtitles)&.values
-        thumbnail_signed_id = file_params.delete(:thumbnail)&.dig(:signed_id) || file_params.delete(:thumbnail_signed_id)
+        subtitle_files_params = extract_subtitle_files_params!(file_params)
+        thumbnail_signed_id = extract_thumbnail_signed_id!(file_params)
         product_file.update!(file_params)
 
         if product_file.saved_change_to_pdf_stamp_enabled? && product_file.pdf_stamp_enabled?
@@ -402,15 +405,54 @@ module WithProductFiles
         file_name: file.name_displayable }
     end
 
+    # A thumbnail arrives either as an object carrying signed_id (v2 API, editor) or as the
+    # raw thumbnail_signed_id param (reviews, older callers). Any other JSON type would reach
+    # String#dig, and a non-string signed id would reach ActiveStorage::Blob.find_signed, each
+    # raising NoMethodError after the file write; refuse the shape with a message instead.
+    def extract_thumbnail_signed_id!(file_params)
+      thumbnail = file_params.delete(:thumbnail)
+      unless thumbnail.nil? || thumbnail.respond_to?(:key?)
+        reject_file_shape!("Thumbnail must be sent as an object with a signed_id.")
+      end
+      thumbnail_signed_id = thumbnail&.dig(:signed_id)
+      thumbnail_signed_id = file_params.delete(:thumbnail_signed_id) if thumbnail_signed_id.blank?
+      file_params.delete(:thumbnail_signed_id)
+      unless thumbnail_signed_id.nil? || thumbnail_signed_id.is_a?(String)
+        reject_file_shape!("thumbnail_signed_id must be a string.")
+      end
+
+      thumbnail_signed_id
+    end
+
+    # subtitle_files is the editor's list of subtitle objects; subtitles is an older mapping
+    # key the v2 API normalizes to that same list. Any other shape (a string, a number) has no
+    # #values and raised NoMethodError; refuse it with the message save_subtitle_files uses.
+    def extract_subtitle_files_params!(file_params)
+      # Both keys are client-only, so delete both on every path: a surviving :subtitles reaches
+      # update! as an unknown attribute and raises ActiveModel::UnknownAttributeError.
+      subtitle_files = file_params.delete(:subtitle_files)
+      subtitles = file_params.delete(:subtitles)
+      return subtitle_files unless subtitle_files.nil?
+
+      return subtitles if subtitles.nil? || subtitles.is_a?(Array)
+      return subtitles.values if subtitles.respond_to?(:values)
+
+      reject_file_shape!("Subtitle files must be sent as a list.")
+    end
+
+    # A file param whose shape cannot be applied fails the whole save and rolls it back. The
+    # message is carried on the exception too so the v2 API, which renders e.message, answers
+    # with the same text the editor reads off errors.full_messages.
+    def reject_file_shape!(message)
+      errors.add(:base, message)
+      raise Link::LinkInvalid, message
+    end
+
     def save_subtitle_files(product_file, subtitle_files_params)
-      # Only a list of attribute maps can be written. A mapping keyed by index ({"0" => {...}})
-      # or a single {url:, language:} object makes create! read each [key, value] pair as a record
-      # and raise on the string key; a list of strings raises the same way. Each one fails the
-      # whole save, so refuse the shape with a message the client can act on.
+      # Arrays also respond to to_h, but only an attribute map supports entry[:url].
       entries = subtitle_files_params.presence
-      unless entries.nil? || (entries.is_a?(Array) && entries.all? { _1.respond_to?(:to_h) })
-        errors.add(:base, "Subtitle files must be sent as a list.")
-        raise Link::LinkInvalid
+      unless entries.nil? || (entries.is_a?(Array) && entries.all? { _1.respond_to?(:key?) })
+        reject_file_shape!("Subtitle files must be sent as a list.")
       end
       ensure_subtitle_urls_owned!(product_file, entries) if entries
       begin

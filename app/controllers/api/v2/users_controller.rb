@@ -17,6 +17,9 @@ class Api::V2::UsersController < Api::V2::BaseController
     "the emails a seller sends to their audience",
   ].freeze
 
+  MAX_PRODUCT_ID_LENGTH = 128
+  PRODUCT_ORDER_VERSION_FORMAT = /\A[0-9a-f]{64}\z/
+
   SEO_PARAMS = %i[seo_title seo_description].freeze
 
   # The IFTTT sale trigger's page size. The default is what an integration that sends no
@@ -32,6 +35,8 @@ class Api::V2::UsersController < Api::V2::BaseController
   before_action -> { doorkeeper_authorize!(*Doorkeeper.configuration.public_api_read_scopes.concat([:view_public])) }, only: [:show, :ifttt_sale_trigger, :custom_html, :theme]
   before_action(only: [:profile_layout]) { doorkeeper_authorize! :view_profile }
   before_action(only: [:profile_layout]) { require_oauth_scope! :view_profile }
+  before_action(only: [:update_profile_product_order]) { doorkeeper_authorize! :edit_profile }
+  before_action(only: [:update_profile_product_order]) { require_oauth_scope! :edit_profile }
   before_action(only: [:update, :update_custom_html, :edit_custom_html, :preview_custom_html]) { doorkeeper_authorize! :edit_profile }
   before_action :ensure_custom_html_pages_enabled, only: [:custom_html, :update_custom_html, :edit_custom_html, :preview_custom_html]
 
@@ -245,6 +250,7 @@ class Api::V2::UsersController < Api::V2::BaseController
             sections: (tab["sections"] || []).filter_map do |section_id|
               if section_id == ProfileSectionsPresenter::DEFAULT_PRODUCTS_SECTION_ID
                 {
+                  id: section_id,
                   header: nil,
                   type: ProfileSectionsPresenter::DEFAULT_PRODUCTS_SECTION_TYPE,
                 }
@@ -252,21 +258,78 @@ class Api::V2::UsersController < Api::V2::BaseController
                 section = sections_by_id[section_id]
                 next if section.nil?
 
-                {
+                details = {
+                  id: section.external_id,
                   # The heading text rendered as an <h2> above the section, when the seller set one
                   # and did not hide it. This is the field that answers "where is this heading coming
                   # from?".
                   header: section.hide_header? ? nil : section.header.presence,
                   type: section.type,
                 }
+                if section.is_a?(SellerProfileProductsSection)
+                  details[:default_product_sort] = section.default_product_sort
+                  if params[:include_product_order] == "true"
+                    details[:product_ids] = Array(section.shown_products).map { ObfuscateIds.encrypt(_1) }
+                    details[:product_order_version] = SellerProfileProductsSection.products_version(section.shown_products)
+                  end
+                end
+                details
               end
             end,
           }
         end,
         editable_by_seller: true,
-        how_to_change: "The seller edits these in the dashboard under Settings > Profile. You have no endpoint for them — you can read this layout but not change it.",
+        how_to_change: "The seller edits tabs and sections in Settings > Profile. Use ?include_product_order=true to get the product IDs and version for PUT /v2/user/profile_sections/:id/product_order.",
       }
     )
+  end
+
+  # Reorders an existing Products section without adding or removing products. The caller supplies
+  # the version returned by profile_layout, so an import or another editor cannot be overwritten.
+  def update_profile_product_order
+    seller = current_resource_owner
+    return render json: { success: false, message: "Confirm your email address first." }, status: :forbidden unless seller.confirmed?
+
+    product_ids = params[:product_ids]
+    unless product_ids.is_a?(Array) && product_ids.all? { _1.is_a?(String) && _1.length <= MAX_PRODUCT_ID_LENGTH }
+      return render json: { success: false, message: "product_ids must be an array of product IDs." }, status: :unprocessable_entity
+    end
+    unless params[:product_order_version].is_a?(String) && params[:product_order_version].match?(PRODUCT_ORDER_VERSION_FORMAT)
+      return render json: { success: false, message: "product_order_version is required." }, status: :unprocessable_entity
+    end
+
+    result = nil
+    seller.with_locked_seller_profile do |profile|
+      section = seller.seller_profile_products_sections.on_profile.find_by_external_id(params[:id])
+      if section.nil?
+        result = [:not_found, "Products section not found."]
+      else
+        profile.save! if profile.new_record?
+        section.lock!
+        current_ids = Array(section.shown_products)
+        current_version = SellerProfileProductsSection.products_version(current_ids)
+        if params[:product_order_version] != current_version
+          result = [:conflict, "The product order changed. Reload it and try again."]
+        elsif product_ids.length != current_ids.length
+          result = [:unprocessable_entity, "product_ids must contain exactly the products already in this section."]
+        else
+          decoded_ids = product_ids.map { ObfuscateIds.decrypt(_1) }
+          if decoded_ids.any?(&:nil?) || decoded_ids.uniq.length != current_ids.length || decoded_ids.sort != current_ids.sort
+            result = [:unprocessable_entity, "product_ids must contain exactly the products already in this section."]
+          else
+            section.update!(shown_products: decoded_ids, default_product_sort: ProductSortKey::PAGE_LAYOUT)
+            result = [:ok, SellerProfileProductsSection.products_version(decoded_ids)]
+          end
+        end
+      end
+    end
+
+    status, value = result
+    if status == :ok
+      render json: { success: true, product_order_version: value }
+    else
+      render json: { success: false, message: value }, status:
+    end
   end
 
   def ifttt_sale_trigger

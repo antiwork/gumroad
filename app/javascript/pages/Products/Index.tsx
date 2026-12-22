@@ -83,7 +83,7 @@ const ProductsIndexPage = () => {
       title="Products"
       archivedTabVisible={enableArchiveTab}
       piracyReportsTabVisible={piracyReportsTabVisible}
-      ctaButton={<HeaderButtons query={query} setQuery={setQuery} />}
+      ctaButton={<HeaderButtons showPdfStamping query={query} setQuery={setQuery} />}
       empty={!hasProducts}
     >
       <Deferred data={["memberships_data", "products_data"]} fallback={<ProductsContentLoading />}>

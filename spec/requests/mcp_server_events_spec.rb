@@ -53,9 +53,8 @@ describe "MCP server events" do
       expect(result["cacheScope"]).to eq("private")
     end
 
-    it "keeps server/discover the caller's own when cache hints are on" do
+    it "keeps a cached server/discover with events the caller's own" do
       Feature.activate(:mcp_protocol_2026_07_28)
-      Feature.activate_user(:mcp_cache_hints, seller)
 
       result = rpc("server/discover", modern: true)["result"]
       expect(result).to include("ttlMs" => 5.minutes.in_milliseconds, "cacheScope" => "private")
@@ -63,7 +62,6 @@ describe "MCP server events" do
 
     it "keeps a cached server/discover without events away from other sellers" do
       Feature.activate(:mcp_protocol_2026_07_28)
-      Feature.activate_user(:mcp_cache_hints, seller)
       Feature.deactivate_user(:mcp_events, seller)
 
       result = rpc("server/discover", modern: true)["result"]

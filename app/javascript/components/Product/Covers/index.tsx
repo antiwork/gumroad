@@ -114,7 +114,7 @@ export const Covers = ({
       {prevCover ? <PreviewArrow direction="previous" onClick={() => setActiveCoverId(prevCover.id)} /> : null}
       {nextCover ? <PreviewArrow direction="next" onClick={() => setActiveCoverId(nextCover.id)} /> : null}
       <div
-        className="flex h-full snap-x snap-mandatory items-center overflow-x-scroll overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex h-full snap-x snap-mandatory [scrollbar-width:none] items-center overflow-x-scroll overflow-y-hidden [&::-webkit-scrollbar]:hidden"
         ref={itemsRef}
         style={frameStyle}
         onScroll={handleScroll}

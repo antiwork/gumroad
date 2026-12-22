@@ -736,6 +736,13 @@ describe UrlRedirectPresenter do
           create(:rich_content, entity: @product, description: product_content)
         end
 
+        it "hides the download notice from a guest for a product without a seller" do
+          @product.update_column(:user_id, nil)
+
+          props = described_class.new(url_redirect: @url_redirect.reload, logged_in_user: nil).download_page_with_content_props
+          expect(props[:content][:video_transcoding_info]).to be_nil
+        end
+
         context "when logged in user is not the seller" do
           let(:logged_in_user) { create(:user) }
 
@@ -1079,6 +1086,15 @@ describe UrlRedirectPresenter do
     before do
       allow_any_instance_of(Aws::S3::Object).to receive(:content_length).and_return(1_000_000)
       stub_const("UrlRedirect::GUID_GETTER_FROM_S3_URL_REGEX", /(specs)/)
+    end
+
+    it "hides the seller notice from a guest for a product without a seller" do
+      video_file
+      url_redirect
+      product.update_column(:user_id, nil)
+
+      props = described_class.new(url_redirect: url_redirect.reload, logged_in_user: nil).stream_page_props(product_file: video_file)
+      expect(props[:should_show_transcoding_notice]).to eq(false)
     end
 
     it "returns props for the stream page" do

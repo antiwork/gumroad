@@ -45,7 +45,7 @@ class ExportPayoutData
     def create_zip_archive(payouts)
       zip_file = create_tempfile(["payouts", ".zip"])
 
-      Zip::File.open(zip_file.path, Zip::File::CREATE) do |zip|
+      Zip::File.open(zip_file.path, create: true) do |zip|
         filename_registry = FilenameRegistry.new
 
         payouts.each do |payout|

@@ -32,6 +32,7 @@ export type SaveProductResponse = {
   // timestamps this save produced — otherwise the second save of a session
   // would echo pre-save timestamps and be rejected as stale.
   rich_content_updated_at?: Record<string, string>;
+  kept_newer_content?: boolean;
   variant_updated_at?: Record<string, string>;
   // The revision token for the state this save committed. Every successful
   // save moves the product's fingerprint, so the token the editor loaded with
@@ -64,6 +65,7 @@ const isSaveProductResponse = (value: unknown): value is SaveProductResponse =>
   optional(value.file_id_mappings, isStringMap) &&
   optional(value.rich_content_removed_file_embed_ids, (pages) => isRecordOf(pages, isStringList)) &&
   optional(value.rich_content_updated_at, isStringMap) &&
+  optional(value.kept_newer_content, isBoolean) &&
   optional(value.variant_updated_at, isStringMap) &&
   optional(value.editor_revision, (revision) => revision === null || isString(revision)) &&
   optional(value.loaded_integrations, isBooleanMap) &&
@@ -829,6 +831,7 @@ export const saveProduct = async (
   // every file — including the ones the kept pages embed. Skip the filter.
   options: {
     keepAllFiles?: boolean;
+    storedFileIds?: ReadonlySet<string>;
     lastSavedCustomPermalink?: string | null;
     lastSavedCustomizablePrice?: boolean | null;
     lastSavedPriceCents?: number | null;
@@ -862,7 +865,11 @@ export const saveProduct = async (
   // in-memory product. Removing files from it on the failed first attempt
   // would make "Keep version content" delete files embedded in the hidden
   // pages even though that retry asks us to preserve every file.
-  const files = filesForSave(product.files, fileIds, options.keepAllFiles ?? false);
+  // An open editor can predate the seller turning on stamping from the Products page.
+  const files = filesForSave(product.files, fileIds, options.keepAllFiles ?? false).map(
+    ({ pdf_stamp_changed, pdf_stamp_enabled, ...file }) =>
+      !pdf_stamp_changed && options.storedFileIds?.has(file.id) ? file : { ...file, pdf_stamp_enabled },
+  );
   const {
     custom_html: _customHtml,
     custom_permalink,

@@ -56,8 +56,8 @@ class PartnerMigration::ProductImporter
     keys = @uploaded_urls.to_a.map { _1.delete_prefix(S3_BASE_URL) }
     return if keys.empty?
 
-    Aws::S3::Resource.new.bucket(S3_BUCKET).delete_objects(delete: { objects: keys.map { { key: _1 } } })
-  rescue Aws::S3::Errors::ServiceError, Seahorse::Client::NetworkingError => e
+    S3Deleter.delete!(keys)
+  rescue S3Deleter::Error => e
     ErrorNotifier.notify(e, partner_migration_s3_keys: keys)
   end
 

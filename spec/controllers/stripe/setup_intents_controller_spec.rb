@@ -66,6 +66,92 @@ describe Stripe::SetupIntentsController, :vcr do
       end
     end
 
+    # A forged form post sends the nested shapes Rack parses for `products[0][permalink]=…`,
+    # `stripe_error[]=…` and `permalink[a]=…`. They used to raise TypeError out of the action
+    # (Sentry GUMROAD-2GM on `products[0]`).
+    context "when params arrive in a non-scalar shape", vcr: false do
+      let(:chargeable) { double(prepare!: nil, reusable_token_for!: "cus_test", requires_mandate?: false, fingerprint: nil) }
+      let(:setup_intent) { double(succeeded?: true, requires_action?: false, id: "seti_test") }
+
+      before do
+        allow(CardParamsHelper).to receive(:check_for_errors).and_call_original
+        allow(CardParamsHelper).to receive(:build_chargeable).and_return(chargeable)
+        allow(ChargeProcessor).to receive(:setup_future_charges!).and_return(setup_intent)
+      end
+
+      it "reads a form-encoded products hash as the product list instead of raising on products[0]" do
+        post :create, params: {
+          products: { "0" => { "permalink" => "gindil", "price" => "15000" } },
+          stripe_payment_method_id: "pm_test",
+        }
+
+        expect(response).to be_successful
+        expect(controller.send(:product_params_list)).to eq([{ "permalink" => "gindil", "price" => "15000" }])
+      end
+
+      it "rejects a single JSON product before preparing the card" do
+        post :create, params: { products: { price: 15000, permalink: "gindil" }, stripe_payment_method_id: "pm_test" }, as: :json
+
+        expect(response).to be_unprocessable
+        expect(response.parsed_body["success"]).to be(false)
+        expect(CardParamsHelper).not_to have_received(:build_chargeable)
+      end
+
+      it "rejects a mix of indexed and unindexed products before preparing the card" do
+        post :create, params: { products: { "0" => { permalink: "gindil" }, "price" => 15000 }, stripe_payment_method_id: "pm_test" }, as: :json
+
+        expect(response).to be_unprocessable
+        expect(CardParamsHelper).not_to have_received(:build_chargeable)
+      end
+
+      it "treats a non-hash products param as no products" do
+        post :create, params: { products: "gindil", stripe_payment_method_id: "pm_test" }
+
+        expect(response).to be_successful
+        expect(controller.send(:product_params_list)).to eq([])
+      end
+
+      it "treats a String stripe_error as no card handling error" do
+        expect(CardParamsHelper.check_for_errors({ stripe_error: "boom" })).to be_nil
+
+        post :create, params: { stripe_error: "boom" }
+
+        expect(response).to be_successful
+      end
+
+      it "treats an Array stripe_error as no card handling error" do
+        expect(CardParamsHelper.check_for_errors({ stripe_error: ["boom"] })).to be_nil
+
+        post :create, params: { stripe_error: ["boom"] }
+
+        expect(response).to be_successful
+      end
+
+      it "ignores a non-scalar permalink when resolving the merchant account" do
+        post :create, params: { permalink: { "a" => "b" }, stripe_payment_method_id: "pm_test" }
+
+        expect(response).to be_successful
+        expect(ChargeProcessor).to have_received(:setup_future_charges!).with(merchant_account, chargeable, hash_including(:mandate_options))
+      end
+
+      it "treats an Array billing_info as no billing location" do
+        allow(controller).to receive(:params).and_return(
+          ActionController::Parameters.new(billing_info: [{ country: "US" }])
+        )
+
+        expect(controller.send(:billing_info_params)).to be_nil
+      end
+
+      it "answers 422 for another processor's params instead of raising in setup_future_charges!" do
+        allow(CardParamsHelper).to receive(:build_chargeable).and_call_original
+
+        post :create, params: { paypal_order_id: "ORDER123" }
+
+        expect(response).to be_unprocessable
+        expect(response.parsed_body["error_message"]).to eq("We couldn't charge your card. Try again or use a different card.")
+      end
+    end
+
     it "rejects an unauthenticated subscription mandate request before creating Stripe objects" do
       subscription = create(:subscription)
       expect(CardParamsHelper).not_to receive(:build_chargeable)

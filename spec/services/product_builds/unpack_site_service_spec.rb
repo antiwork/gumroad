@@ -79,7 +79,16 @@ describe ProductBuilds::UnpackSiteService do
       offset += ProductBuilds::UnpackSiteService::CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE + name_length + extra_length + comment_length
     end
 
-    records.last(count).each { |record| bytes[record + 42, 4] = [0].pack("V") }
+    # Each pointed entry also takes the first entry's CRC and sizes, in its record and in its ZIP64
+    # block, so rubyzip inflates the whole shared stream for it instead of stopping at its own size.
+    first = records.first
+    first_extra = bytes[first + 46 + bytes[first + 28, 2].unpack1("v"), bytes[first + 30, 2].unpack1("v")]
+    records.last(count).each do |record|
+      bytes[record + 16, 12] = bytes[first + 16, 12]
+      extra_at = record + 46 + bytes[record + 28, 2].unpack1("v")
+      bytes[extra_at, first_extra.bytesize] = first_extra if bytes[record + 30, 2].unpack1("v") == first_extra.bytesize
+      bytes[record + 42, 4] = [0].pack("V")
+    end
     bytes
   end
 
@@ -143,6 +152,38 @@ describe ProductBuilds::UnpackSiteService do
       expect(content_type_of("#{site_prefix}/assets/level.json")).to eq("application/json")
       expect(content_type_of("#{site_prefix}/assets/model.glb")).to eq("application/octet-stream")
       expect(body_of("#{site_prefix}/index.html")).to eq("<html>game</html>")
+    end
+
+    it "counts local header bytes across all entries before opening the zip" do
+      upload_zip({ "index.html" => "Home", "other.html" => "Page" })
+      stub_const("ProductBuilds::UnpackSiteService::LOCAL_METADATA_BYTE_BUDGET", 70)
+      expect(Zip::File).not_to receive(:open_buffer)
+
+      expect { described_class.perform(build) }.to raise_error(described_class::UnpackError, /reads more of its own bytes/)
+      expect(site_keys).to be_empty
+    end
+
+    it "allows ZIP64 signature bytes in a classic zip comment" do
+      bytes = zip_bytes({ "index.html" => "Home" })
+      comment = described_class::ZIP64_EOCD_SIGNATURE + described_class::ZIP64_EOCD_LOCATOR_SIGNATURE
+      bytes[-2, 2] = [comment.bytesize].pack("v") + comment
+      s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: bytes)
+
+      described_class.perform(build)
+
+      expect(site_keys).to eq(["#{site_prefix}/index.html"])
+    end
+
+    it "checks the directory of a zip whose comment is as long as a zip comment can be" do
+      bytes = zip_bytes({ "index.html" => "Home" })
+      comment = "c" * 65_535
+      bytes[-2, 2] = [comment.bytesize].pack("v") + comment
+      s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: bytes)
+      expect_any_instance_of(described_class).to receive(:walk_directory).and_call_original
+
+      described_class.perform(build)
+
+      expect(site_keys).to eq(["#{site_prefix}/index.html"])
     end
 
     it "unpacks a zip that wraps the site in a single folder, as `zip -r game.zip game/` produces" do
@@ -401,23 +442,34 @@ describe ProductBuilds::UnpackSiteService do
         expect(site_keys).to be_empty
       end
 
-      it "walks the directory a ZIP64 record points at, not the one the record before it names" do
-        # rubyzip reads the ZIP64 record whenever both of its signatures are in the tail, whatever
-        # the classic record says, so a classic offset pointing at nothing cannot be allowed to stand
-        # for the archive's directory: the entries would be counted as zero and nothing would be
-        # measured.
+      it "walks the classic directory when the classic record is complete, whatever a ZIP64 record says" do
+        # rubyzip 3 reads a ZIP64 record only when the classic record carries a ZIP64 marker, so a
+        # ZIP64 record naming a smaller directory cannot stand for the one that gets loaded.
         stub_const("ProductBuild::MAX_SITE_FILES", 1)
-        bytes = zip_bytes(Array.new(1_028) { |i| ["file#{i}.txt", ""] }.to_h)
+        bytes = zip_bytes(Array.new(1_028) { |i| ["file#{i}.txt", ""] }.to_h).b
         eocd_at = bytes.rindex(described_class::EOCD_SIGNATURE)
         cdir_offset = bytes[eocd_at + 16, 4].unpack1("V")
-        cdir_size = bytes[eocd_at + 12, 4].unpack1("V")
-        zip64_record = described_class::ZIP64_EOCD_SIGNATURE + [44].pack("Q<") + [0, 0].pack("vv") + [0, 0].pack("VV") +
-                       [1_028, 1_028].pack("Q<Q<") + [cdir_size].pack("Q<") + [cdir_offset].pack("Q<")
-        locator = described_class::ZIP64_EOCD_LOCATOR_SIGNATURE + [0].pack("V") + [bytes.bytesize].pack("Q<") + [1].pack("V")
-        classic_lied = bytes.dup
-        classic_lied[eocd_at + 10, 2] = [1].pack("v")
-        classic_lied[eocd_at + 16, 4] = [0].pack("V")
-        s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: classic_lied + zip64_record + locator)
+        zip64_record = described_class::ZIP64_EOCD_SIGNATURE + [44, 45, 45, 0, 0, 1, 1, 46, cdir_offset].pack("Q<vvVVQ<Q<Q<Q<")
+        locator = described_class::ZIP64_EOCD_LOCATOR_SIGNATURE + [0, eocd_at, 1].pack("VQ<V")
+        s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: bytes[0, eocd_at] + zip64_record + locator + bytes[eocd_at..])
+
+        expect(Zip::File).not_to receive(:open_buffer)
+
+        expect { described_class.perform(build) }.to raise_error(described_class::UnpackError, /The zip has more entries than a build may hold/)
+        expect(site_keys).to be_empty
+      end
+
+      it "walks the directory the ZIP64 record names when the classic record defers to it" do
+        stub_const("ProductBuild::MAX_SITE_FILES", 1)
+        bytes = zip_bytes(Array.new(1_028) { |i| ["file#{i}.txt", ""] }.to_h).b
+        eocd_at = bytes.rindex(described_class::EOCD_SIGNATURE)
+        cdir_size, cdir_offset = bytes[eocd_at + 12, 8].unpack("VV")
+        zip64_record = described_class::ZIP64_EOCD_SIGNATURE + [44, 45, 45, 0, 0, 1_028, 1_028, cdir_size, cdir_offset].pack("Q<vvVVQ<Q<Q<Q<")
+        locator = described_class::ZIP64_EOCD_LOCATOR_SIGNATURE + [0, eocd_at, 1].pack("VQ<V")
+        classic = bytes[eocd_at..].dup
+        classic[8, 4] = [0xFFFF, 0xFFFF].pack("vv")
+        classic[16, 4] = [0xFFFFFFFF].pack("V")
+        s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: bytes[0, eocd_at] + zip64_record + locator + classic)
 
         expect(Zip::File).not_to receive(:open_buffer)
 
@@ -529,17 +581,61 @@ describe ProductBuilds::UnpackSiteService do
         expect(site_keys).to be_empty
       end
 
-      it "rejects an archive whose ZIP64 locator sits before the ZIP64 record" do
-        base = zip_bytes({ "index.html" => "<html></html>" }).b
-        eocd_at = base.rindex(described_class::EOCD_SIGNATURE)
-        cdir_offset = base[eocd_at + 16, 4].unpack1("V")
-        tail = described_class::ZIP64_EOCD_LOCATOR_SIGNATURE + ("\0" * 16) + described_class::ZIP64_EOCD_SIGNATURE +
-               [44, 45, 45, 0, 0, 1, 1, 0, cdir_offset].pack("Q<vvVVQ<Q<Q<Q<")
-        s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: base[0, eocd_at + 20] + [tail.bytesize].pack("v") + tail)
-        expect(ErrorNotifier).to receive(:notify).with(an_instance_of(TypeError))
+      it "checks the full ZIP64 record size when a long comment puts the record outside the search window" do
+        stub_const("ProductBuilds::UnpackSiteService::ARCHIVE_METADATA_BYTE_BUDGET", 128)
+        bytes = zip_bytes({ "index.html" => "<html></html>" }).b
+        eocd_at = bytes.rindex(described_class::EOCD_SIGNATURE)
+        size, offset = bytes[eocd_at + 12, 8].unpack("VV")
+        extra = "x" * (described_class::ARCHIVE_METADATA_BYTE_BUDGET - described_class::ZIP64_EOCD_FIXED_SIZE + 1)
+        record = described_class::ZIP64_EOCD_SIGNATURE + [44 + extra.bytesize, 45, 45, 0, 0, 1, 1, size, offset].pack("Q<vvVVQ<Q<Q<Q<") + extra
+        locator = described_class::ZIP64_EOCD_LOCATOR_SIGNATURE + [0, eocd_at, 1].pack("VQ<V")
+        comment = "z" * described_class::MAX_ZIP_COMMENT_SIZE
+        classic = bytes[eocd_at, 16] + [0xFFFFFFFF, comment.bytesize].pack("Vv") + comment
+        s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: bytes[0, eocd_at] + record + locator + classic)
+
+        expect(Zip::File).not_to receive(:open_buffer)
+        expect { described_class.perform(build) }.to raise_error(described_class::UnpackError, /could not be read/)
+        expect(site_keys).to be_empty
+      end
+
+      it "rejects an archive whose ZIP64 record is cut short by its locator" do
+        bytes = zip_bytes({ "index.html" => "<html></html>" }).b
+        eocd_at = bytes.rindex(described_class::EOCD_SIGNATURE)
+        short_record = described_class::ZIP64_EOCD_SIGNATURE + ("\0" * 20)
+        locator = described_class::ZIP64_EOCD_LOCATOR_SIGNATURE + [0, eocd_at, 1].pack("VQ<V")
+        classic = bytes[eocd_at..].dup
+        classic[16, 4] = [0xFFFFFFFF].pack("V")
+        s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: bytes[0, eocd_at] + short_record + locator + classic)
+        expect(ErrorNotifier).not_to receive(:notify)
 
         expect { described_class.perform(build) }.to raise_error(described_class::UnpackError, /could not be read/)
         expect(build.reload.site_unpack_error).to match(/could not be read/)
+      end
+
+      it "unpacks a zip that carries a ./ folder entry" do
+        upload_zip({ "./" => "", "index.html" => "<html></html>" })
+
+        described_class.perform(build)
+
+        expect(site_keys).to eq(["#{site_prefix}/index.html"])
+      end
+
+      it "unpacks a zip whose directory keeps a local header offset in its ZIP64 extra block" do
+        # rubyzip writes both sizes into a ZIP64 block; the offset of the first local header, 0, is
+        # appended to that same block and the record's own offset becomes the marker.
+        bytes = with_central_extra(zip_bytes({ "index.html" => "<html></html>" }), [0].pack("Q<"))
+        eocd_at = bytes.rindex(described_class::EOCD_SIGNATURE)
+        record = bytes[eocd_at + 16, 4].unpack1("V")
+        name_length = bytes[record + 28, 2].unpack1("v")
+        block = record + described_class::CENTRAL_DIRECTORY_ENTRY_FIXED_SIZE + name_length
+        expect(bytes[block, 4].unpack("vv")).to eq([described_class::ZIP64_EXTRA_FIELD_ID, 16])
+        bytes[block + 2, 2] = [24].pack("v")
+        bytes[record + described_class::CENTRAL_LOCAL_HEADER_OFFSET_FIELD, 4] = [0xFFFFFFFF].pack("V")
+        s3.put_object(bucket: S3_BUCKET, key: build.storage_key, body: bytes)
+
+        described_class.perform(build)
+
+        expect(site_keys).to eq(["#{site_prefix}/index.html"])
       end
 
       it "rejects an archive whose last directory record runs past the end of the file" do
@@ -571,6 +667,7 @@ describe ProductBuilds::UnpackSiteService do
       end
 
       it "deletes the files it already copied when a later entry cannot be decompressed" do
+        deny_s3_deletes_except_by_s3_deleter
         upload_zip({ "index.html" => "<html></html>", "assets/app.js" => "A" * 4096 }, corrupt_entry: 1)
 
         expect { described_class.perform(build) }.to raise_error(described_class::UnpackError, /could not be read/)

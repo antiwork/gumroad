@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { Editor } from "@tiptap/core";
+import { EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -307,5 +308,43 @@ describe("Insert image picker", () => {
     });
     await waitFor(() => expect(valueWrites).toEqual([""]));
     expect(uploaded).toEqual([]);
+  });
+});
+
+describe("Image alt text", () => {
+  const mount = (content: string) => {
+    const instance = new Editor({ editable: false, extensions: [StarterKit, Image], content });
+    editor = instance;
+    render(<EditorContent editor={instance} />);
+    const img = document.querySelector<HTMLImageElement>(".ProseMirror img");
+    if (!img) throw new Error("image did not mount");
+    return { instance, img };
+  };
+
+  it("keeps the alt text on an image parsed from a description and renders it", () => {
+    const { instance, img } = mount(
+      '<figure><img src="https://example.com/abc.png" alt="A sample chart"><p class="figcaption"></p></figure>',
+    );
+    expect(img.getAttribute("alt")).toBe("A sample chart");
+    expect(instance.getHTML()).toContain('alt="A sample chart"');
+  });
+
+  it("keeps the alt text on a linked image", () => {
+    const { img } = mount(
+      '<figure><a href="https://example.com"><img src="https://example.com/abc.png" alt="Linked chart"></a><p class="figcaption"></p></figure>',
+    );
+    expect(img.getAttribute("alt")).toBe("Linked chart");
+    expect(img.closest("a")?.getAttribute("href")).toBe("https://example.com/");
+  });
+
+  it("keeps an empty alt attribute and leaves an image without one without an alt attribute", () => {
+    const empty = mount('<figure><img src="https://example.com/abc.png" alt=""><p class="figcaption"></p></figure>');
+    expect(empty.img.getAttribute("alt")).toBe("");
+    cleanup();
+    editor?.destroy();
+    editor = null;
+
+    const absent = mount('<figure><img src="https://example.com/abc.png"><p class="figcaption"></p></figure>');
+    expect(absent.img.hasAttribute("alt")).toBe(false);
   });
 });

@@ -148,6 +148,15 @@ describe StripeChargeProcessor, :vcr do
       it "returns nil" do
         expect(subject.get_chargeable_for_params({}, nil)).to be(nil)
       end
+
+      # A forged request sends `stripe_token[]=x` (Array) or `product_permalink[a]=b` (Parameters),
+      # which used to reach `Stripe::Token.retrieve` / `Link.find_by` and raise TypeError.
+      it "ignores a non-scalar stripe_token, stripe_payment_method_id or product_permalink" do
+        expect(subject.get_chargeable_for_params({ stripe_token: ["tok_x"] }, nil)).to be(nil)
+        expect(subject.get_chargeable_for_params({ stripe_token: { "a" => "b" } }, nil)).to be(nil)
+        expect(subject.get_chargeable_for_params({ stripe_payment_method_id: ["pm_x"] }, nil)).to be(nil)
+        expect(subject.get_chargeable_for_params({ stripe_payment_method_id: "pm_x", product_permalink: { "a" => "b" } }, nil)).to be_a(StripeChargeablePaymentMethod)
+      end
     end
 
     context "with Stripe token" do

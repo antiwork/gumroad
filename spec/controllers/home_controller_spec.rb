@@ -5,8 +5,6 @@ require "spec_helper"
 describe HomeController do
   render_views
 
-  before { allow(GithubStarsController).to receive(:cached_count).and_return(1234) }
-
   describe "GET about" do
     it "names the footer's newsletter controls and social links" do
       get :about
@@ -160,6 +158,80 @@ describe HomeController do
         get :sell_3d
 
         expect(response.headers["Cache-Control"].to_s).not_to include("public")
+      end
+    end
+  end
+
+  describe "GET alternative" do
+    it "shows what creators can sell and how fans find them on Patreon" do
+      Feature.activate(:alternative_pages)
+      get :alternative, params: { competitor: "patreon" }
+
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("#comparison table").text).to include("Memberships and one-time purchases", "Explore")
+      expect(document.at_css("h1").text).not_to include("more than memberships")
+      expect(controller.send(:page_title)).not_to include("more than memberships")
+    end
+
+    it "shows the payment deadline and links to the Lemon Squeezy migration guide" do
+      Feature.activate(:alternative_pages)
+      get :alternative, params: { competitor: "lemon-squeezy" }
+
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("h1").parent.text).to include("March 31, 2027")
+      expect(document.at_css('a[href="https://docs.lemonsqueezy.com/migration"]')).to be_present
+    end
+
+    { "lemon-squeezy" => "Lemon Squeezy", "patreon" => "Patreon" }.each do |slug, name|
+      context "for #{name}" do
+        context "when the alternative_pages flag is off" do
+          it "returns 404" do
+            expect { get :alternative, params: { competitor: slug } }.to raise_error(ActionController::RoutingError)
+          end
+
+          it "returns 404 for a signed-in user" do
+            sign_in create(:user)
+
+            expect { get :alternative, params: { competitor: slug } }.to raise_error(ActionController::RoutingError)
+          end
+
+          it "renders for a user the flag is on for" do
+            user = create(:user)
+            Feature.activate_user(:alternative_pages, user)
+            sign_in user
+
+            get :alternative, params: { competitor: slug }
+
+            expect(response).to be_successful
+          end
+        end
+
+        context "when the alternative_pages flag is on" do
+          before { Feature.activate(:alternative_pages) }
+
+          it "renders the comparison with its meta tags and a link to sign up" do
+            get :alternative, params: { competitor: slug }
+
+            expect(response).to be_successful
+            expect(response).to render_template("home/alternatives/#{slug.underscore}")
+            expect(controller.send(:page_title)).to eq(HomeController::ALTERNATIVES.fetch(slug)[:title])
+            expect(assigns(:hide_layouts)).to be(true)
+
+            document = Nokogiri::HTML(response.body)
+            expect(document.at_css("h1").text).to include(name)
+            expect(document.at_css("#comparison table").text).to include("Gumroad", name)
+            expect(document.at_css(%(link[rel="canonical"]))["href"]).to eq(alternative_url(competitor: slug))
+            expect(document.css(%(a[href="#{signup_path}"])).map { _1.text.squish }).to include("Start selling")
+            expect(document.css(%(a[href="#{features_path}"])).map { _1.text.squish }).to include("See all features")
+            expect(response.body).not_to include("&lt;a href")
+          end
+
+          it "is not marked cacheable by a shared cache" do
+            get :alternative, params: { competitor: slug }
+
+            expect(response.headers["Cache-Control"].to_s).not_to include("public")
+          end
+        end
       end
     end
   end

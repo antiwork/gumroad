@@ -22,6 +22,7 @@ class StripeConnectAccountLinker
   def link
     result = ApplicationRecord.connected_to(role: :writing) { @owner.with_lock { link_under_lock } }
     enqueue_retired_account_check
+    enqueue_connected_domain_registration if result == :linked
     result
   end
 
@@ -65,6 +66,16 @@ class StripeConnectAccountLinker
         @retired_at = predecessor.deleted_at
       end
       :linked
+    end
+
+    # The Connect account is now committed, so register the checkout hosts on that account
+    # asynchronously. Existing accounts are not backfilled by this change.
+    def enqueue_connected_domain_registration
+      return if @owner.subdomain.blank?
+
+      CreateStripeApplePayDomainWorker.perform_async(@owner.id)
+    rescue Redis::BaseError, RedisClient::Error => e
+      ErrorNotifier.notify(e)
     end
 
     # After the transaction above commits — a read inside it is pinned to that transaction's snapshot —

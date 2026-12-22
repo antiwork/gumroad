@@ -50,7 +50,7 @@
     "libphonenumber-js": "^1.12.23",
     "lodash-es": "^4.17.22",
     "lowlight": "^3.0.0",
-    "pdfjs-dist": "4.5.136",
+    "pdfjs-dist": "4.10.38",
     "react": "^18.1.0",
     "react-day-picker": "^9.11.1",
     "react-dom": "^18.1.0",
@@ -99,7 +99,7 @@
     "typescript": "~6.0",
     "typescript-eslint": "^8.0.0",
     "unplugin-auto-import": "^19.0.0",
-    "vite": "^8.3.4",
+    "vite": "^8.3.7",
     "vite-plugin-ruby": "^5.2.5",
     "vitest": "^4.1.8"
   },

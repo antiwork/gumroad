@@ -150,6 +150,16 @@ describe LibraryController, :vcr, type: :controller, inertia: true do
         expect(analytics.values.first[:analytics][:facebook_pixel_id]).to eq("1234567890")
       end
 
+      it "shows the receipt without seller analytics when the product has no creator" do
+        purchase = create(:free_purchase, purchaser: user)
+        purchase.link.update_column(:user_id, nil)
+
+        get :index, params: { purchase_id: purchase.external_id }
+
+        expect(inertia.props[:receipt_purchases]).to contain_exactly(include(id: purchase.external_id))
+        expect(inertia.props[:purchase_analytics]).to eq({})
+      end
+
       it "excludes purchases whose seller has no third-party analytics configured" do
         purchase = create(:free_purchase, purchaser: user, link: create(:product))
 

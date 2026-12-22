@@ -662,7 +662,8 @@ const ProductEditPage = (props: Props) => {
   const [richContentIdMappings, setRichContentIdMappings] = React.useState<Record<string, string>>({});
   const [fileIdMappings, setFileIdMappings] = React.useState<Record<string, string>>({});
   // Every file the server has stored for this product: the loaded ones and each file a save sent,
-  // under the id the save mapped it to. Append-only: a second copy of a library file maps the same id.
+  // under the id the save mapped it to, less the ones a save deleted. A second copy of a library file
+  // maps the same id.
   const storedFileIdsRef = React.useRef(new Set(props.product.files.map((file) => file.id)));
   const [richContentRemovedFileEmbedIds, setRichContentRemovedFileEmbedIds] = React.useState<Record<string, string[]>>(
     {},
@@ -751,6 +752,7 @@ const ProductEditPage = (props: Props) => {
       setSaving(true);
       const response = await saveProduct(props.unique_permalink, props.id, productSent, currencyType, {
         keepAllFiles: conflictResolution?.choice === "keep_version",
+        storedFileIds: storedFileIdsRef.current,
         lastSavedCustomPermalink: lastSavedProductRef.current.custom_permalink,
         lastSavedCustomizablePrice: lastSavedProductRef.current.customizable_price,
         lastSavedPriceCents: lastSavedProductRef.current.price_cents,
@@ -767,15 +769,17 @@ const ProductEditPage = (props: Props) => {
       });
       saved = true;
       setInstallmentPlanClearConflict(null);
-      // The version pages the seller chose to keep were never loaded into this
-      // editor session (the shared-content flag hid them), so the in-memory
-      // state can't render the outcome. Reload to pick up the kept content.
-      if (conflictResolution?.choice === "keep_version") {
-        if (response.file_deletions_skipped && sentRemovedFileIds.size > 0)
-          storeSkippedFileRemovals(props.id, {
-            fileIds: [...sentRemovedFileIds],
-            editorRevision: response.editor_revision ?? null,
-          });
+      const keepVersion = conflictResolution?.choice === "keep_version";
+      if (
+        (keepVersion || response.kept_newer_content) &&
+        response.file_deletions_skipped &&
+        sentRemovedFileIds.size > 0
+      )
+        storeSkippedFileRemovals(props.id, {
+          fileIds: [...sentRemovedFileIds],
+          editorRevision: response.editor_revision ?? null,
+        });
+      if (keepVersion) {
         // Leave Save disabled until the page is gone, so a second click cannot save again.
         setReloadRequired("Your changes were saved. Reloading the page to show them.");
         setReloadModalOpen(true);
@@ -837,8 +841,18 @@ const ProductEditPage = (props: Props) => {
       });
       setFileIdMappings((previous) => ({ ...previous, ...response.file_id_mappings }));
       // A file the save named by an id this product already has is kept without a mapping.
-      for (const file of filesSentBySave(productSent))
-        storedFileIdsRef.current.add(response.file_id_mappings?.[file.id] ?? file.id);
+      const sentStampSettings = new Map<string, boolean>();
+      for (const file of filesSentBySave(productSent)) {
+        const id = response.file_id_mappings?.[file.id] ?? file.id;
+        storedFileIdsRef.current.add(id);
+        if (file.pdf_stamp_changed) sentStampSettings.set(id, file.pdf_stamp_enabled);
+      }
+      // The rows this save deleted are gone. A file restored (undo) while it ran is stored anew by the
+      // next save, so that save must send its stamp setting like a new upload's.
+      const keptFileIds = new Set(
+        productSent.files.filter((file) => file.status.type !== "removed").map((file) => file.id),
+      );
+      for (const id of spentFileIds) if (!keptFileIds.has(id)) storedFileIdsRef.current.delete(id);
       setRichContentRemovedFileEmbedIds(response.rich_content_removed_file_embed_ids ?? {});
       updateProduct((current) => {
         applyCanonicalIds(current, response, sentPagesById);
@@ -864,6 +878,11 @@ const ProductEditPage = (props: Props) => {
         // The marker this request carried is spent. A description edited while
         // the save was in flight was not part of it, so its marker stays.
         if (current.description === productSent.description) current.description_changed = false;
+        if (sentStampSettings.size > 0) {
+          current.files = current.files.map((file) =>
+            sentStampSettings.get(file.id) === file.pdf_stamp_enabled ? { ...file, pdf_stamp_changed: false } : file,
+          );
+        }
       });
 
       const sentPages = allScopedRichContentPages(productSent).map(({ page }) => page);
@@ -885,28 +904,27 @@ const ProductEditPage = (props: Props) => {
               unsentUploadCount > 0 ? ` Add ${unsentUploadCount === 1 ? "it" : "them"} to a page, then save again.` : ""
             }`
           : null;
+      const contentUpdated = sharedContentUpdated || contentUpdatedVariantIds.length > 0;
+      const offerContentUpdateEmail = !response.warning_message && props.successful_sales_count > 0 && contentUpdated;
+      if (offerContentUpdateEmail) {
+        const uniquePermalinkOrVariantIds = productSent.has_same_rich_content_for_all_variants
+          ? [props.unique_permalink]
+          : contentUpdatedVariantIds.map((id) => response.variant_id_mappings?.[id] ?? id);
+        setContentUpdates({ uniquePermalinkOrVariantIds });
+      }
+      if (response.kept_newer_content) {
+        // The seller may have typed while this request ran. Let them copy those edits before reloading.
+        const notice = uploadNote
+          ? "We kept newer content from another tab."
+          : "We saved your changes and kept newer content from another tab.";
+        setReloadRequired([notice, uploadNote, response.warning_message].filter(Boolean).join(" "));
+        setReloadModalOpen(true);
+        return false;
+      }
       if (response.warning_message)
         showAlert(uploadNote ? `${uploadNote} ${response.warning_message}` : response.warning_message, "warning");
-      else {
-        const contentUpdated = sharedContentUpdated || contentUpdatedVariantIds.length > 0;
-        const offerContentUpdateEmail = props.successful_sales_count > 0 && contentUpdated;
-
-        if (offerContentUpdateEmail) {
-          const uniquePermalinkOrVariantIds = productSent.has_same_rich_content_for_all_variants
-            ? [props.unique_permalink]
-            : // Report canonical ids for variants created by this very save.
-              contentUpdatedVariantIds.map((id) => response.variant_id_mappings?.[id] ?? id);
-
-          setContentUpdates({
-            uniquePermalinkOrVariantIds,
-          });
-        }
-        if (uploadNote) {
-          showAlert(uploadNote, "warning");
-        } else if (!offerContentUpdateEmail) {
-          showAlert("Changes saved!", "success");
-        }
-      }
+      else if (uploadNote) showAlert(uploadNote, "warning");
+      else if (!offerContentUpdateEmail) showAlert("Changes saved!", "success");
     } catch (e) {
       if (e instanceof HiddenVariantContentConflictError) {
         setHiddenContentConflict(e.hiddenPages);
@@ -1041,6 +1059,8 @@ const ProductEditPage = (props: Props) => {
       fileIdMappings,
       richContentRemovedFileEmbedIds,
       deletedFileIds,
+      contentUpdates,
+      reloadRequired,
       webAppUploading,
       savedWaitlistEnabled,
       discoverEligibility,
@@ -1252,7 +1272,7 @@ const ProductEditPage = (props: Props) => {
         {reloadRequired ? (
           <>
             <Modal
-              open={reloadModalOpen}
+              open={contentUpdates ? false : reloadModalOpen}
               onClose={() => setReloadModalOpen(false)}
               title="Reload the page to keep editing"
               footer={
@@ -1266,10 +1286,7 @@ const ProductEditPage = (props: Props) => {
             >
               <div className="flex flex-col gap-4">
                 <p>{reloadRequired}</p>
-                <p>
-                  Save is turned off on this page until you reload, because saving again could repeat changes. Copy
-                  anything you still need first — unsaved edits on this page are lost when you reload.
-                </p>
+                <p>Copy any unsaved edits you want to keep. You’ll lose them when you reload.</p>
               </div>
             </Modal>
             <Alert variant="danger" className="mx-4 mt-4 md:mx-8 md:mt-8">

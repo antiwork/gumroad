@@ -7,6 +7,12 @@ class LibraryPresenter
   PER_PAGE = 15
   private_constant :PER_PAGE
 
+  # A buyer with thousands of creators produced one `users.id IN (...)` list long enough
+  # that MySQL dropped the PRIMARY range scan and read the whole users table, timing out
+  # the library page. Short lists keep the PRIMARY lookup.
+  CREATOR_LOOKUP_BATCH_SIZE = 500
+  private_constant :CREATOR_LOOKUP_BATCH_SIZE
+
   # In-memory twins of the Subscription methods of the same names, over the subscription's purchases
   # sorted by id. "label facts" in library_presenter_spec pins each one to its Subscription original.
   LabelFacts = Struct.new(:subscription, :purchases) do
@@ -108,7 +114,7 @@ class LibraryPresenter
 
     purchases = logged_in_user.purchases.visible_in_library
       .by_external_ids(external_ids)
-      .includes(:subscription, :seller, link: { alive_third_party_analytics: [] })
+      .includes(:subscription, :seller, link: [:user, :alive_third_party_analytics])
     purchases = purchases.reject { |purchase| purchase.link.is_recurring_billing && purchase.subscription && !purchase.subscription.grant_access_to_product? }
     universal_analytics_user_ids = universal_analytics_user_ids(purchases.map { _1.link.user_id })
 
@@ -147,7 +153,7 @@ class LibraryPresenter
         like = "%#{ActiveRecord::Base.sanitize_sql_like(query)}%"
         # The creator term mirrors the byline: User#username falls back to external_id, so the
         # display name is name, else username, else that fallback.
-        scope = scope.joins(link: :user)
+        scope = scope.left_joins(link: :user)
           .where("links.name LIKE :like OR COALESCE(users.name, NULLIF(users.username, ''), users.external_id) LIKE :like", like:)
       end
 
@@ -194,7 +200,7 @@ class LibraryPresenter
         # download link or archive state.
         billing_only = subscriptions_only && !@content_card_ids.include?(purchase.id)
         product = purchase.link
-        product_seller_data[product.user.id] ||= product.user.username && {
+        product_seller_data[product.user_id] ||= product.user&.username && {
           name: product.user.name || product.user.username,
           profile_url: product.user.profile_url(recommended_by: "library"),
           avatar_url: product.user.avatar_url
@@ -202,7 +208,7 @@ class LibraryPresenter
         {
           product: {
             name: product.name,
-            creator: product_seller_data[product.user.id],
+            creator: product_seller_data[product.user_id],
             thumbnail_url: product.thumbnail_or_cover_url,
             preview_images: product.display_asset_previews.filter_map { _1.as_json if _1.image_url? },
             native_type: product.native_type,
@@ -400,7 +406,10 @@ class LibraryPresenter
     def creators_for_tab(cards, show_archived_only:, subscriptions_only:)
       scope = archive_partition(cards, show_archived_only:, subscriptions_only:)
       counts_by_user_id = scope.joins(:link).group("links.user_id").count
-      User.where(id: counts_by_user_id.keys).map do |creator|
+      creators = counts_by_user_id.keys.compact.sort.each_slice(CREATOR_LOOKUP_BATCH_SIZE).flat_map do |user_ids|
+        User.where(id: user_ids).select(:id, :external_id, :name, :username).to_a
+      end
+      creators.map do |creator|
         {
           id: creator.external_id,
           name: creator.name || creator.username || creator.external_id,
@@ -474,6 +483,8 @@ class LibraryPresenter
     end
 
     def third_party_analytics?(product, universal_analytics_user_ids)
+      return false unless product.user
+
       product.alive_third_party_analytics.any? { |a| a.location == "receipt" || a.location == "all" } ||
         universal_analytics_user_ids.include?(product.user_id)
     end

@@ -881,7 +881,7 @@ const FileEmbedNodeView = ({
               {file.is_pdf ? (
                 <Switch
                   checked={file.pdf_stamp_enabled}
-                  onChange={(e) => updateFile({ pdf_stamp_enabled: e.target.checked })}
+                  onChange={(e) => updateFile({ pdf_stamp_enabled: e.target.checked, pdf_stamp_changed: true })}
                   label={
                     <>
                       Stamp this PDF with buyer information{" "}
