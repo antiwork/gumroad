@@ -67,6 +67,21 @@ describe "Partner migration onboarding", type: :request do
     expect(PartnerMigrationImportJob).to have_enqueued_sidekiq_job(second.id)
   end
 
+  it "shows what a later batch skips and which names the seller already has" do
+    migration.claim!(seller, expected_code_digest: migration.code_digest)
+    create(:product, user: seller, name: "Unpublished Kit")
+    products, = PartnerMigration.normalize_products([{ external_product_id: "Texture Pack", name: "Texture Pack", price: 1500 }, { external_product_id: "draft-1", name: "Unpublished Kit", price: 500 }])
+    second, code = PartnerMigration.create_for!(oauth_application: partner_application, external_user_id: "ext-1", products:, batch: 2)
+    sign_in seller
+    get partner_migration_path(migration_code: code)
+    follow_redirect!
+
+    expect(response.body).to include("Move 1 product from", "1 product was in an earlier import and will be left out:", "Texture Pack", "1 product has the same name as a product you already have on Gumroad.")
+    claim
+
+    expect(PartnerMigrationImportJob).to have_enqueued_sidekiq_job(second.id)
+  end
+
   it "gives the login page the product count of every part" do
     products, = PartnerMigration.normalize_products([{ external_product_id: "sculpt-kit", name: "Sculpt Kit", price: 500 }])
     _second, code = PartnerMigration.create_for!(oauth_application: partner_application, external_user_id: "ext-1", products:, part: 2)

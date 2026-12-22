@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_04_000003) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_05_000001) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1816,10 +1816,11 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_04_000003) do
     t.integer "part", default: 1, null: false
     t.text "source_api_key"
     t.json "skipped_products"
+    t.integer "batch", default: 1, null: false
     t.index ["account_setup_token_digest"], name: "index_partner_migrations_on_account_setup_token_digest", unique: true
     t.index ["code_digest"], name: "index_partner_migrations_on_code_digest", unique: true
     t.index ["notified_at", "completed_at"], name: "index_partner_migrations_on_notified_at_and_completed_at"
-    t.index ["oauth_application_id", "external_user_id", "part"], name: "index_partner_migrations_on_application_external_user_and_part", unique: true
+    t.index ["oauth_application_id", "external_user_id", "batch", "part"], name: "index_partner_migrations_on_app_external_user_batch_and_part", unique: true
     t.index ["public_id"], name: "index_partner_migrations_on_public_id", unique: true
     t.index ["status", "updated_at"], name: "index_partner_migrations_on_status_and_updated_at"
     t.index ["user_id"], name: "index_partner_migrations_on_user_id"

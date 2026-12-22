@@ -1,0 +1,11 @@
+<div class="flex flex-col gap-1">
+  <p><%= title %></p>
+  <ul class="m-0 flex list-disc flex-col gap-1 pl-6">
+    <% items.first(PartnerMigration::CONFIRMATION_PREVIEW_SIZE).each do |item| %>
+      <li><%= item %></li>
+    <% end %>
+  </ul>
+  <% if items.size > PartnerMigration::CONFIRMATION_PREVIEW_SIZE %>
+    <p>and <%= items.size - PartnerMigration::CONFIRMATION_PREVIEW_SIZE %> more</p>
+  <% end %>
+</div>
