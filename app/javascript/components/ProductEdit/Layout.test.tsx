@@ -637,6 +637,10 @@ describe("ProductEdit Layout under-18 banner", () => {
     expect(
       screen.getByText(/cannot verify a seller under 18 in your country, even with a legal guardian/u),
     ).toBeTruthy();
+    expect(
+      screen.getByText(/customers cannot buy them until you turn 18 and complete your payout verification/u),
+    ).toBeTruthy();
+    expect(screen.queryByText(/take orders/u)).toBeNull();
     expect(screen.getByRole("link", { name: "Review your payout setup" }).getAttribute("href")).toBe(
       "/settings/payments",
     );
