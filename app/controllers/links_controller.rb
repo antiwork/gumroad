@@ -1155,8 +1155,146 @@ class LinksController < ApplicationController
       @_product_permitted_params ||= begin
         permitted = params.permit(policy(@product).product_permitted_attributes)
         permitted.delete(:custom_html) unless Feature.active?(:custom_html_pages, @product.user)
-        permitted
+        sanitize_product_param_shapes!(permitted)
       end
+    end
+
+    # Keys whose permitted value must be a list of objects. A form post sends
+    # `file_attributes[0][name]=...` as a numeric-keyed hash, which strong
+    # parameters keep as ActionController::Parameters; every caller of these
+    # keys then called Array methods on it (Sentry GUMROAD-2GS: `.map` on
+    # Parameters in #update_removed_file_attributes). Fold a numeric-keyed
+    # mapping into a list, wrap a lone object, and drop non-object entries.
+    PRODUCT_OBJECT_LIST_KEYS = %i[
+      file_attributes custom_attributes public_files files variants rich_content
+      availabilities weekly_availability_rules shipping_destinations
+    ].freeze
+    # Keys whose permitted value must be one object, never a list.
+    PRODUCT_OBJECT_KEYS = %i[refund_policy installment_plan call_limitation_info].freeze
+
+    def sanitize_product_param_shapes!(permitted)
+      PRODUCT_OBJECT_LIST_KEYS.each do |key|
+        next unless permitted.key?(key)
+        permitted[key] = fold_object_list_param(permitted[key])
+      end
+      permitted[:rich_content].each { |page| sanitize_rich_content_page_shape!(page) } if permitted[:rich_content].is_a?(Array)
+      sanitize_variant_shapes!(permitted[:variants]) if permitted[:variants].is_a?(Array)
+      sanitize_public_file_shapes!(permitted[:public_files]) if permitted[:public_files].is_a?(Array)
+      PRODUCT_OBJECT_KEYS.each do |key|
+        next unless permitted.key?(key)
+        value = permitted[key]
+        next if object_param?(value)
+        raise Link::LinkInvalid, "#{key.to_s.humanize} must be sent as an object."
+      end
+      sanitize_integrations_shape!(permitted)
+      sanitize_cancellation_discount_shape!(permitted)
+      sanitize_provenance_version_shape!(permitted)
+      if permitted.key?(:taxonomy_attribute_values) && !object_param?(permitted[:taxonomy_attribute_values])
+        permitted.delete(:taxonomy_attribute_values)
+      end
+      permitted
+    end
+
+    def fold_object_list_param(value)
+      return value.select { |entry| entry.respond_to?(:key?) } if value.is_a?(Array)
+      return [] unless value.respond_to?(:key?)
+      return [] if value.empty?
+      if keyed_param_mapping?(value)
+        value.keys.sort_by(&:to_i).filter_map { |key| entry = value[key]; entry if entry.respond_to?(:key?) }
+      else
+        [value]
+      end
+    end
+
+    # A permitted hash whose keys are all numeric strings ("0", "1", ...):
+    # the shape a form-encoded list takes after Rack parses it.
+    def keyed_param_mapping?(value)
+      return false if value.is_a?(Array)
+      return false unless value.respond_to?(:key?) && value.present?
+      value.keys.all? { |key| key.to_s.match?(/\A\d+\z/) }
+    end
+
+    # A permitted nested object: hash-like, not a list, not a numeric-keyed mapping.
+    def object_param?(value)
+      value.respond_to?(:key?) && !value.is_a?(Array) && !keyed_param_mapping?(value)
+    end
+
+    def sanitize_rich_content_page_shape!(page)
+      return unless page.respond_to?(:key?)
+      return unless page.key?(:description)
+      page.delete(:description) unless object_param?(page[:description])
+    end
+
+    def sanitize_variant_shapes!(variants)
+      variants.each do |variant|
+        next unless variant.respond_to?(:key?)
+        variant.delete(:integrations) unless object_param?(variant[:integrations]) || variant[:integrations].nil?
+        if variant.key?(:rich_content)
+          variant[:rich_content] = fold_object_list_param(variant[:rich_content])
+          variant[:rich_content].each { |page| sanitize_rich_content_page_shape!(page) }
+        end
+        next unless variant.key?(:recurrence_price_values)
+        recurrence_values = variant[:recurrence_price_values]
+        malformed = !object_param?(recurrence_values) ||
+          (recurrence_values.respond_to?(:values) && recurrence_values.values.any? { |entry| !object_param?(entry) })
+        variant.delete(:recurrence_price_values) if malformed
+      end
+    end
+
+    def sanitize_public_file_shapes!(public_files)
+      public_files.each do |entry|
+        next unless entry.respond_to?(:key?)
+        entry.delete(:status) if entry.key?(:status) && !object_param?(entry[:status])
+      end
+    end
+
+    # `integrations` must be one object keyed by provider name. Each provider
+    # value must be a non-empty object; a blank one reached
+    # SaveIntegrationsService as `assign_attributes()` with no arguments and
+    # raised ArgumentError. A provider whose integration_details is not an
+    # object is dropped down to its connection settings (or removed).
+    def sanitize_integrations_shape!(permitted)
+      return unless permitted.key?(:integrations)
+      value = permitted[:integrations]
+      raise Link::LinkInvalid, "Integrations must be sent as an object." unless object_param?(value) || value.respond_to?(:key?) && value.empty?
+      value.keys.each do |name|
+        provider = value[name]
+        unless object_param?(provider) && provider.present?
+          value.delete(name)
+          next
+        end
+        if provider.key?(:integration_details)
+          details = provider[:integration_details]
+          provider.delete(:integration_details) unless object_param?(details) && details.present?
+        end
+        value.delete(name) if provider.empty?
+      end
+    end
+
+    def sanitize_cancellation_discount_shape!(permitted)
+      return unless permitted.key?(:cancellation_discount)
+      value = permitted[:cancellation_discount]
+      unless object_param?(value)
+        raise Link::LinkInvalid, "Cancellation discount must be sent as an object."
+      end
+      return unless value.key?(:discount)
+      discount = value[:discount]
+      unless object_param?(discount) && discount.present?
+        raise Link::LinkInvalid, "Cancellation discount must be sent as an object."
+      end
+    end
+
+    # Only one integer version marker: the raw `true`/hash form reached `.to_i`
+    # and raised NoMethodError in the provenance and conflict-log paths.
+    def sanitize_provenance_version_shape!(permitted)
+      return unless permitted.key?(:rich_content_provenance_version)
+      value = permitted[:rich_content_provenance_version]
+      permitted[:rich_content_provenance_version] =
+        case value
+        when Integer then value
+        when String then value.match?(/\A\d+\z/) ? value.to_i : 0
+        else 0
+        end
     end
 
     # Blank custom_permalink / description is unspecified unless marked a
@@ -1864,6 +2002,7 @@ class LinksController < ApplicationController
         product_pages = product_permitted_params[:rich_content]
         ids = product_pages.is_a?(Array) ? product_pages.map { _1[:id] } : []
         (product_permitted_params[:variants] || []).each do |variant|
+          next unless variant.respond_to?(:key?)
           variant_pages = variant[:rich_content]
           ids.concat(variant_pages.map { _1[:id] }) if variant_pages.is_a?(Array)
         end
@@ -1881,13 +2020,16 @@ class LinksController < ApplicationController
       @_payload_page_descriptions ||= begin
         pages = params[:rich_content].is_a?(Array) ? params[:rich_content].to_a : []
         (params[:variants].is_a?(Array) ? params[:variants] : []).each do |variant|
+          next unless variant.respond_to?(:key?)
           pages.concat(variant[:rich_content].to_a) if variant[:rich_content].is_a?(Array)
         end
         known_page_ids = (@product.alive_rich_contents.map(&:external_id) +
           @product.current_base_variants.flat_map { |variant| variant.alive_rich_contents.map(&:external_id) }).to_set
         pages.filter_map do |page|
+          next unless page.respond_to?(:key?)
           next if page[:id].present? && known_page_ids.include?(page[:id])
-          page[:description].present? ? page[:description][:content].as_json : nil
+          description = page[:description]
+          description.respond_to?(:key?) ? description[:content].as_json : nil
         end
       end
     end
@@ -1913,6 +2055,7 @@ class LinksController < ApplicationController
     def snapshot_pages_params
       pages = params[:rich_content].is_a?(Array) ? params[:rich_content].to_a : []
       (params[:variants].is_a?(Array) ? params[:variants] : []).each do |variant|
+        next unless variant.respond_to?(:key?)
         pages.concat(variant[:rich_content].to_a) if variant[:rich_content].is_a?(Array)
       end
       pages.filter_map { |page| { id: page[:id], updated_at: page[:updated_at] } if page.is_a?(ActionController::Parameters) || page.is_a?(Hash) }
@@ -1953,7 +2096,7 @@ class LinksController < ApplicationController
 
     def submitted_page_count
       count = params[:rich_content].is_a?(Array) ? params[:rich_content].size : 0
-      count + (params[:variants].is_a?(Array) ? params[:variants].sum { |variant| variant[:rich_content].is_a?(Array) ? variant[:rich_content].size : 0 } : 0)
+      count + (params[:variants].is_a?(Array) ? params[:variants].sum { |variant| variant.respond_to?(:key?) && variant[:rich_content].is_a?(Array) ? variant[:rich_content].size : 0 } : 0)
     end
 
     # Named-but-unapplied deletions look like a real 200 to the seller. After
@@ -2170,7 +2313,7 @@ class LinksController < ApplicationController
     end
 
     def rich_content_provenance_aware_request?
-      params[:rich_content_provenance_version].to_i >= 1
+      params[:rich_content_provenance_version].to_s.to_i >= 1
     end
 
     def submitted_rich_content_page_references
