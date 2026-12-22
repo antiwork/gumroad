@@ -55,7 +55,7 @@ class Purchase
     # refunding_user_id can't be enforced from console, in which case it will be nil
     #
     # * amount - the amount to refund (out of `Purchase#price_cents`, VAT-exclusive). VAT will be refunded proportinally to this amount.
-    def refund_and_save!(refunding_user_id, amount_cents: nil, is_for_fraud: false, reason: nil, block_job_id: nil)
+    def refund_and_save!(refunding_user_id, amount_cents: nil, is_for_fraud: false, reason: nil, block_job_id: nil, paypal_request_id: nil)
       @refund_refused = false
 
       if stripe_transaction_id.blank? || stripe_refunded || amount_refundable_cents <= 0
@@ -160,6 +160,7 @@ class Purchase
                                                 paypal_order_purchase_unit_refund:,
                                                 is_for_fraud:,
                                                 purchase: self,
+                                                **(paypal_request_id ? { paypal_request_id: } : {}),
                                                 # Presentment refunds book a pinned canonical amount, so only USD ones may be resized.
                                                 cap_to_unrefunded_amount: is_part_of_combined_charge? && presentment_refund.nil?)
         logger.info("Refunding purchase: #{id} completed with ID: #{charge_refund.id}, Flow of Funds: #{charge_refund.flow_of_funds.to_h}")
@@ -575,8 +576,8 @@ class Purchase
     block_buyer!(blocking_user_id: refunding_user_id)
   end
 
-  def refund_for_fraud!(refunding_user_id, skip_already_refunded: false, block_job_id: nil)
-    result = refund_and_save!(refunding_user_id, is_for_fraud: true, block_job_id:)
+  def refund_for_fraud!(refunding_user_id, skip_already_refunded: false, block_job_id: nil, paypal_request_id: nil)
+    result = refund_and_save!(refunding_user_id, is_for_fraud: true, block_job_id:, paypal_request_id:)
     return false if result == false
     # refund_and_save! returns nil (not false) when there is nothing left to refund:
     # already refunded, no processor transaction, or nothing refundable. Bulk callers

@@ -37,22 +37,26 @@ class RefundPurchaseForFraudWorker
 
   def perform(purchase_id, admin_user_id, block_buyers = false)
     purchase = Purchase.find(purchase_id)
+    refusal_key = "paypal-fraud-refusal-#{jid}" if jid && purchase.paypal_charge_processor?
+    if refusal_key && purchase.comments.exists?(idempotency_key: refusal_key)
+      BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, jid) if block_buyers
+      return
+    end
 
-    if block_buyers
-      block_job_id = jid || SecureRandom.hex(12)
-      result = purchase.refund_for_fraud!(admin_user_id, skip_already_refunded: true, block_job_id:)
-      if result == true || (result.nil? && purchase.refunded_by_fraud_job?(block_job_id))
-        BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id)
-      end
-    else
-      result = purchase.refund_for_fraud!(admin_user_id, skip_already_refunded: true)
+    block_job_id = jid || SecureRandom.hex(12) if block_buyers
+    options = { skip_already_refunded: true }
+    options[:block_job_id] = block_job_id if block_buyers
+    options[:paypal_request_id] = "fraud-#{jid}" if jid && purchase.paypal_charge_processor?
+    result = purchase.refund_for_fraud!(admin_user_id, **options)
+    if block_buyers && (result == true || (result.nil? && purchase.refunded_by_fraud_job?(block_job_id)))
+      BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id)
     end
 
     # nil means there was nothing left to refund (already refunded elsewhere) — a
     # clean skip. false means the refund failed with a purchase error; raise so the
     # failure is visible in Sentry and Sidekiq retries it.
     if result == false
-      return record_paypal_refusal!(purchase, admin_user_id, block_job_id) if purchase.paypal_charge_processor? && purchase.refund_refused?
+      return record_paypal_refusal!(purchase, admin_user_id, block_job_id, refusal_key) if purchase.paypal_charge_processor? && purchase.refund_refused?
 
       raise "Bulk fraud refund failed for purchase #{purchase.external_id_numeric}: " \
             "#{purchase.errors.full_messages.presence&.to_sentence || "refund was not processed"}"
@@ -69,15 +73,21 @@ class RefundPurchaseForFraudWorker
   end
 
   private
-    # Blocks before noting: if either write fails the job retries, and the note must not repeat.
-    def record_paypal_refusal!(purchase, admin_user_id, block_job_id)
+    def record_paypal_refusal!(purchase, admin_user_id, block_job_id, refusal_key)
       reason = purchase.errors.full_messages.to_sentence
-      BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id) if block_job_id
-      purchase.comments.create!(
-        content: "Fraud refund not made: PayPal refused it and it will not be retried. " \
-                 "The buyer's money has to be returned in PayPal. Reason: #{reason}",
-        comment_type: Comment::COMMENT_TYPE_NOTE,
-        author_id: admin_user_id
-      )
+      # Commit both writes together. A retry must not undo a later support unblock.
+      purchase.reload.with_lock do
+        next if purchase.stripe_refunded?
+        next if refusal_key && purchase.comments.exists?(idempotency_key: refusal_key)
+
+        BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id) if block_job_id
+        purchase.comments.create!(
+          content: "Fraud refund not made: PayPal refused it and it will not be retried. " \
+                   "The buyer's money has to be returned in PayPal. Reason: #{reason}",
+          comment_type: Comment::COMMENT_TYPE_NOTE,
+          author_id: admin_user_id,
+          idempotency_key: refusal_key
+        )
+      end
     end
 end

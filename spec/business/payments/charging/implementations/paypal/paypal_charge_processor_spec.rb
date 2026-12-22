@@ -1787,6 +1787,32 @@ describe PaypalChargeProcessor, :vcr do
                           purchase:)
         end
 
+        it "replays a timed-out fraud refund after it consumes the last of the capture" do
+          requests = []
+          allow_any_instance_of(PaypalRestApi).to receive(:refund) do |_, **args|
+            requests << args
+            raise Net::ReadTimeout if requests.one?
+
+            OpenStruct.new(status_code: 200, result: OpenStruct.new(id: "REFUND_ID", status: "COMPLETED"))
+          end
+
+          refund = lambda do
+            subject.refund!(capture_id, amount_cents: 1427, merchant_account: gbp_merchant_account,
+                                        paypal_order_purchase_unit_refund: true, purchase:, paypal_request_id: "fraud-job")
+          end
+          expect { refund.call }.to raise_error(ChargeProcessorUnavailableError)
+          key = "paypal:refund:#{capture_id}:fraud-job"
+          $redis.expire(key, 60)
+          fake_order.purchase_units.first.payments.refunds <<
+            OpenStruct.new(id: "REFUND_ID", amount: OpenStruct.new(value: "10.59", currency_code: "GBP"))
+
+          expect(refund.call.id).to eq("REFUND_ID")
+          expect(requests.size).to eq(2)
+          expect(requests.first).to include(amount: 10.59, request_id: "fraud-job")
+          expect(requests.last).to eq(requests.first)
+          expect($redis.ttl(key)).to be > 45.days.to_i
+        end
+
         it "raises ChargeProcessorAlreadyRefundedError when the capture is fully exhausted" do
           fake_order.purchase_units.first.payments.refunds <<
             OpenStruct.new(id: "EXHAUSTING", amount: OpenStruct.new(value: "10.59", currency_code: "GBP"))
@@ -2652,7 +2678,7 @@ describe PaypalChargeProcessor, :vcr do
     # "your PayPal account lacks funds" upstream, so PayPal's specific issue code
     # must map to exactly that class and not the generic invalid-request error.
     def refund_error_response(name:, issue: "SOMETHING_ELSE")
-      double(result: double(name:, details: [double(issue:)]))
+      double(status_code: 422, result: double(name:, details: [double(issue:)]))
     end
 
     it "classifies REFUND_FAILED_INSUFFICIENT_FUNDS as an insufficient-funds error" do

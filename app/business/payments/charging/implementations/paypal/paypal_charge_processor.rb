@@ -851,9 +851,9 @@ class PaypalChargeProcessor
     ErrorNotifier.notify(e, capture_id: capture["id"], reason: "mismatched_capture_refund_failed")
   end
 
-  def refund!(charge_id, amount_cents: nil, merchant_account: nil, paypal_order_purchase_unit_refund: nil, purchase: nil, **_args)
+  def refund!(charge_id, amount_cents: nil, merchant_account: nil, paypal_order_purchase_unit_refund: nil, purchase: nil, paypal_request_id: nil, **_args)
     if paypal_order_purchase_unit_refund
-      refund_response = refund_order_purchase_unit!(charge_id, merchant_account, amount_cents, purchase:)
+      refund_response = refund_order_purchase_unit!(charge_id, merchant_account, amount_cents, purchase:, paypal_request_id:)
       PaypalOrderRefund.new(refund_response, charge_id)
     else
       if amount_cents.nil?
@@ -990,17 +990,32 @@ class PaypalChargeProcessor
                        payment_details: order_details)
     end
 
-    def refund_order_purchase_unit!(capture_id, merchant_account, amount_cents, purchase: nil)
+    def refund_order_purchase_unit!(capture_id, merchant_account, amount_cents, purchase:, paypal_request_id:)
       paypal_rest_api = PaypalRestApi.new
-      refund_amount_cents = refund_amount_in_merchant_currency_cents(paypal_rest_api, capture_id, amount_cents, merchant_account, purchase)
+      options = {}
+      if paypal_request_id
+        options[:request_id] = paypal_request_id
+        amount_key = "paypal:refund:#{capture_id}:#{paypal_request_id}" if purchase&.is_part_of_combined_charge?
+      end
+
+      # A timeout can empty a shared capture. Replay the original amount for the
+      # same job and keep it through PayPal's 45-day window from the last request.
+      saved_amount = $redis.get(amount_key) if amount_key
+      refund_amount_cents = saved_amount&.to_i || refund_amount_in_merchant_currency_cents(paypal_rest_api, capture_id, amount_cents, merchant_account, purchase)
       if amount_cents.present? && refund_amount_cents <= 0
         raise ChargeProcessorAlreadyRefundedError, "Capture #{capture_id} has no remaining balance to refund"
+      end
+      if amount_key
+        $redis.set(amount_key, refund_amount_cents, nx: true, ex: 46.days.to_i)
+        refund_amount_cents = Integer($redis.get(amount_key))
+        $redis.expire(amount_key, 46.days.to_i)
       end
 
       api_response = paypal_rest_api.refund(
         capture_id:,
         merchant_account:,
-        amount: self.class.formatted_amount_for_paypal(refund_amount_cents, merchant_account.currency)
+        amount: self.class.formatted_amount_for_paypal(refund_amount_cents, merchant_account.currency),
+        **options
       )
 
       self.class.log_paypal_api_response("Refund Order Purchase Unit", capture_id, api_response)
@@ -1159,6 +1174,9 @@ class PaypalChargeProcessor
     end
 
     def determine_refund_order_error(api_response)
+      status = api_response.status_code
+      return ChargeProcessorUnavailableError if status == 408 || status == 429 || (500..599).cover?(status)
+
       issue = api_response.result.details&.first&.issue
       if api_response.result.name == "INTERNAL_ERROR"
         ChargeProcessorUnavailableError

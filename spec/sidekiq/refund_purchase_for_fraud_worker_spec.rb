@@ -160,6 +160,33 @@ describe RefundPurchaseForFraudWorker do
       end
     end
 
+    it "does not repeat a refused refund or undo a support unblock on redelivery" do
+      purchase
+      worker = described_class.new
+      worker.jid = SecureRandom.hex(12)
+      expect(ChargeProcessor).to receive(:refund!).once.and_raise(ChargeProcessorInvalidRequestError.new("REFUND_NOT_ALLOWED"))
+      worker.perform(purchase.id, admin_user.id, true)
+      purchase.reload.unblock_buyer!
+
+      expect { worker.perform(purchase.id, admin_user.id, true) }.not_to change { purchase.comments.with_type_note.count }
+      expect(purchase.reload.blocked_by_email?).to be(false)
+    end
+
+    it "retries only the Radar enqueue if the refusal and block have committed" do
+      purchase
+      worker = described_class.new
+      worker.jid = SecureRandom.hex(12)
+      expect(ChargeProcessor).to receive(:refund!).once.and_raise(ChargeProcessorInvalidRequestError.new("REFUND_NOT_ALLOWED"))
+      allow(Radar::AddValueListItemJob).to receive(:perform_async).and_raise(Redis::CannotConnectError)
+
+      expect { worker.perform(purchase.id, admin_user.id, true) }.to raise_error(Redis::CannotConnectError)
+      block = PlatformBlock.active.email.find_by!(object_value: purchase.email)
+      allow(Radar::AddValueListItemJob).to receive(:perform_async).and_call_original
+      expect(Radar::AddValueListItemJob).to receive(:perform_async).with(block.id).once.and_call_original
+
+      expect { worker.perform(purchase.id, admin_user.id, true) }.not_to change { purchase.comments.with_type_note.count }
+    end
+
     it "notes the refusal without calling PayPal when the seller disconnected the account" do
       purchase
       paypal_account.delete_charge_processor_account!
@@ -177,6 +204,42 @@ describe RefundPurchaseForFraudWorker do
 
       expect { described_class.new.perform(purchase.id, admin_user.id, true) }
         .to change { purchase.reload.blocked_by_email? }.from(false).to(true)
+    end
+
+    { 408 => "REQUEST_TIMEOUT", 429 => "RATE_LIMIT_REACHED", 500 => "INTERNAL_SERVER_ERROR", 503 => "SERVICE_UNAVAILABLE" }.each do |status, name|
+      it "retries a PayPal HTTP #{status} response without recording a refusal" do
+        purchase
+        response = OpenStruct.new(status_code: status, result: OpenStruct.new(name:))
+        allow_any_instance_of(PaypalRestApi).to receive(:refund).and_return(response)
+        expect(ErrorNotifier).to receive(:notify).and_call_original
+
+        expect { described_class.new.perform(purchase.id, admin_user.id, true) }.to raise_error(/temporary problem/)
+        expect(purchase.comments.with_type_note).to be_empty
+        expect(purchase.reload.blocked_by_email?).to be(false)
+      end
+    end
+
+    it "reuses the PayPal request ID when retrying the same fraud refund" do
+      purchase
+      request_ids = []
+      http = instance_double(PayPal::PayPalHttpClient)
+      allow(PayPal::PayPalHttpClient).to receive(:new).and_return(http)
+      allow_any_instance_of(PaypalPartnerRestCredentials).to receive(:auth_token).and_return("Bearer test-token")
+      allow(http).to receive(:execute) do |request|
+        request_ids << request.headers.fetch("PayPal-Request-Id")
+        OpenStruct.new(status_code: 503, result: OpenStruct.new(name: "SERVICE_UNAVAILABLE"))
+      end
+      allow(ErrorNotifier).to receive(:notify)
+
+      worker = described_class.new
+      worker.jid = SecureRandom.hex(12)
+      2.times do
+        expect { worker.perform(purchase.id, admin_user.id, true) }.to raise_error(/temporary problem/)
+        travel 1.minute
+      end
+
+      expect(request_ids.size).to eq(2)
+      expect(request_ids.uniq).to eq(["fraud-#{worker.jid}"])
     end
 
     it "still retries when PayPal is unavailable" do
