@@ -207,6 +207,51 @@ describe RemoveDeletedFilesFromS3Job do
     expect(product_file.reload.is_transcoded_for_hls?).to be(true)
   end
 
+  it "deletes a file whose key holds a byte XML forbids one object at a time" do
+    product_file = create(:product_file, deleted_at: 26.hours.ago)
+    bad_key = "specs/\u0010bad.pdf"
+    allow_any_instance_of(ProductFile).to receive(:s3_key).and_return(bad_key)
+    job = described_class.new
+    allow(job).to receive(:delete_s3_objects!).and_call_original
+    client = Aws::S3::Client.new(stub_responses: true)
+    allow(job).to receive(:s3).and_return(Aws::S3::Resource.new(client:))
+
+    job.perform(described_class::MAX_DELETION_AGE_IN_DAYS, "ProductFile")
+
+    expect(product_file.reload.deleted_from_cdn_at).to be_present
+    expect(client.api_requests.map { _1[:operation_name] }).to eq([:delete_object])
+    expect(client.api_requests.first[:params]).to include(bucket: S3_BUCKET, key: bad_key)
+  end
+
+  it "removes the HLS files of a deleted video whose folder name holds a byte XML forbids" do
+    product_file = create(:streamable_video, is_transcoded_for_hls: true)
+    hls_dir = "/attachments/#{SecureRandom.hex}/\u0010A practical example/hls/"
+    transcoded_video = create(:transcoded_video, streamable: product_file, original_video_key: product_file.s3_key, transcoded_video_key: "#{hls_dir}index.m3u8")
+    product_file.mark_deleted
+    job = described_class.new
+    allow(job).to receive(:delete_s3_objects!).and_call_original
+    client = Aws::S3::Client.new(stub_responses: true)
+    allow(job).to receive(:s3).and_return(Aws::S3::Resource.new(client:))
+    # S3 answers a url-encoded listing: the XML-invalid byte arrives as %10.
+    encoded_hls_dir = hls_dir.gsub("\u0010", "%10")
+    client.stub_responses(:list_objects, {
+                            is_truncated: false,
+                            contents: [
+                              { key: "#{encoded_hls_dir}index.m3u8", etag: "e", size: 1 },
+                              { key: "#{encoded_hls_dir}index_480p.m3u8", etag: "e", size: 1 },
+                            ],
+                          })
+
+    travel 26.hours do
+      job.perform(described_class::MAX_DELETION_AGE_IN_DAYS, "TranscodedVideo")
+    end
+
+    expect(transcoded_video.reload.deleted_from_cdn_at).to be_present
+    expect(client.api_requests.map { _1[:operation_name] }).to eq([:list_objects, :delete_object, :delete_object])
+    expect(client.api_requests.first[:params]).to include(bucket: S3_BUCKET, prefix: hls_dir, encoding_type: "url")
+    expect(client.api_requests.drop(1).map { _1[:params][:key] }).to contain_exactly("#{hls_dir}index.m3u8", "#{hls_dir}index_480p.m3u8")
+  end
+
   it "notifies error tracker and continues when there's an error removing a file" do
     instance = described_class.new
     product_file_1 = create(:product_file, deleted_at: 26.hours.ago)
