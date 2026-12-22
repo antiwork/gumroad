@@ -157,9 +157,8 @@ class ContentModeration::ModerateRecordService
     new(record, entity_type, skip_images:).check
   end
 
-  # Whether a buyer of this product receives something for their money.
-  def self.product_has_deliverable?(product)
-    new(product, :product).send(:product_has_deliverable?)
+  def self.product_has_substantive_deliverable?(product)
+    new(product, :product).send(:product_has_substantive_deliverable?)
   end
 
   def self.off_platform_fulfillment_reason?(reason)

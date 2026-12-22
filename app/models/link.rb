@@ -2192,7 +2192,9 @@ class Link < ApplicationRecord
       return unless draft? && user.created_at > NEW_PAYPAL_SELLER_PERIOD.ago
       return unless Feature.active?(:new_paypal_seller_deliverable_gate, user)
       return if user.paypal_connect_account.blank?
-      return if community_chat_enabled? || ContentModeration::ModerateRecordService.product_has_deliverable?(self)
+      return if native_type == NATIVE_TYPE_COFFEE
+      return if community_chat_enabled? && communities.alive.exists?
+      return if ContentModeration::ModerateRecordService.product_has_substantive_deliverable?(self)
 
       errors.add(:base, MISSING_DELIVERABLE_MESSAGE)
       raise LinkInvalid, MISSING_DELIVERABLE_MESSAGE

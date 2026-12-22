@@ -47,15 +47,40 @@ describe Link, "deliverable gate for new PayPal sellers" do
     end
   end
 
+  it "holds a draft with an unfinished upload" do
+    create(:product_file, link: product, analyze_completed: false)
+    allow_any_instance_of(ProductFile).to receive(:stored_file_present?).and_return(false)
+
+    expect_held
+  end
+
+  it "holds a draft with only a page title" do
+    create(:rich_content, entity: product, title: "Welcome", description: [{ "type" => "paragraph" }])
+
+    expect_held
+  end
+
+  it "holds a copy with chat enabled but no active community" do
+    product.update!(community_chat_enabled: true)
+
+    expect_held
+  end
+
+  it "allows a tip jar without files" do
+    product.update!(native_type: Link::NATIVE_TYPE_COFFEE)
+
+    expect_published
+  end
+
   it "publishes once a file is attached" do
-    create(:product_file, link: product)
+    create(:product_file, link: product, analyze_completed: true)
 
     expect_published
   end
 
   it "publishes when a variant holds the file" do
     variant = create(:variant, variant_category: create(:variant_category, link: product))
-    variant.product_files << create(:product_file, link: product)
+    variant.product_files << create(:product_file, link: product, analyze_completed: true)
 
     expect_published
   end
@@ -75,7 +100,7 @@ describe Link, "deliverable gate for new PayPal sellers" do
   end
 
   it "publishes when buyers get the product's community chat" do
-    product.update!(community_chat_enabled: true)
+    product.toggle_community_chat!(true)
 
     expect_published
   end
