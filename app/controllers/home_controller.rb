@@ -167,6 +167,39 @@ class HomeController < ApplicationController
     @subcategories = sell_3d_subcategories
   end
 
+  # Pages for creators who compare Gumroad with another platform, one per competitor.
+  # Off for everyone until the alternative_pages flag is on. Not in EDGE_CACHEABLE_ACTIONS:
+  # the flag can be on for one signed-in account, so a shared cache must not hold the page.
+  ALTERNATIVES = {
+    "lemon-squeezy" => {
+      name: "Lemon Squeezy",
+      title: "The Lemon Squeezy alternative for creators: Gumroad",
+      description: "Lemon Squeezy stops processing payments on March 31, 2027. Compare fees and see how to move your products to Gumroad.",
+    },
+    "patreon" => {
+      name: "Patreon",
+      title: "Gumroad vs. Patreon for memberships and one-time sales",
+      description: "Compare fees, memberships, one-time sales, and how buyers find your work on Gumroad and Patreon.",
+    },
+  }.freeze
+
+  def alternative
+    e404 unless Feature.active?(:alternative_pages, logged_in_user)
+
+    slug = params[:competitor]
+    @alternative = ALTERNATIVES.fetch(slug)
+    url = alternative_url(competitor: slug)
+    set_meta_tag(title: @alternative[:title])
+    set_meta_tag(name: "description", content: @alternative[:description])
+    set_meta_tag(tag_name: "link", rel: "canonical", href: url, head_key: "canonical")
+    set_meta_tag(property: "og:title", content: @alternative[:title])
+    set_meta_tag(property: "og:description", content: @alternative[:description])
+    set_meta_tag(property: "og:type", content: "website")
+    set_meta_tag(property: "og:url", content: url)
+
+    render "home/alternatives/#{slug.underscore}"
+  end
+
   def small_bets
     set_meta_tag(title: "Small Bets by Gumroad")
     set_meta_tag(name: "description", content: "Explore the Small Bets initiative by Gumroad. Learn, experiment, and grow with small, actionable projects.")

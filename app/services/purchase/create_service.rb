@@ -421,6 +421,16 @@ class Purchase::CreateService < Purchase::BaseService
 
       return nil unless restartable_subscription.present?
 
+      if params[:perceived_free_trial_duration].present?
+        if buyer.blank? && !restartable_subscription.gift?
+          restartable_subscription.reusable_token
+          CustomerMailer.subscription_magic_link(restartable_subscription.id, restartable_subscription.original_purchase.email).deliver_later(queue: "critical")
+          return nil, "You weren't charged for this membership. Check your email to review the price and restart."
+        end
+
+        return nil, "You weren't charged for this membership. To restart it, select Manage membership in your receipt."
+      end
+
       result = Subscription::RestartAtCheckoutService.new(
         subscription: restartable_subscription,
         product: product,

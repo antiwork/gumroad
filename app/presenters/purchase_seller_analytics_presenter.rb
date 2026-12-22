@@ -11,7 +11,7 @@ class PurchaseSellerAnalyticsPresenter
     return nil unless purchase
 
     product = purchase.link
-    return nil unless product
+    return nil unless product&.user
 
     analytics = product.analytics_data
     return nil unless analytics[:facebook_pixel_id] || analytics[:google_analytics_id] || analytics[:tiktok_pixel_id]

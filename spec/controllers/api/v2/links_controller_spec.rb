@@ -1762,6 +1762,87 @@ describe Api::V2::LinksController do
         expect(response.parsed_body["message"]).to include("description must be a JSON object or array")
       end
 
+      it "treats a blank string description as an empty page when files are also replaced" do
+        file = create(:product_file, link: @product)
+        put @action, params: @params.merge(
+          files: [],
+          rich_content: [{ title: "Page", description: "" }]
+        ), as: :json
+
+        expect(response).to be_successful
+        expect(response.parsed_body["success"]).to be(true)
+        expect(@product.reload.alive_rich_contents.map(&:title)).to eq(["Page"])
+        expect(file.reload.alive?).to be(false)
+      end
+
+      it "rejects rich_content whose description nodes normalize into arrays" do
+        file = create(:product_file, link: @product)
+        put @action, params: @params.merge(
+          files: [],
+          rich_content: [{ title: "Page", description: [{ "0" => { type: "paragraph" } }] }]
+        ), as: :json
+
+        expect(response).to be_successful
+        expect(response.parsed_body["success"]).to be false
+        expect(response.parsed_body["message"]).to include("content node must be a JSON object")
+        expect(file.reload.alive?).to be(true)
+      end
+
+      it "treats a description wrapper with empty content as an empty page" do
+        put @action, params: @params.merge(
+          rich_content: [{ title: "Page", description: { type: "doc", content: [] } }]
+        ), as: :json
+
+        expect(response.parsed_body["success"]).to be(true)
+        expect(@product.reload.alive_rich_contents.sole.description).to eq([])
+      end
+
+      it "rejects a description hash that is not a wrapper with content" do
+        put @action, params: @params.merge(
+          rich_content: [{ title: "Page", description: { type: "paragraph" } }]
+        ), as: :json
+
+        expect(response.parsed_body["success"]).to be false
+        expect(response.parsed_body["message"]).to include("content must be an array")
+      end
+
+      it "rejects a nested node whose empty attrs normalize into an array" do
+        put @action, params: @params.merge(
+          rich_content: [{ title: "Page", description: { type: "doc", content: [
+            { type: "fileEmbed", attrs: {}, content: [{ type: "text", text: "hi" }] }
+          ] } }]
+        ), as: :json
+
+        expect(response).to be_successful
+        expect(response.parsed_body["success"]).to be false
+        expect(response.parsed_body["message"]).to include("attrs must be a JSON object")
+      end
+
+      it "rejects a file embed with empty attrs instead of hitting extract_file_ids_from_nodes" do
+        file = create(:product_file, link: @product)
+        put @action, params: @params.merge(
+          files: [],
+          rich_content: [{ title: "Page", description: { type: "doc", content: [
+            { type: "fileEmbed", attrs: {} }
+          ] } }]
+        ), as: :json
+
+        expect(response).to be_successful
+        expect(response.parsed_body["success"]).to be false
+        expect(response.parsed_body["message"]).to include("attrs must be a JSON object")
+        expect(file.reload.alive?).to be true
+      end
+
+      it "keeps an existing page's description when a malformed description is rejected" do
+        existing = create(:rich_content, entity: @product, title: "Page", description: [{ "type" => "paragraph" }], position: 0)
+        put @action, params: @params.merge(
+          rich_content: [{ id: existing.external_id, title: "Page", description: "Hello" }]
+        ), as: :json
+
+        expect(response.parsed_body["success"]).to be false
+        expect(existing.reload.description).to eq([{ "type" => "paragraph" }])
+      end
+
       it "rejects rich_content with non-array wrapper content" do
         put @action, params: @params.merge(rich_content: [{ description: { type: "doc", content: "oops" } }])
 

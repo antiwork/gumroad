@@ -58,6 +58,67 @@ describe Api::V2::MediaController do
         expect(body["media"].first["file_group"]).to eq("image")
       end
 
+      it "returns the account's file limit and leaves out usage unless asked" do
+        create_media_file(@user)
+
+        get @action, params: @params
+
+        expect(response.parsed_body["limit"]).to eq(CreatePublicMediaService::MAX_ALIVE_MEDIA_FILES_PER_SELLER)
+        expect(response.parsed_body["media"].first).not_to have_key("used")
+        expect(response.parsed_body).not_to have_key("usage_status")
+
+        @user.update!(media_library_file_limit: 1500)
+        get @action, params: @params
+        expect(response.parsed_body["limit"]).to eq(1500)
+      end
+
+      it "returns a usage snapshot only after the background scan finishes" do
+        used = create_media_file(@user, display_name: "Used")
+        unused = create_media_file(@user, display_name: "Unused")
+        @user.update!(custom_html: %(<img src="https://public-files.gumroad.com/#{used.file.blob.key}">))
+        allow(PublicMediaUsageService).to receive(:new).and_call_original
+
+        get @action, params: @params.merge(include_usage: "true")
+
+        expect(response.parsed_body["usage_status"]).to eq("pending")
+        response.parsed_body["media"].each { |file| expect(file).not_to have_key("used") }
+        expect(PublicMediaUsageService).not_to have_received(:new)
+        get @action, params: @params.merge(include_usage: "true")
+        expect(ComputePublicMediaUsageJob.jobs.size).to eq(1)
+
+        ComputePublicMediaUsageJob.drain
+        get @action, params: @params.merge(include_usage: "true")
+
+        used_by_id = response.parsed_body["media"].to_h { [_1["id"], _1["used"]] }
+        expect(used_by_id).to eq(used.public_id => true, unused.public_id => false)
+        expect(response.parsed_body["usage_status"]).to eq("ready")
+        expect(response.parsed_body["usage_checked_at"]).to be_present
+      end
+
+      it "does not serve a usage snapshot after the media set changes" do
+        create_media_file(@user)
+        allow(PublicMediaUsageService).to receive(:new).and_call_original
+
+        get @action, params: @params.merge(include_usage: "true")
+        create_media_file(@user, display_name: "New")
+        ComputePublicMediaUsageJob.drain
+        expect(PublicMediaUsageService).not_to have_received(:new)
+        get @action, params: @params.merge(include_usage: "true")
+
+        expect(response.parsed_body["usage_status"]).to eq("pending")
+        response.parsed_body["media"].each { |file| expect(file).not_to have_key("used") }
+      end
+
+      it "does not mark files unused when the report cannot be queued" do
+        create_media_file(@user)
+        allow(ComputePublicMediaUsageJob).to receive(:perform_async).and_return(nil)
+
+        get @action, params: @params.merge(include_usage: "true")
+
+        expect(response.parsed_body["usage_status"]).to eq("unavailable")
+        expect(response.parsed_body["media"].first).not_to have_key("used")
+      end
+
       it "does not list a product's public files as account media" do
         product = create(:product, user: @user)
         create(:public_file, :with_audio, seller: @user, resource: product)

@@ -18,7 +18,7 @@ WEB_REPO=${ECR_REGISTRY}/gumroad/web
 WEB_BASE_REPO=${ECR_REGISTRY}/gumroad/web_base
 AWS_NGINX_REPO=${ECR_REGISTRY}/gumroad/web_nginx
 REVISION=${BUILDKITE_COMMIT}
-RUBY_IMAGE=ruby:$(cat .ruby-version)-slim-bookworm
+RUBY_IMAGE=ruby:$(cat .ruby-version)-slim-trixie
 
 # The Makefile's generate_tag_for_web_base.sh hashes `docker history` of the
 # ruby base image, so it must be present and current locally. The helper always

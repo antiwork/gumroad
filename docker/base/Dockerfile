@@ -22,11 +22,11 @@ ARG S6_OVERLAY_VERSION=v1.19.1.1
 # Keep in step with .node-version. Unpinned, the image ships whichever 22.x
 # NodeSource served when this layer last rebuilt.
 ARG NODE_VERSION=22.24.0
-# Debian bookworm ships 3.2.1, whose pt-online-schema-change checks replica lag with
+# Debian ships 3.2.1, whose pt-online-schema-change checks replica lag with
 # SHOW SLAVE STATUS and dies against MySQL 8.4. 3.7.0 is the first release that picks
 # SLAVE or REPLICA syntax per server version, so it works on 8.0 and 8.4.
-ARG PERCONA_TOOLKIT_VERSION=3.7.1-4.bookworm
-ARG PERCONA_TOOLKIT_SHA256=4fa75797667c30322fa713e21769e73d71da35a8909a140985214939a13a0d1c
+ARG PERCONA_TOOLKIT_VERSION=3.7.1-4.trixie
+ARG PERCONA_TOOLKIT_SHA256=98b969f3af94fd56d64e2bfbccf78480fd15b5ae1e98e0fc6c79b2d83f7d93a4
 ARG BUNDLE_GEMS__CONTRIBSYS__COM
 
 # Workaround weird jdk bug
@@ -55,7 +55,7 @@ RUN cd /tmp \
   libgcrypt20 \
   libxml2-dev \
   libyaml-dev \
-  pdftk \
+  pdftk-java \
   qpdf \
   ruby-dev \
   screen \
@@ -67,8 +67,6 @@ RUN cd /tmp \
   fonts-dejavu \
   fonts-wqy-zenhei \
   fonts-wqy-microhei \
-  ttf-wqy-microhei \
-  ttf-wqy-zenhei \
   # update font cache to load installed fonts
   && fc-cache -f -v \
   # wkhtmltopdf
@@ -122,9 +120,9 @@ RUN cd /tmp \
   ruby-dev \
   wget \
   gcc \
-  gcc-12 \
+  gcc-14 \
   cpp \
-  cpp-12 \
+  cpp-14 \
   && apt-get clean autoclean \
   && apt-get autoremove -y \
   && rm -rf \
@@ -135,7 +133,9 @@ RUN cd /tmp \
 # chrome (for screenshotting in production)
 ARG CHROME_VERSION=125.0.6422.76-1
 RUN curl --retry 10 --connect-timeout 5 --retry-max-time 60 --output /tmp/google-chrome-stable_${CHROME_VERSION}_amd64.deb "https://public-files.gumroad.com/google-chrome-stable_${CHROME_VERSION}_amd64.deb" \
-  && curl -s https://dl-ssl.google.com/linux/linux_signing_key.pub | sudo apt-key add - \
+  # The key the .deb installs has since been rotated, so `apt-get update` rejects Google's
+  # repo without the current one. Trixie's apt has no apt-key.
+  && curl -fsSL https://dl-ssl.google.com/linux/linux_signing_key.pub -o /etc/apt/trusted.gpg.d/google-linux-signing-key.asc \
   && apt-get update \
   && apt-get install -y /tmp/google-chrome-stable_${CHROME_VERSION}_amd64.deb \
   && google-chrome --version \

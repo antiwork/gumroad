@@ -3,7 +3,7 @@
 require "spec_helper"
 
 describe "Mobile API with a client credentials token", type: :request do
-  let(:application) { create(:oauth_application, owner: create(:user), scopes: "mobile_api creator_api") }
+  let(:application) { create(:oauth_application, owner: create(:user), confidential: true, scopes: "mobile_api creator_api") }
   let(:seller) { create(:user) }
 
   before do

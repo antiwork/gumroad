@@ -11,4 +11,6 @@ docker/tmp/
 .env
 .env.*.local
 node_modules/
-resend_callbacks/
+# Rails specs compare the Go callback queue with the Sidekiq capsule queue.
+resend_callbacks/*
+!resend_callbacks/sidekiq.go

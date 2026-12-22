@@ -105,7 +105,7 @@ class Product::ComputeCallAvailabilitiesService
     end
 
     def all_availabilities
-      @_all_availabilities ||= fetch_intervals(call_availabilities.upcoming.ordered_chronologically)
+      @_all_availabilities ||= Product::CallAvailabilitySchedule.new(product).upcoming_intervals
     end
 
     def taken_availabilities

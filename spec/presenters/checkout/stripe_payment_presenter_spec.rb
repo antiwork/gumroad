@@ -19,6 +19,7 @@ describe Checkout::StripePaymentPresenter do
                            is_tiered_membership: product.is_tiered_membership)
     {
       product: {
+        id: product.external_id,
         creator: { id: product.user.external_id },
         is_preorder:,
         free_trial: free_trial ? { duration: { unit: "day", amount: 1 } } : nil,
@@ -101,8 +102,8 @@ describe Checkout::StripePaymentPresenter do
           (currency == "usd" ? nil : { currency:, subunit_to_unit: 100 }),
         payment_method_types:,
         inr_local_methods:,
-        payment_method_max_amount_cents: { "upi" => 100_000_00, "klarna" => 4_000_00 },
-        payment_method_min_amount_cents: { "klarna" => 1_00 },
+        payment_method_max_amount_cents: { "upi" => 100_000_00, "klarna" => 4_000_00, "multibanco" => 99_999_00, "mb_way" => 5_000_00 },
+        payment_method_min_amount_cents: { "klarna" => 1_00, "multibanco" => 50, "mb_way" => 50 },
         # The presenter signs the list it mounted, so the fixture pins the post-strip list: a
         # region or amount strip that failed to reach the issuer would show up here.
         payment_method_list_token: "issued:#{payment_method_types.join(",")}",
@@ -150,6 +151,21 @@ describe Checkout::StripePaymentPresenter do
     Feature.activate_user(described_class::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME, seller)
 
     expect(stripe_payment_props(add_products: [checkout_product_for(product)])).to eq(payment_element_props)
+  end
+
+  it "tells the method resolver when a cart product has a sales cap, so no voucher method is offered" do
+    seller = create(:user)
+    capped = create(:product, user: seller, price_cents: 1234, max_purchase_count: 5)
+    uncapped = create(:product, user: seller, price_cents: 1234)
+    Feature.activate_user(described_class::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME, seller)
+    Feature.activate_user(described_class::STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_FEATURE_NAME, seller)
+    allow(Checkout::PaymentMethodResolver).to receive(:new).and_call_original
+
+    stripe_payment_props(add_products: [checkout_product_for(uncapped)])
+    expect(Checkout::PaymentMethodResolver).to have_received(:new).with(hash_including(limited_inventory: false)).at_least(:once)
+
+    stripe_payment_props(add_products: [checkout_product_for(capped)])
+    expect(Checkout::PaymentMethodResolver).to have_received(:new).with(hash_including(limited_inventory: true)).at_least(:once)
   end
 
   it "exposes the India mandate flag for one eligible seller" do

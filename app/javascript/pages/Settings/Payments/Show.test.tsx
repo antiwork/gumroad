@@ -42,6 +42,7 @@ vi.mock("@inertiajs/react", () => ({
   },
   Link: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
 }));
+vi.mock("$app/components/CurrentSeller", () => ({ useCurrentSeller: () => ({ can_publish_products: false }) }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 
 beforeAll(() => {

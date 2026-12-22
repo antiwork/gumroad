@@ -100,8 +100,6 @@ describe McpConnectorsController do
     end
   end
 
-  before { allow(GithubStarsController).to receive(:cached_count).and_return(1234) }
-
   {
     "muse" => "Gumroad MCP for Muse | Sell digital products",
     "claude" => "Gumroad MCP for Claude | Sell digital products",

@@ -2,7 +2,8 @@
 
 class HandleSendgridEventJob
   include Sidekiq::Job
-  sidekiq_options retry: 5, queue: :low
+  # Runs on its own capsule (config/initializers/sidekiq.rb).
+  sidekiq_options retry: 5, queue: :email_events
 
   def perform(params)
     events = params["_json"]

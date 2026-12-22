@@ -178,4 +178,100 @@ describe "PUT /api/v2/products/:id files[] parameters", type: :request do
     expect(response.parsed_body["success"]).to be(true)
     expect(file.reload.alive?).to be(true)
   end
+
+  describe "malformed derived file params" do
+    # GUMROAD-2GK: a string thumbnail reached `thumbnail&.dig(:signed_id)` and
+    # raised NoMethodError, so the whole update 500'd.
+    it "refuses a thumbnail that is not an object" do
+      put_product(files: [{ url: new_file_url, thumbnail: "https://s3.amazonaws.com/gumroad/attachments/1/a/original/thumb.jpg" }])
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["success"]).to be(false)
+      expect(response.parsed_body["message"]).to eq("Thumbnail must be sent as an object with a signed_id.")
+      expect(product.product_files.alive).to be_empty
+    end
+
+    # GUMROAD-2GJ: subtitles sent as a JSON array reached `subtitles&.values` and
+    # raised NoMethodError on Array, so the whole update 500'd.
+    it "refuses subtitles that are not a list of subtitle objects" do
+      put_product(files: [{ url: new_file_url, subtitles: ["https://s3.amazonaws.com/gumroad/attachments/1/a/original/lesson.srt"] }])
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["success"]).to be(false)
+      expect(response.parsed_body["message"]).to eq("Subtitle files must be sent as a list.")
+      expect(product.product_files.alive).to be_empty
+    end
+
+    it "rejects nested arrays without replacing existing subtitles" do
+      file = create(:streamable_video, link: product)
+      subtitle = create(:subtitle_file, product_file: file)
+
+      put_product(files: [{ id: file.external_id, url: file.url, subtitles: [["English", "lesson.srt"]] }], name: "Updated")
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["success"]).to be(false)
+      expect(response.parsed_body["message"]).to eq("Subtitle files must be sent as a list.")
+      expect(file.subtitle_files.reload.alive).to eq([subtitle])
+      expect(product.reload.name).to eq("Original")
+    end
+
+    it "refuses a subtitles string without crashing" do
+      put_product(files: [{ url: new_file_url, subtitles: "https://s3.amazonaws.com/gumroad/attachments/1/a/original/lesson.srt" }])
+
+      expect(response.parsed_body["success"]).to be(false)
+      expect(response.parsed_body["message"]).to eq("Subtitle files must be sent as a list.")
+    end
+
+    it "refuses a thumbnail_signed_id that is not a string" do
+      put_product(files: [{ url: new_file_url, thumbnail_signed_id: ["signed"] }])
+
+      expect(response.parsed_body["success"]).to be(false)
+      expect(response.parsed_body["message"]).to eq("thumbnail_signed_id must be a string.")
+    end
+  end
+
+  describe "valid thumbnail and subtitle params" do
+    let(:thumbnail_blob) { ActiveStorage::Blob.create_and_upload!(io: fixture_file_upload("smilie.png"), filename: "smilie.png") }
+
+    it "attaches a thumbnail sent as a signed_id object" do
+      put_product(files: [{ url: new_file_url, thumbnail: { signed_id: thumbnail_blob.signed_id } }])
+
+      expect(response.parsed_body["success"]).to be(true)
+      expect(product.product_files.alive.sole.thumbnail).to be_attached
+    end
+
+    it "attaches a thumbnail sent as thumbnail_signed_id" do
+      put_product(files: [{ url: new_file_url, thumbnail_signed_id: thumbnail_blob.signed_id }])
+
+      expect(response.parsed_body["success"]).to be(true)
+      expect(product.product_files.alive.sole.thumbnail).to be_attached
+    end
+
+    it "saves subtitle_files sent as a list of subtitle objects" do
+      subtitle_url = new_file_url(name: "lesson.srt")
+
+      put_product(files: [{ url: new_file_url, subtitle_files: [{ url: subtitle_url, language: "English" }] }])
+
+      expect(response.parsed_body["success"]).to be(true)
+      expect(product.product_files.alive.sole.subtitle_files.alive.map(&:url)).to eq([subtitle_url])
+    end
+
+    it "saves subtitles sent as an index-keyed mapping" do
+      subtitle_url = new_file_url(name: "lesson.srt")
+
+      put_product(files: [{ url: new_file_url, subtitles: { "0" => { url: subtitle_url, language: "English" } } }])
+
+      expect(response.parsed_body["success"]).to be(true)
+      expect(product.product_files.alive.sole.subtitle_files.alive.map(&:url)).to eq([subtitle_url])
+    end
+
+    it "saves subtitle_files and drops a subtitles key sent on the same entry" do
+      subtitle_url = new_file_url(name: "lesson.srt")
+
+      put_product(files: [{ url: new_file_url, subtitle_files: [{ url: subtitle_url, language: "English" }], subtitles: ["https://s3.amazonaws.com/gumroad/attachments/1/a/original/other.srt"] }])
+
+      expect(response.parsed_body["success"]).to be(true)
+      expect(product.product_files.alive.sole.subtitle_files.alive.map(&:url)).to eq([subtitle_url])
+    end
+  end
 end

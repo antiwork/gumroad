@@ -471,6 +471,24 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_04_000004) do
     t.index ["call_id"], name: "index_call_availabilities_on_call_id"
   end
 
+  create_table "call_availability_exceptions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "call_id", null: false
+    t.date "date", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["call_id", "date"], name: "index_call_availability_exceptions_on_call_id_and_date", unique: true
+  end
+
+  create_table "call_availability_rules", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "call_id", null: false
+    t.integer "day_of_week", null: false
+    t.string "start_time", limit: 5, null: false
+    t.string "end_time", limit: 5, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["call_id"], name: "index_call_availability_rules_on_call_id"
+  end
+
   create_table "call_limitation_infos", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "call_id", null: false
     t.integer "minimum_notice_in_minutes"
@@ -1749,6 +1767,7 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_04_000004) do
     t.text "content", size: :long
     t.string "seo_title"
     t.text "seo_description"
+    t.boolean "article_structured_data_enabled", default: false, null: false
     t.virtual "root_marker", type: :boolean, as: "(case when (`slug` is null) then 1 end)"
     t.index ["pageable_type", "pageable_id", "root_marker"], name: "index_pages_on_pageable_and_root_marker", unique: true
     t.index ["pageable_type", "pageable_id", "slug"], name: "index_pages_on_pageable_and_slug", unique: true

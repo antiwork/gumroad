@@ -36,6 +36,20 @@ describe UrlRedirectsController, inertia: true do
       expect(inertia.props).to include(expected_props)
     end
 
+    it "shows the purchased files without a product page link when the product has no creator" do
+      buyer = create(:user)
+      @url_redirect.purchase.update!(purchaser: buyer)
+      sign_in buyer
+      @product.update_column(:user_id, nil)
+
+      get :download_page, params: { id: @token }
+
+      expect_inertia.to render_component("UrlRedirects/DownloadPage")
+      expect(inertia.props[:content][:content_items]).to be_present
+      expect(inertia.props[:purchase][:product_long_url]).to be_nil
+      expect(inertia.props[:product_has_third_party_analytics]).to be_nil
+    end
+
     describe "expired stamped PDFs" do
       let(:stampable_file) { create(:pdf_product_file, link: @product, pdf_stamp_enabled: true) }
 

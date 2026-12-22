@@ -91,6 +91,38 @@ describe StripeChargeIntent, :vcr do
     expect(described_class.new(payment_intent:).charge).to eq(processor_charge)
   end
 
+  context "while MB WAY approval is still pending in the buyer's app" do
+    let(:processor_payment_intent) do
+      Stripe::PaymentIntent.construct_from(
+        id: "pi_mb_way_pending",
+        status: StripeIntentStatus::REQUIRES_ACTION,
+        payment_method_types: %w[card mb_way],
+        payment_method: { type: attempted_method },
+        next_action: { type: "mb_way_authorize" }
+      )
+    end
+
+    context "when the buyer chose MB WAY" do
+      let(:attempted_method) { "mb_way" }
+
+      it "keeps the purchase pending without an unsupported-action alert" do
+        expect(ErrorNotifier).not_to receive(:notify)
+
+        expect(stripe_charge_intent.awaiting_customer_initiated_payment?).to eq(true)
+      end
+    end
+
+    context "when the buyer chose card from the same menu" do
+      let(:attempted_method) { "card" }
+
+      it "keeps the unsupported-action alert instead of classifying the card as MB WAY" do
+        expect(ErrorNotifier).to receive(:notify).with(/requires an unsupported action/)
+
+        expect(stripe_charge_intent.awaiting_customer_initiated_payment?).to eq(false)
+      end
+    end
+  end
+
   context "when Stripe payment intent is not successful" do
     let(:processor_payment_intent) do
       create_stripe_payment_intent(nil,
@@ -187,6 +219,19 @@ describe StripeChargeIntent, :vcr do
 
       it "does not report the action as supported by the server-driven flow" do
         expect(described_class.new(payment_intent: processor_payment_intent).requires_action?).to eq(false)
+      end
+    end
+
+    context "when the buyer still has a Multibanco voucher to pay" do
+      before do
+        allow(processor_payment_intent.next_action).to receive(:type).and_return "multibanco_display_details"
+      end
+
+      it "keeps the purchase pending without an unsupported-action alert" do
+        expect(ErrorNotifier).not_to receive(:notify)
+        intent = described_class.new(payment_intent: processor_payment_intent)
+        expect(intent.awaiting_customer_initiated_payment?).to be(true)
+        expect(intent.requires_action?).to be(false)
       end
     end
 

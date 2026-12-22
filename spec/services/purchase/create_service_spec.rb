@@ -5500,6 +5500,38 @@ describe Purchase::CreateService, :vcr do
 
       let(:restart_params) { membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer:)) }
 
+      %i[signed_in guest].each do |mode|
+        it "stops a free trial checkout before a paid restart (#{mode})", vcr: { cassette_name: setup_cassette } do
+          travel 2.months
+          expect(subscription).to be_overdue_for_charge
+          membership_product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+          customer = buyer if mode == :signed_in
+          params = membership_params.merge(
+            restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer: customer),
+            perceived_free_trial_duration: { amount: 1, unit: "week" }
+          )
+          expect(Subscription::RestartAtCheckoutService).not_to receive(:new)
+
+          if mode == :guest
+            buyer.update_column(:email, "other@example.com")
+            mail = instance_double(ActionMailer::MessageDelivery)
+            expect(CustomerMailer).to receive(:subscription_magic_link).with(subscription.id, subscription.original_purchase.email).and_return(mail)
+            expect(mail).to receive(:deliver_later).with(queue: "critical")
+          else
+            expect(CustomerMailer).not_to receive(:subscription_magic_link)
+          end
+
+          purchase, error = described_class.new(product: membership_product, params:, buyer: customer).perform
+
+          expect(purchase).to be_nil
+          expect(error).to include("You weren't charged for this membership.")
+          expect(error).to include("Check your email to review the price and restart.") if mode == :guest
+          expect(error).not_to include(subscription.external_id)
+          expect(subscription.reload.token_expires_at).to be_future if mode == :guest
+          expect(subscription.reload).not_to be_alive
+        end
+      end
+
       it "restarts the subscription and returns the original purchase" do
         updater_service = instance_double(Subscription::UpdaterService)
         allow(Subscription::UpdaterService).to receive(:new).and_return(updater_service)

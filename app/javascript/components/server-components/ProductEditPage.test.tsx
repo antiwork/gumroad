@@ -1500,6 +1500,19 @@ describe("a failed upload's embed", () => {
     expect(showAlert).toHaveBeenCalledWith("Changes saved!", "success");
   });
 
+  it("offers to notify buyers about saved edits before asking to reload another tab's changes", async () => {
+    await renderWithSales();
+    setTierA([], [body, { type: "paragraph", content: [{ type: "text", text: "New lesson" }] }]);
+    saveProductMock.mockResolvedValueOnce({ kept_newer_content: true } satisfies SaveProductResponse);
+
+    await save();
+    expect(contextCapture.current?.saveBlocked).toBe(true);
+    expect(contextCapture.current?.contentUpdates).toEqual({ uniquePermalinkOrVariantIds: ["tier-a"] });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => contextCapture.current?.setContentUpdates(null));
+    expect(await screen.findByRole("dialog", { name: "Reload the page to keep editing" })).toBeTruthy();
+  });
+
   it("reports a content update when Upload again succeeds after a save", async () => {
     await renderWithSales();
     setTierA([failedFile], [body, embed]);
@@ -1705,6 +1718,18 @@ describe("a save that fails with an unexpected error", () => {
         "We could not confirm that your changes saved. Reload the page to check before saving again.",
       ),
     ).toBeTruthy();
+  });
+
+  it("requires a reload before saving over newer content from another tab", async () => {
+    await renderEditor();
+    saveProductMock.mockResolvedValueOnce({ kept_newer_content: true } satisfies SaveProductResponse);
+
+    expect(await save()).toBe(false);
+    expect(await screen.findByText("We saved your changes and kept newer content from another tab.")).toBeTruthy();
+    expect(contextCapture.current?.saveBlocked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Keep this page open" }));
+    expect(await save()).toBe(false);
+    expect(saveProductMock).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a later save from any caller while a reload is required", async () => {
@@ -2373,6 +2398,10 @@ describe("a file removal", () => {
     expect(sentDeletedFileIds(1)).toBeUndefined();
     const sent = cast<Product | undefined>(saveProductMock.mock.calls[1]?.[2]);
     expect(sent?.files.find(({ id }) => id === "detach")?.status).toEqual({ type: "saved" });
+    // The server deleted its row, so the next save creates one and must carry the stamp setting.
+    expect(
+      cast<{ storedFileIds?: ReadonlySet<string> }>(saveProductMock.mock.calls[1]?.[4]).storedFileIds?.has("detach"),
+    ).toBe(false);
     await act(async () => {
       requests[1]?.resolve({});
       await save;

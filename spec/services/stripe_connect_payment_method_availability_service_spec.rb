@@ -56,6 +56,20 @@ describe StripeConnectPaymentMethodAvailabilityService do
   end
 
   describe "#available_payment_method_types" do
+    it "requires the MB WAY capability on a connected seller account" do
+      merchant_account.update!(stripe_capabilities_snapshot: {
+                                 "capabilities" => { "mb_way_payments" => "active" },
+                                 "refreshed_at" => Time.current.iso8601,
+                               })
+
+      expect(service.available_payment_method_types(%w[mb_way])).to eq(%w[mb_way])
+      merchant_account.update!(stripe_capabilities_snapshot: {
+                                 "capabilities" => { "mb_way_payments" => "inactive" },
+                                 "refreshed_at" => Time.current.iso8601,
+                               })
+      expect(service.available_payment_method_types(%w[mb_way])).to eq([])
+    end
+
     it "returns nil when no snapshot has been taken — the caller owns the fail-safe" do
       expect(service.available_payment_method_types(%w[cashapp us_bank_account])).to be_nil
     end
@@ -67,6 +81,20 @@ describe StripeConnectPaymentMethodAvailabilityService do
                                })
 
       expect(service.available_payment_method_types(%w[cashapp us_bank_account])).to eq(%w[cashapp])
+    end
+
+    it "requires an active Multibanco capability on connected accounts" do
+      merchant_account.update!(stripe_capabilities_snapshot: {
+                                 "capabilities" => { "multibanco_payments" => "active" },
+                                 "refreshed_at" => Time.current.iso8601,
+                               })
+      expect(service.available_payment_method_types(%w[multibanco])).to eq(%w[multibanco])
+
+      merchant_account.update!(stripe_capabilities_snapshot: {
+                                 "capabilities" => { "multibanco_payments" => "inactive" },
+                                 "refreshed_at" => Time.current.iso8601,
+                               })
+      expect(service.available_payment_method_types(%w[multibanco])).to eq([])
     end
 
     it "treats a pending capability as unavailable — only \"active\" counts" do

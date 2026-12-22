@@ -13,7 +13,6 @@ describe "Marketing page edge caching", type: :request do
 
   before do
     host! ROOT_DOMAIN
-    allow(GithubStarsController).to receive(:cached_count).and_return(1234)
   end
 
   let(:public_cache_control) { "max-age=60, public, stale-while-revalidate=3600, s-maxage=300" }

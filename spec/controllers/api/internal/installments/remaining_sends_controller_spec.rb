@@ -83,6 +83,21 @@ describe Api::Internal::Installments::RemainingSendsController do
       expect(SendPostBlastEmailsJob.jobs.size).to eq(0)
     end
 
+    it "checks live workers for a retry even if the last status scan saw a queued slice" do
+      key = RedisKey.blast_active_slice_partition(blast.id)
+      $redis.set(key, "partition")
+      QueuedPostBlastSlices.replace([[blast.id, "partition", "old-slice"]])
+      allow(AlertOnStalledPostEmailBlastsJob).to receive(:sender_visible?).with(blast).and_return(false)
+
+      post :create, params: { id: installment.external_id }
+
+      expect(response).to be_successful
+      expect(AlertOnStalledPostEmailBlastsJob).to have_received(:sender_visible?).with(blast)
+      expect(SendPostBlastEmailsJob).to have_enqueued_sidekiq_job(blast.id)
+    ensure
+      $redis.del(key, RedisKey.queued_blast_slices)
+    end
+
     it "refuses while a sender is still busy, queued or retrying, and gives the marker back" do
       allow(AlertOnStalledPostEmailBlastsJob).to receive(:sender_visible?).with(blast).and_return(true)
 

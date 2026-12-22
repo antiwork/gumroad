@@ -18,26 +18,35 @@ class CreateStripeApplePayDomainWorker
   def perform(user_id, domain = nil)
     return if Rails.env.test?
 
-    user = User.find(user_id)
-    domain ||= Subdomain.from_username(user.username)
+    user = StripeConnectPaymentMethodDomainRegistration.user_after_rename(user_id)
+    return unless user
+
+    domain ||= user.subdomain
     return if domain.blank?
 
-    return if claim_existing_registration(user_id, domain)
-
-    response = Stripe::ApplePayDomain.create(domain_name: domain)
-    return unless response
-
-    StripeApplePayDomain.create(
-      user_id:,
-      domain:,
-      stripe_id: response.id
-    )
-  rescue ActiveRecord::RecordNotUnique
-    # A concurrent create inserted first. Claim its row, or retry if it is gone here or on Stripe.
-    raise unless claim_existing_registration(user_id, domain)
+    register_platform_domain(user_id, domain)
+    StripeConnectPaymentMethodDomainRegistration.register(user:, domain:)
   end
 
   private
+    # Keep the existing platform registration independent of the connected account's API call.
+    # If that call fails, Sidekiq retries and this platform step is idempotent.
+    def register_platform_domain(user_id, domain)
+      return if claim_existing_registration(user_id, domain)
+
+      response = Stripe::ApplePayDomain.create(domain_name: domain)
+      return unless response
+
+      StripeApplePayDomain.create(
+        user_id:,
+        domain:,
+        stripe_id: response.id
+      )
+    rescue ActiveRecord::RecordNotUnique
+      # A concurrent create inserted first. Claim its row, or retry if it is gone here or on Stripe.
+      raise unless claim_existing_registration(user_id, domain)
+    end
+
     # The row lock serializes with a delete queued or running for the username's previous holder.
     # Commits before returning false: two creates holding an empty lookup's gap lock across the
     # Stripe call would deadlock on their inserts.
@@ -45,14 +54,13 @@ class CreateStripeApplePayDomainWorker
       StripeApplePayDomain.transaction do
         existing = StripeApplePayDomain.lock.find_by(domain:)
         next false if existing.nil?
-        next true if existing.user_id == user_id
 
-        # The previous holder's delete can reach Stripe and still fail with every response lost.
+        # A timed-out delete can succeed on Stripe, even when the same seller reclaims the name.
         if registration_missing_on_stripe?(existing.stripe_id)
           existing.destroy!
           next false
         end
-        existing.update!(user_id:)
+        existing.update!(user_id:) unless existing.user_id == user_id
         true
       end
     end

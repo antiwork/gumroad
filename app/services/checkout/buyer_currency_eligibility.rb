@@ -57,6 +57,8 @@ class Checkout::BuyerCurrencyEligibility
     # BLIK is Poland's bank-app payment scheme; Stripe accepts it on PLN payment intents only
     # (docs.stripe.com/payments/blik: presentment currency PLN, Polish customers).
     "blik" => Currency::PLN,
+    "multibanco" => Currency::EUR,
+    "mb_way" => Currency::EUR,
   }.freeze
 
   # Live-mode launch flags for forced-currency methods. Test mode keeps every
@@ -68,6 +70,8 @@ class Checkout::BuyerCurrencyEligibility
     "upi" => :checkout_local_method_upi,
     "pix" => :checkout_local_method_pix,
     "blik" => :checkout_local_method_blik,
+    "multibanco" => :checkout_local_method_multibanco,
+    "mb_way" => :checkout_local_method_mb_way,
   }.freeze
 
   # `direct_listed_amount` is set when every product is already priced in the charge

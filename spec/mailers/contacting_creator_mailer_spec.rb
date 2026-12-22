@@ -2309,6 +2309,49 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "account_pdf_stamping_failures" do
+    it "skips the email after a successful retry" do
+      product = create(:product_with_pdf_file)
+      product.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true, stampable_pdf: true) }
+
+      Product::PdfStampingRun.new(product.user_id, "retry").record_failure(skipped: product.product_files.ids)
+      mail = ContactingCreatorMailer.account_pdf_stamping_failures(product.user_id, "retry")
+
+      expect(mail.to).to be_blank
+    end
+
+    it "skips a failed check after the seller turns stamping off, even with other disabled PDFs" do
+      product = create(:product_with_pdf_file)
+      file = product.product_files.alive.pdf.first
+      file.update!(pdf_stamp_enabled: true, stampable_pdf: false)
+      Product::PdfStampingRun.new(product.user_id, "resolved").record_failure(checked: [file.id])
+      file.update!(pdf_stamp_enabled: false)
+      create(:readable_document, link: product, pdf_stamp_enabled: false, stampable_pdf: false)
+
+      mail = ContactingCreatorMailer.account_pdf_stamping_failures(product.user_id, "resolved")
+
+      expect(mail.to).to be_blank
+    end
+
+    it "links only to this seller's products that still need attention" do
+      product = create(:product_with_pdf_file, name: "Color guide")
+      archived = create(:product_with_pdf_file, user: product.user, archived: true)
+      separate = create(:product_with_pdf_file)
+      [product, archived, separate].each do |item|
+        item.product_files.alive.pdf.each { _1.update!(pdf_stamp_enabled: true, stampable_pdf: false) }
+      end
+
+      ids = [product, archived, separate].flat_map { _1.product_files.ids }
+      Product::PdfStampingRun.new(product.user_id, "checked").record_failure(checked: ids)
+      mail = ContactingCreatorMailer.account_pdf_stamping_failures(product.user_id, "checked")
+
+      expect(mail.to).to eq([product.user.form_email])
+      expect(mail.body.encoded).to include(product.name, edit_link_url(product))
+      expect(mail.body.encoded).not_to include(edit_link_url(archived))
+      expect(mail.body.encoded).not_to include(edit_link_url(separate))
+    end
+  end
+
   describe "unstampable_pdf_notification" do
     let(:product) { create(:product) }
 
@@ -2502,6 +2545,57 @@ describe ContactingCreatorMailer do
       second = ContactingCreatorMailer.undelivered_receipts(seller.id, [purchase.id])
 
       expect(second.message).to be_a ActionMailer::Base::NullMail
+    end
+  end
+
+  describe "failed_ping_delivery" do
+    let(:endpoint) { "https://example.com/hook?token=private" }
+    let(:seller) { create(:user, notification_endpoint: endpoint) }
+    let(:purchase) { create(:free_purchase, seller:, link: create(:product, user: seller)) }
+    let(:failure) { create(:ping_delivery, user: seller, purchase:, post_url: endpoint, response_code: 403, succeeded: false) }
+
+    it "tells the seller where to inspect and test their endpoint without exposing its URL" do
+      mail = ContactingCreatorMailer.failed_ping_delivery(failure.id)
+
+      expect(mail.to).to eq([seller.email])
+      expect(mail.subject).to eq("We couldn't send a recent sale to your ping endpoint")
+      expect(mail.body.encoded).to include("Test your endpoint in Advanced settings")
+      expect(mail.body.encoded).not_to include(endpoint, "token=private")
+    end
+
+    it "does not send after the seller changes their endpoint" do
+      seller.update!(notification_endpoint: "https://new.example.com/hook")
+
+      expect(ContactingCreatorMailer.failed_ping_delivery(failure.id).message).to be_a(ActionMailer::Base::NullMail)
+    end
+
+    it "does not send after a successful ping to the same endpoint" do
+      failed_delivery_id = failure.id
+      create(:ping_delivery, user: seller, purchase:, post_url: endpoint)
+
+      expect(ContactingCreatorMailer.failed_ping_delivery(failed_delivery_id).message).to be_a(ActionMailer::Base::NullMail)
+    end
+
+    it "skips a pending warning after a successful test of the same endpoint" do
+      failed_delivery_id = failure.id
+      FailedPingDeliveryNotifier.reset_after_test(seller, endpoint, response_code: 204)
+
+      expect(ContactingCreatorMailer.failed_ping_delivery(failed_delivery_id).message).to be_a(ActionMailer::Base::NullMail)
+      expect(seller.ping_deliveries.last).to have_attributes(resource_name: "test", succeeded: true, response_code: 204)
+    end
+
+    it "sends once until a successful ping resets the incident" do
+      ContactingCreatorMailer.failed_ping_delivery(failure.id).deliver_now
+
+      expect($redis.get(RedisKey.failed_ping_delivery_notified(seller.id, endpoint))).to eq(FailedPingDeliveryNotifier::SENT)
+      expect(ContactingCreatorMailer.failed_ping_delivery(failure.id).message).to be_a(ActionMailer::Base::NullMail)
+    end
+
+    it "releases the claim when delivery fails" do
+      allow_any_instance_of(Mail::Message).to receive(:deliver).and_raise(StandardError, "transport down")
+
+      expect { ContactingCreatorMailer.failed_ping_delivery(failure.id).deliver_now }.to raise_error("transport down")
+      expect($redis.exists?(RedisKey.failed_ping_delivery_notified(seller.id, endpoint))).to be false
     end
   end
 

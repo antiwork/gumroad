@@ -142,6 +142,7 @@ class Workflow < ApplicationRecord
         raise ActiveRecord::RecordInvalid.new(self)
       end
 
+      skip_content_moderation ||= DefaultAlwaysOnWorkflowsGeneratorService.unedited_template?(self)
       self.published_at = DateTime.current.change(usec: 0)
       self.first_published_at ||= published_at
       installments_to_schedule = []

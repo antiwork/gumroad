@@ -13,7 +13,8 @@ class Api::Internal::Installments::RemainingSendsController < Api::Internal::Bas
 
     blast = @installment.latest_regular_blast
     return send_again if blast&.ended_unsent?
-    unless blast&.delivery_status == "incomplete"
+    # The status snapshot can outlive a queued slice. Check live senders under the claim below.
+    unless blast&.delivery_status(include_queue: false) == "incomplete"
       return render json: { success: false, error: "This email is not waiting on any recipients." }, status: :unprocessable_entity
     end
     # One path at a time: while the monitor will retry on its own, the page shows that and no button.

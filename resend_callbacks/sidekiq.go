@@ -20,7 +20,7 @@ import (
 const (
 	jobClass = "HandleResendEventJob"
 	// HandleResendEventJob's sidekiq_options; backtrace comes from Sidekiq.default_job_options.
-	jobQueue   = "low"
+	jobQueue   = "email_events"
 	jobRetries = 5
 )
 
