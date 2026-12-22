@@ -10,6 +10,7 @@ describe PaypalBalanceCheckService do
 
   let(:current_balance_cents) { 100_000_00 }
   let(:topup_in_transit_dollars) { 0 }
+  let(:merchant_account) { create(:merchant_account_paypal, user: seller) }
 
   describe "#topup_needed?" do
     context "when balance is sufficient for payouts" do
@@ -24,7 +25,7 @@ describe PaypalBalanceCheckService do
     context "when balance is insufficient for payouts" do
       let(:seller) { create(:user) }
       let!(:payment) { create(:payment, user: seller, processor: "paypal", created_at: 1.week.ago) }
-      let!(:balance) { create(:balance, user: seller, date: 1.day.ago, amount_cents: 200_000_00) }
+      let!(:balance) { create(:balance, user: seller, merchant_account:, date: 1.day.ago, amount_cents: 200_000_00) }
       let(:current_balance_cents) { 50_000_00 }
 
       it "returns true" do
@@ -36,13 +37,37 @@ describe PaypalBalanceCheckService do
     context "when balance is low but topup is in transit" do
       let(:seller) { create(:user) }
       let!(:payment) { create(:payment, user: seller, processor: "paypal", created_at: 1.week.ago) }
-      let!(:balance) { create(:balance, user: seller, date: 1.day.ago, amount_cents: 200_000_00) }
+      let!(:balance) { create(:balance, user: seller, merchant_account:, date: 1.day.ago, amount_cents: 200_000_00) }
       let(:current_balance_cents) { 50_000_00 }
       let(:topup_in_transit_dollars) { 200_000 }
 
-      it "returns false" do
+      it "returns true until the topup clears" do
         service = described_class.new
-        expect(service.topup_needed?).to be false
+        expect(service.topup_needed?).to be true
+      end
+    end
+
+    context "when an uncleared topup may already be included in the balance" do
+      let(:seller) { create(:user) }
+      let!(:payment) { create(:payment, user: seller, processor: "paypal", created_at: 1.week.ago) }
+      let!(:balance) { create(:balance, user: seller, merchant_account:, date: 1.day.ago, amount_cents: 200_000_00) }
+      let(:current_balance_cents) { 200_000_00 }
+      let(:topup_in_transit_dollars) { 100_000 }
+
+      it "does not mark the payout covered by the uncleared amount" do
+        expect(described_class.new.topup_needed?).to be true
+      end
+    end
+
+    context "when balance covers the payout even without an uncleared topup" do
+      let(:seller) { create(:user) }
+      let!(:payment) { create(:payment, user: seller, processor: "paypal", created_at: 1.week.ago) }
+      let!(:balance) { create(:balance, user: seller, merchant_account:, date: 1.day.ago, amount_cents: 200_000_00) }
+      let(:current_balance_cents) { 300_000_00 }
+      let(:topup_in_transit_dollars) { 100_000 }
+
+      it "returns false" do
+        expect(described_class.new.topup_needed?).to be false
       end
     end
   end
@@ -50,7 +75,7 @@ describe PaypalBalanceCheckService do
   describe "#payout_amount_cents" do
     let(:seller) { create(:user) }
     let!(:payment) { create(:payment, user: seller, processor: "paypal", created_at: 1.week.ago) }
-    let!(:balance) { create(:balance, user: seller, date: 1.day.ago, amount_cents: 150_000_00) }
+    let!(:balance) { create(:balance, user: seller, merchant_account:, date: 1.day.ago, amount_cents: 150_000_00) }
 
     it "returns the total amount needed for upcoming PayPal payouts" do
       service = described_class.new
@@ -106,7 +131,7 @@ describe PaypalBalanceCheckService do
   describe "#topup_amount_cents" do
     let(:seller) { create(:user) }
     let!(:payment) { create(:payment, user: seller, processor: "paypal", created_at: 1.week.ago) }
-    let!(:balance) { create(:balance, user: seller, date: 1.day.ago, amount_cents: 200_000_00) }
+    let!(:balance) { create(:balance, user: seller, merchant_account:, date: 1.day.ago, amount_cents: 200_000_00) }
     let(:current_balance_cents) { 50_000_00 }
     let(:topup_in_transit_dollars) { 50_000 }
 
@@ -123,8 +148,8 @@ describe PaypalBalanceCheckService do
 
     it "does not count balances past this week's Friday" do
       travel_to Time.utc(2026, 9, 11, 14, 0, 0) do
-        create(:balance, user: seller, date: Date.new(2026, 9, 11), amount_cents: 10_000_00)
-        create(:balance, user: seller, date: Date.new(2026, 9, 12), amount_cents: 99_000_00)
+        create(:balance, user: seller, merchant_account:, date: Date.new(2026, 9, 11), amount_cents: 10_000_00)
+        create(:balance, user: seller, merchant_account:, date: Date.new(2026, 9, 12), amount_cents: 99_000_00)
 
         service = described_class.new
         expect(service.payout_date).to eq(Date.new(2026, 9, 18))

@@ -25,7 +25,9 @@ class SendPaypalTopupNotificationJob
 
     notification_msg += "Top-up amount in transit is #{formatted_dollar_amount(balance_check.topup_in_transit_cents)}.\n" if balance_check.topup_in_transit_cents > 0
 
-    notification_msg += if balance_check.topup_needed?
+    notification_msg += if balance_check.topup_needed? && balance_check.topup_in_transit_cents > 0
+      "An uncleared top-up may not be available for Friday's payout. Check PayPal Activity before adding money."
+    elsif balance_check.topup_needed?
       "A top-up of #{formatted_dollar_amount(balance_check.topup_amount_cents)} is needed."
     else
       "No more top-up required."
