@@ -227,6 +227,66 @@ describe RefundPurchaseForFraudWorker do
       end
     end
 
+    def express_checkout_error(code, message)
+      purchase.update!(paypal_order_id: nil)
+      api = double
+      allow(PaypalChargeProcessor).to receive(:paypal_api).and_return(api)
+      allow(api).to receive(:build_refund_transaction).and_return(:request)
+      error = OpenStruct.new(ErrorCode: code, LongMessage: message)
+      allow(api).to receive(:refund_transaction).with(:request).and_return(OpenStruct.new(errors: [error]))
+    end
+
+    it "records an Express Checkout refusal when the receiver account is closed" do
+      express_checkout_error("10009", "Refund failed as receiver account is closed.")
+      expect(ErrorNotifier).not_to receive(:notify)
+
+      described_class.new.perform(purchase.id, admin_user.id, false)
+
+      expect(purchase.comments.with_type_note.sole.content).to include("has to be returned in PayPal")
+    end
+
+    it "retries an internal error from Express Checkout without recording a refusal" do
+      express_checkout_error("10001", "Internal Error")
+      expect(ErrorNotifier).to receive(:notify)
+
+      expect { described_class.new.perform(purchase.id, admin_user.id, true) }.to raise_error(/payment processor rejected/)
+      expect(purchase.comments.with_type_note).to be_empty
+      expect(purchase.reload.blocked_by_email?).to be(false)
+    end
+
+    [403, 404, 200].each do |status|
+      it "notes a shared order that cannot be matched after HTTP #{status} without guessing the refund amount" do
+        purchase.update!(is_part_of_combined_charge: true)
+        other_capture = OpenStruct.new(id: "OTHER")
+        unit = OpenStruct.new(payments: OpenStruct.new(captures: [other_capture]))
+        response = OpenStruct.new(status_code: status, result: OpenStruct.new(purchase_units: [unit]))
+        allow_any_instance_of(PaypalRestApi).to receive(:fetch_order).and_return(response)
+        expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+        expect(ErrorNotifier).not_to receive(:notify)
+
+        worker = described_class.new
+        worker.jid = SecureRandom.hex(12)
+        2.times { worker.perform(purchase.id, admin_user.id, false) }
+
+        expect(purchase.comments.with_type_note.sole.content).to include("could not match the order")
+        expect(purchase.reload.stripe_refunded?).to be(false)
+      end
+    end
+
+    it "keeps the partner token when PayPal rejects the seller assertion" do
+      purchase
+      credentials = PaypalPartnerRestCredentials
+      credentials::REDIS_KEY_STORAGE_NS.set(credentials::TOKEN_KEY, "Bearer partner")
+      http = instance_double(PayPal::PayPalHttpClient)
+      allow(PayPal::PayPalHttpClient).to receive(:new).and_return(http)
+      result = OpenStruct.new(name: "AUTHENTICATION_FAILURE", details: [OpenStruct.new(issue: "INVALID_AUTH_ASSERTION")])
+      allow(http).to receive(:execute).and_return(OpenStruct.new(status_code: 401, result:))
+      allow(ErrorNotifier).to receive(:notify)
+
+      expect { described_class.new.perform(purchase.id, admin_user.id, true) }.to raise_error(/temporary problem/)
+      expect(credentials::REDIS_KEY_STORAGE_NS.get(credentials::TOKEN_KEY)).to eq("Bearer partner")
+    end
+
     it "replaces a rejected partner token before retrying a refund" do
       purchase
       credentials = PaypalPartnerRestCredentials

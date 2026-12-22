@@ -214,8 +214,13 @@ class Purchase
         false
       rescue ChargeProcessorInvalidRequestError => e
         logger.error "Charge refund encountered an invalid request error in purchase: #{external_id}. Response: #{e.message}. #{e.backtrace_locations}"
-        errors.add :base, PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE
-        @refund_refused = true
+        # Express Checkout reports internal errors in the same range as refusals (10009) and invalid transactions (10011).
+        @refund_refused = paypal_charge_processor? && (paypal_order_id.present? || %w[10009 10011].include?(e.processor_error_code))
+        if e.is_a?(PaypalChargeProcessor::RefundOrderMismatch)
+          errors.add :base, "PayPal could not match the order to this charge. Check the payment in PayPal before issuing a manual refund."
+        else
+          errors.add :base, PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE
+        end
         false
       rescue ChargeProcessorUnavailableError => e
         logger.error "Charge processor unavailable in purchase: #{external_id}. Response: #{e.message}"

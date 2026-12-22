@@ -851,6 +851,8 @@ class PaypalChargeProcessor
     ErrorNotifier.notify(e, capture_id: capture["id"], reason: "mismatched_capture_refund_failed")
   end
 
+  class RefundOrderMismatch < ChargeProcessorInvalidRequestError; end
+
   def refund!(charge_id, amount_cents: nil, merchant_account: nil, paypal_order_purchase_unit_refund: nil, purchase: nil, paypal_request_id: nil, **_args)
     if paypal_order_purchase_unit_refund
       refund_response = refund_order_purchase_unit!(charge_id, merchant_account, amount_cents, purchase:, paypal_request_id:)
@@ -872,7 +874,8 @@ class PaypalChargeProcessor
         when PaypalApiErrorCodeRange::REFUND_VALIDATION
           raise ChargeProcessorAlreadyRefundedError, error.LongMessage if error.LongMessage[/been fully refunded/].present?
 
-          raise ChargeProcessorInvalidRequestError, PaypalChargeProcessor.build_error_message(error_code, error.LongMessage)
+          raise ChargeProcessorInvalidRequestError.new(PaypalChargeProcessor.build_error_message(error_code, error.LongMessage),
+                                                       processor_error_code: error_code.to_s)
         when PaypalApiErrorCodeRange::REFUND_FAILURE
           raise ChargeProcessorCardError.new(error_code, error.LongMessage, charge_id:)
         else
@@ -1007,7 +1010,10 @@ class PaypalChargeProcessor
       end
       if amount_key
         $redis.set(amount_key, refund_amount_cents, nx: true, ex: 46.days.to_i)
-        refund_amount_cents = Integer($redis.get(amount_key))
+        saved_amount = $redis.get(amount_key)
+        raise ChargeProcessorUnavailableError, "PayPal refund amount expired before the request." unless saved_amount
+
+        refund_amount_cents = Integer(saved_amount)
         $redis.expire(amount_key, 46.days.to_i)
       end
 
@@ -1035,12 +1041,17 @@ class PaypalChargeProcessor
     def refund_amount_in_merchant_currency_cents(paypal_rest_api, capture_id, amount_cents, merchant_account, purchase, require_order:)
       if require_order || (purchase&.paypal_order_id.present? && purchase.respond_to?(:is_part_of_combined_charge?) && purchase.is_part_of_combined_charge?)
         response = paypal_rest_api.fetch_order(order_id: purchase.paypal_order_id) if purchase.paypal_order_id.present?
+        if require_order && [403, 404].include?(response&.status_code)
+          raise RefundOrderMismatch, "PayPal denied access to the order or could not find it."
+        end
         if require_order && !(response && paypal_rest_api.successful_response?(response))
           raise ChargeProcessorUnavailableError, "PayPal could not load the order for this refund."
         end
 
         purchase_unit = response&.result&.purchase_units&.find { |pu| pu.payments&.captures&.any? { |c| c.id == capture_id } }
         if require_order && !purchase_unit
+          raise RefundOrderMismatch, "The PayPal order does not include this capture." if response.result&.purchase_units.present?
+
           raise ChargeProcessorUnavailableError, "PayPal did not return the capture for this refund."
         end
         if purchase_unit

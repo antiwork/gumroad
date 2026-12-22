@@ -223,7 +223,12 @@ class PaypalRestApi
 
     def execute_with_token_check
       response = execute_request
-      PaypalPartnerRestCredentials.invalidate_if_current(@request.headers.fetch("Authorization")) if response.status_code == 401
+      if response.status_code == 401
+        issue = PaypalChargeProcessor.paypal_rejection_issue(response)
+        if !@request.headers.key?("Paypal-Auth-Assertion") || %w[AUTHENTICATION_FAILURE INVALID_TOKEN].include?(issue) || response.result.try(:error) == "invalid_token"
+          PaypalPartnerRestCredentials.invalidate_if_current(@request.headers.fetch("Authorization"))
+        end
+      end
       response
     end
 
