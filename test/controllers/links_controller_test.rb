@@ -6396,7 +6396,7 @@ class LinksControllerIncrementViewsTest < ActionController::TestCase
   end
 
   test "POST increment_views does not record page view for bots" do
-    @request.env["HTTP_USER_AGENT"] = "EventMachine HttpClient"
+    @request.env["HTTP_USER_AGENT"] = "Mozilla/5.0 (compatible; Bytespider; spider-feedback@bytedance.com) AppleWebKit/537.36"
     post :increment_views, params: { id: @increment_product.to_param }
 
     assert_equal 0, ElasticsearchIndexerWorker.jobs.size

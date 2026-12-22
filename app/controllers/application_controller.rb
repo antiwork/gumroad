@@ -78,7 +78,7 @@ class ApplicationController < ActionController::Base
     ua = request.user_agent
     return false if ua.nil?
 
-    BOT_MAP.include?(ua) || ["msnbot", "yahoo! slurp", "googlebot", "whatsapp"].any? { |bot| ua.downcase.include?(bot) } || params[:user_agent_bot].present?
+    BOT_MAP.include?(ua) || ["bytespider", "msnbot", "yahoo! slurp", "googlebot", "whatsapp"].any? { |bot| ua.downcase.include?(bot) } || params[:user_agent_bot].present?
   end
 
   def set_is_mobile
