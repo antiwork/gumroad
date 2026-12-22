@@ -62,6 +62,19 @@ describe LinksController, type: :controller do
     expect(product.reload.alive_rich_contents.map(&:title)).to eq(["Page"])
   end
 
+  it "keeps other files when a client sends a single file instead of a list" do
+    Feature.deactivate_user(Product::SaveContract::FEATURE_NAME, seller)
+    create(:product_file, link: product)
+    original = product.reload.alive_product_files.pluck(:id)
+    expect(original.length).to eq(2)
+
+    form_put(files: kept_files.first)
+
+    expect(product.reload.alive_product_files.pluck(:id)).to match_array(original)
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(ErrorNotifier).not_to have_received(:notify)
+  end
+
   it "folds keyed files and public_files mappings from a form post" do
     form_put(files: saved_files_param)
     expect(response).to be_successful
@@ -156,6 +169,7 @@ describe LinksController, type: :controller do
 
     expect(controller.send(:payload_page_descriptions)).to eq([body, body])
     expect(controller.send(:submitted_page_count)).to eq(2)
+    expect(controller.send(:deletion_guard_diagnostics)[:submitted_variant_count]).to eq(1)
   end
 
   [nil, { unknown: { enabled: true } }].each do |settings|
@@ -170,6 +184,12 @@ describe LinksController, type: :controller do
       expect(response).to have_http_status(:unprocessable_entity)
       expect(product.reload.active_integrations).to include(integration)
     end
+  end
+
+  it "accepts a retired null provider alongside current settings" do
+    json_put(integrations: { discord: nil, retired: nil }, files: kept_files)
+
+    expect(response).to be_successful
   end
 
   it "rejects an empty provider without disconnecting the existing integration" do
@@ -216,6 +236,14 @@ describe LinksController, type: :controller do
         expect(response.parsed_body["error_message"]).to include("Cancellation discount")
         expect(offer.reload).to have_attributes(deleted_at: nil, amount_percentage: 1, amount_cents: nil)
       end
+    end
+
+    it "keeps the time limit when the duration is a list" do
+      offer.update!(duration_in_billing_cycles: 3)
+      json_put(cancellation_discount: { discount: { type: "percent", percents: 1 }, duration_in_billing_cycles: [1] }, variants:)
+
+      expect(offer.reload.duration_in_billing_cycles).to eq(3)
+      expect(response).to have_http_status(:unprocessable_entity)
     end
 
     it "leaves the discount alone when the editor omits it" do
@@ -300,6 +328,51 @@ describe LinksController, type: :controller do
 
   context "with a membership product" do
     let!(:product) { create(:membership_product, user: seller) }
+
+    it "keeps a tier price when the editor sends nonnumeric cents" do
+      tier = product.tiers.first
+      price = tier.alive_prices.is_buy.find_by!(recurrence: BasePrice::Recurrence::MONTHLY)
+      expect(price.price_cents).to be_positive
+      variants = product.tiers.map { |t| { id: t.external_id, name: t.name, rich_content: [] } }
+      variants.first[:recurrence_price_values] = { monthly: { enabled: true, price_cents: "x" } }
+
+      expect { json_put(variants:) }.not_to change { price.reload.price_cents }
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    [{ price: "x" }, { price: "2.50", price_cents: nil }, { price: "2.50", suggested_price: "x" }].each do |amounts|
+      it "rejects invalid tier amounts #{amounts.inspect}" do
+        variants = product.tiers.map { |t| { id: t.external_id, name: t.name, rich_content: [] } }
+        variants.first[:recurrence_price_values] = { monthly: { enabled: true, **amounts } }
+
+        json_put(variants:)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body["error_message"]).to include("valid price")
+      end
+    end
+
+    it "saves the displayed monthly price when the editor prorates a quarterly price" do
+      tier = product.tiers.first
+      variants = product.tiers.map { |t| { id: t.external_id, name: t.name, rich_content: [] } }
+      variants.first[:recurrence_price_values] = { monthly: { enabled: true, price_cents: 1001.0 / 3 } }
+
+      json_put(variants:)
+
+      expect(response).to be_successful
+      expect(tier.reload.alive_prices.is_buy.find_by!(recurrence: BasePrice::Recurrence::MONTHLY).price_cents).to eq(334)
+    end
+
+    it "accepts a legacy decimal price without restoring a cleared suggestion" do
+      tier = product.tiers.first
+      variants = product.tiers.map { |t| { id: t.external_id, name: t.name, rich_content: [] } }
+      variants.first[:recurrence_price_values] = { monthly: { enabled: true, price: "2,50", suggested_price_cents: nil, suggested_price: "4.00" } }
+
+      json_put(variants:)
+
+      expect(response).to be_successful
+      expect(tier.reload.alive_prices.is_buy.find_by!(recurrence: BasePrice::Recurrence::MONTHLY)).to have_attributes(price_cents: 250, suggested_price_cents: nil)
+    end
 
     it "keeps the cancellation discount object unchanged when the shape is valid" do
       allow(Product::SaveCancellationDiscountService).to receive(:new).and_call_original

@@ -1166,8 +1166,7 @@ class LinksController < ApplicationController
     # parameters keep as ActionController::Parameters; every caller of these
     # keys then called Array methods on it (Sentry GUMROAD-2GS: `.map` on
     # Parameters in #update_removed_file_attributes). Fold a numeric-keyed
-    # mapping into a list and wrap a lone object. Reject malformed entries
-    # before strong parameters silently turn a replacement list into a deletion.
+    # mapping into a list. A single object cannot replace a whole collection.
     PRODUCT_OBJECT_LIST_KEYS = %i[
       file_attributes custom_attributes public_files files variants rich_content
       availabilities weekly_availability_rules shipping_destinations
@@ -1193,6 +1192,10 @@ class LinksController < ApplicationController
         next if object_param?(value)
         raise Link::LinkInvalid, "#{key.to_s.humanize} must be sent as an object."
       end
+      unless params[:installment_plan].nil?
+        count = permitted.dig(:installment_plan, :number_of_installments)
+        raise Link::LinkInvalid, "Enter the number of installments." unless whole_number_param?(count)
+      end
       validate_integration_shapes!(permitted)
       sanitize_cancellation_discount_shape!(permitted) if params.key?(:cancellation_discount) && Feature.active?(:cancellation_discounts, @product.user)
       sanitize_provenance_version_shape!(permitted)
@@ -1207,8 +1210,10 @@ class LinksController < ApplicationController
 
       entries = if keyed_param_mapping?(value)
         value.keys.sort_by(&:to_i).map { |key| value[key] }
+      elsif value.is_a?(Array)
+        value
       else
-        Array.wrap(value)
+        raise Link::LinkInvalid, "Send a list of objects."
       end
       raise Link::LinkInvalid, "Each list entry must be an object." unless entries.all? { |entry| object_param?(entry) }
 
@@ -1258,13 +1263,42 @@ class LinksController < ApplicationController
           raise Link::LinkInvalid, "Variant integrations must be sent as an object."
         end
         prices = variant[:recurrence_price_values]
-        next if prices.nil? || (object_param?(prices) && prices.values.all? { |entry| object_param?(entry) })
+        next if prices.nil?
+        unless object_param?(prices) && prices.values.all? { |entry| object_param?(entry) }
+          raise Link::LinkInvalid, "Recurrence prices must include settings for each billing period."
+        end
+        prices.each_value do |entry|
+          next unless entry[:enabled].to_s == "true"
 
-        raise Link::LinkInvalid, "Recurrence prices must include settings for each billing period."
+          validate_tier_price!(entry, :price_cents, :price)
+          validate_tier_price!(entry, :suggested_price_cents, :suggested_price)
+        end
       end
       variants.each do |variant|
+        variant[:recurrence_price_values]&.each_value do |entry|
+          next unless entry[:enabled].to_s == "true"
+
+          # The editor prorates a tier across billing periods and displays the nearest cent.
+          entry[:price_cents] = entry[:price_cents].round if entry[:price_cents].is_a?(Float)
+          # A cleared suggestion can still carry the old formatted price.
+          entry.delete(:suggested_price) if entry.key?(:suggested_price_cents)
+        end
         variant[:rich_content] = fold_object_list_param(variant[:rich_content]) if variant.key?(:rich_content)
       end
+    end
+
+    def validate_tier_price!(entry, cents, legacy)
+      if entry.key?(cents)
+        return if cents == :price_cents && entry[cents].is_a?(Float) && entry[cents].between?(0, 2_147_483_647)
+        return if entry[cents].nil? && cents == :suggested_price_cents
+        return if whole_number_param?(entry[cents])
+      else
+        amount = entry[legacy]
+        return if amount.nil? || (legacy == :suggested_price && amount == "")
+        return if amount.to_s.strip.match?(/\A\p{Sc}?[0-9.,]+\z/) && amount.to_s.match?(/[0-9]/)
+      end
+
+      raise Link::LinkInvalid, "Enter a valid price for each selected payment option."
     end
 
     def validate_public_file_shapes!
@@ -1282,11 +1316,12 @@ class LinksController < ApplicationController
       value = permitted[:integrations]
       raise Link::LinkInvalid, "Integrations must be sent as an object." unless object_param?(value)
 
-      params[:integrations].each_pair do |name, submitted|
-        # A filtered provider can disconnect a live integration when the save contract is off.
+      providers = params[:integrations]
+      # An unknown provider alone would be filtered out and could disconnect every integration.
+      has_current_provider = providers.keys.intersect?(Integration::ALL_NAMES)
+      providers.each_pair do |name, submitted|
+        next if submitted.nil? && has_current_provider
         raise Link::LinkInvalid, "Unknown integration." unless Integration::ALL_NAMES.include?(name)
-        # The editor sends null for each disconnected provider.
-        next if submitted.nil?
 
         provider = value[name]
         unless object_param?(provider) && provider.present?
@@ -1299,6 +1334,11 @@ class LinksController < ApplicationController
       end
     end
 
+    # Active Record casts invalid strings to zero, overwriting the saved value.
+    def whole_number_param?(value)
+      value.to_s.match?(/\A[0-9]+\z/) && value.to_i <= 2_147_483_647
+    end
+
     def sanitize_cancellation_discount_shape!(permitted)
       # Only an explicit null removes the discount. Strong parameters can drop malformed values.
       return if params[:cancellation_discount].nil?
@@ -1307,12 +1347,16 @@ class LinksController < ApplicationController
       discount = value[:discount] if object_param?(value)
       raise Link::LinkInvalid, "Cancellation discount must be sent as an object." unless object_param?(discount)
 
+      duration = params[:cancellation_discount][:duration_in_billing_cycles]
+      unless duration.nil? || duration.to_s.match?(/\A[0-9]+\z/)
+        raise Link::LinkInvalid, "Enter the cancellation discount duration in billing cycles."
+      end
+
       amount = case discount[:type]
                when "fixed" then discount[:cents]
                when "percent" then discount[:percents]
       end
-      # Active Record casts nonnumeric strings to zero and would overwrite the seller's discount.
-      return if amount.to_s.match?(/\A[0-9]+\z/) && amount.to_i <= 2_147_483_647
+      return if whole_number_param?(amount)
 
       raise Link::LinkInvalid, "Cancellation discount must include a whole number of cents or a whole percentage."
     end
@@ -2113,7 +2157,7 @@ class LinksController < ApplicationController
     # assign_attributes and the value is memoized.
     def deletion_guard_diagnostics
       @_deletion_guard_diagnostics ||= {
-        submitted_variant_count: params[:variants].is_a?(Array) ? params[:variants].size : 0,
+        submitted_variant_count: snapshot_variants_params.size,
         alive_variant_count: @product.alive_variants.count,
         submitted_page_count: submitted_page_count,
         alive_page_count: @product.alive_rich_contents.count + @product.current_base_variants.sum { |variant| variant.alive_rich_contents.count },

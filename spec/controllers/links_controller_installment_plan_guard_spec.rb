@@ -71,6 +71,15 @@ describe LinksController, type: :controller do
     expect(product.reload.installment_plan).to be_nil
   end
 
+  ["x", {}, { number_of_installments: "x" }].each do |plan|
+    it "keeps the existing plan when the editor sends #{plan.inspect} with the change flag" do
+      post :update, params: editor_save_params(installment_plan: plan, installment_plan_changed: true), as: :json
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(product.reload.installment_plan.number_of_installments).to eq(2)
+    end
+  end
+
   it "clears the plan when the session marks the toggle-off as a deliberate clear" do
     post :update, params: editor_save_params(installment_plan: nil, installment_plan_changed: true), as: :json
 
