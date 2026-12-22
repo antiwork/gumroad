@@ -542,7 +542,7 @@ describe Purchase::ReassignByEmailService do
         create_paid_purchase(email: from_email, card_visual: "**** **** **** 1111", stripe_fingerprint: "fp_1111")
         create_paid_purchase(email: from_email, card_visual: "**** **** **** 2222", stripe_fingerprint: "fp_2222")
         create_paid_purchase(email: from_email, card_visual: "**** **** **** 3333", stripe_fingerprint: "fp_3333")
-        create_paid_purchase(email: from_email, card_visual: "payer@example.com", stripe_fingerprint: "paypal_1")
+        create_paid_purchase(email: from_email, card_visual: "payer@example.com", card_type: CardType::PAYPAL, stripe_fingerprint: "paypal_1")
       end
 
       def expect_fingerprint_anomaly
@@ -550,6 +550,21 @@ describe Purchase::ReassignByEmailService do
 
         expect(result.reason).to eq(:fingerprint_anomaly)
         expect(Purchase.where(email: from_email).count).to eq(4)
+      end
+
+      it "skips the destination history when the source uses at most three payment methods" do
+        Purchase.find_by!(email: from_email, stripe_fingerprint: "fp_3333").update_columns(card_visual: "**** **** **** 1111", stripe_fingerprint: "fp_1111")
+        service = described_class.new(from_email:, to_email:)
+        expect(service).not_to receive(:destination_payment_identities)
+
+        expect(service.perform.success?).to be(true)
+      end
+
+      it "does not match a generic PayPal label" do
+        Purchase.find_by!(email: from_email, card_type: CardType::PAYPAL).update_column(:card_visual, "PayPal")
+        create_paid_purchase(email: to_email, card_visual: "PayPal", card_type: CardType::PAYPAL)
+
+        expect_fingerprint_anomaly
       end
 
       it "does not count a card the destination paid with" do
@@ -562,9 +577,22 @@ describe Purchase::ReassignByEmailService do
       end
 
       it "does not count a PayPal payer the destination paid with" do
-        create_paid_purchase(email: to_email, card_visual: "Payer@example.com", stripe_fingerprint: "paypal_2")
+        create_paid_purchase(email: to_email, card_visual: "Payer@example.com", card_type: CardType::PAYPAL, stripe_fingerprint: "paypal_2")
 
         expect(described_class.new(from_email:, to_email:).perform.success?).to be(true)
+      end
+
+      it "does not treat the UPI label as a shared payer" do
+        Purchase.find_by!(email: from_email, card_visual: "payer@example.com").update_columns(card_type: CardType::UPI, card_visual: "UPI", stripe_fingerprint: nil)
+        create_paid_purchase(email: to_email, card_type: CardType::UPI, card_visual: "UPI")
+
+        expect_fingerprint_anomaly
+      end
+
+      it "requires a PayPal purchase to match a PayPal payer email" do
+        create_paid_purchase(email: to_email, card_visual: "payer@example.com", card_type: CardType::UNKNOWN)
+
+        expect_fingerprint_anomaly
       end
 
       it "still refuses when more than the maximum remain" do
