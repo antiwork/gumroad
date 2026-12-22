@@ -2,9 +2,14 @@
 
 require "spec_helper"
 
+MB_WAY_PRICE_CENTS = 10_00
+MB_WAY_SETTLE_WAIT_SECONDS = 12
+MB_WAY_MAX_POLLS = 10
+MB_WAY_POLL_INTERVAL_SECONDS = 2
+
 describe "MB WAY checkout in Stripe test mode", :vcr, type: :request do
   let(:seller) { create(:user, disable_buyer_local_currency: false) }
-  let!(:product) { create(:product, user: seller, price_currency_type: Currency::EUR, price_cents: 10_00) }
+  let!(:product) { create(:product, user: seller, price_currency_type: Currency::EUR, price_cents: MB_WAY_PRICE_CENTS) }
   let(:buyer_ip) { "185.162.65.1" }
   let(:currency_rates) { Redis::Namespace.new(:currencies, redis: $redis) }
   let(:seller_features) do
@@ -90,7 +95,7 @@ describe "MB WAY checkout in Stripe test mode", :vcr, type: :request do
     result = response.parsed_body.dig("line_items", "unique-id-0")
     expect(result.fetch("success")).to eq(true), result.slice("success", "error_message").inspect
     intent = Stripe::PaymentIntent.retrieve(Charge.last.stripe_payment_intent_id)
-    expect([intent.currency, intent.amount, intent.status]).to eq([Currency::EUR, 10_00, "requires_payment_method"])
+    expect([intent.currency, intent.amount, intent.status]).to eq([Currency::EUR, MB_WAY_PRICE_CENTS, "requires_payment_method"])
     expect(intent.payment_method_types).to include("mb_way")
     expect(Purchase.last).to be_in_progress
     [Order.last, intent]
@@ -101,12 +106,12 @@ describe "MB WAY checkout in Stripe test mode", :vcr, type: :request do
                                                 payment_method_data: { type: "mb_way", billing_details: { phone: phone } },
                                                 return_url: "https://example.com/checkout",
                                               })
-    sleep 12 if VCR.current_cassette.recording?
+    sleep MB_WAY_SETTLE_WAIT_SECONDS if VCR.current_cassette.recording?
     settled = nil
-    10.times do
+    MB_WAY_MAX_POLLS.times do
       settled = Stripe::PaymentIntent.retrieve(intent.id)
       break unless settled.status == "requires_action"
-      sleep 2 if VCR.current_cassette.recording?
+      sleep MB_WAY_POLL_INTERVAL_SECONDS if VCR.current_cassette.recording?
     end
     [confirmed.status, settled.status, settled.last_payment_error&.code]
   end
@@ -128,9 +133,9 @@ describe "MB WAY checkout in Stripe test mode", :vcr, type: :request do
     expect(refund_succeeded).to eq(true), { errors: purchase.errors.full_messages, charge: purchase.charge&.attributes&.slice("processor_transaction_id", "stripe_payment_intent_id") }.inspect
     expect(purchase.reload).to be_stripe_refunded
     stripe_refund = Stripe::Refund.retrieve(purchase.refunds.last.processor_refund_id)
-    expect([stripe_refund.amount, stripe_refund.currency]).to eq([10_00, Currency::EUR])
+    expect([stripe_refund.amount, stripe_refund.currency]).to eq([MB_WAY_PRICE_CENTS, Currency::EUR])
     expect(%w[pending succeeded]).to include(stripe_refund.status)
-    expect(purchase.buyer_presentment_refunded_cents).to eq(10_00)
+    expect(purchase.buyer_presentment_refunded_cents).to eq(MB_WAY_PRICE_CENTS)
   end
 
   {
@@ -143,7 +148,8 @@ describe "MB WAY checkout in Stripe test mode", :vcr, type: :request do
 
       post "/orders/#{order.secure_external_id(scope: "confirm")}/finalize"
       expect(response).to be_successful
-      expect(Purchase.last.reload).not_to be_successful
+      expect(response.parsed_body.fetch("line_items").values.sole.fetch("success")).to eq(false)
+      expect(Purchase.last.reload).to be_failed
       expect(SendChargeReceiptJob.jobs.size).to eq(0)
       expect(Refund.count).to eq(0)
     end
