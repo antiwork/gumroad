@@ -141,6 +141,13 @@ describe Onetime::DeleteOrphanedPartnerImportFiles do
     expect { described_class.process(dry_run: false) }.to raise_error(ArgumentError, /earlier dry run/)
   end
 
+  it "waits for signed video links to expire before a real run" do
+    review = { listed_at: Time.current, sellers: [] }
+    before_expiry = review[:listed_at] + SignedUrlHelper::SIGNED_VIDEO_URL_VALID_FOR - 1.minute
+
+    expect { described_class.process(dry_run: false, review:, now: before_expiry, user_ids: []) }.to raise_error(ArgumentError, /dry run at least/)
+  end
+
   it "deletes what a dry run listed only once REVIEW_DELAY has passed" do
     create_import(seller)
     orphan = upload

@@ -18,7 +18,7 @@ class Onetime::DeleteOrphanedPartnerImportFiles
   IMPORT_PART_SIZE = PartnerMigration::RemoteFileTransfer::UPLOAD_PART_SIZE
   # A file that a product stopped using moments ago, after a rename for example, can still be in a
   # buyer's signed URL. A real run deletes only keys that a dry run this long before already listed.
-  REVIEW_DELAY = SignedUrlHelper::SIGNED_S3_URL_VALID_FOR_MAXIMUM
+  REVIEW_DELAY = [SignedUrlHelper::SIGNED_S3_URL_VALID_FOR_MAXIMUM, SignedUrlHelper::SIGNED_VIDEO_URL_VALID_FOR].max
 
   def self.process(dry_run: true, review: nil, user_ids: nil, now: Time.current)
     unless dry_run
