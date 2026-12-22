@@ -26,7 +26,14 @@ class Page < ApplicationRecord
   # Roughly what a search result shows before it cuts the text off.
   MAX_SEO_TITLE_LENGTH = 70
   MAX_SEO_DESCRIPTION_LENGTH = 320
-  CARD_FIELD_PATTERN = /\b(?:card[\s_-]*(?:number|no)|(?:credit|debit)[\s_-]*card|cvv|cvc|cc[\s_-]*(?:number|csc))\b/i
+  CARD_FIELD_PATTERN = %r{
+    card[[:space:]\p{Z}\p{Cf}_-]*number |
+    card[[:space:]\p{Z}\p{Cf}_-]+no\b |
+    (?:credit|debit)[[:space:]\p{Z}\p{Cf}_-]*card |
+    cvv | cvc |
+    cc[[:space:]\p{Z}\p{Cf}_-]*(?:number|csc)
+  }ix
+  CARD_CAPTION_PATTERN = /\A(?:card(?:number|no)|(?:credit|debit)card(?:number)?|cvv2?|cvc2?|cc(?:number|csc))\z/i
 
   # Slugs serve at the root of the username subdomain and custom domains, so
   # they must never shadow a path those domains already route. Keep this list
@@ -143,14 +150,25 @@ class Page < ApplicationRecord
       fragment = Nokogiri::HTML.fragment(custom_html)
       labels = fragment.css("label[for]").group_by { _1["for"] }
       text_by_id = fragment.css("[id]").to_h { [_1["id"], _1.text] }
-      has_card_field = fragment.css("input, textarea, select").any? do |field|
+      has_card_field = fragment.css("input, textarea, select, [contenteditable], [role='textbox']").any? do |field|
+        next false if !%w[input textarea select].include?(field.name) && field["contenteditable"].to_s.casecmp("false").zero? && field["role"] != "textbox"
+
         descriptions = %w[name id label aria-label placeholder autocomplete title].map { field[_1] }
         descriptions.concat(labels.fetch(field["id"], []).map(&:text)) if field["id"].present?
         descriptions.concat(field["aria-labelledby"].to_s.split.map { text_by_id[_1] })
         descriptions << field.ancestors("label").first&.text
-        descriptions.compact.any? { _1.match?(CARD_FIELD_PATTERN) }
+        descriptions << field.text if field.attribute("contenteditable") || field["role"] == "textbox"
+        descriptions.compact.any? { _1.match?(CARD_FIELD_PATTERN) } || card_field_caption?(field)
       end
       errors.add(:custom_html, "cannot collect card numbers or security codes") if has_card_field
+    end
+
+    def card_field_caption?(field)
+      caption = field.previous_sibling
+      caption = caption.previous_sibling while caption && caption.text.match?(/\A[[:space:]\p{Z}\p{Cf}]*\z/)
+      return false if caption.nil? || (caption.element? && %w[script style template].include?(caption.name))
+
+      caption.text.gsub(/[[:space:]\p{Z}\p{Cf}_:*.-]/, "").match?(CARD_CAPTION_PATTERN)
     end
 
     def sanitize_html

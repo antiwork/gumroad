@@ -42,6 +42,17 @@ describe Page do
       '<label>CVV <input name="code"></label>',
       '<input autocomplete="cc-csc">',
       '<span id="card-label">Card number</span><input aria-labelledby="card-label">',
+      '<input name="payment_card_number">',
+      '<input name="billing_cvv">',
+      '<input name="cvv2">',
+      '<input name="cardNumberInput">',
+      '<input name="card_number_1">',
+      '<label for="c">Card&nbsp;number</label><input id="c">',
+      "<label>Card\u200Bnumber<input></label>",
+      '<label for="c">Credit card</label><div id="c" contenteditable="true"></div>',
+      '<div contenteditable="true" aria-label="Card number"></div>',
+      '<div>CVV</div><input name="sec">',
+      '<p>Card number</p><input name="n">',
     ].each do |html|
       it "rejects #{html}" do
         page = described_class.new(pageable: user, custom_html: html)
@@ -52,7 +63,7 @@ describe Page do
     end
 
     it "allows ordinary email and login code fields" do
-      page = described_class.new(pageable: user, custom_html: '<label>Security code <input name="login_code"></label><input type="email" name="email">')
+      page = described_class.new(pageable: user, custom_html: '<p>We do not collect card numbers</p><label>Security code <input name="login_code"></label><input type="email" name="email"><div contenteditable="false" aria-label="Card number">Example</div>')
 
       expect(page).to be_valid
     end
