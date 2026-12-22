@@ -70,17 +70,31 @@ class RecurringChargeWorker
         stored_mandate_setup_intent = subscription.active_indian_card_mandate_setup_intent if check_mandate_terms_after_plan_change
         override_params = {}
         if latest_applicable_plan_change.present?
-          previous_versions = subscription.original_purchase.variant_attributes.to_set
-          new_price = subscription.link.prices.is_buy.alive.find_by(recurrence: latest_applicable_plan_change.recurrence) ||
-            subscription.link.prices.is_buy.find_by(recurrence: latest_applicable_plan_change.recurrence) # use live price if exists, else deleted price
           mandate_reauthorization_required = false
           begin
+            if subscription.link.is_legacy_subscription? && !subscription.link.allow_parallel_purchases?
+              inventory = Purchase::CreateService.inventory_lock_for(subscription.link)
+              token = inventory.lock
+              raise "Could not lock inventory for membership #{subscription_id}" unless token
+              return unless subscription.reload.alive?(include_pending_cancellation: false)
+              change = subscription.latest_applicable_plan_change
+              # Retry from the start so the worker also rechecks whether a charge is due.
+              raise "Plan changed during renewal for membership #{subscription_id}" unless change == latest_applicable_plan_change
+
+              latest_applicable_plan_change = change
+            end
+
+            previous_versions = subscription.original_purchase.variant_attributes.to_set
+            new_price = subscription.link.prices.is_buy.alive.find_by(recurrence: latest_applicable_plan_change.recurrence) ||
+              subscription.link.prices.is_buy.find_by(recurrence: latest_applicable_plan_change.recurrence) # use live price if exists, else deleted price
+            tier, quantity, amount = renewal_terms(subscription, latest_applicable_plan_change)
+
             ActiveRecord::Base.transaction do
               subscription.update_current_plan!(
-                new_variants: [latest_applicable_plan_change.tier],
+                new_variants: [tier],
                 new_price:,
-                new_quantity: latest_applicable_plan_change.quantity,
-                perceived_price_cents: latest_applicable_plan_change.perceived_price_cents,
+                new_quantity: quantity,
+                perceived_price_cents: amount,
                 is_applying_plan_change: true,
               )
               latest_applicable_plan_change.update!(applied: true)
@@ -97,6 +111,8 @@ class RecurringChargeWorker
           rescue Subscription::UpdateFailed => e
             Rails.logger.info("RecurringChargeWorker#perform(#{subscription_id}) failed: #{e.class} (#{e.message})")
             return
+          ensure
+            inventory.unlock(token) if token
           end
           same_tier = subscription.reload.original_purchase.variant_attributes.to_set == previous_versions
           subscription.original_purchase.schedule_workflows_for_variants unless same_tier
@@ -112,4 +128,32 @@ class RecurringChargeWorker
       end
     end
   end
+
+  private
+    def renewal_terms(subscription, change)
+      tier = change.tier
+      amount = change.perceived_price_cents
+      product = subscription.link
+      return [tier, change.quantity, amount] unless product.is_legacy_subscription?
+
+      original = subscription.original_purchase
+      quantity = change.quantity || original.quantity
+      current = original.variant_attributes.to_a
+      selected = subscription.variants_for_plan_change([tier], scheduled: true)
+      # A scheduled switch does not reserve seats on the replacement version.
+      if (selected - current).any? { |version| version.max_purchase_count && version.quantity_left < quantity }
+        tier = nil
+        selected = current
+      end
+
+      extra = quantity - original.quantity
+      if extra.positive? && ((product.max_purchase_count && product.sales_count_for_inventory.to_i + extra > product.max_purchase_count) ||
+          (selected & current).any? { |version| version.max_purchase_count && version.quantity_left < extra })
+        # Keep the agreed price per seat when only the original seats can renew.
+        amount = Rational(amount * original.quantity, quantity).round
+        quantity = original.quantity
+      end
+
+      [tier, quantity, amount]
+    end
 end

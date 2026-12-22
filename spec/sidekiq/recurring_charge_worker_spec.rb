@@ -920,8 +920,111 @@ describe RecurringChargeWorker, :vcr do
       end
     end
 
-    it "ignores a saved version from another category when applying a billing period change",
-       vcr: { cassette_name: "RecurringChargeWorker/non-tiered_subscription_has_a_pending_plan_change/updates_the_price_before_charging" } do
+    renewal_cassette = { cassette_name: "RecurringChargeWorker/non-tiered_subscription_has_a_pending_plan_change/updates_the_price_before_charging" }
+
+    it "applies an agreed version change even if the seller adds another category", vcr: renewal_cassette do
+      replacement = create(:variant, variant_category: @variant.variant_category, max_purchase_count: 1)
+      @plan_change.update!(tier: replacement)
+      create(:variant, variant_category: create(:variant_category, link: @subscription.link, title: "Language"))
+
+      described_class.new.perform(@subscription.id)
+
+      expect(@plan_change.reload).to be_applied
+      expect(@subscription.reload.original_purchase.variant_attributes).to contain_exactly(replacement)
+      renewal = @subscription.purchases.successful.last
+      expect(renewal.variant_attributes).to contain_exactly(replacement)
+      expect(renewal.displayed_price_cents).to eq(@plan_change.perceived_price_cents)
+    end
+
+    it "leaves the change for a retry if checkout holds the inventory lock", vcr: renewal_cassette do
+      @plan_change.update!(tier: create(:variant, variant_category: @variant.variant_category, max_purchase_count: 1))
+      allow(SuoSemaphore).to receive(:product_inventory).and_return(instance_double(Suo::Client::Redis, lock: nil))
+
+      expect { described_class.new.perform(@subscription.id) }.to raise_error(RuntimeError, /Could not lock inventory/)
+      expect(@plan_change.reload).not_to be_applied
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+    end
+
+    it "retries the renewal if the member cancels the switch while waiting for a seat", vcr: renewal_cassette do
+      @plan_change.update!(tier: create(:variant, variant_category: @variant.variant_category, max_purchase_count: 1))
+      lock = instance_double(Suo::Client::Redis)
+      allow(SuoSemaphore).to receive(:product_inventory).and_return(lock)
+      expect(lock).to receive(:lock) do
+        @plan_change.mark_deleted!
+        "token"
+      end
+      expect(lock).to receive(:unlock).with("token")
+
+      expect { described_class.new.perform(@subscription.id) }.to raise_error(RuntimeError, /Plan changed during renewal/)
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(@plan_change.reload).not_to be_applied
+    end
+
+    it "renews a member who bought before versions existed if the first version fills up", vcr: renewal_cassette do
+      @original_purchase.variant_attributes.clear
+      @variant.update!(max_purchase_count: 1)
+      @variant.update_column(:sales_count_for_inventory_cache, 1)
+      @plan_change.update!(tier: @variant)
+
+      described_class.new.perform(@subscription.id)
+
+      expect(@plan_change.reload).to be_applied
+      renewal = @subscription.reload.purchases.successful.last
+      expect(renewal.variant_attributes).to be_empty
+      expect(renewal.displayed_price_cents).to eq(5_00)
+    end
+
+    it "does not add seats to a full original version when the scheduled replacement lacks room", vcr: renewal_cassette do
+      @variant.update!(max_purchase_count: 1)
+      @variant.update_column(:sales_count_for_inventory_cache, 1)
+      replacement = create(:variant, variant_category: @variant.variant_category, max_purchase_count: 2)
+      @plan_change.update!(tier: replacement, quantity: 2, perceived_price_cents: 10_00)
+      replacement.update_column(:sales_count_for_inventory_cache, 1)
+
+      described_class.new.perform(@subscription.id)
+
+      expect(@subscription.reload.original_purchase.variant_attributes).to contain_exactly(@variant)
+      expect(@subscription.original_purchase.quantity).to eq(1)
+      renewal = @subscription.purchases.successful.last
+      expect(renewal.quantity).to eq(1)
+      expect(renewal.displayed_price_cents).to eq(5_00)
+    end
+
+    it "limits a scheduled increase to the existing seats if the product sells out", vcr: renewal_cassette do
+      @subscription.link.update!(max_purchase_count: 1)
+      @subscription.link.update_column(:sales_count_for_inventory_cache, 1)
+      @plan_change.update!(quantity: 2, perceived_price_cents: 10_00)
+
+      described_class.new.perform(@subscription.id)
+
+      expect(@plan_change.reload).to be_applied
+      renewal = @subscription.reload.purchases.successful.last
+      expect(renewal.quantity).to eq(1)
+      expect(renewal.displayed_price_cents).to eq(5_00)
+    end
+
+    it "keeps the current version at the agreed price if the replacement fills up before renewal", vcr: renewal_cassette do
+      replacement = create(:variant, variant_category: @variant.variant_category, max_purchase_count: 1)
+      @plan_change.update!(tier: replacement)
+      lock = instance_double(Suo::Client::Redis)
+      expect(SuoSemaphore).to receive(:product_inventory).with(@subscription.link_id, anything).and_return(lock)
+      expect(lock).to receive(:lock) do
+        replacement.update_column(:sales_count_for_inventory_cache, 1)
+        "token"
+      end
+      expect(lock).to receive(:unlock).with("token")
+
+      described_class.new.perform(@subscription.id)
+
+      expect(@plan_change.reload).to be_applied
+      expect(@subscription.reload.original_purchase.variant_attributes).to contain_exactly(@variant)
+      renewal = @subscription.purchases.successful.last
+      expect(renewal.variant_attributes).to contain_exactly(@variant)
+      expect(renewal.displayed_price_cents).to eq(@plan_change.perceived_price_cents)
+      expect(UpdateIntegrationsOnTierChangeWorker).not_to have_enqueued_sidekiq_job(@subscription.id)
+    end
+
+    it "ignores a saved version from another category when applying a billing period change", vcr: renewal_cassette do
       category = create(:variant_category, link: @subscription.link, title: "Language")
       @plan_change.update!(tier: create(:variant, variant_category: category, price_difference_cents: 300))
 
