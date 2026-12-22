@@ -206,10 +206,18 @@ describe RefundPurchaseForFraudWorker do
         .to change { purchase.reload.blocked_by_email? }.from(false).to(true)
     end
 
-    { 408 => "REQUEST_TIMEOUT", 429 => "RATE_LIMIT_REACHED", 500 => "INTERNAL_SERVER_ERROR", 503 => "SERVICE_UNAVAILABLE" }.each do |status, name|
+    {
+      401 => "AUTHENTICATION_FAILURE",
+      408 => "REQUEST_TIMEOUT",
+      409 => "RESOURCE_CONFLICT",
+      429 => "RATE_LIMIT_REACHED",
+      500 => "INTERNAL_SERVER_ERROR",
+      503 => "SERVICE_UNAVAILABLE"
+    }.each do |status, name|
       it "retries a PayPal HTTP #{status} response without recording a refusal" do
         purchase
-        response = OpenStruct.new(status_code: status, result: OpenStruct.new(name:))
+        details = [OpenStruct.new(issue: "PREVIOUS_REQUEST_IN_PROGRESS")] if status == 409
+        response = OpenStruct.new(status_code: status, result: OpenStruct.new(name:, details:))
         allow_any_instance_of(PaypalRestApi).to receive(:refund).and_return(response)
         expect(ErrorNotifier).to receive(:notify).and_call_original
 
@@ -217,6 +225,30 @@ describe RefundPurchaseForFraudWorker do
         expect(purchase.comments.with_type_note).to be_empty
         expect(purchase.reload.blocked_by_email?).to be(false)
       end
+    end
+
+    it "replaces a rejected partner token before retrying a refund" do
+      purchase
+      credentials = PaypalPartnerRestCredentials
+      credentials::REDIS_KEY_STORAGE_NS.set(credentials::TOKEN_KEY, "Bearer expired")
+      allow(credentials).to receive(:post).and_return("token_type" => "Bearer", "access_token" => "fresh", "expires_in" => 300)
+      http = instance_double(PayPal::PayPalHttpClient)
+      allow(PayPal::PayPalHttpClient).to receive(:new).and_return(http)
+      allow(ErrorNotifier).to receive(:notify)
+      headers = []
+      allow(http).to receive(:execute) do |request|
+        headers << request.headers.fetch("Authorization")
+        OpenStruct.new(status_code: 401, result: OpenStruct.new(name: "AUTHENTICATION_FAILURE"))
+      end
+
+      worker = described_class.new
+      worker.jid = SecureRandom.hex(12)
+      2.times do
+        expect { worker.perform(purchase.id, admin_user.id, true) }.to raise_error(/temporary problem/)
+      end
+
+      expect(headers).to eq(["Bearer expired", "Bearer fresh"])
+      expect(purchase.comments.with_type_note).to be_empty
     end
 
     it "reuses the PayPal request ID when retrying the same fraud refund" do

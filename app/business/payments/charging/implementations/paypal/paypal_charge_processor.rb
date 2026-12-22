@@ -1175,7 +1175,8 @@ class PaypalChargeProcessor
 
     def determine_refund_order_error(api_response)
       status = api_response.status_code
-      return ChargeProcessorUnavailableError if status == 408 || status == 429 || (500..599).cover?(status)
+      # A token error or a refund still in progress says nothing about the seller's ability to refund.
+      return ChargeProcessorUnavailableError if [401, 408, 409, 429].include?(status) || (500..599).cover?(status)
 
       issue = api_response.result.details&.first&.issue
       if api_response.result.name == "INTERNAL_ERROR"

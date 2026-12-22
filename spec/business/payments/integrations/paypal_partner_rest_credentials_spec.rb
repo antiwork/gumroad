@@ -1,6 +1,14 @@
 # frozen_string_literal: true
 
 describe PaypalPartnerRestCredentials do
+  it "keeps a newer token when a slow request reports a rejected token" do
+    described_class::REDIS_KEY_STORAGE_NS.set(described_class::TOKEN_KEY, "Bearer fresh")
+
+    described_class.invalidate_if_current("Bearer expired")
+
+    expect(described_class.new.auth_token).to eq("Bearer fresh")
+  end
+
   describe "#auth_token" do
     context "when a cached token is present" do
       before do

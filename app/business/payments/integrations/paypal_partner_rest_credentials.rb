@@ -13,6 +13,16 @@ class PaypalPartnerRestCredentials
   headers("Accept" => "application/json",
           "Accept-Language" => "en_US")
 
+  def self.invalidate_if_current(token)
+    # A different worker may have replaced the token while the refund was in flight.
+    REDIS_KEY_STORAGE_NS.eval(<<~LUA, keys: [TOKEN_KEY], argv: [token])
+      if redis.call("get", KEYS[1]) == ARGV[1] then
+        return redis.call("del", KEYS[1])
+      end
+      return 0
+    LUA
+  end
+
   def auth_token
     load_token || generate_token
   end

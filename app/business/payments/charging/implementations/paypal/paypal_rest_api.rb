@@ -117,7 +117,9 @@ class PaypalRestApi
     @request.headers["Prefer"] = "return=representation"
     @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(paypal_account_id)
     @request.body = refund_body(amount, currency)
-    execute_request
+    response = execute_request
+    PaypalPartnerRestCredentials.invalidate_if_current(@request.headers.fetch("Authorization")) if response.status_code == 401
+    response
   end
 
   def successful_response?(api_response)
