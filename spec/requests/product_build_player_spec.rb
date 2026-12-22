@@ -444,5 +444,17 @@ describe "Web build player", type: :request, inertia: true do
 
       expect(response).to have_http_status(:not_found)
     end
+
+    it "returns 404 for a repeated path query key instead of 500ing" do
+      get "#{frame_path}?path[]=game.js"
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "returns 404 for a nested path query key instead of 500ing" do
+      get "#{frame_path}?path[a]=game.js"
+
+      expect(response).to have_http_status(:not_found)
+    end
   end
 end

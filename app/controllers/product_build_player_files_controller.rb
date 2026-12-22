@@ -109,7 +109,10 @@ class ProductBuildPlayerFilesController < ApplicationController
     end
 
     def set_path
-      path = params[:path].presence || INDEX
+      # A repeated query key (`?path[]=index.html`) arrives as a list; only a plain path is a path.
+      path = params[:path]
+      e404 unless path.nil? || path.is_a?(String)
+      path = path.presence || INDEX
       segments = path.split("/")
       e404 if segments.empty? || segments.any? { _1.empty? || _1 == "." || _1 == ".." } || path.match?(/[\p{Cc}\\]/)
       @path = path
