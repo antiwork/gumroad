@@ -183,53 +183,55 @@ describe Api::V2::FilesController do
       it "returns 400 when part_number is an array instead of a scalar" do
         post action, params: params.merge(parts: [{ part_number: [1], etag: '"etag-abc"' }])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("part_number and etag must each be a string or a number")
       end
 
       it "returns 400 when etag is an array instead of a scalar" do
         post action, params: params.merge(parts: [{ part_number: 1, etag: ['"etag-abc"'] }])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("part_number and etag must each be a string or a number")
       end
 
       it "returns 400 when parts contains a string element" do
         post action, params: params.merge(parts: ["not-a-hash"])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("part_number and etag must each be a string or a number")
       end
 
       it "returns 400 when parts contains a nested array element" do
         post action, params: params.merge(parts: [[1, '"etag-abc"']])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("part_number and etag must each be a string or a number")
       end
 
       it "returns 400 when part_number is a nested object instead of a scalar" do
         post action, params: params.merge(parts: [{ part_number: { "0" => "1" }, etag: "etag-abc" }])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("part_number and etag must each be a string or a number")
       end
 
       it "returns 400 when etag is a nested object instead of a scalar" do
         post action, params: params.merge(parts: [{ part_number: 1, etag: { "0" => "etag-abc" } }])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("part_number and etag must each be a string or a number")
       end
 
-      it "returns 400 when part_number or etag is a boolean" do
+      it "returns 400 when part_number is a boolean" do
         post action, params: params.merge(parts: [{ part_number: true, etag: '"etag-abc"' }]), as: :json
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("part_number and etag must each be a string or a number")
+      end
 
+      it "returns 400 when etag is a boolean" do
         post action, params: params.merge(parts: [{ part_number: 1, etag: false }]), as: :json
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("part_number and etag must each be a string or a number")
       end
 
       it "returns 400 when part_number is missing" do
         post action, params: params.merge(parts: [{ etag: "etag-abc" }])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("part_number and etag must each be a string or a number")
       end
 
       it "returns 400 with the S3 error message when the upload_id no longer exists" do

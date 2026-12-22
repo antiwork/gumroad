@@ -54,8 +54,8 @@ class Api::V2::FilesController < Api::V2::BaseController
     return error_400("invalid key") unless key.start_with?(s3_key_prefix)
 
     raw_parts = Array(params[:parts])
-    unless raw_parts.all? { |p| p.is_a?(ActionController::Parameters) && scalar_part?(p[:part_number]) && scalar_part?(p[:etag]) }
-      return error_400("each part must have scalar part_number and etag values")
+    unless raw_parts.all? { |p| p.is_a?(ActionController::Parameters) && valid_part_value?(p[:part_number]) && valid_part_value?(p[:etag]) }
+      return error_400("part_number and etag must each be a string or a number")
     end
 
     parts = raw_parts.map { |p| { part_number: p[:part_number].to_i, etag: p[:etag].to_s } }
@@ -92,10 +92,7 @@ class Api::V2::FilesController < Api::V2::BaseController
   end
 
   private
-    # A nested part value (`part_number[0]=1`) arrives as Parameters, not an Array, and a JSON
-    # boolean arrives as true/false, so accept only String or Numeric rather than enumerating
-    # the shapes that are not: `true.to_i` raises NoMethodError.
-    def scalar_part?(value)
+    def valid_part_value?(value)
       value.is_a?(String) || value.is_a?(Numeric)
     end
 
