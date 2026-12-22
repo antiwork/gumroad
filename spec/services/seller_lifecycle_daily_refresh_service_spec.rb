@@ -186,6 +186,17 @@ describe SellerLifecycleDailyRefreshService do
       expect(lifecycle_for(seller).demand_signals).to be_blank
     end
 
+    it "does not raise page_views for historical Bytespider traffic" do
+      buy!(days_ago: 100)
+      (described_class::PAGE_VIEW_SIGNAL_THRESHOLD + 1).times do
+        add_page_view(product, (now - 1.day).iso8601, browser_fingerprint: ProductPageView::BYTESPIDER_FINGERPRINT)
+      end
+
+      refresh!
+
+      expect(lifecycle_for(seller).demand_signals).to be_blank
+    end
+
     it "ignores views older than the window" do
       buy!(days_ago: 100)
       add_page_views!(count: described_class::PAGE_VIEW_SIGNAL_THRESHOLD + 1, days_ago: 40)

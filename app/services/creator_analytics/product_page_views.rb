@@ -18,7 +18,8 @@ class CreatorAnalytics::ProductPageViews
     @query = {
       bool: {
         filter: [{ terms: { product_id: @products.map(&:id) } }],
-        must: [CreatorAnalytics::DateQuery.day_range(field: :timestamp, start_date: @dates.first, end_date: @dates.last, timezone: @user.timezone)]
+        must: [CreatorAnalytics::DateQuery.day_range(field: :timestamp, start_date: @dates.first, end_date: @dates.last, timezone: @user.timezone)],
+        must_not: [ProductPageView.analytics_bot_exclusion]
       }
     }
   end

@@ -134,7 +134,13 @@ module Product::Stats
   end
 
   def number_of_views
-    EsClient.count(index: ProductPageView.index_name, body: { query: { term: { product_id: id } } })["count"]
+    query = {
+      bool: {
+        filter: [{ term: { product_id: id } }],
+        must_not: [ProductPageView.analytics_bot_exclusion]
+      }
+    }
+    EsClient.count(index: ProductPageView.index_name, body: { query: })["count"]
   end
 
   def active_customers_count
