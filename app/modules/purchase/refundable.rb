@@ -45,11 +45,19 @@ class Purchase
       end
     end
 
+    # True when the last refund_and_save! failed because the account that holds the money is
+    # disconnected or short of funds, or the processor rejected the refund. An outage is not a refusal.
+    def refund_refused?
+      @refund_refused == true
+    end
+
     # Refunds purchase through charge processor if price > 0. Is idempotent. Returns false on failure.
     # refunding_user_id can't be enforced from console, in which case it will be nil
     #
     # * amount - the amount to refund (out of `Purchase#price_cents`, VAT-exclusive). VAT will be refunded proportinally to this amount.
     def refund_and_save!(refunding_user_id, amount_cents: nil, is_for_fraud: false, reason: nil)
+      @refund_refused = false
+
       if stripe_transaction_id.blank? || stripe_refunded || amount_refundable_cents <= 0
         # Returning nil (not false) is deliberate: callers like refund_for_fraud! use nil
         # to mean "nothing left to refund, skip cleanly". Still populate errors so UIs
@@ -68,6 +76,7 @@ class Purchase
               !seller_native_paypal_payment_enabled?)
         errors.add :base, "We cannot refund this sale because you have disconnected the associated payment account on " \
                         "#{charge_processor_id.titleize}. Please connect it and try again."
+        @refund_refused = true
         return false
       end
 
@@ -200,10 +209,12 @@ class Purchase
       rescue ChargeProcessorInsufficientFundsError => e
         logger.error "Insufficient funds to refund purchase: #{external_id}. Response: #{e.message}"
         errors.add :base, insufficient_funds_refund_error_message
+        @refund_refused = true
         false
       rescue ChargeProcessorInvalidRequestError => e
         logger.error "Charge refund encountered an invalid request error in purchase: #{external_id}. Response: #{e.message}. #{e.backtrace_locations}"
         errors.add :base, PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE
+        @refund_refused = true
         false
       rescue ChargeProcessorUnavailableError => e
         logger.error "Charge processor unavailable in purchase: #{external_id}. Response: #{e.message}"
