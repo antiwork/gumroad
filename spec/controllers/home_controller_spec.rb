@@ -202,6 +202,18 @@ describe HomeController do
     end
   end
 
+  describe "marketing footer" do
+    it "links to the comparison pages" do
+      get :pricing
+
+      links = Nokogiri::HTML(response.body).css("a").to_h { [_1.text.squish, _1["href"]] }
+      expect(links).to include(
+        "Patreon alternative" => "/patreon-alternative",
+        "Lemon Squeezy alternative" => "/lemon-squeezy-alternative"
+      )
+    end
+  end
+
   describe "GET alternative" do
     it "shows what creators can sell and how fans find them on Patreon" do
       Feature.activate(:alternative_pages)
