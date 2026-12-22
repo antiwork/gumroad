@@ -635,8 +635,14 @@ describe("ProductEdit Layout under-18 banner", () => {
     renderLayout({ ...minor, legalGuardianUnsupported: true });
 
     expect(
-      screen.getByText(/cannot verify a seller under 18 in your country, even with a legal guardian/u),
+      screen.getByText(/cannot verify sellers under 18 in your country, even with a legal guardian/u),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /If it has paused card payments on your account, customers cannot pay by card until you are verified/u,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/take orders/u)).toBeNull();
     expect(screen.getByRole("link", { name: "Review your payout setup" }).getAttribute("href")).toBe(
       "/settings/payments",
     );
