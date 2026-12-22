@@ -25,7 +25,8 @@ GEM
   remote: https://rubygems.org/
   specs:
     Ascii85 (1.1.1)
-    acme-client (2.0.18)
+    acme-client (2.0.36)
+      base64 (~> 0.2)
       faraday (>= 1.0, < 3.0.0)
       faraday-retry (>= 1.0, < 3.0.0)
     action_text-trix (2.1.20)
