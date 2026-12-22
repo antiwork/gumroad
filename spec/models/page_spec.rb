@@ -52,6 +52,10 @@ describe Page do
       '<input name="card_num">',
       '<input name="cc_num">',
       '<input name="ccNumField">',
+      '<input name="card[number]">',
+      '<input name="payment[card][number]">',
+      '<input name="card.number">',
+      '<input name="cc/number">',
       '<label for="n">Card num</label><input id="n">',
       '<label for="c">Card&nbsp;number</label><input id="c">',
       "<label>Card\u200Bnumber<input></label>",
@@ -59,6 +63,9 @@ describe Page do
       '<div contenteditable="true" aria-label="Card number"></div>',
       '<div>CVV</div><input name="sec">',
       '<p>Card number</p><input name="n">',
+      '<div>CVV</div><!-- invisible --><input name="sec">',
+      '<p>Card number</p><style>p { color: red; }</style><input name="n">',
+      '<div>CVV</div><x>removed by sanitizer</x><input name="sec">',
     ].each do |html|
       it "rejects #{html}" do
         page = described_class.new(pageable: user, custom_html: html)
@@ -69,9 +76,19 @@ describe Page do
     end
 
     it "allows ordinary email and login code fields" do
-      page = described_class.new(pageable: user, custom_html: '<p>We do not collect card numbers</p><label>Security code <input name="login_code"></label><input type="email" name="email"><div contenteditable="false" aria-label="Card number">Example</div>')
+      page = described_class.new(pageable: user, custom_html: '<p>We do not collect card numbers</p><label>Security code <input name="login_code"></label><input type="email" name="email"><input name="cardNotification"><div contenteditable="false" aria-label="Card number">Example</div>')
 
       expect(page).to be_valid
+    end
+
+    it "rejects a field flood before inspecting captions" do
+      page = described_class.new(pageable: user, custom_html: "<input>" * (described_class::MAX_CUSTOM_HTML_FIELDS + 1))
+
+      expect(Nokogiri::HTML).not_to receive(:fragment)
+      expect(Ai::PageSanitizer).not_to receive(:sanitize)
+      page.send(:reject_card_collection_fields)
+
+      expect(page.errors[:custom_html]).to include("cannot contain more than 5,000 editable fields")
     end
 
     it "allows removing a previously published page" do

@@ -20,6 +20,8 @@ class Page < ApplicationRecord
   attr_accessor :moderation_preview
 
   MAX_CUSTOM_HTML_LENGTH = 500_000
+  MAX_CUSTOM_HTML_FIELDS = 5_000
+  FORM_FIELD_TOKEN_PATTERN = /<\s*(?:input|textarea|select)\b|\bcontenteditable\b|\brole\s*=\s*["']?textbox\b/i
   MAX_CONTENT_LENGTH = 500_000
   MAX_TITLE_LENGTH = 255
   MAX_SLUG_LENGTH = 100
@@ -27,11 +29,11 @@ class Page < ApplicationRecord
   MAX_SEO_TITLE_LENGTH = 70
   MAX_SEO_DESCRIPTION_LENGTH = 320
   CARD_FIELD_PATTERN = %r{
-    card[[:space:]\p{Z}\p{Cf}_-]*number |
-    card[[:space:]\p{Z}\p{Cf}_-]*(?:no|num)(?:(?![[:alpha:]])|input\b|field\b) |
-    (?:credit|debit)[[:space:]\p{Z}\p{Cf}_-]*card |
+    card[[:space:]\p{Z}\p{Cf}_\[\].:/-]*number |
+    card[[:space:]\p{Z}\p{Cf}_\[\].:/-]*(?:no|num)(?:(?![[:alpha:]])|input\b|field\b) |
+    (?:credit|debit)[[:space:]\p{Z}\p{Cf}_\[\].:/-]*card |
     cvv | cvc |
-    cc[[:space:]\p{Z}\p{Cf}_-]*(?:number|num(?:(?![[:alpha:]])|input\b|field\b)|csc)
+    cc[[:space:]\p{Z}\p{Cf}_\[\].:/-]*(?:number|num(?:(?![[:alpha:]])|input\b|field\b)|csc)
   }ix
   CARD_CAPTION_PATTERN = /\A(?:card(?:number|no|num)|(?:credit|debit)card(?:number)?|cvv2?|cvc2?|cc(?:number|num|csc))\z/i
 
@@ -147,16 +149,32 @@ class Page < ApplicationRecord
     # Inspect parsed fields as well as their labels so API, editor and preview
     # saves all reject the same form before it can be published.
     def reject_card_collection_fields
-      fragment = Nokogiri::HTML.fragment(custom_html)
+      # Bound a form-field flood before any DOM parsing or sanitizer traversal.
+      field_tokens = 0
+      custom_html.scan(FORM_FIELD_TOKEN_PATTERN) do
+        field_tokens += 1
+        break if field_tokens > MAX_CUSTOM_HTML_FIELDS
+      end
+      if field_tokens > MAX_CUSTOM_HTML_FIELDS
+        errors.add(:custom_html, "cannot contain more than 5,000 editable fields")
+        return
+      end
+
+      # The stored HTML is sanitized after validation; inspect that same form
+      # so a tag removed on save cannot hide an adjacent card caption.
+      fragment = Nokogiri::HTML.fragment(Ai::PageSanitizer.sanitize(custom_html))
       labels = fragment.css("label[for]").group_by { _1["for"] }
       text_by_id = fragment.css("[id]").to_h { [_1["id"], _1.text] }
+      label_text_by_node = {}
       has_card_field = fragment.css("input, textarea, select, [contenteditable], [role='textbox']").any? do |field|
         next false if !%w[input textarea select].include?(field.name) && field["contenteditable"].to_s.casecmp("false").zero? && field["role"] != "textbox"
 
         descriptions = %w[name id label aria-label placeholder autocomplete title].map { field[_1] }
         descriptions.concat(labels.fetch(field["id"], []).map(&:text)) if field["id"].present?
         descriptions.concat(field["aria-labelledby"].to_s.split.map { text_by_id[_1] })
-        descriptions << field.ancestors("label").first&.text
+        ancestor_label = field.parent
+        ancestor_label = ancestor_label.parent until ancestor_label.nil? || ancestor_label.name == "label"
+        descriptions << (label_text_by_node[ancestor_label] ||= ancestor_label.text) if ancestor_label
         descriptions << field.text if field.attribute("contenteditable") || field["role"] == "textbox"
         descriptions.compact.any? { _1.match?(CARD_FIELD_PATTERN) } || card_field_caption?(field)
       end
@@ -165,10 +183,12 @@ class Page < ApplicationRecord
 
     def card_field_caption?(field)
       caption = field.previous_sibling
-      caption = caption.previous_sibling while caption && caption.text.match?(/\A[[:space:]\p{Z}\p{Cf}]*\z/)
-      return false if caption.nil? || (caption.element? && %w[script style template].include?(caption.name))
+      while caption && (caption.comment? || (caption.text? && caption.text.match?(/\A[[:space:]\p{Z}\p{Cf}]*\z/)) || (caption.element? && %w[script style template].include?(caption.name)))
+        caption = caption.previous_sibling
+      end
+      return false if caption.nil?
 
-      caption.text.gsub(/[[:space:]\p{Z}\p{Cf}_:*.-]/, "").match?(CARD_CAPTION_PATTERN)
+      caption.text.gsub(%r{[[:space:]\p{Z}\p{Cf}_\[\]:*./-]}, "").match?(CARD_CAPTION_PATTERN)
     end
 
     def sanitize_html
