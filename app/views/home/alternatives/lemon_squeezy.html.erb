@@ -43,7 +43,7 @@
     { question: "What should I tell my subscribers?",
       answer: "Tell them when renewals stop and how to subscribe again. Include the new link, the price, and the billing period. Check how much time each person has already paid for before you suggest a start date." },
     { question: "Will I pay more than on Lemon Squeezy?",
-      answer: "Usually, yes. Lemon Squeezy's base fee is 5% + $0.50, with extra fees on some payments. After $20,000 in sales in a month, Gumroad's fee on new direct sales is also 5% + $0.50, plus processing." },
+      answer: "Usually, yes. Lemon Squeezy's base fee is 5% + $0.50, with extra fees on some payments. After $20,000 in monthly sales, eligible sellers pay Gumroad 5% + $0.50 on new direct sales, plus processing." },
     { question: "Can my buyers pay with PayPal?",
       answer: "Yes, if you connect your PayPal account. PayPal is not available to sellers in some countries." },
     { question: "Should I use Stripe Managed Payments instead?",
@@ -124,7 +124,7 @@
             </div>
           <% end %>
         </dl>
-        <p class="text-pretty text-lg">After $20,000 in sales in a month, the fee on new direct sales drops to <span class="whitespace-nowrap">5% + $0.50</span>. <%= link_to "See all fees", pricing_path, class: "whitespace-nowrap #{link_class}" %>.</p>
+        <p class="text-pretty text-lg">After $20,000 in monthly sales, eligible sellers pay <span class="whitespace-nowrap">5% + $0.50</span> on new direct sales. <%= link_to "See all fees", pricing_path, class: "whitespace-nowrap #{link_class}" %>.</p>
       </div>
       <ul class="grid list-none gap-x-12 gap-y-10 p-0 sm:grid-cols-2">
         <% included.each do |item| %>
