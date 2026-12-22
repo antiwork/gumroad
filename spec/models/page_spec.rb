@@ -69,6 +69,7 @@ describe Page do
       '<div>CVV</div><!-- invisible --><input name="sec">',
       '<p>Card number</p><style>p { color: red; }</style><input name="n">',
       '<div>CVV</div><x>removed by sanitizer</x><input name="sec">',
+      '<svg><style><div></div><input name="card_number"><input name="cvv"></style></svg>',
     ].each do |html|
       it "rejects #{html}" do
         page = described_class.new(pageable: user, custom_html: html)
@@ -92,6 +93,31 @@ describe Page do
       page.send(:reject_card_collection_fields)
 
       expect(page.errors[:custom_html]).to include("cannot contain more than 5,000 editable fields")
+    end
+
+    it "checks a repeated aria-labelledby reference once" do
+      page = described_class.new(pageable: user, custom_html: %(<p id="hint">#{"c" * 20_000}</p><input aria-labelledby="#{"hint " * 100}">))
+
+      page.send(:reject_card_collection_fields)
+
+      expect(page.errors[:custom_html]).to be_empty
+    end
+
+    it "checks labels shared by many fields once" do
+      page = described_class.new(pageable: user, custom_html: %(<label for="n">#{"c" * 20_000}</label>) + '<input id="n">' * 100)
+
+      page.send(:reject_card_collection_fields)
+
+      expect(page.errors[:custom_html]).to be_empty
+    end
+
+    it "rejects excessive distinct form label text" do
+      stub_const("Page::MAX_CARD_DESCRIPTION_BYTES", 80)
+      page = described_class.new(pageable: user, custom_html: %(<div id="one"><div id="two">#{"c" * 50}</div></div><input aria-labelledby="one two">))
+
+      page.send(:reject_card_collection_fields)
+
+      expect(page.errors[:custom_html]).to include("contains too much form label text")
     end
 
     it "allows removing a previously published page" do

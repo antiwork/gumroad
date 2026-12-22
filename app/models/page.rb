@@ -21,6 +21,7 @@ class Page < ApplicationRecord
 
   MAX_CUSTOM_HTML_LENGTH = 500_000
   MAX_CUSTOM_HTML_FIELDS = 5_000
+  MAX_CARD_DESCRIPTION_BYTES = 1_000_000
   FORM_FIELD_TOKEN_PATTERN = /<\s*(?:input|textarea|select)\b|\bcontenteditable\b|\brole\s*=\s*["']?textbox\b/i
   MAX_CONTENT_LENGTH = 500_000
   MAX_TITLE_LENGTH = 255
@@ -162,23 +163,56 @@ class Page < ApplicationRecord
 
       # The stored HTML is sanitized after validation; inspect that same form
       # so a tag removed on save cannot hide an adjacent card caption.
-      fragment = Nokogiri::HTML.fragment(Ai::PageSanitizer.sanitize(custom_html))
+      fragment = Nokogiri::HTML5.fragment(Ai::PageSanitizer.sanitize(custom_html))
       labels = fragment.css("label[for]").group_by { _1["for"] }
-      text_by_id = fragment.css("[id]").to_h { [_1["id"], _1.text] }
-      label_text_by_node = {}
+      nodes_by_id = fragment.css("[id]").index_by { _1["id"] }
+      description_bytes_left = MAX_CARD_DESCRIPTION_BYTES
+      description_limit_exceeded = false
+      match_cache = {}.compare_by_identity
+      card_description = lambda do |source|
+        next false if source.nil?
+        next match_cache[source] if match_cache.key?(source)
+
+        text = source.is_a?(Nokogiri::XML::Node) ? source.text : source.to_s
+        description_bytes_left -= text.bytesize
+        if description_bytes_left.negative?
+          description_limit_exceeded = true
+          true
+        else
+          match_cache[source] = text.match?(CARD_FIELD_PATTERN)
+        end
+      end
+      label_match_by_id = {}
+      aria_match_by_value = {}
       has_card_field = fragment.css("input, textarea, select, [contenteditable], [role='textbox']").any? do |field|
         next false if !%w[input textarea select].include?(field.name) && field["contenteditable"].to_s.casecmp("false").zero? && field["role"] != "textbox"
 
-        descriptions = %w[name id label aria-label placeholder autocomplete title].map { field[_1] }
-        descriptions.concat(labels.fetch(field["id"], []).map(&:text)) if field["id"].present?
-        descriptions.concat(field["aria-labelledby"].to_s.split.map { text_by_id[_1] })
+        next true if %w[name id label aria-label placeholder autocomplete title].any? { card_description.call(field[_1]) }
+
+        id = field["id"]
+        if id.present?
+          label_match_by_id[id] = labels.fetch(id, []).any? { card_description.call(_1) } unless label_match_by_id.key?(id)
+          next true if label_match_by_id[id]
+        end
+
+        aria_labelledby = field["aria-labelledby"].to_s
+        if aria_labelledby.present?
+          aria_match_by_value[aria_labelledby] = aria_labelledby.split.uniq.any? { card_description.call(nodes_by_id[_1]) } unless aria_match_by_value.key?(aria_labelledby)
+          next true if aria_match_by_value[aria_labelledby]
+        end
+
         ancestor_label = field.parent
         ancestor_label = ancestor_label.parent until ancestor_label.nil? || ancestor_label.name == "label"
-        descriptions << (label_text_by_node[ancestor_label] ||= ancestor_label.text) if ancestor_label
-        descriptions << field.text if field.attribute("contenteditable") || field["role"] == "textbox"
-        descriptions.compact.any? { _1.match?(CARD_FIELD_PATTERN) } || card_field_caption?(field)
+        next true if ancestor_label && card_description.call(ancestor_label)
+        next true if (field.attribute("contenteditable") || field["role"] == "textbox") && card_description.call(field)
+
+        card_field_caption?(field)
       end
-      errors.add(:custom_html, "cannot collect card numbers or security codes") if has_card_field
+      if description_limit_exceeded
+        errors.add(:custom_html, "contains too much form label text")
+      elsif has_card_field
+        errors.add(:custom_html, "cannot collect card numbers or security codes")
+      end
     end
 
     def card_field_caption?(field)
