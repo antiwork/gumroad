@@ -3,7 +3,9 @@
 class Purchase::ReassignByEmailService
   # Maximum number of distinct payment cards (by last-4) a single from_email batch
   # may span before the reassignment is treated as a possible harvesting attempt
-  # and routed to manual review. 4+ distinct cards trips the guard.
+  # and routed to manual review. 4+ distinct cards trips the guard. Payment methods
+  # the destination has already paid with are evidence of one person, so they do
+  # not count.
   MAX_DISTINCT_CARDS = 3
 
   Result = Struct.new(:success, :reassigned_purchase_ids, :error_message, :reason, keyword_init: true) do
@@ -63,7 +65,8 @@ class Purchase::ReassignByEmailService
     end
 
     unless @confirmed_override
-      distinct_fingerprints = mutable_purchases.map { |purchase| payment_fingerprint(purchase) }.compact.uniq
+      unproven_purchases = mutable_purchases.reject { |purchase| destination_payment_identities.include?(payment_identity(purchase)) }
+      distinct_fingerprints = unproven_purchases.map { |purchase| payment_fingerprint(purchase) }.compact.uniq
       if distinct_fingerprints.size > MAX_DISTINCT_CARDS
         return Result.new(success: false, reassigned_purchase_ids: [], reason: :fingerprint_anomaly, error_message: "This reassignment spans an unusual number of distinct payment methods and requires manual review")
       end
@@ -145,6 +148,36 @@ class Purchase::ReassignByEmailService
         raise ActiveRecord::Rollback if gift.present? && !gift.update(giftee_email: @to_email)
         raise ActiveRecord::Rollback unless subscription.update(user: target_user)
       end
+    end
+
+    # Payment methods the destination used on its own paid, undisputed purchases.
+    # Purchases that arrived from another email are left out: otherwise a harvester
+    # could move a few cards at a time and use each batch to vouch for the next.
+    def destination_payment_identities
+      @destination_payment_identities ||= Purchase.where(email: @to_email).paid.not_chargedback.includes(:versions)
+        .reject { |purchase| moved_from_another_email?(purchase) }
+        .filter_map { |purchase| payment_identity(purchase) }
+        .to_set
+    end
+
+    def moved_from_another_email?(purchase)
+      purchase.versions.any? do |version|
+        next false if version.event != "update" || version.object_changes.blank?
+
+        previous_email, new_email = PaperTrail.serializer.load(version.object_changes)["email"]
+        previous_email.present? && !previous_email.casecmp?(new_email.to_s)
+      end
+    end
+
+    # Stricter than payment_fingerprint, because a match here lowers the count:
+    # two people can share a card's last 4 digits, so cards need the processor's
+    # fingerprint. Other methods are identified by their visual (the PayPal payer email).
+    def payment_identity(purchase)
+      visual = purchase.card_visual.to_s.strip
+      return if visual.blank?
+      return "other:#{visual.downcase}" unless ChargeableVisual.is_cc_visual(visual)
+
+      "card:#{purchase.stripe_fingerprint}" if purchase.stripe_fingerprint.present?
     end
 
     # Returns a normalized, distinct payment-method signal for a purchase.

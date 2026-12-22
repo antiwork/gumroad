@@ -529,6 +529,82 @@ describe Purchase::ReassignByEmailService do
       end
     end
 
+    context "when the destination has already paid with some of the payment methods", versioning: true do
+      let!(:target_user) { create(:user, email: to_email) }
+
+      def create_paid_purchase(email:, card_visual:, stripe_fingerprint: nil, **attributes)
+        create(:purchase, email:, merchant_account:, **attributes).tap do |purchase|
+          purchase.update_columns(card_visual:, stripe_fingerprint:)
+        end
+      end
+
+      before do
+        create_paid_purchase(email: from_email, card_visual: "**** **** **** 1111", stripe_fingerprint: "fp_1111")
+        create_paid_purchase(email: from_email, card_visual: "**** **** **** 2222", stripe_fingerprint: "fp_2222")
+        create_paid_purchase(email: from_email, card_visual: "**** **** **** 3333", stripe_fingerprint: "fp_3333")
+        create_paid_purchase(email: from_email, card_visual: "payer@example.com", stripe_fingerprint: "paypal_1")
+      end
+
+      def expect_fingerprint_anomaly
+        result = described_class.new(from_email:, to_email:).perform
+
+        expect(result.reason).to eq(:fingerprint_anomaly)
+        expect(Purchase.where(email: from_email).count).to eq(4)
+      end
+
+      it "does not count a card the destination paid with" do
+        create_paid_purchase(email: to_email, card_visual: "**** **** **** 1111", stripe_fingerprint: "fp_1111")
+
+        result = described_class.new(from_email:, to_email:).perform
+
+        expect(result.success?).to be(true)
+        expect(result.count).to eq(4)
+      end
+
+      it "does not count a PayPal payer the destination paid with" do
+        create_paid_purchase(email: to_email, card_visual: "Payer@example.com", stripe_fingerprint: "paypal_2")
+
+        expect(described_class.new(from_email:, to_email:).perform.success?).to be(true)
+      end
+
+      it "still refuses when more than the maximum remain" do
+        create_paid_purchase(email: from_email, card_visual: "**** **** **** 5555", stripe_fingerprint: "fp_5555")
+        create_paid_purchase(email: to_email, card_visual: "**** **** **** 1111", stripe_fingerprint: "fp_1111")
+
+        expect(described_class.new(from_email:, to_email:).perform.reason).to eq(:fingerprint_anomaly)
+      end
+
+      it "counts a different card that shares the last 4 digits" do
+        create_paid_purchase(email: to_email, card_visual: "**** **** **** 1111", stripe_fingerprint: "fp_other")
+
+        expect_fingerprint_anomaly
+      end
+
+      it "counts a card without a processor fingerprint" do
+        Purchase.where(email: from_email, stripe_fingerprint: "fp_1111").update_all(stripe_fingerprint: nil)
+        create_paid_purchase(email: to_email, card_visual: "**** **** **** 1111")
+
+        expect_fingerprint_anomaly
+      end
+
+      it "ignores failed, free, refunded and disputed destination purchases" do
+        shared_card = { email: to_email, card_visual: "**** **** **** 1111", stripe_fingerprint: "fp_1111" }
+        create_paid_purchase(**shared_card).update_columns(purchase_state: "failed")
+        create_paid_purchase(**shared_card).update_columns(price_cents: 0)
+        create_paid_purchase(**shared_card).update_columns(stripe_refunded: true)
+        create_paid_purchase(**shared_card).update_columns(chargeback_date: Time.current)
+
+        expect_fingerprint_anomaly
+      end
+
+      it "ignores destination purchases that were moved from another email" do
+        moved = create_paid_purchase(email: "third@example.com", card_visual: "**** **** **** 1111", stripe_fingerprint: "fp_1111")
+        moved.update!(email: to_email)
+
+        expect_fingerprint_anomaly
+      end
+    end
+
     context "when purchases use a normal one-to-two card library" do
       let!(:target_user) { create(:user, email: to_email) }
 
