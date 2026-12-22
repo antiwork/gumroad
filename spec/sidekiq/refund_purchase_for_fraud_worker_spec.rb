@@ -151,6 +151,16 @@ describe RefundPurchaseForFraudWorker do
       expect(purchase.reload.is_buyer_blocked_by_admin?).to be(false)
     end
 
+    it "reports the original failure even when the retry queue is unavailable" do
+      purchase
+      failure = ActiveRecord::Deadlocked.new
+      allow_any_instance_of(BlockFraudBuyerJob).to receive(:perform).and_raise(failure)
+      allow(BlockFraudBuyerJob).to receive(:perform_async).and_raise(Redis::CannotConnectError)
+      expect(ErrorNotifier).to receive(:notify).with(failure)
+
+      expect { exhaust_retries(purchase.id, admin_user.id, true) }.to raise_error(Redis::CannotConnectError)
+    end
+
     it "rolls back a partial block and retries without refunding again" do
       expect(ChargeProcessor).not_to receive(:refund!)
       allow(PlatformBlock).to receive(:add!).and_call_original
