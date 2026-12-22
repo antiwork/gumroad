@@ -27,8 +27,11 @@ class RefundPurchaseForFraudWorker
     begin
       BlockFraudBuyerJob.new.perform(*args)
     rescue StandardError => e
-      BlockFraudBuyerJob.perform_async(*args)
-      ErrorNotifier.notify(e)
+      begin
+        BlockFraudBuyerJob.perform_async(*args)
+      ensure
+        ErrorNotifier.notify(e)
+      end
     end
   end
 
