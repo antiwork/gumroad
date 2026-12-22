@@ -28,12 +28,12 @@ class Page < ApplicationRecord
   MAX_SEO_DESCRIPTION_LENGTH = 320
   CARD_FIELD_PATTERN = %r{
     card[[:space:]\p{Z}\p{Cf}_-]*number |
-    card[[:space:]\p{Z}\p{Cf}_-]+no\b |
+    card[[:space:]\p{Z}\p{Cf}_-]*(?:no|num)(?:(?![[:alpha:]])|input\b|field\b) |
     (?:credit|debit)[[:space:]\p{Z}\p{Cf}_-]*card |
     cvv | cvc |
-    cc[[:space:]\p{Z}\p{Cf}_-]*(?:number|csc)
+    cc[[:space:]\p{Z}\p{Cf}_-]*(?:number|num(?:(?![[:alpha:]])|input\b|field\b)|csc)
   }ix
-  CARD_CAPTION_PATTERN = /\A(?:card(?:number|no)|(?:credit|debit)card(?:number)?|cvv2?|cvc2?|cc(?:number|csc))\z/i
+  CARD_CAPTION_PATTERN = /\A(?:card(?:number|no|num)|(?:credit|debit)card(?:number)?|cvv2?|cvc2?|cc(?:number|num|csc))\z/i
 
   # Slugs serve at the root of the username subdomain and custom domains, so
   # they must never shadow a path those domains already route. Keep this list
