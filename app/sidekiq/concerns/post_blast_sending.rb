@@ -36,7 +36,7 @@ module PostBlastSending
     return 0
   LUA
 
-  # Same IN-list bound as SendPostBlastEmailsJob::REVALIDATION_SLICE_SIZE: past a few
+  # Same IN-list bound as PostBlastPreparation::REVALIDATION_SLICE_SIZE: past a few
   # thousand entries MySQL silently abandons the indexed plan, and the parent's first
   # attempt passes its full (six-figure) audience through here.
   ALREADY_EMAILED_SLICE_SIZE = 1_000
