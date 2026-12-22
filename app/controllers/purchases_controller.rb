@@ -202,7 +202,7 @@ class PurchasesController < ApplicationController
     per_page = SEARCH_RESULTS_PER_PAGE
     # A malformed or zero page would send ES a negative offset (400) and a page past the last
     # window an out-of-range one, so clamp into the legal window instead of failing the request.
-    page = params[:page].to_i.clamp(1, MAX_RESULT_WINDOW / per_page)
+    page = scalar_page_param.to_i.clamp(1, MAX_RESULT_WINDOW / per_page)
     offset = (page - 1) * per_page
     query = params[:query].to_s.strip
 
@@ -239,30 +239,32 @@ class PurchasesController < ApplicationController
   def update
     authorize [:audience, @purchase]
 
-    @purchase.email = params[:email].strip if params[:email].present?
+    email = scalar_string_param(:email)
+    @purchase.email = email.strip if email.present?
     @purchase.full_name = params[:full_name] if params[:full_name].present?
     @purchase.street_address = params[:street_address] if params[:street_address].present?
     @purchase.city = params[:city] if params[:city].present?
     @purchase.state = params[:state] if params[:state].present?
     @purchase.zip_code = params[:zip_code] if params[:zip_code].present?
     @purchase.country = Compliance::Countries.find_by_name(params[:country])&.common_name if params[:country].present?
-    @purchase.quantity = params[:quantity] if @purchase.is_multiseat_license? && params[:quantity].to_i > 0
+    @purchase.quantity = scalar_param(:quantity) if @purchase.is_multiseat_license? && scalar_param(:quantity).to_i > 0
     @purchase.save
 
-    if params[:email].present? && @purchase.is_bundle_purchase?
-      @purchase.product_purchases.each { _1.update!(email: params[:email]) }
+    if email.present? && @purchase.is_bundle_purchase?
+      @purchase.product_purchases.each { _1.update!(email:) }
     end
 
-    if params[:giftee_email] && @purchase.gift
+    giftee_email = scalar_string_param(:giftee_email)
+    if giftee_email && @purchase.gift
       gift = @purchase.gift
       giftee_purchase = gift.giftee_purchase
 
-      gift.giftee_email = params[:giftee_email]
+      gift.giftee_email = giftee_email
       gift.save!
 
       # A gift can lack a linked giftee purchase; then only gift.giftee_email changes and nothing is re-sent.
       if giftee_purchase.present?
-        giftee_purchase.email = params[:giftee_email]
+        giftee_purchase.email = giftee_email
         giftee_purchase.save!
 
         giftee_purchase.resend_receipt
@@ -523,6 +525,24 @@ class PurchasesController < ApplicationController
     def authenticate_preorder!
       @preorder = Preorder.find_by_external_id(params[:id])
       e404 if @preorder.blank?
+    end
+
+    # A page, quantity or email can arrive as a nested query (`?page[a]=1`), which Rails
+    # parses to ActionController::Parameters or an Array; only a scalar carries a value, so
+    # anything else is treated as absent (first page, unchanged field).
+    def scalar_page_param
+      page = params[:page]
+      page if page.is_a?(String) || page.is_a?(Integer)
+    end
+
+    def scalar_string_param(key)
+      value = params[key]
+      value if value.is_a?(String)
+    end
+
+    def scalar_param(key)
+      value = params[key]
+      value if value.is_a?(String) || value.is_a?(Integer)
     end
 
     def skip_recaptcha?
