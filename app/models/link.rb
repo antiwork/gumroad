@@ -837,7 +837,12 @@ class Link < ApplicationRecord
   end
 
   def allow_parallel_purchases?
-    !max_purchase_count? && native_type != NATIVE_TYPE_CALL
+    return false if native_type == NATIVE_TYPE_CALL
+
+    # A returning member can still take a seat on a retired version.
+    return max_purchase_count.nil? && !base_variants.where.not(max_purchase_count: nil).exists? if is_legacy_subscription?
+
+    !max_purchase_count?
   end
 
   def link

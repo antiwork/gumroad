@@ -3,10 +3,6 @@
 require "spec_helper"
 
 describe Purchase::CreateService, "inventory lock" do
-  def lock_client_for(product)
-    described_class.new(product:, params: { purchase: {} }).send(:inventory_lock_client)
-  end
-
   def perform_until_lock(product)
     described_class.new(product:, params: { purchase: {} }).perform
   end
@@ -17,14 +13,29 @@ describe Purchase::CreateService, "inventory lock" do
     product_b = create(:call_product, user: seller)
     expected_key = "locks:seller:#{seller.id}:call_inventory"
 
-    expect(lock_client_for(product_a).key).to eq(expected_key)
-    expect(lock_client_for(product_b).key).to eq(expected_key)
+    expect(described_class.inventory_lock_for(product_a).key).to eq(expected_key)
+    expect(described_class.inventory_lock_for(product_b).key).to eq(expected_key)
   end
 
   it "keeps a product-keyed lock for non-call inventory products" do
     product = create(:product, max_purchase_count: 10)
 
-    expect(lock_client_for(product).key).to eq("locks:product:#{product.id}:inventory")
+    expect(described_class.inventory_lock_for(product).key).to eq("locks:product:#{product.id}:inventory")
+  end
+
+  it "keeps a limited version locked for the full checkout request" do
+    product = create(:subscription_product_with_versions)
+    product.variants.first.update!(max_purchase_count: 1)
+    lock = described_class.inventory_lock_for(product)
+    token = lock.lock
+    expect(token).to be_present
+
+    # Suo checks the token timestamp against Time.now when another client reads the lock.
+    travel 119.seconds do
+      expect(described_class.inventory_lock_for(product)).to be_locked
+    end
+  ensure
+    lock.unlock(token) if token
   end
 
   it "takes the seller-scoped lock on the checkout path for a call product" do

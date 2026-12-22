@@ -45,7 +45,14 @@ class Subscription::UpdaterService
     end
   end
 
-  def perform
+  def perform(inventory_locked: false)
+    # Keep checkout and Manage under the same lock until the inventory callbacks run after commit.
+    if !inventory_locked && product.is_legacy_subscription? && !product.allow_parallel_purchases?
+      inventory = Purchase::CreateService.inventory_lock_for(product)
+      token = inventory.lock
+      return { success: false, error_message: "Sorry, something went wrong. Please try again." } unless token
+    end
+
     error_message = validate_params
     return { success: false, error_message: } if error_message.present?
 
@@ -245,8 +252,10 @@ class Subscription::UpdaterService
             discount_changed:,
             seller_price_changed:
           )
-        # Restart subscription if necessary
-        subscription.resubscribe! if is_resubscribing
+        if is_resubscribing
+          check_restart_inventory! if subscription.deactivated? && product.is_legacy_subscription?
+          subscription.resubscribe!
+        end
 
         if saved_card_mandate_terms_changed && !should_charge_user?
           subscription.require_indian_card_mandate_reauthorization!
@@ -305,6 +314,8 @@ class Subscription::UpdaterService
     subscription.log_indian_card_mandate_restart if is_resubscribing && result[:success] && !result[:requires_card_action]
 
     result
+  ensure
+    inventory.unlock(token) if token
   end
 
   def selected_plan_indian_card_mandate_terms(billing_info:)
@@ -789,6 +800,7 @@ class Subscription::UpdaterService
       current = subscription.original_purchase.variant_attributes
       return true if variants.map(&:id).sort == current.map(&:id).sort
       return false unless variants.all?(Variant)
+      return false unless (variants - current).all? { |version| available_version?(version) }
 
       categories = variants.map(&:variant_category_id)
       existing = current.map(&:variant_category_id)
@@ -798,6 +810,21 @@ class Subscription::UpdaterService
       end
 
       categories.uniq.size == categories.size && categories.sort == existing.sort
+    end
+
+    def available_version?(version)
+      return false unless version.variant_category&.alive? && version.available?
+
+      quantity = params[:quantity] || subscription.original_purchase.quantity
+      quantity <= 1 || version.max_purchase_count.nil? || version.quantity_left >= quantity
+    end
+
+    def check_restart_inventory!
+      # A lapse frees the seats. A deferred change restores the old purchase until renewal.
+      purchase = new_purchase&.persisted? ? new_purchase : original_purchase
+      product_full = product.max_purchase_count && product.sales_count_for_inventory.to_i + purchase.quantity > product.max_purchase_count
+      version_full = purchase.variant_attributes.any? { |version| version.max_purchase_count && version.quantity_left < purchase.quantity }
+      raise Subscription::UpdateFailed, "Sold out, please go back and pick another option." if product_full || version_full
     end
 
     def restart_tiers

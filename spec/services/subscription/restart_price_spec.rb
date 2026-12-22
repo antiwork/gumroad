@@ -51,6 +51,85 @@ describe Subscription::UpdaterService do
     expect(subscription.original_purchase.variant_attributes).to contain_exactly(selected)
   end
 
+  it "refuses a restart if another buyer took the last seat on the original version" do
+    original.update!(max_purchase_count: 1)
+    original.update_column(:sales_count_for_inventory_cache, 1)
+    params[:variants] = [original.external_id]
+    expect(subscription).not_to receive(:process_purchase!)
+
+    expect(service.perform).to include(success: false, error_message: /Sold out/)
+    expect(subscription.reload).not_to be_alive
+  end
+
+  it "checks the product limit even when the replacement has seats left" do
+    product.update!(max_purchase_count: 1)
+    product.update_column(:sales_count_for_inventory_cache, 1)
+    expect(subscription).not_to receive(:process_purchase!)
+
+    expect(service.perform).to include(success: false, error_message: /Sold out/)
+    expect(subscription.reload).not_to be_alive
+    expect(subscription.original_purchase.variant_attributes).to contain_exactly(original)
+  end
+
+  it "locks the last seat even when the member's version has been retired" do
+    original.update!(max_purchase_count: 1)
+    original.mark_deleted!
+    params[:variants] = [original.external_id]
+    expect(product.reload.allow_parallel_purchases?).to be(false)
+    expect(SuoSemaphore).to receive(:product_inventory).with(product.id, anything).and_call_original
+    expect_reviewed_charge(versions: [original])
+
+    expect(service.perform).to include(success: true)
+  end
+
+  it "checks the last seat after acquiring the same lock as checkout" do
+    selected.update!(max_purchase_count: 1)
+    lock = instance_double(Suo::Client::Redis)
+    expect(SuoSemaphore).to receive(:product_inventory).with(product.id, anything).and_return(lock)
+    expect(lock).to receive(:lock) do
+      selected.update_column(:sales_count_for_inventory_cache, 1)
+      "token"
+    end
+    expect(lock).to receive(:unlock).with("token")
+    expect(subscription).not_to receive(:process_purchase!)
+
+    expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+    expect(subscription.reload.original_purchase.variant_attributes).to contain_exactly(original)
+  end
+
+  it "leaves the membership alone if another purchase holds the inventory lock" do
+    selected.update!(max_purchase_count: 1)
+    lock = instance_double(Suo::Client::Redis, lock: nil)
+    allow(SuoSemaphore).to receive(:product_inventory).and_return(lock)
+    expect(subscription).not_to receive(:process_purchase!)
+
+    expect(service.perform).to include(success: false)
+    expect(subscription.reload).not_to be_alive
+  end
+
+  it "rejects a switch to a deleted version" do
+    selected.mark_deleted!
+    expect(subscription).not_to receive(:process_purchase!)
+
+    expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+    expect(subscription.reload.original_purchase.variant_attributes).to contain_exactly(original)
+  end
+
+  it "rejects a switch within a retired category" do
+    selected.variant_category.mark_deleted!
+    expect(subscription).not_to receive(:process_purchase!)
+
+    expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+  end
+
+  it "rejects a switch when the new version has too few seats" do
+    selected.update!(max_purchase_count: 1)
+    params[:quantity] = 2
+    expect(subscription).not_to receive(:process_purchase!)
+
+    expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+  end
+
   it "keeps a retired version without offering an unrelated category" do
     original.variant_category.mark_deleted!
     create(:variant, variant_category: create(:variant_category, link: product, title: "Language"))
@@ -85,6 +164,15 @@ describe Subscription::UpdaterService do
       expect_reviewed_charge(1000, versions: [replacement])
       expect(checkout.perform).to include(success: true)
       expect(subscription.reload.original_purchase.variant_attributes).to contain_exactly(replacement)
+    end
+
+    it "uses the inventory lock checkout already holds for a limited version" do
+      replacement.update!(max_purchase_count: 1)
+      expect(product.reload.allow_parallel_purchases?).to be(false)
+      expect(SuoSemaphore).not_to receive(:product_inventory)
+      expect_reviewed_charge(1000, versions: [replacement])
+
+      expect(checkout.perform(inventory_locked: true)).to include(success: true)
     end
 
     it "rejects an unrelated version that checkout does not offer" do
@@ -122,6 +210,24 @@ describe Subscription::UpdaterService do
     end
 
     it "accepts a complete selection with one version per category" do
+      params[:variants] = [language.external_id, selected.external_id]
+      expect_reviewed_charge
+
+      expect(service.perform).to include(success: true)
+      expect(subscription.reload.original_purchase.variant_attributes).to match_array(expected_versions)
+    end
+
+    it "rejects a sold-out replacement in a complete selection" do
+      selected.update!(max_purchase_count: 0)
+      params[:variants] = [language.external_id, selected.external_id]
+      expect(subscription).not_to receive(:process_purchase!)
+
+      expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+      expect(subscription.reload.original_purchase.variant_attributes).to contain_exactly(original, language)
+    end
+
+    it "keeps a deleted version when the member changes another category" do
+      language.mark_deleted!
       params[:variants] = [language.external_id, selected.external_id]
       expect_reviewed_charge
 
