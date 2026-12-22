@@ -320,10 +320,13 @@ describe CheckoutPresenter do
         @subscription = create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
       end
 
-      it "offers the member a review of the existing plan" do
+      it "shows a signed-in arrival the restart quote with fresh intent" do
         line = @instance.checkout_props(params:, browser_guid:)[:add_products].sole
 
-        expect(line[:product][:restart_url]).to eq(manage_subscription_path(@subscription.external_id))
+        expect(line[:product][:restart_url]).to be_nil
+        expect(line[:product][:restarts_lapsed_membership]).to be true
+        expect(Checkout::RestartIntentToken.restart_intended?(line[:restart_intent], product: membership, buyer: @user,
+                                                                                     lapsed_at: @subscription.deactivated_at)).to be true
       end
 
       it "keeps the trial for a new subscription, another buyer and a guest" do
@@ -393,6 +396,17 @@ describe CheckoutPresenter do
         expect(items.sole[:product][:id]).to eq(membership.external_id)
         expect(items.sole).not_to have_key(:restart_intent)
         expect(items.sole[:force_new_subscription]).to be(false)
+      end
+
+      it "routes a saved lapsed membership without a trial to Manage" do
+        subscription = create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+        cart = create(:cart, user: @user)
+        create(:cart_product, cart:, product: membership)
+
+        line = CartPresenter.new(logged_in_user: @user, ip: "104.193.168.19", browser_guid:, cart:).cart_props[:items].sole
+
+        expect(line[:product][:restart_url]).to eq(manage_subscription_path(subscription.external_id))
+        expect(line).not_to have_key(:restart_intent)
       end
     end
 

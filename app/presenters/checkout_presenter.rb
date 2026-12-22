@@ -225,7 +225,9 @@ class CheckoutPresenter
       recommender_model_name: params[:recommender_model_name],
       accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
     }
-    if product.free_trial_enabled? && logged_in_user && !value[:force_new_subscription]
+    # Saved cart lines have no restart intent, so the member must review them in Manage.
+    # A fresh arrival carries signed intent and can show the trial-free checkout quote.
+    if product.is_recurring_billing && logged_in_user && !value[:force_new_subscription] && !arrival
       membership = Subscription.restartable_for_product_and_buyer(product:, buyer: logged_in_user)
       if membership && !Subscription.active_for_product_and_buyer(product:, buyer: logged_in_user)
         value[:product][:restart_url] = manage_subscription_path(membership.external_id)
