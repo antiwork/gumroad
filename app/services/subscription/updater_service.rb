@@ -353,9 +353,7 @@ class Subscription::UpdaterService
       price_error = submitted_price_range_error
       return price_error if price_error.present?
 
-      if product.is_legacy_subscription? && params[:variants].present?
-        return "Please select a valid version." unless valid_version_selection?
-      end
+      return version_selection_error if product.is_legacy_subscription? && params[:variants].present?
 
       return if !tiered_membership? || (variants.present? && price.present?)
 
@@ -795,28 +793,33 @@ class Subscription::UpdaterService
       end.compact
     end
 
-    def valid_version_selection?
-      return false unless variants.size == params[:variants].size
+    def version_selection_error
+      unavailable = "This version isn't available. Choose another version."
+      return unavailable unless variants.size == params[:variants].size
       current = subscription.original_purchase.variant_attributes
-      return true if variants.map(&:id).sort == current.map(&:id).sort
-      return false unless variants.all?(Variant)
-      return false unless (variants - current).all? { |version| available_version?(version) }
+      return if variants.map(&:id).sort == current.map(&:id).sort
+      return unavailable unless variants.all?(Variant)
 
       categories = variants.map(&:variant_category_id)
       existing = current.map(&:variant_category_id)
       if categories.one?
-        return true if existing.empty? || existing.include?(categories.first)
-        return subscription.deactivated? && subscription.overdue_for_charge? && product.option_records.include?(variants.first)
+        unless existing.empty? || existing.include?(categories.first)
+          return unavailable unless subscription.deactivated? && subscription.overdue_for_charge? && product.option_records.include?(variants.first)
+        end
+      elsif categories.uniq.size != categories.size
+        return "Choose one version per category."
+      elsif categories.sort != existing.sort
+        return unavailable
       end
 
-      categories.uniq.size == categories.size && categories.sort == existing.sort
-    end
-
-    def available_version?(version)
-      return false unless version.variant_category&.alive? && version.available?
-
       quantity = params[:quantity] || subscription.original_purchase.quantity
-      quantity <= 1 || version.max_purchase_count.nil? || version.quantity_left >= quantity
+      (variants - current).each do |version|
+        return unavailable unless version.variant_category&.alive? && version.available?
+        if quantity > 1 && version.max_purchase_count && version.quantity_left < quantity
+          return "This version doesn't have enough seats. Choose fewer seats or another version."
+        end
+      end
+      nil
     end
 
     def check_restart_inventory!

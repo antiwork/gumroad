@@ -93,7 +93,7 @@ describe Subscription::UpdaterService do
     expect(lock).to receive(:unlock).with("token")
     expect(subscription).not_to receive(:process_purchase!)
 
-    expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+    expect(service.perform).to include(success: false, error_message: "This version isn't available. Choose another version.")
     expect(subscription.reload.original_purchase.variant_attributes).to contain_exactly(original)
   end
 
@@ -111,7 +111,7 @@ describe Subscription::UpdaterService do
     selected.mark_deleted!
     expect(subscription).not_to receive(:process_purchase!)
 
-    expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+    expect(service.perform).to include(success: false, error_message: "This version isn't available. Choose another version.")
     expect(subscription.reload.original_purchase.variant_attributes).to contain_exactly(original)
   end
 
@@ -119,7 +119,7 @@ describe Subscription::UpdaterService do
     selected.variant_category.mark_deleted!
     expect(subscription).not_to receive(:process_purchase!)
 
-    expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+    expect(service.perform).to include(success: false, error_message: "This version isn't available. Choose another version.")
   end
 
   it "rejects a switch when the new version has too few seats" do
@@ -127,7 +127,7 @@ describe Subscription::UpdaterService do
     params[:quantity] = 2
     expect(subscription).not_to receive(:process_purchase!)
 
-    expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+    expect(service.perform).to include(success: false, error_message: "This version doesn't have enough seats. Choose fewer seats or another version.")
   end
 
   it "keeps a retired version without offering an unrelated category" do
@@ -179,7 +179,7 @@ describe Subscription::UpdaterService do
       hidden = create(:variant, variant_category: create(:variant_category, link: product, title: "Format"))
       params[:variants] = [hidden.external_id]
       expect(subscription).not_to receive(:charge!)
-      expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+      expect(service.perform).to include(success: false, error_message: "This version isn't available. Choose another version.")
     end
 
     it "rejects a changed price before charging" do
@@ -222,7 +222,7 @@ describe Subscription::UpdaterService do
       params[:variants] = [language.external_id, selected.external_id]
       expect(subscription).not_to receive(:process_purchase!)
 
-      expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+      expect(service.perform).to include(success: false, error_message: "This version isn't available. Choose another version.")
       expect(subscription.reload.original_purchase.variant_attributes).to contain_exactly(original, language)
     end
 
@@ -235,10 +235,17 @@ describe Subscription::UpdaterService do
       expect(subscription.reload.original_purchase.variant_attributes).to match_array(expected_versions)
     end
 
+    it "rejects a complete selection with a category the member cannot switch to" do
+      other = create(:variant, variant_category: create(:variant_category, link: product, title: "Format"))
+      params[:variants] = [selected.external_id, other.external_id]
+
+      expect(service.perform).to include(success: false, error_message: "This version isn't available. Choose another version.")
+    end
+
     it "rejects two versions from one category" do
       params[:variants] = [original.external_id, selected.external_id]
       expect(subscription).not_to receive(:charge!)
-      expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+      expect(service.perform).to include(success: false, error_message: "Choose one version per category.")
     end
 
     it "includes the retained version in the price before applying the discount" do
@@ -296,7 +303,7 @@ describe Subscription::UpdaterService do
   it "refuses an unknown version instead of charging for the old version" do
     params[:variants] = ["missing"]
     expect(subscription).not_to receive(:charge!)
-    expect(service.perform).to include(success: false, error_message: "Please select a valid version.")
+    expect(service.perform).to include(success: false, error_message: "This version isn't available. Choose another version.")
     expect(subscription.reload).not_to be_alive
   end
 
