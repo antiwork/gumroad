@@ -16,19 +16,15 @@
   <%= render layout: "card", locals: { application: @migration.oauth_application, title: partner_migration_title(@migration) } do %>
     <%= render "product_names", migration: @migration %>
     <p>They arrive as drafts. Nothing is published until you publish it.</p>
-    <% skipped = @migration.head.skipped_products.to_a %>
-    <% if skipped.any? %>
-      <div class="flex flex-col gap-1">
-        <p><%= pluralize(skipped.size, "product") %> will not be imported:</p>
-        <ul class="m-0 flex list-disc flex-col gap-1 pl-6">
-          <% skipped.first(PartnerMigration::CONFIRMATION_PREVIEW_SIZE).each do |product| %>
-            <li><%= product["name"] %>: <%= product["reason"] %></li>
-          <% end %>
-          <% if skipped.size > PartnerMigration::CONFIRMATION_PREVIEW_SIZE %>
-            <li>and <%= skipped.size - PartnerMigration::CONFIRMATION_PREVIEW_SIZE %> more</li>
-          <% end %>
-        </ul>
-      </div>
+    <% same_names = @migration.names_already_in_catalog(current_user) %>
+    <% if same_names.any? %>
+      <%= render "limited_list", items: same_names, title: same_names.one? ? "1 product has the same name as a product you already have on Gumroad. It will be imported as a separate draft:" : "#{same_names.size} products have the same name as products you already have on Gumroad. They will be imported as separate drafts:" %>
+    <% end %>
+    <% skipped = @migration.skipped_in_catalog %>
+    <% if skipped.any? && @migration.batch > 1 %>
+      <%= render "limited_list", items: skipped.map { _1["name"] }, title: "#{pluralize(skipped.size, "product")} #{skipped.one? ? "was" : "were"} in an earlier import and will be left out:" %>
+    <% elsif skipped.any? %>
+      <%= render "limited_list", items: skipped.map { "#{_1["name"]}: #{_1["reason"]}" }, title: "#{pluralize(skipped.size, "product")} will not be imported:" %>
     <% end %>
     <div class="flex flex-wrap items-center gap-x-2">
       <span>Importing to <strong><%= email || "this Gumroad account" %></strong>.</span>
