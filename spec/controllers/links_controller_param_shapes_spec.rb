@@ -1,0 +1,145 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+describe LinksController, type: :controller do
+  let(:seller) { create(:user) }
+  let!(:product) { create(:product_with_pdf_file, user: seller) }
+
+  before do
+    allow(ErrorNotifier).to receive(:notify)
+    sign_in seller
+  end
+
+  def form_put(params)
+    put :update, params: { id: product.unique_permalink, name: "Renamed" }.merge(params)
+  end
+
+  def json_put(params)
+    put :update, params: { id: product.unique_permalink, name: "Renamed" }.merge(params), as: :json
+  end
+
+  # `file_attributes` is a list of objects. A form post with `file_attributes[0][name]=...`
+  # arrives as {"0" => {...}}, which `permit` keeps as ActionController::Parameters; the
+  # save then called `.map` on it and answered the generic catch-all 422.
+  it "folds a keyed file_attributes mapping from a form post into a list" do
+    form_put(file_attributes: { "0" => { name: "Length" } })
+
+    expect(response).to be_successful
+    expect(product.reload.removed_file_info_attributes).to eq([:Size])
+    expect(ErrorNotifier).not_to have_received(:notify)
+  end
+
+  it "folds keyed custom_attributes and fails a form-shaped entry instead of raising" do
+    form_put(custom_attributes: { "0" => { name: "a", value: "b" } })
+
+    expect(response).to be_successful
+    expect(product.reload.custom_attributes).to eq([{ "name" => "a", "value" => "b" }])
+    expect(ErrorNotifier).not_to have_received(:notify)
+
+    form_put(custom_attributes: { "0" => "x" })
+
+    expect(ErrorNotifier).not_to have_received(:notify)
+    expect(response.status).to be_between(200, 499)
+  end
+
+  it "folds keyed variants, rich_content, files and public_files mappings from a form post" do
+    form_put(variants: { "0" => { name: "A", price_difference_cents: 100 } })
+    expect(ErrorNotifier).not_to have_received(:notify)
+    expect(response.status).to be_between(200, 499)
+
+    form_put(rich_content: { "0" => { title: "Page", description: { type: "doc", content: [{ type: "paragraph" }] } } })
+    expect(ErrorNotifier).not_to have_received(:notify)
+    expect(response.status).to be_between(200, 499)
+
+    form_put(public_files: { "0" => { id: "x", name: "n", status: { type: "saved" } } })
+    expect(ErrorNotifier).not_to have_received(:notify)
+    expect(response.status).to be_between(200, 499)
+  end
+
+  it "reads a non-scalar rich content provenance version without raising" do
+    form_put(rich_content_provenance_version: true)
+
+    expect(ErrorNotifier).not_to have_received(:notify)
+    expect(response.status).to be_between(200, 499)
+  end
+
+  it "ignores a non-object page or variant in the raw params" do
+    json_put(variants: ["x"], rich_content: ["x"])
+
+    expect(ErrorNotifier).not_to have_received(:notify)
+    expect(response.status).to be_between(200, 499)
+  end
+
+  it "does not raise for a page whose description is not an object" do
+    json_put(rich_content: [{ title: "Page", description: "hello" }])
+
+    expect(ErrorNotifier).not_to have_received(:notify)
+    expect(response.status).to be_between(200, 499)
+  end
+
+  it "still answers a clean validation error for a description whose content is a string" do
+    json_put(rich_content: [{ title: "Page", description: { type: "doc", content: "hello" } }])
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response.parsed_body["error_message"]).to include("Content is invalid")
+    expect(ErrorNotifier).not_to have_received(:notify)
+  end
+
+  it "refuses a non-object integrations or variants integrations payload" do
+    json_put(integrations: [{ discord: { keep_inactive_members: false } }])
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response.parsed_body["error_message"]).to eq("Integrations must be sent as an object.")
+    expect(ErrorNotifier).not_to have_received(:notify)
+  end
+
+  it "ignores an empty integrations object without creating a blank integration" do
+    json_put(integrations: { discord: {} })
+
+    expect(response).to be_successful
+    expect(Integration.count).to eq(0)
+    expect(ErrorNotifier).not_to have_received(:notify)
+  end
+
+  it "refuses array-shaped refund_policy, installment_plan, call_limitation_info and cancellation_discount" do
+    json_put(refund_policy: [{ title: "T" }])
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(ErrorNotifier).not_to have_received(:notify)
+
+    json_put(installment_plan: [{ number_of_installments: 3 }])
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(ErrorNotifier).not_to have_received(:notify)
+
+    json_put(call_limitation_info: [{ maximum_calls_per_day: 3 }])
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(ErrorNotifier).not_to have_received(:notify)
+
+    json_put(cancellation_discount: { discount: [] })
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(ErrorNotifier).not_to have_received(:notify)
+  end
+
+  it "keeps the cancellation discount object unchanged when the shape is valid" do
+    allow(Product::SaveCancellationDiscountService).to receive(:new).and_call_original
+    Feature.activate_user(:cancellation_discounts, seller)
+
+    json_put(cancellation_discount: { discount: { type: "fixed", cents: "100" }, duration_in_billing_cycles: "3" })
+
+    expect(response).to be_successful
+    expect(Product::SaveCancellationDiscountService).to have_received(:new).with(
+      product,
+      ActionController::Parameters.new(discount: { type: "fixed", cents: "100" }, duration_in_billing_cycles: "3").permit!,
+    )
+  end
+
+  it "ignores a non-object public_files status and a non-object recurrence_price_values" do
+    json_put(public_files: [{ id: "x", name: "n", status: ["saved"] }])
+    expect(ErrorNotifier).not_to have_received(:notify)
+    expect(response.status).to be_between(200, 499)
+
+    json_put(variants: [{ name: "A", price_difference_cents: 100, integrations: ["discord"], recurrence_price_values: [{ enabled: true }] }])
+    expect(ErrorNotifier).not_to have_received(:notify)
+    expect(response.status).to be_between(200, 499)
+  end
+end
