@@ -730,6 +730,19 @@ describe("hasFreeTrial", () => {
     ).toBe(false);
   });
 
+  it("keeps the free trial when the buyer explicitly starts a new subscription", () => {
+    expect(
+      hasFreeTrial(
+        {
+          ...trialItem,
+          force_new_subscription: true,
+          product: { ...trialItem.product, restarts_lapsed_membership: true },
+        },
+        false,
+      ),
+    ).toBe(true);
+  });
+
   it("drops the free trial for a gift", () => {
     expect(hasFreeTrial(trialItem, true)).toBe(false);
   });

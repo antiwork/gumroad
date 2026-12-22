@@ -9,7 +9,7 @@ import { freeSignupSummary } from "$app/utils/purchaseConfirmation";
 import { assertResponseError } from "$app/utils/request";
 
 import { Button, NavigationButton } from "$app/components/Button";
-import { CartItem } from "$app/components/Checkout/cartState";
+import { CartItem, usesFreeTrial } from "$app/components/Checkout/cartState";
 import { useState } from "$app/components/Checkout/payment";
 import { DiscordButton } from "$app/components/DiscordButton";
 import { useDomains } from "$app/components/DomainSettings";
@@ -343,10 +343,7 @@ export const Receipt = ({
             <p className="text-muted">
               {results.some(
                 ({ result, item }) =>
-                  result.success &&
-                  result.non_formatted_price > 0 &&
-                  !item.product.is_preorder &&
-                  (!item.product.free_trial || item.product.restarts_lapsed_membership),
+                  result.success && result.non_formatted_price > 0 && !item.product.is_preorder && !usesFreeTrial(item),
               )
                 ? `We charged your card and sent a receipt to ${state.email}`
                 : freeSignup.free

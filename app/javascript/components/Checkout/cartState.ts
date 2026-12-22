@@ -183,8 +183,10 @@ export const withRefreshedExchangeRates = (cart: CartState, refreshedRates: Read
   });
   return items.some((item, index) => item !== cart.items[index]) ? { ...cart, items } : cart;
 };
-export const hasFreeTrial = (item: CartItem, isGift: boolean) =>
-  !!item.product.free_trial && !item.product.restarts_lapsed_membership && !isGift;
+export const usesFreeTrial = (item: CartItem) =>
+  !!item.product.free_trial && (!item.product.restarts_lapsed_membership || item.force_new_subscription);
+
+export const hasFreeTrial = (item: CartItem, isGift: boolean) => usesFreeTrial(item) && !isGift;
 
 export const findCartItem = (cart: CartState, permalink: string, optionId: string | null) =>
   cart.items.find((item) => item.product.permalink === permalink && item.option_id === optionId);

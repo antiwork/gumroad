@@ -673,7 +673,7 @@ class Checkout::StripePaymentPresenter
           pay_in_installments: cart_product.pay_in_installments,
           offers_installment_plan: product.installment_plan.present?,
           is_preorder: product.is_in_preorder_state,
-          # A restart of the buyer's lapsed membership is charged today, so it needs a payment, not a setup.
+          # A restart of the buyer's lapsed membership is quoted without a trial, even on a saved cart line.
           has_free_trial: product.free_trial_enabled && !Subscription.restarts_at_checkout_for_buyer?(product:, buyer:),
           is_physical: product.is_physical || product.require_shipping?,
           native_type: product.native_type,
@@ -702,7 +702,7 @@ class Checkout::StripePaymentPresenter
           pay_in_installments: checkout_product[:pay_in_installments],
           offers_installment_plan: product[:installment_plan].present?,
           is_preorder: product[:is_preorder],
-          has_free_trial: product[:free_trial].present? && !product[:restarts_lapsed_membership],
+          has_free_trial: product[:free_trial].present? && (!product[:restarts_lapsed_membership] || checkout_product[:force_new_subscription]),
           is_physical: product[:require_shipping],
           native_type: product[:native_type],
           buyer_currency_display: product[:buyer_currency_display],
