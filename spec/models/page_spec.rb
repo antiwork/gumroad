@@ -35,6 +35,36 @@ describe Page do
     end
   end
 
+  describe "card collection guard" do
+    [
+      '<input name="card_number">',
+      '<label for="payment">Card number</label><input id="payment">',
+      '<label>CVV <input name="code"></label>',
+      '<input autocomplete="cc-csc">',
+      '<span id="card-label">Card number</span><input aria-labelledby="card-label">',
+    ].each do |html|
+      it "rejects #{html}" do
+        page = described_class.new(pageable: user, custom_html: html)
+
+        expect(page).not_to be_valid
+        expect(page.errors[:custom_html]).to include("cannot collect card numbers or security codes")
+      end
+    end
+
+    it "allows ordinary email and login code fields" do
+      page = described_class.new(pageable: user, custom_html: '<label>Security code <input name="login_code"></label><input type="email" name="email">')
+
+      expect(page).to be_valid
+    end
+
+    it "allows removing a previously published page" do
+      page = described_class.create!(pageable: user, custom_html: "<h1>Store</h1>")
+      page.custom_html = nil
+
+      expect(page).to be_valid
+    end
+  end
+
   describe "concurrent root page saves" do
     # Each save runs on its own connection and has to see the other's committed
     # rows, so this group cannot run inside the fixture transaction.

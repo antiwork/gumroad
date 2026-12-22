@@ -26,6 +26,7 @@ class Page < ApplicationRecord
   # Roughly what a search result shows before it cuts the text off.
   MAX_SEO_TITLE_LENGTH = 70
   MAX_SEO_DESCRIPTION_LENGTH = 320
+  CARD_FIELD_PATTERN = /\b(?:card[\s_-]*(?:number|no)|(?:credit|debit)[\s_-]*card|cvv|cvc|cc[\s_-]*(?:number|csc))\b/i
 
   # Slugs serve at the root of the username subdomain and custom domains, so
   # they must never shadow a path those domains already route. Keep this list
@@ -70,6 +71,7 @@ class Page < ApplicationRecord
   # ends up sanitized. The API v2 controller still calls sanitize_with_report
   # ahead of time so it can return the report; that's idempotent with this.
   before_save :sanitize_html
+  validate :reject_card_collection_fields, if: -> { custom_html_changed? && custom_html.present? }
 
   # Only on a content change: a page is touched by unrelated saves (a slug
   # rename, a `touch` from its owner) and re-moderating those would spend a
@@ -134,6 +136,23 @@ class Page < ApplicationRecord
   end
 
   private
+    # A seller page can run scripts, but it must not ask buyers for card details.
+    # Inspect parsed fields as well as their labels so API, editor and preview
+    # saves all reject the same form before it can be published.
+    def reject_card_collection_fields
+      fragment = Nokogiri::HTML.fragment(custom_html)
+      labels = fragment.css("label[for]").group_by { _1["for"] }
+      text_by_id = fragment.css("[id]").to_h { [_1["id"], _1.text] }
+      has_card_field = fragment.css("input, textarea, select").any? do |field|
+        descriptions = %w[name id label aria-label placeholder autocomplete title].map { field[_1] }
+        descriptions.concat(labels.fetch(field["id"], []).map(&:text)) if field["id"].present?
+        descriptions.concat(field["aria-labelledby"].to_s.split.map { text_by_id[_1] })
+        descriptions << field.ancestors("label").first&.text
+        descriptions.compact.any? { _1.match?(CARD_FIELD_PATTERN) }
+      end
+      errors.add(:custom_html, "cannot collect card numbers or security codes") if has_card_field
+    end
+
     def sanitize_html
       self.custom_html = custom_html.nil? ? nil : Ai::PageSanitizer.sanitize(custom_html).presence
       self.content = content.nil? ? nil : Pages::RichContentSanitizer.sanitize(content)
