@@ -120,7 +120,7 @@
           <% [["You sell", "$49.00"], ["Fees on a card sale", "$7.12"], ["You keep", "$41.88"]].each do |label, amount| %>
             <div class="flex items-baseline justify-between gap-4 border-t border-black py-3 last:font-medium">
               <dt><%= label %></dt>
-              <dd class="tabular-nums"><%= amount %></dd>
+              <dd class="shrink-0 tabular-nums"><%= amount %></dd>
             </div>
           <% end %>
         </dl>
