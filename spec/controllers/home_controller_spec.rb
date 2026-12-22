@@ -92,6 +92,30 @@ describe HomeController do
       expect(controller.send(:page_title)).to include("Gumroad for SaaS")
       expect(assigns(:hide_layouts)).to be(true)
     end
+
+    it "states the monthly sales threshold for the 5% rate" do
+      get :saas
+
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("#pricing").text).to include("After $20,000 in a month")
+      expect(document.at_css("#faq").text).to include("Once your paid sales in a calendar month reach $20,000")
+      expect(document.text).not_to match(/lifetime sales/i)
+    end
+
+    it "gives the calculator every fee that billing charges on a direct card sale" do
+      get :saas
+
+      calculator = Nokogiri::HTML(response.body).at_css("[data-saas-calc]")
+      expect(JSON.parse(calculator["data-saas-calc-fees"])).to eq(
+        "volumeThresholdCents" => User::HIGH_VOLUME_FEE_THRESHOLD_CENTS,
+        "gumroadPerThousand" => Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND,
+        "volumePerThousand" => User::HIGH_VOLUME_FEE_PER_THOUSAND,
+        "gumroadFixedCents" => Purchase::GUMROAD_FIXED_FEE_CENTS,
+        "processorPerThousand" => Purchase::PROCESSOR_FEE_PER_THOUSAND,
+        "processorFixedCents" => Purchase::PROCESSOR_FIXED_FEE_CENTS
+      )
+      expect(calculator.text).to include("Gumroad fee", "Card processing")
+    end
   end
 
   describe "GET sell_3d" do
