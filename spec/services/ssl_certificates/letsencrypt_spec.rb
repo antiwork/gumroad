@@ -65,6 +65,20 @@ describe SslCertificates::LetsEncrypt do
 
       expect(returned_object).to eq certificate_double
     end
+
+    # OpenSSL 3.5 raises on any CSR version other than 0, the only one RFC 2986 defines.
+    it "builds a signed version 0 CSR for the domain" do
+      order_double = double("order", status: "valid", certificate: "certificate")
+      csr = nil
+      allow(order_double).to receive(:finalize) { |args| csr = args[:csr] }
+
+      @obj.send(:finalize_with_csr, order_double, double("http_challenge"))
+
+      request = OpenSSL::X509::Request.new(csr.to_der)
+      expect(request.version).to eq(0)
+      expect(request.subject.to_a.map { |name, value, _| [name, value] }).to eq([["CN", "www.example.com"]])
+      expect(request.verify(@obj.certificate_private_key)).to be(true)
+    end
   end
 
   describe "#poll_validation_status" do
