@@ -1,7 +1,17 @@
 # frozen_string_literal: true
 
 class EmbeddedJavascriptsController < ApplicationController
+  # The overlay and embed loaders (/js/gumroad.js, /js/gumroad-embed.js) are the same for every visitor
+  # and load on every seller page that uses the widget. Without cookies Cloudflare can cache them;
+  # with a Set-Cookie it sends every request to the origin.
+  CACHEABLE_LOADERS = %i[overlay embed].freeze
+  LOADER_CACHE_TTL = 1.hour
+
   skip_before_action :verify_authenticity_token, only: %i[overlay embed analytics]
+  prepend_before_action(only: CACHEABLE_LOADERS) { request.session_options[:skip] = true }
+  skip_before_action :set_gumroad_guid, only: CACHEABLE_LOADERS
+  skip_before_action :authorize_rack_mini_profiler, only: CACHEABLE_LOADERS
+  before_action(only: CACHEABLE_LOADERS) { expires_in LOADER_CACHE_TTL, public: true }
 
   def overlay
     @script_path = "/js/gumroad-bundle.js"
@@ -24,6 +34,13 @@ class EmbeddedJavascriptsController < ApplicationController
   end
 
   private
+    # Forgery protection would write an XSRF-TOKEN cookie, and a loader script has no form to protect.
+    def protect_against_forgery?
+      return false if action_name.to_sym.in?(CACHEABLE_LOADERS)
+
+      super
+    end
+
     def product_from_analytics_script_token(token)
       return if token.blank?
 
