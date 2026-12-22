@@ -102,6 +102,22 @@ describe HomeController do
       expect(document.text).not_to match(/lifetime sales/i)
     end
 
+    it "builds the fee copy from the constants that billing uses" do
+      stub_const("Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND", 125)
+      stub_const("Purchase::GUMROAD_FIXED_FEE_CENTS", 60)
+      stub_const("Purchase::PROCESSOR_FEE_PER_THOUSAND", 31)
+      stub_const("Purchase::PROCESSOR_FIXED_FEE_CENTS", 40)
+      stub_const("User::HIGH_VOLUME_FEE_PER_THOUSAND", 70)
+
+      get :saas
+
+      text = Nokogiri::HTML(response.body).text
+      expect(text).to include("12.5% + $0.60 per sale to start", "Plus card processing (3.1% + $0.40).")
+      expect(text).to include("then 7% + $0.60. Card processing is 3.1% + $0.40 per sale.")
+      expect(text).to include("When does the rate drop to 7%?", "are 7% + $0.60 instead of 12.5% + $0.60")
+      expect(text).not_to include("$0.50", "$0.30", "2.9%")
+    end
+
     it "gives the calculator every fee that billing charges on a direct card sale" do
       get :saas
 
