@@ -3122,6 +3122,31 @@ describe UrlRedirectsController, inertia: true do
       expect(event.platform).to eq Platform::WEB
     end
 
+    [true, false].each do |stream_only|
+      it "does not email the file when the seller hid Send to Kindle and stream_only is #{stream_only}" do
+        product_file.update!(hide_kindle_and_read_buttons: true, stream_only:)
+
+        expect do
+          post :send_to_kindle, params: {
+            id: url_redirect.token, file_external_id: product_file.external_id, email: "dude@kindle.com"
+          }
+        end.not_to have_enqueued_mail(CustomerMailer, :send_to_kindle)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body).to eq("success" => false, "error" => "This file cannot be sent to Kindle")
+      end
+    end
+
+    it "emails a downloads-disabled file when the seller shows Send to Kindle" do
+      product_file.update!(hide_kindle_and_read_buttons: false, stream_only: true)
+
+      expect do
+        post :send_to_kindle, params: {
+          id: url_redirect.token, file_external_id: product_file.external_id, email: "dude@kindle.com"
+        }
+      end.to have_enqueued_mail(CustomerMailer, :send_to_kindle).with("dude@kindle.com", product_file.id, url_redirect.id)
+    end
+
     context "when the file is stamp-enabled" do
       before do
         product_file.update!(pdf_stamp_enabled: true)

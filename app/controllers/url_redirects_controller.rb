@@ -374,7 +374,7 @@ class UrlRedirectsController < ApplicationController
 
     @product_file = @url_redirect.product_file(params[:file_external_id])
     return render json: { success: false, error: "File not found" }, status: :not_found if @product_file.nil?
-    return render json: { success: false, error: "This file cannot be sent to Kindle" }, status: :unprocessable_entity if !@product_file.can_send_to_kindle?
+    return render json: { success: false, error: "This file cannot be sent to Kindle" }, status: :unprocessable_entity if !@product_file.can_send_to_kindle? || @product_file.hide_kindle_and_read_buttons?
 
     # Don't email the original upload while the stamped copy is missing.
     if @product_file.must_be_pdf_stamped? && @url_redirect.missing_stamped_pdf?(@product_file)
