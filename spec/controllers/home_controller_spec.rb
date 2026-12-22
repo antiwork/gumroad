@@ -208,18 +208,119 @@ describe HomeController do
       get :alternative, params: { competitor: "patreon" }
 
       document = Nokogiri::HTML(response.body)
-      expect(document.at_css("#comparison table").text).to include("Memberships and one-time purchases", "Explore")
+      expect(document.at_css("#comparison table").text).to include("Gumroad", "Patreon", "Memberships and one-time purchases", "Explore")
       expect(document.at_css("h1").text).not_to include("more than memberships")
       expect(controller.send(:page_title)).not_to include("more than memberships")
     end
 
     it "shows the payment deadline and links to the Lemon Squeezy migration guide" do
       Feature.activate(:alternative_pages)
+
+      travel_to(Time.utc(2027, 1, 15, 12)) { get :alternative, params: { competitor: "lemon-squeezy" } }
+
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("h1").parent.text).to include("March 31, 2027", "recommends starting by mid-January.")
+      expect(document.at_css('a[href="https://docs.lemonsqueezy.com/migration"]')).to be_present
+    end
+
+    it "tells sellers to start now after the recommended start date" do
+      Feature.activate(:alternative_pages)
+
+      travel_to(Time.utc(2027, 1, 16, 12)) { get :alternative, params: { competitor: "lemon-squeezy" } }
+
+      expect(Nokogiri::HTML(response.body).at_css("h1").parent.text).to include("so start now.")
+      expect(response.body).not_to include("mid-January")
+    end
+
+    it "shows Gumroad's fee to Lemon Squeezy sellers without a comparison table" do
+      Feature.activate(:alternative_pages)
       get :alternative, params: { competitor: "lemon-squeezy" }
 
       document = Nokogiri::HTML(response.body)
-      expect(document.at_css("h1").parent.text).to include("March 31, 2027")
-      expect(document.at_css('a[href="https://docs.lemonsqueezy.com/migration"]')).to be_present
+      expect(document.at_css("#fees").text.squish).to include("10% + $0.50", "$41.88")
+      expect(document.at_css("#comparison")).to be_nil
+    end
+
+    it "counts down the days until Lemon Squeezy stops payments" do
+      Feature.activate(:alternative_pages)
+
+      travel_to(Time.utc(2027, 3, 30, 12)) { get :alternative, params: { competitor: "lemon-squeezy" } }
+
+      expect(Nokogiri::HTML(response.body).at_css("header").text).to include("1 day left")
+    end
+
+    it "removes the countdown on the day Lemon Squeezy stops payments" do
+      Feature.activate(:alternative_pages)
+
+      travel_to(Time.utc(2027, 3, 31, 12)) { get :alternative, params: { competitor: "lemon-squeezy" } }
+
+      expect(response).to be_successful
+      expect(response.body).not_to match(/\d+ days? left/)
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("header").text).to include("Payments and subscription renewals stop on March 31, 2027.")
+      expect(document.at_css("#faq").text).to include("Tell them when renewals stop")
+    end
+
+    it "helps sellers move after the payment deadline without telling them to prepare for it" do
+      Feature.activate(:alternative_pages)
+
+      travel_to(Time.utc(2027, 4, 1, 12)) { get :alternative, params: { competitor: "lemon-squeezy" } }
+
+      document = Nokogiri::HTML(response.body)
+      expect(controller.send(:page_title)).to eq("Move from Lemon Squeezy to Gumroad")
+      expect(document.at_css("h1").text).to include("Move from Lemon Squeezy to Gumroad")
+      expect(document.at_css("header").text).to include("Replace your old sales links")
+      expect(document.at_css("#faq").text).to include("Tell them when renewals stopped")
+      expect(document.text).not_to match(/shutting down|start now|mid-January|days? left|will not extend|stops processing payments/i)
+      expect(document.at_css("#move").text).to include("create each product")
+    end
+
+    it "describes the importer when the visitor can use it" do
+      user = create(:user)
+      Feature.activate(:alternative_pages)
+      Feature.activate_user(:lemon_squeezy_import, user)
+      sign_in user
+
+      get :alternative, params: { competitor: "lemon-squeezy" }
+
+      move = Nokogiri::HTML(response.body).at_css("#move")
+      expect(move.text).to include("Import one-time products")
+      expect(move.at_css(%(a[href="#{lemon_squeezy_import_path}"]))).to be_present
+    end
+
+    it "describes a manual move when the visitor cannot use the importer" do
+      Feature.activate(:alternative_pages)
+
+      get :alternative, params: { competitor: "lemon-squeezy" }
+
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("#move").text).to include("create each product")
+      expect(document.at_css("#move").text).not_to match(/import/i)
+      expect(response.body).not_to include(lemon_squeezy_import_path)
+    end
+
+    it "follows the importer's own access rule when an admin impersonates a seller" do
+      admin = create(:admin_user)
+      seller = create(:user)
+      Feature.activate(:alternative_pages)
+      Feature.activate_user(:lemon_squeezy_import, seller)
+      sign_in admin
+      controller.impersonate_user(seller)
+
+      get :alternative, params: { competitor: "lemon-squeezy" }
+
+      expect(response.body).not_to include(lemon_squeezy_import_path)
+    end
+
+    it "shows the weekly payout figure" do
+      Feature.activate(:alternative_pages)
+      $redis.set(RedisKey.prev_week_payout_usd, "1234567")
+
+      get :alternative, params: { competitor: "patreon" }
+
+      expect(Nokogiri::HTML(response.body).at_css("#proof").text).to include("$1,234,567")
+    ensure
+      $redis.del(RedisKey.prev_week_payout_usd)
     end
 
     { "lemon-squeezy" => "Lemon Squeezy", "patreon" => "Patreon" }.each do |slug, name|
@@ -249,8 +350,8 @@ describe HomeController do
         context "when the alternative_pages flag is on" do
           before { Feature.activate(:alternative_pages) }
 
-          it "renders the comparison with its meta tags and a link to sign up" do
-            get :alternative, params: { competitor: slug }
+          it "renders the page with its meta tags and a link to sign up" do
+            travel_to(Time.utc(2027, 1, 15, 12)) { get :alternative, params: { competitor: slug } }
 
             expect(response).to be_successful
             expect(response).to render_template("home/alternatives/#{slug.underscore}")
@@ -259,9 +360,10 @@ describe HomeController do
 
             document = Nokogiri::HTML(response.body)
             expect(document.at_css("h1").text).to include(name)
-            expect(document.at_css("#comparison table").text).to include("Gumroad", name)
+            expect(document.text.squish).to include("our standard fee on new direct sales drops to 5% + $0.50")
+            expect(document.at_css("#faq").text).to include("If you have a custom fee, it still applies.")
             expect(document.at_css(%(link[rel="canonical"]))["href"]).to eq(alternative_url(competitor: slug))
-            expect(document.css(%(a[href="#{signup_path}"])).map { _1.text.squish }).to include("Start selling")
+            expect(document.css(%(a[href="#{signup_path}"])).map { _1.text.squish }).to include("Sign up for Gumroad")
             expect(document.css(%(a[href="#{features_path}"])).map { _1.text.squish }).to include("See all features")
             expect(response.body).not_to include("&lt;a href")
           end

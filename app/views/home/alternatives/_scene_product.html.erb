@@ -1,0 +1,10 @@
+<%# A small product card for the hero scenes. Decorative. locals: image:, color: (full class), title:, price: %>
+<div class="overflow-hidden rounded-[2cqw] border border-black bg-white shadow-[1.2cqw_1.2cqw_0_#000]">
+  <div class="flex aspect-[4/3] items-center justify-center border-b border-black p-[4cqw] <%= color %>">
+    <%= image_tag image, alt: "", class: "max-h-full w-auto max-w-full" %>
+  </div>
+  <div class="flex items-center justify-between gap-[2cqw] p-[3cqw]">
+    <div class="min-w-0 text-[4cqw] font-medium leading-tight"><%= title %></div>
+    <div class="shrink-0 border border-black bg-pink px-[1.8cqw] py-[0.6cqw] text-[3.6cqw] leading-tight"><%= price %></div>
+  </div>
+</div>
