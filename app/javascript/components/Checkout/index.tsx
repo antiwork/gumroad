@@ -725,7 +725,14 @@ export const Checkout = ({
         <GiftForm isMembership={state.products[0].nativeType === "membership"} />
       </div>
     ) : null;
-  const restart = !isGift && cart.items.find((item) => item.product.restart_url);
+  const restart =
+    !isGift &&
+    cart.items.find(
+      (item) =>
+        !item.force_new_subscription &&
+        item.product.restart_url &&
+        !(item.product.restarts_lapsed_membership && item.restart_intent),
+    );
   if (restart && restart.product.restart_url) {
     return (
       <div className="mx-auto grid w-full max-w-xl gap-4 px-4 py-8 md:py-16">

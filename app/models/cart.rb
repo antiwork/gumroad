@@ -4,6 +4,13 @@ class Cart < ApplicationRecord
   include SecureExternalId
   include Deletable
 
+  # A cart save must respect this choice without carrying it into a later visit.
+  attr_writer :new_subscription_cart_product_ids
+
+  def new_subscription?(cart_product)
+    @new_subscription_cart_product_ids&.include?(cart_product.id) || false
+  end
+
   DISCOUNT_CODES_SCHEMA = {
     "$schema": "http://json-schema.org/draft-06/schema#",
     type: "array",

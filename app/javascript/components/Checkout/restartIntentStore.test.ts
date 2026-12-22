@@ -60,6 +60,17 @@ describe("restart intent store", () => {
     ]);
   });
 
+  it("forgets an earlier restart when the buyer chooses a new subscription", () => {
+    rememberRestartIntents(cartOf(line("pass", { intent: "old" })), sessionStorage);
+    const newPlan = { ...line("pass"), force_new_subscription: true };
+
+    restoreRestartIntents(cartOf(newPlan), sessionStorage);
+    expect(newPlan.restart_intent).toBeUndefined();
+
+    rememberRestartIntents(cartOf({ ...newPlan, restart_intent: "offer" }), sessionStorage);
+    expect(restoreRestartIntents(cartOf(line("pass")), sessionStorage).items[0]?.restart_intent).toBeUndefined();
+  });
+
   it("gives nothing to a tab that never arrived through the link (the saved cart alone)", () => {
     const cart = restoreRestartIntents(cartOf(line("fqhgoy")), sessionStorage);
 

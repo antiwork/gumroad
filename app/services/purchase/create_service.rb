@@ -521,11 +521,19 @@ class Purchase::CreateService < Purchase::BaseService
       purchase.offer_code = original_offer_code if purchase
     end
 
+    # The trial may be left out only by a quote for a line that restarts the signed-in buyer's lapsed
+    # membership, which is charged at once with no trial.
+    def restart_quoted_without_trial?
+      should_check_for_restartable_subscription? && Subscription.restarts_at_checkout_for_buyer?(product:, buyer:)
+    end
+
     def validate_perceived_free_trial_params
       return if is_gift?
 
       free_trial_params = params[:perceived_free_trial_duration]
       if product.free_trial_enabled?
+        return if free_trial_params.blank? && restart_quoted_without_trial?
+
         if !free_trial_params.present? || !free_trial_params[:amount].present? || !free_trial_params[:unit].present?
           raise Purchase::PurchaseInvalid, "Invalid free trial information provided. Please try again."
         elsif free_trial_params[:amount].to_i != product.free_trial_duration_amount || free_trial_params[:unit] != product.free_trial_duration_unit

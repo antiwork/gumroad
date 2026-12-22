@@ -317,18 +317,31 @@ describe CheckoutPresenter do
       let(:params) { { product: membership.unique_permalink } }
 
       before do
-        @subscription = create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+        @subscription = create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, free_trial_ends_at: 1.day.ago)
+        create(:free_trial_membership_purchase, link: membership, purchaser: @user, subscription: @subscription)
       end
 
-      it "offers the member a review of the existing plan" do
+      it "shows a signed-in arrival the restart quote with fresh intent" do
+        line = @instance.checkout_props(params:, browser_guid:)[:add_products].sole
+
+        expect(line[:product][:restart_url]).to be_nil
+        expect(line[:product][:restarts_lapsed_membership]).to be true
+        expect(Checkout::RestartIntentToken.restart_intended?(line[:restart_intent], product: membership, buyer: @user,
+                                                                                     lapsed_at: @subscription.deactivated_at)).to be true
+      end
+
+      it "offers a review when the current term has time left" do
+        @subscription.update!(free_trial_ends_at: 2.days.from_now)
         line = @instance.checkout_props(params:, browser_guid:)[:add_products].sole
 
         expect(line[:product][:restart_url]).to eq(manage_subscription_path(@subscription.external_id))
+        expect(line[:product][:restarts_lapsed_membership]).to be_nil
       end
 
       it "keeps the trial for a new subscription, another buyer and a guest" do
         new_plan = @instance.checkout_props(params: params.merge(force_new_subscription: "true"), browser_guid:)
         expect(new_plan[:add_products].sole.dig(:product, :restart_url)).to be_nil
+        expect(new_plan[:add_products].sole).not_to have_key(:restart_intent)
         [create(:user), nil].each do |buyer|
           presenter = described_class.new(logged_in_user: buyer, ip: "104.193.168.19")
           product = presenter.checkout_props(params:, browser_guid:)[:add_products].sole[:product]
@@ -393,6 +406,83 @@ describe CheckoutPresenter do
         expect(items.sole[:product][:id]).to eq(membership.external_id)
         expect(items.sole).not_to have_key(:restart_intent)
         expect(items.sole[:force_new_subscription]).to be(false)
+      end
+
+      it "routes a saved lapsed membership without a trial to Manage" do
+        subscription = create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+        create(:membership_purchase, link: membership, purchaser: @user, subscription:)
+        cart = create(:cart, user: @user)
+        create(:cart_product, cart:, product: membership)
+
+        line = CartPresenter.new(logged_in_user: @user, ip: "104.193.168.19", browser_guid:, cart:).cart_props[:items].sole
+
+        expect(line[:product][:restart_url]).to eq(manage_subscription_path(subscription.external_id))
+        expect(line).not_to have_key(:restart_intent)
+      end
+    end
+
+    describe "lapsed membership restart quote" do
+      let(:membership) do
+        create(:membership_product, user: create(:named_user)).tap do |product|
+          product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week)
+        end
+      end
+
+      def arrival_product(instance, **params)
+        instance.checkout_props(params: { product: membership.unique_permalink, **params }, browser_guid:)[:add_products].sole[:product]
+      end
+
+      it "quotes the free trial to a signed-in buyer who never had the membership" do
+        product = arrival_product(@instance)
+
+        expect(product[:free_trial]).to eq(duration: { unit: "week", amount: 1 })
+        expect(product[:restarts_lapsed_membership]).to be_nil
+      end
+
+      context "when the signed-in buyer's membership has lapsed" do
+        before do
+          subscription = create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, free_trial_ends_at: 1.day.ago)
+          create(:free_trial_membership_purchase, link: membership, purchaser: @user, subscription:)
+        end
+
+        it "marks the line as a restart, which is charged today with no trial" do
+          product = arrival_product(@instance)
+          expect(product[:restarts_lapsed_membership]).to be true
+          expect(product[:restart_url]).to be_nil
+        end
+
+        it "sends a saved-cart line to Manage when it has no fresh restart intent" do
+          cart = create(:cart, user: @user)
+          create(:cart_product, cart:, product: membership)
+
+          line = CartPresenter.new(logged_in_user: @user, ip: "104.193.168.19", browser_guid:, cart:).cart_props[:items].sole
+
+          expect(line[:product][:restarts_lapsed_membership]).to be true
+          expect(line[:product][:restart_url]).to eq(manage_subscription_path(membership.subscriptions.sole.external_id))
+          expect(line).not_to have_key(:restart_intent)
+        end
+
+        it "does not mark the line when the buyer asked for a new membership" do
+          expect(arrival_product(@instance, force_new_subscription: "true")[:restarts_lapsed_membership]).to be_nil
+        end
+
+        it "does not quote an older lapsed plan when another membership is active" do
+          create(:subscription, link: membership, user: @user)
+
+          expect(arrival_product(@instance)[:restarts_lapsed_membership]).to be_nil
+        end
+
+        it "does not mark the line when the lapsed membership was cancelled by the seller" do
+          membership.subscriptions.sole.update!(cancelled_by_admin: true)
+
+          expect(arrival_product(@instance)[:restarts_lapsed_membership]).to be_nil
+        end
+      end
+
+      it "never marks a guest's line, whose email is not known or verified yet" do
+        create(:subscription, link: membership, user: create(:user), cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+
+        expect(arrival_product(described_class.new(logged_in_user: nil, ip: "104.193.168.19"))[:restarts_lapsed_membership]).to be_nil
       end
     end
 
