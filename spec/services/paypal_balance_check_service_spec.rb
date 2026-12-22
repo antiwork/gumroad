@@ -13,6 +13,15 @@ describe PaypalBalanceCheckService do
   let(:merchant_account) { create(:merchant_account_paypal, user: seller) }
 
   describe "#topup_needed?" do
+    context "when a transfer is pending but no payout is due" do
+      let(:current_balance_cents) { 0 }
+      let(:topup_in_transit_dollars) { 1_000 }
+
+      it "does not request a top-up" do
+        expect(described_class.new.topup_needed?).to be false
+      end
+    end
+
     context "when balance is sufficient for payouts" do
       let(:current_balance_cents) { 100_000_00 }
 

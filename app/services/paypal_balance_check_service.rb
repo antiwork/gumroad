@@ -18,6 +18,8 @@ class PaypalBalanceCheckService
   end
 
   def topup_needed?
+    return false unless payout_amount_cents.positive?
+
     # GetBalance can already include an uncleared bank transfer. Count it at most
     # once, and keep the healthcheck red until the payout is covered without it.
     payout_amount_cents > current_balance_cents - topup_in_transit_cents
