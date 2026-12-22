@@ -5,7 +5,10 @@ class EmbeddedJavascriptsController < ApplicationController
   # and load on every seller page that uses the widget. Without cookies Cloudflare can cache them;
   # with a Set-Cookie it sends every request to the origin.
   CACHEABLE_LOADERS = %i[overlay embed].freeze
-  LOADER_CACHE_TTL = 1.hour
+  # The loader names the build's hashed stylesheets but the unversioned /js/gumroad-bundle.js, which is
+  # cached for 5 minutes. Expiring both together keeps a cached loader from pairing one build's
+  # stylesheets with the next build's bundle for long after a deploy.
+  LOADER_CACHE_TTL = 5.minutes
 
   skip_before_action :verify_authenticity_token, only: %i[overlay embed analytics]
   prepend_before_action(only: CACHEABLE_LOADERS) { request.session_options[:skip] = true }
