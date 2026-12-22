@@ -127,6 +127,9 @@ const FileEmbedNodeView = ({
     file && !canDisableDownloads && (file.is_pdf || file.extension === "EPUB"),
   );
 
+  // With downloads disabled, the switch controls only Kindle. See ProductFile#can_send_to_kindle?.
+  const canSendToKindle = file?.file_size != null && file.file_size < 15_500_000;
+
   const playerRef = React.useRef<VideoPlayer | null>(null);
   const subtitleUploadSettled = React.useRef(new Map<string, () => void>());
   const uploadedSubtitleFiles =
@@ -893,7 +896,7 @@ const FileEmbedNodeView = ({
                 />
               ) : null}
 
-              {file.is_pdf || file.extension === "EPUB" ? (
+              {(file.is_pdf || file.extension === "EPUB") && (!file.stream_only || canSendToKindle) ? (
                 <Switch
                   checked={!file.hide_kindle_and_read_buttons}
                   onChange={(e) => updateFile({ hide_kindle_and_read_buttons: !e.target.checked })}
