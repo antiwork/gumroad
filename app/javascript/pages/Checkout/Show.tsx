@@ -183,7 +183,7 @@ const paymentLaneCartKeyFor = (cart: CartState) =>
         item.recurrence ?? "",
         item.pay_in_installments,
         item.product.is_preorder,
-        item.product.free_trial !== null,
+        usesFreeTrial(item),
         item.product.native_type,
         item.product.currency_code,
       ].join(":"),
@@ -1168,8 +1168,9 @@ const CheckoutIndexPage = () => {
               referrer: originalCartItem.referrer,
               recommender_model_name: null,
               pay_in_installments: originalCartItem.pay_in_installments,
-              // The buyer chose a new subscription for the original product only.
-              force_new_subscription: false,
+              force_new_subscription: originalCartItems.some(
+                (item) => item.product.id === currentOffer.offered_product.product.id && item.force_new_subscription,
+              ),
               accepted_offer: {
                 id: currentOffer.id,
                 original_product_id: originalCartItem.product.id,

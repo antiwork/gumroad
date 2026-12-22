@@ -317,7 +317,8 @@ describe CheckoutPresenter do
       let(:params) { { product: membership.unique_permalink } }
 
       before do
-        @subscription = create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+        @subscription = create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, free_trial_ends_at: 1.day.ago)
+        create(:free_trial_membership_purchase, link: membership, purchaser: @user, subscription: @subscription)
       end
 
       it "shows a signed-in arrival the restart quote with fresh intent" do
@@ -329,9 +330,18 @@ describe CheckoutPresenter do
                                                                                      lapsed_at: @subscription.deactivated_at)).to be true
       end
 
+      it "offers a review when the current term has time left" do
+        @subscription.update!(free_trial_ends_at: 2.days.from_now)
+        line = @instance.checkout_props(params:, browser_guid:)[:add_products].sole
+
+        expect(line[:product][:restart_url]).to eq(manage_subscription_path(@subscription.external_id))
+        expect(line[:product][:restarts_lapsed_membership]).to be_nil
+      end
+
       it "keeps the trial for a new subscription, another buyer and a guest" do
         new_plan = @instance.checkout_props(params: params.merge(force_new_subscription: "true"), browser_guid:)
         expect(new_plan[:add_products].sole.dig(:product, :restart_url)).to be_nil
+        expect(new_plan[:add_products].sole).not_to have_key(:restart_intent)
         [create(:user), nil].each do |buyer|
           presenter = described_class.new(logged_in_user: buyer, ip: "104.193.168.19")
           product = presenter.checkout_props(params:, browser_guid:)[:add_products].sole[:product]
@@ -400,6 +410,7 @@ describe CheckoutPresenter do
 
       it "routes a saved lapsed membership without a trial to Manage" do
         subscription = create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+        create(:membership_purchase, link: membership, purchaser: @user, subscription:)
         cart = create(:cart, user: @user)
         create(:cart_product, cart:, product: membership)
 
@@ -429,10 +440,15 @@ describe CheckoutPresenter do
       end
 
       context "when the signed-in buyer's membership has lapsed" do
-        before { create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago) }
+        before do
+          subscription = create(:subscription, link: membership, user: @user, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, free_trial_ends_at: 1.day.ago)
+          create(:free_trial_membership_purchase, link: membership, purchaser: @user, subscription:)
+        end
 
         it "marks the line as a restart, which is charged today with no trial" do
-          expect(arrival_product(@instance)[:restarts_lapsed_membership]).to be true
+          product = arrival_product(@instance)
+          expect(product[:restarts_lapsed_membership]).to be true
+          expect(product[:restart_url]).to be_nil
         end
 
         it "sends a saved-cart line to Manage when it has no fresh restart intent" do

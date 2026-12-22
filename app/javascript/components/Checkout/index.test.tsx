@@ -1737,6 +1737,41 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.queryByText("We'll email you a reminder 1 day before each renewal.")).not.toBeNull();
   });
 
+  it("shows the full amount for an overdue restart without a trial reminder", () => {
+    const cart = membershipCart(
+      {},
+      { restarts_lapsed_membership: true, free_trial: { duration: { amount: 1, unit: "week" } } },
+    );
+    const view = renderCheckout(buildState(), cart);
+    expect(view.getByLabelText("Price").textContent).toBe("US$100");
+    expect(view.queryByText(/free trial/iu)).toBeNull();
+    expect(view.queryByRole("link", { name: "Review membership" })).toBeNull();
+  });
+
+  it("shows the overdue price when this tab restores the restart intent", () => {
+    const cart = membershipCart(
+      { restart_intent: "signed" },
+      {
+        restart_url: "/subscriptions/123/manage",
+        restarts_lapsed_membership: true,
+        free_trial: { duration: { amount: 1, unit: "week" } },
+      },
+    );
+    const view = renderCheckout(buildState(), cart);
+    expect(view.queryByRole("link", { name: "Review membership" })).toBeNull();
+    expect(view.getByLabelText("Price").textContent).toBe("US$100");
+  });
+
+  it("keeps a new subscription at checkout even if the offered product has a restart link", () => {
+    const cart = membershipCart(
+      { force_new_subscription: true },
+      { restart_url: "/subscriptions/123/manage", free_trial: { duration: { amount: 1, unit: "week" } } },
+    );
+    const view = renderCheckout(buildState(), cart);
+    expect(view.queryByRole("link", { name: "Review membership" })).toBeNull();
+    expect(view.getByLabelText("Price").textContent).toContain("US$0");
+  });
+
   it("offers a restart review before showing a trial or asking for payment", () => {
     const cart = membershipCart(
       {},

@@ -774,13 +774,17 @@ describe Checkout::StripePaymentPresenter do
     seller = create(:user)
     buyer = create(:user)
     product = create(:membership_product, :with_free_trial_enabled, user: seller)
-    create(:subscription, link: product, user: buyer, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+    subscription = create(:subscription, link: product, user: buyer, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, free_trial_ends_at: 1.day.ago)
+    create(:free_trial_membership_purchase, link: product, purchaser: buyer, subscription:)
     cart = create(:cart, :guest)
     create(:cart_product, cart:, product:, price: 1234)
     Feature.activate_user(described_class::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME, seller)
 
-    expect(stripe_payment_props(cart:, buyer:))
-      .to eq(payment_element_props)
+    expect(stripe_payment_props(cart:, buyer:)).to eq(payment_element_props)
+
+    new_plan = checkout_product_for(product, price: 1234, recurrence: "monthly", force_new_subscription: true)
+    expect(stripe_payment_props(cart:, buyer:, add_products: [new_plan]))
+      .to eq(payment_element_props(stripe_elements_mode: described_class::STRIPE_ELEMENTS_MODE_FOR_SETUP_INTENT))
   end
 
   it "falls back to CardElement when future-charge products are mixed with charged products" do

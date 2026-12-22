@@ -278,16 +278,17 @@ afterEach(() => {
   document.cookie = "gumroad_buyer_currency=; path=/; max-age=0";
 });
 
-it("does not copy a new-subscription choice to a cross-sold lapsed membership", async () => {
+it.each([false, true])("keeps the trial choice on the same product (same product: %s)", async (sameProduct) => {
   mocks.props.checkout_payment = config(false);
   const cart = cast<CartState>(mocks.props.cart);
   const original = cast<CartItem>(cart.items[0]);
   const offered = {
     ...original,
+    option_id: "another-tier",
     product: {
       ...original.product,
-      id: "offered-product",
-      permalink: "offered-product",
+      id: sameProduct ? original.product.id : "offered-product",
+      permalink: sameProduct ? original.product.permalink : "offered-product",
       free_trial: { duration: { unit: "week" as const, amount: 1 } },
       restarts_lapsed_membership: true,
       cross_sells: [],
@@ -304,7 +305,7 @@ it("does not copy a new-subscription choice to a cross-sold lapsed membership", 
           cross_sells: [
             {
               id: "offer",
-              replace_selected_products: false,
+              replace_selected_products: sameProduct,
               text: "Try another membership",
               description: "",
               offered_product: offered,
@@ -323,15 +324,17 @@ it("does not copy a new-subscription choice to a cross-sold lapsed membership", 
   fireEvent.click(screen.getByRole("button", { name: "Offer" }));
   await act(() => vi.advanceTimersByTimeAsync(400));
 
-  expect(screen.getByTestId("cross-sell-force").textContent).toBe("false");
+  expect(screen.getByTestId("cross-sell-force").textContent).toBe(String(sameProduct));
   expect(mocks.surcharges.mock.lastCall?.[0]).toMatchObject({
-    products: [expect.anything(), expect.objectContaining({ permalink: "offered-product" })],
+    products: sameProduct
+      ? [expect.objectContaining({ permalink: original.product.permalink })]
+      : [expect.anything(), expect.objectContaining({ permalink: "offered-product" })],
   });
   fireEvent.click(screen.getByRole("button", { name: "Accept cross-sell" }));
   await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(mocks.savedCarts.at(-1)?.items.at(-1)).toMatchObject({
-    force_new_subscription: false,
-    product: { permalink: "offered-product", restarts_lapsed_membership: true },
+    force_new_subscription: sameProduct,
+    product: { permalink: offered.product.permalink, restarts_lapsed_membership: true },
   });
 });
 

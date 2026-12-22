@@ -953,6 +953,27 @@ describe CheckoutController, type: :controller, inertia: true do
         sign_in(seller)
       end
 
+      it "keeps the trial and Stripe setup mode when the member chooses a new subscription" do
+        membership = create(:membership_product, :with_free_trial_enabled, user: create(:named_user))
+        Feature.activate_user(Checkout::StripePaymentPresenter::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME, membership.user)
+        subscription = create(:subscription, link: membership, user: seller, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, free_trial_ends_at: 1.day.ago)
+        create(:free_trial_membership_purchase, link: membership, purchaser: seller, subscription:)
+        request.headers["X-Inertia-Partial-Data"] = "cart,checkout_payment"
+        item = { product: { id: membership.external_id }, price: 1000, quantity: 1, recurrence: "monthly", referrer: "direct" }
+
+        [true, false].each do |force_new_subscription|
+          patch :update, params: { cart: { items: [item.merge(force_new_subscription:)] } }, as: :json
+
+          props = response.parsed_body.fetch("props")
+          line = props.dig("cart", "items").sole
+          expect(line["force_new_subscription"]).to eq(force_new_subscription)
+          expect(line["restart_intent"]).to be_nil
+          expect(line.dig("product", "restart_url")).to eq(force_new_subscription ? nil : manage_subscription_path(subscription.external_id))
+          expect(line.dig("product", "restarts_lapsed_membership")).to eq(force_new_subscription ? nil : true)
+          expect(props.dig("checkout_payment", "elements_options", "stripe_elements_mode")).to eq(force_new_subscription ? "setup" : "payment")
+        end
+      end
+
       it "creates an empty cart" do
         expect do
           patch :update, params: { cart: { items: [], discountCodes: [] } }, as: :json

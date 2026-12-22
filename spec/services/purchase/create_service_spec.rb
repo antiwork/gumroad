@@ -5622,7 +5622,18 @@ describe Purchase::CreateService, :vcr do
 
         before { membership_product.update!(free_trial_enabled: true, free_trial_duration_amount: 1, free_trial_duration_unit: :week) }
 
+        it "rejects a quote without a trial when the buyer still has paid time", vcr: { cassette_name: setup_cassette } do
+          expect(subscription).not_to be_overdue_for_charge
+          expect(Subscription::UpdaterService).not_to receive(:new)
+
+          _, error = Purchase::CreateService.new(product: membership_product, params: restart_params, buyer:).perform
+
+          expect(error).to eq("Invalid free trial information provided. Please try again.")
+        end
+
         it "restarts at once from a checkout that quoted the restart without the trial", vcr: { cassette_name: setup_cassette } do
+          travel 2.months
+          expect(subscription).to be_overdue_for_charge
           updater_service = instance_double(Subscription::UpdaterService)
           allow(Subscription::UpdaterService).to receive(:new).and_return(updater_service)
           allow(updater_service).to receive(:perform).and_return({ success: true, success_message: "Membership restarted" })
