@@ -47,6 +47,8 @@ describe Page do
       '<template><label>Card number <input name="n"></label></template>',
       '<template><template><label>CVV <input name="n"></label></template></template>',
       '<p>CVV</p><template id="hidden"></template><input name="sec">',
+      '<div>CVV</div><template><b>hidden text</b></template><input name="sec">',
+      '<p>Card number</p><template>hidden text</template><input name="n">',
       '<input name="payment_card_number">',
       '<input name="billing_cvv">',
       '<input name="cvv2">',
