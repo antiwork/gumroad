@@ -138,7 +138,6 @@ class HomeController < ApplicationController
   end
 
   def saas
-    @volume_pricing = volume_pricing_enabled?
     set_meta_tag(title: "Gumroad for SaaS: Sell software with license keys, subscriptions, and more")
     set_meta_tag(name: "description", content: "Sell software and SaaS with Gumroad. We handle checkout, license keys, subscriptions, taxes, fraud, and chargebacks so you can keep building.")
     set_meta_tag(tag_name: "link", rel: "canonical", href: saas_url, head_key: "canonical")
@@ -262,14 +261,6 @@ class HomeController < ApplicationController
 
     def sell_3d_label(taxonomy)
       Discover::TaxonomyPresenter::TAXONOMY_LABELS.fetch(taxonomy.slug, taxonomy.slug.titleize)
-    end
-
-    def volume_pricing_enabled?
-      return false unless logged_in_user
-
-      Feature.active?(:high_volume_seller_fee, logged_in_user)
-    rescue *REDIS_TRANSPORT_ERRORS
-      false
     end
 
     def prev_week_payout_usd

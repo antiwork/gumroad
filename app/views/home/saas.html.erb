@@ -6,7 +6,6 @@
   processing_fee = "#{rate_label.(Purchase::PROCESSOR_FEE_PER_THOUSAND)} + #{formatted_dollar_amount(Purchase::PROCESSOR_FIXED_FEE_CENTS)}"
   volume_threshold = formatted_dollar_amount(User::HIGH_VOLUME_FEE_THRESHOLD_CENTS)
   calculator_fees = {
-    volumePricing: @volume_pricing,
     volumeThresholdCents: User::HIGH_VOLUME_FEE_THRESHOLD_CENTS,
     gumroadPerThousand: Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND,
     volumePerThousand: User::HIGH_VOLUME_FEE_PER_THOUSAND,
@@ -250,7 +249,7 @@
       <div class="mb-6 text-xs font-semibold uppercase tracking-widest text-black/60">After <%= volume_threshold %> in a month</div>
       <div class="text-7xl font-bold leading-[0.9] tracking-tight md:text-8xl lg:text-[128px]"><%= volume_rate %></div>
       <div class="mt-4 text-lg font-medium md:text-xl">+ <%= fixed_fee %> per sale</div>
-      <p class="mt-4 max-w-sm text-pretty text-sm leading-relaxed text-black/70 md:text-base">For eligible sellers. Resets every month.</p>
+      <p class="mt-4 max-w-sm text-pretty text-sm leading-relaxed text-black/70 md:text-base">Automatic. Resets on the first of each month.</p>
     </div>
   </div>
 
@@ -272,7 +271,7 @@
               <input type="range" class="gr-slider" aria-label="<%= label %>" aria-valuetext="<%= prefix %><%= number_with_delimiter(value) %>" data-saas-calc-input="<%= key %>" data-saas-calc-prefix="<%= prefix %>" min="<%= min %>" max="<%= max %>" step="<%= step %>" value="<%= value %>" style="--fill: <%= ((value - min).to_f / (max - min) * 100).round %>%">
             </div>
           <% end %>
-          <p class="text-pretty text-sm text-dark-gray dark:text-white/70 md:text-base">For direct sales paid by card. <% if @volume_pricing %>Our fee is <%= standard_rate %> + <%= fixed_fee %> per sale until you reach <%= volume_threshold %> in the month, then <%= volume_rate %> + <%= fixed_fee %>.<% else %>This estimate uses the standard fee of <%= standard_rate %> + <%= fixed_fee %> per sale.<% end %> Card processing is <%= processing_fee %> per sale.</p>
+          <p class="text-pretty text-sm text-dark-gray dark:text-white/70 md:text-base">For direct sales paid by card. Our fee is <%= standard_rate %> + <%= fixed_fee %> per sale until you reach <%= volume_threshold %> in the month, then <%= volume_rate %> + <%= fixed_fee %>. Card processing is <%= processing_fee %> per sale.</p>
         </div>
 
         <div class="flex flex-col justify-between gap-6 bg-purple dark:text-black p-7 sm:p-10 lg:p-14" data-saas-calc-result-panel>
@@ -318,7 +317,7 @@
         ["Do I need to write code to use this?", "No. You set up products and tiers in the Gumroad dashboard and share a checkout link. If you want to verify license keys from your app, you can call our REST API — no SDK required."],
         ["How does the license key API work?", "Every sale creates a unique license key. You hit our API to verify, disable, or rotate it — the response includes a use counter so you can enforce activation limits from your app."],
         ["What does 'merchant of record' actually mean?", "Gumroad is the seller on the invoice. We charge the buyer, collect and file VAT and sales tax in every country that requires it, handle chargebacks, and absorb fraud. You receive a net payout."],
-        ["When does the rate drop to #{volume_rate}?", "If your account has volume pricing, the rate resets on the first of each month. Once your paid sales in a calendar month reach #{volume_threshold}, new direct sales that month are #{volume_rate} + #{fixed_fee} instead of #{standard_rate} + #{fixed_fee}."],
+        ["When does the rate drop to #{volume_rate}?", "Once your paid sales in a calendar month reach #{volume_threshold}, new direct sales that month are #{volume_rate} + #{fixed_fee} instead of #{standard_rate} + #{fixed_fee}. The rate changes automatically and resets on the first of each month. If you have a custom fee, it still applies."],
         ["Can I use my own domain?", "Yes. Point your own domain at Gumroad and sell from there instead of gumroad.com — your branding stays consistent through checkout."]
       ].each do |question, answer| %>
         <div class="accordion-item border-b border-black dark:border-white/35">
@@ -381,7 +380,7 @@
         // Purchase#calculate_fees rounds the combined rate once. Rounding each fee matches it only for whole-dollar prices.
         const perSaleCents = (perThousand, fixedCents) => Math.round((priceCents * perThousand) / 1000) + fixedCents;
         // The sale that reaches the threshold still pays the full rate; only later sales pay the volume rate.
-        const fullRateSales = fees.volumePricing ? Math.min(state.sales, Math.ceil(fees.volumeThresholdCents / priceCents)) : state.sales;
+        const fullRateSales = Math.min(state.sales, Math.ceil(fees.volumeThresholdCents / priceCents));
         const volumeSales = state.sales - fullRateSales;
         const crossed = volumeSales > 0;
         const feeCents =

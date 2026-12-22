@@ -102,23 +102,7 @@ describe HomeController do
       expect(document.text).not_to match(/lifetime sales/i)
     end
 
-    it "only estimates a lower rate for accounts with volume pricing" do
-      seller = create(:user)
-      sign_in seller
-      get :saas
-      calculator = Nokogiri::HTML(response.body).at_css("[data-saas-calc]")
-      expect(calculator.text).to include("This estimate uses the standard fee")
-      expect(JSON.parse(calculator["data-saas-calc-fees"])["volumePricing"]).to be(false)
-
-      Feature.activate_user(:high_volume_seller_fee, seller)
-      get :saas
-      calculator = Nokogiri::HTML(response.body).at_css("[data-saas-calc]")
-      expect(JSON.parse(calculator["data-saas-calc-fees"])["volumePricing"]).to be(true)
-    end
-
     it "builds the fee copy from the constants that billing uses" do
-      sign_in create(:user)
-      Feature.activate(:high_volume_seller_fee)
       stub_const("Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND", 125)
       stub_const("Purchase::GUMROAD_FIXED_FEE_CENTS", 60)
       stub_const("Purchase::PROCESSOR_FEE_PER_THOUSAND", 31)
@@ -139,7 +123,6 @@ describe HomeController do
 
       calculator = Nokogiri::HTML(response.body).at_css("[data-saas-calc]")
       expect(JSON.parse(calculator["data-saas-calc-fees"])).to eq(
-        "volumePricing" => false,
         "volumeThresholdCents" => User::HIGH_VOLUME_FEE_THRESHOLD_CENTS,
         "gumroadPerThousand" => Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND,
         "volumePerThousand" => User::HIGH_VOLUME_FEE_PER_THOUSAND,
