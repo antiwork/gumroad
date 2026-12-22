@@ -216,6 +216,16 @@ describe Api::V2::FilesController do
         expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
       end
 
+      it "returns 400 when part_number or etag is a boolean" do
+        post action, params: params.merge(parts: [{ part_number: true, etag: '"etag-abc"' }]), as: :json
+        expect(response.status).to eq(400)
+        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+
+        post action, params: params.merge(parts: [{ part_number: 1, etag: false }]), as: :json
+        expect(response.status).to eq(400)
+        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+      end
+
       it "returns 400 when part_number is missing" do
         post action, params: params.merge(parts: [{ etag: "etag-abc" }])
         expect(response.status).to eq(400)

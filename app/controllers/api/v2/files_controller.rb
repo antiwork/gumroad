@@ -92,10 +92,11 @@ class Api::V2::FilesController < Api::V2::BaseController
   end
 
   private
-    # A nested part value (`part_number[0]=1`) arrives as Parameters, not an Array, so accept
-    # only scalars rather than enumerating the shapes that are not.
+    # A nested part value (`part_number[0]=1`) arrives as Parameters, not an Array, and a JSON
+    # boolean arrives as true/false, so accept only String or Numeric rather than enumerating
+    # the shapes that are not: `true.to_i` raises NoMethodError.
     def scalar_part?(value)
-      value.is_a?(String) || value.is_a?(Numeric) || value == true || value == false
+      value.is_a?(String) || value.is_a?(Numeric)
     end
 
     def s3_key_prefix
