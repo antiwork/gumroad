@@ -30,7 +30,11 @@ class Page < ApplicationRecord
   # Roughly what a search result shows before it cuts the text off.
   MAX_SEO_TITLE_LENGTH = 70
   MAX_SEO_DESCRIPTION_LENGTH = 320
-  NONPAYMENT_CARD_PATTERN = %r{\A(?:[[:word:]]+\[)?[[:space:]]*(?:gift|library|membership)[[:space:]_./-]*card[[:space:]_./\[\]-]*(?:number|num|no)[[:space:]:*\]]*\z}i
+  NONPAYMENT_CARD_PATTERN = %r{
+    \A(?:[[:word:]]+\[)?[[:space:]]*(?:please[[:space:]]+)?(?:enter[[:space:]]+)?(?:your[[:space:]]+)?
+    (?:gift|library|membership)[[:space:]_./-]*card[[:space:]_./\[\]-]*(?:number|num|no)
+    (?:[[:space:]]*\(optional\))?[[:space:]:*\]]*\z
+  }ix
   CARD_FIELD_PATTERN = %r{
     card[[:space:]\p{Z}\p{Cf}_\[\].:/-]*number |
     card[[:space:]\p{Z}\p{Cf}_\[\].:/-]*(?:no|num)(?:(?![[:alpha:]])|(?-i:[A-Z])|input|field|value) |
@@ -207,7 +211,9 @@ class Page < ApplicationRecord
           description_limit_exceeded = true
           true
         else
-          match_cache[source] = text.match?(CARD_FIELD_PATTERN) && !text.match?(NONPAYMENT_CARD_PATTERN)
+          # Only plain text can identify a nonpayment card. A nested element can hide part of a label.
+          plain = !source.is_a?(Nokogiri::XML::Node) || source.element_children.all? { FORM_FIELD_TAGS.include?(_1.name) && _1.children.empty? }
+          match_cache[source] = text.match?(CARD_FIELD_PATTERN) && !(plain && text.match?(NONPAYMENT_CARD_PATTERN))
         end
       end
       label_match_by_id = {}

@@ -105,6 +105,21 @@ describe Page do
       expect(page).not_to be_valid
     end
 
+    it "allows plain requests for nonpayment card numbers" do
+      html = '<input placeholder="Enter your gift card number"><label>Your library card number<input></label><input title="Gift card number (optional)">'
+      expect(described_class.new(pageable: user, custom_html: html)).to be_valid
+    end
+
+    it "uses the visible card prompt when a label contains hidden text" do
+      html = "<label><span hidden>Gift </span>Card number<input></label>"
+      expect(described_class.new(pageable: user, custom_html: html)).not_to be_valid
+    end
+
+    it "does not use textarea content to identify a nonpayment card" do
+      html = '<label for="n">Please enter your <textarea hidden>gift </textarea>card number</label><input id="n">'
+      expect(described_class.new(pageable: user, custom_html: html)).not_to be_valid
+    end
+
     it "allows ordinary email and login code fields" do
       page = described_class.new(pageable: user, custom_html: '<p>We do not collect card numbers</p><label>Security code <input name="login_code"></label><input type="email" name="email"><input name="cardNotification"><div contenteditable="false" aria-label="Card number">Example</div>')
 
