@@ -99,6 +99,23 @@ describe "MCP publish card", type: :system, js: true do
     expect(answer("ui/update-model-context") { {} }.dig("content", 0, "text")).to include(product.long_url)
   end
 
+  # The frame has no clipboard permission, as in the desktop app of Claude.
+  it "copies the link when the chat app refuses the clipboard" do
+    complete_listing
+    product.publish!
+    open_card
+    card do
+      click_on "Copy link"
+      expect(page).to have_button("Copied")
+    end
+
+    execute_script("document.body.append(document.createElement('textarea'))")
+    find("textarea").click
+    page.driver.browser.execute_cdp("Input.dispatchKeyEvent", type: "keyDown", commands: ["paste"])
+
+    expect(find("textarea").value).to eq(product.long_url)
+  end
+
   it "asks the assistant for what is missing" do
     complete_listing
     product.asset_previews.each(&:mark_deleted!)

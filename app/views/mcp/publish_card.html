@@ -430,13 +430,28 @@
     renderAfterClick(stateOf(), { opened: true, refused, unchecked: !current });
   }
 
+  // Claude's desktop app refuses navigator.clipboard, even though the card asks for the permission:
+  // https://github.com/anthropics/claude-ai-mcp/issues/1004
+  function copyWithCommand(text) {
+    let copied = false;
+    const onCopy = (event) => {
+      event.clipboardData.setData("text/plain", text);
+      event.preventDefault();
+      copied = true;
+    };
+    document.addEventListener("copy", onCopy);
+    // Safari copies only when something is selected.
+    getSelection().selectAllChildren($("link"));
+    document.execCommand("copy");
+    getSelection().removeAllRanges();
+    document.removeEventListener("copy", onCopy);
+    return copied;
+  }
+
   async function copyLink(button) {
-    try {
-      await navigator.clipboard.writeText(data.product.url);
-      button.textContent = "Copied";
-    } catch {
-      button.textContent = "Could not copy";
-    }
+    const { url } = data.product;
+    const copied = await navigator.clipboard?.writeText(url).then(() => true, () => false);
+    button.textContent = copied || copyWithCommand(url) ? "Copied" : "Could not copy";
     setTimeout(() => (button.textContent = "Copy link"), COPIED_MS);
   }
 
