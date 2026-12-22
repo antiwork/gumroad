@@ -21,6 +21,24 @@ describe ProductPublishSchedule do
       expect(schedule.status).to eq("scheduled")
     end
 
+    it "checks the file before it locks the product and refuses an incomplete upload" do
+      Feature.activate_user(:new_paypal_seller_deliverable_gate, seller)
+      create(:merchant_account_paypal, user: seller)
+      create(:product_file, link: product, analyze_completed: false)
+      locked = false
+      allow(product).to receive(:lock!).and_wrap_original do |method, *args|
+        locked = true
+        method.call(*args)
+      end
+      expect_any_instance_of(ProductFile).to receive(:stored_file_present?) do
+        expect(locked).to be(false)
+        false
+      end
+
+      expect { schedule!("2026-12-02T09:30") }.to raise_error(described_class::Invalid, Link::MISSING_DELIVERABLE_MESSAGE)
+      expect(described_class.where(product:)).not_to exist
+    end
+
     it "requires the lead time" do
       expect { schedule!("2026-12-01T04:03") }.to raise_error(described_class::Invalid, /at least 5 minutes/)
     end

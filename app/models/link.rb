@@ -668,12 +668,25 @@ class Link < ApplicationRecord
     !!publishing
   end
 
+  # PayPal Connect sends funds straight to the seller. Even a free product can accept a payment.
+  def publish_deliverable_error
+    return unless draft? && user.created_at > NEW_PAYPAL_SELLER_PERIOD.ago
+    return unless Feature.active?(:new_paypal_seller_deliverable_gate, user)
+    return if user.paypal_connect_account.blank?
+    return if native_type == NATIVE_TYPE_COFFEE
+    return if community_chat_enabled? && communities.alive.exists?
+    return if ContentModeration::ModerateRecordService.product_has_substantive_deliverable?(self)
+    return "Add a product to this bundle on the Content tab before you publish." if is_bundle?
+
+    MISSING_DELIVERABLE_MESSAGE
+  end
+
   # The read-only checks publish! runs before it takes locks; the scheduler refuses to accept a
   # product that already fails them. Returns the seller-facing message or nil.
-  def publish_precheck_error
+  def publish_precheck_error(deliverable_error: publish_deliverable_error)
     return "To publish a product, we need you to have an email." if user.email.blank?
 
-    enforce_publish_gates!
+    enforce_publish_gates!(deliverable_error:)
     nil
   rescue LinkInvalid => e
     TextScrubber.plain_text(e.message)
@@ -2120,14 +2133,17 @@ class Link < ApplicationRecord
       ProductPublishSchedule.cancel_pending!(id)
     end
 
-    def enforce_publish_gates!(skip_seller_plan_gate: false)
+    def enforce_publish_gates!(skip_seller_plan_gate: false, deliverable_error: publish_deliverable_error)
       enforce_not_unpublished_by_admin!
       enforce_no_active_sales_hold!
       enforce_shipping_destinations_presence!
       enforce_user_email_confirmation!
       enforce_seller_plan! unless skip_seller_plan_gate
       enforce_merchant_account_exits_for_new_users!
-      enforce_deliverable_for_new_paypal_sellers!
+      return unless deliverable_error
+
+      errors.add(:base, deliverable_error)
+      raise LinkInvalid, deliverable_error
     end
 
     def enforce_no_active_sales_hold!(lock: false)
@@ -2182,21 +2198,6 @@ class Link < ApplicationRecord
 
       errors.add(:base, publish_blocked_message)
       raise LinkInvalid, publish_blocked_message
-    end
-
-    # PayPal Connect pays a sale straight into the seller's own account, so Gumroad cannot hold the
-    # money while a new account is unproven. Card testers use that to charge stolen cards on empty
-    # listings from day one. A $0 listing counts too: buyers can name a price on it.
-    def enforce_deliverable_for_new_paypal_sellers!
-      return unless draft? && user.created_at > NEW_PAYPAL_SELLER_PERIOD.ago
-      return unless Feature.active?(:new_paypal_seller_deliverable_gate, user)
-      return if user.paypal_connect_account.blank?
-      return if native_type == NATIVE_TYPE_COFFEE
-      return if community_chat_enabled? && communities.alive.exists?
-      return if ContentModeration::ModerateRecordService.product_has_substantive_deliverable?(self)
-
-      errors.add(:base, MISSING_DELIVERABLE_MESSAGE)
-      raise LinkInvalid, MISSING_DELIVERABLE_MESSAGE
     end
 
     # A seller whose payout setup Stripe rejected has a saved bank account and no rail, so telling

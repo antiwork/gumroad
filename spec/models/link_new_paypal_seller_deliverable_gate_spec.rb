@@ -126,6 +126,13 @@ describe Link, "deliverable gate for new PayPal sellers" do
   context "with a bundle" do
     let(:product) { create(:product, :bundle, user: seller, draft: true, purchase_disabled_at: Time.current) }
 
+    it "asks for products when the bundle is empty" do
+      product.bundle_products.update_all(deleted_at: Time.current)
+
+      expect { product.reload.publish! }.to raise_error(Link::LinkInvalid, "Add a product to this bundle on the Content tab before you publish.")
+      expect(product.reload).to be_draft
+    end
+
     it "publishes, because it delivers its component products" do
       expect_published
     end
