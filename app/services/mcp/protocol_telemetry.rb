@@ -16,7 +16,7 @@ module Mcp
     # Every published revision, so a client declaring one we do not serve is still named.
     VERSIONS = (Server::SUPPORTED_VERSIONS + %w[2024-11-05 2025-06-18 2025-11-25]).uniq.freeze
     # The methods this endpoint dispatches.
-    METHODS = (%w[initialize notifications/cancelled notifications/initialized ping server/discover tools/call tools/list] + Events::METHODS).freeze
+    METHODS = (%w[initialize notifications/cancelled notifications/initialized ping resources/list resources/read server/discover tools/call tools/list] + Events::METHODS).freeze
     # The tools this endpoint serves, so a tool count stays a closed list too. A name the server no
     # longer advertises is counted as OTHER rather than dropped: a client calling a retired name is
     # exactly what the counter is for. spec/services/mcp/protocol_telemetry_spec.rb fails if this
@@ -25,7 +25,7 @@ module Mcp
       add_content_link add_cover add_file create_bundle create_discount_code create_draft_email create_draft_product
       create_draft_workflow expire_discount_code get_account get_analytics get_balance get_customers get_draft_email get_product
       get_sales_totals get_subscriptions list_categories list_emails list_files list_payouts list_products
-      list_purchases list_sales list_workflows publish_product search_products unpublish_product update_bundle
+      list_purchases list_sales list_workflows preview_product publish_product search_products unpublish_product update_bundle
       update_discount_code update_draft_email update_product
     ].freeze
     OUTCOMES = %w[ok error scope invalid].freeze

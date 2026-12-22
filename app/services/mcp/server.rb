@@ -23,6 +23,7 @@ module Mcp
     VERSION_HEADER = "MCP-Protocol-Version"
     METHOD_HEADER = "Mcp-Method"
     NAME_HEADER = "Mcp-Name"
+    RESOURCE_METHODS = %w[resources/list resources/read].freeze
     VERSION_META_KEY = "io.modelcontextprotocol/protocolVersion"
     SERVER_INFO_META_KEY = "io.modelcontextprotocol/serverInfo"
     # Reserved for the modern transport; the legacy -32000..-32019 sub-range is not extended.
@@ -35,6 +36,10 @@ module Mcp
     CACHE_HINTS = { ttlMs: 5.minutes.in_milliseconds, cacheScope: "private" }.freeze
     # Mcp::Events follows ChatGPT's draft of the extension, which another client would misread.
     EVENTS_CONNECTOR = "chatgpt"
+    # The clients that draw an MCP Apps view.
+    PUBLISH_CARD_CONNECTORS = %w[claude chatgpt].freeze
+    PUBLISH_CARD_MAX_ITEMS = 3
+    PUBLISH_CARD_SUMMARY_LENGTH = 200
     EMAIL_PAGE_FIELDS = {
       "limit" => { type: "integer", minimum: PAGE_LIMITS.min, maximum: PAGE_LIMITS.max, default: EMAIL_PAGE_DEFAULT_LIMIT, description: "1-50, default #{EMAIL_PAGE_DEFAULT_LIMIT}." },
       "cursor" => { type: "string", description: "next_cursor from the previous page." }
@@ -103,9 +108,17 @@ module Mcp
     # Frozen, so the failure log keeps it as the reason.
     PRODUCT_OF_ANOTHER_SELLER = "This product belongs to another seller. This tool works only on the connected creator's own products."
 
+    # What a listing can lack, in the order a creator is told; each is fixable with a tool here.
+    LISTING_WARNINGS = {
+      cover: "No cover: add one with add_cover. The product page and Discover lead with it.",
+      content: "Nothing for buyers to receive yet: add a file with add_file, or a link with add_content_link.",
+      category: "No category: set one from list_categories with update_product, so Discover can file it.",
+      tags: "No tags: add some with update_product, so shoppers searching Discover can find it."
+    }.freeze
+
     # The tools that read a product from `id`. The tools that filter by a product call the same
     # argument `product_id`, and a client that carries that name over sends no `id` at all.
-    PRODUCT_ID_AS_ID_TOOLS = %w[get_product update_product add_cover list_files add_file add_content_link publish_product unpublish_product update_bundle].freeze
+    PRODUCT_ID_AS_ID_TOOLS = %w[get_product update_product add_cover list_files add_file add_content_link preview_product publish_product unpublish_product update_bundle].freeze
 
     ANALYTICS_BREAKDOWNS = %w[product referrer].freeze
     ANALYTICS_DEFAULT_DAYS = 30
@@ -355,12 +368,14 @@ module Mcp
             data: { header: @method_header, method: method }
           )
         end
-        return unless method == "tools/call"
+        name_key = "name" if method == "tools/call"
+        name_key = "uri" if method == "resources/read" && publish_card_enabled?
+        return unless name_key
 
-        name = params["name"]
+        name = params[name_key]
         if @name_header.blank? || @name_header != name
           raise Error.new(
-            "#{NAME_HEADER} must repeat the tool name",
+            "#{NAME_HEADER} must repeat the #{name_key == "uri" ? "resource uri" : "tool name"}",
             code: HEADER_MISMATCH,
             data: { header: @name_header, name: name }
           )
@@ -375,6 +390,9 @@ module Mcp
           raise Error.new("Send events/subscribe on its own, not in a batch.", code: -32600) if @batch && method == "events/subscribe"
 
           return events.call(method, params)
+        end
+        if RESOURCE_METHODS.include?(method) && publish_card_enabled?
+          return era == :modern ? resources_result(method, params).merge(CACHE_HINTS) : resources_result(method, params)
         end
 
         if era == :modern
@@ -415,7 +433,23 @@ module Mcp
         capabilities = { tools: { listChanged: false } }
         # Top-level, where ChatGPT reads it: see Mcp::Events.
         capabilities[:events] = {} if events_enabled?
+        capabilities[:resources] = {} if publish_card_enabled?
+        # The handshake of the older revision has no field for extensions.
+        capabilities[:extensions] = { PublishCard::EXTENSION => {} } if publish_card_enabled? && era == :modern
         capabilities
+      end
+
+      def publish_card_enabled?
+        return @publish_card_enabled if defined?(@publish_card_enabled)
+
+        @publish_card_enabled = PUBLISH_CARD_CONNECTORS.include?(@connector) && Feature.active?(:mcp_publish_card, user)
+      end
+
+      def resources_result(method, params)
+        return { resources: [PublishCard::RESOURCE] } if method == "resources/list"
+        raise Error.new("Resource not found", code: -32602) unless params["uri"] == PublishCard::URI
+
+        { contents: [PublishCard.contents_for(@connector)] }
       end
 
       def events_enabled?
@@ -548,6 +582,7 @@ module Mcp
                  "url" => { type: "string", description: "The link the buyer opens. https is assumed when the value has no scheme." },
                  "label" => { type: "string", description: "Text on the button. Defaults to the URL." }
                }, required: %w[id url]),
+          *(preview_product_definition if publish_card_enabled?),
           tool("publish_product", "Make a draft product purchasable. Confirm with the creator first. Returns the live URL, the next steps to get it in front of buyers, and warnings for anything missing from the listing.", {
                  "id" => { type: "string", description: "Product id or permalink." }
                }, required: %w[id], destructive: true),
@@ -662,6 +697,13 @@ module Mcp
                  } }
                }, required: %w[name emails])
         ]
+      end
+
+      def preview_product_definition
+        definition = tool("preview_product", "Show the creator a card in the chat with a digital product as buyers see it, what is missing from the listing, and a Publish button. Use this when a draft is ready to publish, so the creator can check it and publish it from the card. It publishes nothing itself. For a membership or a bundle, confirm with the creator and use publish_product.", {
+                            "id" => { type: "string", description: "Product id or permalink." }
+                          }, required: %w[id], read_only: true)
+        [definition.merge(_meta: { ui: { resourceUri: PublishCard::URI } })]
       end
 
       # Every tool here reaches a creator's storefront: an independently controlled,
@@ -941,7 +983,7 @@ module Mcp
       def draft_next_steps(saved, product)
         steps = ["add the file buyers receive with add_file (or add_content_link when it is delivered as a link)", "add a cover with add_cover"]
         steps << "set a category and tags with update_product" if uncategorised?(product) || product.tags.empty?
-        steps << "then publish_product"
+        steps << (publish_card_enabled? && previewable?(product) ? "then preview_product, so the creator can check it and publish it from the card" : "then publish_product")
         message = "#{saved}. It is not for sale until publish_product. Next: #{steps.join(', ')}."
         message += " Publishing needs a payment method first: the creator can connect one at #{payments_settings_url}." unless user.can_publish_products?
         message
@@ -1359,16 +1401,95 @@ module Mcp
         result
       end
 
-      # What the live listing still lacks; each one is fixable with a tool here.
       def listing_warnings(product)
-        warnings = []
-        warnings << "No cover: add one with add_cover. The product page and Discover lead with it." if product.display_asset_previews.empty?
-        if !product.is_bundle? && product.alive_product_files.empty? && !product.has_content?
-          warnings << "Nothing for buyers to receive yet: add a file with add_file, or a link with add_content_link."
+        LISTING_WARNINGS.values_at(*listing_gaps(product))
+      end
+
+      # Keys of LISTING_WARNINGS, in its order.
+      def listing_gaps(product)
+        gaps = []
+        gaps << :cover if product.display_asset_previews.empty?
+        gaps << :content if !product.is_bundle? && product.alive_product_files.empty? && !download_page_content?(product)
+        gaps << :category if uncategorised?(product)
+        gaps << :tags if product.tags.empty?
+        gaps
+      end
+
+      # Not Link#has_content?, which counts the blank paragraph that the editor saves for an empty page.
+      def download_page_content?(product)
+        (product.has_product_level_rich_content? ? product.alive_rich_contents : product.alive_variants.flat_map(&:alive_rich_contents)).any?(&:has_body_content?)
+      end
+
+      # The card publishes with publish_product, so a token that cannot publish steps up here and
+      # not on the button.
+      def tool_preview_product(args)
+        require_scopes!(:edit_products, :account)
+        product = find_product!(args["id"])
+        unless previewable?(product)
+          raise ToolError, "The preview covers digital products only. Describe this product to the creator, and use publish_product once they confirm."
         end
-        warnings << "No category: set one from list_categories with update_product, so Discover can file it." if uncategorised?(product)
-        warnings << "No tags: add some with update_product, so shoppers searching Discover can find it." if product.tags.empty?
-        warnings
+
+        {
+          product: {
+            id: product.external_id,
+            name: product.name,
+            # A product to buy or rent can lack a rental price, which the combined label shows as free.
+            price: product.rental ? product.price_formatted_including_rental_verbose : product.price_formatted_verbose,
+            currency: product.price_currency_type,
+            summary: SnippetText.truncate(product.custom_summary.presence || product.plaintext_description, length: PUBLISH_CARD_SUMMARY_LENGTH),
+            url: product.long_url,
+            published: product.published?
+          },
+          **publish_card_cover(product),
+          buyers_receive: publish_card_items(product),
+          missing: listing_gaps(product),
+          publish_blocked_reason: publish_blocked_reason,
+          editor_url: Rails.application.routes.url_helpers.edit_link_url(product.unique_permalink, host: UrlService.domain_with_protocol),
+          settings_url: settings_url,
+          payments_url: payments_settings_url,
+          # The card asks again when a chat is reopened, because its host replays this result.
+          previewed_at: Time.current.to_i,
+          message: preview_message(product)
+        }
+      end
+
+      def previewable?(product)
+        !(product.is_bundle? || product.is_recurring_billing? || product.is_physical? || product.is_service?)
+      end
+
+      def preview_message(product)
+        return "This product is already live." if product.published?
+        return "The creator must confirm their email before publishing. They can request another email at #{settings_url}." unless user.confirmed?
+        if publish_blocked_reason
+          return "The creator cannot publish until their payment settings are complete: #{payments_settings_url}. The card links there and has a button to check again. If no card shows, give them the link."
+        end
+
+        "The creator sees this as a card with a Publish button. Wait for them to press it or to ask for a change. If no card shows, describe the product and use publish_product once they confirm."
+      end
+
+      def publish_blocked_reason
+        return "unconfirmed_email" unless user.confirmed?
+        return if user.can_publish_products?
+
+        user.latest_payout_setup_rejection_note.present? ? "payout_setup_rejected" : "no_payout_method"
+      end
+
+      # The main cover, as on the product page. It can be a video or sit on Unsplash, which the card
+      # cannot draw. The id names it for good: its url changes once the resized copy is ready.
+      def publish_card_cover(product)
+        cover = product.display_asset_previews.first
+        { cover_id: cover&.guid, cover_url: (cover.url if cover&.image_url? && cover.unsplash_url.blank?) }
+      end
+
+      def publish_card_items(product)
+        files = product.alive_product_files
+        items = files.first(PUBLISH_CARD_MAX_ITEMS).map do |file|
+          { label: file.name_displayable, detail: [file.display_extension, (file.size_displayable if file.size.to_i.positive?)].compact_blank.join(", ") }
+        end
+        more = files.size - items.size
+        items << { label: "#{more} more #{"file".pluralize(more)}", detail: "" } if more.positive?
+        items << { label: "Content on the download page", detail: "" } if files.empty? && download_page_content?(product)
+        items
       end
 
       def tool_unpublish_product(args)

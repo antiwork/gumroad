@@ -4609,7 +4609,7 @@ describe "MCP server" do
       post_mcp({ jsonrpc: "2.0", id: 1, method: "tools/list" })
 
       with_id = response.parsed_body.dig("result", "tools").select { _1.dig("inputSchema", "required").to_a.include?("id") }
-      expect(with_id.map { _1["name"] }).to match_array(Mcp::Server::PRODUCT_ID_AS_ID_TOOLS + %w[get_draft_email update_draft_email])
+      expect(with_id.map { _1["name"] }).to match_array(Mcp::Server::PRODUCT_ID_AS_ID_TOOLS - %w[preview_product] + %w[get_draft_email update_draft_email])
       # A tool with both arguments would give product_id a meaning of its own.
       expect(with_id.flat_map { _1.dig("inputSchema", "properties").keys }).not_to include("product_id")
     end
@@ -5208,6 +5208,14 @@ describe "MCP server" do
 
         expect(@product.reload).to be_published
         expect(structured).not_to have_key("warnings")
+      end
+
+      it "warns about a download page that holds only the editor's blank paragraph" do
+        create(:rich_content, entity: @product, description: [{ "type" => "paragraph" }])
+
+        call_tool("publish_product", { id: @product.external_id })
+
+        expect(structured["warnings"]).to include(a_string_starting_with("Nothing for buyers to receive yet:"))
       end
 
       it "points to the payment settings when the seller has no payment method" do

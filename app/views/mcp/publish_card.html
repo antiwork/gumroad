@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Publish card</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --text: light-dark(#000000, #dddddd);
+    --muted: light-dark(#55554f, #b9b9b4);
+    --filled: light-dark(#ffffff, #000000);
+    --subtle: light-dark(#f4f4f0, #242423);
+    --border: light-dark(#000000, #5f5f5c);
+    --accent: #ff90e8;
+    --warning: #ffc900;
+    --danger: #dc341e;
+    --success: #23a094;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: transparent; }
+  h2, h3, h4, p { margin: 0; }
+  h2 { font-size: 15px; line-height: 21px; font-weight: 600; outline: none; }
+  p { text-wrap: pretty; }
+  a, button { border-radius: 4px; }
+  :is(a, button):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .card { background: var(--filled); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+  .card > * { padding: 16px; }
+  .card > * + * { border-top: 1px solid var(--border); }
+  .alert { display: flex; gap: 8px; padding: 12px; border: 1px solid var(--tone); border-radius: 4px; background: color-mix(in srgb, var(--tone) 20%, transparent); }
+  .alert svg { flex: none; fill: var(--tone); }
+  .alert div { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+  .alert p { margin-top: 2px; }
+  .product { display: flex; gap: 16px; }
+  .cover { flex: none; width: clamp(104px, 24%, 144px); aspect-ratio: 1; align-self: flex-start; overflow: hidden; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 4px; background: var(--subtle); color: var(--muted); font-size: 13px; }
+  .cover img { width: 100%; height: 100%; object-fit: cover; }
+  .details { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  h3 { max-width: 100%; font-size: 20px; line-height: 1.25; font-weight: 500; text-wrap: balance; overflow-wrap: anywhere; }
+  .price { padding: 1px; background: #000000; clip-path: polygon(0 0, 100% 0, calc(100% - 11px) 50%, 100% 100%, 0 100%); }
+  .price span { display: block; padding: 4px 22px 4px 8px; background: var(--accent); color: #000000; clip-path: polygon(0 0, calc(100% - 1px) 0, calc(100% - 12px) 50%, calc(100% - 1px) 100%, 0 100%); }
+  .summary { max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--muted); }
+  .items { display: flex; flex-direction: column; gap: 4px; }
+  h4 { font-size: 15px; font-weight: 600; }
+  .item { display: flex; justify-content: space-between; gap: 16px; }
+  .item span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .item span:last-child { flex: none; color: var(--muted); }
+  .footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+  .note, .link { flex: 999 1 220px; min-width: 0; }
+  .note { font-size: 13px; color: var(--muted); }
+  .link { color: inherit; overflow-wrap: anywhere; }
+  .actions { min-width: 0; display: flex; flex-wrap: wrap-reverse; gap: 8px; }
+  .actions.two { flex: 1 1 328px; }
+  .actions.one { flex: 1 1 200px; }
+  button { flex: 1 1 150px; min-height: 44px; padding: 8px 10px; font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; color: inherit; background: transparent; border: 1px solid var(--border); }
+  button.primary { color: var(--filled); background: var(--text); border-color: var(--text); }
+  button.accent { color: #000000; background: var(--accent); border-color: light-dark(#000000, #ff90e8); }
+  button:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<main class="card" id="card" hidden>
+  <div aria-live="polite">
+    <h2 id="title" tabindex="-1" hidden></h2>
+    <div class="alert" id="alert" hidden>
+      <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path id="icon" fill-rule="evenodd"></path></svg>
+      <div>
+        <h2 id="alert-title" tabindex="-1"></h2>
+        <p id="alert-text"></p>
+      </div>
+    </div>
+  </div>
+  <div class="product" id="product">
+    <div class="cover" id="cover"></div>
+    <div class="details">
+      <h3 id="name"></h3>
+      <div class="price"><span id="price"></span></div>
+      <p class="summary" id="summary"></p>
+    </div>
+  </div>
+  <div class="items" id="items"></div>
+  <div class="footer" id="footer">
+    <p class="note" id="note"></p>
+    <a class="link" id="link" href="#"></a>
+    <div class="actions" id="actions"></div>
+  </div>
+</main>
+<script>
+(() => {
+  "use strict";
+
+  // The host replays the first result when a chat is reopened. A result older than this is read again.
+  const FRESH_SECONDS = 60;
+  const REQUEST_TIMEOUT_MS = 60000;
+  const COPIED_MS = 2000;
+
+  const ICONS = {
+    warning: "M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5zM11 7h2v6h-2zM11 15h2v2h-2z",
+    danger: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8.5 7.1 12 10.6l3.5-3.5 1.4 1.4L13.4 12l3.5 3.5-1.4 1.4L12 13.4l-3.5 3.5-1.4-1.4L10.6 12 7.1 8.5z",
+    success: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM10.6 16.2 6.7 12.3l1.4-1.4 2.5 2.5 5.3-5.3 1.4 1.4z",
+  };
+  const GAPS = {
+    cover: { noun: "cover", ask: "a cover" },
+    content: { noun: "file", ask: "the file or link buyers receive" },
+    category: { noun: "category", ask: "a category" },
+    tags: { noun: "tags", ask: "tags" },
+  };
+
+  const UNREACHABLE = "The card could not reach Gumroad. Try again, or ask in the chat to publish it.";
+
+  const $ = (id) => document.getElementById(id);
+  const pending = new Map();
+  let nextId = 1;
+  let data = null;
+  let drawnCover;
+  // Goes up with each render. An answer that took a while is dropped when the card has moved on.
+  let turn = 0;
+
+  const post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const notify = (method, params = {}) => post({ method, params });
+  const request = (method, params) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error("timeout"));
+      }, REQUEST_TIMEOUT_MS);
+      pending.set(id, { resolve, reject, timer });
+      post({ id, method, params });
+    });
+  const callTool = (name) => request("tools/call", { name, arguments: { id: data.product.id } });
+  // The host reports a refused link or message in the result as well as in an error.
+  const ask = async (method, params) => {
+    try {
+      return !(await request(method, params))?.isError;
+    } catch {
+      return false;
+    }
+  };
+  const openLink = (url) => ask("ui/open-link", { url });
+  // Some refusals are written for a web page and hold markup.
+  const textOf = (result) => {
+    const text = (result?.content ?? []).find((block) => block.type === "text")?.text;
+    return text && new DOMParser().parseFromString(text, "text/html").body.textContent;
+  };
+
+  const list = (words, joiner = "and") =>
+    words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${joiner} ${words.at(-1)}`;
+
+  const missingCopy = (missing) => {
+    const nouns = missing.map((gap) => GAPS[gap].noun);
+    const why = [];
+    if (missing.includes("content")) why.push("Buyers have nothing to receive yet.");
+    if (missing.includes("cover")) why.push("Buyers see the cover first.");
+    const finders = missing.filter((gap) => gap === "category" || gap === "tags");
+    if (finders.length > 0) {
+      const subject = finders.length === 2 ? "Category and tags help" : finders[0] === "tags" ? "Tags help" : "A category helps";
+      why.push(`${subject} ${why.length > 0 ? "them" : "buyers"} find it.`);
+    }
+    return {
+      title: `No ${list(nouns, "or")} yet`,
+      text: why.join(" "),
+      note: `You can also add ${missing.length > 1 || missing[0] === "tags" ? "them" : "it"} after you publish.`,
+      add: nouns.length > 2 ? "Add what's missing" : `Add ${list(nouns)}`,
+    };
+  };
+
+  const CHANGED = "The product changed since this preview. Check it, then publish.";
+
+  const STATES = {
+    ready: ({ changed } = {}) => ({
+      title: "Ready to publish",
+      note: changed ? CHANGED : "It goes live right away. You can unpublish it later.",
+      actions: [{ label: "Publish", kind: "accent", run: publish }],
+    }),
+    publishing: () => ({ ...STATES.ready(), actions: [{ label: "Publishing...", kind: "accent", disabled: true }] }),
+    missing: ({ asked, refused, changed } = {}) => {
+      const copy = missingCopy(data.missing);
+      return {
+        tone: "warning",
+        title: copy.title,
+        text: copy.text,
+        note: refused ? `Ask in the chat to add ${list(data.missing.map((gap) => GAPS[gap].ask))}.` : changed ? CHANGED : copy.note,
+        actions: [
+          { label: "Publish anyway", run: publish },
+          { label: asked ? "Asked in the chat" : copy.add, kind: "primary", disabled: asked, run: askForMissing },
+        ],
+      };
+    },
+    blocked: ({ opened, refused, unchecked } = {}) => {
+      if (data.publish_blocked_reason === "unconfirmed_email") {
+        return {
+          tone: "warning",
+          title: "Confirm your email to publish",
+          text: "Open the link in the email from Gumroad. You can request another email in Settings.",
+          note: refused ? `Open ${data.settings_url} in your browser.` : unchecked ? "Could not check. Try again." : "",
+          actions: [
+            { label: "Open settings", run: openSettings },
+            { label: "Check again", kind: "primary", run: (button) => checkAgain(button, refused) },
+          ],
+        };
+      }
+      const rejected = data.publish_blocked_reason === "payout_setup_rejected";
+      const connect = { label: opened ? "Open settings" : rejected ? "Fix payout setup" : "Connect payment method", kind: opened ? "" : "primary", run: openSettings };
+      return {
+        tone: "warning",
+        title: rejected ? "Fix your payout setup to publish" : "Connect a payment method to publish",
+        text: rejected ? "It did not go through. Your payment settings say why." : "Gumroad needs it to pay you.",
+        note: [
+          unchecked ? "Could not check. Try again." : null,
+          refused ? `Open ${data.payments_url} in your browser.` : unchecked ? null : `${rejected ? "Fix" : "Add"} it in Gumroad, then come back here to publish.`,
+        ].filter(Boolean).join(" "),
+        actions: opened ? [connect, { label: "Check again", kind: "primary", run: (button) => checkAgain(button, refused) }] : [connect],
+      };
+    },
+    failed: ({ reason } = {}) => ({
+      tone: "danger",
+      title: "Not published",
+      text: reason,
+      note: "Your product is saved.",
+      actions: [{ label: "Try again", kind: "accent", run: publish }],
+    }),
+    unknown: () => ({
+      tone: "warning",
+      title: "The product may be live",
+      text: "The card lost its connection to Gumroad while it published.",
+      note: "Check again or open the product in Gumroad to review its status and publish it there.",
+      actions: [
+        { label: "Open in Gumroad", run: () => openLink(data.editor_url) },
+        { label: "Check again", kind: "primary", run: checkOutcome },
+      ],
+    }),
+    live: () => ({
+      tone: "success",
+      title: "Published",
+      text: "Buyers can see it now.",
+      link: data.product.url,
+      actions: [
+        { label: "View product", run: () => openLink(data.product.url) },
+        { label: "Copy link", kind: "primary", run: copyLink },
+      ],
+    }),
+  };
+
+  const stateOf = () => {
+    if (data.product.published) return "live";
+    if (data.publish_blocked_reason) return "blocked";
+    return data.missing.length > 0 ? "missing" : "ready";
+  };
+
+  const span = (text) => Object.assign(document.createElement("span"), { textContent: text });
+
+  function renderStatus({ tone, title, text }) {
+    $("title").hidden = !!tone;
+    $("alert").hidden = !tone;
+    if (!tone) {
+      $("title").textContent = title;
+      return;
+    }
+    $("alert").style.setProperty("--tone", `var(--${tone})`);
+    $("icon").setAttribute("d", ICONS[tone]);
+    $("alert-title").textContent = title;
+    $("alert-text").textContent = text;
+  }
+
+  function renderProduct() {
+    const { product, cover_url: coverUrl, cover_id: coverId } = data;
+    $("name").textContent = product.name;
+    // Some currencies share a symbol, such as the Danish and Norwegian kr.
+    $("price").textContent = product.currency === "usd" ? product.price : `${product.price} ${product.currency.toUpperCase()}`;
+    $("summary").textContent = product.summary;
+    $("summary").hidden = !product.summary;
+
+    const noImage = coverId ? "Cover added" : "No cover";
+    if (!coverUrl) {
+      $("cover").textContent = noImage;
+    } else if (drawnCover !== coverUrl) {
+      const image = Object.assign(new Image(), { alt: `Cover of ${product.name}` });
+      image.onerror = () => $("cover").replaceChildren(noImage);
+      image.src = coverUrl;
+      $("cover").replaceChildren(image);
+    }
+    drawnCover = coverUrl;
+  }
+
+  function renderActions(actions) {
+    $("actions").className = `actions ${actions.length > 1 ? "two" : "one"}`;
+    $("actions").replaceChildren(
+      ...actions.map(({ label, kind = "", disabled = false, run }) => {
+        const button = Object.assign(document.createElement("button"), { type: "button", textContent: label, className: kind, disabled });
+        if (run) button.addEventListener("click", () => run(button));
+        return button;
+      }),
+    );
+  }
+
+  function render(next, options) {
+    turn++;
+    const view = STATES[next](options);
+    renderStatus(view);
+    renderProduct();
+    const showItems = next !== "live" && data.buyers_receive.length > 0;
+    $("items").hidden = !showItems;
+    if (showItems) {
+      const heading = Object.assign(document.createElement("h4"), { textContent: "Buyers receive" });
+      const rows = data.buyers_receive.map(({ label, detail }) => {
+        const row = Object.assign(document.createElement("div"), { className: "item" });
+        row.append(span(label), span(detail));
+        return row;
+      });
+      $("items").replaceChildren(heading, ...rows);
+    }
+    $("note").hidden = !view.note;
+    $("note").textContent = view.note ?? "";
+    $("link").hidden = !view.link;
+    $("link").textContent = view.link?.replace(/^https?:\/\//, "") ?? "";
+    $("link").href = view.link ?? "#";
+    renderActions(view.actions);
+    for (const id of ["product", "footer", "card"]) $(id).hidden = false;
+  }
+
+  // A click replaces the button it came from, so the focus goes to the new status.
+  function renderAfterClick(next, options) {
+    render(next, options);
+    ($("title").hidden ? $("alert-title") : $("title")).focus();
+  }
+
+  function renderError(text) {
+    renderStatus({ tone: "danger", title: "No preview", text });
+    for (const id of ["product", "items", "footer"]) $(id).hidden = true;
+    $("card").hidden = false;
+  }
+
+  // Null for a result with no product in it. A replayed result can come without structuredContent; the
+  // text holds the same payload. A gap this version has no words for is left out.
+  const read = (result) => {
+    if (!result || result.isError) return null;
+    try {
+      const preview = result.structuredContent ?? JSON.parse(result.content.find((block) => block.type === "text").text);
+      return { ...preview, missing: preview.missing.filter((gap) => gap in GAPS) };
+    } catch {
+      return null;
+    }
+  };
+
+  async function reload() {
+    try {
+      return read(await callTool("preview_product"));
+    } catch {
+      return null;
+    }
+  }
+
+  const isFresh = () => Date.now() / 1000 - data.previewed_at <= FRESH_SECONDS;
+  const listingOf = (preview) => JSON.stringify({ ...preview, cover_url: null, previewed_at: null });
+
+  async function publish() {
+    renderAfterClick("publishing");
+    // publish_product takes an id alone, so a product that changed under the card is shown again first.
+    const current = await reload();
+    if (!current) {
+      renderAfterClick("failed", { reason: UNREACHABLE });
+      return;
+    }
+    const changed = listingOf(current) !== listingOf(data);
+    data = current;
+    if (changed) {
+      renderAfterClick(stateOf(), { changed });
+      return;
+    }
+    try {
+      const result = await callTool("publish_product");
+      if (result.isError) {
+        renderAfterClick("failed", { reason: textOf(result) ?? "Something went wrong on our side. Try again." });
+        return;
+      }
+      data.product = { ...data.product, published: true, url: result.structuredContent?.product?.url ?? data.product.url };
+    } catch {
+      // No answer does not mean no publish, and a publish may still be on its way.
+      const after = await reload();
+      if (!after?.product.published) {
+        renderAfterClick("unknown");
+        return;
+      }
+      data = after;
+    }
+    showPublished();
+  }
+
+  async function checkOutcome(button) {
+    button.disabled = true;
+    const current = await reload();
+    data = current ?? data;
+    // A draft can still be waiting for the first publish request to finish.
+    if (data.product.published) showPublished();
+    else renderAfterClick("unknown");
+  }
+
+  function showPublished() {
+    renderAfterClick("live");
+    // The assistant does not see what the card does.
+    const text = `The creator published the product from the card. It is live at ${data.product.url}.`;
+    void ask("ui/update-model-context", { content: [{ type: "text", text }] });
+  }
+
+  async function askForMissing(button) {
+    button.disabled = true;
+    const at = turn;
+    const wanted = list(data.missing.map((gap) => GAPS[gap].ask));
+    // The id and not the name: this goes out as the creator's own words, and a collaborator can edit a name.
+    const text = `Add ${wanted} to this product (id ${data.product.id}), then show me the preview again.`;
+    const asked = await ask("ui/message", { role: "user", content: [{ type: "text", text }] });
+    if (turn === at) renderAfterClick("missing", asked ? { asked } : { refused: true });
+  }
+
+  async function openSettings(button) {
+    button.disabled = true;
+    const at = turn;
+    const opened = await openLink(data.publish_blocked_reason === "unconfirmed_email" ? data.settings_url : data.payments_url);
+    if (turn === at) renderAfterClick("blocked", { opened: true, refused: !opened });
+  }
+
+  async function checkAgain(button, refused) {
+    button.disabled = true;
+    const at = turn;
+    const current = await reload();
+    if (turn !== at) return;
+
+    data = current ?? data;
+    renderAfterClick(stateOf(), { opened: true, refused, unchecked: !current });
+  }
+
+  async function copyLink(button) {
+    try {
+      await navigator.clipboard.writeText(data.product.url);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Could not copy";
+    }
+    setTimeout(() => (button.textContent = "Copy link"), COPIED_MS);
+  }
+
+  // Only the first result is the chat's preview: a host can also send back the results of the card's own calls.
+  async function receive(result) {
+    if (data) return;
+    data = read(result);
+    if (!data) {
+      renderError(textOf(result) ?? "The product could not be read. Ask in the chat to show it again.");
+      return;
+    }
+    if (!isFresh()) data = await reload();
+    if (data) render(stateOf());
+    else renderError("The product could not be read. Ask in the chat to show it again.");
+  }
+
+  function applyContext(context) {
+    if (context?.theme) document.documentElement.style.colorScheme = context.theme;
+  }
+
+  window.addEventListener("message", ({ source, data: message }) => {
+    if (source !== window.parent || message?.jsonrpc !== "2.0") return;
+
+    if (!message.method) {
+      const waiting = pending.get(message.id);
+      if (!waiting) return;
+      pending.delete(message.id);
+      clearTimeout(waiting.timer);
+      if (message.error) waiting.reject(new Error(message.error.message));
+      else waiting.resolve(message.result);
+      return;
+    }
+    if (message.id !== undefined) {
+      const known = message.method === "ping" || message.method === "ui/resource-teardown";
+      post({ id: message.id, ...(known ? { result: {} } : { error: { code: -32601, message: "Method not found" } }) });
+      return;
+    }
+    if (message.method === "ui/notifications/tool-result") void receive(message.params);
+    if (message.method === "ui/notifications/tool-cancelled" && !data) renderError("The preview was cancelled. Ask in the chat to show it again.");
+    if (message.method === "ui/notifications/host-context-changed") applyContext(message.params);
+  });
+
+  $("link").addEventListener("click", (event) => {
+    event.preventDefault();
+    void openLink(data.product.url);
+  });
+
+  const sizes = new ResizeObserver(() => {
+    const { width, height } = $("card").getBoundingClientRect();
+    if (height > 0) notify("ui/notifications/size-changed", { width: Math.ceil(width), height: Math.ceil(height) });
+  });
+
+  request("ui/initialize", {
+    appInfo: { name: "gumroad-publish-card", version: "1.0.0" },
+    appCapabilities: {},
+    protocolVersion: "2026-01-26",
+  }).then(({ hostContext }) => {
+    applyContext(hostContext);
+    notify("ui/notifications/initialized");
+    sizes.observe($("card"));
+  }, () => {});
+})();
+</script>
+</body>
+</html>
