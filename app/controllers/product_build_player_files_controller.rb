@@ -19,6 +19,9 @@ class ProductBuildPlayerFilesController < ApplicationController
   # Room for a full save as JSON, where escaping can turn one byte into six (\u0001), plus the batch's
   # own fields; ProductBuildSave enforces the real limits.
   MAX_SAVE_REQUEST_BYTES = ProductBuildSave::MAX_BYTE_SIZE * 6 + 64.kilobytes
+  # The longest S3 key the build unpack accepts for a stored entry; S3 refuses a longer one with a
+  # 400, so a request for a path past it is a file the build cannot hold.
+  S3_KEY_MAX_BYTES = ProductBuilds::UnpackSiteService::S3_KEY_MAX_BYTES
 
   # Rails refuses a JavaScript response to a plain <script> GET, to keep it from leaking session
   # data cross-origin. These responses are the build's own files, read with no session.
@@ -120,7 +123,11 @@ class ProductBuildPlayerFilesController < ApplicationController
 
     def extension = File.extname(@path).delete_prefix(".").downcase
 
-    def s3_key = "#{@grant["site_prefix"]}/#{@path}"
+    def s3_key
+      key = "#{@grant["site_prefix"]}/#{@path}"
+      e404 if key.bytesize > S3_KEY_MAX_BYTES
+      key
+    end
 
     def serve_file
       page = ProductBuild::PAGE_EXTENSIONS.include?(extension)
