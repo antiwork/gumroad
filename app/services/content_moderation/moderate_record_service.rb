@@ -330,7 +330,7 @@ class ContentModeration::ModerateRecordService
 
       has_deliverable =
         if content_owners
-          content_owners.any? { |owner| has_deliverable_file?(owner, budget:) }
+          content_owners.any? { |owner| has_deliverable_file?(owner, budget:, require_confirmation: true) }
         else
           has_deliverable_file?(record, budget:) ||
             record.alive_variants.any? { |variant| has_deliverable_file?(variant, budget:) } ||
@@ -339,8 +339,9 @@ class ContentModeration::ModerateRecordService
         end
 
       if !has_deliverable && budget.unchecked_file_count.positive?
+        reason = budget.spent? ? "budget spent" : "incomplete"
         Rails.logger.warn(
-          "ContentModeration: storage check budget spent with " \
+          "ContentModeration: storage check #{reason} with " \
           "#{budget.unchecked_file_count} unverifiable file(s) left unchecked on " \
           "#{record.class.name} ##{record.id}"
         )
@@ -355,7 +356,7 @@ class ContentModeration::ModerateRecordService
     # TIME, not count — the caller controls the list and can pad past any slice.
     # Newest-first usually answers first. Exhausted budget fails on purpose:
     # "we don't know" must not pass.
-    def has_deliverable_file?(owner, budget:)
+    def has_deliverable_file?(owner, budget:, require_confirmation: false)
       unverifiable_from_row = []
 
       owner.alive_product_files.each do |file|
@@ -373,8 +374,13 @@ class ContentModeration::ModerateRecordService
           break
         end
 
+        present = require_confirmation ? file.stored_file_present?(on_storage_error: nil) : file.stored_file_present?
+        if present.nil?
+          budget.record_skipped_files([file])
+          next
+        end
         budget.record_checked_file(file)
-        return true if file.stored_file_present?
+        return true if present
       end
 
       false

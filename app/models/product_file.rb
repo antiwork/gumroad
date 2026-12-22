@@ -244,7 +244,7 @@ class ProductFile < ApplicationRecord
   # RecordProductFileMissingFromStorageJob to stamp deleted_from_cdn_at once the
   # upload can no longer be in flight (gumroad-private#1370). External links have
   # no object; the URL is the deliverable.
-  def stored_file_present?
+  def stored_file_present?(on_storage_error: true)
     known_from_row = stored_file_presence_known_from_row
     return known_from_row unless known_from_row.nil?
 
@@ -271,9 +271,9 @@ class ProductFile < ApplicationRecord
     end
     present
   rescue Aws::Errors::ServiceError, Seahorse::Client::NetworkingError => e
-    # Unreachable storage is not evidence the file is missing. Fail open.
+    # Moderation assumes the file exists. Publication needs a confirmed result.
     Rails.logger.warn("ProductFile#stored_file_present? failed (#{id}): #{e.class} => #{e.message}")
-    true
+    on_storage_error
   end
 
   # true / false from the row, nil when only storage can say. Lets a multi-file

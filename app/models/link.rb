@@ -669,11 +669,16 @@ class Link < ApplicationRecord
   end
 
   # PayPal Connect sends funds straight to the seller. Even a free product can accept a payment.
-  def publish_deliverable_error
-    return unless draft? && user.created_at > NEW_PAYPAL_SELLER_PERIOD.ago
+  def publish_deliverable_error(preorder_release: false)
+    return unless draft? || preorder_release
+
+    published_at = first_published_at if preorder_release
+    return if user.created_at + NEW_PAYPAL_SELLER_PERIOD <= (published_at || Time.current)
     return unless Feature.active?(:new_paypal_seller_deliverable_gate, user)
     return if user.paypal_connect_account.blank?
     return if native_type == NATIVE_TYPE_COFFEE
+    # Preorders collect payment at release, when PreorderLink checks the content.
+    return if !preorder_release && is_in_preorder_state? && preorder_link.present?
     if is_bundle?
       return if bundle_products.alive.exists?
 
@@ -683,8 +688,13 @@ class Link < ApplicationRecord
 
     case ContentModeration::ModerateRecordService.new(self, :product).publish_deliverable_status
     when :present then return
-    when :unchecked then return "We couldn't verify your files. Check that the upload finished or add text on the Content tab, then try again."
+    when :unchecked
+      message = "We couldn't verify your files. Check that the upload finished or add text on the Content tab, then try again."
+      errors.add(:base, message)
+      raise DeliverableCheckIncomplete, message
     end
+
+    return "Add a file or text for buyers on the Content tab before you release this pre-order." if preorder_release
 
     MISSING_DELIVERABLE_MESSAGE
   end
@@ -2232,6 +2242,9 @@ class Link < ApplicationRecord
     end
 
     class LinkInvalid < StandardError
+    end
+
+    class DeliverableCheckIncomplete < LinkInvalid
     end
 
     def self.short_url_base

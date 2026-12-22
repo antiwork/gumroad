@@ -913,6 +913,20 @@ class LinksControllerSellerAreaTest < ActionController::TestCase
     assert_collaborator_can_access(:post, :release_preorder, product: @preorder_product, params: @preorder_params, response_attributes: { "success" => true })
   end
 
+  test "POST release_preorder tells a new PayPal seller when a file check fails" do
+    preorder_setup
+    Feature.activate_user(:new_paypal_seller_deliverable_gate, @seller)
+    create_merchant_account_paypal(user: @seller)
+    @preorder_product.product_files.first.update!(analyze_completed: false)
+    ProductFile.any_instance.stubs(:stored_file_present?).returns(nil)
+
+    post :release_preorder, params: @preorder_params
+
+    assert_equal false, response.parsed_body["success"]
+    assert_includes response.parsed_body["error_message"], "We couldn't verify your files."
+    assert @preorder_link.reload.unreleased?
+  end
+
   test "POST release_preorder returns the right success value" do
     preorder_setup
     PreorderLink.any_instance.stubs(:release!).returns(false)

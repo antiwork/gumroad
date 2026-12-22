@@ -82,6 +82,54 @@ describe Link, "deliverable gate for new PayPal sellers" do
     expect_held
   end
 
+  context "with a preorder" do
+    let!(:preorder) { create(:preorder_link, link: product, release_at: 2.days.from_now) }
+
+    before do
+      product.update!(is_in_preorder_state: true)
+      expect_published
+      preorder.is_being_manually_released_by_the_seller = true
+    end
+
+    it "does not charge buyers for a blank page" do
+      create(:rich_content, entity: product, description: [{ "type" => "paragraph" }])
+      expect(product.reload.has_content?).to be(true)
+      expect(ChargeSuccessfulPreordersWorker).not_to receive(:perform_in)
+
+      expect(preorder.release!).to be(false)
+      expect(preorder.errors[:deliverable].first).to include("before you release this pre-order")
+      expect(product.reload.is_in_preorder_state?).to be(true)
+    end
+
+    it "does not charge buyers for a missing file" do
+      file = create(:product_file, link: product, analyze_completed: false)
+      create(:rich_content, entity: product, description: [{ "type" => "fileEmbed", "attrs" => { "id" => file.external_id } }])
+      allow_any_instance_of(ProductFile).to receive(:stored_file_present?).and_return(false)
+      expect(ChargeSuccessfulPreordersWorker).not_to receive(:perform_in)
+
+      expect(preorder.release!).to be(false)
+      expect(preorder.reload).to be_unreleased
+    end
+
+    it "uses the seller's age at first publication even if release comes after day 30" do
+      create(:rich_content, entity: product, description: [{ "type" => "paragraph" }])
+      preorder.is_being_manually_released_by_the_seller = false
+      expect(ChargeSuccessfulPreordersWorker).not_to receive(:perform_in)
+
+      travel_to 31.days.from_now do
+        expect(preorder.release!).to be(false)
+        expect(preorder.errors[:deliverable].first).to include("before you release this pre-order")
+      end
+    end
+
+    it "can release once the seller adds text" do
+      create(:rich_content, entity: product, description: [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "A book for the buyer" }] }])
+
+      expect(preorder.release!).to be(true)
+      expect(preorder.reload).to be_released
+    end
+  end
+
   it "allows a tip jar without files" do
     product.update!(native_type: Link::NATIVE_TYPE_COFFEE)
 

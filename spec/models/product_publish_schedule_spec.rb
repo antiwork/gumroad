@@ -66,6 +66,25 @@ describe ProductPublishSchedule do
       expect(schedule.reload).to have_attributes(status: "failed", failure_message: Link::MISSING_DELIVERABLE_MESSAGE)
     end
 
+    it "retries a scheduled publish when storage is temporarily unavailable" do
+      Feature.activate_user(:new_paypal_seller_deliverable_gate, seller)
+      create(:merchant_account_paypal, user: seller)
+      create(:product_file, link: product, analyze_completed: false)
+      storage = double
+      allow_any_instance_of(ProductFile).to receive(:s3_object).and_return(storage)
+      allow(storage).to receive(:exists?).and_return(true)
+      schedule = schedule!("2026-12-02T09:30")
+
+      allow(storage).to receive(:exists?).and_raise(Seahorse::Client::NetworkingError.new(Timeout::Error.new))
+      schedule.run!(now: schedule.publish_at)
+      expect(schedule.reload).to have_attributes(status: "scheduled", claimed_at: nil)
+      expect(product.reload).to be_draft
+
+      allow(storage).to receive(:exists?).and_return(true)
+      schedule.run!(now: schedule.publish_at + 1.minute)
+      expect(schedule.reload.status).to eq("published")
+    end
+
     it "requires the lead time" do
       expect { schedule!("2026-12-01T04:03") }.to raise_error(described_class::Invalid, /at least 5 minutes/)
     end

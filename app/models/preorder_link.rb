@@ -34,6 +34,12 @@ class PreorderLink < ApplicationRecord
   end
 
   def release!
+    errors.delete(:deliverable)
+    if link&.is_in_preorder_state? && (message = link.publish_deliverable_error(preorder_release: true))
+      errors.add(:deliverable, message)
+      return false
+    end
+
     # Lock the object to guarantee that no two jobs will try to release the product at the same time.
     # There are other safeguards against that, but locking here as well in order to increase confidence.
     released_successfully = false
@@ -42,6 +48,9 @@ class PreorderLink < ApplicationRecord
     end
 
     released_successfully
+  rescue Link::DeliverableCheckIncomplete => e
+    errors.add(:deliverable, e.message)
+    false
   end
 
   private

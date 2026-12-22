@@ -115,6 +115,12 @@ class ProductPublishSchedule < ApplicationRecord
       finish!("published")
     rescue Withdrawn
       discard!
+    rescue Link::DeliverableCheckIncomplete => e
+      return finish!("failed", e.message) if now >= publish_at + MAX_LATENESS
+
+      # The dispatcher picks up due schedules again each minute.
+      claimed.update_all(status: "scheduled", claimed_at: nil)
+      nil
     rescue Link::LinkInvalid, ActiveRecord::RecordInvalid => e
       finish!("failed", fresh.errors.full_messages.first.presence || e.message)
     end
