@@ -68,4 +68,27 @@ describe RefundPurchaseForFraudWorker do
       described_class.new.perform(purchase.id, admin_user.id, false)
     end.to raise_error(StandardError, "Stripe is unavailable")
   end
+
+  describe "when the retries run out" do
+    let(:purchase) { create(:purchase, seller: user, link: product, stripe_transaction_id: "ch_test", email: "ring@example.com") }
+
+    def exhaust_retries(*args)
+      described_class.sidekiq_retries_exhausted_block.call({ "args" => args }, RuntimeError.new("Refund refused"))
+    end
+
+    it "blocks the buyer although the refund never succeeded when block_buyers is true" do
+      expect { exhaust_retries(purchase.id, admin_user.id, true) }
+        .to change { purchase.reload.blocked_by_email? }.from(false).to(true)
+
+      expect(purchase.is_buyer_blocked_by_admin?).to be(true)
+      expect(purchase.stripe_refunded?).to be_falsey
+    end
+
+    it "does not block the buyer when block_buyers is false or absent" do
+      expect do
+        exhaust_retries(purchase.id, admin_user.id, false)
+        exhaust_retries(purchase.id, admin_user.id)
+      end.not_to change { PlatformBlock.count }
+    end
+  end
 end
