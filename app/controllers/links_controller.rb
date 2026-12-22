@@ -1153,6 +1153,8 @@ class LinksController < ApplicationController
 
     def product_permitted_params
       @_product_permitted_params ||= begin
+        normalize_page_descriptions!(params[:rich_content])
+        snapshot_variants_params.each { |variant| normalize_page_descriptions!(variant[:rich_content]) }
         permitted = params.permit(policy(@product).product_permitted_attributes)
         permitted.delete(:custom_html) unless Feature.active?(:custom_html_pages, @product.user)
         sanitize_product_param_shapes!(permitted)
@@ -1177,7 +1179,6 @@ class LinksController < ApplicationController
         next unless permitted.key?(key)
         permitted[key] = fold_object_list_param(permitted[key])
       end
-      validate_page_shapes!(params[:rich_content])
       sanitize_variant_shapes!(permitted[:variants]) if permitted[:variants].is_a?(Array)
       validate_public_file_shapes!
       PRODUCT_OBJECT_KEYS.each do |key|
@@ -1219,13 +1220,18 @@ class LinksController < ApplicationController
       value.respond_to?(:key?) && !value.is_a?(Array) && !keyed_param_mapping?(value)
     end
 
-    # Strong parameters can discard an invalid description. A missing description clears
-    # the saved page, so check the submitted value before the editor treats it as a deletion.
-    def validate_page_shapes!(pages)
+    # Older editors send stored nodes directly. Strong parameters would drop the array
+    # and clear the page, so wrap it in the editor's document shape before permit.
+    def normalize_page_descriptions!(pages)
       fold_object_list_param(pages).each do |page|
         next unless page.key?(:description)
         description = page[:description]
+        next if description.nil? && decrypt_rich_content_external_id(page[:id]).nil?
         next if object_param?(description) && description[:content].is_a?(Array)
+        if description.is_a?(Array) && description.any? && description.all? { |node| object_param?(node) && node[:type].is_a?(String) }
+          page[:description] = { type: "doc", content: description }
+          next
+        end
 
         raise Link::LinkInvalid, "Content is invalid. Send each page description with a content list."
       end
@@ -1233,7 +1239,6 @@ class LinksController < ApplicationController
 
     def sanitize_variant_shapes!(variants)
       snapshot_variants_params.each do |variant|
-        validate_page_shapes!(variant[:rich_content])
         if !variant[:integrations].nil? && !object_param?(variant[:integrations])
           raise Link::LinkInvalid, "Variant integrations must be sent as an object."
         end

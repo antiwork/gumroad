@@ -127,7 +127,25 @@ describe LinksController, type: :controller do
     expect(ErrorNotifier).not_to have_received(:notify)
   end
 
-  [[], {}].each do |description|
+  it "keeps stored nodes when a client sends them without a document wrapper" do
+    body = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Keep me" }] }]
+    page = create(:rich_content, entity: product, title: "Page", description: body)
+
+    json_put(rich_content: [{ id: page.external_id, title: "New title", description: body }], files: kept_files)
+
+    expect(response).to be_successful
+    expect(page.reload.title).to eq("New title")
+    expect(page.description).to eq(body)
+  end
+
+  it "allows a new blank page with a client ID" do
+    json_put(rich_content: [{ id: SecureRandom.uuid, title: "New page", description: nil }], files: kept_files)
+
+    expect(response).to be_successful
+    expect(product.reload.alive_rich_contents.pluck(:title)).to eq(["New page"])
+  end
+
+  [[], {}, nil, ["bad"]].each do |description|
     it "keeps the saved page when the description is #{description.inspect}" do
       body = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Keep me" }] }]
       page = create(:rich_content, entity: product, title: "Page", description: body)
