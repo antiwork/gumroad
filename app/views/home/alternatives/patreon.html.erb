@@ -6,7 +6,7 @@
       gumroad: { value: "10%", plus: "+ $0.50", note: "For each direct sale." },
       other: { value: "10%", plus: "of income", note: "For new creators." } },
     { label: "After $20,000 in a month",
-      gumroad: { value: "5%", plus: "+ $0.50", note: "For eligible sellers on new direct sales. The rate resets each month." },
+      gumroad: { value: "5%", plus: "+ $0.50", note: "For new direct sales. It is automatic, and it resets on the 1st." },
       other: { value: "10%", plus: "of income", note: "No volume discount listed." } },
     { label: "Other fees",
       gumroad: { value: "Processing", note: "2.9% + $0.30 by card, or PayPal fees." },
@@ -33,7 +33,7 @@
 
   questions = [
     { question: "Is Gumroad cheaper than Patreon?",
-      answer: "Not at the standard rates. Gumroad's platform fee is $0.50 more for each direct sale, which matters most on small monthly payments. If you qualify for volume pricing, Gumroad charges less on new direct sales above $10 after $20,000 in monthly sales. Processing and other fees can change what you keep." },
+      answer: "Not at the standard rates. Gumroad's platform fee is $0.50 more for each direct sale, which matters most on small monthly payments. Once your paid sales in a calendar month reach $20,000, Gumroad's fee is lower on new direct sales above $10. Processing and other fees can change what you keep." },
     { question: "How much do I keep from a membership?",
       answer: "On a direct sale paid by card, before sales tax, you keep about $3.55 of a $5 monthly payment and about $38.39 of a $45 yearly payment. Yearly plans pay the $0.50 and $0.30 fixed fees once, so you keep a larger share." },
     { question: "Can I move my members from Patreon?",
@@ -48,7 +48,7 @@
 <%= render layout: "home/alternatives/hero", locals: {
   eyebrow: "Gumroad vs Patreon",
   title: "A Patreon alternative for memberships and products",
-  description: safe_join(["Sell memberships, courses, and ", tag.span("e-books", class: "whitespace-nowrap"), " from one page. After $20,000 in monthly sales, eligible sellers pay ", tag.span("5% + $0.50", class: "whitespace-nowrap"), " on new direct sales."]),
+  description: safe_join(["Sell memberships, courses, and ", tag.span("e-books", class: "whitespace-nowrap"), " from one page. After $20,000 in sales in a month, your fee on new direct sales drops to ", tag.span("5% + $0.50", class: "whitespace-nowrap"), "."]),
   points: ["No monthly fees", "We handle the sales tax"],
   copy_color: "bg-purple",
   scene_color: "bg-orange",
@@ -88,7 +88,7 @@
 <%= render "home/alternatives/comparison_table",
   competitor: "Patreon",
   heading: "Gumroad vs Patreon fees",
-  intro: "Patreon charges less at standard rates. With volume pricing, Gumroad charges less on direct sales above $10.",
+  intro: "On direct sales, Patreon's platform fee is lower until you sell $20,000 in a month. After that, Gumroad's fee is lower on new sales above $10.",
   rows: rows,
   source_name: "patreon.com/pricing",
   source_url: "https://www.patreon.com/pricing",
