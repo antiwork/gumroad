@@ -258,6 +258,16 @@ describe PurchasesController, :vcr do
         expect(purchase.reload.quantity).to eq(2)
       end
 
+      it "ignores a quantity or email that arrives in a non-scalar shape" do
+        purchase = create(:purchase, link: @product)
+        purchase.update!(email: "buyer@example.com")
+
+        put :update, params: { id: purchase.external_id, quantity: { a: "2" }, email: ["other@example.com"] }
+        expect(response.parsed_body["success"]).to be(true)
+        expect(purchase.reload.quantity).to eq(1)
+        expect(purchase.email).to eq("buyer@example.com")
+      end
+
       it "does not update quantity for purchase with multiseat license disabled" do
         @product.update(is_multiseat_license: false)
         purchase = create(:purchase, link: @product)
@@ -529,6 +539,14 @@ describe PurchasesController, :vcr do
 
         get :search, params: { page: "zzz" }
 
+        expect(response).to have_http_status(:ok)
+      end
+
+      it "serves the first page when the page param is not a scalar" do
+        get :search, params: { query: "bob", page: { a: "1" } }
+        expect(response).to have_http_status(:ok)
+
+        get :search, params: { query: "bob", page: ["2"] }
         expect(response).to have_http_status(:ok)
       end
 
