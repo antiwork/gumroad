@@ -188,8 +188,20 @@
       };
     },
     blocked: ({ opened, refused, unchecked } = {}) => {
+      if (data.publish_blocked_reason === "unconfirmed_email") {
+        return {
+          tone: "warning",
+          title: "Confirm your email to publish",
+          text: "Open the link in the email from Gumroad. You can request another email in Settings.",
+          note: refused ? `Open ${data.settings_url} in your browser.` : unchecked ? "Could not check. Try again." : "",
+          actions: [
+            { label: "Open settings", run: openSettings },
+            { label: "Check again", kind: "primary", run: (button) => checkAgain(button, refused) },
+          ],
+        };
+      }
       const rejected = data.publish_blocked_reason === "payout_setup_rejected";
-      const connect = { label: opened ? "Open settings" : rejected ? "Fix payout setup" : "Connect payment method", kind: opened ? "" : "primary", run: connectPayment };
+      const connect = { label: opened ? "Open settings" : rejected ? "Fix payout setup" : "Connect payment method", kind: opened ? "" : "primary", run: openSettings };
       return {
         tone: "warning",
         title: rejected ? "Fix your payout setup to publish" : "Connect a payment method to publish",
@@ -212,8 +224,11 @@
       tone: "warning",
       title: "The product may be live",
       text: "The card lost its connection to Gumroad while it published.",
-      note: "Check before you publish again.",
-      actions: [{ label: "Check again", kind: "primary", run: checkOutcome }],
+      note: "Check again or open the product in Gumroad to review its status and publish it there.",
+      actions: [
+        { label: "Open in Gumroad", run: () => openLink(data.editor_url) },
+        { label: "Check again", kind: "primary", run: checkOutcome },
+      ],
     }),
     live: () => ({
       tone: "success",
@@ -376,9 +391,9 @@
     button.disabled = true;
     const current = await reload();
     data = current ?? data;
-    if (!current) renderAfterClick("unknown");
-    else if (data.product.published) showPublished();
-    else renderAfterClick(stateOf() === "ready" ? "failed" : stateOf(), { reason: UNREACHABLE });
+    // A draft can still be waiting for the first publish request to finish.
+    if (data.product.published) showPublished();
+    else renderAfterClick("unknown");
   }
 
   function showPublished() {
@@ -398,10 +413,10 @@
     if (turn === at) renderAfterClick("missing", asked ? { asked } : { refused: true });
   }
 
-  async function connectPayment(button) {
+  async function openSettings(button) {
     button.disabled = true;
     const at = turn;
-    const opened = await openLink(data.payments_url);
+    const opened = await openLink(data.publish_blocked_reason === "unconfirmed_email" ? data.settings_url : data.payments_url);
     if (turn === at) renderAfterClick("blocked", { opened: true, refused: !opened });
   }
 

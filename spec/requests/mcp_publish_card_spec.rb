@@ -154,12 +154,30 @@ describe "MCP publish card", type: :system, js: true do
     end
   end
 
-  it "shows why Gumroad refused the publish" do
+  it "asks the seller to confirm their email before offering to publish" do
     complete_listing
     seller.update!(confirmed_at: nil)
     open_card
+    card do
+      expect(page).to have_text("Confirm your email to publish")
+      expect(page).not_to have_button("Publish")
+      click_on "Open settings"
+    end
+    expect(answer("ui/open-link") { {} }["url"]).to eq(Rails.application.routes.url_helpers.settings_main_url(host: UrlService.domain_with_protocol))
+
+    seller.update!(confirmed_at: Time.current)
+    card { click_on "Check again" }
+    pass_on_tool_call
+    card { expect(page).to have_button("Publish") }
+  end
+
+  it "shows why Gumroad refused the publish" do
+    complete_listing
+    open_card
     card { click_on "Publish" }
-    2.times { pass_on_tool_call }
+    pass_on_tool_call
+    seller.update!(confirmed_at: nil)
+    pass_on_tool_call
 
     card do
       expect(page).to have_text("Not published")
@@ -186,18 +204,27 @@ describe "MCP publish card", type: :system, js: true do
     card { expect(page).to have_text("Buyers can see it now.") }
   end
 
-  it "still says what is missing after a publish that did not land" do
+  it "keeps checking when the draft still looks unpublished after the connection drops" do
     complete_listing
     open_card
     card { click_on "Publish" }
     pass_on_tool_call
     2.times { drop_tool_call }
-    product.save_tags!([])
     card { click_on "Check again" }
     pass_on_tool_call
 
-    card { expect(page).to have_text("No tags yet").and have_button("Publish anyway") }
-    expect(product.reload).not_to be_published
+    card do
+      expect(page).to have_text("The product may be live")
+      expect(page).not_to have_button("Try again")
+      expect(page).to have_button("Check again", disabled: false)
+      click_on "Open in Gumroad"
+    end
+    expect(answer("ui/open-link") { {} }["url"]).to eq(Rails.application.routes.url_helpers.edit_link_url(product.unique_permalink, host: UrlService.domain_with_protocol))
+
+    product.publish!
+    card { click_on "Check again" }
+    pass_on_tool_call
+    card { expect(page).to have_text("Buyers can see it now.") }
   end
 
   it "shows a changed product again before it publishes" do

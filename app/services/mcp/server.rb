@@ -1444,6 +1444,8 @@ module Mcp
           buyers_receive: publish_card_items(product),
           missing: listing_gaps(product),
           publish_blocked_reason: publish_blocked_reason,
+          editor_url: Rails.application.routes.url_helpers.edit_link_url(product.unique_permalink, host: UrlService.domain_with_protocol),
+          settings_url: settings_url,
           payments_url: payments_settings_url,
           # The card asks again when a chat is reopened, because its host replays this result.
           previewed_at: Time.current.to_i,
@@ -1457,6 +1459,7 @@ module Mcp
 
       def preview_message(product)
         return "This product is already live." if product.published?
+        return "The creator must confirm their email before publishing. They can request another email at #{settings_url}." unless user.confirmed?
         if publish_blocked_reason
           return "The creator cannot publish until their payment settings are complete: #{payments_settings_url}. The card links there and has a button to check again. If no card shows, give them the link."
         end
@@ -1465,6 +1468,7 @@ module Mcp
       end
 
       def publish_blocked_reason
+        return "unconfirmed_email" unless user.confirmed?
         return if user.can_publish_products?
 
         user.latest_payout_setup_rejection_note.present? ? "payout_setup_rejected" : "no_payout_method"
