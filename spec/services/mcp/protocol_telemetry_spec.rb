@@ -40,7 +40,9 @@ describe Mcp::ProtocolTelemetry do
     end
 
     it "names every tool the server advertises, so a new tool cannot go uncounted" do
-      advertised = Mcp::Server.new(user: create(:user), token: nil, connector: "muse").send(:tools).map { |tool| tool[:name] }
+      seller = create(:user)
+      Feature.activate_user(:mcp_publish_card, seller)
+      advertised = Mcp::Server.new(user: seller, token: nil, connector: "claude").send(:tools).map { |tool| tool[:name] }
 
       expect(described_class::TOOLS).to match_array(advertised)
     end
