@@ -85,11 +85,41 @@ describe LinksController, type: :controller do
     expect(response).to be_successful
   end
 
-  it "reads a non-scalar rich content provenance version without raising" do
-    form_put(rich_content_provenance_version: true)
+  [true, { version: 2 }, "2abc", "2"].each do |version|
+    it "uses one provenance version for the JSON value #{version.inspect}" do
+      json_put(rich_content_provenance_version: version, files: kept_files)
 
-    expect(ErrorNotifier).not_to have_received(:notify)
+      expect(ErrorNotifier).not_to have_received(:notify)
+      expect(response).to be_successful
+      expect(controller.send(:rich_content_provenance_aware_request?)).to eq(version == "2")
+    end
+  end
+
+  ["x", { unknown: "x" }].each do |entry|
+    it "keeps version pages when an invalid page would be filtered out: #{entry.inspect}" do
+      Feature.deactivate_user(Product::SaveContract::FEATURE_NAME, seller)
+      category = create(:variant_category, link: product)
+      variant = create(:variant, variant_category: category, name: "A")
+      page = create(:rich_content, entity: variant, description: [{ "type" => "paragraph" }])
+      other = create(:rich_content, entity: variant, title: "Other", description: [{ "type" => "paragraph" }])
+      pages = [{ id: page.external_id, title: "First", description: { type: "doc", content: page.description } }, entry]
+      variants = [{ id: variant.external_id, name: variant.name, rich_content: pages }]
+
+      json_put(variants:, files: kept_files, has_same_rich_content_for_all_variants: false)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(ErrorNotifier).not_to have_received(:notify)
+      expect(variant.reload.alive_rich_contents.pluck(:id)).to match_array([page.id, other.id])
+    end
+  end
+
+  it "accepts a blank ProseMirror document without a content key on an empty page" do
+    page = create(:rich_content, entity: product, title: "Empty", description: [])
+
+    json_put(rich_content: [{ id: page.external_id, title: "New title", description: { type: "doc" } }], files: kept_files)
+
     expect(response).to be_successful
+    expect(page.reload).to have_attributes(title: "New title", description: [])
   end
 
   it "rejects non-object pages and variants before the save" do
@@ -279,7 +309,7 @@ describe LinksController, type: :controller do
     expect(product.reload.alive_rich_contents.pluck(:title)).to eq(["New page"])
   end
 
-  [[], {}, nil, ["bad"]].each do |description|
+  [[], {}, nil, ["bad"], { type: "doc" }, { type: "doc", content: nil }].each do |description|
     it "keeps the saved page when the description is #{description.inspect}" do
       body = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Keep me" }] }]
       page = create(:rich_content, entity: product, title: "Page", description: body)

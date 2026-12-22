@@ -1178,10 +1178,7 @@ class LinksController < ApplicationController
       PRODUCT_OBJECT_LIST_KEYS.each do |key|
         next unless params.key?(key)
         submitted = key == :variants ? snapshot_variants_params : fold_object_list_param(params[key])
-        entries = fold_object_list_param(permitted[key])
-        if submitted.length != entries.length || entries.any?(&:empty?)
-          raise Link::LinkInvalid, "#{key.to_s.humanize} must contain valid entries."
-        end
+        entries = checked_object_list(key, submitted, permitted[key])
         permitted[key] = entries if permitted.key?(key)
       end
       sanitize_variant_shapes!(permitted[:variants]) if permitted[:variants].is_a?(Array)
@@ -1203,6 +1200,14 @@ class LinksController < ApplicationController
         permitted.delete(:taxonomy_attribute_values)
       end
       permitted
+    end
+
+    def checked_object_list(key, submitted, value)
+      entries = fold_object_list_param(value)
+      if submitted.length != entries.length || entries.any?(&:empty?)
+        raise Link::LinkInvalid, "#{key.to_s.humanize} must contain valid entries."
+      end
+      entries
     end
 
     def fold_object_list_param(value)
@@ -1243,6 +1248,14 @@ class LinksController < ApplicationController
         if object_param?(description)
           content = description[:content]
           next if content.is_a?(Array)
+          # ProseMirror omits content for an empty document. Never let that erase a saved page.
+          if description[:type] == "doc" && !description.key?(:content)
+            ids = [page[:id], page[:source_id]].compact
+            if ids.empty? || all_owned_alive_rich_content_pages.none? { |stored| ids.include?(stored.external_id) && stored.description.present? }
+              description[:content] = []
+              next
+            end
+          end
           if keyed_param_mapping?(content)
             description[:content] = fold_object_list_param(content)
             next
@@ -1258,7 +1271,13 @@ class LinksController < ApplicationController
     end
 
     def sanitize_variant_shapes!(variants)
-      snapshot_variants_params.each do |variant|
+      snapshot_variants_params.each_with_index do |variant, index|
+        if variant.key?(:rich_content)
+          pages = fold_object_list_param(variant[:rich_content])
+          permitted = variants.fetch(index)
+          entries = checked_object_list(:rich_content, pages, permitted[:rich_content])
+          permitted[:rich_content] = entries if permitted.key?(:rich_content)
+        end
         if !variant[:integrations].nil? && !object_param?(variant[:integrations])
           raise Link::LinkInvalid, "Variant integrations must be sent as an object."
         end
@@ -1283,7 +1302,6 @@ class LinksController < ApplicationController
           # A cleared suggestion can still carry the old formatted price.
           entry.delete(:suggested_price) if entry.key?(:suggested_price_cents)
         end
-        variant[:rich_content] = fold_object_list_param(variant[:rich_content]) if variant.key?(:rich_content)
       end
     end
 
@@ -2389,7 +2407,7 @@ class LinksController < ApplicationController
     end
 
     def rich_content_provenance_aware_request?
-      params[:rich_content_provenance_version].to_s.to_i >= 1
+      product_permitted_params[:rich_content_provenance_version].to_i >= 1
     end
 
     def submitted_rich_content_page_references
