@@ -358,9 +358,9 @@ export const Layout = ({
           <Alert variant="warning">
             {currentSeller.legalGuardianUnsupported ? (
               <>
-                You can publish your products, but customers cannot buy them until you turn 18 and complete your payout
-                verification. Payouts will start then too. Our payment partner cannot verify a seller under 18 in your
-                country, even with a legal guardian.{" "}
+                Our payment partner cannot verify a seller under 18 in your country, even with a legal guardian. Payouts
+                start after you turn 18 and are verified. If our payment partner has paused card payments on your
+                account, customers cannot pay by card until then.{" "}
                 <a href={Routes.settings_payments_path()}>Review your payout setup</a>
               </>
             ) : (
