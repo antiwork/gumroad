@@ -39,6 +39,15 @@ describe AdmitPostBlastActivity, :freeze_time do
       expect($redis.exists?(pending_key)).to eq(false)
     end
 
+    it "keeps a reserved time when a retry would draw one past the content window" do
+      reserved = 1.hour.from_now.utc.iso8601
+      $redis.set(deferred_key, reserved)
+      allow(SellerLargeBlastQuota).to receive(:deferred_run_at).and_return(10.days.from_now)
+
+      expect(admit(3)).to eq(reserved)
+      expect(blast.reload.expired_at).to be_nil
+    end
+
     it "admits once a staff override recorded the decision" do
       $redis.set(deferred_key, 1.hour.from_now.utc.iso8601)
       $redis.set(RedisKey.blast_quota_admitted(blast.id), Time.current.utc.iso8601)

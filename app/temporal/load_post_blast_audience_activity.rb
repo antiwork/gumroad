@@ -21,6 +21,7 @@ class LoadPostBlastAudienceActivity < Temporalio::Activity::Definition
       TemporalHeartbeat.during { raise_ended("its audience fell below the behavior floor") unless load_recipients }
       recipient_count = publish_send_list
     end
+    keep_send_state
     { "recipient_count" => recipient_count, "chunk_size" => chunk_size }
   end
 

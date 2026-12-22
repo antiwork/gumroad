@@ -15,7 +15,7 @@ describe SendPostBlastChunkActivity, :freeze_time do
     $redis.set(RedisKey.blast_recipients_slice_size, 1)
   end
 
-  def send_chunk(offset, limit, resume_at: nil, worker_shutdown: Temporalio::Cancellation.new, cancellation: Temporalio::Cancellation.new,
+  def send_chunk(offset, limit, resume_at: nil, handed_back_at: nil, worker_shutdown: Temporalio::Cancellation.new, cancellation: Temporalio::Cancellation.new,
                  activity: described_class)
     info = Temporalio::Testing::ActivityEnvironment.default_info
     if resume_at
@@ -24,7 +24,7 @@ describe SendPostBlastChunkActivity, :freeze_time do
     end
     Temporalio::Testing::ActivityEnvironment
       .new(info:, on_heartbeat: ->(details) { heartbeats << details }, worker_shutdown_cancellation: worker_shutdown, cancellation:)
-      .run(activity, blast.id, offset, limit)
+      .run(activity, blast.id, offset, limit, handed_back_at)
   end
 
   def emailed = PostSendgridApi.mails.keys
@@ -53,6 +53,52 @@ describe SendPostBlastChunkActivity, :freeze_time do
     send_chunk(0, 3, resume_at: 2)
 
     expect(emailed).to eq([followers.max_by(&:id).email])
+  end
+
+  it "resumes where a chunk handed back by a shutting-down worker stopped" do
+    send_chunk(0, 3, handed_back_at: 2)
+
+    expect(emailed).to eq([followers.max_by(&:id).email])
+  end
+
+  it "reads the blast and who was already emailed from the primary" do
+    activity = described_class.new
+    on_primary = false
+    allow(activity).to receive(:with_primary_database) do |&block|
+      on_primary = true
+      block.call
+    ensure
+      on_primary = false
+    end
+    reads = []
+    allow(PostEmailBlast).to receive(:find).and_wrap_original { |method, *args| reads << [:blast, on_primary]; method.call(*args) }
+    allow_any_instance_of(Installment).to receive(:sent_post_emails).and_wrap_original { |method, *args| reads << [:sent, on_primary]; method.call(*args) }
+
+    send_chunk(0, 1, activity:)
+
+    expect(reads).to include([:blast, true], [:sent, true])
+    expect(reads).not_to include([:blast, false])
+    expect(reads.find { _1.first == :sent }).to eq([:sent, true])
+  end
+
+  it "renews the send list and a resend's record of who it reached" do
+    blast.update!(recipient_filter: PostEmailBlast::RECIPIENT_FILTER_UNOPENED)
+    keys = [RedisKey.blast_send_list(blast.id), RedisKey.blast_sent_emails(blast.id)]
+    $redis.sadd(keys.last, "reached@example.com")
+    keys.each { $redis.expire(_1, 60) }
+    $redis.set(RedisKey.temporal_post_blasts_paused, 1)
+    activity = described_class.new
+    ttls = nil
+    allow(activity).to receive(:sleep) do
+      ttls = keys.map { |key| $redis.ttl(key) }
+      $redis.del(RedisKey.temporal_post_blasts_paused)
+    end
+
+    send_chunk(0, 3, activity:)
+
+    expect(ttls).to all(be > 1.day.to_i)
+  ensure
+    $redis.del(RedisKey.temporal_post_blasts_paused, *keys)
   end
 
   it "skips recipients the post already emailed" do
@@ -156,14 +202,13 @@ describe SendPostBlastChunkActivity, :freeze_time do
         expect($redis.get(claim_key)).to eq("later attempt")
       end
 
-      it "takes back a claim that lapsed with nobody else taking it" do
+      it "stops when its claim lapsed, even with nobody holding it now" do
         allow(activity).to receive(:deliver_provider_slice).and_wrap_original do |method, **kwargs|
           method.call(**kwargs).tap { $redis.del(claim_key) }
         end
 
-        send_chunk(0, 3, activity:)
-
-        expect(emailed).to match_array(followers.map(&:email))
+        expect { send_chunk(0, 3, activity:) }.to raise_error(Temporalio::Error::ApplicationError) { expect(_1.type).to eq("PostBlastChunkClaimLost") }
+        expect(emailed.size).to eq(1)
       end
 
       it "stops before the next provider call once the chunk is canceled" do
@@ -230,14 +275,24 @@ describe SendPostBlastChunkActivity, :freeze_time do
     end
   end
 
-  it "hands the chunk straight back when its worker is shutting down" do
+  it "hands the chunk back, with the position it reached, when its worker is shutting down" do
     shutdown, shut_down = Temporalio::Cancellation.new
     shut_down.call
 
-    expect { send_chunk(0, 3, worker_shutdown: shutdown) }.to raise_error(Temporalio::Error::ApplicationError) { |error|
-      expect(error).to have_attributes(type: "WorkerShutdown", non_retryable: false, next_retry_delay: 1)
+    expect { send_chunk(0, 3, resume_at: 1, worker_shutdown: shutdown) }.to raise_error(Temporalio::Error::ApplicationError) { |error|
+      expect(error).to have_attributes(type: SendPostBlastWorkflow::HANDED_BACK_ERROR_TYPE, non_retryable: true, details: [1])
     }
     expect(emailed).to be_empty
+  end
+
+  it "hands the chunk back when the shutdown's grace period ended and canceled it too" do
+    shutdown, shut_down = Temporalio::Cancellation.new
+    cancellation, cancel = Temporalio::Cancellation.new
+    [shut_down, cancel].each(&:call)
+
+    expect { send_chunk(0, 3, worker_shutdown: shutdown, cancellation:) }.to raise_error(Temporalio::Error::ApplicationError) {
+      expect(_1.type).to eq(SendPostBlastWorkflow::HANDED_BACK_ERROR_TYPE)
+    }
   end
 
   it "fails without retrying when the send list is gone" do

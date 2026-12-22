@@ -27,6 +27,11 @@ class AdmitPostBlastActivity < Temporalio::Activity::Definition
     def defer
       raise_ended("the large-blast slot stayed taken past its content window") if $redis.get(RedisKey.blast_quota_admitted(@blast.id)) == EXPIRED_QUOTA_DECISION
 
+      # Before drawing a time: a new draw can land past the content window and expire a blast whose
+      # earlier time is still good.
+      reserved = @blast.quota_deferred_until
+      return reserved.utc.iso8601 if reserved&.future?
+
       run_at = @recheck_at || SellerLargeBlastQuota.deferred_run_at
       if SellerLargeBlastQuota.past_content_window?(requested_at: @blast.requested_at, run_at:)
         raise_ended("the large-blast slot stayed taken past its content window") if expire_past_content_window

@@ -30,6 +30,9 @@ class SendPostBlastWorkflow < Temporalio::Workflow::Definition
   # newsletter retired, or the quota expired it. The workflow stops without retrying.
   ENDED_ERROR_TYPE = "PostBlastEnded"
 
+  # Raised by a chunk whose worker is shutting down, with the position it reached.
+  HANDED_BACK_ERROR_TYPE = "PostBlastChunkHandedBack"
+
   # All of a run's chunks are scheduled together, as the Sidekiq path enqueues every slice, so worker
   # slots set the pace. Below the server's limit of 2,000 pending activities per workflow, and small
   # enough that a run's history stays well inside its limits; a larger blast continues as new. Runs in
@@ -132,16 +135,19 @@ class SendPostBlastWorkflow < Temporalio::Workflow::Definition
     end
 
     # A chunk that fails after its retries leaves the others sending; the run fails at the end.
-    def send_chunk(index)
+    def send_chunk(index, resume_at = nil)
       offset = index * @chunk_size
       Temporalio::Workflow.execute_activity(
-        SEND_CHUNK_ACTIVITY, @blast_id, offset, [@chunk_size, @recipient_count - offset].min,
+        SEND_CHUNK_ACTIVITY, @blast_id, offset, [@chunk_size, @recipient_count - offset].min, resume_at,
         summary: "Chunk #{index + 1} of #{@chunk_count}", cancellation: @chunk_cancellation, task_queue: CHUNK_TASK_QUEUE,
         priority: Temporalio::Priority.new(priority_key: chunk_priority), **SEND_CHUNK_OPTIONS
       )
       @chunks_sent += 1
     rescue Temporalio::Error::ActivityError, Temporalio::Error::CanceledError => e
-      if ended?(e)
+      if failed_as?(e, HANDED_BACK_ERROR_TYPE) && !@chunk_cancellation.canceled?
+        resume_at = e.cause.details.first
+        retry
+      elsif ended?(e)
         @ended = true
         @cancel_chunks.call(reason: "the blast ended")
       elsif !@chunk_cancellation.canceled?
@@ -153,9 +159,11 @@ class SendPostBlastWorkflow < Temporalio::Workflow::Definition
       @recipient_count < SMALL_BLAST_RECIPIENTS ? SMALL_BLAST_PRIORITY : LARGE_BLAST_PRIORITY
     end
 
-    def ended?(error)
+    def ended?(error) = failed_as?(error, ENDED_ERROR_TYPE)
+
+    def failed_as?(error, type)
       cause = error.cause
-      cause.is_a?(Temporalio::Error::ApplicationError) && cause.type == ENDED_ERROR_TYPE
+      cause.is_a?(Temporalio::Error::ApplicationError) && cause.type == type
     end
 
     def end_blast

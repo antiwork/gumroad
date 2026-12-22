@@ -104,6 +104,10 @@ class PostEmailBlast < ApplicationRecord
     where(id:).lock.pick(:sender)
   end
 
+  def self.release_sender(id, sender)
+    where(id:, sender:).update_all(sender: nil, updated_at: Time.current)
+  end
+
   # Its post was deleted, unpublished, or had its emails turned off before the send finished, from
   # whichever copy of the job noticed first. A blast that never delivered gives back the day's
   # large-send slot it claimed; one that did, or may have, keeps it, because the slot was spent on real sends.

@@ -9,7 +9,7 @@ class SendPostBlastChunkActivity < Temporalio::Activity::Definition
   include PostBlastActivity
 
   HOLD_POLL_INTERVAL = 5 # seconds
-  # Outlasts the longest gap between renewals, one batch's revalidation or one provider call. A
+  # Outlasts the longest gap between renewals: resolving the filters, one batch's revalidation or one provider call. A
   # hard-killed attempt's claim holds its retry back until it lapses.
   CLAIM_TTL = 5.minutes
 
@@ -46,27 +46,29 @@ class SendPostBlastChunkActivity < Temporalio::Activity::Definition
 
   REPLICA_LAG_CHECK = ReplicaLagCheck.new
 
-  def execute(blast_id, offset, limit)
+  # `resume_at` is where an earlier activity for this chunk stopped when its worker shut down.
+  def execute(blast_id, offset, limit, resume_at = nil)
     find_blast(blast_id)
     ensure_sendable!
+    keep_send_state
     @context = Temporalio::Activity::Context.current
-    position = @context.info.heartbeat_details.first || offset
+    @position = @context.info.heartbeat_details.first || resume_at || offset
     chunk_end = offset + limit
 
-    TemporalHeartbeat.during(position) do |heartbeat|
+    TemporalHeartbeat.during(@position) do |heartbeat|
       with_chunk_claim(offset) do
-        while position < chunk_end
+        while @position < chunk_end
           renew_chunk_claim!
           hold_while_told_to
-          member_ids = $redis.lrange(send_list_key, position, [position + recipients_slice_size, chunk_end].min - 1)
-          raise Temporalio::Error::ApplicationError.new("Blast #{@blast.id} has no send list at #{position}", type: "PostBlastSendListMissing", non_retryable: true) if member_ids.empty?
+          member_ids = $redis.lrange(send_list_key, @position, [@position + recipients_slice_size, chunk_end].min - 1)
+          raise Temporalio::Error::ApplicationError.new("Blast #{@blast.id} has no send list at #{@position}", type: "PostBlastSendListMissing", non_retryable: true) if member_ids.empty?
 
           send_batch(member_ids.map(&:to_i))
           raise_ended("the seller's newsletter retired") if @stopped_for_retired_newsletter
 
-          position += member_ids.size
-          heartbeat.checkpoint(position)
-          next if position >= chunk_end
+          @position += member_ids.size
+          heartbeat.checkpoint(@position)
+          next if @position >= chunk_end
 
           recheck_sendable!
         end
@@ -79,12 +81,17 @@ class SendPostBlastChunkActivity < Temporalio::Activity::Definition
       # Resolved here rather than up front: an opened or not-clicked filter scans a Dynamo partition,
       # which mustn't outlast the heartbeat timeout or run while the chunk is told to hold.
       @filters ||= @post.audience_members_filter_params
+      renew_chunk_claim!
       @members = revalidate_snapshotted_members(member_ids)
+      renew_chunk_claim!
       # An email blanked since the load raises at the provider and fails the whole chunk (gumroad-private#2338).
       remove_members_without_email
       @blast.resend? ? remove_members_resent_already : remove_already_emailed_members
       send_members(@members)
     end
+
+    # On the primary: the attempt before this one may have recorded its last batch a moment ago.
+    def remove_already_emailed_members = with_primary_database { super }
 
     # Asks about this batch's emails only; the blast's whole set grows to its audience size.
     def remove_members_resent_already
@@ -116,8 +123,10 @@ class SendPostBlastChunkActivity < Temporalio::Activity::Definition
     end
 
     def recheck_sendable!
-      @blast.reload
-      @post.reload
+      with_primary_database do
+        @blast.reload
+        @post.reload
+      end
       ensure_sendable!
     end
 
@@ -149,22 +158,24 @@ class SendPostBlastChunkActivity < Temporalio::Activity::Definition
 
     def before_provider_call = renew_chunk_claim!
 
-    # Also where a canceled chunk stops short of its next provider call. A claim that lapsed with nobody
-    # else taking it is taken back.
+    # Also where a canceled chunk stops short of its next provider call. A lapsed claim is never taken
+    # back, even when free: another attempt may have held it, sent this batch and let go. The retry
+    # checks again who was sent.
     def renew_chunk_claim!
       stop_if_canceled!
       renewed = $redis.eval(RENEW_CHUNK_CLAIM_IF_HELD, keys: [@claim_key], argv: [@claim_token, CLAIM_TTL.to_i]).to_i == 1
-      return if renewed || claim_chunk
+      return if renewed
 
-      raise Temporalio::Error::ApplicationError.new("Blast #{@blast.id} lost #{@claim_key} to another attempt", type: "PostBlastChunkClaimLost")
+      raise Temporalio::Error::ApplicationError.new("Blast #{@blast.id} lost #{@claim_key}", type: "PostBlastChunkClaimLost")
     end
 
-    # A worker shutting down hands the rest of the chunk to another one straight away, rather than
-    # leaving it to the heartbeat timeout.
+    # A worker shutting down hands the rest of the chunk back to the workflow, which schedules it
+    # again. Failing the attempt instead would let deploys during a long pause use up its retries.
     def stop_if_canceled!
+      # Shutdown first: once its grace period ends, the SDK cancels the activity as well.
+      if @context.worker_shutdown_cancellation.canceled?
+        raise Temporalio::Error::ApplicationError.new("Worker shutting down", @position, type: SendPostBlastWorkflow::HANDED_BACK_ERROR_TYPE, non_retryable: true)
+      end
       raise Temporalio::Error::CanceledError, "Chunk canceled" if @context.cancellation.canceled?
-      return unless @context.worker_shutdown_cancellation.canceled?
-
-      raise Temporalio::Error::ApplicationError.new("Worker shutting down", type: "WorkerShutdown", next_retry_delay: 1)
     end
 end

@@ -22,6 +22,13 @@ describe PostBlastSender do
       expect(blast.reload.sender).to eq(PostEmailBlast::SIDEKIQ)
     end
 
+    it "enqueues inside the caller's transaction, giving the claim back when the enqueue fails" do
+      allow(SendPostBlastEmailsJob).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
+
+      expect { described_class.start(blast) }.to raise_error(RedisClient::CannotConnectError)
+      expect(blast.reload.sender).to be_nil
+    end
+
     context "for a seller with :temporal_post_blasts" do
       before { Feature.activate_user(:temporal_post_blasts, seller) }
 

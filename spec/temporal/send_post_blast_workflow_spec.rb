@@ -68,7 +68,7 @@ describe SendPostBlastWorkflow do
         @lock = Mutex.new
       end
 
-      def execute(_blast_id, offset, limit)
+      def execute(_blast_id, offset, limit, _resume_at = nil)
         context = Temporalio::Activity::Context.current
         if @hanging.include?(offset)
           until context.cancellation.canceled?
@@ -238,6 +238,25 @@ describe SendPostBlastWorkflow do
     end
     expect(chunk.sent).to contain_exactly([0, 1], [2, 1])
     expect(finish.calls).to eq(0)
+  end
+
+  it "schedules a chunk again from where it stopped each time a worker hands it back, past the retry limit" do
+    chunk = Class.new(Temporalio::Activity::Definition) do
+      activity_name SendPostBlastWorkflow::SEND_CHUNK_ACTIVITY
+      attr_reader :calls
+
+      def execute(_blast_id, offset, limit, resume_at = nil)
+        (@calls ||= []) << [offset, limit, resume_at]
+        return if @calls.size > SendPostBlastWorkflow::RETRY_POLICY.max_attempts + 1
+
+        raise Temporalio::Error::ApplicationError.new("shutting down", @calls.size, type: SendPostBlastWorkflow::HANDED_BACK_ERROR_TYPE, non_retryable: true)
+      end
+    end.new
+
+    result = with_worker(load: fake_load.new(plan(20, 20)), chunk:) { start(_1).result }
+
+    expect(result).to include("phase" => "sent", "chunks_sent" => 1, "chunks_failed" => 0)
+    expect(chunk.calls).to eq([[0, 20, nil]] + (1..11).map { [0, 20, _1] })
   end
 
   it "continues as new past a run's chunks, carrying where it got to" do

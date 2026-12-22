@@ -12,11 +12,12 @@ module PostBlastSender
   TEMPORAL_DOWN_FOR = 1.minute
 
   def start(blast)
+    # Inside the caller's transaction, so a failed enqueue rolls back the publish with it.
+    return start_on_sidekiq(blast) unless temporal?(blast.seller)
+
     # A workflow must not see the blast before its row commits; it claims the row first.
     ActiveRecord.after_all_transactions_commit do
-      next if temporal?(blast.seller) && start_workflow(blast)
-
-      SendPostBlastEmailsJob.perform_async(blast.id) if PostEmailBlast.claim_sender(blast.id, PostEmailBlast::SIDEKIQ) == PostEmailBlast::SIDEKIQ
+      start_on_sidekiq(blast) unless start_workflow(blast)
     end
   end
 
@@ -43,6 +44,19 @@ module PostBlastSender
   private
     def temporal?(seller)
       Feature.active?(:temporal_post_blasts, seller) && !$redis.exists?(RedisKey.temporal_down)
+    end
+
+    # A failed enqueue gives the claim back, so a blast with a sender always reached it and one
+    # without can be started again.
+    def start_on_sidekiq(blast)
+      return unless PostEmailBlast.claim_sender(blast.id, PostEmailBlast::SIDEKIQ) == PostEmailBlast::SIDEKIQ
+
+      begin
+        SendPostBlastEmailsJob.perform_async(blast.id)
+      rescue StandardError
+        PostEmailBlast.release_sender(blast.id, PostEmailBlast::SIDEKIQ)
+        raise
+      end
     end
 
     # Any failure here falls back to Sidekiq, and the sender claim keeps a workflow that the server

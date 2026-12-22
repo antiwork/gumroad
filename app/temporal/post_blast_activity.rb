@@ -16,9 +16,13 @@ module PostBlastActivity
   end
 
   private
+    # On the primary: a replica behind the sender claim would read as a blast Sidekiq sends, and the
+    # workflow would end without emailing anyone.
     def find_blast(blast_id)
-      @blast = PostEmailBlast.find(blast_id)
-      @post = @blast.post
+      with_primary_database do
+        @blast = PostEmailBlast.find(blast_id)
+        @post = @blast.post
+      end
     end
 
     # Ends the workflow's remaining work once the blast has nothing left to send, stopping the row the
@@ -40,5 +44,12 @@ module PostBlastActivity
 
     def send_list_key
       RedisKey.blast_send_list(@blast.id)
+    end
+
+    # The list and a resend's record of who it reached must outlive a long pause. An attempt lasts a
+    # day at most, so renewing them as each one starts is enough.
+    def keep_send_state
+      $redis.expire(send_list_key, PostBlastPreparation::AUDIENCE_SNAPSHOT_TTL.to_i)
+      $redis.expire(RedisKey.blast_sent_emails(@blast.id), PostBlastSending::BLAST_DEDUPE_TTL.to_i)
     end
 end
