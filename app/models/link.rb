@@ -674,22 +674,27 @@ class Link < ApplicationRecord
     return unless Feature.active?(:new_paypal_seller_deliverable_gate, user)
     return if user.paypal_connect_account.blank?
     return if native_type == NATIVE_TYPE_COFFEE
+    if is_bundle?
+      return if bundle_products.alive.exists?
+
+      return "Add a product to this bundle on the Content tab before you publish."
+    end
     return if community_chat_enabled? && communities.alive.exists?
+
     case ContentModeration::ModerateRecordService.new(self, :product).publish_deliverable_status
     when :present then return
-    when :unchecked then return "We couldn't check your files in time. Please try again."
+    when :unchecked then return "We couldn't verify your files. Check that the upload finished or add text on the Content tab, then try again."
     end
-    return "Add a product to this bundle on the Content tab before you publish." if is_bundle?
 
     MISSING_DELIVERABLE_MESSAGE
   end
 
   # The read-only checks publish! runs before it takes locks; the scheduler refuses to accept a
   # product that already fails them. Returns the seller-facing message or nil.
-  def publish_precheck_error(deliverable_error: publish_deliverable_error)
+  def publish_precheck_error(check_deliverable: true)
     return "To publish a product, we need you to have an email." if user.email.blank?
 
-    enforce_publish_gates!(deliverable_error:)
+    enforce_publish_gates!(check_deliverable:)
     nil
   rescue LinkInvalid => e
     TextScrubber.plain_text(e.message)
@@ -2136,13 +2141,16 @@ class Link < ApplicationRecord
       ProductPublishSchedule.cancel_pending!(id)
     end
 
-    def enforce_publish_gates!(skip_seller_plan_gate: false, deliverable_error: publish_deliverable_error)
+    def enforce_publish_gates!(skip_seller_plan_gate: false, check_deliverable: true)
       enforce_not_unpublished_by_admin!
       enforce_no_active_sales_hold!
       enforce_shipping_destinations_presence!
       enforce_user_email_confirmation!
       enforce_seller_plan! unless skip_seller_plan_gate
       enforce_merchant_account_exits_for_new_users!
+      return unless check_deliverable
+
+      deliverable_error = publish_deliverable_error
       return unless deliverable_error
 
       errors.add(:base, deliverable_error)

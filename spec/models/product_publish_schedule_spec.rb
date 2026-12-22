@@ -46,6 +46,26 @@ describe ProductPublishSchedule do
       expect { schedule!("2026-12-02T09:30") }.to raise_error(described_class::Invalid, "This product can't be scheduled.")
     end
 
+    it "checks for a sales hold before it checks storage" do
+      create(:product_sales_hold, product:)
+      expect(product).not_to receive(:publish_deliverable_error)
+
+      expect { schedule!("2026-12-02T09:30") }.to raise_error(described_class::Invalid)
+    end
+
+    it "rechecks the deliverable if the seller removes the file before publication" do
+      Feature.activate_user(:new_paypal_seller_deliverable_gate, seller)
+      create(:merchant_account_paypal, user: seller)
+      file = create(:product_file, link: product, analyze_completed: true)
+      schedule = schedule!("2026-12-02T09:30")
+      file.update!(deleted_at: Time.current)
+
+      schedule.run!(now: schedule.publish_at + 1.minute)
+
+      expect(product.reload).to be_draft
+      expect(schedule.reload).to have_attributes(status: "failed", failure_message: Link::MISSING_DELIVERABLE_MESSAGE)
+    end
+
     it "requires the lead time" do
       expect { schedule!("2026-12-01T04:03") }.to raise_error(described_class::Invalid, /at least 5 minutes/)
     end

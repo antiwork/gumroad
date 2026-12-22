@@ -52,15 +52,14 @@ class ProductPublishSchedule < ApplicationRecord
       publish_at = parse_local_time(local_time, seller)
       raise Invalid, "Choose a time at least #{MIN_LEAD_TIME.in_minutes.to_i} minutes from now." if publish_at < now + MIN_LEAD_TIME
 
-      reason = schedule_restriction(product)
+      # Check storage outside the lock. Publication checks it again when the schedule runs.
+      reason = schedule_restriction(product) || product.publish_precheck_error
       raise Invalid, reason if reason
 
-      # Storage checks can call S3. Keep them outside the row lock. Publication checks again.
-      deliverable_error = product.publish_deliverable_error
       transaction do
         # Serializes concurrent requests for one product; the unique index is the backstop.
         product.lock!
-        reason = schedule_restriction(product) || product.publish_precheck_error(deliverable_error:)
+        reason = schedule_restriction(product) || product.publish_precheck_error(check_deliverable: false)
         raise Invalid, reason if reason
 
         where(product_id: product.id, status: "failed").delete_all

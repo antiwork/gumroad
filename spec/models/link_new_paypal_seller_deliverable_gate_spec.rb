@@ -22,6 +22,13 @@ describe Link, "deliverable gate for new PayPal sellers" do
     expect(product.reload).to be_published
   end
 
+  it "rejects a sales hold before it checks storage" do
+    create(:product_sales_hold, product:)
+    expect(product).not_to receive(:publish_deliverable_error)
+
+    expect { product.publish! }.to raise_error(Link::LinkInvalid)
+  end
+
   it "holds the first publish of a paid product with nothing to deliver" do
     expect_held
   end
@@ -59,7 +66,7 @@ describe Link, "deliverable gate for new PayPal sellers" do
     create(:product_file, link: product, analyze_completed: false)
     expect_any_instance_of(ProductFile).not_to receive(:stored_file_present?)
 
-    expect { product.publish! }.to raise_error(Link::LinkInvalid, "We couldn't check your files in time. Please try again.")
+    expect { product.publish! }.to raise_error(Link::LinkInvalid, "We couldn't verify your files. Check that the upload finished or add text on the Content tab, then try again.")
     expect(product.reload).to be_draft
   end
 
@@ -143,6 +150,8 @@ describe Link, "deliverable gate for new PayPal sellers" do
 
     it "asks for products when the bundle is empty" do
       product.bundle_products.update_all(deleted_at: Time.current)
+      create(:product_file, link: product, analyze_completed: false)
+      expect_any_instance_of(ProductFile).not_to receive(:stored_file_present?)
 
       expect { product.reload.publish! }.to raise_error(Link::LinkInvalid, "Add a product to this bundle on the Content tab before you publish.")
       expect(product.reload).to be_draft
