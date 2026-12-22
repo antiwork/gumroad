@@ -27,13 +27,17 @@ function initHeroCoinParallax() {
     return start + (end - start) * factor;
   }
 
+  function positionCoin(coin) {
+    const combinedY = coin.currentMouseY + coin.scrollOffsetY;
+    coin.style.transform = `translate3d(${coin.currentMouseX}px, ${combinedY}px, 0)`;
+  }
+
   function animate() {
     coins.forEach((coin) => {
       coin.currentMouseX = lerp(coin.currentMouseX, coin.targetMouseX, 0.1);
       coin.currentMouseY = lerp(coin.currentMouseY, coin.targetMouseY, 0.1);
 
-      const combinedY = coin.currentMouseY + coin.scrollOffsetY;
-      coin.style.transform = `translate3d(${coin.currentMouseX}px, ${combinedY}px, 0)`;
+      positionCoin(coin);
     });
 
     animationFrameId = requestAnimationFrame(animate);
@@ -87,6 +91,8 @@ function initHeroCoinParallax() {
     coins.forEach((coin) => {
       const scrollIntensity = parseFloat(coin.dataset.scrollIntensity) || -0.05;
       coin.scrollOffsetY = scrollY * scrollIntensity;
+      // The observer needs the current position even while animation is paused.
+      if (animationFrameId === null) positionCoin(coin);
     });
   };
 
