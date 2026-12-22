@@ -43,7 +43,7 @@
     { question: "What should I tell my subscribers?",
       answer: "Tell them when renewals stop and how to subscribe again. Include the new link, the price, and the billing period. Check how much time each person has already paid for before you suggest a start date." },
     { question: "Will I pay more than on Lemon Squeezy?",
-      answer: "Usually, yes. Lemon Squeezy's base fee is 5% + $0.50, with extra fees on some payments. After $20,000 in monthly sales, eligible sellers pay Gumroad 5% + $0.50 on new direct sales, plus processing." },
+      answer: "Usually, yes. Gumroad charges 10% + $0.50 on direct sales, plus processing. Lemon Squeezy's base fee is 5% + $0.50, with extra fees on some payments. After $20,000 in monthly sales, eligible sellers pay Gumroad 5% + $0.50 on new direct sales, plus processing." },
     { question: "Can my buyers pay with PayPal?",
       answer: "Yes, if you connect your PayPal account. PayPal is not available to sellers in some countries." },
     { question: "Should I use Stripe Managed Payments instead?",
@@ -117,7 +117,7 @@
           <p class="mt-4 text-pretty text-lg">For each direct sale, plus card processing <span class="whitespace-nowrap">(2.9% + $0.30)</span> or PayPal fees. No monthly fee.</p>
         </div>
         <dl class="border-b border-black text-lg">
-          <% [["You sell", "$49.00"], ["Fees, paid by card", "$7.12"], ["You keep", "$41.88"]].each do |label, amount| %>
+          <% [["You sell", "$49.00"], ["Fees on a card sale", "$7.12"], ["You keep", "$41.88"]].each do |label, amount| %>
             <div class="flex items-baseline justify-between gap-4 border-t border-black py-3 last:font-medium">
               <dt><%= label %></dt>
               <dd class="tabular-nums"><%= amount %></dd>
