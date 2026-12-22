@@ -1,5 +1,10 @@
 <%
   days_left = (HomeController::LEMON_SQUEEZY_PAYMENTS_END_ON - Date.current).to_i
+  start_advice = if Date.current <= HomeController::LEMON_SQUEEZY_START_MOVE_BY
+    safe_join(["Lemon Squeezy recommends starting by ", tag.span("mid-January", class: "whitespace-nowrap")])
+  else
+    "start now"
+  end
   link_class = "underline underline-offset-4 hover:no-underline"
 
   steps = if @lemon_squeezy_import_available
@@ -34,7 +39,7 @@
 
   questions = [
     { question: "Can my app check a Gumroad license key?",
-      answer: safe_join(["Yes. Update your app to check keys with ", link_to("Gumroad's license API", help_center_article_path("76-license-keys"), class: link_class), ". Your Lemon Squeezy keys cannot be imported, so buyers need new ones."]) },
+      answer: safe_join(["Yes. Update your app to check keys with ", link_to("Gumroad's license API", help_center_article_path("76-license-keys"), class: link_class), ". Your Lemon Squeezy keys do not work with Gumroad, so buyers need new ones."]) },
     { question: "What should I tell my subscribers?",
       answer: "Tell them when renewals stop and how to subscribe again. Include the new link, the price, and the billing period. Check how much time each person has already paid for before you suggest a start date." },
     { question: "Will I pay more than on Lemon Squeezy?",
@@ -51,7 +56,7 @@
 <%= render layout: "home/alternatives/hero", locals: {
   eyebrow: "Move to Gumroad",
   title: "Lemon Squeezy is shutting down",
-  description: safe_join(["Payments and subscription renewals stop on ", tag.span("March 31, 2027", class: "whitespace-nowrap"), ". A move can take up to 8 weeks, so Lemon Squeezy recommends starting by ", tag.span("mid-January", class: "whitespace-nowrap"), "."]),
+  description: safe_join(["Payments and subscription renewals stop on ", tag.span("March 31, 2027", class: "whitespace-nowrap"), ". A move can take up to 8 weeks, so ", start_advice, "."]),
   points: ["No monthly fees", "File delivery included"],
   copy_color: "bg-yellow",
   scene_color: "bg-pink",
@@ -96,7 +101,7 @@
       <% end %>
     </ol>
     <div class="mt-14 flex flex-col gap-3 rounded border border-black bg-gray p-6 text-lg dark:border-white/35 dark:bg-dark-gray md:flex-row md:items-center md:justify-between md:gap-10 md:px-8">
-      <p class="max-w-2xl text-pretty"><strong class="font-medium">What we cannot import:</strong> customers, subscriptions, discount codes, and license keys. Your subscribers must subscribe again, and your software buyers need new keys.</p>
+      <p class="max-w-2xl text-pretty"><strong class="font-medium">What you cannot bring over:</strong> customers, subscriptions, discount codes, and license keys. Your subscribers must subscribe again, and your software buyers need new keys.</p>
       <%= link_to "Read Lemon Squeezy’s migration guide", "https://docs.lemonsqueezy.com/migration", class: "shrink-0 #{link_class}", rel: "noopener", target: "_blank" %>
     </div>
   </div>

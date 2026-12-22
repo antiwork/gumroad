@@ -215,11 +215,21 @@ describe HomeController do
 
     it "shows the payment deadline and links to the Lemon Squeezy migration guide" do
       Feature.activate(:alternative_pages)
-      get :alternative, params: { competitor: "lemon-squeezy" }
+
+      travel_to(Time.utc(2027, 1, 15, 12)) { get :alternative, params: { competitor: "lemon-squeezy" } }
 
       document = Nokogiri::HTML(response.body)
-      expect(document.at_css("h1").parent.text).to include("March 31, 2027", "mid-January")
+      expect(document.at_css("h1").parent.text).to include("March 31, 2027", "recommends starting by mid-January.")
       expect(document.at_css('a[href="https://docs.lemonsqueezy.com/migration"]')).to be_present
+    end
+
+    it "tells sellers to start now after the recommended start date" do
+      Feature.activate(:alternative_pages)
+
+      travel_to(Time.utc(2027, 1, 16, 12)) { get :alternative, params: { competitor: "lemon-squeezy" } }
+
+      expect(Nokogiri::HTML(response.body).at_css("h1").parent.text).to include("so start now.")
+      expect(response.body).not_to include("mid-January")
     end
 
     it "shows Gumroad's fee to Lemon Squeezy sellers without a comparison table" do
@@ -268,6 +278,20 @@ describe HomeController do
 
       document = Nokogiri::HTML(response.body)
       expect(document.at_css("#move").text).to include("create each product")
+      expect(document.at_css("#move").text).not_to match(/import/i)
+      expect(response.body).not_to include(lemon_squeezy_import_path)
+    end
+
+    it "follows the importer's own access rule when an admin impersonates a seller" do
+      admin = create(:admin_user)
+      seller = create(:user)
+      Feature.activate(:alternative_pages)
+      Feature.activate_user(:lemon_squeezy_import, seller)
+      sign_in admin
+      controller.impersonate_user(seller)
+
+      get :alternative, params: { competitor: "lemon-squeezy" }
+
       expect(response.body).not_to include(lemon_squeezy_import_path)
     end
 

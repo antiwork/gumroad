@@ -182,6 +182,7 @@ class HomeController < ApplicationController
   }.freeze
 
   LEMON_SQUEEZY_PAYMENTS_END_ON = Date.new(2027, 3, 31)
+  LEMON_SQUEEZY_START_MOVE_BY = Date.new(2027, 1, 15)
 
   def alternative
     e404 unless Feature.active?(:alternative_pages, logged_in_user)
@@ -197,8 +198,8 @@ class HomeController < ApplicationController
     set_meta_tag(property: "og:type", content: "website")
     set_meta_tag(property: "og:url", content: url)
     @prev_week_payout_usd = prev_week_payout_usd
-    # The page describes the importer only to visitors who can open it.
-    @lemon_squeezy_import_available = Feature.active?(:lemon_squeezy_import, logged_in_user)
+    # The page describes the importer only to visitors who can open it, so this uses current_user, as the importer does.
+    @lemon_squeezy_import_available = Feature.active?(:lemon_squeezy_import, current_user)
 
     render "home/alternatives/#{slug.underscore}"
   end
