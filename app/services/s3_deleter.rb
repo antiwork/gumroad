@@ -16,17 +16,19 @@ module S3Deleter
     )
   end
 
-  # Tries every batch before raising, so one refused key does not keep the rest of the keys in S3.
+  # Tries every batch before raising, so a refused key or a failed request does not keep the other
+  # batches' keys in S3.
   def self.delete!(keys)
     keys = keys.uniq
     s3 = client
-    errors = keys.each_slice(BATCH_SIZE).flat_map do |batch|
-      s3.delete_objects(bucket: S3_BUCKET, delete: { objects: batch.map { { key: _1 } }, quiet: true }).errors
+    failures = keys.each_slice(BATCH_SIZE).flat_map do |batch|
+      s3.delete_objects(bucket: S3_BUCKET, delete: { objects: batch.map { { key: _1 } }, quiet: true }).errors.map { [_1.key, _1.code] }
+    rescue Aws::Errors::ServiceError, Seahorse::Client::NetworkingError, Aws::Errors::MissingCredentialsError => e
+      batch.map { [_1, "#{e.class}: #{e.message}"] }
     end
-    return if errors.empty?
+    return if failures.empty?
 
-    raise Error, "S3 could not delete #{errors.size} of #{keys.size} objects, including #{errors.first.key}: #{errors.first.code}"
-  rescue Aws::Errors::ServiceError, Seahorse::Client::NetworkingError, Aws::Errors::MissingCredentialsError => e
-    raise Error, "S3 could not delete #{keys.size} objects: #{e.message}"
+    key, reason = failures.first
+    raise Error, "S3 could not delete #{failures.size} of #{keys.size} objects, including #{key}: #{reason}"
   end
 end

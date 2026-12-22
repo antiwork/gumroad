@@ -65,9 +65,11 @@ describe S3Deleter do
     expect(client.api_requests.size).to eq(2)
   end
 
-  it "raises its own error when the request fails" do
-    stub_client(delete_objects: "ServiceUnavailable")
+  it "tries every batch, then raises its own error when a request fails" do
+    stub_const("#{described_class}::BATCH_SIZE", 1)
+    client = stub_client(delete_objects: ["ServiceUnavailable", {}])
 
-    expect { described_class.delete!(keys) }.to raise_error(described_class::Error, /could not delete 2 objects/)
+    expect { described_class.delete!(keys) }.to raise_error(described_class::Error, /could not delete 1 of 2 objects, including #{keys.first}: Aws::S3::Errors::ServiceUnavailable/)
+    expect(client.api_requests.map { _1[:params][:delete][:objects] }).to eq(keys.map { [{ key: _1 }] })
   end
 end
