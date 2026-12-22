@@ -22,6 +22,7 @@ class Page < ApplicationRecord
   MAX_CUSTOM_HTML_LENGTH = 500_000
   MAX_CUSTOM_HTML_FIELDS = 5_000
   MAX_CARD_DESCRIPTION_BYTES = 1_000_000
+  FORM_FIELD_TAGS = %w[input textarea select].freeze
   FORM_FIELD_TOKEN_PATTERN = /<\s*(?:input|textarea|select)\b|\bcontenteditable\b|\brole\s*=\s*["']?textbox\b/i
   MAX_CONTENT_LENGTH = 500_000
   MAX_TITLE_LENGTH = 255
@@ -169,8 +170,14 @@ class Page < ApplicationRecord
       # static fields while removing the wrapper from caption adjacency.
       fragment.css("template").reverse_each { _1.replace(_1.children) }
       fragment.css("script, style, link").remove
-      labels = fragment.css("label[for]").group_by { _1["for"] }
-      nodes_by_id = fragment.css("[id]").group_by { _1["id"] }
+      labels = Hash.new { |hash, id| hash[id] = [] }
+      nodes_by_id = Hash.new { |hash, id| hash[id] = [] }
+      fields = []
+      fragment.xpath(".//*").each do |node|
+        labels[node["for"]] << node if node.name == "label" && node.attribute("for")
+        nodes_by_id[node["id"]] << node if node.attribute("id")
+        fields << node if FORM_FIELD_TAGS.include?(node.name) || node.attribute("contenteditable") || node["role"] == "textbox"
+      end
       description_bytes_left = MAX_CARD_DESCRIPTION_BYTES
       description_limit_exceeded = false
       match_cache = {}.compare_by_identity
@@ -188,9 +195,9 @@ class Page < ApplicationRecord
         end
       end
       label_match_by_id = {}
-      aria_match_by_value = {}
-      has_card_field = fragment.css("input, textarea, select, [contenteditable], [role='textbox']").any? do |field|
-        next false if !%w[input textarea select].include?(field.name) && field["contenteditable"].to_s.casecmp("false").zero? && field["role"] != "textbox"
+      aria_match_by_id = {}
+      has_card_field = fields.any? do |field|
+        next false if !FORM_FIELD_TAGS.include?(field.name) && field["contenteditable"].to_s.casecmp("false").zero? && field["role"] != "textbox"
 
         next true if %w[name id label aria-label placeholder autocomplete title].any? { card_description.call(field[_1]) }
 
@@ -201,13 +208,10 @@ class Page < ApplicationRecord
         end
 
         next true if %w[aria-labelledby aria-describedby].any? do |attribute|
-          references = field[attribute].to_s
-          next false if references.blank?
-
-          aria_match_by_value[references] = references.split.uniq.any? do |reference|
-            nodes_by_id.fetch(reference, []).any? { card_description.call(_1) }
-          end unless aria_match_by_value.key?(references)
-          aria_match_by_value[references]
+          field[attribute].to_s.split.uniq.any? do |reference|
+            aria_match_by_id[reference] = nodes_by_id.fetch(reference, []).any? { card_description.call(_1) } unless aria_match_by_id.key?(reference)
+            aria_match_by_id[reference]
+          end
         end
 
         ancestor_label = field.parent
