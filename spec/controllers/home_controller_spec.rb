@@ -256,6 +256,23 @@ describe HomeController do
 
       expect(response).to be_successful
       expect(response.body).not_to match(/\d+ days? left/)
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("header").text).to include("Payments and subscription renewals stop on March 31, 2027.")
+      expect(document.at_css("#faq").text).to include("Tell them when renewals stop")
+    end
+
+    it "helps sellers move after the payment deadline without telling them to prepare for it" do
+      Feature.activate(:alternative_pages)
+
+      travel_to(Time.utc(2027, 4, 1, 12)) { get :alternative, params: { competitor: "lemon-squeezy" } }
+
+      document = Nokogiri::HTML(response.body)
+      expect(controller.send(:page_title)).to eq("Move from Lemon Squeezy to Gumroad")
+      expect(document.at_css("h1").text).to include("Move from Lemon Squeezy to Gumroad")
+      expect(document.at_css("header").text).to include("Replace your old sales links")
+      expect(document.at_css("#faq").text).to include("Tell them when renewals stopped")
+      expect(document.text).not_to match(/shutting down|start now|mid-January|days? left|will not extend|stops processing payments/i)
+      expect(document.at_css("#move").text).to include("create each product")
     end
 
     it "describes the importer when the visitor can use it" do
@@ -334,7 +351,7 @@ describe HomeController do
           before { Feature.activate(:alternative_pages) }
 
           it "renders the page with its meta tags and a link to sign up" do
-            get :alternative, params: { competitor: slug }
+            travel_to(Time.utc(2027, 1, 15, 12)) { get :alternative, params: { competitor: slug } }
 
             expect(response).to be_successful
             expect(response).to render_template("home/alternatives/#{slug.underscore}")

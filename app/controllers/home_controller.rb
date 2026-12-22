@@ -183,12 +183,20 @@ class HomeController < ApplicationController
 
   LEMON_SQUEEZY_PAYMENTS_END_ON = Date.new(2027, 3, 31)
   LEMON_SQUEEZY_START_MOVE_BY = Date.new(2027, 1, 15)
+  LEMON_SQUEEZY_AFTER_DEADLINE = {
+    title: "Move from Lemon Squeezy to Gumroad",
+    description: "Set up your products on Gumroad. Replace your old sales links and show subscribers how to sign up again.",
+  }.freeze
 
   def alternative
     e404 unless Feature.active?(:alternative_pages, logged_in_user)
 
     slug = params[:competitor]
     alternative = ALTERNATIVES.fetch(slug)
+    if slug == "lemon-squeezy"
+      @days_until_payments_end = (LEMON_SQUEEZY_PAYMENTS_END_ON - Date.current).to_i
+      alternative = LEMON_SQUEEZY_AFTER_DEADLINE if @days_until_payments_end.negative?
+    end
     url = alternative_url(competitor: slug)
     set_meta_tag(title: alternative[:title])
     set_meta_tag(name: "description", content: alternative[:description])

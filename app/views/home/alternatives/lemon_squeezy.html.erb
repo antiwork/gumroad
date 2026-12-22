@@ -1,9 +1,20 @@
 <%
-  days_left = (HomeController::LEMON_SQUEEZY_PAYMENTS_END_ON - Date.current).to_i
-  start_advice = if Date.current <= HomeController::LEMON_SQUEEZY_START_MOVE_BY
-    safe_join(["Lemon Squeezy recommends starting by ", tag.span("mid-January", class: "whitespace-nowrap")])
+  after_deadline = @days_until_payments_end.negative?
+  if after_deadline
+    title = HomeController::LEMON_SQUEEZY_AFTER_DEADLINE.fetch(:title)
+    description = HomeController::LEMON_SQUEEZY_AFTER_DEADLINE.fetch(:description)
+    subscriber_advice = "Tell them when renewals stopped and how to subscribe again."
   else
-    "start now"
+    title = "Lemon Squeezy is shutting down"
+    deadline = safe_join(["Payments and subscription renewals stop on ", tag.span("March 31, 2027", class: "whitespace-nowrap"), "."])
+    description = if @days_until_payments_end.zero?
+      deadline
+    elsif Date.current <= HomeController::LEMON_SQUEEZY_START_MOVE_BY
+      safe_join([deadline, " A move can take up to 8 weeks, so Lemon Squeezy recommends starting by ", tag.span("mid-January", class: "whitespace-nowrap"), "."])
+    else
+      safe_join([deadline, " A move can take up to 8 weeks, so start now."])
+    end
+    subscriber_advice = "Tell them when renewals stop and how to subscribe again."
   end
   link_class = "underline underline-offset-4 hover:no-underline"
 
@@ -41,22 +52,26 @@
     { question: "Can my app check a Gumroad license key?",
       answer: safe_join(["Yes. Update your app to check keys with ", link_to("Gumroad's license API", help_center_article_path("76-license-keys"), class: link_class), ". Your Lemon Squeezy keys do not work with Gumroad, so buyers need new ones."]) },
     { question: "What should I tell my subscribers?",
-      answer: "Tell them when renewals stop and how to subscribe again. Include the new link, the price, and the billing period. Check how much time each person has already paid for before you suggest a start date." },
+      answer: "#{subscriber_advice} Include the new link, the price, and the billing period. Check how much time each person has already paid for before you suggest a start date." },
     { question: "Will I pay more than on Lemon Squeezy?",
       answer: "Usually, yes. Gumroad charges 10% + $0.50 on direct sales, plus processing. After $20,000 in monthly sales, the standard fee drops to 5% + $0.50 on new direct sales. If you have a custom fee, it still applies. Lemon Squeezy's base fee is 5% + $0.50, with extra fees on some payments." },
     { question: "Can my buyers pay with PayPal?",
       answer: "Yes, if you connect your PayPal account. PayPal is not available to sellers in some countries." },
-    { question: "Should I use Stripe Managed Payments instead?",
-      answer: "Look at it first if most of your income is subscriptions. Lemon Squeezy can move most card subscriptions there, and the fee is lower. It does not deliver files or license keys, so you build that yourself or connect another service. It does not support PayPal." },
-    { question: "Can I get more time after March 31, 2027?",
-      answer: "No. Lemon Squeezy says it will not extend the deadline." }
   ]
+  unless after_deadline
+    questions.concat([
+      { question: "Should I use Stripe Managed Payments instead?",
+        answer: "Look at it first if most of your income is subscriptions. Lemon Squeezy can move most card subscriptions there, and the fee is lower. It does not deliver files or license keys, so you build that yourself or connect another service. It does not support PayPal." },
+      { question: "Can I get more time after March 31, 2027?",
+        answer: "No. Lemon Squeezy says it will not extend the deadline." }
+    ])
+  end
 %>
 
 <%= render layout: "home/alternatives/hero", locals: {
-  eyebrow: "Move to Gumroad",
-  title: "Lemon Squeezy is shutting down",
-  description: safe_join(["Payments and subscription renewals stop on ", tag.span("March 31, 2027", class: "whitespace-nowrap"), ". A move can take up to 8 weeks, so ", start_advice, "."]),
+  eyebrow: after_deadline ? "Sell on Gumroad" : "Move to Gumroad",
+  title: title,
+  description: description,
   points: ["No monthly fees", "File delivery included"],
   copy_color: "bg-yellow",
   scene_color: "bg-pink",
@@ -67,7 +82,7 @@
       <div class="overflow-hidden rounded-[2.5cqw] border border-black bg-white shadow-[1.6cqw_1.6cqw_0_#000]">
         <div class="bg-black py-[2.2cqw] text-center text-[4.6cqw] leading-tight text-white">March 2027</div>
         <div class="pb-[1cqw] pt-[3cqw] text-center text-[34cqw] font-medium leading-[0.85] tracking-tighter">31</div>
-        <div class="mx-[4cqw] border-t border-black py-[3cqw] text-center text-[3.8cqw] leading-tight">Lemon Squeezy stops processing payments</div>
+        <div class="mx-[4cqw] border-t border-black py-[3cqw] text-center text-[3.8cqw] leading-tight">Lemon Squeezy payment deadline</div>
       </div>
     </div>
     <div class="hero-coin absolute right-[5%] top-0 w-[33%]" data-parallax-intensity="-0.012" data-scroll-intensity="-0.02">
@@ -80,8 +95,8 @@
         <%= render "home/alternatives/scene_product", image: "discover/software.svg", color: "bg-green", title: "Mac app", price: "$49" %>
       </div>
     </div>
-    <% if days_left.positive? %>
-      <div class="absolute bottom-[6%] left-[8%] rotate-3 rounded-full border border-black bg-yellow px-[4cqw] py-[1.8cqw] text-[5cqw] font-medium leading-tight tabular-nums shadow-[0.8cqw_0.8cqw_0_#000]"><%= pluralize(days_left, "day") %> left</div>
+    <% if @days_until_payments_end.positive? %>
+      <div class="absolute bottom-[6%] left-[8%] rotate-3 rounded-full border border-black bg-yellow px-[4cqw] py-[1.8cqw] text-[5cqw] font-medium leading-tight tabular-nums shadow-[0.8cqw_0.8cqw_0_#000]"><%= pluralize(@days_until_payments_end, "day") %> left</div>
     <% end %>
   </div>
 <% end %>
