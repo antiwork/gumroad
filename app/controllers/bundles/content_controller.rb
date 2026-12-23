@@ -54,7 +54,12 @@ class Bundles::ContentController < Bundles::BaseController
     if @bundle.is_bundle? && (@bundle.has_outdated_purchases? || (include_earlier && @bundle.pre_bundle_purchases.exists?))
       @bundle.update!(has_outdated_purchases: false) if @bundle.has_outdated_purchases?
       UpdateBundlePurchasesContentJob.perform_async(@bundle.id, include_earlier)
-      redirect_to edit_bundle_content_path(@bundle.external_id), notice: "Queued an update to the content of all outdated purchases.", status: :see_other
+      notice = if include_earlier
+        "We queued the update for earlier customers. You may still see the access notice until the update finishes."
+      else
+        "Queued an update to the content of all outdated purchases."
+      end
+      redirect_to edit_bundle_content_path(@bundle.external_id), notice:, status: :see_other
     else
       redirect_to edit_bundle_content_path(@bundle.external_id), alert: "This bundle has no purchases with outdated content."
     end

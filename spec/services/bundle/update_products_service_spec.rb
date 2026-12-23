@@ -69,12 +69,16 @@ describe Bundle::UpdateProductsService do
         expect(bundle.reload.has_outdated_purchases).to eq(true)
       end
 
-      it "flags the bundle when the only purchase was made before it became a bundle" do
+      it "offers only the earlier buyers after conversion and a new bundle sale" do
         create(:purchase, link: bundle, created_at: 1.year.ago)
 
         described_class.new(bundle:, products:).perform
+        sale = create(:purchase, link: bundle, is_bundle_purchase: true)
+        sale.create_artifacts_and_send_receipt!
 
-        expect(bundle.reload.has_outdated_purchases).to eq(true)
+        expect(sale.product_purchases.pluck(:link_id)).to eq([replacement_product.id])
+        expect(BundlePresenter.new(bundle: bundle.reload).edit_content_props)
+          .to include(has_outdated_purchases: true, has_bundle_purchases: false, has_pre_bundle_purchases: true)
       end
 
       it "does not flag the bundle when its only bundle purchase was refunded" do
