@@ -8,14 +8,22 @@ class Api::V2::PayoutsController < Api::V2::BaseController
   RESULTS_PER_PAGE = 10
 
   def index
+    before = params[:before]
+    unless before.nil? || before.is_a?(String)
+      return error_400("Invalid date format provided in field 'before'. Dates must be in the format YYYY-MM-DD.")
+    end
     begin
-      end_date = Date.strptime(params[:before], "%Y-%m-%d") if params[:before]
+      end_date = Date.strptime(before, "%Y-%m-%d") if before
     rescue ArgumentError
       return error_400("Invalid date format provided in field 'before'. Dates must be in the format YYYY-MM-DD.")
     end
 
+    after = params[:after]
+    unless after.nil? || after.is_a?(String)
+      return error_400("Invalid date format provided in field 'after'. Dates must be in the format YYYY-MM-DD.")
+    end
     begin
-      start_date = Date.strptime(params[:after], "%Y-%m-%d") if params[:after]
+      start_date = Date.strptime(after, "%Y-%m-%d") if after
     rescue ArgumentError
       return error_400("Invalid date format provided in field 'after'. Dates must be in the format YYYY-MM-DD.")
     end

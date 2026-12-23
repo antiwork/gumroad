@@ -154,6 +154,10 @@ class Api::V2::BaseController < ApplicationController
     end
 
     def decode_page_key(string)
+      # Callers check `params[:page_key].present?` first, so a repeated or nested `page_key`
+      # (Array or ActionController::Parameters) reaches here; answer it like any malformed key.
+      raise ArgumentError unless string.is_a?(String)
+
       date_string, obfuscated_id = string.split("-")
       last_record_obfuscated_id = obfuscated_id.to_i
       raise ArgumentError if last_record_obfuscated_id == 0
