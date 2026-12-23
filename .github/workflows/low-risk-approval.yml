@@ -1,0 +1,131 @@
+name: Low-risk approval
+
+# Approves a very low risk pull request by the agent account, so the ruleset's one approval does not
+# need a person. bin/low-risk-approval decides, from .github/low-risk-approval.json; both are read
+# from main, so a pull request cannot change the rules that judge it. Nothing here checks out or runs
+# pull request code: every trigger below runs main's copy of this file.
+#
+# OFF until a person sets the repository variable LOW_RISK_APPROVAL to `on`. Until then the
+# `low-risk/approval` status only says what would have happened. Any other value turns it off again.
+#
+# The approving review comes from a separate GitHub App. Its key is in the `low-risk-approval`
+# environment, which must allow only the main branch: that is what stops a workflow pushed to another
+# branch from approving. For the same reason, keep "Allow GitHub Actions to create and approve pull
+# requests" off.
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize, ready_for_review, converted_to_draft, assigned, unassigned, labeled, unlabeled, review_requested, review_request_removed]
+  workflow_run:
+    workflows: ["Tests"]
+    types: [completed]
+  check_run:
+    types: [completed]
+  schedule:
+    - cron: "0 14 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: >-
+      (github.event_name == 'pull_request_target' && github.event.pull_request.user.login == 'gumclaw') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch != 'main') ||
+      (github.event_name == 'check_run' && github.event.check_run.name == 'Claude Code Review')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: read
+      issues: read
+      pull-requests: write # to withdraw an approval that no longer holds
+      statuses: write
+    outputs:
+      eligible: ${{ steps.check.outputs.eligible }}
+      number: ${{ steps.check.outputs.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            bin
+            .github
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOW_RISK_APPROVAL: ${{ vars.LOW_RISK_APPROVAL }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -n "$PR_NUMBER" ]; then
+            bin/low-risk-approval check --pr "$PR_NUMBER"
+          else
+            bin/low-risk-approval check --commit "$SHA"
+          fi
+
+  approve:
+    needs: check
+    if: needs.check.outputs.eligible == 'true' && vars.LOW_RISK_APPROVAL == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One at a time, so that two runs cannot both take the last place under the daily limit.
+    concurrency:
+      group: low-risk-approve
+      queue: max
+    environment:
+      name: low-risk-approval
+      deployment: false
+    permissions:
+      contents: read
+      checks: read
+      issues: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            bin
+            .github
+      - id: approver
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.LOW_RISK_APP_ID }}
+          private-key: ${{ secrets.LOW_RISK_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      # Everything is read and decided again here: the pull request may have changed since `check`.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVER_TOKEN: ${{ steps.approver.outputs.token }}
+          LOW_RISK_APPROVAL: ${{ vars.LOW_RISK_APPROVAL }}
+          PR_NUMBER: ${{ needs.check.outputs.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bin/low-risk-approval approve --pr "$PR_NUMBER"
+
+  # The daily list, in this run's summary: Actions > Low-risk approval > the scheduled run.
+  daily:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            bin
+            .github
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bin/low-risk-approval daily | tee -a "$GITHUB_STEP_SUMMARY"
