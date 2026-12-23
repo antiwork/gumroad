@@ -1857,6 +1857,12 @@ describe SettingsPresenter do
       it "returns the payout threshold" do
         expect(presenter.payments_props[:payout_threshold_cents]).to eq(5000)
       end
+
+      it "returns a number when the stored threshold is a string" do
+        seller.update!(payout_threshold_cents: "5000")
+
+        expect(presenter.payments_props[:payout_threshold_cents]).to eq(5000)
+      end
     end
 
     context "when the seller's country has a local payout minimum" do

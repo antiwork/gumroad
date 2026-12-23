@@ -61,6 +61,23 @@ describe("Payments Settings Scenario", type: :system, js: true) do
       expect(User.find(user.id).minimum_payout_amount_cents).to eq(25_00)
     end
 
+    it "keeps a chosen threshold when the seller saves another setting while local minimums are off" do
+      Redis::Namespace.new(:currencies, redis: $redis).set("INR", "92.82")
+      user.update!(payment_address: "seller@example.com", payout_threshold_cents: 12_00, payout_threshold_chosen_by_seller: true)
+      create(:user_compliance_info, user:, country: "India", state: "Karnataka", zip_code: "560001")
+
+      visit settings_payments_path
+      expect(page).to have_field("Minimum payout threshold", with: "12")
+      select "Monthly", from: "Schedule"
+      click_on "Update settings"
+      expect(page).to have_alert(text: "Thanks! You're all set.")
+      expect(user.reload.payout_frequency).to eq("monthly")
+      expect(user.minimum_payout_amount_cents).to eq(100_00)
+
+      Feature.activate_user(:local_payout_minimums, user)
+      expect(User.find(user.id).minimum_payout_amount_cents).to eq(12_00)
+    end
+
     it "renders Payments tab navigation" do
       visit settings_payments_path
 

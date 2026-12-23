@@ -446,20 +446,19 @@ describe("stale payout threshold below the platform minimum", () => {
     expect(screen.queryByText(/Until you enter a higher amount/u)).toBeNull();
   });
 
-  it("still raises the value when the seller retypes the stale amount", () => {
+  it("leaves the stored value out when the seller retypes the same amount", () => {
     mocks.usePage.mockReturnValue({ props: { ...pageProps(), ...stale } });
     render(<PaymentsPage />);
 
+    fireEvent.change(thresholdField(), { target: { value: "50" } });
     fireEvent.change(thresholdField(), { target: { value: "10" } });
     save();
 
-    expect(mocks.put).toHaveBeenCalledWith(
-      "/settings_payments",
-      expect.objectContaining({ payout_threshold_cents: 10_000 }),
-    );
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(mocks.put.mock.calls[0]?.[1]).not.toHaveProperty("payout_threshold_cents");
   });
 
-  it("raises the untouched stale value to the minimum when saving another change", () => {
+  it("leaves the untouched stale value out when saving another change", () => {
     mocks.usePage.mockReturnValue({ props: { ...pageProps(), ...stale, payout_frequency_daily_supported: true } });
     render(<PaymentsPage />);
 
@@ -468,7 +467,21 @@ describe("stale payout threshold below the platform minimum", () => {
 
     expect(mocks.put).toHaveBeenCalledWith(
       "/settings_payments",
-      expect.objectContaining({ payout_frequency: "daily", payout_threshold_cents: 10_000 }),
+      expect.objectContaining({ payout_frequency: "daily" }),
+    );
+    expect(mocks.put.mock.calls[0]?.[1]).not.toHaveProperty("payout_threshold_cents");
+  });
+
+  it("submits a threshold the seller raises to the minimum", () => {
+    mocks.usePage.mockReturnValue({ props: { ...pageProps(), ...stale } });
+    render(<PaymentsPage />);
+
+    fireEvent.change(thresholdField(), { target: { value: "100" } });
+    save();
+
+    expect(mocks.put).toHaveBeenCalledWith(
+      "/settings_payments",
+      expect.objectContaining({ payout_threshold_cents: 10_000 }),
     );
   });
 

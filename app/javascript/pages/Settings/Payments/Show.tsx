@@ -1331,8 +1331,6 @@ export default function PaymentsPage() {
   const formattedMinimumPayoutThreshold =
     props.formatted_minimum_payout_threshold ??
     formatPriceCentsWithCurrencySymbol("usd", props.minimum_payout_threshold_cents, { symbolFormat: "long" });
-  // Exchange rates can move the minimum across a seller's chosen threshold between saves.
-  const keepLocalThreshold = props.formatted_minimum_payout_threshold != null && !payoutThresholdEdited;
 
   // Sending the Connect email on an unrelated save would pin it as the payout address.
   const paypalEmailAddress = form.data.payment_address ?? props.paypal_connect_email;
@@ -1421,13 +1419,9 @@ export default function PaymentsPage() {
         disable_buyer_currency_rounding: data.disable_buyer_currency_rounding,
       };
 
-      if (!keepLocalThreshold) {
-        // A raised platform minimum must not prevent an unrelated save.
-        transformed.payout_threshold_cents =
-          !payoutThresholdEdited && payoutThresholdBelowMinimum
-            ? props.minimum_payout_threshold_cents
-            : data.payout_threshold_cents;
-      }
+      // The minimum can move above a stored threshold. Submitting an untouched one would fail the save
+      // or replace the seller's choice.
+      if (payoutThresholdEdited) transformed.payout_threshold_cents = data.payout_threshold_cents;
 
       if (selectedPayoutMethod === "bank") {
         transformed.bank_account = data.bank_account;
