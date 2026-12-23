@@ -107,6 +107,56 @@ describe UpdateBundlePurchasesContentJob do
         expect(BundlePresenter.new(bundle: bundle.reload).edit_content_props).to include(has_pre_bundle_purchases: true)
       end
 
+      it "tells the seller who was skipped and why until the update reaches them" do
+        no_address_purchase = early_purchase
+        invalid_purchase = create(:purchase, link: bundle, created_at: 4.years.ago)
+        invalid_purchase.update_columns(email: "not-an-email", purchaser_id: nil)
+        account_purchase = create(:purchase, link: bundle, purchaser: create(:user), created_at: 4.years.ago)
+        account_purchase.update_columns(email: "also-not-an-email")
+        physical_bundle_product = create(:bundle_product, bundle:, product: create(:physical_product, user: seller), created_at: 2.years.ago)
+        skipped = -> { BundlePresenter.new(bundle: Link.find(bundle.id)).edit_content_props(pundit_user: SellerContext.new(user: seller, seller:))[:skipped_buyers].call }
+        expect(skipped.call).to be_nil
+
+        expect { described_class.new.perform(bundle.id, true) }.to raise_error(ActiveRecord::RecordInvalid)
+
+        expect(skipped.call).to eq(
+          count: 3,
+          groups: [
+            { reason: "shipping", count: 1, buyers: [{ id: no_address_purchase.external_id, label: buyer.email }] },
+            { reason: "email", count: 1, buyers: [{ id: invalid_purchase.external_id, label: "not-an-email" }] },
+            { reason: "account_email", count: 1, buyers: [{ id: account_purchase.external_id, label: "also-not-an-email" }] },
+          ]
+        )
+
+        physical_bundle_product.mark_deleted!
+        described_class.new.perform(bundle.id, true)
+
+        expect(skipped.call).to include(count: 2, groups: [include(reason: "email"), include(reason: "account_email")])
+
+        [invalid_purchase, account_purchase].each { _1.update_columns(email: "buyer@example.com") }
+        described_class.new.perform(bundle.id, true)
+
+        expect(skipped.call).to be_nil
+      end
+
+      it "reports a skipped gift once: for its recipient, or for its sender when only the sender was skipped" do
+        skipped = -> { BundlePresenter.new(bundle: Link.find(bundle.id)).edit_content_props(pundit_user: SellerContext.new(user: seller, seller:))[:skipped_buyers].call }
+        gift = create(:gift, link: bundle, giftee_email: "giftee@example.com")
+        gifter_purchase = create(:purchase, link: bundle, is_gift_sender_purchase: true, created_at: 3.years.ago)
+        giftee_purchase = create(:purchase, link: bundle, is_gift_receiver_purchase: true, purchase_state: "gift_receiver_purchase_successful", created_at: 3.years.ago)
+        gift.update!(gifter_purchase:, giftee_purchase:)
+        [gifter_purchase, giftee_purchase].each { _1.update_columns(email: "not-an-email") }
+
+        described_class.new.perform(bundle.id, true)
+        expect(skipped.call).to eq(count: 1, groups: [{ reason: "email", count: 1, buyers: [{ id: giftee_purchase.external_id, label: "not-an-email" }] }])
+
+        giftee_purchase.update_columns(email: "giftee@example.com")
+        gifter_purchase.update_columns(email: nil, purchaser_id: create(:user).id)
+        described_class.new.perform(bundle.id, true)
+        expect(giftee_purchase.reload.product_purchases).to be_present
+        expect(skipped.call).to eq(count: 1, groups: [{ reason: "account_email", count: 1, buyers: [{ id: gifter_purchase.external_id, label: "No email address (gift sender)" }] }])
+      end
+
       it "leaves it alone unless the seller includes it" do
         described_class.new.perform(bundle.id)
 

@@ -4,7 +4,10 @@ import * as React from "react";
 
 import { cast } from "$app/utils/cast";
 
-import { BundleContentUpdatedStatus } from "$app/components/BundleEdit/ContentTab/BundleContentUpdatedStatus";
+import {
+  BundleContentUpdatedStatus,
+  type SkippedBuyers,
+} from "$app/components/BundleEdit/ContentTab/BundleContentUpdatedStatus";
 import { BundleProductItem } from "$app/components/BundleEdit/ContentTab/BundleProductItem";
 import { BundleProductSelector } from "$app/components/BundleEdit/ContentTab/BundleProductSelector";
 import { BundleEditLayout, useProductUrl } from "$app/components/BundleEdit/Layout";
@@ -39,6 +42,7 @@ type ContentPageProps = {
   has_outdated_purchases: boolean;
   has_bundle_purchases: boolean;
   has_pre_bundle_purchases: boolean;
+  skipped_buyers: SkippedBuyers | null;
   search_data?: {
     products: BundleProduct[];
     has_more: boolean;
@@ -64,6 +68,7 @@ export default function BundlesContentEdit() {
     has_outdated_purchases,
     has_bundle_purchases,
     has_pre_bundle_purchases,
+    skipped_buyers,
     search_data: initialSearchData,
   } = props;
 
@@ -236,6 +241,7 @@ export default function BundlesContentEdit() {
               id={id}
               hasBundlePurchases={has_bundle_purchases}
               hasPreBundlePurchases={has_pre_bundle_purchases}
+              skippedBuyers={skipped_buyers}
             />
           ) : null}
           {isSelecting ? (
