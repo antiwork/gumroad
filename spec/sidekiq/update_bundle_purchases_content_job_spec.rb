@@ -66,6 +66,23 @@ describe UpdateBundlePurchasesContentJob do
         BundleProduct.where(bundle:).update_all(created_at: 2.years.ago)
       end
 
+      it "skips early and existing buyers whose access the seller revoked" do
+        early_purchase.update!(is_access_revoked: true)
+        outdated_purchase.update!(is_access_revoked: true)
+
+        expect { described_class.new.perform(bundle.id, true) }.not_to change { outdated_purchase.product_purchases.reload.count }
+        expect(early_purchase.reload.is_bundle_purchase?).to be(false)
+        expect(early_purchase.product_purchases).to be_empty
+      end
+
+      it "does not convert buyers if the seller removes all products before the job runs" do
+        bundle.bundle_products.update_all(deleted_at: Time.current)
+
+        described_class.new.perform(bundle.id, true)
+
+        expect(early_purchase.reload.is_bundle_purchase?).to be(false)
+      end
+
       it "leaves it alone unless the seller includes it" do
         described_class.new.perform(bundle.id)
 

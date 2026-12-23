@@ -152,6 +152,14 @@ describe BundlePresenter do
       expect(props).not_to include(:currency_type, :thumbnail, :taxonomies, :refund_policies)
     end
 
+    it "still offers earlier buyers when the bundle purchases are current" do
+      create(:purchase, link: bundle, created_at: 1.year.ago)
+      create(:purchase, link: bundle, is_bundle_purchase: true)
+      bundle.update!(has_outdated_purchases: false)
+
+      expect(described_class.new(bundle:).edit_content_props).to include(has_outdated_purchases: true, has_bundle_purchases: false, has_pre_bundle_purchases: true)
+    end
+
     context "when the bundle is flagged as having outdated purchases" do
       before { bundle.update!(has_outdated_purchases: true) }
 

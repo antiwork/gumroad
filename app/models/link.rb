@@ -792,8 +792,11 @@ class Link < ApplicationRecord
   # seller includes them in an update. A recurring charge never carries the bundle flag, so it says
   # nothing about when the buyer bought. The date keeps out a new bundle sale that is not flagged yet.
   def pre_bundle_purchases
+    first_product_added_at = bundle_products.minimum(:created_at)
+    return sales.none unless first_product_added_at && bundle_products.alive.exists?
+
     with_bundle_content_access(sales.not_is_bundle_purchase.not_is_bundle_product_purchase.not_subscription_or_original_purchase)
-      .where(created_at: ...(bundle_products.minimum(:created_at) || Time.current).change(usec: 0))
+      .where(created_at: ...first_product_added_at.change(usec: 0))
   end
 
   def publishable?
@@ -2269,7 +2272,7 @@ class Link < ApplicationRecord
 
   private
     def with_bundle_content_access(purchases)
-      purchases.successful_gift_or_nongift.not_chargedback_or_chargedback_reversed.not_fully_refunded
+      purchases.successful_gift_or_nongift.not_chargedback_or_chargedback_reversed.not_fully_refunded.not_is_access_revoked
     end
 
     # Seller before product, the order publish! and the permalink claim take them in. `seller` is the

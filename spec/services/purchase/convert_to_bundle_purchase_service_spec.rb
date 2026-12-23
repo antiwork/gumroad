@@ -13,6 +13,7 @@ describe Purchase::ConvertToBundlePurchaseService do
   end
 
   it "keeps the rest of the purchase as it was" do
+    freeze_time
     before = purchase.reload.attributes.except("is_bundle_purchase", "flags")
 
     described_class.new(purchase).perform
@@ -27,6 +28,14 @@ describe Purchase::ConvertToBundlePurchaseService do
     described_class.new(purchase).perform
 
     expect(purchase.reload.is_bundle_purchase).to eq(true)
+  end
+
+  it "rechecks access after it locks the purchase" do
+    Purchase.find(purchase.id).update!(is_access_revoked: true)
+
+    described_class.new(purchase).perform
+
+    expect(purchase.reload.is_bundle_purchase?).to be(false)
   end
 
   it "leaves a refunded purchase alone" do

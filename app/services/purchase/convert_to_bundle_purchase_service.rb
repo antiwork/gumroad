@@ -9,7 +9,7 @@ class Purchase::ConvertToBundlePurchaseService
 
   def perform
     @purchase.with_lock do
-      next if @purchase.stripe_refunded? || @purchase.chargedback_not_reversed?
+      next if @purchase.is_bundle_purchase? || @purchase.is_access_revoked? || @purchase.stripe_refunded? || @purchase.chargedback_not_reversed?
 
       @purchase.is_bundle_purchase = true
       # An old purchase may not pass validations that were added after it was made.

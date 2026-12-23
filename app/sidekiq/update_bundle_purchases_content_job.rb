@@ -7,11 +7,12 @@ class UpdateBundlePurchasesContentJob
   def perform(bundle_id, include_pre_bundle_purchases = false)
     bundle = Link.is_bundle.find(bundle_id)
 
+    content_updated_at = bundle.bundle_products.alive.maximum(:updated_at)
+    return unless content_updated_at
+
     if include_pre_bundle_purchases
       bundle.pre_bundle_purchases.find_each { Purchase::ConvertToBundlePurchaseService.new(_1).perform }
     end
-
-    content_updated_at = bundle.bundle_products.alive.maximum(:updated_at)
 
     bundle.updatable_bundle_purchases
       .where(created_at: ..content_updated_at)

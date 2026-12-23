@@ -1462,6 +1462,8 @@ describe LibraryPresenter do
 
         ids = library_props[:results].map { _1[:purchase][:id] }
 
+        filtered_ids = library_props(bundle_ids: [purchase1.link.external_id])[:results].map { _1[:purchase][:id] }
+        expect(filtered_ids).to include(purchase1.external_id, *purchase1.product_purchases.map(&:external_id))
         expect(ids).to include(purchase1.external_id, *purchase1.product_purchases.map(&:external_id))
         expect(ids).not_to include(purchase2.external_id)
       end

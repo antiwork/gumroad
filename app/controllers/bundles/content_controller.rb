@@ -50,9 +50,10 @@ class Bundles::ContentController < Bundles::BaseController
   end
 
   def update_purchases_content
-    if @bundle.has_outdated_purchases?
-      @bundle.update!(has_outdated_purchases: false)
-      UpdateBundlePurchasesContentJob.perform_async(@bundle.id, ActiveModel::Type::Boolean.new.cast(params[:include_pre_bundle_purchases]) || false)
+    include_earlier = params[:include_pre_bundle_purchases].to_s == "true"
+    if @bundle.is_bundle? && (@bundle.has_outdated_purchases? || (include_earlier && @bundle.pre_bundle_purchases.exists?))
+      @bundle.update!(has_outdated_purchases: false) if @bundle.has_outdated_purchases?
+      UpdateBundlePurchasesContentJob.perform_async(@bundle.id, include_earlier)
       redirect_to edit_bundle_content_path(@bundle.external_id), notice: "Queued an update to the content of all outdated purchases.", status: :see_other
     else
       redirect_to edit_bundle_content_path(@bundle.external_id), alert: "This bundle has no purchases with outdated content."

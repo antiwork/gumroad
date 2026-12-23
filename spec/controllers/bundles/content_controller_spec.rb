@@ -262,6 +262,21 @@ describe Bundles::ContentController, inertia: true do
       expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, false)
     end
 
+    it "lets the seller include earlier buyers after a normal update" do
+      create(:purchase, link: bundle, created_at: 1.year.ago)
+      bundle.update!(has_outdated_purchases: false)
+
+      put :update_purchases_content, params: { bundle_id: bundle.external_id, include_pre_bundle_purchases: true }
+
+      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, true)
+    end
+
+    it "does not treat an unknown option as consent" do
+      bundle.update!(has_outdated_purchases: true)
+      put :update_purchases_content, params: { bundle_id: bundle.external_id, include_pre_bundle_purchases: "no" }
+      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, false)
+    end
+
     it "includes customers from before the bundle when the seller chooses to" do
       bundle.update!(has_outdated_purchases: true)
       put :update_purchases_content, params: { bundle_id: bundle.external_id, include_pre_bundle_purchases: true }
