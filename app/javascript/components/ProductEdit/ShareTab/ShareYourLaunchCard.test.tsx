@@ -228,7 +228,7 @@ describe("ShareYourLaunchCard", () => {
   });
 
   it.each([
-    ["x_credits_depleted", "Gumroad has used up its posting credits. You can post directly on X."],
+    ["x_credits_depleted", "Gumroad can't post to X for you right now. You can post directly on X."],
     ["x_rejected", "X didn't accept this post."],
   ])("explains %s without guessing that the seller repeated a post", async (errorCode, message) => {
     await renderCard([xChannel({ action: action({ status: "failed", error_code: errorCode }) })]);
