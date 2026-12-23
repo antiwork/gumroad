@@ -698,6 +698,8 @@ class Purchase < ApplicationRecord
             :flag_query_mode => :bit_operator,
             check_for_column: false
 
+  attr_reader :attached_bundle_members
+
   attr_accessor :wallet_payment, :tax_location_check_deferred, :chargeable, :card_data_handling_error, :save_card, :price_range, :friend_actions,
                 :discount_code, :purchaser_plugins, :is_automatic_charge, :sales_tax_country_code_election, :business_vat_id,
                 :save_shipping_address, :flow_of_funds, :prorated_discount_price_cents,
@@ -3732,11 +3734,12 @@ class Purchase < ApplicationRecord
   # find_each's snapshot is not the check: lock and reload each member first, or a claim
   # that lands after the select is overwritten.
   def attach_unclaimed_bundle_product_purchases
+    @attached_bundle_members = nil
     return unless is_bundle_purchase?
     return if purchaser_id.nil?
 
     product_purchases.all_success_states.where(purchaser_id: nil).find_each do |member|
-      member.with_lock do
+      attached = member.with_lock do
         next if member.purchaser_id.present?
         next unless email.present? && member.email.to_s.casecmp?(email)
         next if member.is_reassignment_locked?
@@ -3744,6 +3747,7 @@ class Purchase < ApplicationRecord
         member.purchaser = purchaser
         member.save!(validate: false)
       end
+      (@attached_bundle_members ||= []) << member if attached
     rescue => e
       ErrorNotifier.notify(e, context: { purchase_id: member.id, bundle_purchase_id: id, user_id: purchaser_id })
       Rails.logger.error("Purchase#attach_unclaimed_bundle_product_purchases: member #{member.id} failed for bundle purchase #{id}: #{e.class}: #{e.message}")

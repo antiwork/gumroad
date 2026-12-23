@@ -287,12 +287,17 @@ describe Purchase::ReassignByEmailService do
         expect(sender_original.purchaser_id).to eq(target_user.id)
       end
 
-      it "records the moved gift for undo" do
+      it "identifies the former recipient through the source purchase history", versioning: true do
+        gift = Gift.find_by!(giftee_email: from_email)
+        gift.update_columns(giftee_email: from_email.upcase)
         service = described_class.new(from_email:, to_email:)
 
         service.perform
 
-        expect(service.undo_record[:gifts]).to eq([{ id: Gift.find_by!(giftee_email: to_email).id }])
+        entry = service.undo_record.fetch(:gifts).sole
+        source = Purchase.find(entry.fetch(:source_purchase_id))
+        expect(entry).to eq(id: gift.id, source_purchase_id: source.id)
+        expect(source.versions.last.reify.email).to eq(from_email.downcase)
         expect(service.undo_record[:subscriptions]).to eq([{ id: subscription.id, user_id: buyer.id }])
       end
 
@@ -699,6 +704,33 @@ describe Purchase::ReassignByEmailService do
         expect(service.undo_record[:purchases].pluck(:id)).to match_array([original.id, recurring.id])
         expect(service.undo_record[:purchases].pluck(:purchaser_id).uniq).to eq([buyer.id])
         expect(service.undo_record[:subscriptions]).to eq([{ id: subscription.id, user_id: buyer.id }])
+      end
+
+      it "records an unclaimed member attached by the bundle save without adding it to the receipt" do
+        bundle = create(:product, :bundle)
+        purchase = create(:purchase, link: bundle, seller: bundle.user, email: from_email, purchaser: buyer, is_bundle_purchase: true)
+        member = create(:purchase, link: create(:product, user: bundle.user), seller: bundle.user, email: to_email, purchaser: nil, is_deleted_by_buyer: true)
+        create(:bundle_product_purchase, bundle_purchase: purchase, product_purchase: member)
+        service = described_class.new(from_email:, to_email:)
+
+        result = service.perform
+
+        expect(member.reload.purchaser).to eq(target_user)
+        expect(result.reassigned_purchase_ids).to eq([purchase.id])
+        expect(service.undo_record[:purchases]).to contain_exactly(
+          { id: purchase.id, purchaser_id: buyer.id, is_deleted_by_buyer: false },
+          { id: member.id, purchaser_id: nil, is_deleted_by_buyer: true }
+        )
+      end
+
+      it "omits a subscription that already belongs to the destination" do
+        subscription = create(:subscription, user: target_user)
+        purchase = create(:purchase, email: from_email, purchaser: buyer, subscription:, is_original_subscription_purchase: true, merchant_account:)
+        service = described_class.new(from_email:, to_email:)
+
+        expect(service.perform.reassigned_purchase_ids).to eq([purchase.id])
+        expect(subscription.reload.user).to eq(target_user)
+        expect(service.undo_record).not_to have_key(:subscriptions)
       end
 
       it "leaves out rows that were not saved" do

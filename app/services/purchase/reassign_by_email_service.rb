@@ -98,7 +98,7 @@ class Purchase::ReassignByEmailService
           moved_original_ids.add(original_purchase.id)
           if original_purchase.saved_changes?
             reassigned_purchase_ids << original_purchase.id
-            @undo_record[:purchases] << original_previous_owner
+            record_purchase_move(original_purchase, original_previous_owner)
           end
         end
 
@@ -115,8 +115,8 @@ class Purchase::ReassignByEmailService
 
       if purchase.save
         reassigned_purchase_ids << purchase.id
-        @undo_record[:purchases] << previous_owner
-        move_subscription(purchase.subscription, target_user) if transfer_subscription
+        record_purchase_move(purchase, previous_owner)
+        move_subscription(purchase, target_user) if transfer_subscription
       end
     end
 
@@ -130,6 +130,14 @@ class Purchase::ReassignByEmailService
   end
 
   private
+    def record_purchase_move(purchase, previous_owner)
+      @undo_record[:purchases] << previous_owner
+      # The bundle save can also claim a member already addressed to the destination.
+      purchase.attached_bundle_members&.each do |member|
+        @undo_record[:purchases] << purchase_owner(member).merge(purchaser_id: nil)
+      end
+    end
+
     def purchase_owner(purchase)
       { id: purchase.id, purchaser_id: purchase.purchaser_id, is_deleted_by_buyer: purchase.is_deleted_by_buyer? }
     end
@@ -156,7 +164,10 @@ class Purchase::ReassignByEmailService
 
     # A giftee without a destination account is reached only through gift.giftee_email,
     # so the subscription and that pointer move together or not at all.
-    def move_subscription(subscription, target_user)
+    def move_subscription(purchase, target_user)
+      subscription = purchase.subscription
+      return if @moved_subscription_ids&.include?(subscription.id)
+
       gift = recipient_gift(subscription)
       previous_user_id = subscription.user_id
       moved = false
@@ -166,10 +177,14 @@ class Purchase::ReassignByEmailService
         moved = true
       end
       # Recurring rows of one subscription each get here; only the first sees the previous owner.
-      return if !moved || @undo_record[:subscriptions].any? { _1[:id] == subscription.id }
+      return unless moved
 
-      @undo_record[:subscriptions] << { id: subscription.id, user_id: previous_user_id }
-      @undo_record[:gifts] << { id: gift.id } if gift.present?
+      (@moved_subscription_ids ||= Set.new) << subscription.id
+      if previous_user_id != subscription.user_id
+        @undo_record[:subscriptions] << { id: subscription.id, user_id: previous_user_id }
+      end
+      # The source purchase's history identifies the recipient by normalized email, without retaining a second copy.
+      @undo_record[:gifts] << { id: gift.id, source_purchase_id: purchase.id } if gift.present?
     end
 
     def too_many_payment_methods?(purchases)
