@@ -65,6 +65,7 @@ describe RecurringChargeWorker, :vcr do
       allow(ChargeProcessor).to receive(:get_mandate).and_return(
         Stripe::Mandate.construct_from(id: "mandate_refused", status: "active", payment_method: "pm_pending")
       )
+      allow(ChargeProcessor).to receive(:get_or_search_charge).and_return(nil)
       allow(CustomerLowPriorityMailer).to receive(:subscription_indian_card_mandate_invalid).and_return(mail)
       allow(ErrorNotifier).to receive(:notify)
     end

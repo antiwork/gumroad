@@ -43,6 +43,8 @@ class RecurringChargeWorker
         last_successful_purchase = subscription.purchases.successful.last
         return if last_successful_purchase && (last_successful_purchase.created_at + subscription.period) > Time.current
 
+        return if renewal_already_charged?(subscription, after: last_successful_purchase)
+
         last_purchase = subscription.purchases.last
 
         return if last_purchase.in_progress? && last_purchase.sync_status_with_charge_processor
@@ -130,6 +132,40 @@ class RecurringChargeWorker
   end
 
   private
+    # After a processor error the answer may be lost, not the charge. Ask before charging again. An
+    # error here fails the job, so nothing is charged while the answer is unknown.
+    def renewal_already_charged?(subscription, after:)
+      unanswered = subscription.purchases.failed
+        .where("purchases.id > ? AND purchases.created_at > ?", after&.id.to_i, Subscription::ALLOWED_TIME_BEFORE_FAIL_AND_UNSUBSCRIBE.ago)
+        .select { _1.has_payment_network_error? && !_1.is_upgrade_purchase? }
+
+      unanswered.any? do |purchase|
+        charge = charge_at_processor(purchase)
+        next false if charge.nil?
+
+        Rails.logger.info("RecurringChargeWorker#perform(#{subscription.id}): failed purchase #{purchase.id} has a charge")
+        # Records the payment, or leaves the purchase in progress until the charge settles. A charge
+        # that was refunded or disputed is not a payment to record, nor a reason to charge again.
+        unless money_returned?(charge)
+          Purchase::SyncStatusWithChargeProcessorService.new(purchase, require_final_charge_status: true).perform
+        end
+        true
+      end
+    end
+
+    def charge_at_processor(purchase)
+      charge = ChargeProcessor.get_or_search_charge(purchase)
+      return if charge.nil?
+
+      charge if money_returned?(charge) || charge.status.in?(ChargeProcessor.charge_processor_success_statuses(purchase.charge_processor_id))
+    rescue ChargeProcessorOrderNotFoundError
+      nil
+    end
+
+    def money_returned?(charge)
+      charge.try(:refunded) || charge.try(:disputed)
+    end
+
     def renewal_terms(subscription, change)
       tier = change.tier
       amount = change.perceived_price_cents
