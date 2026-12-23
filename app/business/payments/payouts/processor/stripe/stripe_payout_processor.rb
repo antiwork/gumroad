@@ -1002,6 +1002,11 @@ class StripePayoutProcessor
       # minimum. Nothing is wrong: the funds stay on the connected account and
       # roll into the next payout once the balance grows past the minimum.
       Payment::FailureReason::BELOW_STRIPE_PAYOUT_MINIMUM
+    when /\AAmount must be no more than/
+      # The payout is above Stripe's per-payout maximum for the currency and was refused
+      # whole. Nothing is wrong with the seller's bank details: the balance stays on the
+      # connected account, and paying it needs more than one payout for the same amount.
+      Payment::FailureReason::ABOVE_STRIPE_PAYOUT_MAXIMUM
     when /requires further intervention/
       # Stripe has frozen actions on the connected account until the seller
       # resolves outstanding requirements directly with Stripe. Only the

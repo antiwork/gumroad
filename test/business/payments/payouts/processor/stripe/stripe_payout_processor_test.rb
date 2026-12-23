@@ -3632,6 +3632,47 @@ class StripePayoutProcessorTest < ActiveSupport::TestCase
     assert_includes @user.comments.with_type_payout_note.last.content, "resolving the outstanding requirements"
   end
 
+  test ".perform_payment Stripe error handling when Stripe rejects the payout because the amount is above Stripe's per-payout maximum marks the payment with failure_reason ABOVE_STRIPE_PAYOUT_MAXIMUM" do
+    setup_perform_payment_error_case
+    Stripe::Payout.stubs(:create).raises(Stripe::InvalidRequestError.new("Amount must be no more than ৳100,000.00", "amount"))
+    StripePayoutProcessor.perform_payment(@payment)
+    assert_equal Payment::FailureReason::ABOVE_STRIPE_PAYOUT_MAXIMUM, @payment.reload.failure_reason
+  end
+
+  test ".perform_payment Stripe error handling when Stripe rejects the payout because the amount is above Stripe's per-payout maximum stores the Stripe error message on the payment" do
+    setup_perform_payment_error_case
+    message = "Amount must be no more than ৳100,000.00"
+    Stripe::Payout.stubs(:create).raises(Stripe::InvalidRequestError.new(message, "amount"))
+    StripePayoutProcessor.perform_payment(@payment)
+    assert_equal message, @payment.reload.error_message
+  end
+
+  test ".perform_payment Stripe error handling when Stripe rejects the payout because the amount is above Stripe's per-payout maximum does not notify the error tracker" do
+    setup_perform_payment_error_case
+    Stripe::Payout.stubs(:create).raises(Stripe::InvalidRequestError.new("Amount must be no more than ৳100,000.00", "amount"))
+    ErrorNotifier.expects(:notify).never
+    StripePayoutProcessor.perform_payment(@payment)
+  end
+
+  test ".perform_payment Stripe error handling when Stripe rejects the payout because the amount is above Stripe's per-payout maximum adds a payout note telling the seller the payout was above the processor's per-payout maximum" do
+    setup_perform_payment_error_case
+    Stripe::Payout.stubs(:create).raises(Stripe::InvalidRequestError.new("Amount must be no more than ৳100,000.00", "amount"))
+    assert_difference -> { @user.comments.with_type_payout_note.count }, 1 do
+      StripePayoutProcessor.perform_payment(@payment)
+    end
+    note = @user.comments.with_type_payout_note.last
+    assert_includes note.content, "above the maximum the payout processor can send in a single payout"
+    assert_includes note.content, "stays in your account"
+    assert_equal true, PayoutNoteVisibility.seller_visible?(note)
+  end
+
+  test ".perform_payment Stripe error handling when Stripe rejects a payout above the processor maximum and the seller has no local currency word in the message still classifies it" do
+    setup_perform_payment_error_case
+    Stripe::Payout.stubs(:create).raises(Stripe::InvalidRequestError.new("Amount must be no more than £250,000.00", "amount"))
+    StripePayoutProcessor.perform_payment(@payment)
+    assert_equal Payment::FailureReason::ABOVE_STRIPE_PAYOUT_MAXIMUM, @payment.reload.failure_reason
+  end
+
   test ".perform_payment Stripe error handling when Stripe raises an unmatched Stripe::InvalidRequestError captures the error message on the payment" do
     setup_perform_payment_error_case
     Stripe::Payout.stubs(:create).raises(Stripe::InvalidRequestError.new("Something unexpected.", "param"))
