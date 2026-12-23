@@ -32,13 +32,12 @@ class CheckPaymentAddressWorker
       fingerprints = user.alive_bank_accounts.identifying_stripe_fingerprints
       return false if fingerprints.empty?
 
-      suspended_accounts_with_same_fingerprint = BankAccount
+      suspended_accounts = BankAccount
         .joins(:user)
-        .where(stripe_fingerprint: fingerprints)
         .where.not(user_id: user.id)
         .where(users: { user_risk_state: User::Risk::SUSPENDED_STATES })
 
-      return true if suspended_accounts_with_same_fingerprint.exists?
+      return true if suspended_accounts.user_ids_identified_by(fingerprints).any?
 
       PlatformBlock.active.where(object_value: fingerprints).present?
     end

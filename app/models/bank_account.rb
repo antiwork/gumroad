@@ -106,6 +106,12 @@ class BankAccount < ApplicationRecord
     where.not(stripe_fingerprint: [nil, ""]).reject(&:example_account_number?).map(&:stripe_fingerprint).uniq
   end
 
+  # Filters the matching side too: a number can share its Stripe fingerprint with an example it is not equal to
+  # (El Salvador pads both to the same IBAN).
+  def self.user_ids_identified_by(fingerprints)
+    where(stripe_fingerprint: fingerprints).reject(&:example_account_number?).map(&:user_id).uniq
+  end
+
   # Reads the column, because CardBankAccount#account_number returns the card's masked number.
   def example_account_number?
     number = self[:account_number].to_s.strip.upcase

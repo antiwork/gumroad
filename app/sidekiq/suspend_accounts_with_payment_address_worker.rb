@@ -27,11 +27,7 @@ class SuspendAccountsWithPaymentAddressWorker
       fingerprints = suspended_user.bank_accounts.identifying_stripe_fingerprints
       return if fingerprints.empty?
 
-      user_ids_with_same_fingerprint = BankAccount.alive
-        .where(stripe_fingerprint: fingerprints)
-        .where.not(user_id: suspended_user.id)
-        .distinct
-        .pluck(:user_id)
+      user_ids_with_same_fingerprint = BankAccount.alive.where.not(user_id: suspended_user.id).user_ids_identified_by(fingerprints)
 
       User.not_suspended.where(id: user_ids_with_same_fingerprint).find_each do |user|
         matching_fingerprint = (fingerprints & user.alive_bank_accounts.pluck(:stripe_fingerprint)).first

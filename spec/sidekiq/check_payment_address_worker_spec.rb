@@ -117,6 +117,16 @@ describe CheckPaymentAddressWorker do
       expect(user.reload.flagged?).to be(false)
     end
 
+    it "does not flag a user whose fingerprint only matches a suspended seller's example account number" do
+      create(:ach_account, user: create(:user, user_risk_state: "suspended_for_fraud"), account_number: "1234567890", stripe_fingerprint: "shared_fingerprint")
+      user = create(:user)
+      create(:ach_account, user:, account_number: "01234567890", stripe_fingerprint: "shared_fingerprint")
+
+      described_class.new.perform(user.id)
+
+      expect(user.reload.flagged?).to be(false)
+    end
+
     it "does not flag if stripe fingerprint is blank" do
       user = create(:user)
       create(:ach_account, user:, stripe_fingerprint: nil)

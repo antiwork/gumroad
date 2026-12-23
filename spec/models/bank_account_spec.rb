@@ -103,6 +103,18 @@ describe BankAccount do
     end
   end
 
+  describe ".user_ids_identified_by" do
+    it "leaves out a row that holds the example, even when the other number pads to the same Stripe account" do
+      example = create(:vietnam_bank_account, account_number: "1234567890", stripe_fingerprint: "shared")
+      padded = create(:vietnam_bank_account, account_number: "01234567890", stripe_fingerprint: "shared")
+      create(:vietnam_bank_account, stripe_fingerprint: "other")
+
+      expect(described_class.user_ids_identified_by(["shared"])).to eq([padded.user_id])
+      expect(described_class.where.not(user_id: padded.user_id).user_ids_identified_by(["shared"])).to be_empty
+      expect(example).to be_example_account_number
+    end
+  end
+
   describe "routing_number" do
     let(:australian_bank_account) { build(:australian_bank_account) }
 

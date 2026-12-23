@@ -60,6 +60,15 @@ describe SuspendAccountsWithPaymentAddressWorker do
         expect(@user_2.reload.suspended?).to be(false)
       end
 
+      it "does not suspend a seller who typed the example when the suspended seller's own number shares its fingerprint" do
+        @bank_account_1.update!(account_number: "01234567890")
+        @bank_account_2.update!(account_number: "1234567890")
+
+        described_class.new.perform(@user.id)
+
+        expect(@user_2.reload.suspended?).to be(false)
+      end
+
       it "does not suspend if fingerprint is blank" do
         @bank_account_1.update!(stripe_fingerprint: nil)
 
