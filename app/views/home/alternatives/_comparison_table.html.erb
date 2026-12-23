@@ -17,7 +17,8 @@
   # Each cell draws its own piece of the column's hard shadow, because a table column cannot have one.
   shadow = { first: "md:shadow-[6px_6px_0_#000]", middle: "md:shadow-[6px_0_0_#000]", last: "md:shadow-[6px_0_0_#000,6px_6px_0_#000]" }
 %>
-<section id="comparison" class="border-b border-black bg-gray dark:border-white/35 dark:bg-dark-gray">
+<%# relative keeps the sr-only (absolute) labels inside <main>, which scrolls; without it they add blank space under the footer. %>
+<section id="comparison" class="relative border-b border-black bg-gray dark:border-white/35 dark:bg-dark-gray">
   <div class="mx-auto max-w-7xl px-8 py-20 lg:px-12 lg:py-28">
     <h2 class="text-balance text-4xl font-medium leading-none tracking-tight md:text-6xl"><%= heading %></h2>
     <p class="mt-4 max-w-2xl text-pretty text-lg md:text-xl"><%= intro %></p>
