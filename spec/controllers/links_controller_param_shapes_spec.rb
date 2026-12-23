@@ -113,6 +113,22 @@ describe LinksController, type: :controller do
     end
   end
 
+  it "keeps saved version text when a blank document omits the content list" do
+    Feature.deactivate_user(Product::SaveContract::FEATURE_NAME, seller)
+    category = create(:variant_category, link: product)
+    variant = create(:variant, variant_category: category, name: "A")
+    body = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Version A" }] }]
+    page = create(:rich_content, entity: variant, title: "Page", description: body)
+    pages = [{ id: page.external_id, title: page.title, description: { type: "doc" } }]
+    variants = [{ id: variant.external_id, name: variant.name, rich_content: pages }]
+
+    json_put(variants:, files: kept_files, has_same_rich_content_for_all_variants: false)
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response.body).to include("Send each page description with a content list.")
+    expect(variant.reload.alive_rich_contents.sole).to have_attributes(id: page.id, description: body)
+  end
+
   it "checks for saved content after locking the product" do
     page = create(:rich_content, entity: product, title: "Empty", description: [])
     body = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Saved by another tab" }] }]
