@@ -57,6 +57,12 @@ module BasePrice::Shared
   MAX_PRICE_CENTS = 2_147_483_647
 
   def price_must_be_within_range
+    # A stored price written before the currency's current minimum (a legacy ₹1 product, say)
+    # must not stop the product from being deleted: the delete save only stamps `deleted_at`, and
+    # the seller cannot edit their way out of a floor that their row predates. A restore and every
+    # other save still run this validation.
+    return if being_marked_as_deleted?
+
     currency_config = CURRENCY_CHOICES[price_currency_type]
     unless currency_config
       errors.add(:base, "'#{price_currency_type}' is not a supported currency.")
