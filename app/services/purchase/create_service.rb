@@ -68,8 +68,6 @@ class Purchase::CreateService < Purchase::BaseService
       # error message, required for rendering errors in bundle checkout)
       validate_perceived_free_trial_params
 
-      record_withdrawal_consent
-
       if @product.user.account_level_refund_policy_enabled?
         purchase.build_purchase_refund_policy(
           max_refund_period_in_days: @product.user.refund_policy.max_refund_period_in_days,
@@ -207,6 +205,7 @@ class Purchase::CreateService < Purchase::BaseService
 
       purchase.wallet_payment = params[:wallet_type].present?
       purchase.tax_location_check_deferred = params[:confirmation_token].present?
+      record_withdrawal_consent
       purchase.prepare_for_charge!(locked_rate: locked_listed_rate)
 
       purchase.build_purchase_wallet_type(wallet_type: params[:wallet_type]) if params[:wallet_type].present?
@@ -506,10 +505,11 @@ class Purchase::CreateService < Purchase::BaseService
 
     # Records nothing unless the consent applied to this sale, whatever the client sent.
     def record_withdrawal_consent
-      # The tip is not the price: checkout shows no boxes for a free product with a tip.
-      return unless purchase_params[:perceived_price_cents].to_i > params[:tip_cents].to_i
       return unless product.requires_withdrawal_consent?
       return unless Product::WithdrawalConsent::WITHDRAWAL_CONSENT_COUNTRY_CODES.include?(Compliance::Countries.find_by_name(purchase.country)&.alpha2)
+
+      # Only the final price reflects this product's share of a cart discount. A tip alone needs no consent.
+      return unless purchase.calculate_display_price_with_discounts > purchase.tip&.value_cents.to_i
 
       version = params[:withdrawal_consent_version]
       unless Product::WithdrawalConsent::WITHDRAWAL_CONSENT_STATEMENTS.key?(version) &&

@@ -14,12 +14,12 @@ describe Purchase::CreateService, "withdrawal consent" do
   end
 
   # A combined charge leaves the purchase uncharged, which is how the order flow builds it.
-  def buy(country: "GB", consent: version, price_cents: 10_00, product: self.product, **params)
+  def buy(country: "GB", consent: version, price_cents: 10_00, price_range: nil, product: self.product, **params)
     described_class.new(
       product:,
       params: {
         purchase: {
-          email: "buyer@example.com", quantity: 1, perceived_price_cents: price_cents,
+          email: "buyer@example.com", quantity: 1, perceived_price_cents: price_cents, price_range:,
           ip_address: "0.0.0.0", sales_tax_country_code_election: country,
         },
         is_part_of_combined_charge: true,
@@ -50,6 +50,49 @@ describe Purchase::CreateService, "withdrawal consent" do
       expect(error).to eq(refusal)
     end
     expect(product.sales.count).to eq(0)
+  end
+
+  it "requires consent for a paid product when the checkout omits the perceived price" do
+    _, error = buy(consent: nil, price_cents: nil)
+
+    expect(error).to eq(refusal)
+    expect(product.sales.count).to eq(0)
+  end
+
+  it "requires consent for a custom price above a free minimum without a perceived price" do
+    customizable = create(:product, user: seller, price_cents: 0, customizable_price: true)
+    _, error = buy(consent: nil, price_cents: nil, price_range: "5.00", product: customizable)
+
+    expect(error).to eq(refusal)
+    expect(customizable.sales.count).to eq(0)
+  end
+
+  it "uses the share of a cart discount allocated to the product when the price is missing" do
+    code = create(:universal_offer_code, user: seller, amount_cents: 15_00, amount_percentage: nil,
+                                         currency_type: "usd", once_per_cart: true)
+    allocation = { offer_code_id: code.id, amount_cents: 5_00, allocation_id: SecureRandom.uuid }
+    _, error = buy(consent: nil, price_cents: nil, once_per_cart_discount_allocation: allocation)
+
+    expect(error).to eq(refusal)
+    expect(product.sales.count).to eq(0)
+  end
+
+  it "needs no consent when the cart discount covers the full price" do
+    code = create(:universal_offer_code, user: seller, amount_cents: 15_00, amount_percentage: nil,
+                                         currency_type: "usd", once_per_cart: true)
+    allocation = { offer_code_id: code.id, amount_cents: 10_00, allocation_id: SecureRandom.uuid }
+    purchase, error = buy(consent: nil, price_cents: nil, once_per_cart_discount_allocation: allocation)
+
+    expect(error).to be_nil
+    expect(purchase.displayed_price_cents).to eq(0)
+    expect(purchase.withdrawal_consent_version).to be_nil
+  end
+
+  it "still allows a free product when the checkout omits the perceived price" do
+    free_product = create(:product, user: seller, price_cents: 0, customizable_price: true)
+    _, error = buy(consent: nil, price_cents: nil, product: free_product)
+
+    expect(error).to be_nil
   end
 
   it "requires a separate confirmation for each statement" do
