@@ -316,6 +316,34 @@ describe ProfileSectionsPresenter do
     end
   end
 
+  describe "limited product inventory on grid cards" do
+    let!(:sections) { [products_section] }
+    let!(:limited_product) { create(:product, user: seller, tags:, name: "Limited Product", max_purchase_count: 1) }
+    let(:products_section) { create(:seller_profile_products_section, seller:, header: "Section!", shown_products: (products + [limited_product]).map(&:id)) }
+
+    before { Link.import(force: true, refresh: true) }
+
+    it "uses the inventory counts loaded with the cards" do
+      products.each { _1.update!(max_purchase_count: 10) }
+      queries = []
+      record = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/SELECT `(links|base_variants)`\.`sales_count_for_inventory_cache` FROM/i) }
+      ActiveSupport::Notifications.subscribed(record, "sql.active_record") do
+        subject.props(request:, pundit_user:, seller_custom_domain_url: nil)
+      end
+
+      expect(queries).to be_empty
+    end
+
+    it "includes the remaining count and sales-limited flag on the product card" do
+      result = subject.props(request:, pundit_user:, seller_custom_domain_url: nil)
+      product_section = result[:sections].find { _1[:type] == "SellerProfileProductsSection" }
+      card = product_section[:search_results][:products].find { _1[:id] == limited_product.external_id }
+
+      expect(card[:quantity_remaining]).to eq(1)
+      expect(card[:is_sales_limited]).to eq(true)
+    end
+  end
+
   describe "sold-out product filtering" do
     let!(:sold_out_product) { create(:product, user: seller, tags:, name: "Sold Out Product", hide_sold_out_variants: true, max_purchase_count: 0) }
     let!(:in_stock_product) { create(:product, user: seller, tags:, name: "In Stock Product", hide_sold_out_variants: true, max_purchase_count: 5) }

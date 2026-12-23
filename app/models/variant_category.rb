@@ -33,10 +33,10 @@ class VariantCategory < ApplicationRecord
     false
   end
 
-  def available?
+  def available?(use_loaded_counts: false)
     return true if alive_variants.empty?
 
-    alive_variants.any?(&:available?)
+    alive_variants.any? { _1.available?(use_loaded_counts:) }
   end
 
   def as_json(*)

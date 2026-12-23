@@ -65,12 +65,12 @@ describe("Product panel on creator profile", type: :system, js: true) do
     expect(page).to_not have_product_card(@hideme)
   end
 
-  it "does not show inventory count on profile page product cards" do
+  it "shows the remaining-count ribbon on profile page product cards for limited products" do
     @a.max_purchase_count = 3
     @a.save!
-    3.times { create(:purchase, link: @a) }
+    2.times { create(:purchase, link: @a) }
     login_as(create(:user))
     visit("/#{@creator.username}")
-    expect(find_product_card(@a)).not_to have_text("0 left")
+    expect(find_product_card(@a)).to have_text("1 left")
   end
 end
