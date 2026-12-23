@@ -58,7 +58,7 @@ describe Bundle::UpdateProductsService do
       expect(bundle.reload.bundle_products.alive.pluck(:product_id)).to contain_exactly(replacement_product.id)
     end
 
-    describe "flagging outdated purchases" do
+    describe "flagging outdated purchases", :sidekiq_inline, :elasticsearch_wait_for_refresh do
       let(:products) { [{ product_id: replacement_product.external_id, quantity: 1, position: 0 }] }
 
       it "flags the bundle when a bundle purchase can be updated" do
