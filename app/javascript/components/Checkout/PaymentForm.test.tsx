@@ -61,7 +61,8 @@ const paypalMock = vi.hoisted<{
 
 // Keeps the render free of network and third-party scripts. The recurring UPI case captures the
 // Payment Element props, while the other scenarios are free purchases whose payment subtrees do not mount.
-vi.mock("@stripe/react-stripe-js", () => ({ useStripe: () => null }));
+const stripeMock = vi.hoisted<{ current: null | { paymentRequest: () => unknown } }>(() => ({ current: null }));
+vi.mock("@stripe/react-stripe-js", () => ({ useStripe: () => stripeMock.current }));
 vi.mock("@paypal/paypal-js", () => ({ loadScript: paypalMock.loadScript }));
 vi.mock("$app/data/paypal", () => ({
   createBillingAgreement: paypalMock.createBillingAgreement,
@@ -253,6 +254,7 @@ describe("PaymentForm validation-failure feedback", () => {
     paymentElementInputRender.walletsEnabled = undefined;
     paypalMock.buttonsConfig = null;
     cardElementInputRender.enableLink = undefined;
+    stripeMock.current = null;
     paypalMock.createBillingAgreement.mockReset();
     paypalMock.createOneTimeOrder.mockReset();
     paypalMock.getPaymentMethodResult.mockReset();
@@ -414,6 +416,144 @@ describe("PaymentForm validation-failure feedback", () => {
 
     rerenderWith(failedState(2));
     expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses to pay until the buyer ticks both withdrawal consent boxes", () => {
+    const base = state();
+    const harness: CheckoutHarness = { dispatch: () => {}, actions: [] };
+    render(
+      <StatefulPaymentForm
+        initial={state({
+          country: "GB",
+          countries: { GB: "United Kingdom", US: "United States" },
+          fullName: "Buyer",
+          products: base.products.map((product) => ({
+            ...product,
+            price: 10_00,
+            customFields: [],
+            withdrawalConsent: {
+              version: "v1",
+              country_codes: ["GB"],
+              statements: { immediate_supply: "Start delivery now.", loss_of_right: "I lose my right to cancel." },
+            },
+          })),
+        })}
+        harness={harness}
+      />,
+    );
+    const supply = screen.getByRole<HTMLInputElement>("checkbox", { name: "Start delivery now." });
+    const lossOfRight = screen.getByRole<HTMLInputElement>("checkbox", { name: "I lose my right to cancel." });
+    expect(supply.checked).toBe(false);
+    expect(lossOfRight.checked).toBe(false);
+
+    act(() => harness.dispatch({ type: "validate" }));
+    expect(screen.getAllByText("Confirm this to continue.")).toHaveLength(2);
+
+    fireEvent.click(supply);
+    expect(lossOfRight.checked).toBe(false);
+    act(() => harness.dispatch({ type: "validate" }));
+    expect(screen.getAllByText("Confirm this to continue.")).toHaveLength(1);
+
+    fireEvent.click(lossOfRight);
+    act(() => harness.dispatch({ type: "validate" }));
+    expect(screen.queryByText("Confirm this to continue.")).toBeNull();
+  });
+
+  describe("when Apple Pay or Google Pay returns a UK address", () => {
+    const payWithWallet = async (initial: Partial<State>, requireShipping = false) => {
+      const handlers: Record<string, (event: unknown) => void> = {};
+      const abort = vi.fn();
+      stripeMock.current = {
+        paymentRequest: () => ({
+          canMakePayment: () => Promise.resolve({ applePay: true }),
+          on: (name: string, handler: (event: unknown) => void) => (handlers[name] = handler),
+          show: vi.fn(),
+          update: vi.fn(),
+          // Browsers may show the sheet again after complete("fail").
+          isShowing: () => true,
+          abort,
+        }),
+      };
+      const [digital] = state().products;
+      if (!digital) throw new Error("Expected a product");
+      const guide = {
+        ...digital,
+        price: 10_00,
+        requirePayment: true,
+        customFields: [],
+        withdrawalConsent: {
+          version: "v1",
+          country_codes: ["GB"],
+          statements: { immediate_supply: "Start delivery now.", loss_of_right: "I lose my right to cancel." },
+        },
+      };
+      const print = { ...digital, permalink: "print", price: 5_00, customFields: [], requireShipping: true };
+      const harness: CheckoutHarness = { dispatch: () => {}, actions: [] };
+      render(
+        <StatefulPaymentForm
+          initial={state({
+            countries: { GB: "United Kingdom", US: "United States" },
+            fullName: "Buyer",
+            paymentMethod: "stripePaymentRequest",
+            status: { type: "starting" },
+            products: requireShipping ? [guide, print] : [guide],
+            ...initial,
+          })}
+          harness={harness}
+        />,
+      );
+      const complete = vi.fn();
+      const address = { country: "GB", region: "", city: "London", postalCode: "SW1A 1AA", recipient: "Buyer" };
+      if (requireShipping) {
+        // The wallet accepts a shipping address only once checkout has loaded a quote for it.
+        const updateWith = vi.fn();
+        act(() => handlers.shippingaddresschange?.({ shippingAddress: address, updateWith }));
+        act(() => harness.dispatch({ type: "set-value", surcharges: state().surcharges }));
+        act(() => handlers.shippingaddresschange?.({ shippingAddress: address, updateWith }));
+        expect(updateWith).toHaveBeenLastCalledWith(expect.objectContaining({ status: "success" }));
+      }
+      await act(async () => {
+        handlers.paymentmethod?.({
+          complete,
+          payerName: "Buyer",
+          payerEmail: "buyer@example.com",
+          shippingAddress: requireShipping ? address : undefined,
+          paymentMethod: {
+            billing_details: {
+              address: { country: requireShipping ? "US" : "GB", postal_code: "SW1A 1AA", state: "" },
+            },
+          },
+        });
+        await Promise.resolve();
+      });
+      expect(harness.actions).toContainEqual(expect.objectContaining({ type: "set-value", fullName: "Buyer" }));
+      return { complete, abort, submitted: harness.actions.some((action) => action.type === "set-payment-method") };
+    };
+
+    it.each([
+      ["billing", false],
+      ["shipping", true],
+    ])("asks for both consents before it submits a new UK %s address", async (_, requireShipping) => {
+      const { complete, abort, submitted } = await payWithWallet({ country: "US" }, requireShipping);
+
+      expect(submitted).toBe(false);
+      expect(complete).toHaveBeenCalledWith("fail");
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByText("Confirm this to continue.")).toHaveLength(2);
+    });
+
+    it("submits when the buyer already agreed", async () => {
+      const { complete, submitted } = await payWithWallet({
+        country: "GB",
+        customFieldValues: {
+          "withdrawalConsent.immediate_supply.v1.product-a": "true",
+          "withdrawalConsent.loss_of_right.v1.product-a": "true",
+        },
+      });
+
+      expect(submitted).toBe(true);
+      expect(complete).not.toHaveBeenCalledWith("fail");
+    });
   });
 
   it("does not scroll while nothing is flagged", () => {

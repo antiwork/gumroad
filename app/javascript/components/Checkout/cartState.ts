@@ -11,6 +11,7 @@ import { CurrencyCode, getMinPriceCents } from "$app/utils/currency";
 import { applyOfferCodeToCents, discountAppliesToOption } from "$app/utils/offer-code";
 import { RecurrenceId } from "$app/utils/recurringPricing";
 
+import type { WithdrawalConsentTerms } from "$app/components/Checkout/withdrawalConsent";
 import {
   Rental,
   Option,
@@ -49,6 +50,8 @@ export type Product = {
   recurrences: Recurrences | null;
   duration_in_months: number | null;
   native_type: ProductNativeType;
+  // Null when the product needs no consent; see Product::WithdrawalConsent on the server.
+  withdrawal_consent?: WithdrawalConsentTerms | null;
   custom_fields: CustomFieldDescriptor[];
   require_shipping: boolean;
   paypal_order_merchant_id?: string | null;

@@ -82,6 +82,8 @@ import {
 import { getPaymentElementApplePayOption } from "$app/components/Checkout/paymentElementApplePayOption";
 import { PaymentElementController, PaymentElementInput } from "$app/components/Checkout/PaymentElementInput";
 import { applyWalletBillingAddressToCheckout } from "$app/components/Checkout/walletBillingAddress";
+import { needsWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
+import { WithdrawalConsentField } from "$app/components/Checkout/WithdrawalConsentField";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Popover, PopoverAnchor, PopoverContent } from "$app/components/Popover";
@@ -1179,6 +1181,9 @@ const CreditCardContent = ({
     heldWalletPaymentRef.current = null;
     if (resolution.type === "continue") {
       dispatch({ type: "set-payment-method", paymentMethod: resolution.paymentMethod });
+    } else if (resolution.type === "confirm-delivery") {
+      dispatch({ type: "cancel" });
+      dispatch({ type: "validate" });
     } else if (resolution.type === "re-confirm") {
       dispatch({ type: "cancel" });
       showAlert(
@@ -1784,6 +1789,18 @@ const useStripePaymentRequest = (disabled: boolean) => {
           applyWalletBillingAddressToCheckout(e.paymentMethod.billing_details.address, state, dispatch);
         }
         dispatch({ type: "set-value", fullName: e.payerName, ...(state.email ? {} : { email: e.payerEmail }) });
+        // The wallet's country can require consent boxes that weren't on the page when the buyer pressed Pay.
+        const country = hasShipping(state)
+          ? e.shippingAddress?.country
+          : e.paymentMethod.billing_details.address?.country;
+        if (needsWithdrawalConsent({ ...state, country: country ?? state.country })) {
+          e.complete("fail");
+          // The browser may show the sheet again after a failure, on top of the boxes.
+          if (paymentRequest.isShowing()) paymentRequest.abort();
+          dispatch({ type: "cancel" });
+          dispatch({ type: "validate" });
+          return;
+        }
         setPaymentMethodEvent(e);
         const selectedPaymentMethod = preparePaymentRequestPaymentMethodData(e);
         const shippingAddress = hasShipping(state) && e.shippingAddress ? getAddress(e.shippingAddress) : null;
@@ -2225,6 +2242,7 @@ export const PaymentForm = ({
   return (
     <div className={`flex flex-col gap-6 ${className}`} aria-label="Payment form" ref={paymentFormRef}>
       {showCustomFields ? <CustomFields className="p-4 sm:p-5" /> : null}
+      <WithdrawalConsentField className="p-4 sm:p-5" />
       <CustomerDetails className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5" />
       {!showFreeLayout ? (
         // One box for the whole payment step: the buyer's email address (plus name/country when

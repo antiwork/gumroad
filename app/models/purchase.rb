@@ -119,6 +119,9 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :direct_affiliate_credit_cents
   attr_json_data_accessor :direct_affiliate_basis_points
   attr_json_data_accessor :collaborator_basis_points
+  # When the buyer ticked the two Product::WithdrawalConsent statements, and which wording they saw.
+  attr_json_data_accessor :withdrawal_consent_at
+  attr_json_data_accessor :withdrawal_consent_version
   # What a non-USD PayPal capture charged, in that currency; see Purchase::PaypalChargeCurrencySnapshot.
   attr_json_data_accessor :paypal_charge_currency_amounts
 
@@ -2739,7 +2742,7 @@ class Purchase < ApplicationRecord
     Purchase::MarkFailedService.new(self).perform
   end
 
-  def set_price_and_rate(locked_rate: nil)
+  def calculate_display_price_with_discounts
     if once_per_cart_discount_allocation.present? && !has_cached_offer_code?
       allocated_offer_code = OfferCode.find_by(id: once_per_cart_discount_allocation[:offer_code_id])
       if allocated_offer_code&.is_cents? && allocated_offer_code.once_per_cart?
@@ -2774,9 +2777,12 @@ class Purchase < ApplicationRecord
       end
     end
 
-    self.build_purchasing_power_parity_info(factor: purchasing_power_parity_factor) if is_purchasing_power_parity_discounted? && purchasing_power_parity_factor < 1
+    determine_customized_price_cents || calculate_price_range_cents || minimum_paid_price_cents
+  end
 
-    self.displayed_price_cents = determine_customized_price_cents || calculate_price_range_cents || minimum_paid_price_cents
+  def set_price_and_rate(locked_rate: nil)
+    self.displayed_price_cents = calculate_display_price_with_discounts
+    self.build_purchasing_power_parity_info(factor: purchasing_power_parity_factor) if is_purchasing_power_parity_discounted? && purchasing_power_parity_factor < 1
     self.displayed_price_currency_type = link.price_currency_type
     # Reusing the quote's bound rate here (rather than a fresh `get_rate`) keeps this
     # purchase's total in agreement with what BuyerCurrencyQuote.verify! signed

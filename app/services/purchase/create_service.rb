@@ -205,6 +205,7 @@ class Purchase::CreateService < Purchase::BaseService
 
       purchase.wallet_payment = params[:wallet_type].present?
       purchase.tax_location_check_deferred = params[:confirmation_token].present?
+      record_withdrawal_consent
       purchase.prepare_for_charge!(locked_rate: locked_listed_rate)
 
       purchase.build_purchase_wallet_type(wallet_type: params[:wallet_type]) if params[:wallet_type].present?
@@ -500,6 +501,24 @@ class Purchase::CreateService < Purchase::BaseService
       if purchase_params[:perceived_price_cents] && !Purchase::MAX_PRICE_RANGE.cover?(purchase_params[:perceived_price_cents])
         raise Purchase::PurchaseInvalid, "Purchase price is invalid. Please check the price."
       end
+    end
+
+    # Records nothing unless the consent applied to this sale, whatever the client sent.
+    def record_withdrawal_consent
+      return unless product.requires_withdrawal_consent?
+      return unless Product::WithdrawalConsent::WITHDRAWAL_CONSENT_COUNTRY_CODES.include?(Compliance::Countries.find_by_name(purchase.country)&.alpha2)
+
+      # Only the final price reflects this product's share of a cart discount. A tip alone needs no consent.
+      return unless purchase.calculate_display_price_with_discounts > purchase.tip&.value_cents.to_i
+
+      version = params[:withdrawal_consent_version]
+      unless Product::WithdrawalConsent::WITHDRAWAL_CONSENT_STATEMENTS.key?(version) &&
+             params[:immediate_supply_consent].to_s == "true" && params[:loss_of_right_acknowledged].to_s == "true"
+        raise Purchase::PurchaseInvalid, "Please confirm immediate delivery before you pay. If you don't see the checkboxes, refresh the page."
+      end
+
+      purchase.withdrawal_consent_at = Time.current.iso8601
+      purchase.withdrawal_consent_version = version
     end
 
     def validate_zip_code

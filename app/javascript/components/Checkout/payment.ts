@@ -23,6 +23,7 @@ import {
   isRecurringUpiPaymentConfig,
 } from "$app/components/Checkout/buyerCurrencyDisplay";
 import { Creator } from "$app/components/Checkout/cartState";
+import { getWithdrawalConsent, type WithdrawalConsentTerms } from "$app/components/Checkout/withdrawalConsent";
 import { showAlert } from "$app/components/server-components/Alert";
 import { useDebouncedCallback } from "$app/components/useDebouncedCallback";
 import { useOriginalLocation } from "$app/components/useOriginalLocation";
@@ -247,6 +248,7 @@ export type Product = {
   isPreorder: boolean;
   canGift: boolean;
   nativeType: ProductNativeType;
+  withdrawalConsent?: WithdrawalConsentTerms | null;
   recurrence: RecurrenceId | null;
   subscription_id?: string;
   subscriptionPlan?: SubscriptionPlanSelection;
@@ -1528,6 +1530,9 @@ function validatePaymentMethodIndependentFields(state: State) {
   for (const field of customFields) {
     if ((field.type === "terms" || field.required) && !state.customFieldValues[field.key])
       errors.add(`customFields.${field.key}`);
+  }
+  for (const key of Object.values(getWithdrawalConsent(state)?.keys ?? {})) {
+    if (state.customFieldValues[key] !== "true") errors.add(`customFields.${key}`);
   }
   if (isTippingEnabled(state) && state.tip.type === "fixed" && state.tip.amount === null) errors.add("tip");
   if (
