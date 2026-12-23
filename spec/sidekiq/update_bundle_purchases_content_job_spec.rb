@@ -112,7 +112,7 @@ describe UpdateBundlePurchasesContentJob do
         invalid_purchase = create(:purchase, link: bundle, created_at: 4.years.ago)
         invalid_purchase.update_columns(email: "not-an-email")
         physical_bundle_product = create(:bundle_product, bundle:, product: create(:physical_product, user: seller), created_at: 2.years.ago)
-        skipped = -> { BundlePresenter.new(bundle: Link.find(bundle.id)).edit_content_props(pundit_user: SellerContext.new(user: seller, seller:))[:skipped_buyers] }
+        skipped = -> { BundlePresenter.new(bundle: Link.find(bundle.id)).edit_content_props(pundit_user: SellerContext.new(user: seller, seller:))[:skipped_buyers].call }
         expect(skipped.call).to be_nil
 
         described_class.new.perform(bundle.id, true) rescue ActiveRecord::RecordInvalid
@@ -145,7 +145,7 @@ describe UpdateBundlePurchasesContentJob do
 
         described_class.new.perform(bundle.id, true)
 
-        expect(BundlePresenter.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user: seller, seller:))[:skipped_buyers])
+        expect(BundlePresenter.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user: seller, seller:))[:skipped_buyers].call)
           .to eq(count: 1, buyers: [{ id: giftee_purchase.external_id, label: "giftee@example.com", reason: "valid email required" }])
       end
 

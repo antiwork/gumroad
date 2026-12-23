@@ -31,7 +31,7 @@ class Bundle::SkippedPurchases
     return { count:, buyers: [] } unless pundit_user&.seller == @bundle.user && Pundit.policy!(pundit_user, :audience).index?
 
     listed = reasons.select { |id, _| eligible_ids.include?(id) }.first(MAX_LISTED)
-    purchases = Purchase.where(id: listed.map(&:first)).index_by(&:id)
+    purchases = Purchase.where(id: listed.map(&:first)).includes(:gift_received, :purchaser).index_by(&:id)
     {
       count:,
       buyers: listed.map do |id, reason|

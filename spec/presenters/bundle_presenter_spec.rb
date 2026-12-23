@@ -164,7 +164,7 @@ describe BundlePresenter do
       let!(:skipped) { create_list(:purchase, 12, link: bundle, created_at: 1.year.ago) }
 
       def skipped_buyers(user: seller, as_seller: seller)
-        described_class.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user:, seller: as_seller))[:skipped_buyers]
+        described_class.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user:, seller: as_seller))[:skipped_buyers].call
       end
 
       before { Bundle::SkippedPurchases.new(bundle).replace(skipped.to_h { [_1.id, "valid email required"] }) }
