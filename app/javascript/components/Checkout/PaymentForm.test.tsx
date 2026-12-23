@@ -636,6 +636,7 @@ describe("PaymentForm validation-failure feedback", () => {
 
       const updateWith = changeAddress(ukAddress);
       startQuote(1);
+      expect(updateWith).not.toHaveBeenCalled();
       failQuote(1);
 
       expect(updateWith).toHaveBeenCalledExactlyOnceWith({ status: "invalid_shipping_address" });
