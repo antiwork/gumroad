@@ -505,7 +505,6 @@ class LinksController < ApplicationController
         # Seller row first, as every other permalink claim takes it, so a save that locks nothing earlier cannot
         # hold the seller row while waiting on this product row.
         with_editor_save_lock_wait_bound { @product.lock_for_permalink_claim!(product_permitted_params[:custom_permalink]) }
-        ensure_implicit_blank_pages_are_empty!
 
         # An old editor also sends null when the seller switches installments off.
         # Without an intent marker, refuse the whole save rather than silently
@@ -564,6 +563,7 @@ class LinksController < ApplicationController
           diagnostics: deletion_guard_diagnostics
         )
         @kept_stale_page_ids = kept_pages.map(&:external_id).to_set
+        ensure_implicit_blank_pages_are_empty!
         Product::StaleContentWriteGuard.ensure_fresh!(
           product: @product,
           pages_params: snapshot_pages_params.reject { @kept_stale_page_ids.include?(_1[:id]) },
@@ -1243,15 +1243,14 @@ class LinksController < ApplicationController
     # and clear the page, so wrap it in the editor's document shape before permit.
     def normalize_page_descriptions!(pages)
       fold_object_list_param(pages).each do |page|
+        next unless page.key?(:description)
         description = page[:description]
-        # ProseMirror omits content for an empty document. Only the locked
-        # product can tell us whether that would erase a newer edit.
-        if !page.key?(:description) || description == [] || (object_param?(description) && description[:type] == "doc" && !description.key?(:content))
-          (@implicit_blank_page_ids ||= []).concat([page[:id], page[:source_id]].compact)
-          # A deadlock retry must still recognize an implicit clear.
-          page[:description] = { type: "doc" } if description == []
+        # Keep an implicit blank distinct from an explicit clear, even on a deadlock retry.
+        if description == []
+          page[:description] = { type: "doc" }
           next
         end
+        next if object_param?(description) && description[:type] == "doc" && !description.key?(:content)
         next if description.nil? && decrypt_rich_content_external_id(page[:id]).nil?
         if object_param?(description)
           content = description[:content]
@@ -1270,11 +1269,17 @@ class LinksController < ApplicationController
       end
     end
 
+    # Check the locked pages after restoring any newer text that the seller never edited.
     def ensure_implicit_blank_pages_are_empty!
-      return if @implicit_blank_page_ids.blank?
-      return unless @implicit_blank_page_ids.any? { |id| owned_submitted_rich_content_pages_by_external_id[id]&.description.present? }
+      submitted_rich_content_page_references.each do |reference|
+        page = reference[:page]
+        next if page[:description]&.key?(:content)
 
-      raise Link::LinkInvalid, "Content is invalid. Send each page description with a content list."
+        ids = [page[:id], page[:source_id]].compact
+        next unless ids.any? { |id| owned_submitted_rich_content_pages_by_external_id[id]&.description.present? }
+
+        raise Link::LinkInvalid, "Content is invalid. Send each page description with a content list."
+      end
     end
 
     def sanitize_variant_shapes!(variants)

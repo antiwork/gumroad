@@ -50,6 +50,20 @@ describe LinksController, type: :controller, versioning: true do
     page
   end
 
+  [[], { type: "doc" }].each do |description|
+    it "keeps a newer edit when an older editor resubmits a blank page as #{description.inspect}" do
+      page = travel_to(loaded_at) { create(:rich_content, entity: product, title: "Intro", description: []) }
+      travel_to(newer_at) { page.update!(description: doc("Newer chapter written in another tab")) }
+      submitted = stale_page_params(page).merge(description:)
+
+      post :update, params: editor_save_params(rich_content: [submitted], name: "Another edit"), as: :json
+
+      expect(response).to be_successful
+      expect(page.reload.description).to eq(doc("Newer chapter written in another tab"))
+      expect(product.reload.name).to eq("Another edit")
+    end
+  end
+
   it "keeps the newer text when the stale tab sends the page back unedited" do
     page = page_saved_again_elsewhere(product)
 
