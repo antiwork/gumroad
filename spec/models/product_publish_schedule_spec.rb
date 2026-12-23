@@ -21,6 +21,101 @@ describe ProductPublishSchedule do
       expect(schedule.status).to eq("scheduled")
     end
 
+    it "checks the file before it locks the product and refuses an incomplete upload" do
+      Feature.activate_user(:new_paypal_seller_deliverable_gate, seller)
+      create(:merchant_account_paypal, user: seller)
+      create(:product_file, link: product, analyze_completed: false)
+      locked = false
+      allow(product).to receive(:lock!).and_wrap_original do |method, *args|
+        locked = true
+        method.call(*args)
+      end
+      expect_any_instance_of(ProductFile).to receive(:stored_file_present?) do
+        expect(locked).to be(false)
+        false
+      end
+
+      expect { schedule!("2026-12-02T09:30") }.to raise_error(described_class::Invalid, Link::MISSING_DELIVERABLE_MESSAGE)
+      expect(described_class.where(product:)).not_to exist
+    end
+
+    it "rejects archived products before checking storage" do
+      product.update!(archived: true)
+      expect(product).not_to receive(:publish_deliverable_error)
+
+      expect { schedule!("2026-12-02T09:30") }.to raise_error(described_class::Invalid, "This product can't be scheduled.")
+    end
+
+    it "checks for a sales hold before it checks storage" do
+      create(:product_sales_hold, product:)
+      expect(product).not_to receive(:publish_deliverable_error)
+
+      expect { schedule!("2026-12-02T09:30") }.to raise_error(described_class::Invalid)
+    end
+
+    it "rechecks the deliverable if the seller removes the file before publication" do
+      Feature.activate_user(:new_paypal_seller_deliverable_gate, seller)
+      create(:merchant_account_paypal, user: seller)
+      file = create(:product_file, link: product, analyze_completed: true)
+      schedule = schedule!("2026-12-02T09:30")
+      file.update!(deleted_at: Time.current)
+
+      schedule.run!(now: schedule.publish_at + 1.minute)
+
+      expect(product.reload).to be_draft
+      expect(schedule.reload).to have_attributes(status: "failed", failure_message: Link::MISSING_DELIVERABLE_MESSAGE)
+    end
+
+    it "retries a scheduled publish when storage is temporarily unavailable" do
+      Feature.activate_user(:new_paypal_seller_deliverable_gate, seller)
+      create(:merchant_account_paypal, user: seller)
+      create(:product_file, link: product, analyze_completed: false)
+      storage = double
+      allow_any_instance_of(ProductFile).to receive(:s3_object).and_return(storage)
+      allow(storage).to receive(:exists?).and_return(true)
+      schedule = schedule!("2026-12-02T09:30")
+
+      allow(storage).to receive(:exists?).and_raise(Seahorse::Client::NetworkingError.new(Timeout::Error.new))
+      schedule.run!(now: schedule.publish_at)
+      expect(schedule.reload).to have_attributes(status: "scheduled", claimed_at: nil)
+      expect(product.reload).to be_draft
+
+      allow(storage).to receive(:exists?).and_return(true)
+      schedule.run!(now: schedule.publish_at + 1.minute)
+      expect(schedule.reload.status).to eq("published")
+    end
+
+    it "accepts a schedule during an outage but refuses a missing file at publication" do
+      Feature.activate_user(:new_paypal_seller_deliverable_gate, seller)
+      create(:merchant_account_paypal, user: seller)
+      create(:product_file, link: product, analyze_completed: false)
+      allow_any_instance_of(ProductFile).to receive(:stored_file_present?).and_return(nil)
+      schedule = schedule!("2026-12-02T09:30")
+
+      allow_any_instance_of(ProductFile).to receive(:stored_file_present?).and_return(false)
+      schedule.run!(now: schedule.publish_at)
+
+      expect(schedule.reload).to have_attributes(status: "failed", failure_message: Link::MISSING_DELIVERABLE_MESSAGE)
+      expect(product.reload).to be_draft
+    end
+
+    it "explains the storage failure if the next dispatch misses the deadline" do
+      Feature.activate_user(:new_paypal_seller_deliverable_gate, seller)
+      create(:merchant_account_paypal, user: seller)
+      create(:product_file, link: product, analyze_completed: false)
+      allow_any_instance_of(ProductFile).to receive(:stored_file_present?).and_return(nil)
+      schedule = schedule!("2026-12-02T09:30")
+      deadline = schedule.publish_at + described_class::MAX_LATENESS
+
+      schedule.run!(now: deadline - 10.seconds)
+      expect(schedule.reload.status).to eq("scheduled")
+      schedule.run!(now: deadline + 50.seconds)
+
+      expect(schedule.reload.status).to eq("failed")
+      expect(schedule.failure_message).to include("We couldn't verify your files")
+      expect(product.reload).to be_draft
+    end
+
     it "requires the lead time" do
       expect { schedule!("2026-12-01T04:03") }.to raise_error(described_class::Invalid, /at least 5 minutes/)
     end

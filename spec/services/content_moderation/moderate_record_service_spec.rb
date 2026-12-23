@@ -745,6 +745,15 @@ RSpec.describe ContentModeration::ModerateRecordService, :vcr do
         expect(described_class.check(product.reload, :product).passed).to eq(false)
       end
 
+      it "accepts text on a tier page when the membership has no other content" do
+        membership = create(:membership_product, user: seller, name: "Members", description: "Join us")
+        create(:rich_content, entity: membership.tiers.first, description: [
+                 { "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Welcome to lesson one." }] }
+               ])
+
+        expect(described_class.check(membership.reload, :product).passed).to eq(true)
+      end
+
       it "still blocks when the only file on a tier is an unfinished upload" do
         stub_missing_storage_objects
         membership = create(:membership_product, user: seller, name: "Members", description: "Join us")

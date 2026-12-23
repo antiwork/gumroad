@@ -94,6 +94,9 @@ class Link < ApplicationRecord
     self.const_set("NATIVE_TYPE_#{native_type.upcase}", native_type)
   end
   SERVICE_TYPES = [NATIVE_TYPE_COMMISSION, NATIVE_TYPE_CALL, NATIVE_TYPE_COFFEE].freeze
+
+  NEW_PAYPAL_SELLER_PERIOD = 30.days
+  MISSING_DELIVERABLE_MESSAGE = "Add a file or text for buyers on the Content tab before you publish."
   LEGACY_TYPES = ["podcast", "newsletter", "audiobook"].freeze
   TAXJAR_SAAS_TAX_CODE = "30070"
 
@@ -665,12 +668,46 @@ class Link < ApplicationRecord
     !!publishing
   end
 
+  # PayPal Connect sends funds straight to the seller. Even a free product can accept a payment.
+  def publish_deliverable_error(preorder_release: false)
+    return unless draft? || preorder_release
+
+    published_at = first_published_at if preorder_release
+    return if user.created_at + NEW_PAYPAL_SELLER_PERIOD <= (published_at || Time.current)
+    return unless Feature.active?(:new_paypal_seller_deliverable_gate, user)
+    return if user.paypal_connect_account.blank?
+    return if native_type == NATIVE_TYPE_COFFEE
+    # Preorders collect payment at release, when PreorderLink checks the content.
+    return if !preorder_release && is_in_preorder_state? && preorder_link.present?
+    if is_bundle?
+      return if bundle_products.alive.exists?
+
+      return "Add a product to this bundle on the Content tab before you publish."
+    end
+    return if community_chat_enabled? && communities.alive.exists?
+
+    case ContentModeration::ModerateRecordService.new(self, :product).publish_deliverable_status
+    when :present then return
+    when :unchecked
+      message = "We couldn't verify your files. Check that the upload finished or add text on the Content tab, then try again."
+      errors.add(:base, message)
+      raise DeliverableCheckIncomplete, message
+    end
+
+    return "Add a file or text for buyers on the Content tab before you release this pre-order." if preorder_release
+
+    MISSING_DELIVERABLE_MESSAGE
+  end
+
   # The read-only checks publish! runs before it takes locks; the scheduler refuses to accept a
   # product that already fails them. Returns the seller-facing message or nil.
-  def publish_precheck_error
+  def publish_precheck_error(check_deliverable: true)
     return "To publish a product, we need you to have an email." if user.email.blank?
 
-    enforce_publish_gates!
+    enforce_publish_gates!(check_deliverable:)
+    nil
+  rescue DeliverableCheckIncomplete
+    # A schedule can wait for storage. The job still needs confirmation before it publishes.
     nil
   rescue LinkInvalid => e
     TextScrubber.plain_text(e.message)
@@ -2117,13 +2154,20 @@ class Link < ApplicationRecord
       ProductPublishSchedule.cancel_pending!(id)
     end
 
-    def enforce_publish_gates!(skip_seller_plan_gate: false)
+    def enforce_publish_gates!(skip_seller_plan_gate: false, check_deliverable: true)
       enforce_not_unpublished_by_admin!
       enforce_no_active_sales_hold!
       enforce_shipping_destinations_presence!
       enforce_user_email_confirmation!
       enforce_seller_plan! unless skip_seller_plan_gate
       enforce_merchant_account_exits_for_new_users!
+      return unless check_deliverable
+
+      deliverable_error = publish_deliverable_error
+      return unless deliverable_error
+
+      errors.add(:base, deliverable_error)
+      raise LinkInvalid, deliverable_error
     end
 
     def enforce_no_active_sales_hold!(lock: false)
@@ -2201,6 +2245,9 @@ class Link < ApplicationRecord
     end
 
     class LinkInvalid < StandardError
+    end
+
+    class DeliverableCheckIncomplete < LinkInvalid
     end
 
     def self.short_url_base

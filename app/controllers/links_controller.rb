@@ -1009,6 +1009,8 @@ class LinksController < ApplicationController
     released_successfully = preorder_link.release!
     if released_successfully
       render json: { success: true }
+    elsif (message = preorder_link.errors[:deliverable].first)
+      render json: { success: false, error_message: message }
     else
       render json: { success: false,
                      error_message: !@product.has_content? ? "Sorry, your pre-order was not released due to no file or redirect URL being specified. Please do that and try again!" : "Your pre-order was released successfully." }
