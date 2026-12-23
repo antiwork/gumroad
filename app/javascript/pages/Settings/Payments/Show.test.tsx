@@ -472,6 +472,40 @@ describe("stale payout threshold below the platform minimum", () => {
     expect(mocks.put.mock.calls[0]?.[1]).not.toHaveProperty("payout_threshold_cents");
   });
 
+  it("follows a minimum that drops after a save instead of treating the old one as the seller's edit", () => {
+    const local = (cents: number, formatted: string) => ({
+      payout_threshold_cents: cents,
+      minimum_payout_threshold_cents: cents,
+      formatted_minimum_payout_threshold: formatted,
+      payout_frequency_daily_supported: true,
+    });
+    mocks.usePage.mockReturnValue({ props: { ...pageProps(), ...local(2600, "$26 (based on ₹2,500)") } });
+    const { rerender } = render(<PaymentsPage />);
+
+    mocks.usePage.mockReturnValue({ props: { ...pageProps(), ...local(1000, "$10 (based on ₹1,000)") } });
+    rerender(<PaymentsPage />);
+    expect(thresholdField().value).toBe("10");
+
+    fireEvent.change(screen.getByLabelText("Schedule"), { target: { value: "daily" } });
+    save();
+
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(mocks.put.mock.calls[0]?.[1]).not.toHaveProperty("payout_threshold_cents");
+  });
+
+  it("keeps the seller's edit when the minimum changes", () => {
+    const minimum = (cents: number) => ({ payout_threshold_cents: cents, minimum_payout_threshold_cents: cents });
+    mocks.usePage.mockReturnValue({ props: { ...pageProps(), ...minimum(2600) } });
+    const { rerender } = render(<PaymentsPage />);
+    fireEvent.change(thresholdField(), { target: { value: "50" } });
+
+    mocks.usePage.mockReturnValue({ props: { ...pageProps(), ...minimum(1000) } });
+    rerender(<PaymentsPage />);
+    save();
+
+    expect(mocks.put.mock.calls[0]?.[1]).toMatchObject({ payout_threshold_cents: 5000 });
+  });
+
   it("submits a threshold the seller raises to the minimum", () => {
     mocks.usePage.mockReturnValue({ props: { ...pageProps(), ...stale } });
     render(<PaymentsPage />);

@@ -513,6 +513,15 @@ export default function PaymentsPage() {
     }
   }, [props.compliance_info.country, props.compliance_info.business_country]);
 
+  // A save can move the seller's minimum, such as a switch from bank to PayPal. Follow it unless they
+  // edited the field; otherwise the old minimum looks like their edit and the next save stores it.
+  const previousPayoutThresholdRef = React.useRef(props.payout_threshold_cents);
+  React.useEffect(() => {
+    if (form.data.payout_threshold_cents === previousPayoutThresholdRef.current)
+      form.setData("payout_threshold_cents", props.payout_threshold_cents);
+    previousPayoutThresholdRef.current = props.payout_threshold_cents;
+  }, [props.payout_threshold_cents]);
+
   // Sync showNewBankAccount when bank account details change (e.g., after successful save or country change)
   React.useEffect(() => {
     setShowNewBankAccount(!props.bank_account_details.account_number_visual);
