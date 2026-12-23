@@ -256,6 +256,28 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    # Sentry GUMROAD-2HC: an unknown bank account type raised a bare RuntimeError (500).
+    describe "unknown bank account type" do
+      it "answers with the reload message instead of raising when a holder name is sent" do
+        create(:merchant_account, user: seller)
+        bank_account = create(:ach_account, user:)
+
+        put :update, params: { user: params, bank_account: { type: "invalid-type", account_holder_full_name: "Synthetic Holder" } }
+
+        expect(response).to redirect_to(settings_payments_path)
+        expect(session[:inertia_errors][:base]).to eq(["Your bank account wasn't saved. Reload the page and enter your details again."])
+        expect(bank_account.reload.account_holder_full_name).not_to eq("Synthetic Holder")
+      end
+
+      it "answers with the reload message instead of raising when an account number is sent" do
+        put :update, params: { user: params, bank_account: { type: "invalid-type", account_holder_full_name: "Synthetic Holder", account_number: "000123456789", account_number_confirmation: "000123456789" } }
+
+        expect(response).to redirect_to(settings_payments_path)
+        expect(session[:inertia_errors][:base]).to eq(["Your bank account wasn't saved. Reload the page and enter your details again."])
+        expect(user.reload.bank_accounts.alive).to be_empty
+      end
+    end
+
     describe "US outlying area handling (issue #394)" do
       def expect_territory_rejection_error
         expect(session[:inertia_errors][:base]).to include(

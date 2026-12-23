@@ -166,6 +166,14 @@ class UpdatePayoutMethod
         (params[:bank_account][:account_holder_full_name].present? || params[:bank_account][:account_number].present?)
     end
 
+    def supported_bank_account_type?
+      params[:bank_account][:type].in?(BANK_ACCOUNT_TYPES)
+    end
+
+    def unsavable_bank_account_error
+      { error: :bank_account_error, data: "Your bank account wasn't saved. Reload the page and enter your details again." }
+    end
+
     # Bank details that name no account type cannot be saved: an account number, or a holder name that
     # would only rename an account already on file. Answering success for them stored nothing. A holder
     # name that simply repeats the stored name stores nothing either, so let the rest of the save go on:
@@ -210,7 +218,7 @@ class UpdatePayoutMethod
     end
 
     def process_bank_account_params
-      raise unless params[:bank_account][:type].in?(BANK_ACCOUNT_TYPES)
+      return unsavable_bank_account_error unless supported_bank_account_type?
 
       if params[:bank_account][:account_holder_full_name].present?
         process_holder_name_update
@@ -226,7 +234,7 @@ class UpdatePayoutMethod
     # Returns [bank_account, nil] once the new record passes our validations and Stripe's directory
     # check, or [nil, error]. Nothing is persisted here.
     def prepare_replacement_bank_account
-      raise unless params[:bank_account][:type].in?(BANK_ACCOUNT_TYPES)
+      return [nil, unsavable_bank_account_error] unless supported_bank_account_type?
 
       account_number = normalize_account_number(params[:bank_account][:account_number])
       account_number_confirmation = normalize_account_number(params[:bank_account][:account_number_confirmation])
