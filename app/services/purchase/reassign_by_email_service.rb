@@ -17,6 +17,14 @@ class Purchase::ReassignByEmailService
     @from_email = from_email
     @to_email = to_email
     @confirmed_override = confirmed_override
+    @undo_record = { purchases: [], subscriptions: [], gifts: [] }
+  end
+
+  # Every row this move changed, with the owner it had before. Filled in as rows are
+  # saved, so it is also right when the move stops halfway. It holds no email
+  # addresses: a purchase's previous email is in its versions.
+  def undo_record
+    @undo_record.compact_blank
   end
 
   def perform
@@ -74,6 +82,7 @@ class Purchase::ReassignByEmailService
     moved_original_ids = Set.new
 
     purchases.each do |purchase|
+      previous_owner = purchase_owner(purchase)
       purchase.email = @to_email
       # A purchase hidden from the old account's library (is_deleted_by_buyer)
       # stays hidden after the move, so the buyer's new library looks empty.
@@ -84,9 +93,13 @@ class Purchase::ReassignByEmailService
       transfer_subscription = purchase.subscription.present?
       if transfer_subscription && !purchase.is_original_subscription_purchase?
         original_purchase = purchase.original_purchase
+        original_previous_owner = purchase_owner(original_purchase)
         if pending_original_ids.delete?(original_purchase.id) && original_purchase.update(email: @to_email, purchaser_id: target_user&.id, is_deleted_by_buyer: false)
           moved_original_ids.add(original_purchase.id)
-          reassigned_purchase_ids << original_purchase.id if original_purchase.saved_changes?
+          if original_purchase.saved_changes?
+            reassigned_purchase_ids << original_purchase.id
+            @undo_record[:purchases] << original_previous_owner
+          end
         end
 
         # Several recurring rows can share one original: the subscription follows a swept
@@ -102,6 +115,7 @@ class Purchase::ReassignByEmailService
 
       if purchase.save
         reassigned_purchase_ids << purchase.id
+        @undo_record[:purchases] << previous_owner
         move_subscription(purchase.subscription, target_user) if transfer_subscription
       end
     end
@@ -116,6 +130,10 @@ class Purchase::ReassignByEmailService
   end
 
   private
+    def purchase_owner(purchase)
+      { id: purchase.id, purchaser_id: purchase.purchaser_id, is_deleted_by_buyer: purchase.is_deleted_by_buyer? }
+    end
+
     # A gift sender's original sits behind the giftee's membership with a different
     # email and card, so only sweep an unmatched original owned by the same requester.
     def same_requester?(original_purchase, purchase)
@@ -140,10 +158,18 @@ class Purchase::ReassignByEmailService
     # so the subscription and that pointer move together or not at all.
     def move_subscription(subscription, target_user)
       gift = recipient_gift(subscription)
+      previous_user_id = subscription.user_id
+      moved = false
       Subscription.transaction(requires_new: true) do
         raise ActiveRecord::Rollback if gift.present? && !gift.update(giftee_email: @to_email)
         raise ActiveRecord::Rollback unless subscription.update(user: target_user)
+        moved = true
       end
+      # Recurring rows of one subscription each get here; only the first sees the previous owner.
+      return if !moved || @undo_record[:subscriptions].any? { _1[:id] == subscription.id }
+
+      @undo_record[:subscriptions] << { id: subscription.id, user_id: previous_user_id }
+      @undo_record[:gifts] << { id: gift.id } if gift.present?
     end
 
     def too_many_payment_methods?(purchases)

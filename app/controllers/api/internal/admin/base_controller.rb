@@ -157,7 +157,9 @@ class Api::Internal::Admin::BaseController < Api::Internal::BaseController
       render json: { success: false, message: USER_ID_REQUIRED_MESSAGE }, status: :bad_request
     end
 
-    def record_admin_write(action:, target: nil)
+    # `undo_record` is a callable, read after the write, that returns what the write changed.
+    # It is stored without redaction, so it must not hold personal data.
+    def record_admin_write(action:, target: nil, undo_record: nil)
       validate_admin_audit_target!(action:, target:)
 
       error = nil
@@ -167,7 +169,7 @@ class Api::Internal::Admin::BaseController < Api::Internal::BaseController
         error = e
         raise
       ensure
-        write_admin_audit_log(action:, target:, error:)
+        write_admin_audit_log(action:, target:, error:, undo_record: undo_record&.call)
       end
     end
 
@@ -177,7 +179,7 @@ class Api::Internal::Admin::BaseController < Api::Internal::BaseController
       raise ArgumentError, "admin write audit target is required for #{action.presence || "unknown action"}"
     end
 
-    def write_admin_audit_log(action:, target:, error:)
+    def write_admin_audit_log(action:, target:, error:, undo_record: nil)
       return if Current.admin_actor.blank? || Current.admin_token.blank?
 
       attributes = {
@@ -189,7 +191,7 @@ class Api::Internal::Admin::BaseController < Api::Internal::BaseController
         target_external_id: admin_audit_target_external_id(target),
         route: admin_audit_route,
         http_method: request.request_method,
-        params_snapshot: admin_audit_params_snapshot(action),
+        params_snapshot: admin_audit_params_snapshot(action).except("undo_record").merge({ "undo_record" => undo_record.presence }.compact),
         request_id: request.request_id,
         response_status: error.present? ? Rack::Utils.status_code(:internal_server_error) : response.status,
         error_class: error&.class&.name,

@@ -287,6 +287,15 @@ describe Purchase::ReassignByEmailService do
         expect(sender_original.purchaser_id).to eq(target_user.id)
       end
 
+      it "records the moved gift for undo" do
+        service = described_class.new(from_email:, to_email:)
+
+        service.perform
+
+        expect(service.undo_record[:gifts]).to eq([{ id: Gift.find_by!(giftee_email: to_email).id }])
+        expect(service.undo_record[:subscriptions]).to eq([{ id: subscription.id, user_id: buyer.id }])
+      end
+
       it "keeps the subscription in place across every shared recurring row when the gift pointer cannot move" do
         target_user.deactivate!
         allow_any_instance_of(Gift).to receive(:update).and_return(false)
@@ -595,6 +604,30 @@ describe Purchase::ReassignByEmailService do
         expect_fingerprint_anomaly
       end
 
+      it "moves a library whose payment methods were all used by the destination" do
+        %w[1111 2222 3333].each do |last_four|
+          create_paid_purchase(email: to_email, card_visual: "**** **** **** #{last_four}", stripe_fingerprint: "fp_#{last_four}")
+        end
+        create_paid_purchase(email: to_email, card_visual: "payer@example.com", card_type: CardType::PAYPAL, stripe_fingerprint: "paypal_1")
+
+        result = described_class.new(from_email:, to_email:).perform
+
+        expect(result.success?).to be(true)
+        expect(result.count).to eq(4)
+      end
+
+      it "allows exactly the maximum once several shared payment methods are left out" do
+        create_paid_purchase(email: from_email, card_visual: "**** **** **** 5555", stripe_fingerprint: "fp_5555")
+        %w[1111 2222].each do |last_four|
+          create_paid_purchase(email: to_email, card_visual: "**** **** **** #{last_four}", stripe_fingerprint: "fp_#{last_four}")
+        end
+
+        result = described_class.new(from_email:, to_email:).perform
+
+        expect(result.success?).to be(true)
+        expect(result.count).to eq(5)
+      end
+
       it "still refuses when more than the maximum remain" do
         create_paid_purchase(email: from_email, card_visual: "**** **** **** 5555", stripe_fingerprint: "fp_5555")
         create_paid_purchase(email: to_email, card_visual: "**** **** **** 1111", stripe_fingerprint: "fp_1111")
@@ -630,6 +663,62 @@ describe Purchase::ReassignByEmailService do
         moved.update!(email: to_email)
 
         expect_fingerprint_anomaly
+      end
+    end
+
+    describe "#undo_record" do
+      let(:buyer) { create(:user) }
+      let(:target_user) { create(:user, email: to_email) }
+
+      before { target_user }
+
+      it "lists each moved purchase with its previous owner and visibility" do
+        visible = create(:purchase, email: from_email, purchaser: buyer, merchant_account:)
+        hidden = create(:purchase, email: from_email, purchaser: nil, is_deleted_by_buyer: true, merchant_account:)
+        service = described_class.new(from_email:, to_email:)
+
+        result = service.perform
+
+        expect(service.undo_record).to eq(
+          purchases: [
+            { id: visible.id, purchaser_id: buyer.id, is_deleted_by_buyer: false },
+            { id: hidden.id, purchaser_id: nil, is_deleted_by_buyer: true }
+          ]
+        )
+        expect(service.undo_record[:purchases].pluck(:id)).to match_array(result.reassigned_purchase_ids)
+      end
+
+      it "includes a swept original purchase and its subscription" do
+        subscription = create(:subscription, user: buyer)
+        original = create(:purchase, email: "older@example.com", purchaser: buyer, is_original_subscription_purchase: true, subscription:, merchant_account:)
+        recurring = create(:purchase, email: from_email, purchaser: buyer, subscription:, merchant_account:)
+        service = described_class.new(from_email:, to_email:)
+
+        service.perform
+
+        expect(service.undo_record[:purchases].pluck(:id)).to match_array([original.id, recurring.id])
+        expect(service.undo_record[:purchases].pluck(:purchaser_id).uniq).to eq([buyer.id])
+        expect(service.undo_record[:subscriptions]).to eq([{ id: subscription.id, user_id: buyer.id }])
+      end
+
+      it "leaves out rows that were not saved" do
+        create(:purchase, email: from_email, purchaser: buyer, merchant_account:)
+        allow_any_instance_of(Purchase).to receive(:save).and_return(false)
+        service = described_class.new(from_email:, to_email:)
+
+        service.perform
+
+        expect(service.undo_record).to eq({})
+      end
+
+      it "is empty when the move is refused" do
+        %w[1111 2222 3333 4444].each do |last_four|
+          create(:purchase, email: from_email, merchant_account:).update_column(:card_visual, "**** **** **** #{last_four}")
+        end
+        service = described_class.new(from_email:, to_email:)
+
+        expect(service.perform.reason).to eq(:fingerprint_anomaly)
+        expect(service.undo_record).to eq({})
       end
     end
 
