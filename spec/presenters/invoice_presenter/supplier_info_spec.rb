@@ -309,6 +309,10 @@ describe InvoicePresenter::SupplierInfo do
                                                                       }
                                                                     ])
             end
+
+            it "prints a qualified invoice registration number with its leading T" do
+              expect(GUMROAD_JAPAN_JCT).to match(/\AT\d{13}\z/)
+            end
           end
 
           context "when country is New Zealand" do
