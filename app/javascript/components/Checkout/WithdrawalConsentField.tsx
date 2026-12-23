@@ -49,7 +49,7 @@ export const WithdrawalConsentField = ({ className }: { className?: string | und
             <h4 id={`${uid}-title`} className="text-base sm:text-lg">
               Immediate delivery
             </h4>
-            <p id={`${uid}-intro`} className="text-muted">
+            <p id={`${uid}-intro`}>
               You get {namesCoveredProducts ? <ProductNames names={consent.productNames} /> : "your purchase"} as soon
               as you pay. Please confirm two things first.
             </p>
@@ -77,9 +77,7 @@ export const WithdrawalConsentField = ({ className }: { className?: string | und
               </Fieldset>
             );
           })}
-          <small className="text-muted">
-            Your other legal rights stay the same, for example if a product is faulty.
-          </small>
+          <small>Your other legal rights stay the same, for example if a product is faulty.</small>
         </section>
       </div>
     </Card>
