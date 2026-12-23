@@ -16,7 +16,7 @@ RSpec.describe "Cart recovery", type: :system, js: true do
   it "enables and pauses a reminder without leaving Share" do
     visit "#{edit_link_path(product.unique_permalink)}/share"
 
-    expect(page).to have_link("Continue on X")
+    expect(page).to have_text("Announce your product")
     expect(page).not_to have_text("Coming soon")
     find("label", text: "Abandoned cart email", exact_text: true).click
     expect(page).to have_checked_field("Abandoned cart email")

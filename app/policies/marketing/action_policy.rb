@@ -5,6 +5,8 @@ class Marketing::ActionPolicy < ApplicationPolicy
     user.role_admin_for?(seller) || user.role_marketing_for?(seller)
   end
 
+  def create? = index?
+
   def show?
     index? && record.user == seller
   end

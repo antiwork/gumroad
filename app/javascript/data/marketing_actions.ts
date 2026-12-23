@@ -11,6 +11,10 @@ export type MarketingAction = {
   copy: string;
   post_text: string;
   link_url: string | null;
+  // Instagram only: the cover the post will carry.
+  image_url: string | null;
+  // Proves which text, account and image the seller reviewed; the server refuses a stale one.
+  confirmation_token: string;
   external_url: string | null;
   error_code: string | null;
   approved_at: string | null;
@@ -24,7 +28,6 @@ export type MarketingChannel = {
   connected?: boolean;
   handle?: string | null;
   connect_path?: string;
-  intent_url?: string;
   // Instagram only: a post there needs an image, taken from the product's cover.
   has_image?: boolean;
   action?: MarketingAction;
@@ -77,40 +80,49 @@ const parse = async <T>(response: Response, assert: (json: unknown) => T): Promi
   return assert(json);
 };
 
-export const fetchMarketingRecommendations = async (productId: string) => {
+export const fetchMarketingRecommendations = async (productId: string, channel?: string) => {
   const response = await request({
-    url: Routes.product_marketing_actions_path(productId, "json"),
+    url: Routes.product_marketing_actions_path(productId, "json", channel ? { channel } : {}),
     method: "GET",
     accept: "json",
   });
   return parse(response, (json) => cast<{ channels: MarketingChannel[] }>(json)).then((r) => r.channels);
 };
 
-export const approveMarketingAction = async (productId: string, id: string, copy?: string) => {
+// Opens a new post on a channel whose last post is finished.
+export const startMarketingAction = async (productId: string, channel: string, previousActionId: string) => {
+  const response = await request({
+    url: Routes.product_marketing_actions_path(productId, "json"),
+    method: "POST",
+    accept: "json",
+    data: { channel, previous_action_id: previousActionId },
+  });
+  return parse(response, (json) => cast<{ channel: MarketingChannel }>(json)).then((r) => r.channel);
+};
+
+export const approveMarketingAction = async (
+  productId: string,
+  id: string,
+  confirmationToken: string,
+  copy?: string,
+) => {
   const response = await request({
     url: Routes.approve_product_marketing_action_path(productId, id, "json"),
     method: "POST",
     accept: "json",
-    data: copy === undefined ? {} : { copy },
+    data: { confirmation_token: confirmationToken, ...(copy === undefined ? {} : { copy }) },
   });
   return parse(response, (json) => cast<MarketingAction>(json));
 };
 
-export const executeMarketingAction = async (productId: string, id: string) => {
+export const executeMarketingAction = async (productId: string, id: string, confirmationToken: string) => {
   const response = await request({
     url: Routes.execute_product_marketing_action_path(productId, id, "json"),
     method: "POST",
     accept: "json",
-    data: {},
+    data: { confirmation_token: confirmationToken },
   });
-  return parse(response, (json) =>
-    cast<{
-      action: MarketingAction;
-      intent_url: string | null;
-      connect_path: string | null;
-      edit_url?: string | null;
-    }>(json),
-  );
+  return parse(response, (json) => cast<{ action: MarketingAction }>(json));
 };
 
 export const cancelMarketingAction = async (productId: string, id: string) => {

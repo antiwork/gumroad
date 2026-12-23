@@ -4,14 +4,14 @@ All endpoints require the `edit_emails` OAuth scope. The broad legacy `account` 
 
 ## Endpoints
 
-- `GET /v2/products/:product_id/marketing/recommendations`: returns `{success: true, channels: [...]}` using `Marketing::Recommendations`. Accepts a product external ID or permalink. Only published products; prepares one open action and tagged link per live channel, without posting.
-- `POST /v2/products/:product_id/marketing_actions`, with `channel=x`: explicitly prepares/reuses the same recommendation and returns `{success: true, marketing_action: {...}, handle: "..."}`. Reuses an open action, but a new recommendation after a terminal action is a new intent, not a retry. Retry an existing action by its ID, never by requesting another recommendation.
+- `GET /v2/products/:product_id/marketing/recommendations`: returns `{success: true, channels: [...]}` using `Marketing::Recommendations`. Accepts a product external ID or permalink. Only published products; returns the latest action per live channel, and prepares a first one with its tagged link where none exists, without posting. A finished X or Instagram action (`posted`, `failed`) stays the one returned, so a client sees what already went out instead of a fresh draft. A later draft replaces it only once approved.
+- `POST /v2/products/:product_id/marketing_actions`, with `channel=x`: the only way to start another post after a finished one. Returns `{success: true, marketing_action: {...}, handle: "..."}`. Reuses an open action, but a new action after a terminal one is a new intent, not a retry. Retry an existing action by its ID. Send `previous_action_id`, the finished action the seller saw, to have the request refused with HTTP 422 when a newer post exists. After a `*_post_result_unknown`, have the seller check their account before creating another.
 - `GET /v2/marketing_actions/:id`: returns the action and account handle without creating anything.
 - `POST /v2/marketing_actions/:id/approve`: approves the existing row; optional `copy` is validated by the shared model. Requires `idempotency_key` and `confirmation_token` from the reviewed action. This does not post.
 - `POST /v2/marketing_actions/:id/execute`: executes the existing approved action through the channel executor. Requires the same keys. Execution is immediate; there is no future-time scheduling API in this version.
 - `POST /v2/marketing_actions/:id/cancel`: cancels an unclaimed action; requires its `idempotency_key`. Repeated cancellation returns the same row. Claimed or posted actions cannot be cancelled.
 
-The action includes `id`, `idempotency_key`, `confirmation_token`, `channel`, `status`, `copy`, `post_text`, `link_url`, `external_url`, `error_code`, `approved_at`, and `posted_at`. Keys are opaque; store and return them unchanged. The stable idempotency key derives from the existing persisted key without exposing internal IDs. The confirmation token binds the reviewed text, link and account; copy/account changes after preview are refused before approval or the outbound claim. An edited approval returns a new confirmation token.
+The action includes `id`, `idempotency_key`, `confirmation_token`, `channel`, `status`, `copy`, `post_text`, `link_url`, `image_url`, `external_url`, `error_code`, `approved_at`, and `posted_at`. Keys are opaque; store and return them unchanged. The stable idempotency key derives from the existing persisted key without exposing internal IDs. The confirmation token binds the reviewed text, link and account, and on Instagram the cover image; changes after preview are refused before approval or the outbound claim. An edited approval returns a new confirmation token.
 
 Execute also returns `intent_url` and `connect_path` for the existing reconnect/manual-share fallback. HTTP 200 indicates the action was processed, not necessarily posted: inspect `marketing_action.status` and `error_code`. A permission refusal stays approved for reconnect; an ambiguous outbound result is never resent. Repeated approve/execute requests for a posted action return the same row without a second post.
 
@@ -19,7 +19,7 @@ Validation failures return HTTP 422 with `{success: false, message: "..."}`. Mis
 
 ## CLI post-publish flow
 
-1. `GET /v2/products/:id/marketing/recommendations` after publishing. Select a live channel and display its `handle`, `action.post_text`, and `action.link_url`. Do not approve automatically.
+1. `GET /v2/products/:id/marketing/recommendations` after publishing. Select a live channel and display its `handle`, `action.post_text`, `action.link_url`, and on Instagram `action.image_url`. When `action.status` is already finished, show that result, and create a new action only if the seller asks to post again. Do not approve automatically.
 2. After the seller explicitly confirms, `POST /v2/marketing_actions/:action_id/approve` with `idempotency_key` and `confirmation_token` from that preview (and optional seller-edited `copy`).
 3. `POST /v2/marketing_actions/:action_id/execute` with the keys from the approve response. Resolve retries with the same action ID; `GET /v2/marketing_actions/:action_id` shows the outcome.
 4. Offer cancellation before execution via `POST /v2/marketing_actions/:action_id/cancel`, with `idempotency_key`.

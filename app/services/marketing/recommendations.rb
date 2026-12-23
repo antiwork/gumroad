@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Builds the channel picker for a published product: one open action per live
+# Builds the channel picker for a published product: the latest action per live
 # channel (copy derived only from the product's own name and description, never
 # invented claims), plus the disabled "Coming soon" channels.
 class Marketing::Recommendations
@@ -12,14 +12,29 @@ class Marketing::Recommendations
     @seller = seller
   end
 
-  def call
-    Marketing::Channel::ALL.map do |channel, config|
-      live = Marketing::Channel.live?(channel, seller)
-      entry = { channel:, label: config[:label], live: }
-      next entry unless live
+  def call = Marketing::Channel::ALL.keys.map { entry_for(_1) }
 
-      entry.merge(send(:"#{channel}_entry"))
+  # Opens a new post on a channel whose last one is finished. Reading the card never does
+  # this: a finished post replaced by a fresh draft on reload invites a duplicate.
+  # `previous_id` is the finished action the seller decided on; a newer one refuses the start,
+  # since another tab may already have posted. The lock makes that check and the new row one step.
+  def start(channel, previous_id: nil)
+    product.with_lock do
+      if previous_id && Marketing::Action.latest_for(user: seller, link: product, channel:)&.external_id != previous_id
+        raise Marketing::Action::ConfirmationChanged, "There is a newer post on this channel. Check it before you post again."
+      end
+
+      action_for(channel, start_new: true)
     end
+    entry_for(channel)
+  end
+
+  def entry_for(channel)
+    live = Marketing::Channel.live?(channel, seller)
+    entry = { channel:, label: Marketing::Channel::ALL.fetch(channel)[:label], live: }
+    return entry unless live
+
+    entry.merge(send(:"#{channel}_entry"))
   end
 
   def self.copy_for(product)
@@ -64,7 +79,7 @@ class Marketing::Recommendations
         connected: seller.twitter_oauth_token.present? && seller.twitter_oauth_secret.present?,
         handle: seller.twitter_handle,
         connect_path: marketing_connect_path,
-        intent_url: intent_url(action),
+        intent_url: action.x_intent_url,
         action:,
       }
     end
@@ -73,8 +88,9 @@ class Marketing::Recommendations
       identity = seller.reload.instagram_identity
       action = action_for("instagram")
       action.user = seller
+      action.link = product
       # A missing cover is cleared here once the seller adds one, so the card stops asking for it.
-      has_image = Marketing::InstagramImage.new(product).available?
+      has_image = action.instagram_image.available?
       action.update!(error_code: nil) if has_image && action.error_code == Marketing::Action::INSTAGRAM_IMAGE_MISSING
       {
         connected: identity.present? && identity.can_publish?,
@@ -139,11 +155,17 @@ class Marketing::Recommendations
 
     def email_state(installment) = installment.delivery_state
 
-    def action_for(channel)
+    def action_for(channel, start_new: false)
       return @actions[channel] if (@actions ||= {}).key?(channel)
 
+      latest = Marketing::Action.latest_for(user: seller, link: product, channel:) unless channel == "email"
+      # Read before closing an abandoned claim, so its unknown result is shown before a new post can start.
+      finished = latest&.terminal?
+      latest.close_abandoned_claim! if latest&.queued?
+      return @actions[channel] = latest if latest && !(finished && start_new)
+
       @actions[channel] = Marketing::Action.find_or_create_open!(user: seller, link: product, channel:) do |action|
-        action.copy = self.class.copy_for(product)
+        action.copy = latest&.copy || self.class.copy_for(product)
         action.utm_link = launch_utm_link(channel)
       end
     end
@@ -155,9 +177,5 @@ class Marketing::Recommendations
                 utm_source: channel, utm_medium: channel == "email" ? "email" : "social",
                 utm_campaign: "launch" }
       UtmLink.alive.find_by(attrs) || UtmLink.create!(attrs.merge(title: "#{product.name} — #{channel} launch"))
-    end
-
-    def intent_url(action)
-      "https://twitter.com/intent/tweet?#{{ text: action.copy, url: action.utm_link.short_url }.to_query}"
     end
 end

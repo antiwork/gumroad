@@ -19,7 +19,7 @@ class Api::V2::MarketingActionsController < Api::V2::BaseController
 
     return marketing_error("This channel is coming soon.") unless Marketing::Channel.live?(params[:channel], current_resource_owner)
 
-    entry = Marketing::Recommendations.new(product: @product, seller: current_resource_owner).call.find { _1[:channel] == params[:channel] }
+    entry = Marketing::Recommendations.new(product: @product, seller: current_resource_owner).start(params[:channel], previous_id: params[:previous_action_id].presence)
     @marketing_action = entry.fetch(:action)
     render_action
   end
