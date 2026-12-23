@@ -113,7 +113,7 @@ describe Marketing::Recommendations do
     expect(UtmLink.where(seller:, utm_source: "x", utm_campaign: "launch").count).to eq(1)
   end
 
-  %w[posted failed cancelled].each do |status|
+  %w[posted failed].each do |status|
     it "keeps returning a #{status} action until the seller starts another" do
       action = channels.first[:action]
       action.update!(status:, copy: "What went out", error_code: ("x_post_result_unknown" if status == "failed"))
@@ -142,6 +142,14 @@ describe Marketing::Recommendations do
     expect(closed).to eq(action)
     expect(closed).to have_attributes(status: "failed", error_code: "x_post_result_unknown")
     expect(WebMock).not_to have_requested(:post, Marketing::XApi::TWEETS_URL)
+  end
+
+  it "returns to the finished action when a newer draft is cancelled" do
+    posted = channels.first[:action]
+    posted.update!(status: "posted")
+    described_class.new(product:, seller:).start("x")[:action].cancel!
+
+    expect(described_class.new(product:, seller:).call.first[:action]).to eq(posted)
   end
 
   it "shows an abandoned claim's unknown result instead of starting past it" do

@@ -28,7 +28,6 @@ export type MarketingChannel = {
   connected?: boolean;
   handle?: string | null;
   connect_path?: string;
-  intent_url?: string;
   // Instagram only: a post there needs an image, taken from the product's cover.
   has_image?: boolean;
   action?: MarketingAction;
@@ -123,14 +122,7 @@ export const executeMarketingAction = async (productId: string, id: string, conf
     accept: "json",
     data: { confirmation_token: confirmationToken },
   });
-  return parse(response, (json) =>
-    cast<{
-      action: MarketingAction;
-      intent_url: string | null;
-      connect_path: string | null;
-      edit_url?: string | null;
-    }>(json),
-  );
+  return parse(response, (json) => cast<{ action: MarketingAction }>(json));
 };
 
 export const cancelMarketingAction = async (productId: string, id: string) => {

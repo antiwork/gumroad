@@ -27,55 +27,64 @@ describe "Posting a launch on Instagram", type: :system, js: true do
            .to_return(status: 200, body: body.to_json, headers: { "Content-Type" => "application/json" })
   end
 
-  def open_composer
+  def instagram_row(&block) = within("[role=listitem][aria-label=Instagram]", &block)
+
+  def open_share_tab
     visit "/products/#{product.unique_permalink}/edit/share"
-    choose "Instagram", allow_label_click: true
+    expect(page).to have_text("Announce your product")
   end
 
-  def review_and_post
-    click_on "Post on Instagram"
-    within_modal "Post on Instagram?" do
+  def write_and_post
+    instagram_row { click_on "Write a post" }
+    within_modal "Post on Instagram" do
       expect(page).to have_text("@edgar")
       expect(page).to have_image("Cover image this post will use")
+      fill_in "Caption", with: "Out today."
       click_on "Post now"
     end
     expect(page).to_not have_modal
   end
 
-  it "keeps the published post after a reload until the seller asks to post again" do
+  it "keeps the published post after a reload and after a new draft is closed" do
     publish = stub_graph(:post, "1784/media_publish", id: "media-9")
-    open_composer
-    review_and_post
-    expect(page).to have_link("View post on Instagram", href: "https://www.instagram.com/p/abc/")
+    open_share_tab
+    write_and_post
+    instagram_row { expect(page).to have_link("View post", href: "https://www.instagram.com/p/abc/") }
+    expect(Marketing::Action.find_by(link: product, channel: "instagram").copy).to eq("Out today.")
 
-    open_composer
-    expect(page).to have_link("View post on Instagram", href: "https://www.instagram.com/p/abc/")
-    expect(page).to have_no_button("Post on Instagram")
+    open_share_tab
+    instagram_row do
+      expect(page).to have_link("View post", href: "https://www.instagram.com/p/abc/")
+      expect(page).to have_no_button("Write a post")
+      click_on "Post again"
+    end
+    within_modal("Post on Instagram") { click_on "Cancel" }
+    instagram_row { expect(page).to have_link("View post") }
 
-    click_on "Post again"
-    expect(page).to have_button("Post on Instagram")
+    open_share_tab
+    instagram_row { expect(page).to have_link("View post", href: "https://www.instagram.com/p/abc/") }
     expect(publish).to have_been_requested.once
   end
 
   it "keeps the unconfirmed warning after a reload" do
     WebMock.stub_request(:post, "#{graph}/1784/media_publish").to_timeout
-    open_composer
-    review_and_post
-    expect(page).to have_text("We couldn't confirm whether this post went through.")
+    open_share_tab
+    write_and_post
+    expect(page).to have_text("We couldn't confirm that your post went through.")
 
-    open_composer
-    expect(page).to have_text("We couldn't confirm whether this post went through.")
-    expect(page).to have_no_button("Post on Instagram")
+    open_share_tab
+    expect(page).to have_text("We couldn't confirm that your post went through.")
+    instagram_row { expect(page).to have_no_button("Write a post") }
   end
 
   it "shows the result of a post in progress when the seller checks again" do
     action = create(:marketing_action, user: seller, link: product, channel: "instagram", status: "queued", queued_at: Time.current)
-    open_composer
-    expect(page).to have_text("Your post is on its way to Instagram.")
+    open_share_tab
+    expect(page).to have_text("Posting from @edgar.")
 
     action.update!(status: "posted", external_url: "https://www.instagram.com/p/abc/")
     click_on "Check again"
 
-    expect(page).to have_link("View post on Instagram", href: "https://www.instagram.com/p/abc/")
+    instagram_row { expect(page).to have_link("View post", href: "https://www.instagram.com/p/abc/") }
   end
 end

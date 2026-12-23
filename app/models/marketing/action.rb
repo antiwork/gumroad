@@ -80,8 +80,11 @@ class Marketing::Action < ApplicationRecord
     end
   end
 
-  # Finished actions included: what the seller last did on this channel.
-  def self.latest_for(user:, link:, channel:) = where(user:, link:, channel:).order(:id).last
+  # Finished actions included: what the seller last did on this channel. A cancelled one never
+  # went out, so the result before it still stands.
+  def self.latest_for(user:, link:, channel:)
+    where(user:, link:, channel:).where.not(status: "cancelled").order(:id).last
+  end
 
   # A new connection replaces the one that produced the reason.
   def self.clear_reconnect_reason!(user:, error_code:)

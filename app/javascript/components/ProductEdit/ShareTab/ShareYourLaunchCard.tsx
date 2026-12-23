@@ -1,4 +1,4 @@
-import { Envelope, Instagram, Tiktok, TwitterX, Youtube } from "@boxicons/react";
+import { Envelope, Instagram, TwitterX } from "@boxicons/react";
 import * as React from "react";
 
 import { MINIMUM_BEHAVIOR_SEGMENT_SIZE } from "$app/data/installments";
@@ -12,38 +12,24 @@ import {
   type MarketingChannel,
 } from "$app/data/marketing_actions";
 import { formatPriceCentsWithCurrencySymbol } from "$app/utils/currency";
-import { assertResponseError } from "$app/utils/request";
+import { assertResponseError, ResponseError } from "$app/utils/request";
 
 import { Button, NavigationButton } from "$app/components/Button";
 import { Modal } from "$app/components/Modal";
 import { SaveThenOpenButton } from "$app/components/ProductEdit/ShareTab/SaveThenOpenButton";
 import { showAlert } from "$app/components/server-components/Alert";
-import { TwitterShareButton } from "$app/components/TwitterShareButton";
 import { Alert } from "$app/components/ui/Alert";
-import { Card, CardContent } from "$app/components/ui/Card";
-import { Pill } from "$app/components/ui/Pill";
+import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
+import { Label } from "$app/components/ui/Label";
+import { Row, RowActions, RowContent, RowDetails, Rows } from "$app/components/ui/Rows";
 import { Textarea } from "$app/components/ui/Textarea";
+
+const MAX_COPY_LENGTH = 255;
 
 const CHANNEL_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   x: TwitterX,
   instagram: Instagram,
-  youtube: Youtube,
-  tiktok: Tiktok,
   email: Envelope,
-};
-
-const EMAIL_DRAFT_STATE_LABELS: Record<NonNullable<MarketingChannel["draft"]>["state"], string> = {
-  draft: "Draft",
-  scheduled: "Scheduled",
-  published: "Published",
-  sending: "Sending",
-  waiting: "Waiting",
-  incomplete: "Incomplete",
-  expired: "Not sent",
-  abandoned: "Not sent",
-  stopped: "Stopped",
-  too_few_recipients: "Not sent",
-  sent: "Send complete",
 };
 
 // Blast completion records processing by the email provider, not inbox delivery.
@@ -68,12 +54,11 @@ const EMAIL_DRAFT_SUMMARY: Record<NonNullable<MarketingChannel["draft"]>["state"
 };
 
 const FAILURE_MESSAGES: Record<string, string> = {
-  instagram_rejected:
-    "Instagram didn't accept this post, so nothing was posted. A very tall or very wide cover image is a common reason.",
-  instagram_image_not_ready: "Instagram couldn't process your cover image, so nothing was posted.",
-  instagram_unavailable: "Instagram didn't respond, so nothing was posted.",
-  x_rejected: "X didn't accept this post, so nothing was posted. X often refuses text you have already posted.",
-  product_not_published: "This product wasn't published, so nothing was posted.",
+  instagram_rejected: "Instagram didn't accept it. A very tall or very wide cover image is a common reason.",
+  instagram_image_not_ready: "Instagram couldn't process your cover image.",
+  instagram_unavailable: "Instagram didn't respond.",
+  x_rejected: "X didn't accept it. X often refuses text you have already posted.",
+  product_not_published: "This product wasn't published.",
 };
 
 const pluralize = (count: number, singular: string, plural: string) => (count === 1 ? singular : plural);
@@ -101,20 +86,11 @@ const formatUSD = (cents: number) =>
   formatPriceCentsWithCurrencySymbol("usd", cents, { symbolFormat: "short", noCentsIfWhole: true });
 
 export const ShareYourLaunchCard = ({ productPermalink }: { productPermalink: string }) => (
-  <LaunchComposer key={productPermalink} productPermalink={productPermalink} />
+  <Announcements key={productPermalink} productPermalink={productPermalink} />
 );
 
-const NetworkIcon = ({ channel }: { channel: string }) => {
-  const Icon = { x: TwitterX, instagram: Instagram, youtube: Youtube, tiktok: Tiktok }[channel];
-  return Icon ? <Icon className="size-5 shrink-0" aria-hidden="true" /> : null;
-};
-
-const LaunchComposer = ({ productPermalink }: { productPermalink: string }) => {
+const Announcements = ({ productPermalink }: { productPermalink: string }) => {
   const [channels, setChannels] = React.useState<MarketingChannel[] | null>(null);
-  const [selectedChannel, setSelectedChannel] = React.useState<string | null>(null);
-  const [drafts, setDrafts] = React.useState<Record<string, string>>({});
-  const [busy, setBusy] = React.useState(false);
-  const destinationId = React.useId();
 
   React.useEffect(() => {
     let current = true;
@@ -133,417 +109,368 @@ const LaunchComposer = ({ productPermalink }: { productPermalink: string }) => {
 
   const updateChannel = (name: string, patch: Partial<MarketingChannel>) =>
     setChannels((previous) => previous?.map((item) => (item.channel === name ? { ...item, ...patch } : item)) ?? null);
-  const refresh = async (name: string) => {
-    for (const entry of await fetchMarketingRecommendations(productPermalink, name))
-      updateChannel(entry.channel, entry);
-  };
 
-  const liveChannels =
-    channels?.filter((channel) => channel.live && channel.action && channel.channel !== "email") ?? [];
-  const emailChannel = channels?.find((channel) => channel.channel === "email" && channel.live && channel.action);
-  const channel = liveChannels.find((item) => item.channel === selectedChannel) ?? liveChannels[0];
-  const action = channel?.action;
-  if ((!channel || !action) && !emailChannel) return null;
+  const liveChannels = channels?.filter((channel) => channel.live && channel.action) ?? [];
+  if (liveChannels.length === 0) return null;
 
   return (
     <section className="grid gap-4">
       <header>
-        <h2>Share your launch</h2>
-        <p className="text-muted">Review your post before sharing it.</p>
+        <h2>Announce your product</h2>
       </header>
-      <Card>
-        {channel && action ? (
-          <>
-            {liveChannels.length > 1 ? (
-              <CardContent details>
-                <fieldset>
-                  <legend className="mb-2">Post to</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {liveChannels.map((item) => (
-                      <label key={item.channel} className="cursor-pointer">
-                        <input
-                          type="radio"
-                          name={destinationId}
-                          value={item.channel}
-                          checked={channel.channel === item.channel}
-                          onChange={() => setSelectedChannel(item.channel)}
-                          disabled={busy}
-                          className="peer sr-only"
-                        />
-                        <span className="flex min-h-11 items-center gap-2 rounded border border-border px-3 peer-checked:bg-foreground peer-checked:text-background peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent peer-disabled:cursor-not-allowed">
-                          <NetworkIcon channel={item.channel} />
-                          {item.label}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-              </CardContent>
-            ) : null}
-            <ChannelComposer
-              key={action.id}
+      <Rows role="list">
+        {liveChannels.map((channel) =>
+          channel.channel === "email" ? (
+            <EmailRow key={channel.channel} channel={channel} />
+          ) : channel.action ? (
+            <SocialRow
+              key={channel.channel}
               channel={channel}
-              action={action}
-              copy={drafts[action.id] ?? action.copy}
-              onCopyChange={(copy) => setDrafts((previous) => ({ ...previous, [action.id]: copy }))}
-              showNetworkName={liveChannels.length === 1}
+              action={channel.action}
               productPermalink={productPermalink}
-              busy={busy}
-              onBusyChange={setBusy}
-              onRefresh={() => refresh(channel.channel)}
               onUpdate={(patch) => updateChannel(channel.channel, patch)}
             />
-          </>
-        ) : null}
-        {emailChannel ? <EmailChannelRow channel={emailChannel} /> : null}
-      </Card>
+          ) : null,
+        )}
+      </Rows>
     </section>
   );
 };
 
-const ChannelIcon = ({ channel, className }: { channel: string; className: string }) => {
-  const Icon = CHANNEL_ICONS[channel];
-  return Icon ? <Icon className={className} /> : null;
-};
-
-const EmailChannelRow = ({ channel }: { channel: MarketingChannel }) => {
-  const counts = channel.counts;
-  const draft = channel.draft;
+const ChannelRow = ({
+  channel,
+  status,
+  actions,
+  children,
+}: {
+  channel: MarketingChannel;
+  status: React.ReactNode;
+  actions?: React.ReactNode;
+  children?: React.ReactNode;
+}) => {
+  const Icon = CHANNEL_ICONS[channel.channel];
 
   return (
-    <CardContent details className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <ChannelIcon channel="email" className="size-6" />
-          <span className="font-semibold">{channel.label}</span>
+    <Row role="listitem" aria-label={channel.label}>
+      <RowContent className="items-start gap-3">
+        {Icon ? <Icon className="mt-0.5 size-5 shrink-0" aria-hidden="true" /> : null}
+        <div className="grid gap-1">
+          <div className="font-bold">{channel.label}</div>
+          <FieldsetDescription role="status">{status}</FieldsetDescription>
         </div>
-        {draft ? <Pill size="small">{EMAIL_DRAFT_STATE_LABELS[draft.state]}</Pill> : null}
-      </div>
-
-      {channel.eligible === false ? (
-        <Alert role="status">
-          <span>
-            {channel.blocked_reason}
-            {channel.requirements &&
-            channel.requirements.sales_cents_total < channel.requirements.min_sales_cents_required
-              ? ` You're at ${formatUSD(channel.requirements.sales_cents_total)} of ${formatUSD(channel.requirements.min_sales_cents_required)} in sales.`
-              : null}
-          </span>
-        </Alert>
-      ) : channel.declined ? (
-        <Alert role="status">
-          <span>You deleted the launch email for this product, so we won&apos;t create another one.</span>
-        </Alert>
-      ) : draft ? (
-        <>
-          <span>
-            {draft.state === "draft" && counts ? draftSummary(counts) : EMAIL_DRAFT_SUMMARY[draft.state](draft.subject)}
-          </span>
-          <div className="flex flex-wrap gap-2">
-            <SaveThenOpenButton href={draft.edit_url}>
-              {draft.state === "draft" ? "Review the draft" : "Open in Emails"}
-            </SaveThenOpenButton>
-          </div>
-        </>
-      ) : (
-        <Alert role="status">
-          <span>We couldn&apos;t prepare the draft. You can still write one yourself in Emails.</span>
-        </Alert>
-      )}
-    </CardContent>
+      </RowContent>
+      {actions ? <RowActions className="max-sm:order-last max-sm:justify-start">{actions}</RowActions> : null}
+      {children ? <RowDetails>{children}</RowDetails> : null}
+    </Row>
   );
 };
 
-const ChannelComposer = ({
+const EmailRow = ({ channel }: { channel: MarketingChannel }) => {
+  const { counts, draft, requirements } = channel;
+
+  if (channel.eligible === false) {
+    const salesLeft = requirements && requirements.sales_cents_total < requirements.min_sales_cents_required;
+    return (
+      <ChannelRow
+        channel={channel}
+        status={
+          <>
+            {channel.blocked_reason}
+            {salesLeft
+              ? ` You're at ${formatUSD(requirements.sales_cents_total)} of ${formatUSD(requirements.min_sales_cents_required)} in sales.`
+              : null}
+          </>
+        }
+      />
+    );
+  }
+  if (channel.declined)
+    return (
+      <ChannelRow
+        channel={channel}
+        status="You deleted the launch email for this product, so we won't create another one."
+      />
+    );
+  if (!draft)
+    return (
+      <ChannelRow
+        channel={channel}
+        status="We couldn't prepare the draft. You can still write one yourself in Emails."
+      />
+    );
+
+  return (
+    <ChannelRow
+      channel={channel}
+      status={
+        draft.state === "draft" && counts ? draftSummary(counts) : EMAIL_DRAFT_SUMMARY[draft.state](draft.subject)
+      }
+      actions={
+        <SaveThenOpenButton href={draft.edit_url}>
+          {draft.state === "draft" ? "Review the draft" : "Open in Emails"}
+        </SaveThenOpenButton>
+      }
+    />
+  );
+};
+
+// What stands between the seller and a post on this channel, with the step that clears it.
+const blockerFor = (channel: MarketingChannel, action: MarketingAction, productPermalink: string) => {
+  const { label, handle } = channel;
+  if (!channel.connected && !handle)
+    return {
+      status: "Connect your account to post from here.",
+      button: <NavigationButton href={channel.connect_path}>Connect</NavigationButton>,
+    };
+  if (
+    !channel.connected ||
+    action.error_code === "x_write_permission_missing" ||
+    action.error_code === "instagram_publish_permission_missing"
+  )
+    return {
+      status: `${label} isn't letting Gumroad post from @${handle}. ${
+        channel.channel === "x" ? "Reconnect and select “I trust this app” on X." : "Reconnect and allow posting."
+      }`,
+      button: <NavigationButton href={channel.connect_path}>Reconnect</NavigationButton>,
+    };
+  // Instagram has no text-only posts, so without a cover there is nothing to publish.
+  if (channel.has_image === false)
+    return {
+      status: "Instagram posts need an image. Add a cover to this product first.",
+      button: <SaveThenOpenButton href={Routes.edit_link_path(productPermalink)}>Add a cover</SaveThenOpenButton>,
+    };
+  return null;
+};
+
+const SocialRow = ({
   channel,
   action,
   productPermalink,
   onUpdate,
-  copy,
-  onCopyChange,
-  showNetworkName,
-  busy,
-  onBusyChange,
-  onRefresh,
 }: {
   channel: MarketingChannel;
   action: MarketingAction;
   productPermalink: string;
   onUpdate: (patch: Partial<MarketingChannel>) => void;
-  copy: string;
-  onCopyChange: (copy: string) => void;
-  showNetworkName: boolean;
-  busy: boolean;
-  onBusyChange: (busy: boolean) => void;
-  onRefresh: () => Promise<void>;
 }) => {
-  const [confirming, setConfirming] = React.useState(false);
-  const [intentUrl, setIntentUrl] = React.useState<string | undefined>(channel.intent_url);
-  const edited = copy !== action.copy;
-  const terminal = action.status === "posted" || action.status === "failed" || action.status === "cancelled";
-  // The read-only banner already explains why posting cannot work yet; the button would only fail.
-  // Reconnecting clears the reason and re-enables it.
-  const readOnlyToken = action.error_code === "x_write_permission_missing" && channel.connected;
-  const isInstagram = channel.channel === "instagram";
+  const [draft, setDraft] = React.useState<string | null>(null);
+  const [composing, setComposing] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const composeButton = React.useRef<HTMLButtonElement>(null);
+  const { label, handle } = channel;
+  const copy = draft ?? action.copy;
+  const posted = action.status === "posted";
+  const failed = action.status === "failed";
   const queued = action.status === "queued";
-  const editable = !terminal && !queued;
-  // Meta revoked the stored connection. A connection that is absent gets its own link below.
-  const revokedToken =
-    action.status === "approved" && action.error_code === "instagram_publish_permission_missing" && channel.connected;
-  // Instagram has no text-only posts, so without a cover there is nothing to publish.
-  const missingImage = isInstagram && channel.has_image === false;
+  const unknownResult = failed && !!action.error_code?.endsWith("_post_result_unknown");
+  const blocker = blockerFor(channel, action, productPermalink);
 
   const run = async (fn: () => Promise<void>) => {
-    onBusyChange(true);
+    setBusy(true);
     try {
       await fn();
     } catch (e) {
       assertResponseError(e);
       showAlert(e.message, "error");
     } finally {
-      onBusyChange(false);
+      setBusy(false);
     }
   };
 
-  const confirmAndPost = () =>
+  const refresh = async () => {
+    for (const entry of await fetchMarketingRecommendations(productPermalink, channel.channel))
+      if (entry.channel === channel.channel) onUpdate(entry);
+  };
+
+  // A finished post stays on the card until the seller confirms another, so leaving the dialog or
+  // the page never hides it.
+  const startAnother = async () => {
+    const next = await startMarketingAction(productPermalink, channel.channel);
+    if (!next.action) throw new ResponseError();
+    const reviewed =
+      next.handle === handle && next.action.image_url === action.image_url && next.action.link_url === action.link_url;
+    return { action: next.action, reviewed };
+  };
+
+  const post = () =>
     run(async () => {
+      let started: MarketingAction | null = null;
       try {
+        let target = action;
+        if (posted || failed) {
+          const next = await startAnother();
+          target = started = next.action;
+          if (!next.reviewed) throw new ResponseError("The post changed. Review it and confirm again.");
+        }
         const approved = await approveMarketingAction(
           productPermalink,
-          action.id,
-          action.confirmation_token,
-          edited ? copy : undefined,
+          target.id,
+          target.confirmation_token,
+          copy === target.copy ? undefined : copy,
         );
-        onUpdate({ action: approved });
-        const result = await executeMarketingAction(productPermalink, action.id, approved.confirmation_token);
-        setIntentUrl(result.intent_url ?? undefined);
+        const result = await executeMarketingAction(productPermalink, target.id, approved.confirmation_token);
         onUpdate({ action: result.action });
-        if (result.action.status === "posted") showAlert(`Posted on ${channel.label}!`, "success");
+        if (result.action.status === "posted") {
+          setDraft(null);
+          showAlert(`Posted on ${label}!`, "success");
+        }
       } catch (e) {
         // The review is stale or the outcome unknown; either way the server's state decides what comes next.
-        // A failed refresh keeps the last known state, and the original error is the one worth showing.
-        await onRefresh().catch(assertResponseError);
+        // Dropping an unsent draft brings the finished post back, and the server refuses to drop a sent one.
+        // Failures here keep the last known state, and the original error is the one worth showing.
+        if (started) await cancelMarketingAction(productPermalink, started.id).catch(assertResponseError);
+        await refresh().catch(assertResponseError);
         throw e;
       } finally {
-        setConfirming(false);
+        setComposing(false);
       }
     });
 
-  const restart = () => run(async () => onUpdate(await startMarketingAction(productPermalink, channel.channel)));
+  const compose = (text: string) => (
+    <Button ref={composeButton} disabled={busy} onClick={() => setComposing(true)}>
+      {text}
+    </Button>
+  );
+  const account = handle ? `@${handle}` : null;
+
+  let status: React.ReactNode = blocker?.status ?? account;
+  let actions: React.ReactNode = blocker?.button ?? compose("Write a post");
+  let result: React.ReactNode = null;
+  if (queued) {
+    status = `Posting${account ? ` from ${account}` : ""}. This can take a couple of minutes.`;
+    actions = (
+      <Button disabled={busy} onClick={() => void run(refresh)}>
+        Check again
+      </Button>
+    );
+  } else if (posted) {
+    status = account ? `Posted from ${account}` : "Posted";
+    actions = (
+      <>
+        {action.external_url ? (
+          <NavigationButton href={action.external_url} target="_blank" rel="noreferrer">
+            View post
+          </NavigationButton>
+        ) : null}
+        {blocker?.button ?? compose("Post again")}
+      </>
+    );
+  } else if (unknownResult) {
+    actions = blocker?.button ?? compose("Post again");
+    result = (
+      <Alert role="status" variant="warning">
+        We couldn't confirm that your post went through. Check your {label} account before you post again.
+      </Alert>
+    );
+  } else if (failed) {
+    actions = blocker?.button ?? compose("Try again");
+    result = (
+      <Alert role="status" variant="danger">
+        Nothing was posted. {FAILURE_MESSAGES[action.error_code ?? ""] ?? "Something went wrong."}
+      </Alert>
+    );
+  }
 
   return (
-    <CardContent details className="grid grid-cols-1 justify-stretch gap-4">
-      {showNetworkName || (channel.connected && channel.handle) || terminal ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
-            {showNetworkName ? (
-              <>
-                <NetworkIcon channel={channel.channel} />
-                <span className="font-semibold">{channel.label}</span>
-              </>
-            ) : null}
-            {channel.connected && channel.handle ? (
-              <span className="text-muted">Posting as @{channel.handle}</span>
-            ) : null}
-          </div>
-          {action.status === "posted" ? (
-            <Pill color="success" size="small">
-              Posted
-            </Pill>
-          ) : action.status === "cancelled" ? (
-            <Pill size="small">Cancelled</Pill>
-          ) : null}
-        </div>
-      ) : null}
-
-      {action.status === "posted" ? (
-        <Alert role="status" variant="success">
-          <div className="flex flex-col justify-between gap-2 sm:flex-row">
-            <span>Your launch post is live.</span>
-            {action.external_url ? (
-              <a href={action.external_url} target="_blank" rel="noreferrer">
-                View post on {channel.label}
-              </a>
-            ) : null}
-          </div>
-        </Alert>
-      ) : null}
-
-      {action.error_code === "x_write_permission_missing" && channel.connected ? (
-        <Alert role="status" variant="warning">
-          <div className="grid gap-2">
-            <span>
-              Gumroad can't post for you yet: your connected X account only allows reading. Post it yourself, or
-              reconnect X to let Gumroad post for you. X now asks you to select “I trust this app” before it enables the
-              Authorize button.
-            </span>
-            <div className="flex flex-wrap gap-2">
-              <TwitterShareButton url={action.link_url ?? ""} text={action.copy} />
-              <NavigationButton href={channel.connect_path}>Reconnect X</NavigationButton>
-            </div>
-          </div>
-        </Alert>
-      ) : action.error_code === "instagram_post_result_unknown" ? (
-        <Alert role="status" variant="warning">
-          <span>
-            We couldn't confirm whether this post went through. Check your Instagram account before posting again.
-          </span>
-        </Alert>
-      ) : action.error_code === "x_post_result_unknown" ? (
-        <Alert role="status" variant="warning">
-          <div className="flex flex-col justify-between gap-2 sm:flex-row">
-            <span>We couldn't confirm whether this post went through. Check your X account before posting again.</span>
-            <TwitterShareButton url={action.link_url ?? ""} text={action.copy} />
-          </div>
-        </Alert>
-      ) : action.status === "failed" ? (
-        <Alert role="status" variant="danger">
-          <div className="flex flex-col justify-between gap-2 sm:flex-row">
-            <span>
-              {FAILURE_MESSAGES[action.error_code ?? ""] ??
-                `Something went wrong, so nothing was posted (${action.error_code}).`}
-            </span>
-            {channel.channel === "x" ? <TwitterShareButton url={action.link_url ?? ""} text={action.copy} /> : null}
-          </div>
-        </Alert>
-      ) : null}
-
-      {revokedToken ? (
-        <Alert role="status" variant="warning">
-          <div className="grid gap-2">
-            <span>Instagram no longer lets Gumroad post for you, so nothing was posted. Reconnect to post.</span>
-            <div>
-              <NavigationButton href={channel.connect_path}>Reconnect Instagram</NavigationButton>
-            </div>
-          </div>
-        </Alert>
-      ) : null}
-
-      {queued ? (
-        <>
-          <Alert role="status">
-            <span>Your post is on its way to {channel.label}. This can take a couple of minutes.</span>
-          </Alert>
-          <div>
-            <Button disabled={busy} onClick={() => void run(onRefresh)}>
-              Check again
-            </Button>
-          </div>
-        </>
-      ) : terminal ? (
-        <div>
-          <Button disabled={busy} onClick={() => void restart()}>
-            {action.status === "cancelled"
-              ? "Write a new post"
-              : action.status === "failed" && !action.error_code?.endsWith("_result_unknown")
-                ? "Try again"
-                : "Post again"}
-          </Button>
-        </div>
-      ) : null}
-
-      {editable && missingImage ? (
-        <Alert role="status" variant="warning">
-          <span>
-            Instagram posts need an image. Add a cover image to this product in the Product tab, then come back to post.
-          </span>
-        </Alert>
-      ) : null}
-
-      {editable ? (
-        <>
-          <fieldset>
-            <label htmlFor={`marketing-copy-${action.id}`}>Post text</label>
-            <Textarea
-              id={`marketing-copy-${action.id}`}
-              value={copy}
-              onChange={(e) => onCopyChange(e.target.value)}
-              maxLength={255}
-              rows={3}
-            />
-            <small className="text-muted">
-              {isInstagram
-                ? "Your product's cover image and link are added automatically. Instagram shows the link as plain text, so also keep it in your bio."
-                : "Your product link is added automatically. Sales from this post appear in your analytics."}
-            </small>
-          </fieldset>
-
-          {channel.connected ? (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                color="primary"
-                disabled={busy || readOnlyToken || revokedToken || missingImage || copy.trim() === ""}
-                onClick={() => setConfirming(true)}
-              >
-                Post on {channel.label}
-              </Button>
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    onUpdate({ action: await cancelMarketingAction(productPermalink, action.id) });
-                  })
-                }
-              >
-                Dismiss
-              </Button>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              {channel.channel === "x" && intentUrl ? (
-                <TwitterShareButton url={action.link_url ?? ""} text={copy}>
-                  Continue on X
-                </TwitterShareButton>
-              ) : null}
-              <a href={channel.connect_path} className="flex min-h-11 items-center">
-                {isInstagram && channel.handle
-                  ? "Reconnect Instagram and allow posting"
-                  : `Connect ${channel.label} for direct posting`}
-              </a>
-            </div>
-          )}
-        </>
-      ) : null}
-
-      {confirming ? (
-        <Modal
-          open
-          onClose={() => {
-            if (!busy) setConfirming(false);
+    <>
+      <ChannelRow channel={channel} status={status} actions={actions}>
+        {result}
+      </ChannelRow>
+      {composing ? (
+        <PostModal
+          channel={channel}
+          action={action}
+          copy={copy}
+          onCopyChange={setDraft}
+          busy={busy}
+          onClose={() => setComposing(false)}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            composeButton.current?.focus();
           }}
-          allowClose={!busy}
-          title={`Post on ${channel.label}?`}
-          footer={
-            <>
-              <Button disabled={busy} onClick={() => setConfirming(false)}>
-                Cancel
-              </Button>
-              <Button color="primary" disabled={busy} onClick={() => void confirmAndPost()}>
-                {busy ? "Posting..." : "Post now"}
-              </Button>
-            </>
-          }
-        >
-          <div className="grid gap-3">
-            <p>
-              This will post from <strong>@{channel.handle}</strong> right away. Published posts can't be recalled from
-              here.
-            </p>
-            {isInstagram && action.image_url ? (
-              <img
-                src={action.image_url}
-                alt="Cover image this post will use"
-                className="max-h-64 w-full rounded border border-border object-contain"
-              />
-            ) : null}
-            <blockquote className="rounded border border-border p-3 whitespace-pre-wrap">
-              {copy}
-              {"\n\n"}
-              {action.link_url}
-            </blockquote>
-          </div>
-        </Modal>
+          onPost={() => void post()}
+        />
       ) : null}
-    </CardContent>
+    </>
+  );
+};
+
+const PostModal = ({
+  channel,
+  action,
+  copy,
+  onCopyChange,
+  busy,
+  onClose,
+  onCloseAutoFocus,
+  onPost,
+}: {
+  channel: MarketingChannel;
+  action: MarketingAction;
+  copy: string;
+  onCopyChange: (copy: string) => void;
+  busy: boolean;
+  onClose: () => void;
+  onCloseAutoFocus: (event: Event) => void;
+  onPost: () => void;
+}) => {
+  const uid = React.useId();
+
+  return (
+    <Modal
+      open
+      className="w-175 max-w-[calc(100vw-2rem)] max-sm:p-4"
+      onClose={onClose}
+      onCloseAutoFocus={onCloseAutoFocus}
+      allowClose={!busy}
+      title={`Post on ${channel.label}`}
+      footer={
+        <>
+          <Button disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button color="primary" disabled={busy || copy.trim() === ""} onClick={onPost}>
+            {busy ? "Posting..." : "Post now"}
+          </Button>
+        </>
+      }
+    >
+      <div className={action.image_url ? "grid gap-4 sm:grid-cols-2" : "grid gap-4"}>
+        {action.image_url ? (
+          <img
+            src={action.image_url}
+            alt="Cover image this post will use"
+            className="max-h-48 w-full rounded border border-border object-contain sm:max-h-80"
+          />
+        ) : null}
+        <Fieldset>
+          <FieldsetTitle>
+            <Label htmlFor={uid}>{action.image_url ? "Caption" : "Post"}</Label>
+          </FieldsetTitle>
+          <Textarea
+            id={uid}
+            value={copy}
+            onChange={(e) => onCopyChange(e.target.value)}
+            maxLength={MAX_COPY_LENGTH}
+            rows={5}
+            disabled={busy}
+            aria-describedby={`${uid}-link`}
+          />
+          <FieldsetDescription id={`${uid}-link`} className="wrap-anywhere">
+            Your link goes at the end:
+            <br />
+            {action.link_url}
+          </FieldsetDescription>
+          {channel.channel === "instagram" ? (
+            <FieldsetDescription>
+              People can't tap links in Instagram captions, so add it to your bio too.
+            </FieldsetDescription>
+          ) : null}
+        </Fieldset>
+      </div>
+      <p>
+        This goes public on <strong>@{channel.handle}</strong> right away. You can only delete it on {channel.label}.
+      </p>
+    </Modal>
   );
 };
