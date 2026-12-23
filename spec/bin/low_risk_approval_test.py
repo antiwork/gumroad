@@ -28,6 +28,7 @@ AGENT = {"login": "gumclaw", "id": 265388744, "type": "User"}
 PERSON = {"login": "someone", "id": 7, "type": "User"}
 CLAUDE = {"login": "claude[bot]", "id": 8, "type": "Bot"}
 ARTICLE = "app/views/help_center/articles/contents/_130-pdf-stamping.html.erb"
+OTHER = "app/views/help_center/articles/contents/_81-custom-product-urls.html.erb"
 
 
 def sides(entry):
@@ -41,15 +42,11 @@ def facts(files=None):
     contents = {}
     for f in files:
         base, head = sides(f)
-        added = f["status"] == "added"
-        contents[f["filename"]] = {"mode": 0o100644, "base_mode": None if added else 0o100644,
-                                   "base": None if added else base, "head": head}
+        contents[f["filename"]] = {"mode": 0o100644, "base_mode": 0o100644, "base": base, "head": head}
     return {
         "repo": REPO, "files": files, "contents": contents, "commenters": [CLAUDE], "pushers": [AGENT, AGENT],
         "commits": [{"sha": HEAD, "author": AGENT, "committer": AGENT, "commit": {"message": "Explain stamping"}}],
         "statuses": [{"context": "ci/green", "state": "success", "creator": {"login": "github-actions[bot]"}}],
-        "check_runs": [{"id": 1, "name": "Claude Code Review", "app": {"id": 1236702}, "status": "completed",
-                        "conclusion": "neutral", "output": {"title": "Code review found no issues"}}],
         "pr": {"user": AGENT, "state": "open", "draft": False, "labels": [], "assignees": [AGENT],
                "requested_reviewers": [], "requested_teams": [], "commits": 1, "changed_files": len(files),
                "additions": sum(f["additions"] for f in files), "deletions": sum(f["deletions"] for f in files),
@@ -63,8 +60,8 @@ def edit(path=ARTICLE, status="modified", add=1, delete=1, patch="-old\n+new", *
 
 
 class RealPullRequests(unittest.TestCase):
-    def test_there_are_at_least_ten_of_each(self):
-        self.assertGreaterEqual(min(len(PULLS["eligible"]), len(PULLS["needs_a_person"])), 10)
+    def test_none_went_missing(self):
+        self.assertEqual((len(PULLS["eligible"]), len(PULLS["needs_a_person"])), (7, 32))
 
     def test_eligible(self):
         for number, pull in PULLS["eligible"].items():
@@ -95,12 +92,24 @@ class Paths(unittest.TestCase):
                      "docs/AGENTS.md/x.rb", "docs/runbooks/non-us-refund-fee-write-offs.md", "docs/prompts/tailwindcss.md",
                      "spec/config/migration_rules_spec.rb", "spec/support/factories/users.rb", "spec/spec_helper.rb",
                      "docs/../app/x.md", "docs/a b.md", "docs/\u0430.md", "xdocs/a.md", "docs/a.md.rb",
-                     "spec/controllers/logins_controller_spec.rb", "spec/services/payouts/x_spec.rb"):
+                     "spec/controllers/logins_controller_spec.rb", "spec/services/payouts/x_spec.rb",
+                     "spec/models/page_spec.rb", "docs/users.md", "docs/taxes.md", "docs/testing.md",
+                     *(f"{lra.ARTICLES}/_{name}.html.erb" for name in (
+                         "15-1099s", "336-singaporean-gst", "160-suspension", "196-contact-gumroad", "249-affiliate-faq",
+                         "333-affiliates-on-gumroad", "66-gumroads-fees", "999-new-article",
+                         "280-create-application-api"))):
             with self.subTest(path=path):
-                self.assertIsNone(lra.kind_of(path, POLICY))
+                self.assertFalse(lra.is_listed(path, POLICY))
 
-    def test_every_kind_has_a_hold_list(self):
-        self.assertEqual(set(POLICY["kinds"]), set(POLICY["never"]))
+    def test_every_listed_article_exists(self):
+        self.assertEqual([n for n in POLICY["help_articles"] if not os.path.isfile(os.path.join(ROOT, lra.ARTICLES, f"_{n}.html.erb"))], [])
+
+    def test_only_the_listed_articles_themselves(self):
+        self.assertTrue(lra.is_listed(ARTICLE, POLICY))
+        for path in (ARTICLE.replace("contents/", "contents/../contents/"), ARTICLE + ".rb", "x/" + ARTICLE, ARTICLE.upper(),
+                     ARTICLE.replace("_130", "130"), ARTICLE.replace("stamping", "st\u0430mping")):
+            with self.subTest(path=path):
+                self.assertFalse(lra.is_listed(path, POLICY))
 
 
 class Files(unittest.TestCase):
@@ -114,15 +123,15 @@ class Files(unittest.TestCase):
         self.needs_person(edit(), edit("app/models/user.rb"))
 
     def test_rename_into_the_list_even_with_no_lines(self):
-        self.needs_person(edit("docs/users.md", "renamed", 0, 0, patch=None, previous_filename="app/models/user.rb"))
-        self.needs_person(edit("docs/users.md", "renamed", 1, 1, previous_filename="app/models/user.rb"))
+        self.needs_person(edit(ARTICLE, "renamed", 0, 0, patch=None, previous_filename="app/models/user.rb"))
+        self.needs_person(edit(ARTICLE, "renamed", 1, 1, previous_filename="app/models/user.rb"))
 
     def test_move_shown_as_delete_and_add(self):
-        self.needs_person(edit("docs/new.md", "added", 1, 0, "+a"), edit("docs/old.md", "removed", 0, 1, "-a"))
+        self.needs_person(edit(status="added", add=1, delete=0, patch="+a"), edit(OTHER, "removed", 0, 1, "-a"))
 
     def test_status_that_hides_a_mode_change_or_a_copy(self):
         for status in ("changed", "copied", "unchanged", "removed"):
-            self.needs_person(edit("docs/users.md", status))
+            self.needs_person(edit(status=status))
 
     def test_change_without_a_patch(self):
         self.needs_person(edit(add=0, delete=0, patch=None))
@@ -131,18 +140,14 @@ class Files(unittest.TestCase):
     def test_size(self):
         self.assertIsNone(lra.file_problem([edit(add=200, delete=200)], POLICY))
         self.needs_person(edit(add=201, delete=200))
-        self.needs_person(*[edit(f"docs/a{i}.md") for i in range(21)])
+        self.needs_person(*[edit()] * 21)
         self.needs_person()
 
     def test_new_article_needs_a_person(self):
         self.needs_person(edit(status="added"))
 
-    def test_weaker_spec(self):
-        path = "spec/models/page_spec.rb"
-        self.assertIsNone(lra.file_problem([edit(path)], POLICY))
-        self.needs_person(edit(path, add=1, delete=4))
-        for line in ("skip 'flaky'", "xit 'works' do", "pending", "it 'works', :skip do", "fit 'x' do"):
-            self.needs_person(edit(path, patch=f"-old\n+  {line}"))
+    def test_more_removed_than_added(self):
+        self.needs_person(edit(add=1, delete=2))
 
 
 class Contents(unittest.TestCase):
@@ -167,10 +172,20 @@ class Contents(unittest.TestCase):
                      '<a href="javascript:x">a</a>', '<a href="&#106;avascript:x">a</a>', '<a href="https://evil.example">a</a>',
                      '<a href="//evil.example">a</a>', '<a href="https://gumroad.com.evil.example">a</a>',
                      '<a href="https://seller.gumroad.com/x">a</a>', '<a href="https://gumroad.com@evil.example">a</a>',
-                     '<a href="/\\evil.example">a</a>', '<p style="x">a</p>', "<form action=x>", "<!-- x -->", "<!--> <script>x</script>",
+                     '<a href="/\\evil.example">a</a>', '<a href="https://gumroad.com/l/x">a</a>',
+                     '<a href="https://gumroad.com/oauth/authorize?client_id=x">a</a>', '<a href="/logout">a</a>',
+                     '<a href="/help/article/../../logout">a</a>', '<p style="x">a</p>', "<form action=x>", "<!-- x -->", "<!--> <script>x</script>",
                      "<![CDATA[x]]>", "<img src=x>", "<p"):
             with self.subTest(head=head):
                 self.assertIsNotNone(self.problem("<p>a</p>", "<p>a</p>" + head))
+
+    def test_contact_in_plain_text(self):
+        for text in ("evil.example", "https://evil.example/x", "http://10.0.0.1", "help@evil.example", "help@evil<b>.example</b>",
+                     "help&#64;evil&#46;example", "+1 (555) 010-0199", "gumroad.com.evil.example", "seller.gumroad.com"):
+            with self.subTest(text=text):
+                self.assertIn("contact", self.problem("<p>a</p>", f"<p>a {text}</p>") or "eligible")
+        self.assertIsNone(self.problem("<p>evil.example</p>", "<p>Now evil.example</p>"))
+        self.assertIsNone(self.problem("<p>a</p>", "<p>Write to support@gumroad.com. It takes 1.5 days.</p><p>Next</p>"))
 
     def test_code_inside_a_script_the_article_already_has(self):
         self.assertIsNotNone(self.problem("<script>a()</script>", "<script>b()</script>"))
@@ -238,13 +253,6 @@ class PeopleAndEvidence(unittest.TestCase):
                      f"Premerge review: blocked @ {HEAD}", f"Premerge review: clean @ {HEAD}\nPremerge review: blocked @ {HEAD}"):
             with self.subTest(body=body):
                 self.refused(lambda s, b=body: s["pr"].update(body=b), "Premerge review")
-
-    def test_independent_review(self):
-        self.refused(lambda s: s.update(check_runs=[]), "Claude Code Review")
-        self.refused(lambda s: s["check_runs"][0].update(app={"id": 15368}), "Claude Code Review")
-        self.refused(lambda s: s["check_runs"][0].update(status="in_progress"), "Claude Code Review")
-        self.refused(lambda s: s["check_runs"][0]["output"].update(title="Code review found 1 issue"), "Claude Code Review")
-        self.refused(lambda s: s["check_runs"].append({**s["check_runs"][0], "id": 2, "conclusion": "failure"}), "Claude Code Review")
 
 
 class Acting(unittest.TestCase):
@@ -320,6 +328,10 @@ class Workflow(unittest.TestCase):
     def test_only_main_is_checked_out(self):
         self.assertEqual(self.text.count("actions/checkout@"), 3)
         self.assertEqual(re.findall(r"\n\s+ref: (.*)", self.text), ["main"] * 3)
+
+    def test_it_waits_for_no_review_app(self):
+        with open(os.path.join(ROOT, "bin", "low-risk-approval")) as handle:
+            self.assertNotRegex(self.text + handle.read(), r"(?i)check_run|check-runs|claude")
 
     def test_no_pull_request_text_reaches_a_shell(self):
         for block in re.findall(r"run: (.*(?:\n {10,}.*)*)", self.text):

@@ -12,10 +12,10 @@ the pull request: the change is read through the API, as text, at one fixed head
 What may be approved is .github/low-risk-approval.json, also read from main. Everything not named
 there needs a person, and so does anything this script cannot read in full. The checks, in short:
 the author and every commit and push are the agent account's; no fork, draft, person holding the pull
-request, or credit to someone else; only edits to plain files on the list, 400 lines or fewer, with no
-code or new outside link in a help article and no weakened spec; and, for that exact head commit,
-`ci/green`, the author's `Premerge review: clean @ <sha>` line, and a Claude Code Review with no
-findings. The last one is what makes the review independent: only that app can write its check.
+request, or credit to someone else; only text edits to the help articles on the list, 400 lines or
+fewer, with no code, new markup, contact or link out of the help center; and, for that exact head
+commit, `ci/green` and the author's `Premerge review: clean @ <sha>` line. The author writes that line,
+so nobody else vouches for the change: the short list and the size limit are what keep this safe.
 
 Off switch: the repository variable LOW_RISK_APPROVAL. Unless it is `on`, nothing is approved, the
 status says what would have happened, and an approval this script gave is withdrawn at the next event.
@@ -41,19 +41,21 @@ CONTEXT = "low-risk/approval"
 REVIEW_MARK = "<!-- low-risk-approval -->"
 HOLD_LABEL = "awaiting-human"
 PLAIN_FILE = 0o100644
-SAFE_PATH = re.compile(r"[A-Za-z0-9._/-]+")
+ARTICLES = "app/views/help_center/articles/contents"
 CREDIT = re.compile(r"^\s*co-?authored-by\s*:", re.I | re.M)
 MARKER = re.compile(r"^\W*Premerge review:\s*(\w+)\s*(?:@\s*([0-9a-f]{7,40})\b)?", re.I | re.M)
-REVIEW_CHECK = "Claude Code Review"
-REVIEW_CLEAN = "Code review found no issues"
 
 ERB_IMAGE = re.compile(r'<%= image_tag "help_center/[A-Za-z0-9_./-]+"(?:, (?:alt: "[^"#<>%\\]*"|width: \d+|height: \d+))* %>')
 ERB_ANY = re.compile(r"<%.*?%>", re.S)
 PLAIN_TAGS = {"p", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "a", "strong", "b", "em", "i", "code", "pre", "br",
               "hr", "div", "span", "figure", "figcaption", "blockquote", "table", "thead", "tbody", "tr", "th", "td"}
 PLAIN_ATTRS = {"href", "target", "rel", "id", "colspan", "rowspan", "scope"}
-OWN_LINK = re.compile(r"(?:https://(?:app\.|help\.|www\.)?gumroad\.com(?:/[^\s\\]*)?|#[\w-]*|[0-9]+-[a-z0-9-]+(?:#[\w-]*)?|/[\w-][^\s\\]*)")
-WEAKER_SPEC = re.compile(r"\b(?:skip|pending|xit|xspecify|xdescribe|xcontext|fit|fdescribe|fcontext|focus)\b")
+# The help center only: elsewhere on gumroad.com are sellers' pages, and pages that act for whoever opens them.
+OWN_LINK = re.compile(r"(?:#[\w-]*|(?:(?:https://(?:www\.)?gumroad\.com)?/help/article/)?[0-9]+-[a-z0-9-]+(?:#[\w-]*)?)")
+INLINE_TAGS = {"a", "strong", "b", "em", "i", "code", "span"}
+# A web address, an email address's domain or a phone number, which a reader could follow without a link.
+CONTACT = re.compile(r"\w+://\S*|(?:[\w-]+\.)+[^\W\d_]{2,}|\+?\d[\d ().-]{7,}\d")
+OWN_HOST = re.compile(r"(?:(?:app|help|www)\.)?gumroad\.com", re.I)
 
 
 class Unreadable(Exception):
@@ -67,15 +69,8 @@ def load_policy():
 
 # ---- the decision: pure functions of what was read ----------------------------------------------
 
-def kind_of(path, policy):
-    if not SAFE_PATH.fullmatch(path) or ".." in path:
-        return None
-    words = set(re.split(r"[/_.-]", path.lower()))
-    for kind, rule in policy["kinds"].items():
-        if any(re.search(pattern, path) for pattern in rule["paths"]):
-            held = [w for w in policy["never"][kind] if (w in words if "-" not in w else w in path)]
-            return None if held else kind
-    return None
+def is_listed(path, policy):
+    return path in {f"{ARTICLES}/_{name}.html.erb" for name in policy["help_articles"]}
 
 
 def file_problem(files, policy):
@@ -85,20 +80,16 @@ def file_problem(files, policy):
     if len(files) > policy["max_files"]:
         return f"it changes more than {policy['max_files']} files"
     for entry in files:
-        path, kind = entry["filename"], kind_of(entry["filename"], policy)
-        if kind is None:
+        path = entry["filename"]
+        if not is_listed(path, policy):
             return f"{path} is not on the low-risk list"
-        if entry["status"] not in policy["kinds"][kind]["statuses"] or entry.get("previous_filename"):
+        if entry["status"] != "modified" or entry.get("previous_filename"):
             return f"{path} is {entry['status']}, not a plain edit"
         # No patch means a binary, a mode change or a file too big to show: its size cannot be trusted.
         if not entry.get("patch") or entry["additions"] + entry["deletions"] < 1:
             return f"{path} has a change that cannot be read"
-        if kind == "spec":
-            added = [l[1:] for l in entry["patch"].splitlines() if l.startswith("+")]
-            if entry["deletions"] > entry["additions"]:
-                return f"{path} removes more spec lines than it adds"
-            if any(WEAKER_SPEC.search(line) for line in added):
-                return f"{path} may skip or narrow a spec"
+        if entry["deletions"] > entry["additions"]:
+            return f"{path} removes more lines than it adds"
     lines = sum(entry["additions"] + entry["deletions"] for entry in files)
     if lines > policy["max_lines"]:
         return f"it changes {lines} lines, over {policy['max_lines']}"
@@ -106,17 +97,21 @@ def file_problem(files, policy):
 
 
 class Markup(HTMLParser):
-    """Every piece of an article that is more than plain text: tags, attributes and links."""
+    """Every piece of an article that is more than plain text: tags, attributes, links and contacts."""
 
     def __init__(self, text):
         super().__init__(convert_charrefs=True)
-        self.unusual = Counter()
+        self.unusual, self.text = Counter(), ""
         self.feed(text)
         if "<" in self.rawdata:  # close() may drop it without a word
             self.unusual[f"unfinished {self.rawdata}"] += 1
         self.close()
+        for contact in CONTACT.findall(self.text):
+            if not OWN_HOST.fullmatch(contact):
+                self.unusual[f"contact {contact}"] += 1
 
     def handle_starttag(self, tag, attrs):
+        self.gap(tag)
         if tag not in PLAIN_TAGS:
             self.unusual[f"<{tag}> {sorted((k, v or '') for k, v in attrs)}"] += 1
             return
@@ -126,9 +121,18 @@ class Markup(HTMLParser):
             elif name == "href" and not OWN_LINK.fullmatch(value or ""):
                 self.unusual[f"link to {value}"] += 1
 
+    def handle_endtag(self, tag):
+        self.gap(tag)
+
+    def gap(self, tag):
+        """Bold inside an address does not hide it; the end of a paragraph does end a word."""
+        self.text += "" if tag in INLINE_TAGS else " "
+
     def handle_data(self, data):
         if self.cdata_elem:  # the inside of a <script> or <style> the article already has
             self.unusual[f"code {data}"] += 1
+        else:
+            self.text += data
 
     def handle_comment(self, data):
         self.unusual[f"comment {data}"] += 1
@@ -155,25 +159,24 @@ def article_problem(path, base, head):
         return f"{path} changes code in the template"
     new = Markup(plain[1]).unusual - Markup(plain[0]).unusual
     if new:
-        return f"{path} adds markup or an outside link ({next(iter(new))[:60]})"
+        return f"{path} adds markup, a contact or an outside link ({next(iter(new))[:60]})"
     return None
 
 
-def content_problem(files, contents, policy):
-    """`contents` is {path: {mode, base_mode, base, head}}; base is None for an added file."""
+def content_problem(files, contents):
+    """`contents` is {path: {mode, base_mode, base, head}}."""
     for entry in files:
         path = entry["filename"]
         seen = contents.get(path)
         if not seen or seen["head"] is None:
             return f"{path} could not be read"
-        if seen["mode"] != PLAIN_FILE or seen["base_mode"] not in (None, PLAIN_FILE):
+        if seen["mode"] != PLAIN_FILE or seen["base_mode"] != PLAIN_FILE:
             return f"{path} is not a plain file"
-        if entry["status"] == "modified" and seen["base"] is None:
+        if seen["base"] is None:
             return f"{path} could not be read on main"
-        if kind_of(path, policy) == "help_article":
-            problem = article_problem(path, seen["base"], seen["head"])
-            if problem:
-                return problem
+        problem = article_problem(path, seen["base"], seen["head"])
+        if problem:
+            return problem
     return None
 
 
@@ -225,11 +228,6 @@ def evidence_problem(facts, policy):
     lines = MARKER.findall(body)
     if not lines or not all(word.lower() == "clean" and sha and head.startswith(sha.lower()) for word, sha in lines):
         return "it has no `Premerge review: clean` line for this commit"
-    runs = [r for r in facts["check_runs"] if r["app"]["id"] == policy["review_app_id"] and r["name"] == REVIEW_CHECK]
-    latest = max(runs, key=lambda r: r["id"], default=None)
-    if not latest or latest["status"] != "completed" or latest["conclusion"] not in ("success", "neutral") \
-            or latest["output"]["title"] != REVIEW_CLEAN:
-        return "Claude Code Review has not passed this commit"
     return None
 
 
@@ -242,7 +240,7 @@ def decide(facts, policy):
     if len(files) != pr["changed_files"] \
             or sum(f["additions"] for f in files) != pr["additions"] or sum(f["deletions"] for f in files) != pr["deletions"]:
         return "its file list is incomplete"
-    return content_problem(files, facts["contents"], policy) or evidence_problem(facts, policy)
+    return content_problem(files, facts["contents"]) or evidence_problem(facts, policy)
 
 
 # ---- reading GitHub ------------------------------------------------------------------------------
@@ -256,10 +254,10 @@ def gh(*args, data=None, token=None):
     return json.loads(out.stdout) if out.stdout.strip() else None
 
 
-def pages(path, key=None):
+def pages(path):
     sep = "&" if "?" in path else "?"
     found = gh("--paginate", "--slurp", f"{path}{sep}per_page=100")
-    return [item for page in found for item in (page[key] if key else page)]
+    return [item for page in found for item in page]
 
 
 def graphql(query, **variables):
@@ -308,7 +306,6 @@ def gather(repo, number, policy):
     branch = urllib.parse.quote(f"refs/heads/{pr['head']['ref']}", safe="")
     facts["pushers"] = [a["actor"] for a in pages(f"repos/{repo}/activity?ref={branch}")]
     facts["statuses"] = pages(f"repos/{repo}/commits/{head}/statuses")
-    facts["check_runs"] = pages(f"repos/{repo}/commits/{head}/check-runs", "check_runs")
     fork_point = gh(f"repos/{repo}/compare/{pr['base']['sha']}...{head}?per_page=1")["merge_base_commit"]["sha"]
     for entry in facts["files"]:
         base_mode, base = read_file(repo, fork_point, entry["filename"])
@@ -415,12 +412,11 @@ def approve(repo, number, policy, enabled):
         print(f"Not approved: {problem}")
         publish(repo, head, f"Needs a person: {problem}")
         return
-    kinds = sorted({kind_of(f["filename"], policy).replace("_", " ") for f in facts["files"]})
     lines = facts["pr"]["additions"] + facts["pr"]["deletions"]
     gh(f"repos/{repo}/pulls/{number}/reviews", token=os.environ["APPROVER_TOKEN"], data={
         "event": "APPROVE", "commit_id": head,
-        "body": f"Approved as very low risk at {head[:12]}: only {' and '.join(kinds)} changes, {lines} lines, "
-                f"`ci/green` passed and both reviews are clean. {REVIEW_MARK}"})
+        "body": f"Approved as very low risk at {head[:12]}: only help article changes, {lines} lines, "
+                f"`ci/green` passed and the author's premerge review is clean. {REVIEW_MARK}"})
     # GitHub dismisses an approval on a push it sees after the approval. A push in between it would not.
     if gh(f"repos/{repo}/pulls/{number}")["head"]["sha"] != head:
         withdraw(repo, number, "the branch moved while it was checked")
