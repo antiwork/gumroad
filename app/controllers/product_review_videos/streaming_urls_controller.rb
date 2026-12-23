@@ -17,6 +17,10 @@ class ProductReviewVideos::StreamingUrlsController < ApplicationController
         @product_review_video.video_file.signed_download_url
       ]
     }
+  rescue Aws::S3::Errors::NotFound
+    # The video's object is gone from storage (or the row points at a key that never existed).
+    # Signing it needs the object's size, so answer 404 like a missing record instead of a 500.
+    e404_json
   end
 
   private

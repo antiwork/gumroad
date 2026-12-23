@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class ProductReview::UpdateService
+  INVALID_VIDEO_URL_MESSAGE = "Please provide a valid file URL."
+
   def initialize(product_review, rating:, message:, anonymous: :unchanged, video_options: {})
     @product_review = product_review
     @anonymous = anonymous
@@ -39,6 +41,8 @@ class ProductReview::UpdateService
     def create_video(options)
       return unless options[:url]
 
+      ensure_video_url_owned!(options[:url])
+
       @product_review.videos.alive.pending_review.each(&:mark_deleted!)
 
       @product_review.videos.create!(
@@ -49,6 +53,19 @@ class ProductReview::UpdateService
           user_id: @product_review.purchase.purchaser_id
         }
       )
+    end
+
+    # The bucket is shared by every account and the video URL comes straight from the client, so a
+    # review may only point at an upload in the buyer's own folder (attachments/<buyer external id>/...),
+    # the same rule product files and subtitles follow (WithProductFiles#ensure_storage_url_owned!).
+    def ensure_video_url_owned!(url)
+      purchaser = @product_review.purchase&.purchaser
+      folder = purchaser && S3UploadFolder.from_url(url)
+      return if folder.present? && folder == purchaser.external_id
+
+      video_file = VideoFile.new(url:)
+      video_file.errors.add(:base, INVALID_VIDEO_URL_MESSAGE)
+      raise ActiveRecord::RecordInvalid.new(video_file)
     end
 
     def destroy_video(options)

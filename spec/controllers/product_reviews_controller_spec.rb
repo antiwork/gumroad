@@ -160,7 +160,8 @@ describe ProductReviewsController do
       end
 
       context "video review" do
-        let(:video_url) { "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/video.mp4" }
+        let(:video_url) { "#{S3_BASE_URL}attachments/#{purchaser.external_id}/abc/original/video.mp4" }
+        let(:other_user) { create(:user) }
         let(:blob) do
           ActiveStorage::Blob.create_and_upload!(
             io: fixture_file_upload("test-small.jpg"),
@@ -195,6 +196,20 @@ describe ProductReviewsController do
 
           expect(response.parsed_body["success"]).to eq(true)
           expect(video.reload.deleted?).to eq(true)
+        end
+
+        it "rejects a video URL under another account's storage folder" do
+          foreign_url = "#{S3_BASE_URL}attachments/#{other_user.external_id}/abc/original/theirs.mp4"
+
+          expect do
+            put :set, params: valid_params.merge(
+              video_options: { create: { url: foreign_url, thumbnail_signed_id: blob.signed_id } }
+            )
+          end.not_to change { ProductReviewVideo.count }
+
+          expect(response.parsed_body["success"]).to eq(false)
+          expect(response.parsed_body["message"]).to include("Please provide a valid file URL.")
+          expect(purchase.reload.product_review).to be_nil
         end
       end
     end
