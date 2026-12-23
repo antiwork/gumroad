@@ -1,0 +1,86 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+describe Purchase::CreateService, "withdrawal consent" do
+  let(:seller) { create(:named_seller) }
+  let(:product) { create(:product, user: seller, price_cents: 10_00) }
+  let(:version) { Product::WithdrawalConsent::CURRENT_WITHDRAWAL_CONSENT_VERSION }
+  let(:refusal) { "Please confirm immediate delivery before you pay. If you don't see the checkboxes, refresh the page." }
+
+  before do
+    Feature.activate_user(:no_refund_withdrawal_consent, seller)
+    seller.refund_policy.update!(max_refund_period_in_days: 0)
+  end
+
+  # A combined charge leaves the purchase uncharged, which is how the order flow builds it.
+  def buy(country: "GB", consent: version, price_cents: 10_00, product: self.product, **params)
+    described_class.new(
+      product:,
+      params: {
+        purchase: {
+          email: "buyer@example.com", quantity: 1, perceived_price_cents: price_cents,
+          ip_address: "0.0.0.0", sales_tax_country_code_election: country,
+        },
+        is_part_of_combined_charge: true,
+        withdrawal_consent_version: consent,
+        **params,
+      },
+    ).perform
+  end
+
+  it "records when the buyer agreed and the wording, for UK and EU buyers" do
+    freeze_time do
+      %w[GB DE CZ].each do |country|
+        purchase, error = buy(country:, product: create(:product, user: seller, price_cents: 10_00))
+
+        expect(error).to be_nil
+        expect(purchase.reload.withdrawal_consent_version).to eq(version)
+        expect(Time.zone.parse(purchase.withdrawal_consent_at)).to eq(Time.current)
+      end
+    end
+  end
+
+  it "refuses the sale when the consent is missing or its wording is unknown" do
+    [nil, "", "1999-01-01"].each do |consent|
+      _, error = buy(consent:)
+
+      expect(error).to eq(refusal)
+    end
+    expect(product.sales.count).to eq(0)
+  end
+
+  it "asks and records nothing outside the UK and the EU" do
+    purchase, error = buy(country: "CA")
+
+    expect(error).to be_nil
+    expect(purchase.reload.withdrawal_consent_version).to be_nil
+  end
+
+  it "asks and records nothing when the seller allows refunds" do
+    seller.refund_policy.update!(max_refund_period_in_days: 30)
+    purchase, error = buy
+
+    expect(error).to be_nil
+    expect(purchase.reload.withdrawal_consent_version).to be_nil
+  end
+
+  it "asks nothing while the seller does not have the feature" do
+    Feature.deactivate_user(:no_refund_withdrawal_consent, seller)
+    purchase, error = buy
+
+    expect(error).to be_nil
+    expect(purchase.reload.withdrawal_consent_version).to be_nil
+  end
+
+  it "asks nothing for a free product, even with a tip" do
+    seller.update!(tipping_enabled: true)
+
+    [0, 5_00].each do |tip_cents|
+      free_product = create(:product, user: seller, price_cents: 0, customizable_price: true)
+      _, error = buy(consent: nil, price_cents: tip_cents, tip_cents:, product: free_product)
+
+      expect(error).to be_nil
+    end
+  end
+end

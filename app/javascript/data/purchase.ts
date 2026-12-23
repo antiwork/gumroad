@@ -85,6 +85,7 @@ export type PurchaseLineItemPayload = {
   recommenderModelName: string | null;
   affiliateId: string | null;
   customFields: CustomFields;
+  withdrawalConsentVersion?: string | null;
   urlParameters: string | null;
   referrer: string;
   isPppDiscounted: boolean;
@@ -325,6 +326,7 @@ export const createPurchasesRequestData = (
       restart_intent: lineItem.restartIntent ?? undefined,
       confirmed_duplicate_purchase: lineItem.confirmedDuplicatePurchase,
       custom_fields: lineItem.customFields,
+      withdrawal_consent_version: lineItem.withdrawalConsentVersion ?? undefined,
     })),
   };
   if (payload.fullName) {

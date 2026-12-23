@@ -73,8 +73,19 @@ class ReceiptPresenter::ItemInfo
         free_trial_purchase_note,
         physical_product_note,
         rental_product_note,
-        preorder_note
+        preorder_note,
+        withdrawal_consent_note
       ].compact
+    end
+
+    # The confirmation of both statements on a durable medium, without which the right is not lost.
+    def withdrawal_consent_note
+      consented_purchase = purchase.is_bundle_product_purchase? ? purchase.bundle_purchase : purchase
+      statements = Product::WithdrawalConsent::WITHDRAWAL_CONSENT_STATEMENTS[consented_purchase&.withdrawal_consent_version]
+      return if statements.blank?
+
+      date = Time.zone.parse(consented_purchase.withdrawal_consent_at).to_fs(:formatted_date_abbrev_month)
+      "You confirmed these two statements at checkout on #{date}: “#{statements[:immediate_supply]}” “#{statements[:loss_of_right]}”"
     end
 
     def custom_receipt_note

@@ -23,6 +23,7 @@ import {
   isRecurringUpiPaymentConfig,
 } from "$app/components/Checkout/buyerCurrencyDisplay";
 import { Creator } from "$app/components/Checkout/cartState";
+import { getWithdrawalConsent, type WithdrawalConsentTerms } from "$app/components/Checkout/withdrawalConsent";
 import { showAlert } from "$app/components/server-components/Alert";
 import { useDebouncedCallback } from "$app/components/useDebouncedCallback";
 import { useOriginalLocation } from "$app/components/useOriginalLocation";
@@ -247,6 +248,7 @@ export type Product = {
   isPreorder: boolean;
   canGift: boolean;
   nativeType: ProductNativeType;
+  withdrawalConsent?: WithdrawalConsentTerms | null;
   recurrence: RecurrenceId | null;
   subscription_id?: string;
   subscriptionPlan?: SubscriptionPlanSelection;
@@ -321,7 +323,7 @@ const honorsBuyerCurrency = (state: State, surcharges: SurchargesResponse, code:
   if (code === "usd") return surcharges.buyer_currency_quote == null;
   if (
     state.checkoutPayment.integration === "payment_element_client_confirm" &&
-    state.checkoutPayment.elements_options?.direct_listed_card &&
+    state.checkoutPayment.elements_options.direct_listed_card &&
     state.checkoutPayment.elements_options.currency === code
   )
     return true;
@@ -1529,6 +1531,9 @@ function validatePaymentMethodIndependentFields(state: State) {
     if ((field.type === "terms" || field.required) && !state.customFieldValues[field.key])
       errors.add(`customFields.${field.key}`);
   }
+  for (const key of Object.values(getWithdrawalConsent(state)?.keys ?? {})) {
+    if (!state.customFieldValues[key]) errors.add(`customFields.${key}`);
+  }
   if (isTippingEnabled(state) && state.tip.type === "fixed" && state.tip.amount === null) errors.add("tip");
   if (
     requiresPayment(state) &&
@@ -2110,9 +2115,9 @@ function applyCheckoutAction(state: State, action: Action) {
           // A second refusal can be the re-quote of the currency restored after the first one.
           // Falling back to USD terminates that sequence while preserving the first explanation.
           const restoringCurrencyWasAlsoRefused =
-            remint?.previousCurrency === refused && state.unavailableBuyerCurrency != null;
+            remint.previousCurrency === refused && state.unavailableBuyerCurrency != null;
           if (!restoringCurrencyWasAlsoRefused) state.unavailableBuyerCurrency = refused;
-          state.buyerCurrency = restoringCurrencyWasAlsoRefused ? "usd" : (remint?.previousCurrency ?? "usd");
+          state.buyerCurrency = restoringCurrencyWasAlsoRefused ? "usd" : (remint.previousCurrency ?? "usd");
           // The response in hand is the canonical-USD fallback the refused currency produced, so
           // the restored selection needs quoting again — but only when this same response says it
           // is still on offer. Asking again for a currency the server has just withdrawn would

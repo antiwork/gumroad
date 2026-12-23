@@ -639,6 +639,35 @@ describe ReceiptPresenter::ItemInfo do
         end
       end
 
+      context "when the buyer agreed to immediate delivery" do
+        let(:consent) do
+          {
+            withdrawal_consent_version: "2026-12-23",
+            withdrawal_consent_at: "2026-12-24T10:00:00Z",
+          }
+        end
+        let(:confirmation) do
+          "You confirmed these two statements at checkout on Dec 24, 2026: " \
+            "“I agree that delivery of this digital content starts immediately, before the 14-day cancellation period ends.” " \
+            "“I understand that once delivery starts, I lose my 14-day legal right to cancel (right of withdrawal).”"
+        end
+
+        it "repeats both statements and the date on the receipt" do
+          purchase.update!(consent)
+
+          expect(item_info.props[:notes]).to include(confirmation)
+        end
+
+        it "repeats them on the receipt of a bundle" do
+          bundle = create(:product, user: seller, is_bundle: true)
+          create(:bundle_product, bundle:, product:)
+          bundle_purchase = create(:purchase, link: bundle, seller:, **consent)
+          bundle_purchase.create_artifacts_and_send_receipt!
+
+          expect(described_class.new(bundle_purchase.product_purchases.last).props[:notes]).to include(confirmation)
+        end
+      end
+
       context "when the purchase is a bundle product purchase" do
         let(:bundle) { create(:product, user: seller, is_bundle: true, name: "Bundle product") }
         let(:purchase) { create(:purchase, link: bundle, seller:) }

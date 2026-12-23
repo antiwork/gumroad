@@ -416,6 +416,47 @@ describe("PaymentForm validation-failure feedback", () => {
     expect(scrollIntoView).toHaveBeenCalledTimes(2);
   });
 
+  it("refuses to pay until the buyer ticks both withdrawal consent boxes", () => {
+    const base = state();
+    const harness: CheckoutHarness = { dispatch: () => {}, actions: [] };
+    render(
+      <StatefulPaymentForm
+        initial={state({
+          country: "GB",
+          countries: { GB: "United Kingdom", US: "United States" },
+          fullName: "Buyer",
+          products: base.products.map((product) => ({
+            ...product,
+            price: 10_00,
+            customFields: [],
+            withdrawalConsent: {
+              version: "v1",
+              country_codes: ["GB"],
+              statements: { immediate_supply: "Start delivery now.", loss_of_right: "I lose my right to cancel." },
+            },
+          })),
+        })}
+        harness={harness}
+      />,
+    );
+    const supply = screen.getByRole<HTMLInputElement>("checkbox", { name: "Start delivery now." });
+    const lossOfRight = screen.getByRole<HTMLInputElement>("checkbox", { name: "I lose my right to cancel." });
+    expect(supply.checked).toBe(false);
+    expect(lossOfRight.checked).toBe(false);
+
+    act(() => harness.dispatch({ type: "validate" }));
+    expect(screen.getAllByText("Confirm this to continue.")).toHaveLength(2);
+
+    fireEvent.click(supply);
+    expect(lossOfRight.checked).toBe(false);
+    act(() => harness.dispatch({ type: "validate" }));
+    expect(screen.getAllByText("Confirm this to continue.")).toHaveLength(1);
+
+    fireEvent.click(lossOfRight);
+    act(() => harness.dispatch({ type: "validate" }));
+    expect(screen.queryByText("Confirm this to continue.")).toBeNull();
+  });
+
   it("does not scroll while nothing is flagged", () => {
     renderPaymentForm(state());
     expect(scrollIntoView).not.toHaveBeenCalled();

@@ -119,6 +119,9 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :direct_affiliate_credit_cents
   attr_json_data_accessor :direct_affiliate_basis_points
   attr_json_data_accessor :collaborator_basis_points
+  # When the buyer ticked the two Product::WithdrawalConsent statements, and which wording they saw.
+  attr_json_data_accessor :withdrawal_consent_at
+  attr_json_data_accessor :withdrawal_consent_version
   # What a non-USD PayPal capture charged, in that currency; see Purchase::PaypalChargeCurrencySnapshot.
   attr_json_data_accessor :paypal_charge_currency_amounts
 

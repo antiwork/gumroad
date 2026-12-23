@@ -82,6 +82,7 @@ import {
 import { getPaymentElementApplePayOption } from "$app/components/Checkout/paymentElementApplePayOption";
 import { PaymentElementController, PaymentElementInput } from "$app/components/Checkout/PaymentElementInput";
 import { applyWalletBillingAddressToCheckout } from "$app/components/Checkout/walletBillingAddress";
+import { WithdrawalConsentField } from "$app/components/Checkout/WithdrawalConsentField";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Popover, PopoverAnchor, PopoverContent } from "$app/components/Popover";
@@ -2225,6 +2226,7 @@ export const PaymentForm = ({
   return (
     <div className={`flex flex-col gap-6 ${className}`} aria-label="Payment form" ref={paymentFormRef}>
       {showCustomFields ? <CustomFields className="p-4 sm:p-5" /> : null}
+      <WithdrawalConsentField className="p-4 sm:p-5" />
       <CustomerDetails className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5" />
       {!showFreeLayout ? (
         // One box for the whole payment step: the buyer's email address (plus name/country when

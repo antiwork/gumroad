@@ -159,6 +159,7 @@ class CheckoutPresenter
         url: product.long_url,
         thumbnail_url: product.thumbnail&.alive&.url,
         native_type: product.native_type,
+        withdrawal_consent: product.withdrawal_consent_props,
         is_preorder: product.is_in_preorder_state,
         is_multiseat_license: product.multiseat_license_enabled?,
         is_quantity_enabled: product.quantity_enabled,
