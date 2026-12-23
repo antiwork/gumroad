@@ -10,7 +10,13 @@ module JsonData
   extend ActiveSupport::Concern
 
   included do
-    serialize :json_data, coder: JSON
+    # `comparable: true` compares the deserialized hash instead of the encoded text.
+    # Rows written by an older encoder can hold escape sequences the current encoder never
+    # emits (`\u0026` for `&`), so re-encoding a read value produces different bytes and AR
+    # treats a plain read as an in-place change: the record goes dirty on an accessor read, and
+    # `lock!`/`with_lock` then raise "Locking a record with unpersisted changes is not
+    # supported" (Sentry GUMROAD-2H3, seller media upload -> CreatePublicMediaService#save_within_quota).
+    serialize :json_data, coder: JSON, comparable: true
 
     before_save :merge_json_data_with_current_row, if: -> { persisted? && json_data_changed? }
     after_save :ensure_json_data_fits_column, if: :saved_change_to_json_data?
