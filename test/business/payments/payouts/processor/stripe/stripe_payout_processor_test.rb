@@ -337,6 +337,22 @@ class StripePayoutProcessorTest < ActiveSupport::TestCase
     assert_nil @payment.failure_reason
   end
 
+  test "an internal transfer limit is not reported to the seller as a bank payout limit" do
+    setup_prepare_payment_error_handling
+    error = Stripe::InvalidRequestError.new("Amount must be no more than $100,000.00", "amount")
+    StripeTransferInternallyToCreator.stubs(:transfer_funds_to_account).raises(error)
+    ErrorNotifier.expects(:notify).with(error)
+    Stripe::Payout.expects(:create).never
+
+    assert_no_difference -> { @user.comments.with_type_payout_note.count } do
+      StripePayoutProcessor.prepare_payment_and_set_amount(@payment, [@gumroad_balance])
+    end
+
+    assert_equal "failed", @payment.reload.state
+    assert_equal error.message, @payment.error_message
+    assert_nil @payment.failure_reason
+  end
+
   test "prepare_payment_and_set_amount error handling when Stripe rate limits the request records the rate-limit failure reason so monitoring can see it" do
     setup_prepare_payment_error_handling
     rate_limit_error = Stripe::RateLimitError.new("Request rate limit exceeded.")
