@@ -509,8 +509,7 @@ describe("PaymentForm validation-failure feedback", () => {
         const updateWith = vi.fn();
         act(() => handlers.shippingaddresschange?.({ shippingAddress: address, updateWith }));
         act(() => harness.dispatch({ type: "set-value", surcharges: state().surcharges }));
-        act(() => handlers.shippingaddresschange?.({ shippingAddress: address, updateWith }));
-        expect(updateWith).toHaveBeenLastCalledWith(expect.objectContaining({ status: "success" }));
+        expect(updateWith).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "success" }));
       }
       await act(async () => {
         handlers.paymentmethod?.({
@@ -553,6 +552,155 @@ describe("PaymentForm validation-failure feedback", () => {
 
       expect(submitted).toBe(true);
       expect(complete).not.toHaveBeenCalledWith("fail");
+    });
+  });
+
+  describe("when the buyer changes the shipping address in the Apple Pay or Google Pay sheet", () => {
+    const ukAddress = { country: "GB", region: "", city: "London", postalCode: "SW1A", recipient: "Buyer" };
+    const frenchAddress = { country: "FR", region: "", city: "Paris", postalCode: "75001", recipient: "Buyer" };
+
+    const openSheet = async (shippableCountryCodes: string[] = []) => {
+      const handlers: Record<string, (event?: unknown) => void> = {};
+      const update = vi.fn();
+      stripeMock.current = {
+        paymentRequest: () => ({
+          canMakePayment: () => Promise.resolve({ applePay: true }),
+          on: (name: string, handler: (event?: unknown) => void) => (handlers[name] = handler),
+          show: vi.fn(),
+          update,
+        }),
+      };
+      const harness: CheckoutHarness = { dispatch: () => {}, actions: [] };
+      const initial = state({
+        countries: { FR: "France", GB: "United Kingdom", US: "United States" },
+        paymentMethod: "stripePaymentRequest",
+        status: { type: "starting" },
+      });
+      await act(async () => {
+        render(
+          <StatefulPaymentForm
+            initial={{
+              ...initial,
+              products: initial.products.map((product) => ({
+                ...product,
+                price: 10_00,
+                customFields: [],
+                requirePayment: true,
+                requireShipping: true,
+                shippableCountryCodes,
+              })),
+            }}
+            harness={harness}
+          />,
+        );
+        await Promise.resolve();
+      });
+      const changeAddress = (shippingAddress: typeof ukAddress) => {
+        const updateWith = vi.fn();
+        act(() => handlers.shippingaddresschange?.({ shippingAddress, updateWith }));
+        return updateWith;
+      };
+      const startQuote = (requestId: number) =>
+        act(() =>
+          harness.dispatch({ type: "set-value", surcharges: { type: "loading", requestId, abort: () => undefined } }),
+        );
+      const finishQuote = (requestId: number, shippingCents: number) =>
+        act(() =>
+          harness.dispatch({
+            type: "surcharges-fetch-succeeded",
+            requestId,
+            result: {
+              vat_id_valid: false,
+              has_vat_id_input: false,
+              shipping_rate_cents: shippingCents,
+              tax_cents: 0,
+              tax_included_cents: 0,
+              subtotal: 10_00,
+              buyer_currency_quote: null,
+            },
+          }),
+        );
+      const failQuote = (requestId: number) =>
+        act(() => harness.dispatch({ type: "surcharges-fetch-failed", requestId }));
+      return { handlers, update, changeAddress, startQuote, finishQuote, failQuote };
+    };
+
+    const acceptedWith = (shippingCents: number) => ({
+      status: "success",
+      shippingOptions: [{ id: "standard", label: "Standard Shipping", detail: "", amount: shippingCents }],
+      total: { amount: 10_00 + shippingCents, label: "Gumroad" },
+    });
+
+    it("waits for the new quote and answers with its shipping cost and total", async () => {
+      const { changeAddress, startQuote, finishQuote } = await openSheet();
+
+      const updateWith = changeAddress(ukAddress);
+      expect(updateWith).not.toHaveBeenCalled();
+      startQuote(1);
+      expect(updateWith).not.toHaveBeenCalled();
+      finishQuote(1, 7_00);
+
+      expect(updateWith).toHaveBeenCalledExactlyOnceWith(acceptedWith(7_00));
+    });
+
+    it("answers at once when the address keeps the current quote", async () => {
+      const { changeAddress, startQuote, finishQuote } = await openSheet();
+      changeAddress(ukAddress);
+      startQuote(1);
+      finishQuote(1, 7_00);
+
+      const updateWith = changeAddress({ ...ukAddress, city: "Leeds" });
+
+      expect(updateWith).toHaveBeenCalledExactlyOnceWith(acceptedWith(7_00));
+    });
+
+    it("rejects the address when the quote fails", async () => {
+      const { changeAddress, startQuote, failQuote } = await openSheet();
+
+      const updateWith = changeAddress(ukAddress);
+      startQuote(1);
+      failQuote(1);
+
+      expect(updateWith).toHaveBeenCalledExactlyOnceWith({ status: "invalid_shipping_address" });
+    });
+
+    it("rejects a country the order cannot ship to without waiting for a quote", async () => {
+      const { changeAddress, startQuote, finishQuote } = await openSheet(["US", "GB"]);
+
+      expect(changeAddress(frenchAddress)).toHaveBeenCalledExactlyOnceWith({ status: "invalid_shipping_address" });
+
+      const updateWith = changeAddress(ukAddress);
+      startQuote(1);
+      finishQuote(1, 7_00);
+      expect(updateWith).toHaveBeenCalledExactlyOnceWith(acceptedWith(7_00));
+    });
+
+    it("answers a second address change with its own quote", async () => {
+      const { changeAddress, startQuote, finishQuote } = await openSheet();
+
+      const first = changeAddress(ukAddress);
+      startQuote(1);
+      const second = changeAddress(frenchAddress);
+      finishQuote(1, 7_00);
+      expect(second).not.toHaveBeenCalled();
+      startQuote(2);
+      finishQuote(2, 9_00);
+
+      expect(second).toHaveBeenCalledExactlyOnceWith(acceptedWith(9_00));
+      expect(first).not.toHaveBeenCalled();
+    });
+
+    it("does not answer after the buyer closes the sheet", async () => {
+      const { handlers, update, changeAddress, startQuote, finishQuote } = await openSheet();
+
+      const updateWith = changeAddress(ukAddress);
+      startQuote(1);
+      act(() => handlers.cancel?.());
+      finishQuote(1, 7_00);
+
+      expect(updateWith).not.toHaveBeenCalled();
+      // The next sheet opens with the total for the address the buyer picked.
+      expect(update).toHaveBeenLastCalledWith({ total: { amount: 17_00, label: "Gumroad" } });
     });
   });
 
