@@ -12,7 +12,9 @@ class Purchase::UpdateBundlePurchaseContentService
       add_missing_products
     end
 
-    CustomerLowPriorityMailer.bundle_content_updated(@purchase.id).deliver_later if added_products.present?
+    return if added_products.blank?
+
+    ActiveRecord.after_all_transactions_commit { CustomerLowPriorityMailer.bundle_content_updated(@purchase.id).deliver_later }
   end
 
   private

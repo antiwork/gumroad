@@ -30,6 +30,17 @@ describe UpdateBundlePurchasesContentJob do
       described_class.new.perform(bundle.id)
     end
 
+    it "updates the other buyers before it fails for one who can't get the products" do
+      invalid_purchase = create(:purchase, link: bundle, is_bundle_purchase: true, created_at: 1.year.ago)
+      invalid_purchase.update_columns(email: "not-an-email")
+      later_purchase = create(:purchase, link: bundle, is_bundle_purchase: true, created_at: 1.year.ago)
+
+      expect { described_class.new.perform(bundle.id) }.to raise_error(ActiveRecord::RecordInvalid, /valid email required/)
+
+      expect(invalid_purchase.product_purchases.reload).to be_empty
+      expect(later_purchase.product_purchases.reload.map(&:link_id)).to contain_exactly(product.id, versioned_product.id)
+    end
+
     context "when a purchase's chargeback was won" do
       # A won dispute sets chargeback_reversed but never clears chargeback_date
       # (Charge::Disputable#handle_event_dispute_won!), so the buyer still holds access and
@@ -81,6 +92,19 @@ describe UpdateBundlePurchasesContentJob do
         described_class.new.perform(bundle.id, true)
 
         expect(early_purchase.reload.is_bundle_purchase?).to be(false)
+      end
+
+      it "skips a buyer who can't get the products, keeps them eligible and updates everyone else" do
+        invalid_purchase = create(:purchase, link: bundle, created_at: 4.years.ago)
+        invalid_purchase.update_columns(email: "not-an-email")
+
+        described_class.new.perform(bundle.id, true)
+
+        expect(invalid_purchase.reload.is_bundle_purchase?).to be(false)
+        expect(invalid_purchase.product_purchases).to be_empty
+        expect(early_purchase.reload.product_purchases.map(&:link_id)).to contain_exactly(product.id, versioned_product.id)
+        expect(outdated_purchase.product_purchases.reload.map(&:link_id)).to contain_exactly(product.id, versioned_product.id)
+        expect(BundlePresenter.new(bundle: bundle.reload).edit_content_props).to include(has_pre_bundle_purchases: true)
       end
 
       it "leaves it alone unless the seller includes it" do
