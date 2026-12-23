@@ -621,6 +621,14 @@ describe("Bundle edit page", type: :system, js: true) do
       expect(page).to have_text("No shipping address: skipped@example.com")
       expect(page).to have_text("remove any product that needs a shipping address, save your changes, and update again")
       expect(page).to have_link("skipped@example.com", href: customer_sale_path(skipped.external_id))
+
+      collaborator = create(:collaborator, seller: bundle.user, products: [bundle]).affiliate_user
+      login_as collaborator
+      visit edit_bundle_content_path(bundle.external_id)
+
+      expect(page).to have_text("1 earlier customer didn't get the bundle's products")
+      expect(page).to have_text("The seller can see who and why on this page.")
+      expect(page).not_to have_text("skipped@example.com")
     end
 
     it "shows a notice from which the seller can update the purchases" do

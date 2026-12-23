@@ -64,7 +64,11 @@ const SkippedBuyersNotice = ({ count, groups }: SkippedBuyers) => (
               <a href={Routes.customer_sale_path(id)}>{label}</a>
             </React.Fragment>
           ))}
-          {count > buyers.length ? ` and ${count - buyers.length} more` : null}
+          {buyers.length === 0
+            ? `${count} ${count === 1 ? "customer" : "customers"}`
+            : count > buyers.length
+              ? ` and ${count - buyers.length} more`
+              : null}
           <p>{SKIP_REASONS[reason].advice}</p>
         </div>
       ))}
@@ -117,9 +121,11 @@ export const BundleContentUpdatedStatus = ({
               ? "Customers who bought this product before it became a bundle don't have access to the products in your bundle."
               : "Some of your customers don't have access to the latest content in your bundle."}
           </strong>
-          {skippedBuyers && onlyPreBundlePurchases
-            ? "Fixed the problem? Update again to include these customers."
-            : "Would you like to give them access and send them an email notification?"}
+          {!skippedBuyers || !onlyPreBundlePurchases
+            ? "Would you like to give them access and send them an email notification?"
+            : skippedBuyers.groups.length > 0
+              ? "Fixed the problem? Update again to include these customers."
+              : "After the seller fixes the problem, update again to include these customers."}
           {hasBundlePurchases && hasPreBundlePurchases ? (
             <Label>
               <Checkbox

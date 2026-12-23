@@ -184,6 +184,14 @@ describe BundlePresenter do
         expect(skipped_buyers[:groups]).to match([include(reason: "email", count: 6, buyers: skipped[5, 5].map { { id: _1.external_id, label: _1.email } })])
       end
 
+      it "still counts customers beyond the ones it tracks" do
+        stub_const("Bundle::SkippedPurchases::MAX_TRACKED_PER_REASON", 2)
+        Bundle::SkippedPurchases.new(bundle).replace("email" => skipped.first(3).map(&:id))
+        skipped.first(2).each { _1.update!(is_access_revoked: true) }
+
+        expect(skipped_buyers).to eq(count: 1, groups: [{ reason: "email", count: 1, buyers: [] }])
+      end
+
       it "gives a collaborator the count without anyone's email" do
         collaborator = create(:collaborator, seller:, products: [bundle]).affiliate_user
 

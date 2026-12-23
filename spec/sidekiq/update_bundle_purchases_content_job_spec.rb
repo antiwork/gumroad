@@ -117,7 +117,7 @@ describe UpdateBundlePurchasesContentJob do
         skipped = -> { BundlePresenter.new(bundle: Link.find(bundle.id)).edit_content_props(pundit_user: SellerContext.new(user: seller, seller:))[:skipped_buyers].call }
         expect(skipped.call).to be_nil
 
-        described_class.new.perform(bundle.id, true) rescue ActiveRecord::RecordInvalid
+        expect { described_class.new.perform(bundle.id, true) }.to raise_error(ActiveRecord::RecordInvalid)
 
         expect(skipped.call).to eq(
           count: 3,
@@ -139,7 +139,8 @@ describe UpdateBundlePurchasesContentJob do
         expect(skipped.call).to be_nil
       end
 
-      it "reports a skipped gift once, for its recipient" do
+      it "reports a skipped gift once: for its recipient, or for its sender when only the sender was skipped" do
+        skipped = -> { BundlePresenter.new(bundle: Link.find(bundle.id)).edit_content_props(pundit_user: SellerContext.new(user: seller, seller:))[:skipped_buyers].call }
         gift = create(:gift, link: bundle, giftee_email: "giftee@example.com")
         gifter_purchase = create(:purchase, link: bundle, is_gift_sender_purchase: true, created_at: 3.years.ago)
         giftee_purchase = create(:purchase, link: bundle, is_gift_receiver_purchase: true, purchase_state: "gift_receiver_purchase_successful", created_at: 3.years.ago)
@@ -147,9 +148,13 @@ describe UpdateBundlePurchasesContentJob do
         [gifter_purchase, giftee_purchase].each { _1.update_columns(email: "not-an-email") }
 
         described_class.new.perform(bundle.id, true)
+        expect(skipped.call).to eq(count: 1, groups: [{ reason: "email", count: 1, buyers: [{ id: giftee_purchase.external_id, label: "not-an-email" }] }])
 
-        expect(BundlePresenter.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user: seller, seller:))[:skipped_buyers].call)
-          .to eq(count: 1, groups: [{ reason: "email", count: 1, buyers: [{ id: giftee_purchase.external_id, label: "giftee@example.com" }] }])
+        giftee_purchase.update_columns(email: "giftee@example.com")
+        gifter_purchase.update_columns(email: nil, purchaser_id: create(:user).id)
+        described_class.new.perform(bundle.id, true)
+        expect(giftee_purchase.reload.product_purchases).to be_present
+        expect(skipped.call).to eq(count: 1, groups: [{ reason: "account_email", count: 1, buyers: [{ id: gifter_purchase.external_id, label: "No email address (gift sender)" }] }])
       end
 
       it "leaves it alone unless the seller includes it" do

@@ -47,7 +47,11 @@ class Bundle::SkippedPurchases
 
   private
     def buyer_props(purchase)
-      { id: purchase.external_id, label: purchase.is_gift_receiver_purchase? ? purchase.giftee_name_or_email : purchase.email }
+      # Keep a hidden gift recipient's email private, as giftee_name_or_email does.
+      label = purchase.is_gift_receiver_purchase? && purchase.gift&.is_recipient_hidden? ? purchase.giftee_name_or_email : purchase.email
+      label = label.presence || "No email address"
+      label += " (gift sender)" if purchase.is_gift_sender_purchase?
+      { id: purchase.external_id, label: }
     end
 
     def key
