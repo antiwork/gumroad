@@ -68,6 +68,11 @@ class Product::RichContentDeletionGuard
     end
   end
 
+  # An empty document alone cannot distinguish two titled pages.
+  def self.rewrite_description(description, title:)
+    RichContent.has_body_content?(description) ? description : { title: }
+  end
+
   # rewrite_budget: the shared allowance built by .build_rewrite_budget for the
   # whole save request. The guard runs several times per save (once for the
   # product-level pages, once per variant), so the SAME hash must be passed to
@@ -86,7 +91,7 @@ class Product::RichContentDeletionGuard
       next false if payload_page_ids.include?(rich_content.external_id)
       next false if confirmed_removed_ids.include?(rich_content.external_id)
 
-      normalized = normalize_description(rich_content.description.as_json)
+      normalized = normalize_description(rewrite_description(rich_content.description.as_json, title: rich_content.title))
       if rewrite_budget[normalized].to_i > 0
         rewrite_budget[normalized] -= 1
         next false
