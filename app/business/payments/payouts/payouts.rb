@@ -257,7 +257,8 @@ class Payouts
   def self.add_below_minimum_payout_note(user, payout_date, account_balance, minimum_payout_amount_cents = user.minimum_payout_amount_cents)
     current_balance = user.formatted_dollar_amount(account_balance)
     minimum_balance = user.formatted_payout_minimum(minimum_payout_amount_cents)
-    user.add_payout_note(content: "Your payout on #{payout_date} was skipped because your balance of #{current_balance} was below the #{minimum_balance} minimum. You'll be paid out automatically once your balance reaches #{minimum_balance}.")
+    next_step = user.local_payout_minimum ? "you reach it" : "your balance reaches #{minimum_balance}"
+    user.add_payout_note(content: "Your payout on #{payout_date} was skipped because your balance of #{current_balance} was below the #{minimum_balance} minimum. You'll be paid out automatically once #{next_step}.")
   end
   private_class_method :add_below_minimum_payout_note
 

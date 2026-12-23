@@ -116,7 +116,7 @@ describe "User payout minimum by country" do
       Payouts.is_user_payable(user, Date.yesterday, add_comment: true)
 
       content = user.latest_seller_visible_payout_note.content
-      expect(content).to include("your balance of $5 was below the ₹1,000 ($10) minimum. You'll be paid out automatically once your balance reaches ₹1,000 ($10).")
+      expect(content).to include("your balance of $5 was below the ₹1,000 ($10) minimum. You'll be paid out automatically once you reach it.")
       expect(content).to match(PayoutsHelper::BELOW_MINIMUM_PAYOUT_NOTE_REGEX)
       expect(Comment.where("content LIKE ?", Payouts::BELOW_MINIMUM_NOTE_LIKE).count).to eq(1)
     end

@@ -928,8 +928,11 @@ export default function PayoutsIndex() {
                       {next_payout_period_data.skipped_payout_date != null
                         ? ` — so your ${next_payout_period_data.skipped_payout_date} payout was skipped`
                         : ""}
-                      . You'll be paid out automatically once your balance reaches{" "}
-                      {formatMinimumPayout(next_payout_period_data)}.
+                      . You'll be paid out automatically once{" "}
+                      {next_payout_period_data.formatted_minimum_payout_amount != null
+                        ? "you reach it"
+                        : `your balance reaches ${formatMinimumPayout(next_payout_period_data)}`}
+                      .
                     </p>
                   </Alert>
                 ) : past_payout_period_data.length > 0 ? (
