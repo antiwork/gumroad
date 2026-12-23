@@ -1536,7 +1536,6 @@ describe CheckoutPresenter do
                                  id: @product.external_id,
                                  name: @product.name,
                                  native_type: @product.native_type,
-                                 withdrawal_consent: nil,
                                  supports_paypal: nil,
                                  paypal_order_merchant_id: nil,
                                  paypal_card_funding_disabled: false,

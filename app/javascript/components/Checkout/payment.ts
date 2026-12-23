@@ -323,7 +323,7 @@ const honorsBuyerCurrency = (state: State, surcharges: SurchargesResponse, code:
   if (code === "usd") return surcharges.buyer_currency_quote == null;
   if (
     state.checkoutPayment.integration === "payment_element_client_confirm" &&
-    state.checkoutPayment.elements_options.direct_listed_card &&
+    state.checkoutPayment.elements_options?.direct_listed_card &&
     state.checkoutPayment.elements_options.currency === code
   )
     return true;
@@ -2115,9 +2115,9 @@ function applyCheckoutAction(state: State, action: Action) {
           // A second refusal can be the re-quote of the currency restored after the first one.
           // Falling back to USD terminates that sequence while preserving the first explanation.
           const restoringCurrencyWasAlsoRefused =
-            remint.previousCurrency === refused && state.unavailableBuyerCurrency != null;
+            remint?.previousCurrency === refused && state.unavailableBuyerCurrency != null;
           if (!restoringCurrencyWasAlsoRefused) state.unavailableBuyerCurrency = refused;
-          state.buyerCurrency = restoringCurrencyWasAlsoRefused ? "usd" : (remint.previousCurrency ?? "usd");
+          state.buyerCurrency = restoringCurrencyWasAlsoRefused ? "usd" : (remint?.previousCurrency ?? "usd");
           // The response in hand is the canonical-USD fallback the refused currency produced, so
           // the restored selection needs quoting again — but only when this same response says it
           // is still on offer. Asking again for a currency the server has just withdrawn would
