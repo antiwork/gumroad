@@ -8,9 +8,12 @@
 # and are treated as a clean skip — no blocking, no subscription side effects.
 # Failures are reported to ErrorNotifier and re-raised so Sidekiq retries them.
 #
-# The worker blocks a buyer after a successful refund. A refund can be
-# refused for good: a ring paid through its own connected PayPal account can empty or
-# disconnect it. When the retries run out, the buyer is blocked without the refund.
+# PayPal takes a refund from the seller's own connected account, and a fraud ring can empty or
+# disconnect that account. A retry does not clear such a refusal, so it is noted on the purchase
+# for a manual refund instead of raised.
+#
+# The worker blocks a buyer after a successful refund. When PayPal refuses the refund, or the
+# retries run out, the buyer is blocked without it.
 class RefundPurchaseForFraudWorker
   include Sidekiq::Job
   sidekiq_options retry: 5, queue: :default
@@ -34,21 +37,28 @@ class RefundPurchaseForFraudWorker
 
   def perform(purchase_id, admin_user_id, block_buyers = false)
     purchase = Purchase.find(purchase_id)
+    refusal_key = "paypal-fraud-refusal-#{jid}" if jid && purchase.paypal_charge_processor?
+    if refusal_key && purchase.comments.exists?(idempotency_key: refusal_key)
+      BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, jid) if block_buyers
+      return
+    end
 
-    if block_buyers
-      block_job_id = jid || SecureRandom.hex(12)
-      result = purchase.refund_for_fraud!(admin_user_id, skip_already_refunded: true, block_job_id:)
-      if result == true || (result.nil? && purchase.refunded_by_fraud_job?(block_job_id))
-        BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id)
-      end
-    else
-      result = purchase.refund_for_fraud!(admin_user_id, skip_already_refunded: true)
+    block_job_id = jid || SecureRandom.hex(12) if block_buyers
+    options = { skip_already_refunded: true }
+    options[:block_job_id] = block_job_id if block_buyers
+    # Only the Orders API uses PayPal-Request-Id. Express Checkout keeps its existing retry behavior.
+    options[:paypal_request_id] = "fraud-#{jid}" if jid && purchase.paypal_charge_processor? && purchase.paypal_order_id.present?
+    result = purchase.refund_for_fraud!(admin_user_id, **options)
+    if block_buyers && (result == true || (result.nil? && purchase.refunded_by_fraud_job?(block_job_id)))
+      BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id)
     end
 
     # nil means there was nothing left to refund (already refunded elsewhere) — a
     # clean skip. false means the refund failed with a purchase error; raise so the
     # failure is visible in Sentry and Sidekiq retries it.
     if result == false
+      return record_paypal_refusal!(purchase, admin_user_id, block_job_id, refusal_key) if purchase.paypal_charge_processor? && purchase.refund_refused?
+
       raise "Bulk fraud refund failed for purchase #{purchase.external_id_numeric}: " \
             "#{purchase.errors.full_messages.presence&.to_sentence || "refund was not processed"}"
     end
@@ -62,4 +72,29 @@ class RefundPurchaseForFraudWorker
     end
     raise
   end
+
+  private
+    def record_paypal_refusal!(purchase, admin_user_id, block_job_id, refusal_key)
+      reason = purchase.errors.full_messages.to_sentence
+      reason += " PayPal code: #{purchase.refund_refusal_code}." if purchase.refund_refusal_code
+      instruction = if purchase.refund_refusal_code == "TRANSACTION_DISPUTED"
+        "Check the dispute in PayPal before you issue a refund."
+      else
+        "Check PayPal for prior refunds on this purchase. Refund only the amount still due to the buyer through PayPal."
+      end
+      # Commit both writes together. A retry must not undo a later support unblock.
+      purchase.reload.with_lock do
+        next if purchase.stripe_refunded?
+        next if refusal_key && purchase.comments.exists?(idempotency_key: refusal_key)
+
+        BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id) if block_job_id
+        purchase.comments.create!(
+          content: "Gumroad could not issue this fraud refund and will not retry it. " \
+                   "#{instruction} Reason: #{reason}",
+          comment_type: Comment::COMMENT_TYPE_NOTE,
+          author_id: admin_user_id,
+          idempotency_key: refusal_key
+        )
+      end
+    end
 end

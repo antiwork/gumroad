@@ -45,11 +45,22 @@ class Purchase
       end
     end
 
+    attr_reader :refund_refusal_code
+
+    # True when the last refund_and_save! failed because the account that holds the money is
+    # disconnected or short of funds, or the processor rejected the refund. An outage is not a refusal.
+    def refund_refused?
+      @refund_refused == true
+    end
+
     # Refunds purchase through charge processor if price > 0. Is idempotent. Returns false on failure.
     # refunding_user_id can't be enforced from console, in which case it will be nil
     #
     # * amount - the amount to refund (out of `Purchase#price_cents`, VAT-exclusive). VAT will be refunded proportinally to this amount.
-    def refund_and_save!(refunding_user_id, amount_cents: nil, is_for_fraud: false, reason: nil, block_job_id: nil)
+    def refund_and_save!(refunding_user_id, amount_cents: nil, is_for_fraud: false, reason: nil, block_job_id: nil, paypal_request_id: nil)
+      @refund_refused = false
+      @refund_refusal_code = nil
+
       if stripe_transaction_id.blank? || stripe_refunded || amount_refundable_cents <= 0
         # Returning nil (not false) is deliberate: callers like refund_for_fraud! use nil
         # to mean "nothing left to refund, skip cleanly". Still populate errors so UIs
@@ -68,6 +79,7 @@ class Purchase
               !seller_native_paypal_payment_enabled?)
         errors.add :base, "We cannot refund this sale because you have disconnected the associated payment account on " \
                         "#{charge_processor_id.titleize}. Please connect it and try again."
+        @refund_refused = true
         return false
       end
 
@@ -151,6 +163,7 @@ class Purchase
                                                 paypal_order_purchase_unit_refund:,
                                                 is_for_fraud:,
                                                 purchase: self,
+                                                **(paypal_request_id ? { paypal_request_id: } : {}),
                                                 # Presentment refunds book a pinned canonical amount, so only USD ones may be resized.
                                                 cap_to_unrefunded_amount: is_part_of_combined_charge? && presentment_refund.nil?)
         logger.info("Refunding purchase: #{id} completed with ID: #{charge_refund.id}, Flow of Funds: #{charge_refund.flow_of_funds.to_h}")
@@ -200,10 +213,20 @@ class Purchase
       rescue ChargeProcessorInsufficientFundsError => e
         logger.error "Insufficient funds to refund purchase: #{external_id}. Response: #{e.message}"
         errors.add :base, insufficient_funds_refund_error_message
+        @refund_refused = true
         false
       rescue ChargeProcessorInvalidRequestError => e
         logger.error "Charge refund encountered an invalid request error in purchase: #{external_id}. Response: #{e.message}. #{e.backtrace_locations}"
-        errors.add :base, PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE
+        if e.is_a?(PaypalChargeProcessor::RefundOrderMismatch)
+          @refund_refused = true
+          errors.add :base, "PayPal could not match the order to this charge. Check the payment in PayPal before issuing a manual refund."
+        else
+          if is_for_fraud && paypal_charge_processor? && PaypalChargeProcessor::REFUND_REFUSALS.include?(e.processor_error_code)
+            @refund_refused = true
+            @refund_refusal_code = e.processor_error_code
+          end
+          errors.add :base, PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE
+        end
         false
       rescue ChargeProcessorUnavailableError => e
         logger.error "Charge processor unavailable in purchase: #{external_id}. Response: #{e.message}"
@@ -564,8 +587,8 @@ class Purchase
     block_buyer!(blocking_user_id: refunding_user_id)
   end
 
-  def refund_for_fraud!(refunding_user_id, skip_already_refunded: false, block_job_id: nil)
-    result = refund_and_save!(refunding_user_id, is_for_fraud: true, block_job_id:)
+  def refund_for_fraud!(refunding_user_id, skip_already_refunded: false, block_job_id: nil, paypal_request_id: nil)
+    result = refund_and_save!(refunding_user_id, is_for_fraud: true, block_job_id:, paypal_request_id:)
     return false if result == false
     # refund_and_save! returns nil (not false) when there is nothing left to refund:
     # already refunded, no processor transaction, or nothing refundable. Bulk callers

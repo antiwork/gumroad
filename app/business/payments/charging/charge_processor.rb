@@ -200,6 +200,7 @@ module ChargeProcessor
   # If refund fails an error is raised.
   def self.refund!(charge_processor_id, charge_id, amount_cents: nil, merchant_account: nil,
                    paypal_order_purchase_unit_refund: nil,
+                   paypal_request_id: nil,
                    reverse_transfer: true,
                    is_for_fraud: nil,
                    purchase: nil,
@@ -208,6 +209,7 @@ module ChargeProcessor
                                                       amount_cents:,
                                                       merchant_account:,
                                                       paypal_order_purchase_unit_refund:,
+                                                      **(paypal_request_id ? { paypal_request_id: } : {}),
                                                       reverse_transfer:,
                                                       is_for_fraud:,
                                                       purchase:,
