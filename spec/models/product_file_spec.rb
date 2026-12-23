@@ -1957,6 +1957,41 @@ describe ProductFile do
     end
   end
 
+  describe "subtitle file whose url is not in storage" do
+    let(:product_file) { create(:product_file) }
+    let(:english_srt_url) { "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/english.srt" }
+    let(:stored_subtitle) { create(:subtitle_file, language: "English", url: english_srt_url, product_file:) }
+    # A legacy row from before the subtitle URL was validated (Sentry GUMROAD-2H5); the validator
+    # refuses this url today, so it is written straight to the column.
+    let!(:legacy_subtitle) do
+      sf = create(:subtitle_file, language: "Legacy", product_file:)
+      sf.update_column(:url, "undefined")
+      sf
+    end
+
+    before do
+      allow_any_instance_of(SignedUrlHelper).to(
+        receive(:signed_download_url_for_s3_key_and_filename)
+          .with(stored_subtitle.s3_key, stored_subtitle.s3_filename, is_video: true).and_return(english_srt_url))
+      # What Aws::S3::Resource#object(nil) does, so a nil key fails in these examples as it does in prod.
+      allow_any_instance_of(SignedUrlHelper).to(
+        receive(:signed_download_url_for_s3_key_and_filename)
+          .with(nil, nil, is_video: true).and_raise(ArgumentError, "missing required option :key"))
+    end
+
+    it "leaves it out of as_json instead of raising" do
+      expect(product_file.as_json[:subtitle_files].map { |sf| sf[:language] }).to eq(["English"])
+    end
+
+    it "leaves it out of subtitle_files_for_mobile instead of raising" do
+      expect(product_file.subtitle_files_for_mobile).to eq([{ url: english_srt_url, language: "English" }])
+    end
+
+    it "signs nothing for a subtitle that has no storage key" do
+      expect(product_file.safe_signed_download_url(legacy_subtitle.s3_key, legacy_subtitle.s3_filename, is_video: true)).to be_nil
+    end
+  end
+
   describe "subtitle file S3 NotFound handling" do
     let(:product_file) { create(:product_file) }
     let(:english_srt_url) { "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/english.srt" }

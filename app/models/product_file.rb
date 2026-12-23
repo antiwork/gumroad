@@ -297,6 +297,11 @@ class ProductFile < ApplicationRecord
   # list (as_json, subtitle_files_for_mobile, the buyer download page) drop the entry instead of
   # failing the whole response for one missing object.
   def safe_signed_download_url(s3_key, s3_filename, is_video: false)
+    # A subtitle row saved before its URL was checked can point outside storage (a legacy
+    # "undefined" url, Sentry GUMROAD-2H5). It has no key to sign, so callers drop the entry
+    # as they do for an object that is gone from S3.
+    return nil if s3_key.blank? || s3_filename.blank?
+
     signed_download_url_for_s3_key_and_filename(s3_key, s3_filename, is_video:)
   rescue Aws::S3::Errors::NotFound
     nil

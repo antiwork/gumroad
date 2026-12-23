@@ -2388,6 +2388,16 @@ describe UrlRedirectsController, inertia: true do
                                                product_file_id: @product_file.external_id }
       end.to raise_error(ActionController::RoutingError)
     end
+
+    it "returns 404 for a subtitle row whose url is not in storage" do
+      # A legacy row from before the subtitle URL was checked (Sentry GUMROAD-2H5) has no key to sign.
+      @subtitle_file.update_column(:url, "undefined")
+
+      expect do
+        get :download_subtitle_file, params: { id: @token, subtitle_file_id: @subtitle_file.external_id,
+                                               product_file_id: @product_file.external_id }
+      end.to raise_error(ActionController::RoutingError)
+    end
   end
 
   describe "GET subtitle_file_vtt" do
@@ -2448,6 +2458,17 @@ describe UrlRedirectsController, inertia: true do
     it "returns 404 when the stored file is missing from S3" do
       allow_any_instance_of(SubtitleFile).to receive(:s3_object)
         .and_raise(Aws::S3::Errors::NoSuchKey.new(nil, "no such key"))
+
+      expect do
+        get :subtitle_file_vtt, params: { id: @token, subtitle_file_id: @subtitle_file.external_id,
+                                          product_file_id: @product_file.external_id }
+      end.to raise_error(ActionController::RoutingError)
+    end
+
+    it "returns 404 for a subtitle row whose url is not in storage" do
+      # A legacy row from before the subtitle URL was checked (Sentry GUMROAD-2H5) has no object to read.
+      allow_any_instance_of(SubtitleFile).to receive(:s3_object).and_call_original
+      @subtitle_file.update_column(:url, "undefined")
 
       expect do
         get :subtitle_file_vtt, params: { id: @token, subtitle_file_id: @subtitle_file.external_id,
