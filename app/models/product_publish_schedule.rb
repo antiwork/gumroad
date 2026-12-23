@@ -104,7 +104,7 @@ class ProductPublishSchedule < ApplicationRecord
     fresh = Link.find_by(id: product_id)
     # The Link after_save cancellation only reaches unclaimed rows, and never sees an archive.
     return discard! if self.class.withdrawn?(fresh)
-    return finish!("failed", LATE_MESSAGE) if now > publish_at + MAX_LATENESS
+    return finish!("failed", failure_message.presence || LATE_MESSAGE) if now > publish_at + MAX_LATENESS
     return finish!("failed", AUTHORITY_REVOKED_MESSAGE) unless scheduler_authorized?(fresh)
 
     begin
@@ -118,8 +118,8 @@ class ProductPublishSchedule < ApplicationRecord
     rescue Link::DeliverableCheckIncomplete => e
       return finish!("failed", e.message) if now >= publish_at + MAX_LATENESS
 
-      # The dispatcher picks up due schedules again each minute.
-      claimed.update_all(status: "scheduled", claimed_at: nil)
+      # The next dispatch can fall after the deadline. Keep the reason for the failure notice.
+      claimed.update_all(status: "scheduled", claimed_at: nil, failure_message: e.message)
       nil
     rescue Link::LinkInvalid, ActiveRecord::RecordInvalid => e
       finish!("failed", fresh.errors.full_messages.first.presence || e.message)

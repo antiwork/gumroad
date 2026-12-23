@@ -706,6 +706,9 @@ class Link < ApplicationRecord
 
     enforce_publish_gates!(check_deliverable:)
     nil
+  rescue DeliverableCheckIncomplete
+    # A schedule can wait for storage. The job still needs confirmation before it publishes.
+    nil
   rescue LinkInvalid => e
     TextScrubber.plain_text(e.message)
   ensure

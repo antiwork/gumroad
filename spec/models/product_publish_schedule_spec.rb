@@ -85,6 +85,37 @@ describe ProductPublishSchedule do
       expect(schedule.reload.status).to eq("published")
     end
 
+    it "accepts a schedule during an outage but refuses a missing file at publication" do
+      Feature.activate_user(:new_paypal_seller_deliverable_gate, seller)
+      create(:merchant_account_paypal, user: seller)
+      create(:product_file, link: product, analyze_completed: false)
+      allow_any_instance_of(ProductFile).to receive(:stored_file_present?).and_return(nil)
+      schedule = schedule!("2026-12-02T09:30")
+
+      allow_any_instance_of(ProductFile).to receive(:stored_file_present?).and_return(false)
+      schedule.run!(now: schedule.publish_at)
+
+      expect(schedule.reload).to have_attributes(status: "failed", failure_message: Link::MISSING_DELIVERABLE_MESSAGE)
+      expect(product.reload).to be_draft
+    end
+
+    it "explains the storage failure if the next dispatch misses the deadline" do
+      Feature.activate_user(:new_paypal_seller_deliverable_gate, seller)
+      create(:merchant_account_paypal, user: seller)
+      create(:product_file, link: product, analyze_completed: false)
+      allow_any_instance_of(ProductFile).to receive(:stored_file_present?).and_return(nil)
+      schedule = schedule!("2026-12-02T09:30")
+      deadline = schedule.publish_at + described_class::MAX_LATENESS
+
+      schedule.run!(now: deadline - 10.seconds)
+      expect(schedule.reload.status).to eq("scheduled")
+      schedule.run!(now: deadline + 50.seconds)
+
+      expect(schedule.reload.status).to eq("failed")
+      expect(schedule.failure_message).to include("We couldn't verify your files")
+      expect(product.reload).to be_draft
+    end
+
     it "requires the lead time" do
       expect { schedule!("2026-12-01T04:03") }.to raise_error(described_class::Invalid, /at least 5 minutes/)
     end
