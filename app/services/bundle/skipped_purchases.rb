@@ -1,20 +1,23 @@
 # frozen_string_literal: true
 
-# The earlier buyers a bundle update couldn't reach, so the bundle's Content tab can say who and why.
+# The earlier buyers a bundle update couldn't reach, so the bundle's Content tab can say who, why and what to do.
 class Bundle::SkippedPurchases
+  # The page has advice for each of these, in this order.
+  REASONS = %w[shipping email account_email other].freeze
   EXPIRY = 30.days
-  MAX_LISTED = 5
+  MAX_LISTED_PER_REASON = 5
   # The page checks every tracked buyer on each load. Any beyond this only add to the count.
-  MAX_TRACKED = 1_000
+  MAX_TRACKED_PER_REASON = 1_000
 
   def initialize(bundle)
     @bundle = bundle
   end
 
-  def replace(reasons_by_purchase_id)
-    return $redis.del(key) if reasons_by_purchase_id.empty?
+  def replace(purchase_ids_by_reason)
+    return $redis.del(key) if purchase_ids_by_reason.empty?
 
-    $redis.set(key, { count: reasons_by_purchase_id.size, reasons: reasons_by_purchase_id.first(MAX_TRACKED) }.to_json, ex: EXPIRY.to_i)
+    tracked = purchase_ids_by_reason.transform_values { |ids| { count: ids.size, ids: ids.first(MAX_TRACKED_PER_REASON) } }
+    $redis.set(key, tracked.to_json, ex: EXPIRY.to_i)
   end
 
   # A buyer who has since been updated, refunded or revoked no longer counts.
@@ -22,26 +25,31 @@ class Bundle::SkippedPurchases
     stored = $redis.get(key)
     return if stored.nil?
 
-    count, reasons = JSON.parse(stored).values_at("count", "reasons")
-    eligible_ids = @bundle.pre_bundle_purchases.where(id: reasons.map(&:first)).ids.to_set
-    count -= reasons.size - eligible_ids.size
-    return unless count.positive?
+    tracked = JSON.parse(stored)
+    eligible_ids = @bundle.pre_bundle_purchases.where(id: tracked.values.flat_map { _1["ids"] }).ids.to_set
+    groups = REASONS.filter_map do |reason|
+      count, ids = tracked[reason]&.values_at("count", "ids")
+      next if count.nil?
 
+      eligible = ids.select { eligible_ids.include?(_1) }
+      count -= ids.size - eligible.size
+      { reason:, count:, ids: eligible.first(MAX_LISTED_PER_REASON) } if count.positive?
+    end
+    return if groups.empty?
+
+    count = groups.sum { _1[:count] }
     # Collaborators can edit the bundle but not see its customers.
-    return { count:, buyers: [] } unless pundit_user&.seller == @bundle.user && Pundit.policy!(pundit_user, :audience).index?
+    return { count:, groups: [] } unless pundit_user&.seller == @bundle.user && Pundit.policy!(pundit_user, :audience).index?
 
-    listed = reasons.select { |id, _| eligible_ids.include?(id) }.first(MAX_LISTED)
-    purchases = Purchase.where(id: listed.map(&:first)).includes(:gift_received, :purchaser).index_by(&:id)
-    {
-      count:,
-      buyers: listed.map do |id, reason|
-        purchase = purchases.fetch(id)
-        { id: purchase.external_id, label: purchase.is_gift_receiver_purchase? ? purchase.giftee_name_or_email : purchase.email, reason: }
-      end,
-    }
+    purchases = Purchase.where(id: groups.flat_map { _1[:ids] }).includes(:gift_received, :purchaser).index_by(&:id)
+    { count:, groups: groups.map { |group| group.except(:ids).merge(buyers: purchases.values_at(*group[:ids]).map { buyer_props(_1) }) } }
   end
 
   private
+    def buyer_props(purchase)
+      { id: purchase.external_id, label: purchase.is_gift_receiver_purchase? ? purchase.giftee_name_or_email : purchase.email }
+    end
+
     def key
       RedisKey.bundle_skipped_purchases(@bundle.id)
     end

@@ -167,24 +167,27 @@ describe BundlePresenter do
         described_class.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user:, seller: as_seller))[:skipped_buyers].call
       end
 
-      before { Bundle::SkippedPurchases.new(bundle).replace(skipped.to_h { [_1.id, "valid email required"] }) }
+      before { Bundle::SkippedPurchases.new(bundle).replace("shipping" => skipped.first(2).map(&:id), "email" => skipped.drop(2).map(&:id)) }
 
-      it "lists the first customers and counts the rest" do
+      it "groups the customers by reason, lists the first few and counts the rest" do
         expect(skipped_buyers[:count]).to eq(12)
-        expect(skipped_buyers[:buyers].map { _1[:id] }).to eq(skipped.first(5).map(&:external_id))
+        expect(skipped_buyers[:groups]).to match([
+                                                   include(reason: "shipping", count: 2),
+                                                   include(reason: "email", count: 10, buyers: skipped[2, 5].map { { id: _1.external_id, label: _1.email } }),
+                                                 ])
       end
 
       it "drops customers the update can no longer reach" do
         [*skipped.first(5), skipped.last].each { _1.update!(is_access_revoked: true) }
 
         expect(skipped_buyers[:count]).to eq(6)
-        expect(skipped_buyers[:buyers].map { _1[:id] }).to eq(skipped[5, 5].map(&:external_id))
+        expect(skipped_buyers[:groups]).to match([include(reason: "email", count: 6, buyers: skipped[5, 5].map { { id: _1.external_id, label: _1.email } })])
       end
 
       it "gives a collaborator the count without anyone's email" do
         collaborator = create(:collaborator, seller:, products: [bundle]).affiliate_user
 
-        expect(skipped_buyers(user: collaborator, as_seller: collaborator)).to eq(count: 12, buyers: [])
+        expect(skipped_buyers(user: collaborator, as_seller: collaborator)).to eq(count: 12, groups: [])
       end
     end
 

@@ -596,7 +596,7 @@ describe("Bundle edit page", type: :system, js: true) do
         expect(page).to have_text("When you update customers' access in the future, they'll be included.")
         click_on "Yes, give access"
       end
-      expect(page).to have_alert(text: "We're giving your customers access. Until we finish, this page may still ask you to update.")
+      expect(page).to have_alert(text: "We're giving your customers access. Until we finish, this page may still ask you to update. Check back later for anyone we couldn't include.")
       expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, true)
     end
 
@@ -611,14 +611,15 @@ describe("Bundle edit page", type: :system, js: true) do
       expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, false)
     end
 
-    it "names the earlier customers the last update skipped and says why" do
+    it "names the earlier customers the last update skipped, says why and what to do" do
       skipped = create(:purchase, link: bundle, created_at: 1.year.ago, email: "skipped@example.com")
-      Bundle::SkippedPurchases.new(bundle).replace(skipped.id => "no shipping address for a physical product in this bundle")
+      Bundle::SkippedPurchases.new(bundle).replace("shipping" => [skipped.id])
 
       visit edit_bundle_content_path(bundle.external_id)
 
-      expect(page).to have_text("We couldn't give 1 earlier customer access.")
-      expect(page).to have_text("skipped@example.com: no shipping address for a physical product in this bundle")
+      expect(page).to have_text("1 earlier customer didn't get the bundle's products")
+      expect(page).to have_text("No shipping address: skipped@example.com")
+      expect(page).to have_text("remove any product that needs a shipping address, save your changes, and update again")
       expect(page).to have_link("skipped@example.com", href: customer_sale_path(skipped.external_id))
     end
 

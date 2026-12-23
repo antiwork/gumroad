@@ -7,7 +7,70 @@ import { Alert } from "$app/components/ui/Alert";
 import { Checkbox } from "$app/components/ui/Checkbox";
 import { Label } from "$app/components/ui/Label";
 
-export type SkippedBuyers = { count: number; buyers: { id: string; label: string; reason: string }[] };
+type SkipReason = "shipping" | "email" | "account_email" | "other";
+
+export type SkippedBuyers = {
+  count: number;
+  groups: { reason: SkipReason; count: number; buyers: { id: string; label: string }[] }[];
+};
+
+const ContactSupportLink = () => <a href={Routes.help_center_root_path()}>contact support</a>;
+
+const SKIP_REASONS: Record<SkipReason, { title: string; advice: React.ReactNode }> = {
+  shipping: {
+    title: "No shipping address",
+    advice:
+      "To give them the other products, remove any product that needs a shipping address, save your changes, and update again. New buyers won't get that product either.",
+  },
+  email: {
+    title: "Email address isn't valid",
+    advice: "Open the sale, correct the email, and update again.",
+  },
+  account_email: {
+    title: "Email address isn't valid, and you can't edit it",
+    advice: (
+      <>
+        These customers have a Gumroad account. To correct their email, <ContactSupportLink />.
+      </>
+    ),
+  },
+  other: {
+    title: "Something went wrong",
+    advice: (
+      <>
+        Update again. If you still see these customers here, <ContactSupportLink />.
+      </>
+    ),
+  },
+};
+
+const SkippedBuyersNotice = ({ count, groups }: SkippedBuyers) => (
+  <Alert role="status" variant="warning">
+    <div className="flex flex-col gap-4">
+      <div>
+        <strong>
+          {count === 1
+            ? "1 earlier customer didn't get the bundle's products"
+            : `${count} earlier customers didn't get the bundle's products`}
+        </strong>
+        <p>We haven't emailed them.{groups.length === 0 ? " The seller can see who and why on this page." : null}</p>
+      </div>
+      {groups.map(({ reason, count, buyers }) => (
+        <div key={reason} className="break-words">
+          <strong>{SKIP_REASONS[reason].title}:</strong>{" "}
+          {buyers.map(({ id, label }, index) => (
+            <React.Fragment key={id}>
+              {index > 0 ? ", " : null}
+              <a href={Routes.customer_sale_path(id)}>{label}</a>
+            </React.Fragment>
+          ))}
+          {count > buyers.length ? ` and ${count - buyers.length} more` : null}
+          <p>{SKIP_REASONS[reason].advice}</p>
+        </div>
+      ))}
+    </div>
+  </Alert>
+);
 
 type BundleContentUpdatedStatusProps = {
   id: string;
@@ -46,29 +109,7 @@ export const BundleContentUpdatedStatus = ({
 
   return (
     <>
-      {skippedBuyers ? (
-        <Alert role="status" variant="warning">
-          <div className="flex flex-col gap-2">
-            <strong>
-              {skippedBuyers.count === 1
-                ? "We couldn't give 1 earlier customer access."
-                : `We couldn't give ${skippedBuyers.count} earlier customers access.`}
-            </strong>
-            {skippedBuyers.buyers.length > 0 ? (
-              <ul className="list-disc pl-5">
-                {skippedBuyers.buyers.map(({ id, label, reason }) => (
-                  <li key={id} className="break-words">
-                    <a href={Routes.customer_sale_path(id)}>{label}</a>: {reason}
-                  </li>
-                ))}
-                {skippedBuyers.count > skippedBuyers.buyers.length ? (
-                  <li>and {skippedBuyers.count - skippedBuyers.buyers.length} more</li>
-                ) : null}
-              </ul>
-            ) : null}
-          </div>
-        </Alert>
-      ) : null}
+      {skippedBuyers ? <SkippedBuyersNotice {...skippedBuyers} /> : null}
       <Alert role="status" variant="info">
         <div className="flex flex-col gap-4">
           <strong>
@@ -76,7 +117,9 @@ export const BundleContentUpdatedStatus = ({
               ? "Customers who bought this product before it became a bundle don't have access to the products in your bundle."
               : "Some of your customers don't have access to the latest content in your bundle."}
           </strong>
-          Would you like to give them access and send them an email notification?
+          {skippedBuyers && onlyPreBundlePurchases
+            ? "Fixed the problem? Update again to include these customers."
+            : "Would you like to give them access and send them an email notification?"}
           {hasBundlePurchases && hasPreBundlePurchases ? (
             <Label>
               <Checkbox

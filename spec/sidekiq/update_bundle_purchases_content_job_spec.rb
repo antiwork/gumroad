@@ -110,7 +110,9 @@ describe UpdateBundlePurchasesContentJob do
       it "tells the seller who was skipped and why until the update reaches them" do
         no_address_purchase = early_purchase
         invalid_purchase = create(:purchase, link: bundle, created_at: 4.years.ago)
-        invalid_purchase.update_columns(email: "not-an-email")
+        invalid_purchase.update_columns(email: "not-an-email", purchaser_id: nil)
+        account_purchase = create(:purchase, link: bundle, purchaser: create(:user), created_at: 4.years.ago)
+        account_purchase.update_columns(email: "also-not-an-email")
         physical_bundle_product = create(:bundle_product, bundle:, product: create(:physical_product, user: seller), created_at: 2.years.ago)
         skipped = -> { BundlePresenter.new(bundle: Link.find(bundle.id)).edit_content_props(pundit_user: SellerContext.new(user: seller, seller:))[:skipped_buyers].call }
         expect(skipped.call).to be_nil
@@ -118,19 +120,20 @@ describe UpdateBundlePurchasesContentJob do
         described_class.new.perform(bundle.id, true) rescue ActiveRecord::RecordInvalid
 
         expect(skipped.call).to eq(
-          count: 2,
-          buyers: [
-            { id: no_address_purchase.external_id, label: buyer.email, reason: "no shipping address for a physical product in this bundle" },
-            { id: invalid_purchase.external_id, label: "not-an-email", reason: "valid email required" },
+          count: 3,
+          groups: [
+            { reason: "shipping", count: 1, buyers: [{ id: no_address_purchase.external_id, label: buyer.email }] },
+            { reason: "email", count: 1, buyers: [{ id: invalid_purchase.external_id, label: "not-an-email" }] },
+            { reason: "account_email", count: 1, buyers: [{ id: account_purchase.external_id, label: "also-not-an-email" }] },
           ]
         )
 
         physical_bundle_product.mark_deleted!
         described_class.new.perform(bundle.id, true)
 
-        expect(skipped.call).to include(count: 1, buyers: [include(id: invalid_purchase.external_id)])
+        expect(skipped.call).to include(count: 2, groups: [include(reason: "email"), include(reason: "account_email")])
 
-        invalid_purchase.update_columns(email: "buyer@example.com")
+        [invalid_purchase, account_purchase].each { _1.update_columns(email: "buyer@example.com") }
         described_class.new.perform(bundle.id, true)
 
         expect(skipped.call).to be_nil
@@ -146,7 +149,7 @@ describe UpdateBundlePurchasesContentJob do
         described_class.new.perform(bundle.id, true)
 
         expect(BundlePresenter.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user: seller, seller:))[:skipped_buyers].call)
-          .to eq(count: 1, buyers: [{ id: giftee_purchase.external_id, label: "giftee@example.com", reason: "valid email required" }])
+          .to eq(count: 1, groups: [{ reason: "email", count: 1, buyers: [{ id: giftee_purchase.external_id, label: "giftee@example.com" }] }])
       end
 
       it "leaves it alone unless the seller includes it" do

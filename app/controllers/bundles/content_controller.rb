@@ -55,7 +55,7 @@ class Bundles::ContentController < Bundles::BaseController
       @bundle.update!(has_outdated_purchases: false) if @bundle.has_outdated_purchases?
       UpdateBundlePurchasesContentJob.perform_async(@bundle.id, include_earlier)
       notice = if include_earlier
-        "We're giving your customers access. Until we finish, this page may still ask you to update."
+        "We're giving your customers access. Until we finish, this page may still ask you to update. Check back later for anyone we couldn't include."
       else
         "Queued an update to the content of all outdated purchases."
       end
