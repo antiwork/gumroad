@@ -113,6 +113,60 @@ describe LinksController, type: :controller do
     end
   end
 
+  it "checks for saved content after locking the product" do
+    page = create(:rich_content, entity: product, title: "Empty", description: [])
+    body = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Saved by another tab" }] }]
+    # Another save commits after parameter filtering but before this transaction starts.
+    allow(controller).to receive(:custom_html_update?).and_wrap_original do |method|
+      method.call.tap { page.update!(description: body) }
+    end
+
+    json_put(rich_content: [{ id: page.external_id, title: page.title, description: { type: "doc" } }], files: kept_files)
+
+    expect(page.reload.description).to eq(body)
+    expect(response).to have_http_status(:unprocessable_entity)
+  end
+
+  it "does not clear a saved page when the request omits the description" do
+    body = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Keep this" }] }]
+    page = create(:rich_content, entity: product, title: "Page", description: body)
+
+    json_put(rich_content: [{ id: page.external_id, title: page.title }], files: kept_files)
+
+    expect(page.reload.description).to eq(body)
+    expect(response).to have_http_status(:unprocessable_entity)
+  end
+
+  [[], { type: "doc" }].each do |description|
+    it "lets an old editor resubmit a titled blank page with a new client ID and #{description.inspect}" do
+      Feature.deactivate_user(Product::SaveContract::FEATURE_NAME, seller)
+      page = create(:rich_content, entity: product, title: "Empty", description: [])
+
+      json_put(rich_content: [{ id: SecureRandom.uuid, title: page.title, description: }], files: kept_files)
+
+      expect(response).to be_successful
+      expect(product.reload.alive_rich_contents.sole).to have_attributes(title: page.title, description: [])
+    end
+  end
+
+  it "does not let a new blank page remove a different titled page" do
+    Feature.deactivate_user(Product::SaveContract::FEATURE_NAME, seller)
+    page = create(:rich_content, entity: product, title: "Keep this title", description: [])
+
+    json_put(rich_content: [{ id: SecureRandom.uuid, title: "New chapter", description: [] }], files: kept_files)
+
+    expect(product.reload.alive_rich_contents.sole).to eq(page)
+    expect(response).to have_http_status(:unprocessable_entity)
+  end
+
+  it "accepts an empty list of stored nodes on a blank page" do
+    page = create(:rich_content, entity: product, title: "Empty", description: [])
+    json_put(rich_content: [{ id: page.external_id, title: "New title", description: [] }], files: kept_files)
+
+    expect(response).to be_successful
+    expect(page.reload).to have_attributes(title: "New title", description: [])
+  end
+
   it "accepts a blank ProseMirror document without a content key on an empty page" do
     page = create(:rich_content, entity: product, title: "Empty", description: [])
 
