@@ -20,8 +20,6 @@ on:
   workflow_run:
     workflows: ["Tests"]
     types: [completed]
-  check_run:
-    types: [completed]
   schedule:
     - cron: "0 14 * * *"
   workflow_dispatch:
@@ -34,13 +32,11 @@ jobs:
     if: >-
       (github.event_name == 'pull_request_target' && github.event.pull_request.user.login == 'gumclaw') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch != 'main') ||
-      (github.event_name == 'check_run' && github.event.check_run.name == 'Claude Code Review')
+       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch != 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      checks: read
       issues: read
       pull-requests: write # to withdraw an approval that no longer holds
       statuses: write
@@ -60,7 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LOW_RISK_APPROVAL: ${{ vars.LOW_RISK_APPROVAL }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ -n "$PR_NUMBER" ]; then
@@ -83,7 +79,6 @@ jobs:
       deployment: false
     permissions:
       contents: read
-      checks: read
       issues: read
       pull-requests: write
       statuses: write
