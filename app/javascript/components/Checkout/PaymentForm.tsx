@@ -1324,7 +1324,8 @@ const CreditCardPayButtonContent = ({
       <Button
         color="primary"
         onClick={() => {
-          onPayClick?.();
+          // Without a quote this click only requests a new one, so it must not open a wallet sheet.
+          if (state.surcharges.type === "loaded") onPayClick?.();
           dispatch({ type: "offer" });
         }}
         disabled={disabled || isSubmitDisabled(state)}
@@ -2044,7 +2045,8 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
   const payWithSavedPayPal = !!state.savedPayPal && (useSavedPayPal || !isPayPalAvailable);
   const hasMultiplePaymentMethods = showPayPal || canPay;
   const usesPaymentElement = canUseStripePaymentElement(state) || canUseStripePaymentElementClientConfirm(state);
-  const cardPayDisabled = usesPaymentElement && !paymentElementReady;
+  // The element can't mount before a first quote, so after a failed one Pay must not wait for it.
+  const cardPayDisabled = usesPaymentElement && !paymentElementReady && state.surcharges.type !== "error";
 
   // Flat payment-methods list (flat_payment_methods, server-owned): the element's accordion IS
   // the payment-method selector — Card (plus wallets and local methods where enabled) renders

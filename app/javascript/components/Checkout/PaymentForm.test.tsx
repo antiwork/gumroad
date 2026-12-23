@@ -24,10 +24,12 @@ const paymentElementInputRender = vi.hoisted<{
   controller: PaymentElementController | null;
   setupFutureUsage: "off_session" | undefined;
   walletsEnabled: boolean | undefined;
+  onChange: ((evt: { value: { type: string } }) => void) | undefined;
 }>(() => ({
   controller: null,
   setupFutureUsage: undefined,
   walletsEnabled: undefined,
+  onChange: undefined,
 }));
 
 // Both PayPal flows run through this config: a saved-payment agreement carries a billing token,
@@ -89,16 +91,19 @@ vi.mock("$app/components/Checkout/PaymentElementInput", () => ({
     setupFutureUsage,
     walletsEnabled,
     onReady,
+    onChange,
   }: {
     setupFutureUsage?: "off_session" | undefined;
     walletsEnabled: boolean;
     onReady: (controller: PaymentElementController | null) => void;
+    onChange?: (evt: { value: { type: string } }) => void;
   }) => {
     React.useEffect(() => {
       if (paymentElementInputRender.controller) onReady(paymentElementInputRender.controller);
     }, [onReady]);
     paymentElementInputRender.setupFutureUsage = setupFutureUsage;
     paymentElementInputRender.walletsEnabled = walletsEnabled;
+    paymentElementInputRender.onChange = onChange;
     return null;
   },
 }));
@@ -252,6 +257,7 @@ describe("PaymentForm validation-failure feedback", () => {
     paymentElementInputRender.controller = null;
     paymentElementInputRender.setupFutureUsage = undefined;
     paymentElementInputRender.walletsEnabled = undefined;
+    paymentElementInputRender.onChange = undefined;
     paypalMock.buttonsConfig = null;
     cardElementInputRender.enableLink = undefined;
     stripeMock.current = null;
@@ -362,6 +368,7 @@ describe("PaymentForm validation-failure feedback", () => {
     );
     expect(screen.getByRole("button", { name: "Retry price update" })).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain("review the updated total");
+    expect(screen.getByRole("button", { name: "Pay" })).toHaveProperty("disabled", true);
   });
 
   it("keeps the full FX warning sentence above Retry price update", () => {
@@ -752,6 +759,18 @@ describe("PaymentForm validation-failure feedback", () => {
       expect(submit).toHaveBeenCalledTimes(2);
       expect(createConfirmationToken).toHaveBeenCalledTimes(2);
       expect(showAlert).toHaveBeenCalledTimes(1);
+    });
+
+    it("requests a new quote instead of opening the wallet sheet when Pay is pressed after a failed quote", () => {
+      const { submit, harness } = renderClientConfirm();
+      act(() => paymentElementInputRender.onChange?.({ value: { type: "apple_pay" } }));
+      act(() => harness.dispatch({ type: "set-value", surcharges: { type: "error" } }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+
+      expect(harness.actions.at(-1)).toEqual({ type: "offer" });
+      expect(submit).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Pay" })).toHaveProperty("disabled", true);
     });
 
     it("leaves field validation messages to Stripe's inline UI", async () => {
