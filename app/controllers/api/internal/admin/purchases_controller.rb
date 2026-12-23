@@ -135,8 +135,10 @@ class Api::Internal::Admin::PurchasesController < Api::Internal::Admin::BaseCont
     to_email = params[:to].to_s.strip.presence
     confirmed_override = ActiveModel::Type::Boolean.new.cast(params[:confirmed_override])
 
-    record_admin_write(action: "purchases.reassign") do
-      result = Purchase::ReassignByEmailService.new(from_email:, to_email:, confirmed_override:).perform
+    service = Purchase::ReassignByEmailService.new(from_email:, to_email:, confirmed_override:)
+
+    record_admin_write(action: "purchases.reassign", undo_record: -> { service.undo_record }) do
+      result = service.perform
 
       unless result.success?
         return render json: { success: false, message: result.error_message }, status: status_for_reason(result.reason)
