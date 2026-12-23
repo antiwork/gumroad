@@ -593,10 +593,10 @@ describe("Bundle edit page", type: :system, js: true) do
 
       within_modal "Give earlier customers access?" do
         expect(page).to have_text("This can't be undone.")
-        expect(page).to have_text("click “Yes, update”")
+        expect(page).to have_text("When you update customers' access in the future, they'll be included.")
         click_on "Yes, give access"
       end
-      expect(page).to have_alert(text: "We queued the update for earlier customers. You may still see the access notice until the update finishes.")
+      expect(page).to have_alert(text: "We're giving your customers access. Until we finish, this page may still ask you to update.")
       expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, true)
     end
 

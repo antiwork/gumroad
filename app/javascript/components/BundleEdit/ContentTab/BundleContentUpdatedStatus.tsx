@@ -92,8 +92,7 @@ export const BundleContentUpdatedStatus = ({
             bundle. We'll email them to let them know.
           </p>
           <p>
-            They'll keep their original content. If you add more products later, click “Yes, update” to give these
-            customers access to them too.
+            They'll keep their original content. When you update customers' access in the future, they'll be included.
           </p>
           <strong>This can't be undone.</strong>
         </div>
