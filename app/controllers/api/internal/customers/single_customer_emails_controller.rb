@@ -71,7 +71,7 @@ class Api::Internal::Customers::SingleCustomerEmailsController < Api::Internal::
               single_recipient_email: true,
               single_recipient_purchase_id: purchase.id
             )
-            installment.save!
+            save_with_unique_slug!(installment)
             SaveFilesService.perform(installment, files_params(permitted_params))
             installment.publish!
             blast_timestamp = Time.current
@@ -87,6 +87,24 @@ class Api::Internal::Customers::SingleCustomerEmailsController < Api::Internal::
       end
 
       current_seller.installments.find(installment_id)
+    end
+
+    # The email name alone sets the slug, and installments.slug is unique across every
+    # seller's posts. FriendlyId picks a slug from a SELECT, so another seller's post
+    # (or the same seller's second tab) can claim the same name between that check and
+    # this INSERT, which raises RecordNotUnique. Retry with a random suffix on the slug
+    # index only; the content and recipient are unchanged and the retry stays inside the
+    # creation transaction.
+    def save_with_unique_slug!(installment)
+      attempts = 0
+      begin
+        installment.save!
+      rescue ActiveRecord::RecordNotUnique => e
+        raise unless e.message.include?("index_installments_on_slug") && (attempts += 1) <= 3
+
+        installment.slug = "#{installment.slug.to_s.first(238)}-#{SecureRandom.hex(8)}"
+        retry
+      end
     end
 
     # Deliver after the installment is committed and behind its own single-customer
