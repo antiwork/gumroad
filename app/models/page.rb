@@ -43,6 +43,10 @@ class Page < ApplicationRecord
     cc[[:space:]\p{Z}\p{Cf}_\[\].:/-]*(?:number|num(?:(?![[:alpha:]])|(?-i:[A-Z])|input|field|value)|csc)
   }ix
   CARD_CAPTION_PATTERN = /\A(?:please)?(?:enter|provide|type)?(?:your|the)?(?:card(?:number|no|num)|(?:credit|debit)card(?:number)?|cvv2?|cvc2?|cc(?:number|num|csc))\z/i
+  # Also the text of a payment choice or a heading, so it is a caption only right beside a field.
+  CARD_KIND_PATTERN = /(?:credit|debit)card\z/i
+  # Longer than any text CARD_CAPTION_PATTERN matches.
+  MAX_CAPTION_TEXT_LENGTH = 50
 
   # Slugs serve at the root of the username subdomain and custom domains, so
   # they must never shadow a path those domains already route. Keep this list
@@ -219,6 +223,7 @@ class Page < ApplicationRecord
       label_match_by_id = {}
       aria_match_by_id = {}
       caption_cache = {}.compare_by_identity
+      caption_text_cache = {}.compare_by_identity
       has_card_field = fields.any? do |field|
         next false if !FORM_FIELD_TAGS.include?(field.name) && field["contenteditable"].to_s.casecmp("false").zero? && field["role"] != "textbox"
 
@@ -242,7 +247,7 @@ class Page < ApplicationRecord
         next true if ancestor_label && card_description.call(ancestor_label)
         next true if (field.attribute("contenteditable") || field["role"] == "textbox") && card_description.call(field)
 
-        card_field_caption?(field, caption_cache)
+        card_field_caption?(field, caption_cache, caption_text_cache)
       end
       return :limit if description_limit_exceeded
 
@@ -252,7 +257,11 @@ class Page < ApplicationRecord
     # The caption is the nearest text before the field, looking past blank siblings
     # (`<br>`, a required marker) and out of the elements that wrap it. Every node
     # on the way shares the answer, so it is cached to visit each node once.
-    def card_field_caption?(field, cache)
+    def card_field_caption?(field, cache, text_cache)
+      beside = field.previous_sibling
+      beside = beside.previous_sibling while beside&.text? && beside.text.match?(/\A[[:space:]\p{Z}\p{Cf}]*\z/)
+      return true if beside && caption_text(beside, text_cache).match?(CARD_CAPTION_PATTERN)
+
       visited = []
       node = field
       answer = nil
@@ -261,8 +270,8 @@ class Page < ApplicationRecord
 
         visited << node
         if (sibling = node.previous_sibling)
-          text = sibling.text.gsub(%r{[[:space:]\p{Z}\p{Cf}_\[\]:*./-]}, "")
-          text.empty? ? node = sibling : answer = text.match?(CARD_CAPTION_PATTERN)
+          text = caption_text(sibling, text_cache)
+          text.empty? ? node = sibling : answer = text.match?(CARD_CAPTION_PATTERN) && !text.match?(CARD_KIND_PATTERN)
         elsif node.parent&.element?
           node = node.parent
         else
@@ -271,6 +280,18 @@ class Page < ApplicationRecord
       end
       visited.each { cache[_1] = answer }
       answer
+    end
+
+    # Text without spacing and punctuation, cut where it is already too long to match.
+    # Cached per node, so nested wrappers do not read the same text again.
+    def caption_text(node, cache)
+      cache[node] ||= if node.children.empty?
+        node.text.gsub(%r{[[:space:]\p{Z}\p{Cf}_\[\]:*./-]}, "").first(MAX_CAPTION_TEXT_LENGTH)
+      else
+        node.children.each_with_object(+"") do |child, text|
+          text << caption_text(child, cache) if text.length < MAX_CAPTION_TEXT_LENGTH
+        end
+      end
     end
 
     def sanitize_html

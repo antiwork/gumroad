@@ -117,6 +117,38 @@ describe Page do
       expect(page.errors[:custom_html]).to be_empty
     end
 
+    [
+      '<div><input type="radio" name="method" value="card">Credit card</div><div><input type="radio" name="method" value="cash">Cash</div>',
+      '<input type="radio" name="method" value="card">Credit card<br><input type="radio" name="method" value="cash">Cash',
+      '<div><input type="radio" name="method" value="card">Credit card</div><div><input type="email" placeholder="Email"></div>',
+      '<h2>Credit card</h2><form><input type="hidden" name="plan" value="pro"></form>',
+    ].each do |html|
+      it "allows a card named as a payment choice or heading in #{html}" do
+        expect(described_class.new(pageable: user, custom_html: html)).to be_valid
+      end
+    end
+
+    it "still rejects a card named right beside a field" do
+      expect(described_class.new(pageable: user, custom_html: '<p>Credit card</p> <input name="n">')).not_to be_valid
+    end
+
+    it "finds a caption split across elements" do
+      page = described_class.new(pageable: user, custom_html: '<p>Card <b>number</b></p><div><input name="n"></div>')
+
+      expect(page).not_to be_valid
+    end
+
+    it "reads each text once when wrapped fields are nested" do
+      html = "<div>" * 50 + " " * 1_000 + "</div><div><input></div>" * 50
+      fragment = Nokogiri::HTML5.fragment(html)
+      text_nodes = fragment.xpath(".//text()").to_a
+      reads = 0
+      allow(text_nodes.first).to receive(:text).and_wrap_original { |original| reads += 1; original.call }
+
+      expect(described_class.new.send(:card_collection_result, fragment)).to be_nil
+      expect(reads).to eq(1)
+    end
+
     it "allows plain requests for nonpayment card numbers" do
       html = '<input placeholder="Enter your gift card number"><label>Your library card number<input></label><input title="Gift card number (optional)">'
       expect(described_class.new(pageable: user, custom_html: html)).to be_valid
