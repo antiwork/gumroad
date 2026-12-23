@@ -91,7 +91,10 @@ export const BundleContentUpdatedStatus = ({
             Customers who bought this product before it became a bundle will get access to the products now in the
             bundle. We'll email them to let them know.
           </p>
-          <p>They keep their original content and will be included in every future update.</p>
+          <p>
+            They'll keep their original content. When you update the bundle with more products later, they'll get those
+            too.
+          </p>
           <strong>This can't be undone.</strong>
         </div>
       </Modal>
