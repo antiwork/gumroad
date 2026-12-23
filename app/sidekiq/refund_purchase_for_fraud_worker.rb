@@ -80,7 +80,7 @@ class RefundPurchaseForFraudWorker
       instruction = if purchase.refund_refusal_code == "TRANSACTION_DISPUTED"
         "Check the dispute in PayPal before you issue a refund."
       else
-        "The buyer's money has to be returned in PayPal."
+        "Check PayPal for prior refunds on this purchase. Refund only the amount still due to the buyer through PayPal."
       end
       # Commit both writes together. A retry must not undo a later support unblock.
       purchase.reload.with_lock do

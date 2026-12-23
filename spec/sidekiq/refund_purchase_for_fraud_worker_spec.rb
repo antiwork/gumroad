@@ -154,7 +154,7 @@ describe RefundPurchaseForFraudWorker do
           .and not_change { PlatformBlock.count }
 
         note = purchase.comments.with_type_note.last
-        expect(note.content).to include("has to be returned in PayPal", reason)
+        expect(note.content).to include("Check PayPal for prior refunds on this purchase", reason)
         expect(note.author_id).to eq(admin_user.id)
         expect(purchase.reload.stripe_refunded?).to be_falsey
       end
@@ -242,7 +242,7 @@ describe RefundPurchaseForFraudWorker do
 
       described_class.new.perform(purchase.id, admin_user.id, false)
 
-      expect(purchase.comments.with_type_note.sole.content).to include("has to be returned in PayPal")
+      expect(purchase.comments.with_type_note.sole.content).to include("Check PayPal for prior refunds on this purchase")
     end
 
     it "retries an internal error from Express Checkout without recording a refusal" do
@@ -277,7 +277,7 @@ describe RefundPurchaseForFraudWorker do
 
       note = purchase.comments.with_type_note.sole.content
       expect(note).to include("Check the dispute in PayPal", "TRANSACTION_DISPUTED")
-      expect(note).not_to include("has to be returned")
+      expect(note).not_to include("Refund only")
     end
 
     it "keeps the code out of a single admin refund error" do
@@ -327,7 +327,7 @@ describe RefundPurchaseForFraudWorker do
         2.times { worker.perform(purchase.id, admin_user.id, false) }
 
         note = purchase.comments.with_type_note.sole.content
-        expect(note).to include("could not match the order")
+        expect(note).to include("could not match the order", "Check PayPal for prior refunds", "Refund only the amount still due")
         expect(note).not_to include("PayPal refused")
         expect(purchase.reload.stripe_refunded?).to be(false)
       end
