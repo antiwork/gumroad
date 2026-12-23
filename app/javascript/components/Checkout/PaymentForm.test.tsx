@@ -555,11 +555,12 @@ describe("PaymentForm validation-failure feedback", () => {
     });
   });
 
+  // spec/requests/checkout/apple_google_pay_spec.rb covers the main flows. These need exact quote timing.
   describe("when the buyer changes the shipping address in the Apple Pay or Google Pay sheet", () => {
     const ukAddress = { country: "GB", region: "", city: "London", postalCode: "SW1A", recipient: "Buyer" };
     const frenchAddress = { country: "FR", region: "", city: "Paris", postalCode: "75001", recipient: "Buyer" };
 
-    const openSheet = async (shippableCountryCodes: string[] = []) => {
+    const openSheet = async () => {
       const handlers: Record<string, (event?: unknown) => void> = {};
       const update = vi.fn();
       stripeMock.current = {
@@ -587,7 +588,6 @@ describe("PaymentForm validation-failure feedback", () => {
                 customFields: [],
                 requirePayment: true,
                 requireShipping: true,
-                shippableCountryCodes,
               })),
             }}
             harness={harness}
@@ -631,29 +631,6 @@ describe("PaymentForm validation-failure feedback", () => {
       total: { amount: 10_00 + shippingCents, label: "Gumroad" },
     });
 
-    it("waits for the new quote and answers with its shipping cost and total", async () => {
-      const { changeAddress, startQuote, finishQuote } = await openSheet();
-
-      const updateWith = changeAddress(ukAddress);
-      expect(updateWith).not.toHaveBeenCalled();
-      startQuote(1);
-      expect(updateWith).not.toHaveBeenCalled();
-      finishQuote(1, 7_00);
-
-      expect(updateWith).toHaveBeenCalledExactlyOnceWith(acceptedWith(7_00));
-    });
-
-    it("answers at once when the address keeps the current quote", async () => {
-      const { changeAddress, startQuote, finishQuote } = await openSheet();
-      changeAddress(ukAddress);
-      startQuote(1);
-      finishQuote(1, 7_00);
-
-      const updateWith = changeAddress({ ...ukAddress, city: "Leeds" });
-
-      expect(updateWith).toHaveBeenCalledExactlyOnceWith(acceptedWith(7_00));
-    });
-
     it("rejects the address when the quote fails", async () => {
       const { changeAddress, startQuote, failQuote } = await openSheet();
 
@@ -662,17 +639,6 @@ describe("PaymentForm validation-failure feedback", () => {
       failQuote(1);
 
       expect(updateWith).toHaveBeenCalledExactlyOnceWith({ status: "invalid_shipping_address" });
-    });
-
-    it("rejects a country the order cannot ship to without waiting for a quote", async () => {
-      const { changeAddress, startQuote, finishQuote } = await openSheet(["US", "GB"]);
-
-      expect(changeAddress(frenchAddress)).toHaveBeenCalledExactlyOnceWith({ status: "invalid_shipping_address" });
-
-      const updateWith = changeAddress(ukAddress);
-      startQuote(1);
-      finishQuote(1, 7_00);
-      expect(updateWith).toHaveBeenCalledExactlyOnceWith(acceptedWith(7_00));
     });
 
     it("answers a second address change with its own quote", async () => {
