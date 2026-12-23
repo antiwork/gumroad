@@ -93,12 +93,11 @@ class Purchase::ReassignByEmailService
       transfer_subscription = purchase.subscription.present?
       if transfer_subscription && !purchase.is_original_subscription_purchase?
         original_purchase = purchase.original_purchase
-        original_previous_owner = purchase_owner(original_purchase)
-        if pending_original_ids.delete?(original_purchase.id) && original_purchase.update(email: @to_email, purchaser_id: target_user&.id, is_deleted_by_buyer: false)
-          moved_original_ids.add(original_purchase.id)
-          if original_purchase.saved_changes?
-            reassigned_purchase_ids << original_purchase.id
-            record_purchase_move(original_purchase, original_previous_owner)
+        if pending_original_ids.delete?(original_purchase.id)
+          attributes = { email: @to_email, purchaser_id: target_user&.id, is_deleted_by_buyer: false }
+          if save_purchase_move(original_purchase, purchase_owner(original_purchase), attributes)
+            moved_original_ids.add(original_purchase.id)
+            reassigned_purchase_ids << original_purchase.id if original_purchase.saved_changes?
           end
         end
 
@@ -113,9 +112,8 @@ class Purchase::ReassignByEmailService
 
       purchase.purchaser_id = target_user&.id
 
-      if purchase.save
+      if save_purchase_move(purchase, previous_owner)
         reassigned_purchase_ids << purchase.id
-        record_purchase_move(purchase, previous_owner)
         move_subscription(purchase, target_user) if transfer_subscription
       end
     end
@@ -130,11 +128,24 @@ class Purchase::ReassignByEmailService
   end
 
   private
-    def record_purchase_move(purchase, previous_owner)
-      @undo_record[:purchases] << previous_owner
-      # The bundle save can also claim a member already addressed to the destination.
-      purchase.attached_bundle_members&.each do |member|
-        @undo_record[:purchases] << purchase_owner(member).merge(purchaser_id: nil)
+    # A failing after_commit can raise before save returns. Record the move inside
+    # its transaction and remove it only if the database rolls it back.
+    def record_move(transaction, kind, entry)
+      @undo_record[kind] << entry
+      transaction.after_rollback { @undo_record[kind].delete(entry) }
+    end
+
+    def save_purchase_move(purchase, previous_owner, attributes = nil)
+      Purchase.transaction(requires_new: true) do |transaction|
+        saved = attributes ? purchase.update(attributes) : purchase.save
+        raise ActiveRecord::Rollback unless saved
+
+        record_move(transaction, :purchases, previous_owner) if purchase.saved_changes?
+        # The bundle save can also claim a member already addressed to the destination.
+        purchase.attached_bundle_members&.each do |member|
+          record_move(transaction, :purchases, purchase_owner(member).merge(purchaser_id: nil))
+        end
+        true
       end
     end
 
@@ -170,21 +181,18 @@ class Purchase::ReassignByEmailService
 
       gift = recipient_gift(subscription)
       previous_user_id = subscription.user_id
-      moved = false
-      Subscription.transaction(requires_new: true) do
+      moved = Subscription.transaction(requires_new: true) do |transaction|
         raise ActiveRecord::Rollback if gift.present? && !gift.update(giftee_email: @to_email)
         raise ActiveRecord::Rollback unless subscription.update(user: target_user)
-        moved = true
-      end
-      # Recurring rows of one subscription each get here; only the first sees the previous owner.
-      return unless moved
 
-      (@moved_subscription_ids ||= Set.new) << subscription.id
-      if previous_user_id != subscription.user_id
-        @undo_record[:subscriptions] << { id: subscription.id, user_id: previous_user_id }
+        if previous_user_id != subscription.user_id
+          record_move(transaction, :subscriptions, { id: subscription.id, user_id: previous_user_id })
+        end
+        # The source purchase history identifies the recipient without retaining a second email.
+        record_move(transaction, :gifts, { id: gift.id, source_purchase_id: purchase.id }) if gift.present?
+        true
       end
-      # The source purchase's history identifies the recipient by normalized email, without retaining a second copy.
-      @undo_record[:gifts] << { id: gift.id, source_purchase_id: purchase.id } if gift.present?
+      (@moved_subscription_ids ||= Set.new) << subscription.id if moved
     end
 
     def too_many_payment_methods?(purchases)

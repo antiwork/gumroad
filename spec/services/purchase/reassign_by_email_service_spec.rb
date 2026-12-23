@@ -287,6 +287,18 @@ describe Purchase::ReassignByEmailService do
         expect(sender_original.purchaser_id).to eq(target_user.id)
       end
 
+      it "records the gift and subscription when a callback fails after commit" do
+        service = described_class.new(from_email:, to_email:)
+        allow_any_instance_of(Subscription).to receive(:committed!).and_raise("callback failed")
+
+        expect { service.perform }.to raise_error("callback failed")
+
+        expect(subscription.reload.user).to eq(target_user)
+        expect(gift.reload.giftee_email).to eq(to_email)
+        expect(service.undo_record[:subscriptions]).to eq([{ id: subscription.id, user_id: buyer.id }])
+        expect(service.undo_record[:gifts].pluck(:id)).to eq([gift.id])
+      end
+
       it "identifies the former recipient through the source purchase history", versioning: true do
         gift = Gift.find_by!(giftee_email: from_email)
         gift.update_columns(giftee_email: from_email.upcase)
@@ -676,6 +688,41 @@ describe Purchase::ReassignByEmailService do
       let(:target_user) { create(:user, email: to_email) }
 
       before { target_user }
+
+      it "records the move when a callback fails after commit" do
+        purchase = create(:purchase, email: from_email, purchaser: buyer, merchant_account:)
+        service = described_class.new(from_email:, to_email:)
+        allow_any_instance_of(Purchase).to receive(:sync_inventory_counter_cache_for_state_change).and_raise("callback failed")
+
+        expect { service.perform }.to raise_error("callback failed")
+
+        expect(purchase.reload.purchaser).to eq(target_user)
+        expect(service.undo_record[:purchases]).to eq([{ id: purchase.id, purchaser_id: buyer.id, is_deleted_by_buyer: false }])
+      end
+
+      it "records a swept original when a callback fails after commit" do
+        subscription = create(:subscription, user: buyer)
+        original = create(:purchase, email: "older@example.com", purchaser: buyer, is_original_subscription_purchase: true, subscription:, merchant_account:)
+        create(:purchase, email: from_email, purchaser: buyer, subscription:, merchant_account:)
+        service = described_class.new(from_email:, to_email:)
+        allow_any_instance_of(Purchase).to receive(:sync_inventory_counter_cache_for_state_change).and_raise("callback failed")
+
+        expect { service.perform }.to raise_error("callback failed")
+
+        expect(original.reload.purchaser).to eq(target_user)
+        expect(service.undo_record[:purchases].pluck(:id)).to eq([original.id])
+      end
+
+      it "does not record a move that rolls back" do
+        purchase = create(:purchase, email: from_email, purchaser: buyer, merchant_account:)
+        service = described_class.new(from_email:, to_email:)
+        allow_any_instance_of(Purchase).to receive(:before_committed!).and_raise("commit failed")
+
+        expect { service.perform }.to raise_error("commit failed")
+
+        expect(purchase.reload.purchaser).to eq(buyer)
+        expect(service.undo_record).to eq({})
+      end
 
       it "lists each moved purchase with its previous owner and visibility" do
         visible = create(:purchase, email: from_email, purchaser: buyer, merchant_account:)
