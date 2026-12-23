@@ -203,6 +203,8 @@ class UrlRedirectsController < ApplicationController
     (product_file = @url_redirect.product_file(params[:product_file_id])) || e404
     e404 unless @url_redirect.is_file_downloadable?(product_file)
     (subtitle_file = product_file.subtitle_files.alive.find_by_external_id(params[:subtitle_file_id])) || e404
+    # A subtitle row that points outside storage has no key to sign; answer 404 like a missing object.
+    e404 if subtitle_file.s3_key.blank?
 
     redirect_to @url_redirect.signed_video_url(subtitle_file), allow_other_host: true
   rescue Aws::S3::Errors::NotFound
@@ -229,8 +231,12 @@ class UrlRedirectsController < ApplicationController
     # SubtitleFile's S3 object is never overwritten in place (re-uploads create
     # new records/keys), so cache on the record itself. Every buyer streaming
     # the same video shares one S3 fetch + conversion.
+    # A subtitle row that points outside storage has no object to read; answer 404 like a missing file.
+    s3_object = subtitle_file.s3_object
+    e404 if s3_object.nil?
+
     vtt = Rails.cache.fetch("subtitle_file_vtt/#{subtitle_file.cache_key_with_version}", expires_in: 1.day) do
-      SubtitleToVttService.new(subtitle_file.s3_object.get.body.read).perform
+      SubtitleToVttService.new(s3_object.get.body.read).perform
     end
 
     expires_in 1.hour, public: false
