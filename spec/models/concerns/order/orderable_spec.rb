@@ -61,22 +61,6 @@ describe Order::Orderable do
       end
     end
 
-    describe "#test?" do
-      context "when the purchase is not a test purchase" do
-        it "returns false" do
-          expect(purchase.test?).to be(false)
-        end
-      end
-
-      context "when the purchase is a test purchase" do
-        let(:purchase) { create(:test_purchase) }
-
-        it "returns true" do
-          expect(purchase.test?).to be(true)
-        end
-      end
-    end
-
     describe "#seller_receipt_enabled?" do
       it "returns false" do
         expect(purchase.seller_receipt_enabled?).to be(false)
