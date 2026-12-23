@@ -853,6 +853,11 @@ class PaypalChargeProcessor
 
   class RefundOrderMismatch < ChargeProcessorInvalidRequestError; end
 
+  # Only confirmed refusals can skip the retry and alert. Express Checkout also
+  # reports internal errors in the same range as 10009 and 10011.
+  REFUND_REFUSALS = %w[10009 10011 REFUND_NOT_ALLOWED PAYEE_ACCOUNT_RESTRICTED PAYEE_ACCOUNT_CLOSED
+                       PAYEE_ACCOUNT_LOCKED_OR_CLOSED TRANSACTION_DISPUTED REFUND_TIME_LIMIT_EXCEEDED].freeze
+
   def refund!(charge_id, amount_cents: nil, merchant_account: nil, paypal_order_purchase_unit_refund: nil, purchase: nil, paypal_request_id: nil, **_args)
     if paypal_order_purchase_unit_refund
       refund_response = refund_order_purchase_unit!(charge_id, merchant_account, amount_cents, purchase:, paypal_request_id:)
@@ -1029,7 +1034,7 @@ class PaypalChargeProcessor
         api_response.result
       else
         error_message = PaypalChargeProcessor.build_error_message("Failed refund capture id - #{capture_id}", PaypalChargeProcessor.paypal_rejection_description(api_response))
-        raise determine_refund_order_error(api_response), error_message
+        raise self.class.build_paypal_rejection(determine_refund_order_error(api_response), error_message, api_response)
       end
     end
 
@@ -1041,8 +1046,8 @@ class PaypalChargeProcessor
     def refund_amount_in_merchant_currency_cents(paypal_rest_api, capture_id, amount_cents, merchant_account, purchase, require_order:)
       if require_order || (purchase&.paypal_order_id.present? && purchase.respond_to?(:is_part_of_combined_charge?) && purchase.is_part_of_combined_charge?)
         response = paypal_rest_api.fetch_order(order_id: purchase.paypal_order_id) if purchase.paypal_order_id.present?
-        if require_order && [403, 404].include?(response&.status_code)
-          raise RefundOrderMismatch, "PayPal denied access to the order or could not find it."
+        if require_order && response&.status_code == 404
+          raise RefundOrderMismatch, "PayPal could not find the order."
         end
         if require_order && !(response && paypal_rest_api.successful_response?(response))
           raise ChargeProcessorUnavailableError, "PayPal could not load the order for this refund."
@@ -1057,6 +1062,13 @@ class PaypalChargeProcessor
         if purchase_unit
           desired = item_refund_cents_from_paypal(purchase_unit, purchase, amount_cents)
           return [desired, remaining_capture_cents(purchase_unit, capture_id)].min if desired
+          # A one-item cart also sets is_part_of_combined_charge. Zero omits the
+          # amount for a full refund even if the product permalink has changed.
+          if require_order
+            return 0 if amount_cents.nil? && purchase_unit.items&.one? && purchase.charge&.purchases&.one?
+
+            raise RefundOrderMismatch, "The PayPal order does not identify a single item to refund."
+          end
         end
       end
 

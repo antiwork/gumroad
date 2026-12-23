@@ -142,7 +142,7 @@ describe RefundPurchaseForFraudWorker do
 
     [
       [ChargeProcessorInsufficientFundsError.new("REFUND_FAILED_INSUFFICIENT_FUNDS"), Purchase::Refundable::INSUFFICIENT_FUNDS_PAYPAL_BALANCE_ERROR_MESSAGE],
-      [ChargeProcessorInvalidRequestError.new("REFUND_NOT_ALLOWED"), Purchase::Refundable::PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE],
+      [ChargeProcessorInvalidRequestError.new("Refund not allowed", processor_error_code: "REFUND_NOT_ALLOWED"), Purchase::Refundable::PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE],
     ].each do |error, reason|
       it "notes the PayPal refusal and does not retry on #{error.class}" do
         purchase
@@ -164,7 +164,7 @@ describe RefundPurchaseForFraudWorker do
       purchase
       worker = described_class.new
       worker.jid = SecureRandom.hex(12)
-      expect(ChargeProcessor).to receive(:refund!).once.and_raise(ChargeProcessorInvalidRequestError.new("REFUND_NOT_ALLOWED"))
+      expect(ChargeProcessor).to receive(:refund!).once.and_raise(ChargeProcessorInvalidRequestError.new("Refund not allowed", processor_error_code: "REFUND_NOT_ALLOWED"))
       worker.perform(purchase.id, admin_user.id, true)
       purchase.reload.unblock_buyer!
 
@@ -176,7 +176,7 @@ describe RefundPurchaseForFraudWorker do
       purchase
       worker = described_class.new
       worker.jid = SecureRandom.hex(12)
-      expect(ChargeProcessor).to receive(:refund!).once.and_raise(ChargeProcessorInvalidRequestError.new("REFUND_NOT_ALLOWED"))
+      expect(ChargeProcessor).to receive(:refund!).once.and_raise(ChargeProcessorInvalidRequestError.new("Refund not allowed", processor_error_code: "REFUND_NOT_ALLOWED"))
       allow(Radar::AddValueListItemJob).to receive(:perform_async).and_raise(Redis::CannotConnectError)
 
       expect { worker.perform(purchase.id, admin_user.id, true) }.to raise_error(Redis::CannotConnectError)
@@ -200,7 +200,7 @@ describe RefundPurchaseForFraudWorker do
 
     it "blocks the buyer on a PayPal refusal when block_buyers is true" do
       purchase
-      refuse_refund_with(ChargeProcessorInvalidRequestError.new("REFUND_NOT_ALLOWED"))
+      refuse_refund_with(ChargeProcessorInvalidRequestError.new("Refund not allowed", processor_error_code: "REFUND_NOT_ALLOWED"))
 
       expect { described_class.new.perform(purchase.id, admin_user.id, true) }
         .to change { purchase.reload.blocked_by_email? }.from(false).to(true)
@@ -254,7 +254,51 @@ describe RefundPurchaseForFraudWorker do
       expect(purchase.reload.blocked_by_email?).to be(false)
     end
 
-    [403, 404, 200].each do |status|
+    it "reports a partner permission failure without recording a refusal" do
+      purchase.update!(is_part_of_combined_charge: true)
+      response = OpenStruct.new(status_code: 403, result: OpenStruct.new(name: "NOT_AUTHORIZED"))
+      allow_any_instance_of(PaypalRestApi).to receive(:fetch_order).and_return(response)
+      expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+      expect(ErrorNotifier).to receive(:notify)
+
+      worker = described_class.new
+      worker.jid = SecureRandom.hex(12)
+      expect { worker.perform(purchase.id, admin_user.id, false) }.to raise_error(/temporary problem/)
+      expect(purchase.comments.with_type_note).to be_empty
+    end
+
+    it "keeps the code out of a single admin refund error" do
+      sale = Purchase.find(purchase.id)
+      refuse_refund_with(ChargeProcessorInvalidRequestError.new("Refund not allowed", processor_error_code: "REFUND_NOT_ALLOWED"))
+
+      expect(sale.refund_for_fraud_and_block_buyer!(admin_user.id)).to be(false)
+      expect(sale.errors.full_messages).to eq([Purchase::Refundable::PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE])
+    end
+
+    it "keeps the PayPal issue in the note for a restricted account" do
+      purchase
+      result = OpenStruct.new(name: "UNPROCESSABLE_ENTITY", details: [OpenStruct.new(issue: "PAYEE_ACCOUNT_RESTRICTED")])
+      allow_any_instance_of(PaypalRestApi).to receive(:refund).and_return(OpenStruct.new(status_code: 422, result:))
+      expect(ErrorNotifier).not_to receive(:notify)
+
+      described_class.new.perform(purchase.id, admin_user.id, false)
+
+      expect(purchase.comments.with_type_note.sole.content).to include("PAYEE_ACCOUNT_RESTRICTED")
+    end
+
+    { 400 => "INVALID_STRING_LENGTH", 422 => "REFUND_AMOUNT_EXCEEDED" }.each do |status, issue|
+      it "reports #{issue} without marking it as a seller refusal" do
+        purchase
+        result = OpenStruct.new(name: "INVALID_REQUEST", details: [OpenStruct.new(issue:)])
+        allow_any_instance_of(PaypalRestApi).to receive(:refund).and_return(OpenStruct.new(status_code: status, result:))
+        expect(ErrorNotifier).to receive(:notify)
+
+        expect { described_class.new.perform(purchase.id, admin_user.id, false) }.to raise_error(/payment processor rejected/)
+        expect(purchase.comments.with_type_note).to be_empty
+      end
+    end
+
+    [404, 200].each do |status|
       it "notes a shared order that cannot be matched after HTTP #{status} without guessing the refund amount" do
         purchase.update!(is_part_of_combined_charge: true)
         other_capture = OpenStruct.new(id: "OTHER")
@@ -311,14 +355,17 @@ describe RefundPurchaseForFraudWorker do
       expect(purchase.comments.with_type_note).to be_empty
     end
 
-    it "reuses the PayPal request ID when retrying the same fraud refund" do
+    it "reuses the same request ID and sends no amount for a full GBP fraud refund" do
+      paypal_account.update!(currency: "gbp")
       purchase
+      expect(PaypalChargeProcessor).not_to receive(:get_rate)
       request_ids = []
       http = instance_double(PayPal::PayPalHttpClient)
       allow(PayPal::PayPalHttpClient).to receive(:new).and_return(http)
       allow_any_instance_of(PaypalPartnerRestCredentials).to receive(:auth_token).and_return("Bearer test-token")
       allow(http).to receive(:execute) do |request|
         request_ids << request.headers.fetch("PayPal-Request-Id")
+        expect(request.body).not_to have_key(:amount)
         OpenStruct.new(status_code: 503, result: OpenStruct.new(name: "SERVICE_UNAVAILABLE"))
       end
       allow(ErrorNotifier).to receive(:notify)

@@ -1826,6 +1826,27 @@ describe PaypalChargeProcessor, :vcr do
           end
         end
 
+        it "still sends a full refund for a one-purchase cart after a permalink change" do
+          fake_order.purchase_units.first.items.pop
+          allow(purchase).to receive(:charge).and_return(double(purchases: [purchase]))
+          expect_any_instance_of(PaypalRestApi).to receive(:refund)
+            .with(capture_id:, merchant_account: gbp_merchant_account, amount: 0, request_id: "fraud-sole")
+            .and_return(OpenStruct.new(status_code: 201, result: OpenStruct.new(id: "REFUND_ID", status: "COMPLETED")))
+
+          subject.refund!(capture_id, amount_cents: nil, merchant_account: gbp_merchant_account,
+                                      paypal_order_purchase_unit_refund: true, purchase:, paypal_request_id: "fraud-sole")
+        end
+
+        it "does not send an estimated refund when two paid lines match a fraud refund" do
+          fake_order.purchase_units.first.items.first.sku = purchase.link.unique_permalink
+          expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+          expect do
+            subject.refund!(capture_id, amount_cents: 1427, merchant_account: gbp_merchant_account,
+                                        paypal_order_purchase_unit_refund: true, purchase:, paypal_request_id: "fraud-ambiguous")
+          end.to raise_error(PaypalChargeProcessor::RefundOrderMismatch)
+          expect($redis.get("paypal:refund:#{capture_id}:fraud-ambiguous")).to be_nil
+        end
+
         it "replays a timed-out fraud refund after it consumes the last of the capture" do
           requests = []
           allow_any_instance_of(PaypalRestApi).to receive(:refund) do |_, **args|

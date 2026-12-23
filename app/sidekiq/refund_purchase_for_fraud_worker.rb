@@ -75,6 +75,7 @@ class RefundPurchaseForFraudWorker
   private
     def record_paypal_refusal!(purchase, admin_user_id, block_job_id, refusal_key)
       reason = purchase.errors.full_messages.to_sentence
+      reason += " PayPal code: #{purchase.refund_refusal_code}." if purchase.refund_refusal_code
       # Commit both writes together. A retry must not undo a later support unblock.
       purchase.reload.with_lock do
         next if purchase.stripe_refunded?

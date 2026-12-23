@@ -45,6 +45,8 @@ class Purchase
       end
     end
 
+    attr_reader :refund_refusal_code
+
     # True when the last refund_and_save! failed because the account that holds the money is
     # disconnected or short of funds, or the processor rejected the refund. An outage is not a refusal.
     def refund_refused?
@@ -57,6 +59,7 @@ class Purchase
     # * amount - the amount to refund (out of `Purchase#price_cents`, VAT-exclusive). VAT will be refunded proportinally to this amount.
     def refund_and_save!(refunding_user_id, amount_cents: nil, is_for_fraud: false, reason: nil, block_job_id: nil, paypal_request_id: nil)
       @refund_refused = false
+      @refund_refusal_code = nil
 
       if stripe_transaction_id.blank? || stripe_refunded || amount_refundable_cents <= 0
         # Returning nil (not false) is deliberate: callers like refund_for_fraud! use nil
@@ -214,11 +217,14 @@ class Purchase
         false
       rescue ChargeProcessorInvalidRequestError => e
         logger.error "Charge refund encountered an invalid request error in purchase: #{external_id}. Response: #{e.message}. #{e.backtrace_locations}"
-        # Express Checkout reports internal errors in the same range as refusals (10009) and invalid transactions (10011).
-        @refund_refused = paypal_charge_processor? && (paypal_order_id.present? || %w[10009 10011].include?(e.processor_error_code))
         if e.is_a?(PaypalChargeProcessor::RefundOrderMismatch)
+          @refund_refused = true
           errors.add :base, "PayPal could not match the order to this charge. Check the payment in PayPal before issuing a manual refund."
         else
+          if is_for_fraud && paypal_charge_processor? && PaypalChargeProcessor::REFUND_REFUSALS.include?(e.processor_error_code)
+            @refund_refused = true
+            @refund_refusal_code = e.processor_error_code
+          end
           errors.add :base, PROCESSOR_REJECTED_REFUND_ERROR_MESSAGE
         end
         false
