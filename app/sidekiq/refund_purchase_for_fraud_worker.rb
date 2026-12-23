@@ -46,7 +46,8 @@ class RefundPurchaseForFraudWorker
     block_job_id = jid || SecureRandom.hex(12) if block_buyers
     options = { skip_already_refunded: true }
     options[:block_job_id] = block_job_id if block_buyers
-    options[:paypal_request_id] = "fraud-#{jid}" if jid && purchase.paypal_charge_processor?
+    # Only the Orders API uses PayPal-Request-Id. Express Checkout keeps its existing retry behavior.
+    options[:paypal_request_id] = "fraud-#{jid}" if jid && purchase.paypal_charge_processor? && purchase.paypal_order_id.present?
     result = purchase.refund_for_fraud!(admin_user_id, **options)
     if block_buyers && (result == true || (result.nil? && purchase.refunded_by_fraud_job?(block_job_id)))
       BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id)
@@ -76,6 +77,11 @@ class RefundPurchaseForFraudWorker
     def record_paypal_refusal!(purchase, admin_user_id, block_job_id, refusal_key)
       reason = purchase.errors.full_messages.to_sentence
       reason += " PayPal code: #{purchase.refund_refusal_code}." if purchase.refund_refusal_code
+      instruction = if purchase.refund_refusal_code == "TRANSACTION_DISPUTED"
+        "Check the dispute in PayPal before you issue a refund."
+      else
+        "The buyer's money has to be returned in PayPal."
+      end
       # Commit both writes together. A retry must not undo a later support unblock.
       purchase.reload.with_lock do
         next if purchase.stripe_refunded?
@@ -84,7 +90,7 @@ class RefundPurchaseForFraudWorker
         BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id) if block_job_id
         purchase.comments.create!(
           content: "Fraud refund not made: PayPal refused it and it will not be retried. " \
-                   "The buyer's money has to be returned in PayPal. Reason: #{reason}",
+                   "#{instruction} Reason: #{reason}",
           comment_type: Comment::COMMENT_TYPE_NOTE,
           author_id: admin_user_id,
           idempotency_key: refusal_key

@@ -254,17 +254,30 @@ describe RefundPurchaseForFraudWorker do
       expect(purchase.reload.blocked_by_email?).to be(false)
     end
 
-    it "reports a partner permission failure without recording a refusal" do
-      purchase.update!(is_part_of_combined_charge: true)
-      response = OpenStruct.new(status_code: 403, result: OpenStruct.new(name: "NOT_AUTHORIZED"))
-      allow_any_instance_of(PaypalRestApi).to receive(:fetch_order).and_return(response)
-      expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
-      expect(ErrorNotifier).to receive(:notify)
+    [403, 404].each do |status|
+      it "retries an order lookup after HTTP #{status} without a confirmed PayPal refusal" do
+        purchase.update!(is_part_of_combined_charge: true)
+        result = OpenStruct.new(name: "NOT_AUTHORIZED") if status == 403
+        response = OpenStruct.new(status_code: status, result:)
+        allow_any_instance_of(PaypalRestApi).to receive(:fetch_order).and_return(response)
+        expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+        expect(ErrorNotifier).to receive(:notify)
 
-      worker = described_class.new
-      worker.jid = SecureRandom.hex(12)
-      expect { worker.perform(purchase.id, admin_user.id, false) }.to raise_error(/temporary problem/)
-      expect(purchase.comments.with_type_note).to be_empty
+        worker = described_class.new
+        worker.jid = SecureRandom.hex(12)
+        expect { worker.perform(purchase.id, admin_user.id, false) }.to raise_error(/temporary problem/)
+        expect(purchase.comments.with_type_note).to be_empty
+      end
+    end
+
+    it "tells support to check an open dispute before refunding" do
+      purchase
+      refuse_refund_with(ChargeProcessorInvalidRequestError.new("Disputed", processor_error_code: "TRANSACTION_DISPUTED"))
+      described_class.new.perform(purchase.id, admin_user.id, false)
+
+      note = purchase.comments.with_type_note.sole.content
+      expect(note).to include("Check the dispute in PayPal", "TRANSACTION_DISPUTED")
+      expect(note).not_to include("has to be returned")
     end
 
     it "keeps the code out of a single admin refund error" do
@@ -303,7 +316,8 @@ describe RefundPurchaseForFraudWorker do
         purchase.update!(is_part_of_combined_charge: true)
         other_capture = OpenStruct.new(id: "OTHER")
         unit = OpenStruct.new(payments: OpenStruct.new(captures: [other_capture]))
-        response = OpenStruct.new(status_code: status, result: OpenStruct.new(purchase_units: [unit]))
+        result = status == 404 ? OpenStruct.new(name: "RESOURCE_NOT_FOUND") : OpenStruct.new(purchase_units: [unit])
+        response = OpenStruct.new(status_code: status, result:)
         allow_any_instance_of(PaypalRestApi).to receive(:fetch_order).and_return(response)
         expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
         expect(ErrorNotifier).not_to receive(:notify)
@@ -353,6 +367,44 @@ describe RefundPurchaseForFraudWorker do
 
       expect(headers).to eq(["Bearer expired", "Bearer fresh"])
       expect(purchase.comments.with_type_note).to be_empty
+    end
+
+    it "replays the same amount and request ID on a shared charge after a timeout" do
+      paypal_account.update!(currency: "gbp")
+      purchase.update!(is_part_of_combined_charge: true)
+      sibling = create(:purchase, seller: user, link: create(:product, user:), charge_processor_id: purchase.charge_processor_id,
+                                  merchant_account: paypal_account, stripe_transaction_id: purchase.stripe_transaction_id)
+      create(:charge, seller: user, merchant_account: paypal_account, purchases: [purchase, sibling],
+                      processor_transaction_id: purchase.stripe_transaction_id)
+      money = OpenStruct.new(value: "10.00", currency_code: "GBP")
+      total = OpenStruct.new(value: "20.00", currency_code: "GBP")
+      items = [product.unique_permalink, sibling.link.unique_permalink].map { |sku| OpenStruct.new(sku:, unit_amount: money, quantity: 1) }
+      capture = OpenStruct.new(id: purchase.stripe_transaction_id, amount: total)
+      unit = OpenStruct.new(items:, amount: total, payments: OpenStruct.new(captures: [capture], refunds: []))
+      order = OpenStruct.new(purchase_units: [unit])
+      requests = []
+      http = instance_double(PayPal::PayPalHttpClient)
+      allow(PayPal::PayPalHttpClient).to receive(:new).and_return(http)
+      allow_any_instance_of(PaypalPartnerRestCredentials).to receive(:auth_token).and_return("Bearer test-token")
+      allow(ErrorNotifier).to receive(:notify)
+      allow(http).to receive(:execute) do |request|
+        next OpenStruct.new(status_code: 200, result: order) if request.verb == "GET"
+
+        requests << [request.headers.fetch("PayPal-Request-Id"), request.body.fetch(:amount)]
+        raise Net::ReadTimeout if requests.one?
+
+        OpenStruct.new(status_code: 201, result: OpenStruct.new(id: "REFUND_ID", status: "COMPLETED", amount: money))
+      end
+
+      worker = described_class.new
+      worker.jid = SecureRandom.hex(12)
+      expect { worker.perform(purchase.id, admin_user.id, false) }.to raise_error(/temporary problem/)
+      unit.payments.refunds << OpenStruct.new(id: "REFUND_ID", amount: total)
+      worker.perform(purchase.id, admin_user.id, false)
+
+      expect(requests).to eq([["fraud-#{worker.jid}", { currency_code: "GBP", value: 10.0 }]] * 2)
+      expect(purchase.reload.stripe_refunded?).to be(true)
+      expect(sibling.reload.stripe_refunded?).to be(false)
     end
 
     it "reuses the same request ID and sends no amount for a full GBP fraud refund" do

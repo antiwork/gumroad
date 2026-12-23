@@ -1046,7 +1046,7 @@ class PaypalChargeProcessor
     def refund_amount_in_merchant_currency_cents(paypal_rest_api, capture_id, amount_cents, merchant_account, purchase, require_order:)
       if require_order || (purchase&.paypal_order_id.present? && purchase.respond_to?(:is_part_of_combined_charge?) && purchase.is_part_of_combined_charge?)
         response = paypal_rest_api.fetch_order(order_id: purchase.paypal_order_id) if purchase.paypal_order_id.present?
-        if require_order && response&.status_code == 404
+        if require_order && response && self.class.order_not_found_response?(response)
           raise RefundOrderMismatch, "PayPal could not find the order."
         end
         if require_order && !(response && paypal_rest_api.successful_response?(response))
