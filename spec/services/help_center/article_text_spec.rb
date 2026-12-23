@@ -220,6 +220,13 @@ describe HelpCenter::ArticleText do
       expect(text("13-getting-paid")).not_to include("Payout minimums by country")
     end
 
+    it "explains how to find the exact threshold during a partial rollout" do
+      Feature.activate_user(:local_payout_minimums, create(:user))
+
+      expect(text("13-getting-paid")).to include("Payout minimums by country", "Check your payment settings")
+      slugs.each { |slug| expect(text(slug)).not_to include("minimum for your country"), slug }
+    end
+
     it "stops saying $100 and lists each country's amount once they are on" do
       Feature.activate(:local_payout_minimums)
 

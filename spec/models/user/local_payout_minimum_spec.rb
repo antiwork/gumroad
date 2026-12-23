@@ -29,7 +29,7 @@ describe "User payout minimum by country" do
   context "with the flag on" do
     before { Feature.activate_user(:local_payout_minimums, user) }
 
-    { "India" => [10_00, "₹1,000 ($10)"], "Nigeria" => [25_00, "35,000 NGN ($25)"], "Mexico" => [50_00, "MX$1,000 ($50)"], "Germany" => [96_00, "€90 ($96)"], "Ecuador" => [50_00, "$50"], "United States" => [100_00, "$100"] }.each do |country, (cents, formatted)|
+    { "India" => [10_00, "$10 (based on ₹1,000)"], "Nigeria" => [25_00, "$25 (based on 35,000 NGN)"], "Mexico" => [50_00, "$50 (based on MX$1,000)"], "Germany" => [96_00, "$96 (based on €90)"], "Ecuador" => [50_00, "$50"], "United States" => [100_00, "$100"] }.each do |country, (cents, formatted)|
       it "uses the minimum for #{country}" do
         seller_in(country)
 
@@ -46,11 +46,17 @@ describe "User payout minimum by country" do
       expect(User.find(user.id).formatted_payout_minimum).to eq("$100")
     end
 
+    it "shows the USD cap when the local amount would require more than $100" do
+      seller_in("Germany")
+      set_rate("EUR", 0.75)
+      expect(user.formatted_payout_minimum).to eq("$100")
+    end
+
     it "uses Stripe's minimum where it is higher" do
       seller_in("Uzbekistan")
 
       expect(user.minimum_payout_amount_cents).to eq(28_56)
-      expect(user.formatted_payout_minimum).to eq("343,000 UZS ($28.56)")
+      expect(user.formatted_payout_minimum).to eq("$28.56 (based on 343,000 UZS)")
     end
 
     it "uses the business country, as the rest of the payout code does" do
@@ -63,7 +69,7 @@ describe "User payout minimum by country" do
       seller_in("India")
       create(:indian_bank_account, user:)
 
-      expect(user.formatted_payout_minimum).to eq("₹2,500 ($26)")
+      expect(user.formatted_payout_minimum).to eq("$26 (based on ₹2,500)")
     end
 
     it "keeps a higher threshold the seller set, shown in dollars" do
@@ -116,7 +122,7 @@ describe "User payout minimum by country" do
       Payouts.is_user_payable(user, Date.yesterday, add_comment: true)
 
       content = user.latest_seller_visible_payout_note.content
-      expect(content).to include("your balance of $5 was below the ₹1,000 ($10) minimum. You'll be paid out automatically once you reach it.")
+      expect(content).to include("your balance of $5 was below the $10 (based on ₹1,000) minimum. You'll be paid out automatically once you reach it.")
       expect(content).to match(PayoutsHelper::BELOW_MINIMUM_PAYOUT_NOTE_REGEX)
       expect(Comment.where("content LIKE ?", Payouts::BELOW_MINIMUM_NOTE_LIKE).count).to eq(1)
     end

@@ -1241,14 +1241,16 @@ class User < ApplicationRecord
     country.payout_minimum(bank_account: rail_matters && active_bank_account.present?)
   end
 
-  # `minimum_cents` as sellers see it: "₹1,000 ($10)" when it is their country's minimum, plain
-  # dollars when it is their own threshold or another floor, which are set in USD.
+  # The payout run checks whole dollars after rounding down the local amount.
+  # At the cap the local amount can be worth more than the required balance.
   def formatted_payout_minimum(minimum_cents = minimum_payout_amount_cents)
     dollars = formatted_dollar_amount(minimum_cents)
     local_minimum = local_payout_minimum
     return dollars if local_minimum.nil? || local_minimum.usd? || minimum_cents != minimum_payout_threshold_cents
 
-    "#{local_minimum.formatted} (#{dollars})"
+    return dollars if minimum_cents >= Payouts::MIN_AMOUNT_CENTS
+
+    "#{dollars} (based on #{local_minimum.formatted})"
   end
 
   def payout_minimum_country

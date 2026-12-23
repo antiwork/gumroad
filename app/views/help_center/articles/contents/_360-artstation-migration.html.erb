@@ -30,7 +30,7 @@
 
 <h3 id="getting-paid">Set your payout method</h3>
 <p>Gumroad pays you for your sales on Gumroad. The bank account on your ArtStation account does not move to Gumroad, so add a payout method in <a href="https://gumroad.com/settings/payments">Payments settings</a>. You cannot publish a product until you save a payout method.</p>
-<p>By default, payouts go out weekly <% if Feature.active?(:local_payout_minimums) %>when your balance reaches the <a href="13-getting-paid#payout-minimums">minimum for your country</a>,<% else %>when your balance is $100 USD or more,<% end %> and a sale waits 7 days before it can be paid out. <a href="13-getting-paid">Getting paid</a> has the full schedule, the payout day for your country, and the fees.</p>
+<p>By default, payouts go out weekly <% if Country::PayoutMinimum.show_in_help_center? %>when your balance reaches your <a href="13-getting-paid#payout-minimums">payout minimum</a>,<% else %>when your balance is $100 USD or more,<% end %> and a sale waits 7 days before it can be paid out. <a href="13-getting-paid">Getting paid</a> has the full schedule, the payout day for your country, and the fees.</p>
 
 <h3 id="india">If ArtStation paid you to a bank in India</h3>
 <p>Gumroad cannot set up new bank payouts to Indian bank accounts. If you already get Gumroad payouts to an Indian bank account, nothing changes. If you do not, use PayPal:</p>

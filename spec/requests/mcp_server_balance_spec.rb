@@ -48,7 +48,7 @@ describe "MCP get_balance" do
 
     get_balance
 
-    expect(result).to include("minimum_payout_cents" => 10_00, "minimum_payout_formatted" => "₹1,000 ($10)")
+    expect(result).to include("minimum_payout_cents" => 10_00, "minimum_payout_formatted" => "$10 (based on ₹1,000)")
   end
 
   it "leaves out balance that falls after the payout cycle's cut-off" do

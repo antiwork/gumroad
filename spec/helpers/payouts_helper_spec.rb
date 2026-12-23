@@ -339,7 +339,7 @@ describe PayoutsHelper do
       expect(payout_period_data(seller)).not_to have_key(:formatted_minimum_payout_amount)
 
       Feature.activate_user(:local_payout_minimums, seller)
-      expect(payout_period_data(seller)).to include(minimum_payout_amount_cents: 10_00, formatted_minimum_payout_amount: "₹1,000 ($10)")
+      expect(payout_period_data(seller)).to include(minimum_payout_amount_cents: 10_00, formatted_minimum_payout_amount: "$10 (based on ₹1,000)")
     end
 
     describe "below-minimum payout notes" do

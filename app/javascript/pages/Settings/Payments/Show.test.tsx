@@ -476,13 +476,13 @@ describe("stale payout threshold below the platform minimum", () => {
     const local = {
       payout_threshold_cents: 1000,
       minimum_payout_threshold_cents: 1000,
-      formatted_minimum_payout_threshold: "₹1,000 ($10)",
+      formatted_minimum_payout_threshold: "$10 (based on ₹1,000)",
       payout_frequency_daily_supported: true,
     };
     mocks.usePage.mockReturnValue({ props: { ...pageProps(), ...local } });
     render(<PaymentsPage />);
 
-    expect(screen.getAllByText(/₹1,000 \(\$10\)/u)).toHaveLength(2);
+    expect(screen.getAllByText(/\$10 \(based on ₹1,000\)/u)).toHaveLength(2);
 
     fireEvent.change(screen.getByLabelText("Schedule"), { target: { value: "daily" } });
     save();

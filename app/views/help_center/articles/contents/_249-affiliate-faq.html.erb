@@ -77,7 +77,7 @@
   <p>If you referred the sale with a <a href="#Gumroad-Affiliate-Program-0awON">Gumroad Affiliate Program</a> link, and the creator later opts out of that program, your commission stops on charges from that point on. Commission you already earned on earlier charges is not taken back, unless one of those charges is refunded (see <a href="#refunds">Refunds</a> below). This does not apply to creators who added you as one of their own affiliates directly.</p>
   <h3 id="refunds">Refunds</h3>
   <p>When a customer is refunded, 100% of the sale price is refunded to them. That, unfortunately, means you would also lose your share of the sale. </p>
-  <p>If you have already been paid out for that sale, the refunded money will come out of your balance, which could make your balance go negative. To be paid out again, you would have to make enough sales <% if Feature.active?(:local_payout_minimums) %>to get your balance over your <a href="13-getting-paid#payout-minimums">payout minimum</a>.<% else %>to get your balance over $100.<% end %></p>
+  <p>If you have already been paid out for that sale, the refunded money will come out of your balance, which could make your balance go negative. To be paid out again, you would have to make enough sales <% if Country::PayoutMinimum.show_in_help_center? %>to get your balance over your <a href="13-getting-paid#payout-minimums">payout minimum</a>.<% else %>to get your balance over $100.<% end %></p>
 </div>
 <div>
   <h3>Related Articles</h3>

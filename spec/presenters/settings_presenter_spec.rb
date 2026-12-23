@@ -1874,7 +1874,7 @@ describe SettingsPresenter do
       it "sends the local minimum, and not the $100 older saves stored" do
         Feature.activate_user(:local_payout_minimums, seller)
 
-        expect(presenter.payments_props).to include(payout_threshold_cents: 10_00, minimum_payout_threshold_cents: 10_00, formatted_minimum_payout_threshold: "₹1,000 ($10)")
+        expect(presenter.payments_props).to include(payout_threshold_cents: 10_00, minimum_payout_threshold_cents: 10_00, formatted_minimum_payout_threshold: "$10 (based on ₹1,000)")
       end
     end
 

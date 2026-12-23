@@ -183,6 +183,9 @@ class Settings::PaymentsController < Settings::BaseController
           payout_threshold_cents: (payout_threshold_cents if chosen),
           payout_threshold_chosen_by_seller: chosen
         )
+      elsif payout_threshold_cents.present? && current_seller.payout_threshold_cents.to_i > Payouts::MIN_AMOUNT_CENTS && payout_threshold_cents.to_i == Payouts::MIN_AMOUNT_CENTS
+        # Before rollout, the form also submits the $100 default on unrelated saves.
+        payout_preference_params = payout_preference_params.merge(payout_threshold_chosen_by_seller: true)
       end
 
       # `update` saves the whole `flags` integer, and `current_seller` was loaded when this request

@@ -255,11 +255,11 @@ describe("chargeback reserve progress", () => {
       minimum_payout_amount_cents: 1000,
     };
     renderPage({
-      next_payout_period_data: { ...belowMinimum, formatted_minimum_payout_amount: "₹1,000 ($10)" },
+      next_payout_period_data: { ...belowMinimum, formatted_minimum_payout_amount: "$10 (based on ₹1,000)" },
     });
 
     expect(screen.getAllByRole("status").map((status) => status.textContent)).toContain(
-      "Your balance is $5.00, below the ₹1,000 ($10) minimum. You'll be paid out automatically once you reach it.",
+      "Your balance is $5.00, below the $10 (based on ₹1,000) minimum. You'll be paid out automatically once you reach it.",
     );
   });
 

@@ -169,6 +169,11 @@ class Country::PayoutMinimum
     new(currency, [amount, stripe_amount].compact.max)
   end
 
+  # The help center serves the same article to all sellers, including during a partial rollout.
+  def self.show_in_help_center?
+    Flipper[:local_payout_minimums].state != :off
+  end
+
   # Rows for the help center: country name, minimum, and the bank minimum where it differs.
   def self.by_country_name
     AMOUNTS.keys.map do |code|

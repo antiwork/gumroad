@@ -49,8 +49,8 @@ describe("Payments Settings Scenario", type: :system, js: true) do
 
       visit settings_payments_path
       expect(page).to have_field("Minimum payout threshold", with: "10")
-      expect(page).to have_text("once the minimum balance of ₹1,000 ($10) is reached.")
-      expect(page).to have_text("The minimum payout threshold for India is ₹1,000 ($10).")
+      expect(page).to have_text("once the minimum balance of $10 (based on ₹1,000) is reached.")
+      expect(page).to have_text("The minimum payout threshold for India is $10 (based on ₹1,000).")
 
       fill_in "Minimum payout threshold", with: "5", fill_options: { clear: :backspace }
       expect(page).to have_button("Update settings", disabled: true)

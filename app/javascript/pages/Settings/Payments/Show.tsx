@@ -304,7 +304,7 @@ type PaymentsPageProps = {
   payouts_paused_by_user: boolean;
   payout_threshold_cents: number;
   minimum_payout_threshold_cents: number;
-  // Set when the minimum is defined in the seller's payout currency, such as "₹1,000 ($10)".
+  // Set when the minimum is defined in the seller's payout currency, such as "$10 (based on ₹1,000)".
   formatted_minimum_payout_threshold?: string;
   payout_country_name: string | null;
   payout_frequency: PayoutFrequency;

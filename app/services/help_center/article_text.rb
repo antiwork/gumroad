@@ -63,7 +63,7 @@ module HelpCenter::ArticleText
   # revision; keying it here means development and any other environment behave the same way.)
   def plain_text(article)
     # Articles state different payout minimums while this flag is on.
-    variant = "/local_payout_minimums" if Feature.active?(:local_payout_minimums)
+    variant = "/local_payout_minimums" if Country::PayoutMinimum.show_in_help_center?
     Rails.cache.fetch("help_center/article_text/#{cache_version}/#{article.slug}#{variant}") { render_plain_text(article) }
   end
 

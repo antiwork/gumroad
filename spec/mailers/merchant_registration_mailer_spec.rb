@@ -183,7 +183,7 @@ describe MerchantRegistrationMailer do
       create(:user_compliance_info_empty, user:, country: "India")
       Feature.activate_user(:local_payout_minimums, user)
       balance = create(:balance, user:, amount_cents: 5_00)
-      expect(described_class.stripe_account_rejected(user.id).body.encoded).to include("below the usual ₹1,000 ($10) minimum")
+      expect(described_class.stripe_account_rejected(user.id).body.encoded).to include("below the usual $10 (based on ₹1,000) minimum")
 
       balance.update!(amount_cents: 68_17)
       expect(described_class.stripe_account_rejected(user.id).body.encoded).not_to include("below the usual")
