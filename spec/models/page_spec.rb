@@ -81,6 +81,10 @@ describe Page do
       '<p>Card number</p><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter"><input name="n">',
       '<div>CVV</div><x>removed by sanitizer</x><input name="sec">',
       '<svg><style><div></div><input name="card_number"><input name="cvv"></style></svg>',
+      '<p>Card number</p><div><input name="n"></div>',
+      '<div><p>CVV</p></div><div><span><input name="v"></span></div>',
+      '<p>Card number</p><br><input name="n">',
+      '<p>Card number</p><div><span>*</span><input name="n"></div>',
     ].each do |html|
       it "rejects #{html}" do
         page = described_class.new(pageable: user, custom_html: html)
@@ -103,6 +107,14 @@ describe Page do
 
       page.custom_html += '<input autocomplete="cc-number">'
       expect(page).not_to be_valid
+    end
+
+    it "stops at the nearest text before a wrapped field" do
+      page = described_class.new(pageable: user, custom_html: '<p>Card number</p><p>Email</p><div><input name="email"></div>')
+
+      page.send(:reject_card_collection_fields)
+
+      expect(page.errors[:custom_html]).to be_empty
     end
 
     it "allows plain requests for nonpayment card numbers" do

@@ -218,6 +218,7 @@ class Page < ApplicationRecord
       end
       label_match_by_id = {}
       aria_match_by_id = {}
+      caption_cache = {}.compare_by_identity
       has_card_field = fields.any? do |field|
         next false if !FORM_FIELD_TAGS.include?(field.name) && field["contenteditable"].to_s.casecmp("false").zero? && field["role"] != "textbox"
 
@@ -241,19 +242,35 @@ class Page < ApplicationRecord
         next true if ancestor_label && card_description.call(ancestor_label)
         next true if (field.attribute("contenteditable") || field["role"] == "textbox") && card_description.call(field)
 
-        card_field_caption?(field)
+        card_field_caption?(field, caption_cache)
       end
       return :limit if description_limit_exceeded
 
       :card if has_card_field
     end
 
-    def card_field_caption?(field)
-      caption = field.previous_sibling
-      caption = caption.previous_sibling while caption&.text? && caption.text.match?(/\A[[:space:]\p{Z}\p{Cf}]*\z/)
-      return false if caption.nil?
+    # The caption is the nearest text before the field, looking past blank siblings
+    # (`<br>`, a required marker) and out of the elements that wrap it. Every node
+    # on the way shares the answer, so it is cached to visit each node once.
+    def card_field_caption?(field, cache)
+      visited = []
+      node = field
+      answer = nil
+      while answer.nil?
+        break answer = cache[node] if cache.key?(node)
 
-      caption.text.gsub(%r{[[:space:]\p{Z}\p{Cf}_\[\]:*./-]}, "").match?(CARD_CAPTION_PATTERN)
+        visited << node
+        if (sibling = node.previous_sibling)
+          text = sibling.text.gsub(%r{[[:space:]\p{Z}\p{Cf}_\[\]:*./-]}, "")
+          text.empty? ? node = sibling : answer = text.match?(CARD_CAPTION_PATTERN)
+        elsif node.parent&.element?
+          node = node.parent
+        else
+          answer = false
+        end
+      end
+      visited.each { cache[_1] = answer }
+      answer
     end
 
     def sanitize_html
