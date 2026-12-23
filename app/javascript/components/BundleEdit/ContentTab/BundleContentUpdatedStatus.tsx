@@ -29,15 +29,19 @@ export const BundleContentUpdatedStatus = ({ id, hasPreBundlePurchases }: Bundle
       <div className="flex flex-col gap-4">
         <strong>Some of your customers don't have access to the latest content in your bundle.</strong>
         Would you like to give them access and send them an email notification?
-        {hasPreBundlePurchases ? (
-          <span>
-            Customers who purchased before this product became a bundle are not included. To give them the bundled
-            products, share a 100% off discount code with them.
-          </span>
-        ) : null}
         <Button color="primary" onClick={updatePurchases} disabled={isLoading}>
           {isLoading ? "Updating..." : "Yes, update"}
         </Button>
+        {hasPreBundlePurchases ? (
+          <span>
+            Customers who purchased before this product became a bundle are not included. To give them the bundled
+            products, share a{" "}
+            <a href={Routes.checkout_discounts_path()} target="_blank" rel="noreferrer">
+              100% off discount code
+            </a>{" "}
+            with them.
+          </span>
+        ) : null}
       </div>
     </Alert>
   );
