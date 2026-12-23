@@ -52,7 +52,7 @@ module Product::WithdrawalConsent
 
       products = is_bundle? ? bundle_products.alive.includes(:product).map(&:product) : [self]
       products.none? do |product|
-        product.is_physical? || product.require_shipping? || product.is_recurring_billing? || Link::SERVICE_TYPES.include?(product.native_type)
+        product.is_in_preorder_state? || product.is_physical? || product.require_shipping? || product.is_recurring_billing? || Link::SERVICE_TYPES.include?(product.native_type)
       end
     end
 end

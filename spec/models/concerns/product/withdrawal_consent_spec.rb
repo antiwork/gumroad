@@ -50,6 +50,12 @@ describe Product::WithdrawalConsent do
     ].each { |other| expect(other.requires_withdrawal_consent?).to be(false), other.native_type }
   end
 
+  it "excludes a bundle with a pre-order" do
+    bundle = create(:product, user: seller, is_bundle: true)
+    create(:bundle_product, bundle:, product: create(:product, user: seller, is_in_preorder_state: true))
+    expect(bundle.requires_withdrawal_consent?).to be(false)
+  end
+
   it "applies to a bundle only when everything in it is digital content" do
     bundle = create(:product, user: seller, is_bundle: true)
     create(:bundle_product, bundle:, product:)

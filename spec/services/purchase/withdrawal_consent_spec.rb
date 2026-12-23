@@ -24,6 +24,8 @@ describe Purchase::CreateService, "withdrawal consent" do
         },
         is_part_of_combined_charge: true,
         withdrawal_consent_version: consent,
+        immediate_supply_consent: true,
+        loss_of_right_acknowledged: true,
         **params,
       },
     ).perform
@@ -46,6 +48,16 @@ describe Purchase::CreateService, "withdrawal consent" do
       _, error = buy(consent:)
 
       expect(error).to eq(refusal)
+    end
+    expect(product.sales.count).to eq(0)
+  end
+
+  it "requires a separate confirmation for each statement" do
+    %i[immediate_supply_consent loss_of_right_acknowledged].each do |key|
+      [nil, false, "false"].each do |value|
+        _, error = buy(key => value)
+        expect(error).to eq(refusal)
+      end
     end
     expect(product.sales.count).to eq(0)
   end

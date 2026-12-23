@@ -1532,7 +1532,7 @@ function validatePaymentMethodIndependentFields(state: State) {
       errors.add(`customFields.${field.key}`);
   }
   for (const key of Object.values(getWithdrawalConsent(state)?.keys ?? {})) {
-    if (!state.customFieldValues[key]) errors.add(`customFields.${key}`);
+    if (state.customFieldValues[key] !== "true") errors.add(`customFields.${key}`);
   }
   if (isTippingEnabled(state) && state.tip.type === "fixed" && state.tip.amount === null) errors.add("tip");
   if (

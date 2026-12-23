@@ -1180,6 +1180,9 @@ const CreditCardContent = ({
     heldWalletPaymentRef.current = null;
     if (resolution.type === "continue") {
       dispatch({ type: "set-payment-method", paymentMethod: resolution.paymentMethod });
+    } else if (resolution.type === "confirm-delivery") {
+      dispatch({ type: "cancel" });
+      dispatch({ type: "validate" });
     } else if (resolution.type === "re-confirm") {
       dispatch({ type: "cancel" });
       showAlert(

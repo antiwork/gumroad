@@ -30,10 +30,15 @@ export const getWithdrawalConsent = ({ country, products }: ConsentState) => {
   };
 };
 
-export const getAgreedWithdrawalConsentVersion = (state: ConsentState, permalink: string) => {
+export const needsWithdrawalConsent = (state: ConsentState) =>
+  Object.values(getWithdrawalConsent(state)?.keys ?? {}).some((key) => state.customFieldValues[key] !== "true");
+
+export const getAgreedWithdrawalConsent = (state: ConsentState, permalink: string) => {
   const consent = getWithdrawalConsent(state);
   if (!consent) return null;
   if (!state.products.some((product) => product.permalink === permalink && isCovered(product, state.country)))
     return null;
-  return Object.values(consent.keys).every((key) => state.customFieldValues[key] === "true") ? consent.version : null;
+  const immediateSupply = state.customFieldValues[consent.keys.immediate_supply] === "true";
+  const lossOfRight = state.customFieldValues[consent.keys.loss_of_right] === "true";
+  return immediateSupply && lossOfRight ? { version: consent.version, immediateSupply, lossOfRight } : null;
 };

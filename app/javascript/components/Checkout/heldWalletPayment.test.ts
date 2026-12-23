@@ -164,6 +164,25 @@ describe("resolveHeldWalletPayment", () => {
       ).toEqual({ type: "wait" });
     });
 
+    it("requires consent when the wallet changes the country to one that needs it", () => {
+      const checkout = state({
+        checkoutPayment,
+        country: "GB",
+        surcharges: loadedSurcharges(0),
+        products: [
+          {
+            ...product(),
+            withdrawalConsent: {
+              version: "v1",
+              country_codes: ["GB"],
+              statements: { immediate_supply: "Start now.", loss_of_right: "I lose the right to cancel." },
+            },
+          },
+        ],
+      });
+      expect(resolveHeldWalletPayment(checkout, held(paymentMethod))).toEqual({ type: "confirm-delivery" });
+    });
+
     it("continues with the held payment when the recalculated total matches the wallet-approved one", () => {
       expect(
         resolveHeldWalletPayment(state({ checkoutPayment, surcharges: loadedSurcharges(0) }), held(paymentMethod)),

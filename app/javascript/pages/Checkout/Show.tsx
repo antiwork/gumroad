@@ -94,7 +94,7 @@ import {
 } from "$app/components/Checkout/restartIntentStore";
 import { TemporaryLibrary } from "$app/components/Checkout/TemporaryLibrary";
 import { type OfferedUpsell, UpsellModal } from "$app/components/Checkout/UpsellModal";
-import { getAgreedWithdrawalConsentVersion } from "$app/components/Checkout/withdrawalConsent";
+import { getAgreedWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Modal } from "$app/components/Modal";
 import { computeOptionPrice } from "$app/components/Product/ConfigurationSelector";
@@ -734,7 +734,7 @@ const CheckoutIndexPage = () => {
               recommenderModelName: item.recommender_model_name,
               affiliateId: item.affiliate_id,
               customFields: buildCustomFieldValues(item.product.custom_fields, state.customFieldValues, item.product),
-              withdrawalConsentVersion: getAgreedWithdrawalConsentVersion(state, item.product.permalink),
+              withdrawalConsent: getAgreedWithdrawalConsent(state, item.product.permalink),
               // TODO: Pass item.url_parameters (Record<string, string>) here after new checkout experience is rolled out
               urlParameters: JSON.stringify(item.url_parameters),
               referrer: item.referrer,

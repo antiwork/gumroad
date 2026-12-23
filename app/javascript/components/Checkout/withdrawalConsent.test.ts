@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Product } from "$app/components/Checkout/payment";
-import { getAgreedWithdrawalConsentVersion, getWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
+import { getAgreedWithdrawalConsent, getWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
 
 const terms = {
   version: "v1",
@@ -63,16 +63,20 @@ describe("withdrawalConsent", () => {
     const products = [product("a"), product("b", { withdrawalConsent: null })];
     const both = agree(products);
 
-    expect(getAgreedWithdrawalConsentVersion(state(products, "GB", both), "a")).toBe("v1");
-    expect(getAgreedWithdrawalConsentVersion(state(products, "GB", both), "b")).toBeNull();
+    expect(getAgreedWithdrawalConsent(state(products, "GB", both), "a")).toEqual({
+      version: "v1",
+      immediateSupply: true,
+      lossOfRight: true,
+    });
+    expect(getAgreedWithdrawalConsent(state(products, "GB", both), "b")).toBeNull();
     for (const key of Object.keys(both)) {
-      expect(getAgreedWithdrawalConsentVersion(state(products, "GB", { ...both, [key]: "" }), "a")).toBeNull();
+      expect(getAgreedWithdrawalConsent(state(products, "GB", { ...both, [key]: "" }), "a")).toBeNull();
     }
   });
 
   it("asks again when a covered product joins the cart", () => {
     const values = agree([product("a")]);
 
-    expect(getAgreedWithdrawalConsentVersion(state([product("a"), product("c")], "GB", values), "a")).toBeNull();
+    expect(getAgreedWithdrawalConsent(state([product("a"), product("c")], "GB", values), "a")).toBeNull();
   });
 });

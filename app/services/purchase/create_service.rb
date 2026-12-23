@@ -512,7 +512,8 @@ class Purchase::CreateService < Purchase::BaseService
       return unless Product::WithdrawalConsent::WITHDRAWAL_CONSENT_COUNTRY_CODES.include?(Compliance::Countries.find_by_name(purchase.country)&.alpha2)
 
       version = params[:withdrawal_consent_version]
-      unless Product::WithdrawalConsent::WITHDRAWAL_CONSENT_STATEMENTS.key?(version)
+      unless Product::WithdrawalConsent::WITHDRAWAL_CONSENT_STATEMENTS.key?(version) &&
+             params[:immediate_supply_consent].to_s == "true" && params[:loss_of_right_acknowledged].to_s == "true"
         raise Purchase::PurchaseInvalid, "Please confirm immediate delivery before you pay. If you don't see the checkboxes, refresh the page."
       end
 

@@ -527,7 +527,7 @@ class Order::CreateService
       additional_params = purchase_params.extract!(
         :is_gift, :price_id, :wallet_type, :payment_details_source, :confirmation_token, :perceived_free_trial_duration, :accepted_offer,
         :cart_items, :variants, :bundle_products, :custom_fields, :tip_cents, :call_start_time,
-        :pay_in_installments, :withdrawal_consent_version
+        :pay_in_installments, :withdrawal_consent_version, :immediate_supply_consent, :loss_of_right_acknowledged
       )
       {
         purchase: purchase_params,
