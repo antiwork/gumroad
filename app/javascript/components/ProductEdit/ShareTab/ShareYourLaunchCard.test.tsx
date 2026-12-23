@@ -4,23 +4,35 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MarketingAction, MarketingChannel } from "$app/data/marketing_actions";
+import { ResponseError } from "$app/utils/request";
 
 import { ShareYourLaunchCard } from "$app/components/ProductEdit/ShareTab/ShareYourLaunchCard";
 
-const fetchMarketingRecommendations = vi.fn<(id: string) => Promise<MarketingChannel[]>>();
-const approveMarketingAction = vi.fn<(id: string, actionId: string, copy?: string) => Promise<MarketingAction>>();
+const fetchMarketingRecommendations = vi.fn<(id: string, channel?: string) => Promise<MarketingChannel[]>>();
+const startMarketingAction = vi.fn<(id: string, channel: string) => Promise<MarketingChannel>>();
+const approveMarketingAction =
+  vi.fn<(id: string, actionId: string, token: string, copy?: string) => Promise<MarketingAction>>();
 const executeMarketingAction =
   vi.fn<
-    (id: string, actionId: string) => Promise<{ action: MarketingAction; intent_url: string; connect_path: string }>
+    (
+      id: string,
+      actionId: string,
+      token: string,
+    ) => Promise<{ action: MarketingAction; intent_url: string; connect_path: string }>
   >();
 const cancelMarketingAction = vi.fn<(id: string, actionId: string) => Promise<MarketingAction>>();
 vi.mock("$app/data/marketing_actions", () => ({
-  fetchMarketingRecommendations: (id: string) => fetchMarketingRecommendations(id),
-  approveMarketingAction: (id: string, actionId: string, copy?: string) => approveMarketingAction(id, actionId, copy),
-  executeMarketingAction: (id: string, actionId: string) => executeMarketingAction(id, actionId),
+  fetchMarketingRecommendations: (id: string, channel?: string) => fetchMarketingRecommendations(id, channel),
+  startMarketingAction: (id: string, channel: string) => startMarketingAction(id, channel),
+  approveMarketingAction: (id: string, actionId: string, token: string, copy?: string) =>
+    approveMarketingAction(id, actionId, token, copy),
+  executeMarketingAction: (id: string, actionId: string, token: string) => executeMarketingAction(id, actionId, token),
   cancelMarketingAction: (id: string, actionId: string) => cancelMarketingAction(id, actionId),
 }));
-vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
+const showAlert = vi.fn<(message: string, status: string) => void>();
+vi.mock("$app/components/server-components/Alert", () => ({
+  showAlert: (message: string, status: string) => showAlert(message, status),
+}));
 const save = vi.fn<() => Promise<boolean>>();
 vi.mock("$app/components/ProductEdit/state", () => ({ useProductEditContext: () => ({ save }) }));
 
@@ -31,6 +43,8 @@ const action = (overrides: Partial<MarketingAction> = {}): MarketingAction => ({
   copy: "Gumstein Letters: ten years from the Andes.",
   post_text: "Gumstein Letters: ten years from the Andes.\n\nhttps://gum.co/u/abcd1234",
   link_url: "https://gum.co/u/abcd1234",
+  image_url: null,
+  confirmation_token: "reviewed",
   external_url: null,
   error_code: null,
   approved_at: null,
@@ -146,7 +160,9 @@ describe("ShareYourLaunchCard", () => {
 
   it("asks for explicit confirmation showing the exact text, account and link, then approves and executes", async () => {
     await renderCard([xChannel()]);
-    approveMarketingAction.mockResolvedValue(action({ status: "approved", copy: "Edited copy" }));
+    approveMarketingAction.mockResolvedValue(
+      action({ status: "approved", copy: "Edited copy", confirmation_token: "approved" }),
+    );
     executeMarketingAction.mockResolvedValue({
       action: action({ status: "posted", external_url: "https://x.com/edgar/status/1" }),
       intent_url: "https://twitter.com/intent/tweet?text=hi",
@@ -166,8 +182,8 @@ describe("ShareYourLaunchCard", () => {
       fireEvent.click(screen.getByRole("button", { name: "Post now" }));
     });
 
-    await waitFor(() => expect(executeMarketingAction).toHaveBeenCalledWith("abc", "act1"));
-    expect(approveMarketingAction).toHaveBeenCalledWith("abc", "act1", "Edited copy");
+    await waitFor(() => expect(executeMarketingAction).toHaveBeenCalledWith("abc", "act1", "approved"));
+    expect(approveMarketingAction).toHaveBeenCalledWith("abc", "act1", "reviewed", "Edited copy");
     expect(screen.getByRole("link", { name: "View post on X" })).toHaveProperty("href", "https://x.com/edgar/status/1");
     expect(screen.queryByRole("button", { name: "Post on X" })).toBeNull();
   });
@@ -210,7 +226,7 @@ describe("ShareYourLaunchCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Post on Instagram" }));
     fireEvent.click(screen.getByRole("button", { name: "Post now" }));
 
-    await waitFor(() => expect(executeMarketingAction).toHaveBeenCalledWith("abc", "act-ig"));
+    await waitFor(() => expect(executeMarketingAction).toHaveBeenCalledWith("abc", "act-ig", "reviewed"));
     expect(await screen.findByRole("link", { name: "View post on Instagram" })).toBeDefined();
   });
 
@@ -244,6 +260,79 @@ describe("ShareYourLaunchCard", () => {
 
     expect(screen.getByText(/Check your Instagram account before posting again/u)).toBeDefined();
     expect(screen.queryByRole("link", { name: "Share on X" })).toBeNull();
+  });
+
+  it("shows the image Instagram will publish in the review", async () => {
+    await renderCard([
+      instagramChannel({
+        action: action({ id: "act-ig", channel: "instagram", image_url: "https://cdn.example.com/cover.jpg" }),
+      }),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Post on Instagram" }));
+
+    expect(screen.getByRole("img", { name: "Cover image this post will use" })).toHaveProperty(
+      "src",
+      "https://cdn.example.com/cover.jpg",
+    );
+  });
+
+  it("closes a refused review and shows the server's current state", async () => {
+    await renderCard([instagramChannel()]);
+    approveMarketingAction.mockRejectedValue(new ResponseError("The post changed. Review it and confirm again."));
+    fetchMarketingRecommendations.mockResolvedValue([instagramChannel({ handle: "new_account" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Post on Instagram" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post now" }));
+
+    expect(await screen.findByText("Posting as @new_account")).toBeDefined();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(executeMarketingAction).not.toHaveBeenCalled();
+    expect(showAlert).toHaveBeenCalledWith("The post changed. Review it and confirm again.", "error");
+  });
+
+  it("asks for a reconnect when Instagram revoked a stored connection", async () => {
+    await renderCard([
+      instagramChannel({
+        action: action({
+          channel: "instagram",
+          status: "approved",
+          error_code: "instagram_publish_permission_missing",
+        }),
+      }),
+    ]);
+
+    expect(screen.getByText(/no longer lets Gumroad post for you/u)).toBeDefined();
+    expect(screen.getByRole("link", { name: "Reconnect Instagram" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Post on Instagram" })).toHaveProperty("disabled", true);
+  });
+
+  it("offers a status check instead of the composer while a post is in flight", async () => {
+    await renderCard([instagramChannel({ action: action({ channel: "instagram", status: "queued" }) })]);
+
+    expect(screen.getByText(/on its way to Instagram/u)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Post on Instagram" })).toBeNull();
+
+    fetchMarketingRecommendations.mockResolvedValue([
+      instagramChannel({ action: action({ channel: "instagram", status: "posted" }) }),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("Your launch post is live.")).toBeDefined();
+    expect(fetchMarketingRecommendations).toHaveBeenLastCalledWith("abc", "instagram");
+  });
+
+  it.each([
+    ["posted", null, "Post again"],
+    ["failed", "instagram_post_result_unknown", "Post again"],
+    ["failed", "instagram_unavailable", "Try again"],
+    ["cancelled", null, "Write a new post"],
+  ] as const)("starts another post only on request after %s %s", async (status, errorCode, label) => {
+    await renderCard([instagramChannel({ action: action({ channel: "instagram", status, error_code: errorCode }) })]);
+    expect(screen.queryByRole("button", { name: "Post on Instagram" })).toBeNull();
+    startMarketingAction.mockResolvedValue(instagramChannel({ action: action({ id: "next", channel: "instagram" }) }));
+
+    fireEvent.click(screen.getByRole("button", { name: label }));
+
+    expect(await screen.findByRole("button", { name: "Post on Instagram" })).toBeDefined();
+    expect(startMarketingAction).toHaveBeenCalledWith("abc", "instagram");
   });
 
   it("keeps one composer and restores each destination draft", async () => {
@@ -287,8 +376,8 @@ describe("ShareYourLaunchCard", () => {
     expect(screen.getByRole("dialog").textContent).toContain("Post on Instagram?");
     expect(executeMarketingAction).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Post now" }));
-    await waitFor(() => expect(executeMarketingAction).toHaveBeenCalledWith("abc", "ig1"));
-    expect(approveMarketingAction).toHaveBeenCalledWith("abc", "ig1", "Edited Instagram draft");
+    await waitFor(() => expect(executeMarketingAction).toHaveBeenCalledWith("abc", "ig1", "reviewed"));
+    expect(approveMarketingAction).toHaveBeenCalledWith("abc", "ig1", "reviewed", "Edited Instagram draft");
     expect(screen.getByRole("radio", { name: "X", hidden: true })).toHaveProperty("disabled", true);
     act(() =>
       finishPosting?.({

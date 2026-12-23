@@ -14,6 +14,12 @@ class Marketing::InstagramImage
 
   def available? = @preview.present?
 
+  # Identifies the reviewed cover, so replacing or reordering covers voids the confirmation.
+  def key = @preview&.guid
+
+  # The cover as the product page already serves it, for a review before posting.
+  def preview_url = @preview&.url
+
   # Converting generates a variant, so call this where the post is made, never on a page render.
   def url
     return unless available?

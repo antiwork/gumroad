@@ -82,6 +82,18 @@ describe Api::V2::MarketingActionsController do
       end
     end
 
+    it "keeps showing a finished post, and starts another only through create" do
+      action.update!(status: "posted", external_url: "https://x.com/seller/status/1")
+      params = { access_token: token.token, product_id: product.external_id }
+
+      get :recommendations, params: params
+      expect(response.parsed_body.dig("channels", 0, "action")).to include("id" => action.external_id, "status" => "posted", "external_url" => "https://x.com/seller/status/1")
+
+      post :create, params: params.merge(channel: "x")
+      expect(response.parsed_body.fetch("marketing_action")).to include("status" => "recommended")
+      expect(response.parsed_body.dig("marketing_action", "id")).not_to eq(action.external_id)
+    end
+
     it "accepts a product permalink" do
       get :recommendations, params: { access_token: token.token, product_id: product.unique_permalink }
       expect(response).to have_http_status(:ok)

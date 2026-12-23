@@ -4,6 +4,7 @@ class Products::MarketingActionsController < Sellers::BaseController
   before_action :fetch_product
   before_action :fetch_action, only: %i[show approve execute cancel]
 
+  rescue_from Marketing::Action::ConfirmationChanged, with: ->(error) { render json: { success: false, error: error.message }, status: :unprocessable_entity }
   rescue_from Marketing::Channels::Email::Unavailable, with: ->(error) { render json: { success: false, error: error.message }, status: :unprocessable_entity }
 
   def index
@@ -12,7 +13,22 @@ class Products::MarketingActionsController < Sellers::BaseController
     # them even on a direct request.
     return head :not_found unless enabled? && @product.user == current_seller && @product.published?
 
-    render json: { channels: Marketing::Recommendations.new(product: @product, seller: current_seller).call }
+    recommendations = Marketing::Recommendations.new(product: @product, seller: current_seller)
+    # One channel skips the email audience counts, which are the slow part.
+    channels = Marketing::Channel::ALL.key?(params[:channel]) ? [recommendations.entry_for(params[:channel])] : recommendations.call
+    render json: { channels: }
+  end
+
+  def create
+    authorize Marketing::Action
+    return head :not_found unless enabled? && @product.user == current_seller && @product.published?
+
+    channel = params[:channel].to_s
+    unless channel != "email" && Marketing::Channel.live?(channel, current_seller)
+      return render json: { success: false, error: "This channel is coming soon." }, status: :unprocessable_entity
+    end
+
+    render json: { channel: Marketing::Recommendations.new(product: @product, seller: current_seller).start(channel) }
   end
 
   def show
@@ -27,7 +43,7 @@ class Products::MarketingActionsController < Sellers::BaseController
     return head :not_found unless enabled?
     return cart_recovery_receipt if @action.abandoned_cart?
 
-    outcome = @action.approve_copy_from_web(**params.permit(:copy).to_h.symbolize_keys)
+    outcome = @action.approve_copy(confirmation_token: params[:confirmation_token], **params.permit(:copy).to_h.symbolize_keys)
 
     case outcome
     when :invalid
@@ -45,7 +61,7 @@ class Products::MarketingActionsController < Sellers::BaseController
 
     return render json: { success: false, error: "This channel is coming soon." }, status: :unprocessable_entity unless Marketing::Channel.live?(@action.channel, current_seller)
 
-    result = Marketing::Channel.executor_for(@action.channel).new(@action).call
+    result = Marketing::Channel.executor_for(@action.channel).new(@action, confirmation_token: params[:confirmation_token].to_s).call
     render json: result.to_h
   end
 

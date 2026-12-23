@@ -10,6 +10,10 @@ class Marketing::Action < ApplicationRecord
   MAX_POST_LENGTH = 280
   MAX_COPY_LENGTH = MAX_POST_LENGTH - X_URL_LENGTH - 2
 
+  # Each call to a network times out at 15s and a post is a handful of them at most, so a
+  # claim older than this belongs to a request that died.
+  ATTEMPT_TIMEOUT = 2.minutes
+
   TERMINAL_STATUSES = %w[posted failed cancelled].freeze
   X_WRITE_PERMISSION_MISSING = "x_write_permission_missing"
   INSTAGRAM_PUBLISH_PERMISSION_MISSING = "instagram_publish_permission_missing"
@@ -76,6 +80,26 @@ class Marketing::Action < ApplicationRecord
     end
   end
 
+  # Finished actions included: what the seller last did on this channel.
+  def self.latest_for(user:, link:, channel:) = where(user:, link:, channel:).order(:id).last
+
+  # A new connection replaces the one that produced the reason.
+  def self.clear_reconnect_reason!(user:, error_code:)
+    open.where(user:, error_code:).update_all(error_code: nil, updated_at: Time.current)
+  end
+
+  # The network may have accepted the post before the request died, so the attempt is closed
+  # as unknown and never resent. Only touches a row still queued under the lock: a refusal can
+  # reopen it meanwhile.
+  def close_abandoned_claim!
+    with_lock do
+      next unless queued? && (queued_at.nil? || queued_at <= ATTEMPT_TIMEOUT.ago)
+
+      self.error_code = "#{channel}_post_result_unknown"
+      mark_failed!
+    end
+  end
+
   def approve_copy(confirmation_token:, **attributes)
     with_lock do
       verify_confirmation!(confirmation_token)
@@ -83,15 +107,12 @@ class Marketing::Action < ApplicationRecord
     end
   end
 
-  # The session-authenticated web flow confirms through its own approval UI.
-  def approve_copy_from_web(**attributes)
-    with_lock { apply_copy_approval(**attributes) }
-  end
-
   def api_idempotency_key = Digest::SHA256.hexdigest(idempotency_key)
 
   def confirmation_token
-    Digest::SHA256.hexdigest([idempotency_key, post_text, account_handle].to_json)
+    reviewed = [idempotency_key, post_text, account_handle]
+    reviewed << instagram_image.key if instagram?
+    Digest::SHA256.hexdigest(reviewed.to_json)
   end
 
   # The account the post goes out from, which the confirmation binds the review to.
@@ -104,10 +125,17 @@ class Marketing::Action < ApplicationRecord
     raise ConfirmationChanged, "The post changed. Review it and confirm again." unless token.is_a?(String) && token.present? && token == confirmation_token
   end
 
+  # Not memoized: the confirmation has to see the cover as it is now.
+  def instagram_image = Marketing::InstagramImage.new(link)
+
   def terminal? = TERMINAL_STATUSES.include?(status)
 
   def post_text
     [copy, utm_link&.short_url].compact.join("\n\n")
+  end
+
+  def x_intent_url
+    "https://twitter.com/intent/tweet?#{{ text: copy, url: utm_link&.short_url }.compact.to_query}"
   end
 
   def as_json(_options = {})
@@ -120,6 +148,7 @@ class Marketing::Action < ApplicationRecord
       copy:,
       post_text:,
       link_url: utm_link&.short_url,
+      image_url: (instagram_image.preview_url if instagram?),
       external_url:,
       error_code:,
       approved_at:,

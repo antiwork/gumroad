@@ -56,7 +56,7 @@ describe Marketing::Recommendations do
     it "clears the missing-image reason once the product has a cover" do
       action = instagram[:action]
       action.update!(error_code: Marketing::Action::INSTAGRAM_IMAGE_MISSING)
-      allow(Marketing::InstagramImage).to receive(:new).and_return(instance_double(Marketing::InstagramImage, available?: true))
+      allow(Marketing::InstagramImage).to receive(:new).and_return(instance_double(Marketing::InstagramImage, available?: true, key: "cover-1", preview_url: "https://cdn.example.com/cover.jpg"))
 
       refreshed = described_class.new(product:, seller:).call.find { _1[:channel] == "instagram" }
 
@@ -111,6 +111,57 @@ describe Marketing::Recommendations do
     expect(second).to eq(first)
     expect(second.as_json[:idempotency_key]).to eq(first.as_json[:idempotency_key])
     expect(UtmLink.where(seller:, utm_source: "x", utm_campaign: "launch").count).to eq(1)
+  end
+
+  %w[posted failed cancelled].each do |status|
+    it "keeps returning a #{status} action until the seller starts another" do
+      action = channels.first[:action]
+      action.update!(status:, copy: "What went out", error_code: ("x_post_result_unknown" if status == "failed"))
+
+      reloaded = described_class.new(product:, seller:).call.first[:action]
+      expect(reloaded).to eq(action)
+      expect(reloaded.status).to eq(status)
+
+      started = described_class.new(product:, seller:).start("x")
+      expect(started).to include(channel: "x", connected: true)
+      expect(started[:action]).not_to eq(action)
+      expect(started[:action]).to have_attributes(status: "recommended", copy: "What went out", utm_link: action.utm_link)
+      expect(described_class.new(product:, seller:).start("x")[:action]).to eq(started[:action])
+      expect(described_class.new(product:, seller:).call.first[:action]).to eq(started[:action])
+    end
+  end
+
+  it "closes a claim whose request died, and leaves one still in flight alone" do
+    action = channels.first[:action]
+    action.update!(status: "queued", queued_at: 30.seconds.ago)
+    expect(described_class.new(product:, seller:).call.first[:action]).to be_queued
+
+    action.update!(queued_at: 5.minutes.ago)
+    closed = described_class.new(product:, seller:).call.first[:action]
+
+    expect(closed).to eq(action)
+    expect(closed).to have_attributes(status: "failed", error_code: "x_post_result_unknown")
+    expect(WebMock).not_to have_requested(:post, Marketing::XApi::TWEETS_URL)
+  end
+
+  it "shows an abandoned claim's unknown result instead of starting past it" do
+    action = channels.first[:action]
+    action.update!(status: "queued", queued_at: 5.minutes.ago)
+
+    expect(described_class.new(product:, seller:).start("x")[:action]).to eq(action)
+    expect(action.reload.error_code).to eq("x_post_result_unknown")
+
+    expect(described_class.new(product:, seller:).start("x")[:action]).not_to eq(action)
+  end
+
+  it "leaves an action alone when its attempt was refused while the card was loading" do
+    action = channels.first[:action]
+    action.update!(status: "queued", queued_at: 5.minutes.ago)
+    stale = Marketing::Action.find(action.id)
+    action.update!(status: "approved", error_code: "x_write_permission_missing")
+    allow(Marketing::Action).to receive(:latest_for).and_return(stale)
+
+    expect(described_class.new(product:, seller:).call.first[:action]).to have_attributes(status: "approved", error_code: "x_write_permission_missing")
   end
 
   it "reports X as not connected when the seller has no user token" do

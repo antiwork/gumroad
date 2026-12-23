@@ -7,6 +7,7 @@ import {
   cancelMarketingAction,
   executeMarketingAction,
   fetchMarketingRecommendations,
+  startMarketingAction,
   type MarketingAction,
   type MarketingChannel,
 } from "$app/data/marketing_actions";
@@ -66,6 +67,15 @@ const EMAIL_DRAFT_SUMMARY: Record<NonNullable<MarketingChannel["draft"]>["state"
   sent: (subject) => `Email processing is complete for ${subject}. Check delivery details in Emails.`,
 };
 
+const FAILURE_MESSAGES: Record<string, string> = {
+  instagram_rejected:
+    "Instagram didn't accept this post, so nothing was posted. A very tall or very wide cover image is a common reason.",
+  instagram_image_not_ready: "Instagram couldn't process your cover image, so nothing was posted.",
+  instagram_unavailable: "Instagram didn't respond, so nothing was posted.",
+  x_rejected: "X didn't accept this post, so nothing was posted. X often refuses text you have already posted.",
+  product_not_published: "This product wasn't published, so nothing was posted.",
+};
+
 const pluralize = (count: number, singular: string, plural: string) => (count === 1 ? singular : plural);
 
 // One line, naming the product once: the card already sits on the product's own page.
@@ -121,6 +131,13 @@ const LaunchComposer = ({ productPermalink }: { productPermalink: string }) => {
     };
   }, [productPermalink]);
 
+  const updateChannel = (name: string, patch: Partial<MarketingChannel>) =>
+    setChannels((previous) => previous?.map((item) => (item.channel === name ? { ...item, ...patch } : item)) ?? null);
+  const refresh = async (name: string) => {
+    for (const entry of await fetchMarketingRecommendations(productPermalink, name))
+      updateChannel(entry.channel, entry);
+  };
+
   const liveChannels =
     channels?.filter((channel) => channel.live && channel.action && channel.channel !== "email") ?? [];
   const emailChannel = channels?.find((channel) => channel.channel === "email" && channel.live && channel.action);
@@ -173,14 +190,8 @@ const LaunchComposer = ({ productPermalink }: { productPermalink: string }) => {
               productPermalink={productPermalink}
               busy={busy}
               onBusyChange={setBusy}
-              onChange={(updatedAction) =>
-                setChannels(
-                  (previous) =>
-                    previous?.map((item) =>
-                      item.channel === channel.channel ? { ...item, action: updatedAction } : item,
-                    ) ?? null,
-                )
-              }
+              onRefresh={() => refresh(channel.channel)}
+              onUpdate={(patch) => updateChannel(channel.channel, patch)}
             />
           </>
         ) : null}
@@ -247,22 +258,24 @@ const ChannelComposer = ({
   channel,
   action,
   productPermalink,
-  onChange,
+  onUpdate,
   copy,
   onCopyChange,
   showNetworkName,
   busy,
   onBusyChange,
+  onRefresh,
 }: {
   channel: MarketingChannel;
   action: MarketingAction;
   productPermalink: string;
-  onChange: (action: MarketingAction) => void;
+  onUpdate: (patch: Partial<MarketingChannel>) => void;
   copy: string;
   onCopyChange: (copy: string) => void;
   showNetworkName: boolean;
   busy: boolean;
   onBusyChange: (busy: boolean) => void;
+  onRefresh: () => Promise<void>;
 }) => {
   const [confirming, setConfirming] = React.useState(false);
   const [intentUrl, setIntentUrl] = React.useState<string | undefined>(channel.intent_url);
@@ -272,6 +285,11 @@ const ChannelComposer = ({
   // Reconnecting clears the reason and re-enables it.
   const readOnlyToken = action.error_code === "x_write_permission_missing" && channel.connected;
   const isInstagram = channel.channel === "instagram";
+  const queued = action.status === "queued";
+  const editable = !terminal && !queued;
+  // Meta revoked the stored connection. A connection that is absent gets its own link below.
+  const revokedToken =
+    action.status === "approved" && action.error_code === "instagram_publish_permission_missing" && channel.connected;
   // Instagram has no text-only posts, so without a cover there is nothing to publish.
   const missingImage = isInstagram && channel.has_image === false;
 
@@ -289,17 +307,32 @@ const ChannelComposer = ({
 
   const confirmAndPost = () =>
     run(async () => {
-      const approved = await approveMarketingAction(productPermalink, action.id, edited ? copy : undefined);
-      onChange(approved);
-      const result = await executeMarketingAction(productPermalink, action.id);
-      setIntentUrl(result.intent_url ?? undefined);
-      onChange(result.action);
-      setConfirming(false);
-      if (result.action.status === "posted") showAlert(`Posted on ${channel.label}!`, "success");
+      try {
+        const approved = await approveMarketingAction(
+          productPermalink,
+          action.id,
+          action.confirmation_token,
+          edited ? copy : undefined,
+        );
+        onUpdate({ action: approved });
+        const result = await executeMarketingAction(productPermalink, action.id, approved.confirmation_token);
+        setIntentUrl(result.intent_url ?? undefined);
+        onUpdate({ action: result.action });
+        if (result.action.status === "posted") showAlert(`Posted on ${channel.label}!`, "success");
+      } catch (e) {
+        // The review is stale or the outcome unknown; either way the server's state decides what comes next.
+        // A failed refresh keeps the last known state, and the original error is the one worth showing.
+        await onRefresh().catch(assertResponseError);
+        throw e;
+      } finally {
+        setConfirming(false);
+      }
     });
 
+  const restart = () => run(async () => onUpdate(await startMarketingAction(productPermalink, channel.channel)));
+
   return (
-    <CardContent details className="grid gap-4">
+    <CardContent details className="grid grid-cols-1 justify-stretch gap-4">
       {showNetworkName || (channel.connected && channel.handle) || terminal ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
@@ -366,13 +399,50 @@ const ChannelComposer = ({
       ) : action.status === "failed" ? (
         <Alert role="status" variant="danger">
           <div className="flex flex-col justify-between gap-2 sm:flex-row">
-            <span>The post didn't go through ({action.error_code}). You can still post it yourself.</span>
+            <span>
+              {FAILURE_MESSAGES[action.error_code ?? ""] ??
+                `Something went wrong, so nothing was posted (${action.error_code}).`}
+            </span>
             {channel.channel === "x" ? <TwitterShareButton url={action.link_url ?? ""} text={action.copy} /> : null}
           </div>
         </Alert>
       ) : null}
 
-      {!terminal && missingImage ? (
+      {revokedToken ? (
+        <Alert role="status" variant="warning">
+          <div className="grid gap-2">
+            <span>Instagram no longer lets Gumroad post for you, so nothing was posted. Reconnect to post.</span>
+            <div>
+              <NavigationButton href={channel.connect_path}>Reconnect Instagram</NavigationButton>
+            </div>
+          </div>
+        </Alert>
+      ) : null}
+
+      {queued ? (
+        <>
+          <Alert role="status">
+            <span>Your post is on its way to {channel.label}. This can take a couple of minutes.</span>
+          </Alert>
+          <div>
+            <Button disabled={busy} onClick={() => void run(onRefresh)}>
+              Check again
+            </Button>
+          </div>
+        </>
+      ) : terminal ? (
+        <div>
+          <Button disabled={busy} onClick={() => void restart()}>
+            {action.status === "cancelled"
+              ? "Write a new post"
+              : action.status === "failed" && !action.error_code?.endsWith("_result_unknown")
+                ? "Try again"
+                : "Post again"}
+          </Button>
+        </div>
+      ) : null}
+
+      {editable && missingImage ? (
         <Alert role="status" variant="warning">
           <span>
             Instagram posts need an image. Add a cover image to this product in the Product tab, then come back to post.
@@ -380,7 +450,7 @@ const ChannelComposer = ({
         </Alert>
       ) : null}
 
-      {!terminal ? (
+      {editable ? (
         <>
           <fieldset>
             <label htmlFor={`marketing-copy-${action.id}`}>Post text</label>
@@ -402,7 +472,7 @@ const ChannelComposer = ({
             <div className="flex flex-wrap gap-2">
               <Button
                 color="primary"
-                disabled={busy || readOnlyToken || missingImage || copy.trim() === ""}
+                disabled={busy || readOnlyToken || revokedToken || missingImage || copy.trim() === ""}
                 onClick={() => setConfirming(true)}
               >
                 Post on {channel.label}
@@ -411,7 +481,7 @@ const ChannelComposer = ({
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
-                    onChange(await cancelMarketingAction(productPermalink, action.id));
+                    onUpdate({ action: await cancelMarketingAction(productPermalink, action.id) });
                   })
                 }
               >
@@ -459,6 +529,13 @@ const ChannelComposer = ({
               This will post from <strong>@{channel.handle}</strong> right away. Published posts can't be recalled from
               here.
             </p>
+            {isInstagram && action.image_url ? (
+              <img
+                src={action.image_url}
+                alt="Cover image this post will use"
+                className="max-h-64 w-full rounded border border-border object-contain"
+              />
+            ) : null}
             <blockquote className="rounded border border-border p-3 whitespace-pre-wrap">
               {copy}
               {"\n\n"}

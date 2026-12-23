@@ -37,6 +37,13 @@ describe Products::MarketingActionsController do
       expect(channels.second).to include("live" => false)
     end
 
+    it "returns only the channel asked for" do
+      get :index, params: { product_id: product.unique_permalink, channel: "x" }, as: :json
+
+      expect(response.parsed_body["channels"].map { _1["channel"] }).to eq(["x"])
+      expect(Marketing::Action.pluck(:channel)).to eq(["x"])
+    end
+
     it "404s when the flag is off" do
       Feature.deactivate_user(:auto_marketing, seller)
       get :index, params: { product_id: product.unique_permalink }, as: :json
@@ -133,6 +140,48 @@ describe Products::MarketingActionsController do
     end
   end
 
+  describe "#create" do
+    let!(:action) { create(:marketing_action, user: seller, link: product, copy: "Original") }
+
+    it_behaves_like "authorize called for action", :post, :create do
+      let(:record) { Marketing::Action }
+      let(:policy_klass) { Marketing::ActionPolicy }
+      let(:request_params) { { product_id: product.unique_permalink, channel: "x" } }
+      let(:request_format) { :json }
+    end
+
+    it "starts a new post once the last one is finished" do
+      action.update!(status: "posted")
+
+      post :create, params: { product_id: product.unique_permalink, channel: "x" }, as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["channel"]).to include("channel" => "x", "connected" => true)
+      expect(response.parsed_body.dig("channel", "action")).to include("status" => "recommended", "copy" => "Original")
+      expect(response.parsed_body.dig("channel", "action", "id")).not_to eq(action.external_id)
+    end
+
+    ["instagram", "email", "unknown", nil].each do |channel|
+      it "refuses #{channel.inspect}, which this seller cannot post to" do
+        expect do
+          post :create, params: { product_id: product.unique_permalink, channel: }, as: :json
+        end.not_to change { Marketing::Action.count }
+
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+    end
+
+    it "404s for another seller's product and for a draft" do
+      other = create(:product)
+      post :create, params: { product_id: other.unique_permalink, channel: "x" }, as: :json
+      expect(response).to have_http_status(:not_found)
+
+      product.update!(draft: true)
+      post :create, params: { product_id: product.unique_permalink, channel: "x" }, as: :json
+      expect(response).to have_http_status(:not_found)
+    end
+  end
+
   describe "member actions" do
     let!(:action) { create(:marketing_action, user: seller, link: product, copy: "Original") }
 
@@ -143,14 +192,14 @@ describe Products::MarketingActionsController do
     end
 
     it "approves with edited copy" do
-      post :approve, params: { product_id: product.unique_permalink, id: action.external_id, copy: "Edited" }, as: :json
+      post :approve, params: { product_id: product.unique_permalink, id: action.external_id, confirmation_token: action.confirmation_token, copy: "Edited" }, as: :json
       expect(response).to have_http_status(:ok)
       expect(action.reload).to be_approved
       expect(action.copy).to eq("Edited")
     end
 
     it "rejects over-length copy" do
-      post :approve, params: { product_id: product.unique_permalink, id: action.external_id, copy: "a" * 300 }, as: :json
+      post :approve, params: { product_id: product.unique_permalink, id: action.external_id, confirmation_token: action.confirmation_token, copy: "a" * 300 }, as: :json
       expect(response).to have_http_status(:unprocessable_entity)
       expect(action.reload.copy).to eq("Original")
     end
@@ -159,12 +208,29 @@ describe Products::MarketingActionsController do
       action.approve!
       WebMock.stub_request(:post, Marketing::XApi::TWEETS_URL).to_return(status: 403, body: "{}", headers: { "Content-Type" => "application/json" })
 
-      post :execute, params: { product_id: product.unique_permalink, id: action.external_id }, as: :json
+      post :execute, params: { product_id: product.unique_permalink, id: action.external_id, confirmation_token: action.confirmation_token }, as: :json
 
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["action"]).to include("status" => "approved", "error_code" => "x_write_permission_missing")
       expect(response.parsed_body["intent_url"]).to include("twitter.com/intent/tweet")
       expect(action.reload).not_to be_terminal
+    end
+
+    %i[approve execute].each do |operation|
+      it "refuses to #{operation} a post that differs from the one reviewed" do
+        action.approve! if operation == :execute
+        reviewed = action.confirmation_token
+        seller.update!(twitter_handle: "another_account")
+
+        [reviewed, nil].each do |token|
+          post operation, params: { product_id: product.unique_permalink, id: action.external_id, confirmation_token: token }, as: :json
+
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(response.parsed_body["error"]).to include("Review it and confirm again")
+        end
+        expect(action.reload.status).to eq(operation == :execute ? "approved" : "recommended")
+        expect(WebMock).not_to have_requested(:post, Marketing::XApi::TWEETS_URL)
+      end
     end
 
     it "cancels an open action" do
@@ -184,13 +250,13 @@ describe Products::MarketingActionsController do
     it "keeps a claimed action's copy frozen and still lets the client resolve the attempt" do
       action.update!(status: "queued", queued_at: 10.minutes.ago)
 
-      post :approve, params: { product_id: product.unique_permalink, id: action.external_id, copy: "Edited" }, as: :json
+      post :approve, params: { product_id: product.unique_permalink, id: action.external_id, confirmation_token: action.confirmation_token, copy: "Edited" }, as: :json
 
       expect(response).to have_http_status(:ok)
       expect(action.reload).to be_queued
       expect(action.copy).to eq("Original")
 
-      post :execute, params: { product_id: product.unique_permalink, id: action.external_id }, as: :json
+      post :execute, params: { product_id: product.unique_permalink, id: action.external_id, confirmation_token: action.confirmation_token }, as: :json
 
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["action"]).to include("status" => "failed", "error_code" => "x_post_result_unknown")

@@ -3,9 +3,6 @@
 class Marketing::Channels::Instagram
   Result = Struct.new(:action, :intent_url, :connect_path, keyword_init: true)
 
-  # Each Instagram call times out at 15s and a post is at most a handful of them, so a
-  # claim older than this belongs to a request that died.
-  ATTEMPT_TIMEOUT = 2.minutes
   # Meta downloads and checks the image before the container can be published. For one
   # image that takes a second or two; a seller's request should not wait much longer.
   CONTAINER_POLLS = 5
@@ -19,10 +16,10 @@ class Marketing::Channels::Instagram
   def call
     return result if action.posted?
 
-    # As on X: a claimed attempt is resolved by claim!, before any check that could
+    # As on X: a claimed attempt is resolved here, before any check that could
     # reopen it and let a post Instagram may already have published be sent again.
     if action.queued?
-      claim!
+      action.close_abandoned_claim!
       return result
     end
 
@@ -48,7 +45,7 @@ class Marketing::Channels::Instagram
     attr_reader :action
 
     def identity = @identity ||= action.user.instagram_identity
-    def image = @image ||= Marketing::InstagramImage.new(action.link)
+    def image = @image ||= action.instagram_image
     def api = @api ||= Marketing::InstagramApi.new(identity)
 
     # Same claim as Marketing::Channels::X: the approved→queued transition under the row
@@ -56,25 +53,22 @@ class Marketing::Channels::Instagram
     def claim!
       action.with_lock do
         action.reload
-        next false unless action.approved? || action.queued?
-
-        if action.queued?
-          next false if in_flight?
-
-          fail_with!("instagram_post_result_unknown")
-          next false
-        end
+        next false unless action.approved?
 
         action.verify_confirmation!(@confirmation_token) if @confirmation_token
+        # Loaded before the lock, so they may predate the account and cover just verified.
+        @identity = @image = nil
+        action.error_code = nil
         action.queue!
         true
       end
     end
 
-    def in_flight? = action.queued_at.present? && action.queued_at > ATTEMPT_TIMEOUT.ago
-
     def post!
-      container = api.create_image_container(image_url: image.url, caption: action.post_text)
+      image_url = converted_image_url
+      return fail_with!("instagram_image_not_ready") if image_url.blank?
+
+      container = api.create_image_container(image_url:, caption: action.post_text)
       # Nothing is public until the container is published, so every failure up to that
       # call is a clean one: the seller can simply try again.
       return settle_unpublished(container, "instagram_rejected") unless container.ok?
@@ -95,6 +89,15 @@ class Marketing::Channels::Instagram
         # published it, so it is never resent.
         fail_with!("instagram_post_result_unknown")
       end
+    end
+
+    # Left to raise, a failed conversion would strand the claim, which later reads as a post
+    # that may have gone out.
+    def converted_image_url
+      image.url
+    rescue StandardError => e
+      ErrorNotifier.notify(e)
+      nil
     end
 
     def settle_unpublished(response, rejection_code)

@@ -195,6 +195,10 @@ class User::OmniauthCallbacksController < Devise::OmniauthCallbacksController
     identity.update!(instagram_user_id: verification.uid, handle: verification.handle,
                      app_scoped_user_id: verification.app_scoped_uid,
                      **instagram_publishing_token(token))
+    # The new token replaces the revoked one, so the card must stop asking for a reconnect.
+    if identity.can_publish?
+      Marketing::Action.clear_reconnect_reason!(user: logged_in_user, error_code: Marketing::Action::INSTAGRAM_PUBLISH_PERMISSION_MISSING)
+    end
     redirect_to social_connect_destination
   rescue StandardError => e
     Rails.logger.error("Instagram connect failed for user #{logged_in_user.id}: #{e.class}")
@@ -347,7 +351,7 @@ class User::OmniauthCallbacksController < Devise::OmniauthCallbacksController
       logged_in_user.update!(twitter_oauth_token: access_token["credentials"]["token"], twitter_oauth_secret: access_token["credentials"]["secret"])
       # The new token replaces the read-only one that produced the reason, so the card must
       # stop telling the seller they cannot post.
-      Marketing::Action.awaiting_reconnect.where(user: logged_in_user).update_all(error_code: nil, updated_at: Time.current)
+      Marketing::Action.clear_reconnect_reason!(user: logged_in_user, error_code: Marketing::Action::X_WRITE_PERMISSION_MISSING)
     end
 
     def async_link_twitter_account

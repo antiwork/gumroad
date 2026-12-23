@@ -3,10 +3,6 @@
 class Marketing::Channels::X
   Result = Struct.new(:action, :intent_url, :connect_path, keyword_init: true)
 
-  # A claim older than this is an attempt whose request died mid-flight (the X call
-  # itself times out at 15s), so a later execute has to resolve it, not resend it.
-  ATTEMPT_TIMEOUT = 2.minutes
-
   def initialize(action, confirmation_token: nil)
     @action = action
     @confirmation_token = confirmation_token
@@ -15,12 +11,11 @@ class Marketing::Channels::X
   def call
     return result if action.posted?
 
-    # A claimed attempt is resolved by claim! (wait while it is in flight, else close it
-    # as an unknown result). Running the preflight checks first would reopen it to
-    # :approved — require_reconnect! transitions out of :queued — and let a post that X
-    # may already have accepted be sent again.
+    # A claimed attempt is waited for, or closed as unknown once abandoned. The preflight
+    # checks must not run first: require_reconnect! would reopen it to :approved and let a
+    # post that X may already have accepted be sent again.
     if action.queued?
-      claim!
+      action.close_abandoned_claim!
       return result
     end
 
@@ -48,24 +43,14 @@ class Marketing::Channels::X
     def claim!
       action.with_lock do
         action.reload
-        next false unless action.approved? || action.queued?
-
-        if action.queued?
-          next false if in_flight?
-
-          # X may have accepted the post before the attempt was abandoned, so a
-          # resend would duplicate it. Close it and let the card say so.
-          fail_with!("x_post_result_unknown")
-          next false
-        end
+        next false unless action.approved?
 
         action.verify_confirmation!(@confirmation_token) if @confirmation_token
+        action.error_code = nil
         action.queue!
         true
       end
     end
-
-    def in_flight? = action.queued_at.present? && action.queued_at > ATTEMPT_TIMEOUT.ago
 
     def post!
       response = Marketing::XApi.post_tweet(user: action.user, text: action.post_text)
@@ -107,7 +92,7 @@ class Marketing::Channels::X
     def result
       Result.new(
         action:,
-        intent_url: "https://twitter.com/intent/tweet?#{{ text: action.copy, url: action.utm_link&.short_url }.compact.to_query}",
+        intent_url: action.x_intent_url,
         connect_path: Rails.application.routes.url_helpers.settings_social_connections_path(
           social_connect_origin: "marketing", social_connect_product: action.link.unique_permalink),
       )
