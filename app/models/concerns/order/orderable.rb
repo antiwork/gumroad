@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Order::Orderable
-  # Order defines its own receipt_for_gift_*? and test?, so those bodies here only run on a Purchase.
+  # Order defines its own receipt_for_gift_*?, so those bodies here only run on a Purchase.
   def require_shipping?
     link.require_shipping?
   end
@@ -16,10 +16,6 @@ module Order::Orderable
 
   def seller_receipt_enabled?
     is_a?(Order)
-  end
-
-  def test?
-    is_test_purchase?
   end
 
   def uses_charge_receipt?

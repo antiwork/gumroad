@@ -965,6 +965,31 @@ describe CustomerMailer do
         expect(mail.html_body.sanitized.include?("This was a test purchase — you have not been charged")).to be(true)
         expect(mail.subject).to eq "You bought #{product.name}!"
       end
+
+      context "when the order also has a purchase from another seller" do
+        let(:notice) { "This was a test purchase — you have not been charged" }
+        let(:test_purchase) { create(:test_purchase, link: product, seller:) }
+        let(:other_product) { create(:product, name: "Other product") }
+        let(:other_purchase) { create(:purchase, link: other_product, seller: other_product.user, purchaser: seller) }
+
+        def receipt_text_for(purchase)
+          CustomerMailer.receipt(nil, purchase.charge.id).html_body.sanitized
+        end
+
+        [true, false].each do |test_purchase_first|
+          it "shows the notice only on the test purchase's receipt when the test purchase is #{test_purchase_first ? "first" : "last"}" do
+            purchases = test_purchase_first ? [test_purchase, other_purchase] : [other_purchase, test_purchase]
+            order = create(:order, purchaser: seller, purchases:)
+            purchases.each { create(:charge, order:, seller: _1.seller, purchases: [_1], merchant_account: nil) }
+
+            expect(receipt_text_for(test_purchase.reload)).to include(product.name, notice)
+
+            other_receipt = receipt_text_for(other_purchase.reload)
+            expect(other_receipt).to include(other_product.name)
+            expect(other_receipt).not_to include(notice)
+          end
+        end
+      end
     end
 
     describe "shipping display" do
