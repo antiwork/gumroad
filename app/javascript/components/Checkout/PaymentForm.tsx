@@ -82,6 +82,7 @@ import {
 import { getPaymentElementApplePayOption } from "$app/components/Checkout/paymentElementApplePayOption";
 import { PaymentElementController, PaymentElementInput } from "$app/components/Checkout/PaymentElementInput";
 import { applyWalletBillingAddressToCheckout } from "$app/components/Checkout/walletBillingAddress";
+import { needsWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
 import { WithdrawalConsentField } from "$app/components/Checkout/WithdrawalConsentField";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
@@ -1788,6 +1789,18 @@ const useStripePaymentRequest = (disabled: boolean) => {
           applyWalletBillingAddressToCheckout(e.paymentMethod.billing_details.address, state, dispatch);
         }
         dispatch({ type: "set-value", fullName: e.payerName, ...(state.email ? {} : { email: e.payerEmail }) });
+        // The wallet's country can require consent boxes that weren't on the page when the buyer pressed Pay.
+        const country = hasShipping(state)
+          ? e.shippingAddress?.country
+          : e.paymentMethod.billing_details.address?.country;
+        if (needsWithdrawalConsent({ ...state, country: country ?? state.country })) {
+          e.complete("fail");
+          // The browser may show the sheet again after a failure, on top of the boxes.
+          if (paymentRequest.isShowing()) paymentRequest.abort();
+          dispatch({ type: "cancel" });
+          dispatch({ type: "validate" });
+          return;
+        }
         setPaymentMethodEvent(e);
         const selectedPaymentMethod = preparePaymentRequestPaymentMethodData(e);
         const shippingAddress = hasShipping(state) && e.shippingAddress ? getAddress(e.shippingAddress) : null;
