@@ -178,6 +178,17 @@ describe MerchantRegistrationMailer do
       expect(mail.body.encoded).to include("You don't need to do anything")
     end
 
+    it "names the local minimum when the seller has one, and only below it" do
+      Redis::Namespace.new(:currencies, redis: $redis).set("INR", "92.82")
+      create(:user_compliance_info_empty, user:, country: "India")
+      Feature.activate_user(:local_payout_minimums, user)
+      balance = create(:balance, user:, amount_cents: 5_00)
+      expect(described_class.stripe_account_rejected(user.id).body.encoded).to include("below the usual ₹1,000 ($10) minimum")
+
+      balance.update!(amount_cents: 68_17)
+      expect(described_class.stripe_account_rejected(user.id).body.encoded).not_to include("below the usual")
+    end
+
     it "doesn't claim the balance is below the minimum when it isn't" do
       create(:balance, user:, amount_cents: 250_00)
 

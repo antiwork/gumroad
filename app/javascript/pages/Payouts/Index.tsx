@@ -283,12 +283,8 @@ const Period = ({
               {payoutPeriodData.payout_cents === 0 &&
               payoutPeriodData.payout_waiting_cents < payoutPeriodData.minimum_payout_amount_cents ? (
                 <small className="block text-muted">
-                  You need at least{" "}
-                  {formatPriceCentsWithCurrencySymbol("usd", payoutPeriodData.minimum_payout_amount_cents, {
-                    symbolFormat: "short",
-                    noCentsIfWhole: false,
-                  })}{" "}
-                  after the reserve.
+                  You need at least {formatMinimumPayout(payoutPeriodData, { noCentsIfWhole: false })} after the
+                  reserve.
                 </small>
               ) : null}
             </div>
@@ -492,6 +488,17 @@ const PeriodPaypalAccount = ({
 );
 
 const PeriodNoAccount = () => <h4>Will be sent to:</h4>;
+
+// The server formats the minimum when it is defined in the seller's payout currency.
+const formatMinimumPayout = (
+  period: { minimum_payout_amount_cents: number; formatted_minimum_payout_amount?: string },
+  { noCentsIfWhole = true }: { noCentsIfWhole?: boolean } = {},
+) =>
+  period.formatted_minimum_payout_amount ??
+  formatPriceCentsWithCurrencySymbol("usd", period.minimum_payout_amount_cents, {
+    symbolFormat: "short",
+    noCentsIfWhole,
+  });
 
 function PayoutLineItem({
   title,
@@ -903,10 +910,7 @@ export default function PayoutsIndex() {
                         symbolFormat: "short",
                         noCentsIfWhole: false,
                       })}{" "}
-                      had settled by your next payout date — below the{" "}
-                      {formatPriceCentsWithCurrencySymbol("usd", next_payout_period_data.minimum_payout_amount_cents, {
-                        symbolFormat: "short",
-                      })}{" "}
+                      had settled by your next payout date — below the {formatMinimumPayout(next_payout_period_data)}{" "}
                       minimum. The rest will be paid out once it settles.
                     </p>
                   </Alert>
@@ -920,29 +924,19 @@ export default function PayoutsIndex() {
                         symbolFormat: "short",
                         noCentsIfWhole: false,
                       })}
-                      , below the{" "}
-                      {formatPriceCentsWithCurrencySymbol("usd", next_payout_period_data.minimum_payout_amount_cents, {
-                        symbolFormat: "short",
-                      })}{" "}
-                      minimum
+                      , below the {formatMinimumPayout(next_payout_period_data)} minimum
                       {next_payout_period_data.skipped_payout_date != null
                         ? ` — so your ${next_payout_period_data.skipped_payout_date} payout was skipped`
                         : ""}
                       . You'll be paid out automatically once your balance reaches{" "}
-                      {formatPriceCentsWithCurrencySymbol("usd", next_payout_period_data.minimum_payout_amount_cents, {
-                        symbolFormat: "short",
-                      })}
-                      .
+                      {formatMinimumPayout(next_payout_period_data)}.
                     </p>
                   </Alert>
                 ) : past_payout_period_data.length > 0 ? (
                   <Alert variant="info" role="status">
                     <p>
-                      Reach a balance of at least{" "}
-                      {formatPriceCentsWithCurrencySymbol("usd", next_payout_period_data.minimum_payout_amount_cents, {
-                        symbolFormat: "short",
-                      })}{" "}
-                      to be paid out for your sales.
+                      Reach a balance of at least {formatMinimumPayout(next_payout_period_data)} to be paid out for your
+                      sales.
                     </p>
                   </Alert>
                 ) : (

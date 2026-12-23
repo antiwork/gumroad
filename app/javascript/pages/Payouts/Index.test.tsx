@@ -247,6 +247,22 @@ describe("chargeback reserve progress", () => {
     expect(screen.queryByText(/You need at least/u)).toBeNull();
   });
 
+  it("names the minimum in the seller's payout currency when the server sends it", () => {
+    const belowMinimum = {
+      ...period,
+      status: "not_payable" as const,
+      balance_cents: 500,
+      minimum_payout_amount_cents: 1000,
+    };
+    renderPage({
+      next_payout_period_data: { ...belowMinimum, formatted_minimum_payout_amount: "₹1,000 ($10)" },
+    });
+
+    expect(screen.getAllByRole("status").map((status) => status.textContent)).toContain(
+      "Your balance is $5.00, below the ₹1,000 ($10) minimum. You'll be paid out automatically once your balance reaches ₹1,000 ($10).",
+    );
+  });
+
   it("prefers a new seller pause over a cached payable date", () => {
     renderPage({
       automatic_payout_hold: reserve,

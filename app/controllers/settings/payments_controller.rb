@@ -173,7 +173,16 @@ class Settings::PaymentsController < Settings::BaseController
       payout_preference_params = params.permit(:payouts_paused_by_user, :payout_threshold_cents, :payout_frequency, :disable_buyer_local_currency, :disable_buyer_currency_rounding)
       payout_threshold_cents = payout_preference_params[:payout_threshold_cents]
       if payout_threshold_cents.present? && payout_threshold_cents.to_i < current_seller.minimum_payout_threshold_cents
+        return redirect_with_error("Your payout threshold must be at least #{current_seller.formatted_payout_minimum(current_seller.minimum_payout_threshold_cents)}.") if current_seller.local_payout_minimum
         return redirect_with_error("Your payout threshold must be greater than the minimum payout amount")
+      end
+      if payout_threshold_cents.present? && current_seller.local_payout_minimum
+        # Storing today's USD value of a local minimum would hold the seller to it after the rate moves.
+        chosen = payout_threshold_cents.to_i > current_seller.minimum_payout_threshold_cents
+        payout_preference_params = payout_preference_params.merge(
+          payout_threshold_cents: (payout_threshold_cents if chosen),
+          payout_threshold_chosen_by_seller: chosen
+        )
       end
 
       # `update` saves the whole `flags` integer, and `current_seller` was loaded when this request
@@ -485,7 +494,7 @@ class Settings::PaymentsController < Settings::BaseController
 
       payout_threshold_cents = params.permit(:payout_threshold_cents)[:payout_threshold_cents]
       payout_threshold_cents.present? &&
-        payout_threshold_cents.to_i != current_seller.payout_threshold_cents.to_i
+        payout_threshold_cents.to_i != current_seller.effective_payout_threshold_cents.to_i
     end
 
     # The individual/business toggle is saved by an ordinary settings update, so flipping it in the

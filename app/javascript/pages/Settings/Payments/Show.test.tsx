@@ -472,6 +472,27 @@ describe("stale payout threshold below the platform minimum", () => {
     );
   });
 
+  it("shows a minimum in the seller's currency and does not send its USD value back", () => {
+    const local = {
+      payout_threshold_cents: 1000,
+      minimum_payout_threshold_cents: 1000,
+      formatted_minimum_payout_threshold: "₹1,000 ($10)",
+      payout_frequency_daily_supported: true,
+    };
+    mocks.usePage.mockReturnValue({ props: { ...pageProps(), ...local } });
+    render(<PaymentsPage />);
+
+    expect(screen.getAllByText(/₹1,000 \(\$10\)/u)).toHaveLength(2);
+
+    fireEvent.change(screen.getByLabelText("Schedule"), { target: { value: "daily" } });
+    save();
+
+    expect(mocks.put).toHaveBeenCalledWith(
+      "/settings_payments",
+      expect.objectContaining({ payout_frequency: "daily", payout_threshold_cents: null }),
+    );
+  });
+
   it("still flags a value the seller types below the minimum and blocks saving", () => {
     mocks.usePage.mockReturnValue({ props: { ...pageProps(), ...stale } });
     render(<PaymentsPage />);

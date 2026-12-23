@@ -583,6 +583,35 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         expect(user.reload.payout_threshold_cents).to eq(Payouts::MIN_AMOUNT_CENTS)
       end
 
+      context "with a local payout minimum" do
+        before do
+          Redis::Namespace.new(:currencies, redis: $redis).set("INR", "92.82")
+          user.alive_user_compliance_info&.mark_deleted!
+          create(:user_compliance_info_empty, user:, country: "India")
+          Feature.activate_user(:local_payout_minimums, user)
+        end
+
+        it "refuses a threshold below it and names it in the seller's currency" do
+          put :update, params: { payout_threshold_cents: 9_99 }
+
+          expect(session[:inertia_errors][:base]).to include("Your payout threshold must be at least ₹1,000 ($10).")
+        end
+
+        it "keeps the seller on the minimum, not its USD value today, when they save it" do
+          put :update, params: { payout_threshold_cents: 10_00 }
+          expect(user.reload.json_data["payout_threshold_cents"]).to be_nil
+
+          Redis::Namespace.new(:currencies, redis: $redis).set("INR", "120")
+          expect(User.find(user.id).minimum_payout_amount_cents).to eq(8_00)
+        end
+
+        it "stores a higher threshold as the seller's choice, including exactly $100" do
+          put :update, params: { payout_threshold_cents: 100_00 }
+
+          expect(User.find(user.id).minimum_payout_amount_cents).to eq(100_00)
+        end
+      end
+
       { "an array" => ["20000"], "a hash" => { "a" => "20000" } }.each do |label, value|
         it "ignores a payout threshold that arrives as #{label}" do
           put :update, params: { payout_threshold_cents: value }

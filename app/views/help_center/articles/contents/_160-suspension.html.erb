@@ -81,7 +81,7 @@
   <h4><b>What now? </b></h4>
   <p>If Stripe makes a final decision to reject your account, we will email you once to let you know. The decision is made by Stripe, not Gumroad, and it cannot be appealed or reversed. Buyers can no longer purchase your products, and you will not receive any further verification requests from us. Your <a href="https://gumroad.com/settings/payments">payments settings page</a> shows your account status and what will happen to your remaining balance:</p>
   <ul>
-    <li>If your balance is $1 or more, we pay it out to your bank account automatically on your next scheduled payout, even if it is below the usual $100 minimum.</li>
+    <li>If your balance is $1 or more, we pay it out to your bank account automatically on your next scheduled payout, <% if Feature.active?(:local_payout_minimums) %>even if it is below the usual minimum for your country.<% else %>even if it is below the usual $100 minimum.<% end %></li>
     <li>If Stripe has also disabled payouts on the account, Stripe holds the balance. If Stripe releases it, we pay it out to you automatically.</li>
     <li>If your balance is under $1, it is below the minimum our payout system can send, so we are unable to pay it out.</li>
   </ul>

@@ -11,7 +11,8 @@
     <li><a href="#schedule">Payout schedule</a></li>
     <ul>
       <li><a href="#payout-day">Your payout day</a></li>
-      <li><a href="#instant-payouts">Instant payouts</a></li>
+      <li><a href="#instant-payouts">Instant payouts</a></li><% if Feature.active?(:local_payout_minimums) %>
+      <li><a href="#payout-minimums">Payout minimums by country</a></li><% end %>
     </ul>
     <li><a href="#paypal-connect">Enable payments via PayPal</a></li>
     <li><a href="#review">The account review process</a></li>
@@ -402,7 +403,7 @@
       </tbody>
     </table>
   </div>
-  <p><b>Note:</b> Countries showing "(min X)" have a local minimum payout amount. The threshold for those countries is the larger of the standard $100 USD balance and that local minimum.</p>
+  <% if Feature.active?(:local_payout_minimums) %><p><b>Note:</b> Countries showing "(min X)" have a minimum set by our bank payout partner. Your minimum is never lower than that amount. See <a href="#payout-minimums">payout minimums by country</a> for the balance you need.</p><% else %><p><b>Note:</b> Countries showing "(min X)" have a local minimum payout amount. The threshold for those countries is the larger of the standard $100 USD balance and that local minimum.</p><% end %>
   <p>We can only pay out to a local bank account and in your local currency. We cannot pay you out in USD if it is not listed above as your country's payout currency. If you price a product in another currency, we calculate its USD price at the time of sale. If we hold your earnings in USD and pay you in another currency, Stripe converts the funds when we transfer them for payout. The exchange rate can change between the sale and the transfer. You can <a href="https://dashboard.stripe.com/currency_conversion">estimate the conversion on Stripe</a>.</p>
   <p>For prompt payouts, please ensure that you have the following for the country you select: </p>
   <ul>
@@ -418,7 +419,7 @@
   <p><i>Note:</i> PayPal does not allow accounts registered in some countries to <i>receive</i> money, even though we can offer PayPal there. Where we also do not support bank payouts — Zambia, Syria, Russia, Iraq and a number of others — there is currently no way for us to pay out to a creator in that country unless their PayPal account is registered elsewhere. We show a note on your <a href="https://gumroad.com/payouts">payouts</a> page and in your payout settings when this applies to your country, and if a payout is rejected for this reason we email you and stop retrying it, because the same rejection comes back every time. Your balance stays on your account. To get paid you need a PayPal account registered in a country PayPal can pay into, or a bank account if we pay out to banks in your country; see <a href="281-payout-delays">payout delays</a> for the full steps.</p>
   <h3 id="Stripe-verification-process-ZFq5c">Verification process</h3>
   <p>Our payment processor, Stripe, requires additional information to verify the identity of the account holder after a certain amount of time has passed and sales accrued. This is a standard practice in the financial industry and is part of their <a href="https://support.stripe.com/questions/know-your-customer-obligations">Know Your Customer (KYC) obligations</a>.</p>
-  <p><i>Note:</i> In rare cases, Stripe makes a final decision to reject an account. If that happens, we email you once to let you know, verification requests stop, and any remaining balance of $1 or more is paid out automatically even if it is below the usual $100 minimum, unless we are separately holding your balance for another reason, such as an open review of your account, suspected fraud, or misleading or deceptive marketing, in which case it stays held until that is resolved. Your <a href="https://gumroad.com/settings/payments">payments settings page</a> shows your account status. See <a href="160-suspension">this article</a> for details.</p>
+  <p><i>Note:</i> In rare cases, Stripe makes a final decision to reject an account. If that happens, we email you once to let you know, verification requests stop, and any remaining balance of $1 or more is paid out automatically <% if Feature.active?(:local_payout_minimums) %>even if it is below the usual minimum for your country, unless<% else %>even if it is below the usual $100 minimum, unless<% end %> we are separately holding your balance for another reason, such as an open review of your account, suspected fraud, or misleading or deceptive marketing, in which case it stays held until that is resolved. Your <a href="https://gumroad.com/settings/payments">payments settings page</a> shows your account status. See <a href="160-suspension">this article</a> for details.</p>
   <h3>ID verification</h3>
   <p>You can learn the correct documents needed for ID verification for your specific location <a href="https://docs.stripe.com/connect/handling-api-verification?country=CA&amp;document-type=identity#acceptable-verification-documents">here</a>. </p>
   <h4>Before you upload your ID</h4>
@@ -437,7 +438,7 @@
   <p>If you don't have your Social Security card, or if you believe you've entered the correct information but still receive an error, please contact the Social Security Administration. You can request a copy of your card or update your name here: https://www.ssa.gov/ssnumber/ </p>
   <h3 id="schedule">Payout schedule</h3>
   <div class="callout-red">
-    <p><b>⚠️ You need a minimum balance of $100 USD to receive a payout.</b> If your country shows a "(min X)" local minimum in the <a href="#bank-account">table above</a>, the minimum is the larger of $100 USD and that local minimum.</p>
+    <% if Feature.active?(:local_payout_minimums) %><p><b>⚠️ You need a minimum balance to receive a payout.</b> The amount depends on your country, and is $100 USD or less. See <a href="#payout-minimums">payout minimums by country</a>. Your <a href="https://gumroad.com/settings/payments">payment settings</a> also show yours.</p><% else %><p><b>⚠️ You need a minimum balance of $100 USD to receive a payout.</b> If your country shows a "(min X)" local minimum in the <a href="#bank-account">table above</a>, the minimum is the larger of $100 USD and that local minimum.</p><% end %>
   </div>
   <p>You can choose to get paid daily, weekly, monthly, or quarterly, and set your own payout threshold. Daily payouts are only available for US users with eligible bank accounts and at least 4 prior payouts. They ride the same rail as <a href="#instant-payouts">instant payouts</a>, so the 60-day account requirement described there applies to them as well. You can also pause and resume payouts anytime.</p>
   <p>Payouts include sales made through the previous Friday (UTC). On the weekly, monthly, and quarterly schedules, a sale has a minimum 7-day holding period in your Gumroad balance before it becomes eligible for payout. Daily and <a href="#instant-payouts">instant</a> payouts do not wait 7 days: they pay whatever balance Stripe has already made available to your account. A daily payout covers sales made through the previous day (UTC); an instant payout you trigger yourself can include sales from the same day.</p>
@@ -478,7 +479,7 @@
   <p>Creators from the US can get paid within minutes for amounts up to $10K and a 3% fee. Instant payouts are available only to creators from the US who have completed at least one payout and whose Stripe account has been processing with Gumroad for at least 60 days.</p>
   <p>If you also get paid through your own <a href="330-stripe-connect">connected Stripe account</a>, that account needs to have been connected for at least 60 days as well. Replacing a Stripe account you already had does not start those 60 days again, but connecting a rail for the first time does.</p>
   <p>If you are eligible for an instant payout, you will see the option to get paid instantly on your <a href="https://gumroad.com/payouts">Payouts dashboard</a>. </p>
-  <p>Instant payouts are not subject to the 7-day holding period that applies on the weekly, monthly, and quarterly <a href="#schedule">schedules</a>. What limits an instant payout is how much of your balance Stripe has already settled, so a recent sale can be included as soon as those funds are available. There is no $100 minimum on instant payouts: you can request one for any settled amount of $1 or more. The $100 minimum still applies to weekly, monthly, and quarterly payouts.</p>
+  <p>Instant payouts are not subject to the 7-day holding period that applies on the weekly, monthly, and quarterly <a href="#schedule">schedules</a>. What limits an instant payout is how much of your balance Stripe has already settled, so a recent sale can be included as soon as those funds are available. <% if Feature.active?(:local_payout_minimums) %>The <a href="#payout-minimums">usual minimum</a> does not apply to instant payouts: you can request one for any settled amount of $1 or more. It still applies to weekly, monthly, and quarterly payouts.<% else %>There is no $100 minimum on instant payouts: you can request one for any settled amount of $1 or more. The $100 minimum still applies to weekly, monthly, and quarterly payouts.<% end %></p>
   <p>Not all debit cards are eligible for instant payouts. If you connect a debit card and still see a message to connect a debit card to receive instant payouts, the card you connected is not eligible. You will need to try a different card. </p>
   <h3 id="paypal-connect">Enable payments via PayPal</h3>
   <p>If you have <a href="275-paypal-connect">connected your PayPal account</a> with Gumroad, proceeds from all sales via PayPal will be credited to your connected account at the time of sale, in the default currency of your PayPal account. This appears on your <a href="269-balance-page">Payouts page</a> as "PayPal Payouts".</p>
@@ -492,7 +493,27 @@
   <p>The review process can take 1-3 weeks depending on your sales and the data we can analyze. Typically, this means 3-4 sales with a balance over US$100; however, every account is unique so we thank you for your patience. </p>
   <p>While the review is open, the one thing you can do is connect your largest social account (the one with the most followers) in your <a href="https://gumroad.com/settings/social_connections">social connections settings</a>. A connected account gives the review more to go on. It is not identity verification, and it does not guarantee approval or a payout date.</p>
   <p>You cannot speed up the review process by purchasing your own product. Payment processors view purchasing your own products as fraudulent, and this can get you suspended or permanently banned. If you just want to test your product, please use the <a href="62-testing-a-purchase">test purchase feature</a>.</p>
-  <p>There can be other reasons for a payout delay that you can know more about here: <a href="281-payout-delays">Payout delays</a></p>
+  <p>There can be other reasons for a payout delay that you can know more about here: <a href="281-payout-delays">Payout delays</a></p><% if Feature.active?(:local_payout_minimums) %>
+  <h3 id="payout-minimums">Payout minimums by country</h3>
+  <p>The minimum is lower where incomes are lower, and lowest where we pay only through PayPal, because those payouts have no fixed cost. Each amount is set in the currency you are paid in. We hold most balances in USD, so we compare yours with the USD value of the minimum at the exchange rate on the day. If your country is not listed, the minimum is $100 USD.</p>
+  <div class="table-responsive">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Country</th>
+          <th>Minimum balance</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% Country::PayoutMinimum.by_country_name.each do |name, minimum, bank_minimum| %>
+          <tr>
+            <td><%= name %></td>
+            <td><%= minimum.formatted %><% if bank_minimum %> (<%= bank_minimum.formatted %> if you are paid to a bank account)<% end %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div><% end %>
 </div>
 <div>
   <h3>Related Articles</h3>

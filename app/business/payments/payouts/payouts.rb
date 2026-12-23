@@ -5,6 +5,8 @@ require "digest"
 class Payouts
   extend ActionView::Helpers::NumberHelper
 
+  # The standard minimum. With :local_payout_minimums on, Country::PayoutMinimum sets lower ones by
+  # country; read a seller's own from User#minimum_payout_amount_cents.
   MIN_AMOUNT_CENTS = 100_00
   # When Stripe permanently rejects a connected account, the seller can never
   # earn their way past the normal $100 minimum, so we release whatever balance
@@ -254,7 +256,7 @@ class Payouts
 
   def self.add_below_minimum_payout_note(user, payout_date, account_balance, minimum_payout_amount_cents = user.minimum_payout_amount_cents)
     current_balance = user.formatted_dollar_amount(account_balance)
-    minimum_balance = user.formatted_dollar_amount(minimum_payout_amount_cents)
+    minimum_balance = user.formatted_payout_minimum(minimum_payout_amount_cents)
     user.add_payout_note(content: "Your payout on #{payout_date} was skipped because your balance of #{current_balance} was below the #{minimum_balance} minimum. You'll be paid out automatically once your balance reaches #{minimum_balance}.")
   end
   private_class_method :add_below_minimum_payout_note

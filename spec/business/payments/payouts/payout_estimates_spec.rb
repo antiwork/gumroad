@@ -112,6 +112,20 @@ describe PayoutEstimates do
 
       expect(described_class.estimate_gumroad_held_stripe_cents(date)).to eq(150_00)
     end
+
+    it "applies each seller's country minimum once local minimums are on" do
+      Redis::Namespace.new(:currencies, redis: $redis).set("NGN", "1398")
+      { "Nigeria" => 30_00, "United States" => 40_00 }.each do |country, amount_cents|
+        small_seller = create(:compliant_user)
+        create(:user_compliance_info_empty, user: small_seller, country:)
+        create(:ach_account, user: small_seller, stripe_bank_account_id: "ba_#{country.parameterize}")
+        create(:balance, user: small_seller, date: date - 1, amount_cents:, merchant_account: gumroad_ma)
+      end
+      expect(described_class.estimate_gumroad_held_stripe_cents(date)).to eq(150_00)
+
+      Feature.activate(:local_payout_minimums)
+      expect(described_class.estimate_gumroad_held_stripe_cents(date)).to eq(180_00)
+    end
   end
 
   describe "split_gumroad_held_stripe_cents_by_weekday" do

@@ -41,6 +41,26 @@ describe("Payments Settings Scenario", type: :system, js: true) do
       expect(user.reload.payment_address).to eq("payouts@example.com")
     end
 
+    it "shows and enforces the minimum in the seller's payout currency once local minimums are on" do
+      Redis::Namespace.new(:currencies, redis: $redis).set("INR", "92.82")
+      user.update!(payment_address: "seller@example.com", payout_threshold_cents: 100_00)
+      create(:user_compliance_info, user:, country: "India", state: "Karnataka", zip_code: "560001")
+      Feature.activate_user(:local_payout_minimums, user)
+
+      visit settings_payments_path
+      expect(page).to have_field("Minimum payout threshold", with: "10")
+      expect(page).to have_text("once the minimum balance of ₹1,000 ($10) is reached.")
+      expect(page).to have_text("The minimum payout threshold for India is ₹1,000 ($10).")
+
+      fill_in "Minimum payout threshold", with: "5", fill_options: { clear: :backspace }
+      expect(page).to have_button("Update settings", disabled: true)
+
+      fill_in "Minimum payout threshold", with: "25", fill_options: { clear: :backspace }
+      click_on "Update settings"
+      expect(page).to have_alert(text: "Thanks! You're all set.")
+      expect(User.find(user.id).minimum_payout_amount_cents).to eq(25_00)
+    end
+
     it "renders Payments tab navigation" do
       visit settings_payments_path
 

@@ -300,8 +300,9 @@ class SettingsPresenter
       payouts_paused_by: seller.payouts_paused_by_source,
       account_status: account_status_details(payments_policy),
       payouts_paused_by_user: seller.payouts_paused_by_user?,
-      payout_threshold_cents: seller.payout_threshold_cents,
+      payout_threshold_cents: seller.effective_payout_threshold_cents,
       minimum_payout_threshold_cents: seller.minimum_payout_threshold_cents,
+      **(seller.local_payout_minimum ? { formatted_minimum_payout_threshold: seller.formatted_payout_minimum(seller.minimum_payout_threshold_cents) } : {}),
       # Name lookup must not go through `for_select` — that list omits Stripe-restricted
       # countries, but a seller already recorded there still needs their country named
       # in payout-threshold / PayPal-rail copy (not the "your country" fallback).
