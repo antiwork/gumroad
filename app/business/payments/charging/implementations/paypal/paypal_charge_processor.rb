@@ -1073,6 +1073,51 @@ class PaypalChargeProcessor
       end
 
       self.class.format_money_floored(amount_cents, merchant_account.currency)
+    rescue RefundOrderMismatch
+      raise unless amount_cents.to_i.positive? && merchant_account.currency.to_s.casecmp?("usd")
+      raise unless capture_id.present? && purchase.charge&.processor_transaction_id == capture_id
+
+      # The order builder divides integer cents by quantity. If it dropped a
+      # remainder, refunding the stored price could take money from another item.
+      quantity = purchase.quantity
+      price = self.class.price_cents(purchase)
+      raise unless quantity.to_i.positive? && (price % quantity).zero?
+
+      if purchase_unit
+        raise unless purchase_unit.amount&.currency_code.to_s.casecmp?("usd")
+        sku = purchase.link&.unique_permalink
+        raise if sku.blank?
+        matched = purchase_unit.items&.one? do |item|
+          item.sku == sku && item.quantity.to_i == quantity && item.unit_amount.currency_code.to_s.casecmp?("usd") &&
+            BigDecimal(item.unit_amount.value) * 100 * quantity == price
+        end
+        raise unless matched
+        raise if purchase_unit.payments.refunds&.any? { |refund| refund_counts_against_capture?(refund, capture_id) }
+
+        capture = purchase_unit.payments.captures.find { |c| c.id == capture_id }
+      else
+        raise unless self.class.order_not_found_response?(response)
+
+        capture = fetch_refund_capture!(paypal_rest_api, capture_id, merchant_account)
+        raise unless capture.supplementary_data&.related_ids&.order_id == purchase.paypal_order_id
+      end
+
+      # PayPal cannot tell us which purchase a direct refund covered.
+      raise ChargeProcessorUnavailableError, "PayPal has not confirmed the capture." if capture.status.blank? || capture.status == "PENDING"
+      raise unless capture.status == "COMPLETED" && capture.amount&.currency_code.to_s.casecmp?("usd")
+      raise unless BigDecimal(capture.amount.value) * 100 >= amount_cents
+
+      amount_cents
+    end
+
+    def fetch_refund_capture!(paypal_rest_api, capture_id, merchant_account)
+      response = paypal_rest_api.fetch_capture(capture_id:, merchant_account:)
+      raise RefundOrderMismatch, "PayPal could not find the capture." if response && self.class.order_not_found_response?(response)
+      unless response && paypal_rest_api.successful_response?(response) && response.result&.id == capture_id
+        raise ChargeProcessorUnavailableError, "PayPal could not load the capture for this refund."
+      end
+
+      response.result
     end
 
     def item_refund_cents_from_paypal(purchase_unit, purchase, amount_cents)
@@ -1134,15 +1179,16 @@ class PaypalChargeProcessor
       scale = paypal_cents_scale(capture.amount&.currency_code)
       captured = (BigDecimal(capture.amount.value) * scale).to_i
       refunded = (purchase_unit.payments.refunds || []).sum do |r|
-        next 0 unless refund_belongs_to_capture?(r, capture_id)
-        # A FAILED or CANCELLED refund never moved money, so it must not consume the
-        # capture's refundable balance — counting it would block a legitimate retry of
-        # that refund forever. Refunds without a status (older payloads) stay counted.
-        status = r.respond_to?(:status) ? r.status.to_s.upcase : ""
-        next 0 if %w[FAILED CANCELLED].include?(status)
+        next 0 unless refund_counts_against_capture?(r, capture_id)
         (BigDecimal(r.amount.value) * scale).to_i
       end
       captured - refunded
+    end
+
+    def refund_counts_against_capture?(refund, capture_id)
+      # Older payloads omit the status. Only ignore refunds that never moved money.
+      status = refund.respond_to?(:status) ? refund.status.to_s.upcase : ""
+      !%w[FAILED CANCELLED].include?(status) && refund_belongs_to_capture?(refund, capture_id)
     end
 
     # PayPal Orders v2 lists refunds at the purchase-unit level rather than nested under

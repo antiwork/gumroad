@@ -326,7 +326,9 @@ describe RefundPurchaseForFraudWorker do
         worker.jid = SecureRandom.hex(12)
         2.times { worker.perform(purchase.id, admin_user.id, false) }
 
-        expect(purchase.comments.with_type_note.sole.content).to include("could not match the order")
+        note = purchase.comments.with_type_note.sole.content
+        expect(note).to include("could not match the order")
+        expect(note).not_to include("PayPal refused")
         expect(purchase.reload.stripe_refunded?).to be(false)
       end
     end

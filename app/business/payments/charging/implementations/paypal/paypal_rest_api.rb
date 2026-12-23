@@ -78,6 +78,12 @@ class PaypalRestApi
     execute_with_token_check
   end
 
+  def fetch_capture(capture_id:, merchant_account:)
+    @request = new_request(path: "/v2/payments/captures/#{capture_id}", verb: "GET")
+    @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(merchant_account.charge_processor_merchant_id)
+    execute_with_token_check
+  end
+
   def capture(order_id:, billing_agreement_id:)
     @request = new_request(path: "/v2/checkout/orders/#{order_id}/capture", verb: "POST")
     @request.headers["PayPal-Request-Id"] = "capture-#{order_id}"
@@ -225,7 +231,7 @@ class PaypalRestApi
       response = execute_request
       if response.status_code == 401
         issue = PaypalChargeProcessor.paypal_rejection_issue(response)
-        if !@request.headers.key?("Paypal-Auth-Assertion") || %w[AUTHENTICATION_FAILURE INVALID_TOKEN].include?(issue) || response.result.try(:error) == "invalid_token"
+        if %w[AUTHENTICATION_FAILURE INVALID_TOKEN].include?(issue) || response.result.try(:error) == "invalid_token"
           PaypalPartnerRestCredentials.invalidate_if_current(@request.headers.fetch("Authorization"))
         end
       end

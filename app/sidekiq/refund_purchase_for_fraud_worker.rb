@@ -89,7 +89,7 @@ class RefundPurchaseForFraudWorker
 
         BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id) if block_job_id
         purchase.comments.create!(
-          content: "Fraud refund not made: PayPal refused it and it will not be retried. " \
+          content: "Gumroad could not issue this fraud refund and will not retry it. " \
                    "#{instruction} Reason: #{reason}",
           comment_type: Comment::COMMENT_TYPE_NOTE,
           author_id: admin_user_id,

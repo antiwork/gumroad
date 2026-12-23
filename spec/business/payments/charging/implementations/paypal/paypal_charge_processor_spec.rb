@@ -1787,8 +1787,8 @@ describe PaypalChargeProcessor, :vcr do
                           purchase:)
         end
 
-        [401, 503].each do |status|
-          it "waits for the order after HTTP #{status} before it saves or sends a shared refund" do
+        [[401, "AUTHENTICATION_FAILURE"], [401, "LOOKUP_FAILED"], [503, "LOOKUP_FAILED"]].each do |status, name|
+          it "waits for the order after HTTP #{status} #{name} before it saves or sends a shared refund" do
             account = gbp_merchant_account
             allow_any_instance_of(PaypalRestApi).to receive(:fetch_order).and_call_original
             credentials = PaypalPartnerRestCredentials
@@ -1798,7 +1798,7 @@ describe PaypalChargeProcessor, :vcr do
             http = instance_double(PayPal::PayPalHttpClient)
             allow(PayPal::PayPalHttpClient).to receive(:new).and_return(http)
             responses = [
-              OpenStruct.new(status_code: status, result: OpenStruct.new(name: "LOOKUP_FAILED")),
+              OpenStruct.new(status_code: status, result: OpenStruct.new(name:)),
               OpenStruct.new(status_code: 200, result: fake_order)
             ]
             headers = []
@@ -1822,7 +1822,7 @@ describe PaypalChargeProcessor, :vcr do
 
             expect(refund.call.id).to eq("REFUND_ID")
             expect(sent.sole).to include(amount: 10.59, request_id: "fraud-lookup")
-            expect(headers).to eq(["Bearer initial", status == 401 ? "Bearer fresh" : "Bearer initial"])
+            expect(headers).to eq(["Bearer initial", name == "AUTHENTICATION_FAILURE" ? "Bearer fresh" : "Bearer initial"])
           end
         end
 
@@ -1835,6 +1835,148 @@ describe PaypalChargeProcessor, :vcr do
 
           subject.refund!(capture_id, amount_cents: nil, merchant_account: gbp_merchant_account,
                                       paypal_order_purchase_unit_refund: true, purchase:, paypal_request_id: "fraud-sole")
+        end
+
+        context "with a known USD capture and no unique SKU" do
+          let(:account) { create(:merchant_account_paypal, currency: "usd") }
+
+          before do
+            allow(purchase).to receive_messages(charge: double(processor_transaction_id: capture_id), quantity: 1,
+                                                shipping_cents: 0, was_tax_excluded_from_price: false)
+            unit = fake_order.purchase_units.first
+            unit.items.first.sku = purchase.link.unique_permalink
+            unit.items.last.unit_amount.value = "13.46"
+            unit.items.each { |item| item.unit_amount.currency_code = "USD" }
+            unit.amount.currency_code = "USD"
+            unit.amount.value = "37.69"
+            unit.payments.captures.first.amount = unit.amount
+            unit.payments.captures.first.status = "COMPLETED"
+            unit.payments.refunds.clear
+          end
+
+          def refund_usd(amount_cents = 1427)
+            subject.refund!(capture_id, amount_cents:, merchant_account: account,
+                                        paypal_order_purchase_unit_refund: true, purchase:, paypal_request_id: "fraud-usd")
+          end
+
+          context "when PayPal no longer has the order" do
+            let(:http) { instance_double(PayPal::PayPalHttpClient) }
+            let(:capture) { fake_order.purchase_units.first.payments.captures.first }
+            let(:response) { OpenStruct.new(status_code: 200, result: capture) }
+
+            before do
+              capture.supplementary_data = OpenStruct.new(related_ids: OpenStruct.new(order_id: paypal_order_id))
+              missing = OpenStruct.new(status_code: 404, result: OpenStruct.new(name: "RESOURCE_NOT_FOUND"))
+              allow_any_instance_of(PaypalRestApi).to receive(:fetch_order).and_return(missing)
+              allow(PayPal::PayPalHttpClient).to receive(:new).and_return(http)
+              allow_any_instance_of(PaypalPartnerRestCredentials).to receive(:auth_token).and_return("Bearer test-token")
+              expect(http).to receive(:execute) do |request|
+                expect(request.verb).to eq("GET")
+                expect(request.path).to eq("/v2/payments/captures/#{capture_id}")
+                expect(request.headers.fetch("Paypal-Auth-Assertion")).to be_present
+                response
+              end
+            end
+
+            it "uses exact USD cents when PayPal confirms an untouched capture" do
+              expect_any_instance_of(PaypalRestApi).to receive(:refund)
+                .with(capture_id:, merchant_account: account, amount: 14.27, request_id: "fraud-usd")
+                .and_return(OpenStruct.new(status_code: 201, result: OpenStruct.new(id: "REFUND_ID", status: "COMPLETED")))
+
+              refund_usd
+            end
+
+            it "does not refund a capture for a different order" do
+              capture.supplementary_data.related_ids.order_id = "OTHER"
+              expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+
+              expect { refund_usd }.to raise_error(PaypalChargeProcessor::RefundOrderMismatch)
+            end
+
+            it "does not refund a shared capture twice after a direct PayPal refund" do
+              capture.status = "PARTIALLY_REFUNDED"
+              expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+
+              expect { refund_usd }.to raise_error(PaypalChargeProcessor::RefundOrderMismatch)
+            end
+
+            it "retries if PayPal cannot confirm the capture" do
+              response.status_code = 503
+              expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+
+              expect { refund_usd }.to raise_error(ChargeProcessorUnavailableError)
+            end
+
+            it "does not use USD when the capture shows a different currency" do
+              capture.amount.currency_code = "GBP"
+              expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+
+              expect { refund_usd }.to raise_error(PaypalChargeProcessor::RefundOrderMismatch)
+            end
+          end
+
+          it "uses the confirmed price when two paid items match and no prior refund exists" do
+            expect_any_instance_of(PaypalRestApi).to receive(:refund)
+              .with(capture_id:, merchant_account: account, amount: 14.27, request_id: "fraud-usd")
+              .and_return(OpenStruct.new(status_code: 201, result: OpenStruct.new(id: "REFUND_ID", status: "COMPLETED")))
+
+            refund_usd
+          end
+
+          it "does not use a different product at the same price" do
+            fake_order.purchase_units.first.items.each { |item| item.sku = "another-product" }
+            expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+
+            expect { refund_usd }.to raise_error(PaypalChargeProcessor::RefundOrderMismatch)
+          end
+
+          it "does not choose between identical paid lines" do
+            fake_order.purchase_units.first.items.first.unit_amount.value = "13.46"
+            expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+
+            expect { refund_usd }.to raise_error(PaypalChargeProcessor::RefundOrderMismatch)
+          end
+
+          it "does not override a different capture on an available order" do
+            fake_order.purchase_units.first.payments.captures.first.id = "OTHER"
+            expect_any_instance_of(PaypalRestApi).not_to receive(:fetch_capture)
+            expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+
+            expect { refund_usd }.to raise_error(PaypalChargeProcessor::RefundOrderMismatch)
+          end
+
+          it "ignores previous attempts that did not move money" do
+            fake_order.purchase_units.first.payments.refunds = %w[FAILED CANCELLED].map { |status| OpenStruct.new(status:) }
+            expect_any_instance_of(PaypalRestApi).to receive(:refund)
+              .with(capture_id:, merchant_account: account, amount: 14.27, request_id: "fraud-usd")
+              .and_return(OpenStruct.new(status_code: 201, result: OpenStruct.new(id: "REFUND_ID", status: "COMPLETED")))
+
+            refund_usd
+          end
+
+          it "does not guess which of two items received the previous refund" do
+            fake_order.purchase_units.first.payments.refunds << OpenStruct.new(amount: OpenStruct.new(value: "14.27", currency_code: "USD"))
+            expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+
+            expect { refund_usd }.to raise_error(PaypalChargeProcessor::RefundOrderMismatch)
+          end
+
+          it "does not take the rounding difference from another purchase" do
+            allow(purchase).to receive_messages(price_cents: 1001, quantity: 3, total_transaction_cents: 1001)
+            item = fake_order.purchase_units.first.items.last
+            item.quantity = 3
+            item.unit_amount.value = "3.33"
+            expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+
+            expect { refund_usd(1001) }.to raise_error(PaypalChargeProcessor::RefundOrderMismatch)
+          end
+
+          it "does not use local cents when neither paid line matches the purchase price" do
+            fake_order.purchase_units.first.items.last.unit_amount.value = "12.00"
+            expect_any_instance_of(PaypalRestApi).not_to receive(:refund)
+
+            expect { refund_usd }.to raise_error(PaypalChargeProcessor::RefundOrderMismatch)
+          end
         end
 
         it "does not send an estimated refund when two paid lines match a fraud refund" do
