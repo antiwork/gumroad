@@ -1777,7 +1777,11 @@ const useStripePaymentRequest = (disabled: boolean) => {
       dispatch({ type: "set-value", ...getAddress(e.shippingAddress) });
       setShippingAddressChangeEvent(e);
     });
-    paymentRequest.on("cancel", () => dispatch({ type: "cancel" }));
+    paymentRequest.on("cancel", () => {
+      // Apple Pay throws if a closed sheet gets an answer, so a quote that loads later must not send one.
+      setShippingAddressChangeEvent(null);
+      dispatch({ type: "cancel" });
+    });
     paymentRequest.on("paymentmethod", (e) =>
       (async () => {
         const state = stateRef.current;
@@ -1858,6 +1862,11 @@ const useStripePaymentRequest = (disabled: boolean) => {
   React.useEffect(() => {
     if (!paymentRequest) return;
     if (shippingAddressChangeEvent) {
+      // Checkout clears a country the cart can't ship to and never requests a quote for it, so waiting
+      // would leave the sheet unanswered until Stripe's 30-second limit.
+      const awaitingQuote =
+        state.country !== "" && (state.surcharges.type === "pending" || state.surcharges.type === "loading");
+      if (awaitingQuote) return;
       shippingAddressChangeEvent.updateWith(
         state.surcharges.type === "loaded"
           ? {
