@@ -316,6 +316,22 @@ describe ProfileSectionsPresenter do
     end
   end
 
+  describe "limited product inventory on grid cards" do
+    let!(:limited_product) { create(:product, user: seller, tags:, name: "Limited Product", max_purchase_count: 1) }
+    let(:products_section) { create(:seller_profile_products_section, seller:, header: "Section!", shown_products: (products + [limited_product]).map(&:id)) }
+
+    before { Link.import(force: true, refresh: true) }
+
+    it "includes the remaining count and sales-limited flag on the product card" do
+      result = subject.props(request:, pundit_user:, seller_custom_domain_url: nil)
+      product_section = result[:sections].find { _1[:type] == "SellerProfileProductsSection" }
+      card = product_section[:search_results][:products].find { _1[:id] == limited_product.external_id }
+
+      expect(card[:quantity_remaining]).to eq(1)
+      expect(card[:is_sales_limited]).to eq(true)
+    end
+  end
+
   describe "sold-out product filtering" do
     let!(:sold_out_product) { create(:product, user: seller, tags:, name: "Sold Out Product", hide_sold_out_variants: true, max_purchase_count: 0) }
     let!(:in_stock_product) { create(:product, user: seller, tags:, name: "In Stock Product", hide_sold_out_variants: true, max_purchase_count: 5) }
@@ -438,8 +454,7 @@ describe ProfileSectionsPresenter do
         recommended_by: nil,
         target: Product::Layout::PROFILE,
         show_seller: false,
-        compute_description: false,
-        compute_inventory: false
+        compute_description: false
       ).and_call_original
 
       expect(ProductPresenter).to receive(:card_for_web).with(
@@ -448,8 +463,7 @@ describe ProfileSectionsPresenter do
         recommended_by: nil,
         target: Product::Layout::PROFILE,
         show_seller: false,
-        compute_description: false,
-        compute_inventory: false
+        compute_description: false
       ).and_call_original
 
       subject.props(request:, pundit_user:, seller_custom_domain_url: nil)

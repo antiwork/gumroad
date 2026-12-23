@@ -312,7 +312,7 @@ class ProfileSectionsPresenter
     def card_for_profile(product:, request:, recommended_by:)
       @profile_cards ||= {}
       card = @profile_cards[[product.id, recommended_by]] ||=
-        ProductPresenter.card_for_web(product:, request:, recommended_by:, target: Product::Layout::PROFILE, show_seller: false, compute_description: false, compute_inventory: false)
+        ProductPresenter.card_for_web(product:, request:, recommended_by:, target: Product::Layout::PROFILE, show_seller: false, compute_description: false)
       card.deep_dup
     end
 
