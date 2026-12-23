@@ -411,6 +411,15 @@ describe UrlRedirectsController, inertia: true do
           end
         end
 
+        it "shows the original content when the purchase was made before the product became a bundle" do
+          purchase.create_artifacts_and_send_receipt!
+          purchase.update_columns(created_at: 1.year.ago)
+
+          get :download_page, params: { id: purchase.url_redirect.token }
+
+          expect(response).to be_successful
+        end
+
         context "when the bundle has no member purchases" do
           before do
             purchase.product_purchases.each(&:destroy!)

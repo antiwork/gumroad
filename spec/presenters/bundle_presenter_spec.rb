@@ -151,6 +151,46 @@ describe BundlePresenter do
       expect(props[:has_outdated_purchases]).to be_in([true, false])
       expect(props).not_to include(:currency_type, :thumbnail, :taxonomies, :refund_policies)
     end
+
+    it "still offers earlier buyers when the bundle purchases are current" do
+      create(:purchase, link: bundle, created_at: 1.year.ago)
+      create(:purchase, link: bundle, is_bundle_purchase: true)
+      bundle.update!(has_outdated_purchases: false)
+
+      expect(described_class.new(bundle:).edit_content_props).to include(has_outdated_purchases: true, has_bundle_purchases: false, has_pre_bundle_purchases: true)
+    end
+
+    context "when the bundle is flagged as having outdated purchases" do
+      before { bundle.update!(has_outdated_purchases: true) }
+
+      it "offers the update for earlier customers when only purchases from before the bundle exist" do
+        create(:purchase, link: bundle, created_at: 1.year.ago)
+
+        expect(described_class.new(bundle:).edit_content_props).to include(has_outdated_purchases: true, has_bundle_purchases: false, has_pre_bundle_purchases: true)
+      end
+
+      it "offers the update without earlier customers when every purchase is a bundle purchase" do
+        create(:purchase, link: bundle, is_bundle_purchase: true)
+
+        expect(described_class.new(bundle:).edit_content_props).to include(has_outdated_purchases: true, has_bundle_purchases: true, has_pre_bundle_purchases: false)
+      end
+
+      it "reports both kinds of customers" do
+        create(:purchase, link: bundle, is_bundle_purchase: true)
+        create(:purchase, link: bundle, created_at: 1.year.ago)
+
+        expect(described_class.new(bundle:).edit_content_props).to include(has_outdated_purchases: true, has_bundle_purchases: true, has_pre_bundle_purchases: true)
+      end
+
+      it "does not count refunded purchases, recurring charges or a new sale that is not flagged yet" do
+        create(:refunded_purchase, link: bundle, created_at: 1.year.ago)
+        recurring_charge = create(:purchase, link: bundle, created_at: 1.year.ago)
+        recurring_charge.update_columns(subscription_id: create(:subscription, link: bundle).id)
+        create(:purchase, link: bundle, created_at: 1.day.from_now)
+
+        expect(described_class.new(bundle:).edit_content_props).to include(has_outdated_purchases: false, has_bundle_purchases: false, has_pre_bundle_purchases: false)
+      end
+    end
   end
 
   describe "#edit_share_props" do

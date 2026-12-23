@@ -31,9 +31,14 @@ class BundlePresenter
   end
 
   def edit_content_props
+    # The stored flag can predate the first purchase the update can reach, so check for one here too.
+    has_bundle_purchases = bundle.has_outdated_purchases? && bundle.updatable_bundle_purchases.exists?
+    has_pre_bundle_purchases = bundle.is_bundle? && bundle.pre_bundle_purchases.exists?
     shared_props.merge(
       products_count: bundle.user.products.alive.not_archived.not_is_recurring_billing.not_is_bundle.not_call.count,
-      has_outdated_purchases: bundle.has_outdated_purchases,
+      has_outdated_purchases: has_bundle_purchases || has_pre_bundle_purchases,
+      has_bundle_purchases:,
+      has_pre_bundle_purchases:,
     )
   end
 

@@ -540,6 +540,8 @@ class UrlRedirectsController < ApplicationController
       # account that never existed. Every other guest purchase renders `/d/<token>` directly; the
       # bundle's own download page lists the members instead (gumroad-private#1720).
       return if purchase.purchaser_id.nil?
+      # This buyer paid for the original content, which is on this page and not on a member purchase.
+      return if purchase.made_before_bundle?
       # The library filters by `bundle_id`, which only the member purchases carry, so a bundle
       # whose members can't render there would land the buyer on an empty filtered library. Let
       # the download page render the bundle's own content instead — LibraryPresenter shows the

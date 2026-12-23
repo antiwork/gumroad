@@ -394,6 +394,12 @@ describe Charge::Chargeable do
         expect(chargeable.unbundled_purchases.first.link).to eq(bundled_product_one.product)
         expect(chargeable.unbundled_purchases.second.link).to eq(bundled_product_two.product)
       end
+
+      it "also returns the original purchase when it was made before the product became a bundle" do
+        chargeable.update_columns(created_at: 1.year.ago)
+
+        expect(chargeable.unbundled_purchases).to eq([chargeable, *chargeable.product_purchases])
+      end
     end
 
     context "when the bundle purchase has no live member purchases" do

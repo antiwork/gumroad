@@ -59,8 +59,8 @@ export const BundleConversionNotice = () => {
             <li>You'll select the products to include in your new bundle.</li>
             <li>After you save your product, new customers will get access to the selected products.</li>
             <li>
-              Your previous customers will retain access to the original content. They will not have access to the new
-              content.
+              Your earlier customers will keep access to the original content. They will not get the new products unless
+              you choose to give them access later.
             </li>
             <li>All your sales data will remain intact.</li>
           </ol>

@@ -26,8 +26,6 @@ class Bundle::UpdateProductsService
       end
     end
 
-    update_has_outdated_purchases if products_to_process.present?
-
     products_to_process.each do |new_bundle_product|
       product = Link.find_by_external_id!(new_bundle_product[:product_id])
       variant = BaseVariant.find_by_external_id(new_bundle_product[:variant_id])
@@ -40,6 +38,7 @@ class Bundle::UpdateProductsService
       )
     end
 
+    update_has_outdated_purchases if products_to_process.present?
     @bundle.save!
     @bundle
   end
@@ -48,6 +47,6 @@ class Bundle::UpdateProductsService
     def update_has_outdated_purchases
       return if @bundle.has_outdated_purchases?
 
-      @bundle.has_outdated_purchases = true if @bundle.successful_sales_count > 0
+      @bundle.has_outdated_purchases = true if @bundle.updatable_bundle_purchases.exists?
     end
 end

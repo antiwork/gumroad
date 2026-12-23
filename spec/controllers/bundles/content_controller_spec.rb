@@ -30,7 +30,7 @@ describe Bundles::ContentController, inertia: true do
   describe "PUT update" do
     let(:product) { create(:product, user: seller) }
     let(:versioned_product) { create(:product_with_digital_versions, user: seller) }
-    let!(:purchase) { create(:purchase, link: bundle) }
+    let!(:purchase) { create(:purchase, link: bundle, is_bundle_purchase: true) }
 
     it_behaves_like "authorize called for action", :put, :update do
       let(:policy_klass) { LinkPolicy }
@@ -259,7 +259,28 @@ describe Bundles::ContentController, inertia: true do
       expect(bundle.reload.has_outdated_purchases).to be(false)
       expect(response).to redirect_to(edit_bundle_content_path(bundle.external_id))
       expect(flash[:notice]).to eq("Queued an update to the content of all outdated purchases.")
-      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id)
+      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, false)
+    end
+
+    it "lets the seller include earlier buyers after a normal update" do
+      create(:purchase, link: bundle, created_at: 1.year.ago)
+      bundle.update!(has_outdated_purchases: false)
+
+      put :update_purchases_content, params: { bundle_id: bundle.external_id, include_pre_bundle_purchases: true }
+
+      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, true)
+    end
+
+    it "does not treat an unknown option as consent" do
+      bundle.update!(has_outdated_purchases: true)
+      put :update_purchases_content, params: { bundle_id: bundle.external_id, include_pre_bundle_purchases: "no" }
+      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, false)
+    end
+
+    it "includes customers from before the bundle when the seller chooses to" do
+      bundle.update!(has_outdated_purchases: true)
+      put :update_purchases_content, params: { bundle_id: bundle.external_id, include_pre_bundle_purchases: true }
+      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, true)
     end
   end
 end

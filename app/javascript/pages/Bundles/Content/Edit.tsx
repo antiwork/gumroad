@@ -37,6 +37,8 @@ type ContentPageProps = {
   unique_permalink: string;
   products_count: number;
   has_outdated_purchases: boolean;
+  has_bundle_purchases: boolean;
+  has_pre_bundle_purchases: boolean;
   search_data?: {
     products: BundleProduct[];
     has_more: boolean;
@@ -60,6 +62,8 @@ export default function BundlesContentEdit() {
     unique_permalink,
     products_count,
     has_outdated_purchases,
+    has_bundle_purchases,
+    has_pre_bundle_purchases,
     search_data: initialSearchData,
   } = props;
 
@@ -227,7 +231,13 @@ export default function BundlesContentEdit() {
     >
       <form onSubmit={(evt) => evt.preventDefault()} ref={formRef}>
         <section className="grid gap-8 p-4! md:p-8!">
-          {has_outdated_purchases ? <BundleContentUpdatedStatus id={id} /> : null}
+          {has_outdated_purchases ? (
+            <BundleContentUpdatedStatus
+              id={id}
+              hasBundlePurchases={has_bundle_purchases}
+              hasPreBundlePurchases={has_pre_bundle_purchases}
+            />
+          ) : null}
           {isSelecting ? (
             <>
               <header

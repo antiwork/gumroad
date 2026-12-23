@@ -998,6 +998,12 @@ class Purchase < ApplicationRecord
       .not_is_archived_original_subscription_purchase
       .not_is_access_revoked
   }
+  # A bundle purchase whose buyer paid for the product's original content, before it held other products.
+  # Purchases store whole seconds and bundle products store fractions, so a purchase from the same
+  # second as the first bundle product counts as a bundle sale.
+  scope :made_before_bundle, -> {
+    is_bundle_purchase.where("purchases.created_at + INTERVAL 1 SECOND <= (SELECT MIN(bundle_products.created_at) FROM bundle_products WHERE bundle_products.bundle_id = purchases.link_id)")
+  }
   scope :for_library, -> { granting_access.not_is_gift_sender_purchase }
   # The rows the buyer's library can actually render. LibraryPresenter loads exactly this set, so
   # anything excluded here has no card there and cannot stand in for a bundle it belongs to.
@@ -2500,6 +2506,13 @@ class Purchase < ApplicationRecord
     end
 
     giftee_purchase.save!
+  end
+
+  def made_before_bundle?
+    return false unless is_bundle_purchase?
+
+    first_product_added_at = link.bundle_products.minimum(:created_at)
+    first_product_added_at.present? && created_at < first_product_added_at.change(usec: 0)
   end
 
   def mark_product_purchases_as_refunded!(is_partially_refunded:)

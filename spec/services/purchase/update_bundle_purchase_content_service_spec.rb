@@ -19,6 +19,12 @@ describe Purchase::UpdateBundlePurchaseContentService do
       outdated_purchase.product_purchases.last.destroy!
     end
 
+    it "checks access again before adding products" do
+      Purchase.find(outdated_purchase.id).update!(is_access_revoked: true)
+
+      expect { described_class.new(outdated_purchase).perform }.not_to change { outdated_purchase.product_purchases.reload.count }
+    end
+
     it "creates purchases for missing bundle products" do
       expect(Purchase::CreateBundleProductPurchaseService).to receive(:new).with(outdated_purchase, versioned_bundle_product).and_call_original
       expect(Purchase::CreateBundleProductPurchaseService).to_not receive(:new).with(outdated_purchase, bundle_product)

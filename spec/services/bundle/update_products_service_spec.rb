@@ -57,5 +57,37 @@ describe Bundle::UpdateProductsService do
       expect(deleted_bundle_product.position).to eq(0)
       expect(bundle.reload.bundle_products.alive.pluck(:product_id)).to contain_exactly(replacement_product.id)
     end
+
+    describe "flagging outdated purchases", :sidekiq_inline, :elasticsearch_wait_for_refresh do
+      let(:products) { [{ product_id: replacement_product.external_id, quantity: 1, position: 0 }] }
+
+      it "flags the bundle when a bundle purchase can be updated" do
+        create(:purchase, link: bundle, is_bundle_purchase: true)
+
+        described_class.new(bundle:, products:).perform
+
+        expect(bundle.reload.has_outdated_purchases).to eq(true)
+      end
+
+      it "offers only the earlier buyers after conversion and a new bundle sale" do
+        create(:purchase, link: bundle, created_at: 1.year.ago)
+
+        described_class.new(bundle:, products:).perform
+        sale = create(:purchase, link: bundle, is_bundle_purchase: true)
+        sale.create_artifacts_and_send_receipt!
+
+        expect(sale.product_purchases.pluck(:link_id)).to eq([replacement_product.id])
+        expect(BundlePresenter.new(bundle: bundle.reload).edit_content_props)
+          .to include(has_outdated_purchases: true, has_bundle_purchases: false, has_pre_bundle_purchases: true)
+      end
+
+      it "does not flag the bundle when its only bundle purchase was refunded" do
+        create(:refunded_purchase, link: bundle, is_bundle_purchase: true)
+
+        described_class.new(bundle:, products:).perform
+
+        expect(bundle.reload.has_outdated_purchases).to eq(false)
+      end
+    end
   end
 end
