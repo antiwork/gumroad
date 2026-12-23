@@ -11,6 +11,7 @@ module Payment::FailureReason
   DESTINATION_CURRENCY_MISMATCH = "destination_currency_mismatch"
   BELOW_STRIPE_PAYOUT_MINIMUM = "below_stripe_payout_minimum"
   STRIPE_INTERVENTION_REQUIRED = "stripe_intervention_required"
+  ABOVE_STRIPE_PAYOUT_MAXIMUM = "above_stripe_payout_maximum"
   PROCESSOR_RATE_LIMITED = "processor_rate_limited"
   PROCESSOR_UNAVAILABLE = "processor_unavailable"
   # Search found no MassPay on PayPal. Distinct from PROCESSOR_UNAVAILABLE (the POST never left
@@ -407,6 +408,10 @@ module Payment::FailureReason
     "below_stripe_payout_minimum" => {
       reason: "the payout amount was below the minimum amount the payout processor can send in your bank account's currency",
       solution: "No action needed — the balance will roll into your next payout once it grows past the minimum",
+    },
+    "above_stripe_payout_maximum" => {
+      reason: "the payout amount was above the maximum the payout processor can send in a single payout in your bank account's currency",
+      solution: "No action needed in your payout settings — your balance is safe and stays in your account; Gumroad is looking into how to pay out balances above this limit",
     },
     "stripe_intervention_required" => {
       reason: "the payout processor requires additional verification before it can send payouts to this account",
