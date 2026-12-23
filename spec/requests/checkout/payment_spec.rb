@@ -35,6 +35,24 @@ describe "Checkout payment", :js, type: :system do
     expect(page).to_not have_field("PayPal", type: "radio")
   end
 
+  it "lets the buyer retry with Pay after the price quote fails, then complete the purchase" do
+    quote_fails = true
+    allow_any_instance_of(CustomerSurchargeController).to receive(:calculate_all).and_wrap_original do |original, *|
+      quote_fails ? original.receiver.head(:internal_server_error) : original.call
+    end
+    visit @product.long_url
+    add_to_cart(@product)
+    expect(page).to have_alert(text: "Sorry, something went wrong. Please try again.")
+    expect(page).to_not have_text("Total US$10", normalize_ws: true)
+
+    quote_fails = false
+    click_on "Pay"
+    expect(page).to have_text("Total US$10", normalize_ws: true)
+    expect(@product.sales.count).to eq(0)
+
+    check_out(@product)
+  end
+
   context "email typo suggestions" do
     it "disables the payment button until typo suggestion is resolved" do
       visit @product.long_url

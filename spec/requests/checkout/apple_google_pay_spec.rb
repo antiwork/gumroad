@@ -75,6 +75,10 @@ describe "Checkout with Payment Request API", :js, type: :system do
                 },
                 pay: function(event) {
                   pr.emit('paymentmethod', Object.assign({ complete: function() {} }, event));
+                },
+                close: function() {
+                  window.paymentSheet = null;
+                  pr.emit('cancel');
                 }
               };
             };
@@ -326,6 +330,29 @@ describe "Checkout with Payment Request API", :js, type: :system do
       expect(change_shipping_address(uk_address)).to eq(uk_answer)
 
       expect(page.evaluate_script("window.paymentSheet.answers.length")).to eq(2)
+    end
+
+    it "lets the buyer retry with Pay after the shipping quote fails" do
+      quote_fails = false
+      allow_any_instance_of(CustomerSurchargeController).to receive(:calculate_all).and_wrap_original do |original, *|
+        quote_fails ? original.receiver.head(:internal_server_error) : original.call
+      end
+      inject_payment_request_mock(apple_pay: true, open_sheet: true)
+      open_payment_sheet("Apple Pay")
+
+      quote_fails = true
+      expect(change_shipping_address(uk_address)).to eq("status" => "invalid_shipping_address")
+      page.execute_script("window.paymentSheet.close()")
+      expect(page).to have_alert(text: "Sorry, something went wrong. Please try again.")
+
+      quote_fails = false
+      click_on "Pay"
+      expect(page).to have_text("Total US$35", normalize_ws: true)
+      expect(page.evaluate_script("window.paymentSheet")).to be_nil
+
+      click_on "Pay"
+      expect(page).to have_button("Processing...", disabled: true)
+      expect(change_shipping_address(uk_address)).to eq(uk_answer)
     end
 
     it "charges the shipping cost of the new country and saves the address" do

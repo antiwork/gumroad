@@ -1324,7 +1324,8 @@ const CreditCardPayButtonContent = ({
       <Button
         color="primary"
         onClick={() => {
-          onPayClick?.();
+          // Without a quote this click only requests a new one, so it must not open a wallet sheet.
+          if (state.surcharges.type === "loaded") onPayClick?.();
           dispatch({ type: "offer" });
         }}
         disabled={disabled || isSubmitDisabled(state)}
