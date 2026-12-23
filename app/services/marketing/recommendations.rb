@@ -16,8 +16,16 @@ class Marketing::Recommendations
 
   # Opens a new post on a channel whose last one is finished. Reading the card never does
   # this: a finished post replaced by a fresh draft on reload invites a duplicate.
-  def start(channel)
-    action_for(channel, start_new: true)
+  # `previous_id` is the finished action the seller decided on; a newer one refuses the start,
+  # since another tab may already have posted. The lock makes that check and the new row one step.
+  def start(channel, previous_id: nil)
+    product.with_lock do
+      if previous_id && Marketing::Action.latest_for(user: seller, link: product, channel:)&.external_id != previous_id
+        raise Marketing::Action::ConfirmationChanged, "There is a newer post on this channel. Check it before you post again."
+      end
+
+      action_for(channel, start_new: true)
+    end
     entry_for(channel)
   end
 

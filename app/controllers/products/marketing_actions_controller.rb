@@ -28,7 +28,8 @@ class Products::MarketingActionsController < Sellers::BaseController
       return render json: { success: false, error: "This channel is coming soon." }, status: :unprocessable_entity
     end
 
-    render json: { channel: Marketing::Recommendations.new(product: @product, seller: current_seller).start(channel) }
+    recommendations = Marketing::Recommendations.new(product: @product, seller: current_seller)
+    render json: { channel: recommendations.start(channel, previous_id: params[:previous_action_id].to_s) }
   end
 
   def show

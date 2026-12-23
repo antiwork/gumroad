@@ -153,12 +153,22 @@ describe Products::MarketingActionsController do
     it "starts a new post once the last one is finished" do
       action.update!(status: "posted")
 
-      post :create, params: { product_id: product.unique_permalink, channel: "x" }, as: :json
+      post :create, params: { product_id: product.unique_permalink, channel: "x", previous_action_id: action.external_id }, as: :json
 
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["channel"]).to include("channel" => "x", "connected" => true)
       expect(response.parsed_body.dig("channel", "action")).to include("status" => "recommended", "copy" => "Original")
       expect(response.parsed_body.dig("channel", "action", "id")).not_to eq(action.external_id)
+    end
+
+    it "refuses to start another post without the id of the one it follows" do
+      action.update!(status: "posted")
+
+      expect do
+        post :create, params: { product_id: product.unique_permalink, channel: "x" }, as: :json
+      end.not_to change { Marketing::Action.count }
+
+      expect(response).to have_http_status(:unprocessable_entity)
     end
 
     ["instagram", "email", "unknown", nil].each do |channel|

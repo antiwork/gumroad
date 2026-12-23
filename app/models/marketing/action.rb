@@ -80,10 +80,12 @@ class Marketing::Action < ApplicationRecord
     end
   end
 
-  # Finished actions included: what the seller last did on this channel. A cancelled one never
-  # went out, so the result before it still stands.
+  # What the seller last did on this channel, finished or not. A cancelled action never went
+  # out, and an untouched draft may be left from a request the seller never saw answered, so
+  # neither hides the result before it.
   def self.latest_for(user:, link:, channel:)
-    where(user:, link:, channel:).where.not(status: "cancelled").order(:id).last
+    actions = where(user:, link:, channel:).where.not(status: "cancelled").order(:id)
+    actions.where.not(status: "recommended").last || actions.last
   end
 
   # A new connection replaces the one that produced the reason.

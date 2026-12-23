@@ -90,12 +90,12 @@ export const fetchMarketingRecommendations = async (productId: string, channel?:
 };
 
 // Opens a new post on a channel whose last post is finished.
-export const startMarketingAction = async (productId: string, channel: string) => {
+export const startMarketingAction = async (productId: string, channel: string, previousActionId: string) => {
   const response = await request({
     url: Routes.product_marketing_actions_path(productId, "json"),
     method: "POST",
     accept: "json",
-    data: { channel },
+    data: { channel, previous_action_id: previousActionId },
   });
   return parse(response, (json) => cast<{ channel: MarketingChannel }>(json)).then((r) => r.channel);
 };

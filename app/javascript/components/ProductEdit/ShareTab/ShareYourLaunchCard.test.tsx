@@ -9,7 +9,7 @@ import { ResponseError } from "$app/utils/request";
 import { ShareYourLaunchCard } from "$app/components/ProductEdit/ShareTab/ShareYourLaunchCard";
 
 const fetchMarketingRecommendations = vi.fn<(id: string, channel?: string) => Promise<MarketingChannel[]>>();
-const startMarketingAction = vi.fn<(id: string, channel: string) => Promise<MarketingChannel>>();
+const startMarketingAction = vi.fn<(id: string, channel: string, previousId: string) => Promise<MarketingChannel>>();
 const approveMarketingAction =
   vi.fn<(id: string, actionId: string, token: string, copy?: string) => Promise<MarketingAction>>();
 const executeMarketingAction =
@@ -17,7 +17,8 @@ const executeMarketingAction =
 const cancelMarketingAction = vi.fn<(id: string, actionId: string) => Promise<MarketingAction>>();
 vi.mock("$app/data/marketing_actions", () => ({
   fetchMarketingRecommendations: (id: string, channel?: string) => fetchMarketingRecommendations(id, channel),
-  startMarketingAction: (id: string, channel: string) => startMarketingAction(id, channel),
+  startMarketingAction: (id: string, channel: string, previousId: string) =>
+    startMarketingAction(id, channel, previousId),
   approveMarketingAction: (id: string, actionId: string, token: string, copy?: string) =>
     approveMarketingAction(id, actionId, token, copy),
   executeMarketingAction: (id: string, actionId: string, token: string) => executeMarketingAction(id, actionId, token),
@@ -260,6 +261,7 @@ describe("ShareYourLaunchCard", () => {
 
     await waitFor(() => expect(executeMarketingAction).toHaveBeenCalledWith("abc", "next", "next-token"));
     expect(startMarketingAction).toHaveBeenCalledTimes(1);
+    expect(startMarketingAction).toHaveBeenCalledWith("abc", "instagram", "act1");
   });
 
   it("does not send another post when its image or account differs from the reviewed one", async () => {
@@ -276,6 +278,24 @@ describe("ShareYourLaunchCard", () => {
     expect(approveMarketingAction).not.toHaveBeenCalled();
     expect(await screen.findByText("Posted from @edgar")).toBeDefined();
     expect(showAlert).toHaveBeenCalledWith("The post changed. Review it and confirm again.", "error");
+  });
+
+  it("shows the newer post when another tab has already posted", async () => {
+    await renderCard([
+      instagramChannel({
+        action: action({ channel: "instagram", status: "failed", error_code: "instagram_unavailable" }),
+      }),
+    ]);
+    startMarketingAction.mockRejectedValue(new ResponseError("There is a newer post on this channel."));
+    fetchMarketingRecommendations.mockResolvedValue([
+      instagramChannel({ action: action({ id: "newer", channel: "instagram", status: "posted" }) }),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post now" }));
+
+    expect(await screen.findByText("Posted from @edgar")).toBeDefined();
+    expect(approveMarketingAction).not.toHaveBeenCalled();
+    expect(cancelMarketingAction).not.toHaveBeenCalled();
   });
 
   it("keeps the finished post visible when the channel can no longer post", async () => {

@@ -285,7 +285,7 @@ const SocialRow = ({
   // A finished post stays on the card until the seller confirms another, so leaving the dialog or
   // the page never hides it.
   const startAnother = async () => {
-    const next = await startMarketingAction(productPermalink, channel.channel);
+    const next = await startMarketingAction(productPermalink, channel.channel, action.id);
     if (!next.action) throw new ResponseError();
     const reviewed =
       next.handle === handle && next.action.image_url === action.image_url && next.action.link_url === action.link_url;

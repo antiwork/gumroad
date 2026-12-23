@@ -94,6 +94,17 @@ describe Api::V2::MarketingActionsController do
       expect(response.parsed_body.dig("marketing_action", "id")).not_to eq(action.external_id)
     end
 
+    it "refuses to start past a newer post when given the action it follows" do
+      action.update!(status: "failed")
+      create(:marketing_action, user: seller, link: product, status: "posted")
+
+      expect do
+        post :create, params: { access_token: token.token, product_id: product.external_id, channel: "x", previous_action_id: action.external_id }
+      end.not_to change { Marketing::Action.count }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
     it "accepts a product permalink" do
       get :recommendations, params: { access_token: token.token, product_id: product.unique_permalink }
       expect(response).to have_http_status(:ok)

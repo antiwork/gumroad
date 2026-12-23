@@ -127,6 +127,9 @@ describe Marketing::Recommendations do
       expect(started[:action]).not_to eq(action)
       expect(started[:action]).to have_attributes(status: "recommended", copy: "What went out", utm_link: action.utm_link)
       expect(described_class.new(product:, seller:).start("x")[:action]).to eq(started[:action])
+      expect(described_class.new(product:, seller:).call.first[:action]).to eq(action)
+
+      started[:action].update!(status: "approved")
       expect(described_class.new(product:, seller:).call.first[:action]).to eq(started[:action])
     end
   end
@@ -142,6 +145,18 @@ describe Marketing::Recommendations do
     expect(closed).to eq(action)
     expect(closed).to have_attributes(status: "failed", error_code: "x_post_result_unknown")
     expect(WebMock).not_to have_requested(:post, Marketing::XApi::TWEETS_URL)
+  end
+
+  it "refuses to start past a post the seller has not seen" do
+    failed = channels.first[:action]
+    failed.update!(status: "failed", error_code: "x_unavailable")
+    retried = described_class.new(product:, seller:).start("x", previous_id: failed.external_id)[:action]
+    retried.update!(status: "posted")
+
+    expect do
+      expect { described_class.new(product:, seller:).start("x", previous_id: failed.external_id) }
+        .to raise_error(Marketing::Action::ConfirmationChanged)
+    end.not_to change { Marketing::Action.count }
   end
 
   it "returns to the finished action when a newer draft is cancelled" do
