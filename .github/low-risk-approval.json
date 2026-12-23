@@ -1,0 +1,39 @@
+{
+  "about": "What bin/low-risk-approval may approve without a person. It is read from main, never from the pull request, and a pull request that changes this file always needs a person.",
+  "author": { "login": "gumclaw", "id": 265388744 },
+  "review_app_id": 1236702,
+  "max_lines": 400,
+  "max_files": 20,
+  "max_approvals_per_day": 10,
+  "kinds": {
+    "help_article": {
+      "paths": ["^app/views/help_center/articles/contents/_[0-9]+-[a-z0-9-]+\\.html\\.erb$"],
+      "statuses": ["modified"]
+    },
+    "doc": {
+      "paths": ["^docs/[A-Za-z0-9_-]+\\.md$", "^docs/development/[A-Za-z0-9_-]+\\.md$"],
+      "statuses": ["modified", "added"]
+    },
+    "spec": {
+      "paths": ["^spec/(controllers|helpers|models|modules|presenters|requests|services|sidekiq)/([a-z0-9_]+/)*[a-z0-9_]+_spec\\.rb$"],
+      "statuses": ["modified", "added"]
+    }
+  },
+  "never": {
+    "help_article": [
+      "vat", "tax", "1099", "privacy", "subprocessors", "gdpr", "terms", "prohibited", "adult", "dmca",
+      "copyright", "refund", "refunds", "chargeback", "chargebacks", "dispute", "disputes", "fee", "fees", "paid", "pay-out",
+      "payout", "payouts", "payment", "payments", "taxes",
+      "currency", "stripe", "paypal", "bank", "security", "login", "password", "suspended", "risk", "age"
+    ],
+    "doc": ["compliance", "production", "deploying", "accounting"],
+    "spec": [
+      "payment", "payments", "payout", "payouts", "pay", "paypal", "stripe", "braintree", "checkout", "charge", "chargeable",
+      "refund", "refunds", "dispute", "disputes", "disputable", "balance", "balances", "bank", "credit", "tax", "taxes",
+      "purchase", "purchases", "order", "orders", "price", "invoice", "auth", "oauth", "login", "logins", "session", "sessions",
+      "password", "passwords", "signup", "two", "2fa", "recaptcha", "captcha", "security", "impersonate", "admin", "policies",
+      "policy", "compliance", "risk", "fraud", "suspend", "suspension", "blocked", "moderation", "api", "webhook", "webhooks",
+      "mailer", "mailers", "migration", "secret", "token", "tokens", "permission", "permissions"
+    ]
+  }
+}

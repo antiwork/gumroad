@@ -1,0 +1,776 @@
+{
+ "about": "Real merged pull requests by gumclaw, as the GitHub API lists their files. Used by low_risk_approval_test.py.",
+ "eligible": {
+  "9726": {
+   "title": "Explain account-wide PDF stamping in the PDF stamping help article",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_130-pdf-stamping.html.erb",
+     "status": "modified",
+     "additions": 10,
+     "deletions": 0,
+     "patch": "@@ -1,6 +1,16 @@\n <div>\n   <p>Add a customer-specific stamp to your work with PDF stamping. For any PDF on Gumroad, you can turn on PDF stamping by clicking the \"Stamp PDFs with the buyer information\" toggle under each file on the Content tab.</p>\n   <figure><%= image_tag \"https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/653f673f96e910717e910839/file-QCqBg8VkMd.gif\" %></figure>\n+  <h3>Stamp all your existing PDFs at once</h3>\n+  <p>To turn on stamping for every PDF you already sell, go to <strong>Products</strong>, select <strong>Stamp PDFs</strong>, then select <strong>Turn on stamping</strong>. Keep the page open until you see the result.</p>\n+  <ul>\n+    <li>This applies to all your existing products, including unpublished ones. Archived products are skipped.</li>\n+    <li>Past customers get stamped copies too. Gumroad stamps their copies in the background, so this can take a while if you have many sales. If a customer opens a file before their copy is ready, they'll see a short notice and get an email when it's ready. Customers aren't emailed otherwise.</li>\n+    <li>Files that customers already downloaded don't change.</li>\n+    <li>PDFs we can't stamp, such as encrypted or password-protected files, are skipped. If any are skipped, we'll email you a list of the products to fix. Replace those files, then select <strong>Stamp PDFs</strong> again.</li>\n+    <li>This doesn't change PDFs you upload later. To stamp a new PDF, turn on \"Stamp PDFs with the buyer information\" under the file on the Content tab.</li>\n+    <li>To turn stamping off for one file, use the same toggle on that product's Content tab.</li>\n+  </ul>\n   <p>The PDF stamp will add the customer's email address and Gumroad’s logo to the bottom-right corner of the first page of your PDF.</p>\n   <figure><%= image_tag \"https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/66a32768d39e504a2aed1d5a/file-5t5GiKgbCM.png\" %></figure>\n   <p>Stamping is applied automatically when the receipt email is sent, so in most cases the download link works immediately. If a customer opens the link before stamping has finished, they'll see a brief notice and receive a separate email once the file is ready.</p>"
+    }
+   ]
+  },
+  "9597": {
+   "title": "Correct the help center on renamed custom product URLs",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_136-find-your-products-url.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -12,7 +12,7 @@\n   <h3>Changing or Customizing your Product's URL</h3>\n   <p> You can change your product's URL by going to the <strong>URL </strong>box of the product and altering the URL's suffix, or \"Product ID\". Type over the automatic ID and click <strong>\"Save Changes\"</strong> to create a custom URL.</p>\n   <figure><%= image_tag \"https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/62457b38c1e53608cf9eed1a/file-x8fao0tS61.gif\" %></figure>\n-  <p>You can update this link at any time, but your previous custom URL will not redirect to the new custom URL.</p>\n+  <p>You can update this link at any time. Your old URL redirects to the new one, so links you have already shared keep working.</p>\n   <p>The suffix can contain letters, numbers, dashes, and underscores, up to 255 characters, and each of your products needs its own. Anything else is dropped as you type. See <a href=\"81-custom-product-urls\">Custom product URLs</a> for the full rule and what the error messages mean.</p>\n   <p>Your default Gumroad product link will continue to work as well.</p>\n   <h3>Best Practices</h3>"
+    },
+    {
+     "filename": "app/views/help_center/articles/contents/_81-custom-product-urls.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -6,7 +6,7 @@\n   <p>annagreen.gumroad.com/l/<b>poetryclub</b></p>\n   <figure><%= image_tag \"https://lh6.googleusercontent.com/zljKufCmS0GdSXxRzz6mGOQOZoOhigO6TMfJ9CedSNEbuT8dWdR3oPhfVQrMdQFsW1y9APs2oo0efK32s1t1a2f889yfpIjCwKRV5KuvSoNHKetRI0km11Fwu6NbEvE7kp1YOfXbF2HjMLEU5ftz63M\", width: 503, height: 448 %></figure>\n   <br>\n-  <p>You can update this link at any time, but your previous custom URL will <span>not</span> redirect to the new custom URL. </p>\n+  <p>You can update this link at any time. Your old URL redirects to the new one, so links you have already shared keep working.</p>\n   <p>Your default Gumroad product link (annagreen.gumroad.com/l/QaSmj in this case) will continue to work as well.</p>\n   <h3 id=\"What-you-can-put-in-a-custom-URL-fT7bQ\">What you can put in a custom URL</h3>\n   <p>A custom URL can contain letters, numbers, dashes, and underscores, and can be up to 255 characters long. The field drops anything else as you type, so if a character disappears while you are typing it is not allowed.</p>"
+    }
+   ]
+  },
+  "9595": {
+   "title": "Open the avatar Edit menu before removing the photo in the favicon spec",
+   "files": [
+    {
+     "filename": "spec/requests/user/favicon_spec.rb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 0,
+     "patch": "@@ -43,6 +43,7 @@\n     def upload_profile_photo\n       visit profile_path\n       within_fieldset \"Avatar\" do\n+        click_on \"Edit\"\n         click_on \"Remove\"\n         attach_file(\"Upload\", file_fixture(\"test.png\"), visible: false)\n       end"
+    }
+   ]
+  },
+  "9564": {
+   "title": "Correct the Uganda entry in docs/taxes.md",
+   "files": [
+    {
+     "filename": "docs/taxes.md",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -116,7 +116,7 @@ Why: in a small market, a resident representative's yearly fee plus a fee per fi\n \n Jurisdictions under this rule:\n \n-- **Uganda** (since December 2026). The Uganda Revenue Authority asked Gumroad to register for VAT and the digital services tax. Uganda requires a non-resident to have a resident tax representative, and the quoted cost of one was out of proportion to Gumroad's Ugandan sales. Gumroad told the authority it will register directly or not at all, and asked it to confirm whether direct registration without a representative is allowed. Until that changes, Uganda is not in any tax collection list and there is no `collect_tax_ug` flag.\n+- **Uganda** (since December 2026). The Uganda Revenue Authority asked Gumroad to register for VAT and the digital services tax. A resident tax representative was quoted at a cost out of proportion to Gumroad's Ugandan sales, so Gumroad told the authority it would register directly or not at all. In December 2026 the authority confirmed in writing that non-resident suppliers of electronic services need no resident tax agent or representative, and may register, file and pay directly. Registration there therefore remains a direct-only decision, and Uganda is not in any tax collection list and has no `collect_tax_ug` flag until registration on that basis is done.\n \n For engineers and agents: do not add a country listed here to `Compliance::Countries` tax lists, enable a `collect_tax_<code>` flag for it, or build tax reporting for it, unless this section has been updated first. When a new jurisdiction asks Gumroad to register, apply the same test: can Gumroad register and file directly, and is the cost of compliance proportionate to sales there?\n "
+    }
+   ]
+  },
+  "9394": {
+   "title": "Help article 76: send feature ideas to support, not the Nolt board",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_76-license-keys.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -77,7 +77,7 @@\n     <li><strong>Can I reset the </strong><code class=\"inline-code\"><strong>uses</strong></code><strong> count parameter to zero?</strong> Yes. Open the sale in your <a href=\"https://gumroad.com/customers/\">Sales</a> dashboard and use <strong>Reset</strong> on the <strong>Uses</strong> row of the License key section. The same row lets you change the count by one at a time or type an exact number. Through the API you can increment or decrement the count, but there is no call that sets it to a specific value. If you do not wish to increment the <code class=\"inline-code\">uses</code> count at all, there's an <code class=\"inline-code\">increment_uses_count</code> flag in the verify API call that you can set to false. Refer to our API docs <a href=\"https://gumroad.com/api#licenses\">here</a>. </li>\n     <li><strong>Can I generate license keys for past purchases that did not have a license attached to them originally?</strong> Yes. When you add the License key block to your product's content page, all previous purchases of that product will also get a license key. For products with versions that have separate content, keys are generated only for purchases of versions whose content includes the License key block. Your customers will be able to access the key from their respective download pages. </li>\n     <li><b>Why is “purchaser_id\" missing from the returned payload? </b>We store and return a `purchaser_id` only when the purchase is made by a signed-in user. As you might be aware, it is not necessary to be logged in to Gumroad to make a purchase, and thus not every purchase might have a `purchaser_id` linked with it. When the purchase is made by a signed-in user, we store that user’s ID as the purchaser_id otherwise, it is nil. If it’s present, we respond with purchaser_id in the API, otherwise, we don’t even include the purchaser_id key in the response. (ref)</li>\n-    <li><b>Can I create products or upload content with the API? </b>Sorry, that's not yet possible. While we’re not working on this at the moment, you can add this to our <a href=\"https://gumroad.nolt.io/\">feature request page</a> (and also vote on others). Our Product team regularly checks this list while planning future releases.</li>\n+    <li><b>Can I create products or upload content with the API? </b>Sorry, that's not yet possible. While we’re not working on this at the moment, you can send the idea to support and our Product team will see it when planning future releases.</li>\n   </ul>\n </div>\n <div>"
+    }
+   ]
+  },
+  "8361": {
+   "title": "Help center: the affiliate commission base is the product price, not the taxed total",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_333-affiliates-on-gumroad.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -64,7 +64,7 @@\n   <h4><span>Give them a product to sell!</span></h4>\n   <p>You can select one or more products you’d like your affiliate to sell. Click on “All products” if you want an affiliate to sell all of them.</p>\n   <figure><%= image_tag \"https://lh7-us.googleusercontent.com/docsz/AD_4nXdm9_Bi4i8eCaFCMZ5HPjOarxq6VdO3fyxNTVVaaG5r5PHj3pClM-fIt93pKgvtXzH_s1TUOW2-N4N-2WCFpXsG3dHBFelEtJ8A_jl09Yv0xB8vfq3WcF3HtCdoQH_d50xJ4d-QLyNBfwuloaoVJTJ6UJns?key=IlXfEmf2yu_7yhYw2YKmPA\" %></figure>\n-  <p>Choose the commission percentage you’d like to offer your affiliate. You can set a commission between 1% and 75%. This commission is the percentage of the total sale amount (including sales tax and shipping) your affiliate will earn in exchange for referring customers. You can edit the percentage, or the products, at any time. </p>\n+  <p>Choose the commission percentage you’d like to offer your affiliate. You can set a commission between 1% and 75%. The commission is calculated on what the customer pays for the product, after any discount and including any tip. It does not include sales tax, VAT, or shipping. Your affiliate earns that percentage on each sale they refer, less their <a href=\"#Fees-and-getting-paid\">share of the fees</a> on the sale. You can edit the percentage, or the products, at any time. </p>\n   <p>You also have the option of specifying a Destination URL. You might do this if, for example, you wanted customers to go through a specific sales funnel you've built. Or you want them to land on your website before winding up at the purchase form. </p>\n   <p>If you want to specify different Destination URLs for different products or groups of products (for example, if you’ve created multiple custom landing pages for different products), you can do so by editing the existing affiliate record and enabling the new Destination URL.</p>\n   <p>If you leave this field blank, the unique link your affiliate receives will redirect to the Gumroad product page to which the affiliate has been assigned. </p>"
+    }
+   ]
+  },
+  "7890": {
+   "title": "Add the missing final newline to the OpenAI challenge spec",
+   "files": [
+    {
+     "filename": "spec/requests/openai_apps_challenge_spec.rb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -25,4 +25,4 @@ def stub_challenge_token(token)\n \n     expect(response).to be_not_found\n   end\n-end\n\\ No newline at end of file\n+end"
+    }
+   ]
+  },
+  "7741": {
+   "title": "docs: affiliates can remove themselves from the Affiliated tab",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_249-affiliate-faq.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 0,
+     "patch": "@@ -17,6 +17,7 @@\n   <p>To get started, first, <a href=\"http://gumroad.com/signup\">create an account</a> and fill out <a href=\"https://gumroad.com/settings/payments\">your payout settings</a>. After that, reach out to the creator you wish to sell for. They will need to know the email address attached to your Gumroad account, which you can double-check from the <a href=\"http://www.gumroad.com/settings\">settings page</a>. We cannot give out the contact information of our creators, so you will have to do some research to find their email. </p>\n   <p>After a creator adds you as an affiliate, you'll get an email with your affiliate links and how much you'll be credited for each sale.</p>\n   <p>You can also go to your <a href=\"https://gumroad.com/products/affiliated\">affiliated products dashboard</a> to see all the products you're affiliated with, how much money you've made on those products, and quickly copy your links: </p>\n+  <p>If you no longer want to promote a creator's products, you can end that affiliation yourself with <strong>Remove</strong> on any of its rows. The affiliation covers every product that creator added you to, so removing it stops future commission on all of them; commission you have already earned is not affected.</p>\n   <figure><%= image_tag \"https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/635696038a552811521e7e2f/file-oWnn2GNjtB.png\" %></figure>\n   <h3 id=\"Gumroad-Affiliate-Program-0awON\">Gumroad Affiliate Program</h3>\n   <p>Any product on <a href=\"https://gumroad.com/discover\">Gumroad Discover</a> is available for you to become an affiliate for. You don’t have to reach out to these creators to request to be an affiliate for their products. From the <a href=\"https://gumroad.com/products/affiliated?affiliates=true\">Gumroad Affiliates dashboard</a>, you can generate affiliate links for <a href=\"https://gumroad.com/discover\">Gumroad Discover</a>, specific products, and creator profile pages. These links, which are specific to this one’s affiliate account, will add a browser cookie when clicked and track any purchases made via this link. This cookie is active for seven days. (If instead a creator adds you as one of their own affiliates directly, those links use a longer 30-day cookie.) </p>"
+    },
+    {
+     "filename": "app/views/help_center/articles/contents/_304-products-dashboard.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -22,7 +22,7 @@\n     <figcaption> The Affiliated dashboard </figcaption>\n   </figure>\n   <p>Once a Gumroad creator adds you as an affiliate, you should see the affiliated product here. </p>\n-  <p>Please note that you cannot remove yourself as an affiliate for any product; you will have to contact the product's creator for that.</p>\n+  <p>To end an affiliation a creator added you to, click <strong>Remove</strong> on its row (Type <strong>Direct</strong>) and confirm with <strong>Yes, remove me</strong>. That ends the affiliation for every product the creator covered, not just the row you clicked: future commission stops and your existing affiliate links for their products stop crediting you. Commission you have already earned is not affected, and the creator can also remove you from the Affiliates page on their own account.</p>\n </div>\n <div>\n   <h3>Related Articles</h3>"
+    }
+   ]
+  },
+  "7652": {
+   "title": "Fix page moderation spec for the classifier's new keyword",
+   "files": [
+    {
+     "filename": "spec/models/page_spec.rb",
+     "status": "modified",
+     "additions": 3,
+     "deletions": 1,
+     "patch": "@@ -114,8 +114,10 @@ def stub_strategies(blocklist: \"compliant\", classifier: \"compliant\", prompt: \"co\n       # file over OpenAI's limit then blocked the publish for good. Asserted at\n       # the save rather than on the extractor alone, because the poster has to\n       # survive the sanitizer and reach the strategy for the page to publish.\n-      expect(ContentModeration::Strategies::ClassifierStrategy).to receive(:new) do |text:, image_urls:, max_images:|\n+      expect(ContentModeration::Strategies::ClassifierStrategy).to receive(:new) do |text:, image_urls:, max_images:, image_urls_are_stored:|\n         expect(image_urls).to eq([\"https://cdn.example.com/frame.jpg\"])\n+        # A page's custom_html is the storage, so nothing re-signs its URLs.\n+        expect(image_urls_are_stored).to eq(true)\n         instance_double(ContentModeration::Strategies::ClassifierStrategy,\n                         perform: strategy_result.new(status: \"compliant\", reasoning: []))\n       end"
+    }
+   ]
+  },
+  "7616": {
+   "title": "Split the $0 PWYW step in help article 133 into short paragraphs (tastelint follow-up to #7615)",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_133-pay-what-you-want-pricing.html.erb",
+     "status": "modified",
+     "additions": 6,
+     "deletions": 1,
+     "patch": "@@ -12,7 +12,12 @@\n   <h3 id=\"Create-a-free-product-EV4ZH\">Create a free product</h3>\n   <p>There are two ways to make a product free on Gumroad: </p>\n   <ol>\n-    <li>You can use our PWYW feature: set the Amount to $0, which turns on pay what you want automatically, allowing customers to enter “0\" for the price and access your product for free. Pay what you want is not available on a $0 product that has versions with a price: the toggle is disabled and the editor shows <i>Pay what you want isn't available on products with paid pricing options</i>. To offer a free option and a paid option on one product, keep the Amount at $0, give the free version an Additional amount of $0, and give each paid version an Additional amount equal to its price. Memberships are priced per tier rather than with a single Amount, so set a tier's price to $0 and that tier's own pay-what-you-want toggle turns on automatically. </li>\n+    <li>\n+      <p>You can use our PWYW feature: set the Amount to $0, which turns on pay what you want automatically, allowing customers to enter “0\" for the price and access your product for free.</p>\n+      <p>Pay what you want is not available on a $0 product that has versions with a price: the toggle is disabled and the editor shows <i>Pay what you want isn't available on products with paid pricing options</i>.</p>\n+      <p>To offer a free option and a paid option on one product, keep the Amount at $0, give the free version an Additional amount of $0, and give each paid version an Additional amount equal to its price.</p>\n+      <p>Memberships are priced per tier rather than with a single Amount, so set a tier's price to $0 and that tier's own pay-what-you-want toggle turns on automatically.</p>\n+    </li>\n     <li>You can send customers a 100% off <a href=\"128-discount-codes\">discount code</a>. </li>\n   </ol>\n   <p><b>Note</b>: You cannot price a product at $0 without the PWYW feature, and they have a lower <a href=\"289-file-size-limits-on-gumroad\">file-size limit</a>. We also don't take any <a href=\"66-gumroads-fees\">fee</a> on free product sales.</p>"
+    }
+   ]
+  },
+  "7615": {
+   "title": "Fix help article 133: PWYW is not available on a $0 product with priced versions",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_133-pay-what-you-want-pricing.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -12,7 +12,7 @@\n   <h3 id=\"Create-a-free-product-EV4ZH\">Create a free product</h3>\n   <p>There are two ways to make a product free on Gumroad: </p>\n   <ol>\n-    <li>You can use our PWYW feature: set the Amount to $0, which turns on pay what you want automatically, allowing customers to enter “0\" for the price and access your product for free. If your product has versions that add to the price, the toggle is not turned on for you — turn on <i>Allow customers to pay what they want</i> yourself after setting the Amount to $0. Memberships are priced per tier rather than with a single Amount, so set a tier's price to $0 and that tier's own pay-what-you-want toggle turns on automatically. </li>\n+    <li>You can use our PWYW feature: set the Amount to $0, which turns on pay what you want automatically, allowing customers to enter “0\" for the price and access your product for free. Pay what you want is not available on a $0 product that has versions with a price: the toggle is disabled and the editor shows <i>Pay what you want isn't available on products with paid pricing options</i>. To offer a free option and a paid option on one product, keep the Amount at $0, give the free version an Additional amount of $0, and give each paid version an Additional amount equal to its price. Memberships are priced per tier rather than with a single Amount, so set a tier's price to $0 and that tier's own pay-what-you-want toggle turns on automatically. </li>\n     <li>You can send customers a 100% off <a href=\"128-discount-codes\">discount code</a>. </li>\n   </ol>\n   <p><b>Note</b>: You cannot price a product at $0 without the PWYW feature, and they have a lower <a href=\"289-file-size-limits-on-gumroad\">file-size limit</a>. We also don't take any <a href=\"66-gumroads-fees\">fee</a> on free product sales.</p>"
+    }
+   ]
+  },
+  "7585": {
+   "title": "Restore seller-embed rationale on framing-header spec (Greptile #7584)",
+   "files": [
+    {
+     "filename": "spec/requests/product_framing_headers_spec.rb",
+     "status": "modified",
+     "additions": 2,
+     "deletions": 2,
+     "patch": "@@ -2,8 +2,8 @@\n \n require \"spec_helper\"\n \n-# Public product pages must omit framing headers; custom-HTML pages set them\n-# (RendersCustomHtmlPages#apply_custom_html_response_headers, user_pages_spec).\n+# Sellers embed public product pages, so they must omit framing headers; custom-HTML\n+# pages set them (RendersCustomHtmlPages#apply_custom_html_response_headers, user_pages_spec).\n describe \"framing headers on a public product page\", type: :request do\n   let(:seller) { create(:user) }\n   let(:product) { create(:product, user: seller) }"
+    }
+   ]
+  },
+  "7448": {
+   "title": "Pin download-page Watch app-bridge specs to resumeAt 0",
+   "files": [
+    {
+     "filename": "spec/requests/download_page/rich_text_editor_spec.rb",
+     "status": "modified",
+     "additions": 2,
+     "deletions": 2,
+     "patch": "@@ -66,7 +66,7 @@ def embed_files_for_product(product:, files:)\n         expect(page.evaluate_script(\"window._messages[1]\")).to eq(\n           {\n             type: \"click\",\n-            payload: { resourceId: @video_file.external_id, isDownload: false, isPost: false, type: nil, isPlaying: nil, resumeAt: nil, contentLength: nil }\n+            payload: { resourceId: @video_file.external_id, isDownload: false, isPost: false, type: nil, isPlaying: nil, resumeAt: \"0\", contentLength: nil }\n           }.as_json\n         )\n         expect(page).not_to have_selector(\"[aria-label='Video Player']\")\n@@ -186,7 +186,7 @@ def embed_files_for_product(product:, files:)\n         expect(page.evaluate_script(\"window._messages[1]\")).to eq(\n           {\n             type: \"click\",\n-            payload: { resourceId: @video_file.external_id, isDownload: false, isPost: false, type: nil, isPlaying: nil, resumeAt: nil, contentLength: nil, extension: \"MOV\" }\n+            payload: { resourceId: @video_file.external_id, isDownload: false, isPost: false, type: nil, isPlaying: nil, resumeAt: \"0\", contentLength: nil, extension: \"MOV\" }\n           }.as_json\n         )\n         expect(page).not_to have_selector(\"[aria-label='Video Player']\")"
+    }
+   ]
+  },
+  "7196": {
+   "title": "Add mixed url+commission divergence spec to affiliate dedup task",
+   "files": [
+    {
+     "filename": "spec/services/onetime/deduplicate_product_affiliates_spec.rb",
+     "status": "modified",
+     "additions": 13,
+     "deletions": 0,
+     "patch": "@@ -300,6 +300,19 @@ def locking_queries_during(&block)\n       end.not_to change { ProductAffiliate.exists?(identical_pair_surplus.id) }\n     end\n \n+    it \"resolves a pair that mixes url and commission divergence to the row the app serves\" do\n+      mixed_row_one = create(:product_affiliate, affiliate_basis_points: 1000, destination_url: \"https://example.com/one\")\n+      create_duplicate_of(mixed_row_one, affiliate_basis_points: 2500, destination_url: \"https://example.com/two\")\n+      resolved_id = ProductAffiliate.where(affiliate_id: mixed_row_one.affiliate_id,\n+                                           link_id: mixed_row_one.link_id).take.id\n+\n+      described_class.process_commission_divergent(dry_run: false)\n+\n+      remaining_ids = ProductAffiliate.where(affiliate_id: mixed_row_one.affiliate_id,\n+                                             link_id: mixed_row_one.link_id).pluck(:id)\n+      expect(remaining_ids).to eq([resolved_id])\n+    end\n+\n     it \"leaves a destination_url-only pair for the second pass\" do\n       url_pair = create(:product_affiliate, destination_url: \"https://example.com/one\")\n       create_duplicate_of(url_pair, destination_url: \"https://example.com/two\")"
+    }
+   ]
+  },
+  "7032": {
+   "title": "Fix stale title expectation in Discover taxonomy spec (unblocks main CI)",
+   "files": [
+    {
+     "filename": "spec/requests/discover/discover_spec.rb",
+     "status": "modified",
+     "additions": 2,
+     "deletions": 2,
+     "patch": "@@ -496,7 +496,7 @@ def seed_products\n         click_on \"Programming\"\n       end\n       expect(page).to have_current_path(\"/software-development/programming\")\n-      expect(page).to have_title(\"Software Development » Programming | Gumroad\")\n+      expect(page).to have_title(\"Software Development » Programming — digital products by independent creators | Gumroad\")\n       expect(page).to have_selector(\"[aria-label='Breadcrumbs']\", text: \"Software Development\\n/Programming\")\n \n       within_section \"Featured products\", section_element: :section do\n@@ -522,7 +522,7 @@ def seed_products\n       page.go_forward\n       wait_for_ajax\n       expect(page).to have_current_path(\"/software-development/programming\")\n-      expect(page).to have_title(\"Software Development » Programming | Gumroad\")\n+      expect(page).to have_title(\"Software Development » Programming — digital products by independent creators | Gumroad\")\n       expect(page).to have_selector(\"[aria-label='Breadcrumbs']\", text: \"Software Development\\n/Programming\")\n       within_section \"Featured products\", section_element: :section do\n         expect_product_cards_with_names(\"product 0\", \"product 2\", \"product 3\")"
+    }
+   ]
+  },
+  "6703": {
+   "title": "Scope the cover frame height cap to portrait covers in the help center",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_60-adding-a-cover-image.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -26,7 +26,7 @@\n   <h3 id=\"The-best-shapes-for-cover-images-in-pixels-eTSks\">Recommended specifications</h3>\n   <p>As a rule of thumb, if you are going to upload an image as a cover image, it should be 1280 pixels wide x 720 pixels tall <em>at least </em>72 DPI (dots per inch).</p>\n   <p>Image covers must be smaller than 50 MB. If an image you upload is larger than 4096 pixels on its longest side, we automatically resize it down to that size shortly after upload. Covers display at a much smaller size, so this does not change how your product page looks. GIFs are not resized, so their animation is preserved.</p>\n-  <p>Covers do not have to be widescreen. Each cover is shown in a frame that matches its own shape, so a tall cover, such as a video filmed on a phone held upright, is shown as a tall cover rather than being stretched or cropped to match the first one. The frame never grows taller than 80% of the window, so a very tall cover is scaled down and centered instead of pushing your product title and the buy button out of view. Covers we have no recorded dimensions for, which includes some uploaded before we started reading them, are shown in the standard frame as before.</p>\n+  <p>Covers do not have to be widescreen. Each cover is shown in a frame that matches its own shape, so a tall cover, such as a video filmed on a phone held upright, is shown as a tall cover rather than being stretched or cropped to match the first one. A cover that is taller than it is wide is never shown in a frame taller than 80% of the window, so a very tall cover is scaled down and centered instead of pushing your product title and the buy button out of view. Covers that are wider than they are tall, such as a 1280 x 720 image, are always shown at their own shape and fill the frame edge to edge. Covers we have no recorded dimensions for, which includes some uploaded before we started reading them, are shown in the standard frame as before.</p>\n   <p><b>Note: </b>Because each cover is shown at its own shape, the page shifts a little as customers move between covers of different shapes. If you are uploading multiple covers, we still recommend making them the same shape for the best look.</p>\n   <h3 id=\"Embed-videos-lA3TZ\">Embed videos</h3>\n   <p>Hit 'Upload from an external website' and paste your share link. </p>"
+    }
+   ]
+  },
+  "6576": {
+   "title": "Narrow the stale-deletion refusal trigger in the help center",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_126-setting-up-versions-on-a-digital-product.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -31,7 +31,7 @@\n   <h3 id=\"delete\">Delete a version</h3>\n   <p>Click the trash icon next to the version’s name to delete it.</p>\n   <p>When you save, if the deleted version still has content pages or files, Gumroad shows a summary of what the save will permanently delete and asks you to confirm before anything is removed.</p>\n-  <p>If the product changed somewhere else after you opened the editor (a second tab, or a team member saving while your tab sat open), Gumroad refuses the save and tells you your deletion was not applied. Nothing is saved in that case, including the version you removed. Reload the page to get the current content, then delete again. Reloading discards unsaved edits in that tab, so copy anything you still need first.</p>\n+  <p>If someone else saved a change to the product’s versions, content pages, files, or connected integrations after you opened the editor — a second tab of your own, or a team member — Gumroad refuses the save and tells you your deletion was not applied. Nothing is saved in that case, including the version you removed. Reload the page to get the current content, then delete again. Reloading discards unsaved edits in that tab, so copy anything you still need first. Edits to the product’s price, name, description, tags, or visibility do not cause this.</p>\n   <p>If you delete a version, its associated content will be removed as well. Your existing customers who purchased it will see the content from the current cheapest version as a fallback. If no version exists, they will see the product-level content.</p>\n   <p>To avoid any confusion, we recommend that you reassign the customer to another version that will remain alive before deleting a version.</p>\n   <h3 id=\"reassign\">Reassign a customer to a different version</h3>"
+    },
+    {
+     "filename": "app/views/help_center/articles/contents/_82-membership-products.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -87,7 +87,7 @@\n   <h3 id=\"What-happens-if-you-delete-an-active-tier-0nSPc\">What happens if you delete an active tier?</h3>\n   <p>If you delete a tier, its associated content will be removed as well. Your existing customers who purchased it will see the content from the current cheapest tier as a fallback. If no tier exists, they will see the product-level content.</p>\n   <p>When you save, if the deleted tier still has content pages or files, Gumroad shows a summary of what the save will permanently delete and asks you to confirm before anything is removed.</p>\n-  <p>If the product changed somewhere else after you opened the editor (a second tab, or a team member saving while your tab sat open), Gumroad refuses the save and tells you your deletion was not applied. Nothing is saved in that case, including the tier you removed. Reload the page to get the current content, then delete again. Reloading discards unsaved edits in that tab, so copy anything you still need first.</p>\n+  <p>If someone else saved a change to the product’s tiers, content pages, files, or connected integrations after you opened the editor — a second tab of your own, or a team member — Gumroad refuses the save and tells you your deletion was not applied. Nothing is saved in that case, including the tier you removed. Reload the page to get the current content, then delete again. Reloading discards unsaved edits in that tab, so copy anything you still need first. Edits to the product’s price, name, description, tags, or visibility do not cause this.</p>\n   <p>Also, deleting the tier does not stop customers' subscriptions. They will keep paying their recurring charge until the membership is canceled. The <a href=\"https://gumroad.com/api#licenses\" target=\"_self\">Licenses API</a> will also keep returning the deleted tier in the variants field.</p>\n   <p>To avoid any confusion, we recommend that you reassign the customer to another tier that will remain live before deleting a tier.</p>\n   <h3 id=\"Restrictions-for-memberships-0_yOY\">Restrictions for memberships</h3>"
+    }
+   ]
+  },
+  "6402": {
+   "title": "Wait for the email editor debounce before publishing in the duplicate spec",
+   "files": [
+    {
+     "filename": "spec/requests/emails/create_spec.rb",
+     "status": "modified",
+     "additions": 4,
+     "deletions": 0,
+     "patch": "@@ -860,6 +860,10 @@ def index_audience_members_into_elasticsearch\n     uncheck \"Allow comments\"\n     fill_in \"Title\", with: \"Hello\"\n     set_rich_text_editor_input(find(\"[aria-label='Email message']\"), to_text: \"Hello, world!\")\n+    # The editor pushes its content into the form state through a 500ms debounce\n+    # (see handleMessageChange in EmailForm.tsx), so publishing sooner than that\n+    # submits an empty message and trips the \"Please include a message\" validation.\n+    sleep 1 # wait for the message editor to update\n     # Allows attaching files to the email\n     upload_attachment(\"thing.mov\")\n     select_disclosure \"Publish\" do"
+    }
+   ]
+  },
+  "6387": {
+   "title": "Stop the missed-posts spec from depending on wall-clock luck",
+   "files": [
+    {
+     "filename": "spec/controllers/customers_controller_spec.rb",
+     "status": "modified",
+     "additions": 14,
+     "deletions": 9,
+     "patch": "@@ -516,9 +516,14 @@\n   describe \"GET missed_posts\" do\n     before do\n       @product = create(:product, user: seller)\n-      @post1 = create(:installment, link: @product, published_at: Time.current)\n-      @post2 = create(:installment, link: @product, published_at: Time.current)\n-      @post3 = create(:installment, link: @product, published_at: Time.current)\n+      # installments.published_at is a DATETIME with no sub-second precision, so\n+      # three posts created with Time.current usually share one timestamp and fall\n+      # back to the id tiebreak, but land out of order whenever creation happens to\n+      # straddle a second boundary. Pin distinct timestamps (oldest to newest) so the\n+      # newest-first ordering this endpoint promises is asserted deterministically.\n+      @post1 = create(:installment, link: @product, published_at: 3.days.ago)\n+      @post2 = create(:installment, link: @product, published_at: 2.days.ago)\n+      @post3 = create(:installment, link: @product, published_at: 1.day.ago)\n       @unpublished_post = create(:installment, link: @product)\n       @purchase = create(:purchase, link: @product)\n       create(:creator_contacting_customers_email_info_delivered, installment: @post1, purchase: @purchase)\n@@ -535,12 +540,12 @@\n       get :missed_posts, params: { purchase_id: @purchase.external_id, purchase_email: @purchase.email }\n       expect(response).to be_successful\n       expect(response.parsed_body.count).to eq(2)\n-      expect(response.parsed_body[0][\"name\"]).to eq(@post2.name)\n-      expect(response.parsed_body[0][\"published_at\"].to_date).to eq(@post2.published_at.to_date)\n-      expect(response.parsed_body[0][\"url\"]).to eq(custom_domain_view_post_url(host: seller.subdomain_with_protocol, slug: @post2.slug))\n-      expect(response.parsed_body[1][\"name\"]).to eq(@post3.name)\n-      expect(response.parsed_body[1][\"published_at\"].to_date).to eq(@post3.published_at.to_date)\n-      expect(response.parsed_body[1][\"url\"]).to eq(custom_domain_view_post_url(host: seller.subdomain_with_protocol, slug: @post3.slug))\n+      expect(response.parsed_body[0][\"name\"]).to eq(@post3.name)\n+      expect(response.parsed_body[0][\"published_at\"].to_date).to eq(@post3.published_at.to_date)\n+      expect(response.parsed_body[0][\"url\"]).to eq(custom_domain_view_post_url(host: seller.subdomain_with_protocol, slug: @post3.slug))\n+      expect(response.parsed_body[1][\"name\"]).to eq(@post2.name)\n+      expect(response.parsed_body[1][\"published_at\"].to_date).to eq(@post2.published_at.to_date)\n+      expect(response.parsed_body[1][\"url\"]).to eq(custom_domain_view_post_url(host: seller.subdomain_with_protocol, slug: @post2.slug))\n       expect(response.parsed_body[2]).to eq(nil)\n     end\n "
+    }
+   ]
+  }
+ },
+ "needs_a_person": {
+  "9738": {
+   "title": "Update acme-client so custom domain certificates issue on OpenSSL 3.5",
+   "files": [
+    {
+     "filename": "Gemfile.lock",
+     "status": "modified",
+     "additions": 2,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "spec/services/ssl_certificates/letsencrypt_spec.rb",
+     "status": "modified",
+     "additions": 14,
+     "deletions": 0,
+     "patch": "@@ -65,6 +65,20 @@\n \n       expect(returned_object).to eq certificate_double\n     end\n+\n+    # OpenSSL 3.5 raises on any CSR version other than 0, the only one RFC 2986 defines.\n+    it \"builds a signed version 0 CSR for the domain\" do\n+      order_double = double(\"order\", status: \"valid\", certificate: \"certificate\")\n+      csr = nil\n+      allow(order_double).to receive(:finalize) { |args| csr = args[:csr] }\n+\n+      @obj.send(:finalize_with_csr, order_double, double(\"http_challenge\"))\n+\n+      request = OpenSSL::X509::Request.new(csr.to_der)\n+      expect(request.version).to eq(0)\n+      expect(request.subject.to_a.map { |name, value, _| [name, value] }).to eq([[\"CN\", \"www.example.com\"]])\n+      expect(request.verify(@obj.certificate_private_key)).to be(true)\n+    end\n   end\n \n   describe \"#poll_validation_status\" do"
+    }
+   ]
+  },
+  "9728": {
+   "title": "test: cover MB WAY checkout in Stripe test mode",
+   "files": [
+    {
+     "filename": "spec/requests/checkout/mb_way_test_mode_spec.rb",
+     "status": "added",
+     "additions": 158,
+     "deletions": 0,
+     "patch": "@@ -0,0 +1,158 @@\n+# frozen_string_literal: true\n+\n+require \"spec_helper\"\n+\n+MB_WAY_PRICE_CENTS = 10_00\n+MB_WAY_SETTLE_WAIT_SECONDS = 12\n+MB_WAY_MAX_POLLS = 10\n+MB_WAY_POLL_INTERVAL_SECONDS = 2\n+\n+describe \"MB WAY checkout in Stripe test mode\", :vcr, type: :request do\n+  let(:seller) { create(:user, disable_buyer_local_currency: false) }\n+  let!(:product) { create(:product, user: seller, price_currency_type: Currency::EUR, price_cents: MB_WAY_PRICE_CENTS) }\n+  let(:buyer_ip) { \"185.162.65.1\" }\n+  let(:currency_rates) { Redis::Namespace.new(:currencies, redis: $redis) }\n+  let(:seller_features) do\n+    [\n+      Checkout::StripePaymentPresenter::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME,\n+      Checkout::StripePaymentPresenter::STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_FEATURE_NAME,\n+      :buyer_local_currency,\n+      Checkout::BuyerCurrencyEligibility::FEATURE_NAME,\n+      :checkout_local_method_mb_way,\n+    ]\n+  end\n+\n+  before do\n+    host! DOMAIN\n+    Rack::Attack.enabled = false\n+    MerchantAccount.find_or_create_by!(user_id: nil, charge_processor_id: StripeChargeProcessor.charge_processor_id) do |account|\n+      account.charge_processor_alive_at = Time.current\n+    end\n+    currency_rates.set(\"EUR\", \"0.8\")\n+    allow(GeoIp).to receive(:lookup).and_call_original\n+    allow(GeoIp).to receive(:lookup).with(buyer_ip).and_return(\n+      GeoIp::Result.new(country_name: \"Portugal\", country_code: \"PT\", region_name: nil, city_name: nil,\n+                        postal_code: nil, "
+    },
+    {
+     "filename": "spec/support/fixtures/vcr_cassettes/MB_WAY_checkout_in_Stripe_test_mode/keeps_the_purchase_unfulfilled_when_MB_WAY_test_mode_reports_decline.yml",
+     "status": "added",
+     "additions": 1130,
+     "deletions": 0,
+     "patch": "@@ -0,0 +1,1130 @@\n+---\n+http_interactions:\n+- request:\n+    method: post\n+    uri: https://api.stripe.com/v1/test_helpers/confirmation_tokens\n+    body:\n+      encoding: UTF-8\n+      string: payment_method_data[type]=mb_way&payment_method_data[billing_details][phone]=%2B351911111116\n+    headers:\n+      User-Agent:\n+      - Stripe/v1 RubyBindings/12.5.0\n+      Authorization:\n+      - Bearer <STRIPE_API_KEY>\n+      Content-Type:\n+      - application/x-www-form-urlencoded\n+      X-Stripe-Client-Telemetry:\n+      - '{\"last_request_metrics\":{\"request_id\":\"req_qRHWftmC9ZkRtD\",\"request_duration_ms\":193}}'\n+      Idempotency-Key:\n+      - 71b6e46f-9b55-4b48-a69b-7b0785ab0ba7\n+      Stripe-Version:\n+      - '2023-10-16'\n+      X-Stripe-Client-User-Agent:\n+      - \"<STRIPE_CLIENT_USER_AGENT>\"\n+      Accept-Encoding:\n+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3\n+      Accept:\n+      - \"*/*\"\n+  response:\n+    status:\n+      code: 200\n+      message: OK\n+    headers:\n+      Server:\n+      - nginx\n+      Date:\n+      - Tue, 22 Dec 2026 15:50:11 GMT\n+      Content-Type:\n+      - application/json\n+      Content-Length:\n+      - '841'\n+      Connection:\n+      - keep-alive\n+      Access-Control-Allow-Credentials:\n+      - 'true'\n+      Access-Control-Allow-Methods:\n+      - GET, HEAD, PUT, PATCH, POST, DELETE\n+      Access-Control-Allow-Origin:\n+      - \"*\"\n+      Access-Control-Expose-Headers:\n+      - Request-Id, Stripe-Manage-Version, Stripe-Should-Retry, X-Stripe-External-Auth-Requi"
+    },
+    {
+     "filename": "spec/support/fixtures/vcr_cassettes/MB_WAY_checkout_in_Stripe_test_mode/keeps_the_purchase_unfulfilled_when_MB_WAY_test_mode_reports_expiry.yml",
+     "status": "added",
+     "additions": 1128,
+     "deletions": 0,
+     "patch": "@@ -0,0 +1,1128 @@\n+---\n+http_interactions:\n+- request:\n+    method: post\n+    uri: https://api.stripe.com/v1/test_helpers/confirmation_tokens\n+    body:\n+      encoding: UTF-8\n+      string: payment_method_data[type]=mb_way&payment_method_data[billing_details][phone]=%2B351911111115\n+    headers:\n+      User-Agent:\n+      - Stripe/v1 RubyBindings/12.5.0\n+      Authorization:\n+      - Bearer <STRIPE_API_KEY>\n+      Content-Type:\n+      - application/x-www-form-urlencoded\n+      X-Stripe-Client-Telemetry:\n+      - '{\"last_request_metrics\":{\"request_id\":\"req_VtxaAFiNnSRUsJ\",\"request_duration_ms\":89}}'\n+      Idempotency-Key:\n+      - 44faa152-247b-4399-8e5a-1a7d558b2c9f\n+      Stripe-Version:\n+      - '2023-10-16'\n+      X-Stripe-Client-User-Agent:\n+      - \"<STRIPE_CLIENT_USER_AGENT>\"\n+      Accept-Encoding:\n+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3\n+      Accept:\n+      - \"*/*\"\n+  response:\n+    status:\n+      code: 200\n+      message: OK\n+    headers:\n+      Server:\n+      - nginx\n+      Date:\n+      - Tue, 22 Dec 2026 15:50:25 GMT\n+      Content-Type:\n+      - application/json\n+      Content-Length:\n+      - '841'\n+      Connection:\n+      - keep-alive\n+      Access-Control-Allow-Credentials:\n+      - 'true'\n+      Access-Control-Allow-Methods:\n+      - GET, HEAD, PUT, PATCH, POST, DELETE\n+      Access-Control-Allow-Origin:\n+      - \"*\"\n+      Access-Control-Expose-Headers:\n+      - Request-Id, Stripe-Manage-Version, Stripe-Should-Retry, X-Stripe-External-Auth-Requir"
+    },
+    {
+     "filename": "spec/support/fixtures/vcr_cassettes/MB_WAY_checkout_in_Stripe_test_mode/prepares_finalizes_exports_and_refunds_a_EUR_MB_WAY_payment.yml",
+     "status": "added",
+     "additions": 1932,
+     "deletions": 0,
+     "patch": "@@ -0,0 +1,1932 @@\n+---\n+http_interactions:\n+- request:\n+    method: post\n+    uri: https://api.stripe.com/v1/test_helpers/confirmation_tokens\n+    body:\n+      encoding: UTF-8\n+      string: payment_method_data[type]=mb_way&payment_method_data[billing_details][phone]=%2B351911111117\n+    headers:\n+      User-Agent:\n+      - Stripe/v1 RubyBindings/12.5.0\n+      Authorization:\n+      - Bearer <STRIPE_API_KEY>\n+      Content-Type:\n+      - application/x-www-form-urlencoded\n+      Idempotency-Key:\n+      - 996a20c0-556e-4509-b9b3-176e30a4bc74\n+      Stripe-Version:\n+      - '2023-10-16'\n+      X-Stripe-Client-User-Agent:\n+      - \"<STRIPE_CLIENT_USER_AGENT>\"\n+      Accept-Encoding:\n+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3\n+      Accept:\n+      - \"*/*\"\n+  response:\n+    status:\n+      code: 200\n+      message: OK\n+    headers:\n+      Server:\n+      - nginx\n+      Date:\n+      - Tue, 22 Dec 2026 15:49:53 GMT\n+      Content-Type:\n+      - application/json\n+      Content-Length:\n+      - '841'\n+      Connection:\n+      - keep-alive\n+      Access-Control-Allow-Credentials:\n+      - 'true'\n+      Access-Control-Allow-Methods:\n+      - GET, HEAD, PUT, PATCH, POST, DELETE\n+      Access-Control-Allow-Origin:\n+      - \"*\"\n+      Access-Control-Expose-Headers:\n+      - Request-Id, Stripe-Manage-Version, Stripe-Should-Retry, X-Stripe-External-Auth-Required,\n+        X-Stripe-Privileged-Session-Required\n+      Access-Control-Max-Age:\n+      - '300'\n+      Cache-Control:\n+      - no-c"
+    }
+   ]
+  },
+  "9715": {
+   "title": "Keep PR review and handoff on the PR",
+   "files": [
+    {
+     "filename": ".github/pull_request_template.md",
+     "status": "modified",
+     "additions": 7,
+     "deletions": 0,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "CONTRIBUTING.md",
+     "status": "modified",
+     "additions": 4,
+     "deletions": 2,
+     "patch": "+ (left out)"
+    }
+   ]
+  },
+  "9658": {
+   "title": "Add a help article on how to sell an online course",
+   "files": [
+    {
+     "filename": "app/models/help_center/articles.yml",
+     "status": "modified",
+     "additions": 5,
+     "deletions": 0,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "app/views/help_center/articles/contents/_362-sell-an-online-course.html.erb",
+     "status": "added",
+     "additions": 116,
+     "deletions": 0,
+     "patch": "+ (left out)"
+    }
+   ]
+  },
+  "9646": {
+   "title": "Correct the help center on payout exchange rates and local minimums",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_13-getting-paid.html.erb",
+     "status": "modified",
+     "additions": 3,
+     "deletions": 3,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "app/views/help_center/articles/contents/_357-sell-an-ebook.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "app/views/help_center/articles/contents/_46-what-currency-does-gumroad-use.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    }
+   ]
+  },
+  "9635": {
+   "title": "Ask for evidence as a pull request artifact",
+   "files": [
+    {
+     "filename": ".agents/skills/verify-pr/SKILL.md",
+     "status": "modified",
+     "additions": 4,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": ".github/pull_request_template.md",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "CONTRIBUTING.md",
+     "status": "modified",
+     "additions": 12,
+     "deletions": 4,
+     "patch": "+ (left out)"
+    }
+   ]
+  },
+  "9575": {
+   "title": "Say Gumroad is merchant of record in the refund article",
+   "files": [
+    {
+     "filename": "app/models/help_center/articles.yml",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "app/views/help_center/articles/contents/_190-how-do-i-get-a-refund.html.erb",
+     "status": "modified",
+     "additions": 2,
+     "deletions": 2,
+     "patch": "+ (left out)"
+    }
+   ]
+  },
+  "9670": {
+   "title": "Help: non-sexual figure reference is allowed; adult-content section for ArtStation moves",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_156-gumroad-and-adult-content.html.erb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "app/views/help_center/articles/contents/_360-artstation-migration.html.erb",
+     "status": "modified",
+     "additions": 4,
+     "deletions": 0,
+     "patch": "+ (left out)"
+    }
+   ]
+  },
+  "9299": {
+   "title": "Distinguish Brazilian connected-account terms in help article 330",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_330-stripe-connect.html.erb",
+     "status": "modified",
+     "additions": 4,
+     "deletions": 2,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "spec/views/help_center/articles/contents/stripe_connect_article_spec.rb",
+     "status": "modified",
+     "additions": 6,
+     "deletions": 0,
+     "patch": "@@ -10,4 +10,10 @@\n     expect(text).to include(\"We handle disputes on your Stripe Connect sales the same way as on other card sales, and submit any response through your connected Stripe account.\")\n     expect(text).to include(\"rather than responding in your Stripe dashboard: our payment processor accepts only one response per dispute.\")\n   end\n+\n+  it \"describes the Brazilian connected account terms in both fee sections\" do\n+    brazil = \"For sales through a Brazilian connected Stripe account, Gumroad charges a 0% fee and does not collect or remit sales tax, VAT, or GST. You still pay Stripe’s card processing fees.\"\n+    expect(text.scan(brazil).size).to eq(2)\n+    expect(text.scan(\"For other connected accounts, Gumroad will\").size).to eq(2)\n+  end\n end"
+    }
+   ]
+  },
+  "8519": {
+   "title": "Update chargeback help article to the live payout-hold rules",
+   "files": [
+    {
+     "filename": "app/views/help_center/articles/contents/_134-how-does-gumroad-handle-chargebacks.html.erb",
+     "status": "modified",
+     "additions": 2,
+     "deletions": 2,
+     "patch": "+ (left out)"
+    }
+   ]
+  },
+  "8303": {
+   "title": "Keep the affiliate specs independent of global affiliates leaking from a non-transactional spec",
+   "files": [
+    {
+     "filename": "spec/models/affiliate_spec.rb",
+     "status": "modified",
+     "additions": 11,
+     "deletions": 6,
+     "patch": "@@ -58,13 +58,18 @@\n       let(:product) { create(:product) }\n       let(:seller) { product.user }\n       let!(:direct_affiliate) { create(:direct_affiliate, seller:, products: [product]) }\n+      let!(:other_product_affiliate) { create(:direct_affiliate, seller:, products: [create(:product, user: seller)]) }\n+      let!(:deleted_affiliate) { create(:direct_affiliate, seller:, products: [product], deleted_at: 1.day.ago) }\n+      let!(:suspended_affiliate) { create(:direct_affiliate, seller:, products: [product], affiliate_user: suspended_user) }\n+      let!(:other_seller_affiliate) { create(:direct_affiliate) }\n       let(:suspended_user) { create(:tos_user) }\n \n-      before do\n-        create(:direct_affiliate)\n-        create(:direct_affiliate, seller:, products: [create(:product, user: seller)])\n-        create(:direct_affiliate, seller:, products: [product], deleted_at: 1.day.ago)\n-        create(:direct_affiliate, seller:, products: [product], affiliate_user: suspended_user)\n+      # Every user gets a global affiliate on create and the scope adds the global affiliates of\n+      # every live, non-suspended user, so name the users this example makes rather than the whole\n+      # table — rows left behind by specs that skip a transaction made that comparison fail.\n+      let(:expected_global_affiliates) do\n+        [seller, direct_affiliate.affiliate_user, other_product_affiliate.affiliate_user,\n+         deleted_affiliate.affiliate_user, other_seller_affiliate.affiliate_user, other_seller_affiliate.seller].map(&:global_affiliate)\n       end\n \n       it \"includes only live direct affiliates for the product if the seller does not participate in discover\" do\n@@ -76,7 +81,7 @@\n       it \"includes only live direct and global affiliates if the seller participates in discover\" do\n         allow(product).to receive(:recommendable?).and_return(true)\n         affiliates = Affiliate.valid_for_product(product)\n-        expect(affiliates).to match_array GlobalAffiliate.where.not(affiliate_user: suspended_user) + [direct_affiliate]\n+        expect(affiliates).to match_array expected_global_affiliates + [direct_affiliate]\n       end\n     end\n   end"
+    },
+    {
+     "filename": "spec/models/last_read_community_chat_message_concurrency_spec.rb",
+     "status": "modified",
+     "additions": 3,
+     "deletions": 0,
+     "patch": "@@ -26,6 +26,9 @@\n     @community.destroy!\n     @product.destroy!\n     RefundPolicy.where(seller_id: @seller.id).delete_all\n+    # This spec runs outside a transaction, and `User` has no `dependent:` on its global\n+    # affiliate, so destroying a user leaves the row behind with a dangling affiliate_user_id.\n+    GlobalAffiliate.where(affiliate_user_id: [@seller.id, @reader.id]).delete_all\n     @reader.destroy!\n     @seller.destroy!\n   end"
+    }
+   ]
+  },
+  "7603": {
+   "title": "Fill shipping fields on digital require_shipping spec purchases",
+   "files": [
+    {
+     "filename": "spec/policies/audience/purchase_policy_spec.rb",
+     "status": "modified",
+     "additions": 13,
+     "deletions": 1,
+     "patch": "@@ -74,7 +74,19 @@\n \n   permissions :mark_as_shipped? do\n     let(:physical_purchase) { create(:physical_purchase, seller:, link: create(:physical_product, user: seller)) }\n-    let(:digital_purchase) { create(:purchase, seller:, link: create(:product, user: seller, require_shipping: true)) }\n+    let(:digital_purchase) do\n+      create(\n+        :purchase,\n+        seller:,\n+        link: create(:product, user: seller, require_shipping: true),\n+        full_name: \"Jane Buyer\",\n+        street_address: \"123 Main St\",\n+        city: \"San Francisco\",\n+        state: \"CA\",\n+        zip_code: \"94105\",\n+        country: \"United States\",\n+      )\n+    end\n \n     it \"grants access to owner for a physical product\" do\n       expect(subject).to permit(SellerContext.new(user: seller, seller:), physical_purchase)"
+    },
+    {
+     "filename": "spec/presenters/customer_presenter_spec.rb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -227,7 +227,7 @@\n     context \"when a digital product requires shipping\" do\n       let(:digital_product) { create(:product, user: seller, require_shipping: true) }\n       let(:digital_purchase) do\n-        create(:purchase, link: digital_product, seller:, street_address: \"123 Main St\", city: \"San Francisco\", state: \"CA\", zip_code: \"94105\", country: \"United States\")\n+        create(:purchase, link: digital_product, seller:, full_name: \"Jane Buyer\", street_address: \"123 Main St\", city: \"San Francisco\", state: \"CA\", zip_code: \"94105\", country: \"United States\")\n       end\n \n       it \"exposes the address but not the mark-as-shipped clerk\" do"
+    }
+   ]
+  },
+  "6992": {
+   "title": "Fix score-only reCAPTCHA specs stranded on the old 0.5 bar after #6982 (main is red)",
+   "files": [
+    {
+     "filename": "spec/controllers/concerns/validate_recaptcha_spec.rb",
+     "status": "modified",
+     "additions": 2,
+     "deletions": 2,
+     "patch": "@@ -300,7 +300,7 @@ def render_recaptcha_result(success)\n           allow(GlobalConfig).to receive(:get).with(\"RECAPTCHA_FAIL_OPEN_CHECKOUT_SCORE\").and_return(\"false\")\n           low_score = instance_double(\n             HTTParty::Response,\n-            parsed_response: { \"tokenProperties\" => { \"valid\" => true, \"hostname\" => DOMAIN }, \"riskAnalysis\" => { \"score\" => 0.4 } },\n+            parsed_response: { \"tokenProperties\" => { \"valid\" => true, \"hostname\" => DOMAIN }, \"riskAnalysis\" => { \"score\" => 0.3 } },\n             code: 200\n           )\n           call = 0\n@@ -323,7 +323,7 @@ def render_recaptcha_result(success)\n       # establish must stay out of it.\n       describe \"#recaptcha_failed_on_score_only?\" do\n         it \"is true when a valid, correctly-hosted token was refused on score alone\" do\n-          stub_recaptcha_response(valid: true, score: 0.4)\n+          stub_recaptcha_response(valid: true, score: 0.3)\n \n           post :checkout_score_fallback_action, params: { \"g-recaptcha-response\" => \"test_token\" }\n "
+    }
+   ]
+  },
+  "6757": {
+   "title": "Stop the payout schedule specs from inverting every Saturday",
+   "files": [
+    {
+     "filename": "spec/business/payments/payouts/payouts_spec.rb",
+     "status": "modified",
+     "additions": 15,
+     "deletions": 2,
+     "patch": "@@ -835,13 +835,26 @@ def expect_processors_not_called\n       let(:seller) { create(:compliant_user, payment_address: \"seller@example.com\") }\n       let(:payout_date) { Date.today - 1 }\n \n+      # Pinned to a Wednesday, because `Date.today - 1` is only a *past* payout period on six\n+      # days out of seven. The gate in .create_payments_for_balances_up_to_date_for_users\n+      # compares `date + PAYOUT_DELAY_DAYS` against the seller's cycle, and cycles are Fridays:\n+      # run this on a Saturday and `payout_date` IS the Friday just gone, so the balance\n+      # created 3 days earlier falls inside that cycle's period (cycle - PAYOUT_DELAY_DAYS)\n+      # instead of before it. The cycle then stops advancing for being under the minimum, and\n+      # `date + PAYOUT_DELAY_DAYS` lands exactly ON it — `>=` accepts, and all three examples\n+      # here invert. On any other weekday the balance sits outside the period, the cycle\n+      # advances a week, and the gate rejects as these examples assume.\n       before do\n+        travel_to(Time.utc(2026, 8, 5, 12))\n         create(:balance, user: seller, date: payout_date - 3, amount_cents: 1000_00)\n         create(:user_compliance_info, user: seller)\n       end\n \n-      it \"does not create payments if next_payout_date does not match payout date\" do\n-        allow(seller).to receive(:next_payout_date).and_return(payout_date + 1.week)\n+      it \"does not create payments if the seller's payout cycle is past this payout date\" do\n+        # #"
+    }
+   ]
+  },
+  "7584": {
+   "title": "Trim Rails 8 header-spec comments (Greptile #7565)",
+   "files": [
+    {
+     "filename": "spec/config/rails_default_headers_spec.rb",
+     "status": "modified",
+     "additions": 3,
+     "deletions": 7,
+     "patch": "@@ -2,13 +2,9 @@\n \n require \"spec_helper\"\n \n-# config/application.rb assigns action_dispatch.default_headers instead of an initializer\n-# because since Rails 8.0.5 the action_controller.live_streaming_excluded_keys initializer\n-# loads ActionDispatch::Response before config/initializers run, so the response class\n-# captures the hash early (rails/rails#58145). SecureHeaders then deletes its conflicting\n-# keys from that hash in place, which only reaches the response if both sides are the same\n-# object. Move the assignment back into an initializer and Rails starts emitting its own\n-# X-Frame-Options again, which is what stops sellers framing product pages.\n+# Same object as config.action_dispatch.default_headers: Response captures that hash\n+# before initializers run (rails/rails#58145), so SecureHeaders' in-place deletes only\n+# reach responses if the assignment lives in application.rb, not an initializer.\n describe \"Rails default_headers wiring\" do\n   let(:config_headers) { Rails.application.config.action_dispatch.default_headers }\n "
+    },
+    {
+     "filename": "spec/requests/product_framing_headers_spec.rb",
+     "status": "modified",
+     "additions": 2,
+     "deletions": 5,
+     "patch": "@@ -2,11 +2,8 @@\n \n require \"spec_helper\"\n \n-# Sellers embed product pages in their own sites, so the standard product page must carry\n-# no framing headers. SecureHeaders opts X-Frame-Options out globally and leaves\n-# Referrer-Policy unset; only the custom-HTML path sets them (see\n-# RendersCustomHtmlPages#apply_custom_html_response_headers, covered in user_pages_spec).\n-# The wiring this depends on is asserted in spec/config/rails_default_headers_spec.rb.\n+# Public product pages must omit framing headers; custom-HTML pages set them\n+# (RendersCustomHtmlPages#apply_custom_html_response_headers, user_pages_spec).\n describe \"framing headers on a public product page\", type: :request do\n   let(:seller) { create(:user) }\n   let(:product) { create(:product, user: seller) }"
+    }
+   ]
+  },
+  "9760": {
+   "title": "Show a stale verification marker as pending until ci/green passes",
+   "files": [
+    {
+     "filename": ".agents/skills/verify-pr/SKILL.md",
+     "status": "modified",
+     "additions": 2,
+     "deletions": 0,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": ".github/workflows/ci-green.yml",
+     "status": "modified",
+     "additions": 22,
+     "deletions": 0,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": ".github/workflows/verification-readiness.yml",
+     "status": "modified",
+     "additions": 16,
+     "deletions": 5,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "CONTRIBUTING.md",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "bin/branch-specs",
+     "status": "modified",
+     "additions": 4,
+     "deletions": 3,
+     "patch": "@@ -959,9 +959,10 @@ changed.each do |path|\n     # readiness job on every PR (provenance-readiness.yml), so there is no rspec\n     # file for it and none should be selected.\n     next\n-  elsif path == \"bin/verification-marker-check\" || path == \"spec/bin/verification_marker_check_test.rb\"\n-    # Same: standalone ruby (ruby spec/bin/verification_marker_check_test.rb), which the\n-    # Verification readiness job runs on every PR.\n+  elsif [\"bin/verification-marker-check\", \"spec/bin/verification_marker_check_test.rb\",\n+         \"bin/verification-readiness\", \"spec/bin/verification_readiness_test.rb\"].include?(path)\n+    # Same: standalone ruby (ruby spec/bin/verification_*_test.rb), which the Verification\n+    # readiness job runs on every PR.\n     next\n   elsif [\"bin/deploy-before-main-suite\", \"bin/deploy-before-main-suite-gate\", \"spec/bin/deploy_before_main_suite_gate_test.rb\",\n          \"bin/unblock-buildkite-deploy\", \"spec/bin/unblock_buildkite_deploy_test.rb\"].include?(path)"
+    },
+    {
+     "filename": "bin/verification-marker-check",
+     "status": "modified",
+     "additions": 60,
+     "deletions": 6,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "bin/verification-readiness",
+     "status": "added",
+     "additions": 92,
+     "deletions": 0,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "spec/bin/verification_marker_check_test.rb",
+     "status": "modified",
+     "additions": 12,
+     "deletions": 0,
+     "patch": "@@ -67,6 +67,18 @@ def verified(sha: SHA, ran: \"bin/rspec spec/models/user_spec.rb\", saw: \"12 examp\n code, = run_with(pr(verified(ran: \"bin/rspec\", saw: \"\")))\n assert(code == 1, \"a missing saw: is owed (got #{code})\")\n \n+# With the commit list and the CI state, a marker for an earlier commit of the PR is only waiting.\n+stale = pr(verified(sha: \"b\" * 40)).merge(\"commits\" => [{ \"oid\" => \"b\" * 40 }, { \"oid\" => SHA }])\n+code, out, = run_with(stale.merge(\"ciGreen\" => false))\n+assert(code == 2, \"a stale marker waits before ci/green (got #{code})\")\n+assert(out.include?(\"older commit #{\"b\" * 12}\"), \"and names the commit it is pinned to: #{out.inspect}\")\n+\n+code, = run_with(stale.merge(\"ciGreen\" => true))\n+assert(code == 1, \"a stale marker is owed after ci/green (got #{code})\")\n+\n+code, = run_with(stale)\n+assert(code == 1, \"a caller that does not send the CI state gets the strict answer (got #{code})\")\n+\n doc_only = [\"CONTRIBUTING.md\", \".agents/skills/verify-pr/SKILL.md\"]\n code, = run_with(pr(\"Verification: exempt (docs + skill) @ #{SHA}\", files: doc_only))\n assert(code.zero?, \"exempt clears a documentation-only diff (got #{code})\")"
+    },
+    {
+     "filename": "spec/bin/verification_readiness_test.rb",
+     "status": "added",
+     "additions": 188,
+     "deletions": 0,
+     "patch": "@@ -0,0 +1,188 @@\n+#!/usr/bin/env ruby\n+# frozen_string_literal: true\n+\n+# Tests for bin/verification-readiness, which publishes the `verification/ready` status, and for the\n+# two workflow jobs that call it.\n+#\n+# Plain ruby, no Rails and no bundle. `gh` is stubbed onto PATH and answers from files, so each case\n+# is one state of a pull request and the assertion is the status that was written.\n+#\n+#   ruby spec/bin/verification_readiness_test.rb\n+\n+require \"fileutils\"\n+require \"json\"\n+require \"open3\"\n+require \"tmpdir\"\n+require \"yaml\"\n+\n+SCRIPT = File.expand_path(\"../../bin/verification-readiness\", __dir__)\n+WORKFLOWS = File.expand_path(\"../../.github/workflows\", __dir__)\n+HEAD = \"a\" * 40\n+OLDER = \"b\" * 40\n+FOREIGN = \"c\" * 40\n+\n+$failures = []\n+$count = 0\n+\n+def assert(condition, message)\n+  $count += 1\n+  $failures << message unless condition\n+end\n+\n+def marker(sha, saw: \"12 examples, 0 failures\")\n+  \"Verification: verified @ #{sha} (ran: bin/rspec; saw: #{saw})\"\n+end\n+\n+def view(body, draft: false, files: [\"app/models/user.rb\"])\n+  { \"body\" => body, \"headRefOid\" => HEAD, \"isDraft\" => draft,\n+    \"files\" => files.map { { \"path\" => _1 } }, \"commits\" => [OLDER, HEAD].map { { \"oid\" => _1 } } }\n+end\n+\n+Result = Struct.new(:exit_code, :writes, :output) do\n+  def states = writes.map { _1[\"state\"] }\n+end\n+\n+# `views` and `ci` are answered in turn, and the last one repeats, so a case can change the pull\n+# request between the script's read and its write.\n+def run_script(*args, views"
+    }
+   ]
+  },
+  "9672": {
+   "title": "Build the Ruby images on Debian trixie for post-quantum TLS",
+   "files": [
+    {
+     "filename": ".buildkite/scripts/build_base.sh",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": ".buildkite/scripts/build_web.sh",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": ".buildkite/scripts/buildkit_cache.sh",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": ".github/workflows/build-test-image.yml",
+     "status": "modified",
+     "additions": 9,
+     "deletions": 9,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "Makefile",
+     "status": "modified",
+     "additions": 4,
+     "deletions": 3,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "bin/ci-test-packages",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "docker/base/Dockerfile",
+     "status": "modified",
+     "additions": 9,
+     "deletions": 9,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "docker/base/Dockerfile.test",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "docker/base/generate_tag_for_web_base.sh",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "docker/base/generate_tag_for_web_base_test.sh",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "docker/web/Dockerfile",
+     "status": "modified",
+     "additions": 7,
+     "deletions": 7,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "docker/web/Dockerfile.test",
+     "status": "modified",
+     "additions": 4,
+     "deletions": 4,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "docker/web/sidekiq_worker.sh",
+     "status": "modified",
+     "additions": 8,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    }
+   ]
+  },
+  "9749": {
+   "title": "Reject generic AI model names in CI",
+   "files": [
+    {
+     "filename": "CONTRIBUTING.md",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "+ (left out)"
+    },
+    {
+     "filename": "bin/ai-provenance-check",
+     "status": "modified",
+     "additions": 41,
+     "deletions": 0,
+     "patch": "+ (left out)"
+    }
+   ]
+  },
+  "8107": {
+   "title": "Sync the processing-error spec with Stripe's reworded decline message",
+   "files": [
+    {
+     "filename": "spec/requests/purchases/product/payment_errors_spec.rb",
+     "status": "modified",
+     "additions": 3,
+     "deletions": 1,
+     "patch": "@@ -39,7 +39,9 @@\n     visit \"/l/#{@product.unique_permalink}\"\n \n     add_to_cart(@product)\n-    check_out(@product, credit_card: { number: \"4000000000000119\" }, error: \"An error occurred while processing your card. Try again in a little bit.\")\n+    # Asserts Stripe's copy, not ours — if this breaks, Stripe reworded the message; the\n+    # decline-code assertion below is the stable signal.\n+    check_out(@product, credit_card: { number: \"4000000000000119\" }, error: \"The card couldn't be processed. Try the payment again. If it still fails, contact your card issuer.\")\n \n     expect(Purchase.last.stripe_error_code).to eq(\"processing_error\")\n   end"
+    }
+   ]
+  },
+  "7697": {
+   "title": "Match the currency menu specs to the labels PriceInput renders",
+   "files": [
+    {
+     "filename": "spec/requests/bundles/edit_spec.rb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -169,7 +169,7 @@\n     expect(bundle.price_cents).to eq(200)\n \n     visit edit_bundle_product_path(bundle.external_id)\n-    expect(page).to have_select(\"Currency\", selected: \"€\", visible: :all)\n+    expect(page).to have_select(\"Currency\", selected: \"€ (Euro)\", visible: :all)\n     in_preview { expect(page).to have_selector(\"[itemprop='price']\", text: \"€2\") }\n   end\n "
+    },
+    {
+     "filename": "spec/requests/checkout/discounts_spec.rb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -442,7 +442,7 @@\n           within_modal \"Discount\" do\n             click_on \"Edit\"\n           end\n-          expect(page).to have_select(\"Currency\", selected: \"£\", visible: false)\n+          expect(page).to have_select(\"Currency\", selected: \"£ (British Pounds)\", visible: false)\n \n           expect(OfferCode.last.currency_type).to eq(\"gbp\")\n         end"
+    },
+    {
+     "filename": "spec/requests/products/edit/edit_spec.rb",
+     "status": "modified",
+     "additions": 2,
+     "deletions": 2,
+     "patch": "@@ -1013,7 +1013,7 @@\n           visit edit_link_path(product.unique_permalink)\n \n           select \"£\", from: \"Currency\", visible: false\n-          expect(page).to have_select(\"Currency\", selected: \"£\", visible: false)\n+          expect(page).to have_select(\"Currency\", selected: \"£ (British Pounds)\", visible: false)\n \n           click_on \"Save changes\"\n           expect(page).to have_alert(text: \"The following offer code has currency mismatch with this product: usd. Please update it or it will not work at checkout.\")\n@@ -1028,7 +1028,7 @@\n       visit edit_link_path(product.unique_permalink)\n \n       select \"£\", from: \"Currency\", visible: false\n-      expect(page).to have_select(\"Currency\", selected: \"£\", visible: false)\n+      expect(page).to have_select(\"Currency\", selected: \"£ (British Pounds)\", visible: false)\n \n       click_on \"Save changes\"\n       wait_for_ajax"
+    },
+    {
+     "filename": "spec/requests/products/edit/membership_tiers_spec.rb",
+     "status": "modified",
+     "additions": 1,
+     "deletions": 1,
+     "patch": "@@ -500,7 +500,7 @@ def reorder_rows(row:, place_before:)\n \n           # The selector drives the single product-wide currency, so the other tier follows.\n           within tier_rows[1] do\n-            expect(page).to have_select(\"Currency\", selected: \"€\", visible: false)\n+            expect(page).to have_select(\"Currency\", selected: \"€ (Euro)\", visible: false)\n           end\n \n           save_change"
+    }
+   ]
+  }
+ }
+}
