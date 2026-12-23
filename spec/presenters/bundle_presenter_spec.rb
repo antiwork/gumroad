@@ -160,6 +160,34 @@ describe BundlePresenter do
       expect(described_class.new(bundle:).edit_content_props).to include(has_outdated_purchases: true, has_bundle_purchases: false, has_pre_bundle_purchases: true)
     end
 
+    context "when an update skipped earlier customers" do
+      let!(:skipped) { create_list(:purchase, 12, link: bundle, created_at: 1.year.ago) }
+
+      def skipped_buyers(user: seller, as_seller: seller)
+        described_class.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user:, seller: as_seller))[:skipped_buyers]
+      end
+
+      before { Bundle::SkippedPurchases.new(bundle).replace(skipped.to_h { [_1.id, "valid email required"] }) }
+
+      it "lists the first customers and counts the rest" do
+        expect(skipped_buyers[:count]).to eq(12)
+        expect(skipped_buyers[:buyers].map { _1[:id] }).to eq(skipped.first(5).map(&:external_id))
+      end
+
+      it "drops customers the update can no longer reach" do
+        [*skipped.first(5), skipped.last].each { _1.update!(is_access_revoked: true) }
+
+        expect(skipped_buyers[:count]).to eq(6)
+        expect(skipped_buyers[:buyers].map { _1[:id] }).to eq(skipped[5, 5].map(&:external_id))
+      end
+
+      it "gives a collaborator the count without anyone's email" do
+        collaborator = create(:collaborator, seller:, products: [bundle]).affiliate_user
+
+        expect(skipped_buyers(user: collaborator, as_seller: collaborator)).to eq(count: 12, buyers: [])
+      end
+    end
+
     context "when the bundle is flagged as having outdated purchases" do
       before { bundle.update!(has_outdated_purchases: true) }
 

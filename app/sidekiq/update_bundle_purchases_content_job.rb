@@ -4,6 +4,9 @@ class UpdateBundlePurchasesContentJob
   include Sidekiq::Job
   sidekiq_options retry: 3, queue: :low
 
+  SHIPPING_ADDRESS_FIELDS = %i[street_address city state zip_code country].freeze
+  private_constant :SHIPPING_ADDRESS_FIELDS
+
   def perform(bundle_id, include_pre_bundle_purchases = false)
     bundle = Link.is_bundle.find(bundle_id)
 
@@ -28,10 +31,20 @@ class UpdateBundlePurchasesContentJob
     # A bundled product can need details an old purchase doesn't have, such as a shipping address. Skip
     # that buyer so the others still get access. They stay eligible, so the seller can try again.
     def convert_pre_bundle_purchases(bundle)
+      skipped = {}
       bundle.pre_bundle_purchases.find_each do |purchase|
         Purchase::ConvertToBundlePurchaseService.new(purchase).perform
       rescue ActiveRecord::RecordInvalid => e
         Rails.logger.warn("Skipped pre-bundle purchase #{purchase.id} of bundle #{bundle.id}: #{e.message}")
+        # A gift's sender never had access, so only its recipient can miss out.
+        skipped[purchase.id] = skip_reason(e.record) unless purchase.is_gift_sender_purchase?
       end
+      Bundle::SkippedPurchases.new(bundle).replace(skipped)
+    end
+
+    def skip_reason(record)
+      return "no shipping address for a physical product in this bundle" if record.errors.attribute_names.intersect?(SHIPPING_ADDRESS_FIELDS)
+
+      record.errors.full_messages.to_sentence
     end
 end

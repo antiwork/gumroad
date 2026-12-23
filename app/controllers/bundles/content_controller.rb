@@ -2,7 +2,7 @@
 
 class Bundles::ContentController < Bundles::BaseController
   def edit
-    props = BundlePresenter.new(bundle: @bundle).edit_content_props
+    props = BundlePresenter.new(bundle: @bundle).edit_content_props(pundit_user:)
 
     props[:search_data] = InertiaRails.defer(merge: true) { search_results }
 

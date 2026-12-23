@@ -611,6 +611,17 @@ describe("Bundle edit page", type: :system, js: true) do
       expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, false)
     end
 
+    it "names the earlier customers the last update skipped and says why" do
+      skipped = create(:purchase, link: bundle, created_at: 1.year.ago, email: "skipped@example.com")
+      Bundle::SkippedPurchases.new(bundle).replace(skipped.id => "no shipping address for a physical product in this bundle")
+
+      visit edit_bundle_content_path(bundle.external_id)
+
+      expect(page).to have_text("We couldn't give 1 earlier customer access.")
+      expect(page).to have_text("skipped@example.com: no shipping address for a physical product in this bundle")
+      expect(page).to have_link("skipped@example.com", href: customer_sale_path(skipped.external_id))
+    end
+
     it "shows a notice from which the seller can update the purchases" do
       visit edit_bundle_content_path(bundle.external_id)
       expect(page).to have_text("Some of your customers don't have access to the latest content in your bundle.")

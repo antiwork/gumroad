@@ -7,16 +7,20 @@ import { Alert } from "$app/components/ui/Alert";
 import { Checkbox } from "$app/components/ui/Checkbox";
 import { Label } from "$app/components/ui/Label";
 
+export type SkippedBuyers = { count: number; buyers: { id: string; label: string; reason: string }[] };
+
 type BundleContentUpdatedStatusProps = {
   id: string;
   hasBundlePurchases: boolean;
   hasPreBundlePurchases: boolean;
+  skippedBuyers: SkippedBuyers | null;
 };
 
 export const BundleContentUpdatedStatus = ({
   id,
   hasBundlePurchases,
   hasPreBundlePurchases,
+  skippedBuyers,
 }: BundleContentUpdatedStatusProps) => {
   const [isLoading, setIsLoading] = React.useState(false);
   const [includeChecked, setIncludeChecked] = React.useState(false);
@@ -42,6 +46,29 @@ export const BundleContentUpdatedStatus = ({
 
   return (
     <>
+      {skippedBuyers ? (
+        <Alert role="status" variant="warning">
+          <div className="flex flex-col gap-2">
+            <strong>
+              {skippedBuyers.count === 1
+                ? "We couldn't give 1 earlier customer access."
+                : `We couldn't give ${skippedBuyers.count} earlier customers access.`}
+            </strong>
+            {skippedBuyers.buyers.length > 0 ? (
+              <ul className="list-disc pl-5">
+                {skippedBuyers.buyers.map(({ id, label, reason }) => (
+                  <li key={id} className="break-words">
+                    <a href={Routes.customer_sale_path(id)}>{label}</a>: {reason}
+                  </li>
+                ))}
+                {skippedBuyers.count > skippedBuyers.buyers.length ? (
+                  <li>and {skippedBuyers.count - skippedBuyers.buyers.length} more</li>
+                ) : null}
+              </ul>
+            ) : null}
+          </div>
+        </Alert>
+      ) : null}
       <Alert role="status" variant="info">
         <div className="flex flex-col gap-4">
           <strong>

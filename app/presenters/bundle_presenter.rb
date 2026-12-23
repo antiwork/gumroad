@@ -30,7 +30,7 @@ class BundlePresenter
     )
   end
 
-  def edit_content_props
+  def edit_content_props(pundit_user: nil)
     # The stored flag can predate the first purchase the update can reach, so check for one here too.
     has_bundle_purchases = bundle.has_outdated_purchases? && bundle.updatable_bundle_purchases.exists?
     has_pre_bundle_purchases = bundle.is_bundle? && bundle.pre_bundle_purchases.exists?
@@ -39,6 +39,7 @@ class BundlePresenter
       has_outdated_purchases: has_bundle_purchases || has_pre_bundle_purchases,
       has_bundle_purchases:,
       has_pre_bundle_purchases:,
+      skipped_buyers: has_pre_bundle_purchases ? Bundle::SkippedPurchases.new(bundle).props(pundit_user:) : nil,
     )
   end
 
