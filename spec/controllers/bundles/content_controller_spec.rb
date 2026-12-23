@@ -30,7 +30,7 @@ describe Bundles::ContentController, inertia: true do
   describe "PUT update" do
     let(:product) { create(:product, user: seller) }
     let(:versioned_product) { create(:product_with_digital_versions, user: seller) }
-    let!(:purchase) { create(:purchase, link: bundle) }
+    let!(:purchase) { create(:purchase, link: bundle, is_bundle_purchase: true) }
 
     it_behaves_like "authorize called for action", :put, :update do
       let(:policy_klass) { LinkPolicy }

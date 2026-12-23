@@ -9,11 +9,7 @@ class UpdateBundlePurchasesContentJob
 
     content_updated_at = bundle.bundle_products.alive.maximum(:updated_at)
 
-    bundle.sales
-      .is_bundle_purchase
-      .successful_gift_or_nongift
-      .not_chargedback_or_chargedback_reversed
-      .not_fully_refunded
+    bundle.updatable_bundle_purchases
       .where(created_at: ..content_updated_at)
       .find_in_batches do |batch|
       batch.each { Purchase::UpdateBundlePurchaseContentService.new(_1).perform }

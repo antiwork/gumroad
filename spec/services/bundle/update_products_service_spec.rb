@@ -57,5 +57,33 @@ describe Bundle::UpdateProductsService do
       expect(deleted_bundle_product.position).to eq(0)
       expect(bundle.reload.bundle_products.alive.pluck(:product_id)).to contain_exactly(replacement_product.id)
     end
+
+    describe "flagging outdated purchases" do
+      let(:products) { [{ product_id: replacement_product.external_id, quantity: 1, position: 0 }] }
+
+      it "flags the bundle when a bundle purchase can be updated" do
+        create(:purchase, link: bundle, is_bundle_purchase: true)
+
+        described_class.new(bundle:, products:).perform
+
+        expect(bundle.reload.has_outdated_purchases).to eq(true)
+      end
+
+      it "does not flag the bundle when every purchase was made before it became a bundle" do
+        create(:purchase, link: bundle)
+
+        described_class.new(bundle:, products:).perform
+
+        expect(bundle.reload.has_outdated_purchases).to eq(false)
+      end
+
+      it "does not flag the bundle when its only bundle purchase was refunded" do
+        create(:refunded_purchase, link: bundle, is_bundle_purchase: true)
+
+        described_class.new(bundle:, products:).perform
+
+        expect(bundle.reload.has_outdated_purchases).to eq(false)
+      end
+    end
   end
 end

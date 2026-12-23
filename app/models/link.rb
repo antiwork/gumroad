@@ -783,6 +783,17 @@ class Link < ApplicationRecord
     sales_holds.active.first
   end
 
+  # Purchases the seller's "Yes, update" on the bundle's Content tab gives newly added products to.
+  def updatable_bundle_purchases
+    with_bundle_content_access(sales.is_bundle_purchase)
+  end
+
+  # Bought before the product became a bundle. These buyers keep the original content only.
+  # A recurring charge never carries the bundle flag, so it says nothing about when the buyer bought.
+  def pre_bundle_purchases
+    with_bundle_content_access(sales.not_is_bundle_purchase.not_is_bundle_product_purchase.not_subscription_or_original_purchase)
+  end
+
   def publishable?
     user.can_publish_products?
   end
@@ -2255,6 +2266,10 @@ class Link < ApplicationRecord
     end
 
   private
+    def with_bundle_content_access(purchases)
+      purchases.successful_gift_or_nongift.not_chargedback_or_chargedback_reversed.not_fully_refunded
+    end
+
     # Seller before product, the order publish! and the permalink claim take them in. `seller` is the
     # account the operator looked up; if it was deleted, changed email or stopped owning this product
     # since, nothing is written.

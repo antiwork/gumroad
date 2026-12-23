@@ -579,12 +579,24 @@ describe("Bundle edit page", type: :system, js: true) do
   end
 
   context "bundle has purchases with outdated content" do
-    before { bundle.update!(has_outdated_purchases: true) }
+    before do
+      create(:purchase, link: bundle, is_bundle_purchase: true)
+      bundle.update!(has_outdated_purchases: true)
+    end
+
+    it "tells the seller when customers from before the bundle are not included" do
+      create(:purchase, link: bundle)
+
+      visit edit_bundle_content_path(bundle.external_id)
+      expect(page).to have_text("Customers who purchased before this product became a bundle are not included.")
+      expect(page).to have_text("share a 100% off discount code with them.")
+    end
 
     it "shows a notice from which the seller can update the purchases" do
       visit edit_bundle_content_path(bundle.external_id)
       expect(page).to have_text("Some of your customers don't have access to the latest content in your bundle.")
       expect(page).to have_text("Would you like to give them access and send them an email notification?")
+      expect(page).not_to have_text("Customers who purchased before this product became a bundle")
 
       click_on "Yes, update"
       expect(page).to have_alert(text: "Queued an update to the content of all outdated purchases.")
