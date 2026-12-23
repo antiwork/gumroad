@@ -607,6 +607,29 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           Feature.activate_user(:local_payout_minimums, user)
         end
 
+        it "preserves a chosen threshold when the exchange rate moves and the seller saves another setting" do
+          user.update!(payout_threshold_cents: 12_00, payout_threshold_chosen_by_seller: true)
+          rates = Redis::Namespace.new(:currencies, redis: $redis)
+          rates.set("INR", "80")
+          expect(User.find(user.id).minimum_payout_threshold_cents).to eq(12_00)
+
+          put :update, params: { payout_frequency: "daily" }
+
+          rates.set("INR", "92.82")
+          expect(user.reload.payout_frequency).to eq("daily")
+          expect(user.minimum_payout_amount_cents).to eq(12_00)
+        end
+
+        it "keeps the seller's threshold when local minimums turn off before an unrelated save" do
+          user.update!(payout_threshold_cents: 150_00, payout_threshold_chosen_by_seller: true)
+          Feature.deactivate_user(:local_payout_minimums, user)
+
+          put :update, params: { payout_frequency: "daily" }
+
+          expect(user.reload.payout_frequency).to eq("daily")
+          expect(user.minimum_payout_amount_cents).to eq(150_00)
+        end
+
         it "refuses a threshold below it and names it in the seller's currency" do
           put :update, params: { payout_threshold_cents: 9_99 }
 

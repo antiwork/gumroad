@@ -1331,12 +1331,8 @@ export default function PaymentsPage() {
   const formattedMinimumPayoutThreshold =
     props.formatted_minimum_payout_threshold ??
     formatPriceCentsWithCurrencySymbol("usd", props.minimum_payout_threshold_cents, { symbolFormat: "long" });
-  // The USD value of a local minimum can move while this page is open. Sending the untouched value
-  // back could then fail validation, so send nothing and let the server keep using the minimum.
-  const usesLocalPayoutMinimum =
-    props.formatted_minimum_payout_threshold != null &&
-    form.data.payout_threshold_cents === props.payout_threshold_cents &&
-    props.payout_threshold_cents <= props.minimum_payout_threshold_cents;
+  // Exchange rates can move the minimum across a seller's chosen threshold between saves.
+  const keepLocalThreshold = props.formatted_minimum_payout_threshold != null && !payoutThresholdEdited;
 
   // Sending the Connect email on an unrelated save would pin it as the payout address.
   const paypalEmailAddress = form.data.payment_address ?? props.paypal_connect_email;
@@ -1420,19 +1416,18 @@ export default function PaymentsPage() {
             : {}),
         },
         payouts_paused_by_user: data.payouts_paused_by_user,
-        // A stored threshold below a raised platform minimum makes the server reject every save, so
-        // raise the untouched value; an edited value never reaches here (validateForm refuses it).
-        payout_threshold_cents: usesLocalPayoutMinimum
-          ? null
-          : data.payout_threshold_cents != null &&
-              data.payout_threshold_cents === props.payout_threshold_cents &&
-              data.payout_threshold_cents < props.minimum_payout_threshold_cents
-            ? props.minimum_payout_threshold_cents
-            : data.payout_threshold_cents,
         payout_frequency: data.payout_frequency,
         disable_buyer_local_currency: data.disable_buyer_local_currency,
         disable_buyer_currency_rounding: data.disable_buyer_currency_rounding,
       };
+
+      if (!keepLocalThreshold) {
+        // A raised platform minimum must not prevent an unrelated save.
+        transformed.payout_threshold_cents =
+          !payoutThresholdEdited && payoutThresholdBelowMinimum
+            ? props.minimum_payout_threshold_cents
+            : data.payout_threshold_cents;
+      }
 
       if (selectedPayoutMethod === "bank") {
         transformed.bank_account = data.bank_account;

@@ -223,7 +223,8 @@ describe HelpCenter::ArticleText do
     it "explains how to find the exact threshold during a partial rollout" do
       Feature.activate_user(:local_payout_minimums, create(:user))
 
-      expect(text("13-getting-paid")).to include("Payout minimums by country", "Check your payment settings")
+      expect(text("13-getting-paid")).to include("Payout minimums by country", "Check your payment settings",
+                                                 "Until we turn on local minimums for your account", "Stripe may require a higher balance")
       slugs.each { |slug| expect(text(slug)).not_to include("minimum for your country"), slug }
     end
 

@@ -495,8 +495,8 @@
   <p>You cannot speed up the review process by purchasing your own product. Payment processors view purchasing your own products as fraudulent, and this can get you suspended or permanently banned. If you just want to test your product, please use the <a href="62-testing-a-purchase">test purchase feature</a>.</p>
   <p>There can be other reasons for a payout delay that you can know more about here: <a href="281-payout-delays">Payout delays</a></p><% if Country::PayoutMinimum.show_in_help_center? %>
   <h3 id="payout-minimums">Payout minimums by country</h3>
-  <p>Check your payment settings for the exact minimum in USD. We are introducing local minimums in stages. Until your account qualifies, the standard $100 USD minimum applies. It also applies if your country is missing from the table.</p>
-  <p>We convert the amounts below to USD at the current rate. We round down to whole dollars and cap the result at $100. Your own threshold or your bank's minimum can require a higher balance.</p>
+  <p>Check your payment settings for the exact minimum in USD. We are introducing local minimums in stages. Until we turn on local minimums for your account, the standard $100 USD minimum applies. It also applies if your country is missing from the table.</p>
+  <p>We convert the amounts below to USD at the current rate. We round down to whole dollars and cap the result at $100. Stripe may require a higher balance for bank payouts. You can also set a higher threshold.</p>
   <div class="table-responsive">
     <table class="table">
       <thead>

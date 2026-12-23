@@ -472,9 +472,9 @@ describe("stale payout threshold below the platform minimum", () => {
     );
   });
 
-  it("shows a minimum in the seller's currency and does not send its USD value back", () => {
+  it.each([1000, 1200])("keeps an untouched threshold of %i cents when the local minimum can move", (threshold) => {
     const local = {
-      payout_threshold_cents: 1000,
+      payout_threshold_cents: threshold,
       minimum_payout_threshold_cents: 1000,
       formatted_minimum_payout_threshold: "$10 (based on ₹1,000)",
       payout_frequency_daily_supported: true,
@@ -489,8 +489,9 @@ describe("stale payout threshold below the platform minimum", () => {
 
     expect(mocks.put).toHaveBeenCalledWith(
       "/settings_payments",
-      expect.objectContaining({ payout_frequency: "daily", payout_threshold_cents: null }),
+      expect.objectContaining({ payout_frequency: "daily" }),
     );
+    expect(mocks.put.mock.calls[0]?.[1]).not.toHaveProperty("payout_threshold_cents");
   });
 
   it("still flags a value the seller types below the minimum and blocks saving", () => {
