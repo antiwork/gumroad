@@ -172,6 +172,16 @@ describe Marketing::Channels::X do
     expect(WebMock).not_to have_requested(:post, Marketing::XApi::TWEETS_URL)
   end
 
+  it "records an X credit failure without asking the seller to reconnect" do
+    stub_tweets(status: 402, body: { title: "CreditsDepleted" })
+
+    result = described_class.new(action).call
+
+    expect(result.action.reload).to have_attributes(status: "failed", error_code: "x_credits_depleted")
+    expect(EnqueueMarketingXReconnectEmailJob.jobs).to be_empty
+    expect(WebMock).to have_requested(:post, Marketing::XApi::TWEETS_URL).once
+  end
+
   it "reports a content refusal as rejected instead of asking the seller to reconnect" do
     stub_tweets(status: 403, body: { title: "Forbidden",
                                      detail: "You are not allowed to create a Tweet with duplicate content." })

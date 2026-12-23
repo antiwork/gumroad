@@ -60,6 +60,8 @@ class Marketing::Channels::X
         action.external_url = "https://x.com/#{action.user.twitter_handle}/status/#{response.tweet_id}"
         action.error_code = nil
         action.mark_posted!
+      elsif response.credits_depleted?
+        fail_with!("x_credits_depleted")
       elsif response.write_forbidden?
         require_reconnect!
       elsif response.rejected?
