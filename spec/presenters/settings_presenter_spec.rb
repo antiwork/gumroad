@@ -1857,6 +1857,31 @@ describe SettingsPresenter do
       it "returns the payout threshold" do
         expect(presenter.payments_props[:payout_threshold_cents]).to eq(5000)
       end
+
+      it "returns a number when the stored threshold is a string" do
+        seller.update!(payout_threshold_cents: "5000")
+
+        expect(presenter.payments_props[:payout_threshold_cents]).to eq(5000)
+      end
+    end
+
+    context "when the seller's country has a local payout minimum" do
+      before do
+        Redis::Namespace.new(:currencies, redis: $redis).set("INR", "92.82")
+        create(:user_compliance_info_empty, user: seller, country: "India")
+        seller.update!(payout_threshold_cents: 100_00)
+      end
+
+      it "leaves the props alone while the flag is off" do
+        expect(presenter.payments_props).to include(payout_threshold_cents: 100_00, minimum_payout_threshold_cents: 100_00)
+        expect(presenter.payments_props).not_to have_key(:formatted_minimum_payout_threshold)
+      end
+
+      it "sends the local minimum, and not the $100 older saves stored" do
+        Feature.activate_user(:local_payout_minimums, seller)
+
+        expect(presenter.payments_props).to include(payout_threshold_cents: 10_00, minimum_payout_threshold_cents: 10_00, formatted_minimum_payout_threshold: "$10 (based on ₹1,000)")
+      end
     end
 
     context "when seller is in a cross-border payout country with a stored threshold below the country minimum" do

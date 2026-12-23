@@ -41,6 +41,43 @@ describe("Payments Settings Scenario", type: :system, js: true) do
       expect(user.reload.payment_address).to eq("payouts@example.com")
     end
 
+    it "shows and enforces the minimum in the seller's payout currency once local minimums are on" do
+      Redis::Namespace.new(:currencies, redis: $redis).set("INR", "92.82")
+      user.update!(payment_address: "seller@example.com", payout_threshold_cents: 100_00)
+      create(:user_compliance_info, user:, country: "India", state: "Karnataka", zip_code: "560001")
+      Feature.activate_user(:local_payout_minimums, user)
+
+      visit settings_payments_path
+      expect(page).to have_field("Minimum payout threshold", with: "10")
+      expect(page).to have_text("once the minimum balance of $10 (based on ₹1,000) is reached.")
+      expect(page).to have_text("The minimum payout threshold for India is $10 (based on ₹1,000).")
+
+      fill_in "Minimum payout threshold", with: "5", fill_options: { clear: :backspace }
+      expect(page).to have_button("Update settings", disabled: true)
+
+      fill_in "Minimum payout threshold", with: "25", fill_options: { clear: :backspace }
+      click_on "Update settings"
+      expect(page).to have_alert(text: "Thanks! You're all set.")
+      expect(User.find(user.id).minimum_payout_amount_cents).to eq(25_00)
+    end
+
+    it "keeps a chosen threshold when the seller saves another setting while local minimums are off" do
+      Redis::Namespace.new(:currencies, redis: $redis).set("INR", "92.82")
+      user.update!(payment_address: "seller@example.com", payout_threshold_cents: 12_00, payout_threshold_chosen_by_seller: true)
+      create(:user_compliance_info, user:, country: "India", state: "Karnataka", zip_code: "560001")
+
+      visit settings_payments_path
+      expect(page).to have_field("Minimum payout threshold", with: "12")
+      select "Monthly", from: "Schedule"
+      click_on "Update settings"
+      expect(page).to have_alert(text: "Thanks! You're all set.")
+      expect(user.reload.payout_frequency).to eq("monthly")
+      expect(user.minimum_payout_amount_cents).to eq(100_00)
+
+      Feature.activate_user(:local_payout_minimums, user)
+      expect(User.find(user.id).minimum_payout_amount_cents).to eq(12_00)
+    end
+
     it "renders Payments tab navigation" do
       visit settings_payments_path
 

@@ -331,6 +331,17 @@ describe PayoutsHelper do
       end
     end
 
+    it "adds the formatted local minimum only with the flag on" do
+      seller = create(:user)
+      Redis::Namespace.new(:currencies, redis: $redis).set("INR", "92.82")
+      create(:user_compliance_info_empty, user: seller, country: "India")
+      expect(payout_period_data(seller)).to include(minimum_payout_amount_cents: 100_00)
+      expect(payout_period_data(seller)).not_to have_key(:formatted_minimum_payout_amount)
+
+      Feature.activate_user(:local_payout_minimums, seller)
+      expect(payout_period_data(seller)).to include(minimum_payout_amount_cents: 10_00, formatted_minimum_payout_amount: "$10 (based on ₹1,000)")
+    end
+
     describe "below-minimum payout notes" do
       let(:user) { create(:user) }
 

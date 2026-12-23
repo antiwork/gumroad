@@ -208,4 +208,31 @@ describe HelpCenter::ArticleText do
       expect(Rails.cache.exist?("help_center/article_text/revision-two/#{article.slug}")).to be(false)
     end
   end
+
+  describe "payout minimums" do
+    let(:slugs) { %w[13-getting-paid 160-suspension 249-affiliate-faq 281-payout-delays 357-sell-an-ebook 360-artstation-migration 362-sell-an-online-course] }
+    let(:minimum_claims) { /\$100 USD (?:balance|or more|to receive)|\$100 minimum|reaches \$100|balance over \$100|a \$100 balance|minimum is \$100 USD\. Some/ }
+
+    def text(slug) = described_class.render_plain_text(HelpCenter::Article.find_by!(slug:))
+
+    it "says $100 while local minimums are off" do
+      expect(slugs.map { text(_1) }).to all(match(minimum_claims))
+      expect(text("13-getting-paid")).not_to include("Payout minimums by country")
+    end
+
+    it "explains how to find the exact threshold during a partial rollout" do
+      Feature.activate_user(:local_payout_minimums, create(:user))
+
+      expect(text("13-getting-paid")).to include("Payout minimums by country", "Check your payment settings",
+                                                 "Until we turn on local minimums for your account", "Stripe may require a higher balance")
+      slugs.each { |slug| expect(text(slug)).not_to include("minimum for your country"), slug }
+    end
+
+    it "stops saying $100 and lists each country's amount once they are on" do
+      Feature.activate(:local_payout_minimums)
+
+      slugs.each { |slug| expect(text(slug)).not_to match(minimum_claims), slug }
+      expect(text("13-getting-paid")).to include("Payout minimums by country", "₹1,000 (₹2,500 if you are paid to a bank account)", "R$50", "€90")
+    end
+  end
 end

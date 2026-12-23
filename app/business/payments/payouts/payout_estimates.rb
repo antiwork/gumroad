@@ -9,8 +9,8 @@ module PayoutEstimates
   # loop in estimate_held_amount_cents: only compliant users whose payouts are
   # not paused, who are paid out via Stripe (an alive bank account, rather
   # than PayPal which is funded from Gumroad's PayPal account), and whose
-  # summed balance meets the global minimum payout amount. Per-user payout
-  # thresholds above the global minimum and payments already made for the
+  # summed balance meets the minimum payout amount for their country. Per-user payout
+  # thresholds above that minimum and payments already made for the
   # same period are not modelled, so the estimate errs slightly on the high
   # side -- the safe direction for "is the balance high enough?".
   def self.estimate_gumroad_held_stripe_cents(date)
@@ -70,7 +70,10 @@ module PayoutEstimates
       charge_processor_id: StripeChargeProcessor.charge_processor_id
     ).ids
 
-    Balance.unpaid
+    local_minimums_in_use = !Flipper.feature(:local_payout_minimums).off?
+    lowest_minimum_cents = local_minimums_in_use ? Country::PayoutMinimum.lowest_bank_usd_cents : Payouts::MIN_AMOUNT_CENTS
+
+    per_user_cents = Balance.unpaid
            .where(merchant_account_id: merchant_account_ids)
            .where("balances.date <= ?", date)
            .joins(:user)
@@ -79,9 +82,29 @@ module PayoutEstimates
            .where(User.not_payouts_paused_by_user_condition)
            .where(BankAccount.alive.where("bank_accounts.user_id = balances.user_id").arel.exists)
            .group(:user_id)
-           .having("SUM(balances.amount_cents) >= ?", Payouts::MIN_AMOUNT_CENTS)
+           .having("SUM(balances.amount_cents) >= ?", lowest_minimum_cents)
            .sum(:amount_cents)
+    local_minimums_in_use ? drop_sellers_below_country_minimum(per_user_cents) : per_user_cents
   end
+
+  # The query can only apply one minimum, so sellers between the lowest one and the standard one
+  # are checked against their own country here. Batched: this covers every seller holding a balance.
+  def self.drop_sellers_below_country_minimum(per_user_cents)
+    minimum_by_country = Hash.new do |minimums, code|
+      country = Country.new(code)
+      minimums[code] = country.minimum_payout_usd_cents(country.payout_minimum(bank_account: true))
+    end
+    candidate_ids = per_user_cents.select { |_, cents| cents < Payouts::MIN_AMOUNT_CENTS }.keys
+    below_minimum_ids = candidate_ids.each_slice(Payouts::USER_LOOKUP_BATCH_SIZE).flat_map do |user_ids|
+      infos = UserComplianceInfo.alive.where(user_id: user_ids).order(:id).index_by(&:user_id)
+      User.where(id: user_ids).reject do |user|
+        code = infos[user.id]&.legal_entity_country_code
+        code.present? && Feature.active?(:local_payout_minimums, user) && per_user_cents[user.id] >= minimum_by_country[code]
+      end.map(&:id)
+    end
+    per_user_cents.except(*below_minimum_ids)
+  end
+  private_class_method :drop_sellers_below_country_minimum
 
   def self.estimate_held_amount_cents(date, processor_type)
     payment_estimates = estimate_payments_for_balances_up_to_date_for_users(date, processor_type, User.holding_balance)

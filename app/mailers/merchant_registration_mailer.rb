@@ -71,6 +71,7 @@ class MerchantRegistrationMailer < ApplicationMailer
     @payouts_blocked = @payouts_blocked_by_stripe || @user.payouts_paused?
     @balance_cents = @user.unpaid_balance_cents
     @formatted_balance = @user.formatted_dollar_amount(@balance_cents)
+    @usual_minimum_cents = @user.local_payout_minimum ? @user.minimum_payout_threshold_cents : Payouts::MIN_AMOUNT_CENTS
     # When the payout will run automatically, tell the seller the actual date
     # (their two questions are "how much" and "when"). The template falls back
     # to "your next scheduled payout" if the date can't be computed.

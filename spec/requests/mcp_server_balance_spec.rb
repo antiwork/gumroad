@@ -41,6 +41,16 @@ describe "MCP get_balance" do
     expect(Date.parse(result.dig("next_payout", "estimated_date"))).to be > Date.new(2026, 12, 1)
   end
 
+  it "gives the minimum in the seller's payout currency once local minimums are on" do
+    Redis::Namespace.new(:currencies, redis: $redis).set("INR", "92.82")
+    create(:user_compliance_info_empty, user: @seller, country: "India")
+    Feature.activate_user(:local_payout_minimums, @seller)
+
+    get_balance
+
+    expect(result).to include("minimum_payout_cents" => 10_00, "minimum_payout_formatted" => "$10 (based on ₹1,000)")
+  end
+
   it "leaves out balance that falls after the payout cycle's cut-off" do
     create(:balance, user: @seller, amount_cents: 11_113, date: Date.new(2026, 11, 20))
     create(:balance, user: @seller, amount_cents: 5_000, date: Date.new(2026, 12, 1))

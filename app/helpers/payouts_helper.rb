@@ -59,6 +59,7 @@ module PayoutsHelper
     payout_period_data = {}
     minimum_payout_amount_cents = user.minimum_payout_amount_cents
     payout_period_data[:minimum_payout_amount_cents] = minimum_payout_amount_cents
+    payout_period_data[:formatted_minimum_payout_amount] = user.formatted_payout_minimum(minimum_payout_amount_cents) if user.local_payout_minimum
     # Same settled-balance check as Payouts.is_user_payable, so the page never announces a payout the run will skip.
     # Without a payout date there is no cut-off to apply.
     if user.unpaid_balance_cents >= minimum_payout_amount_cents && user.next_payout_date
@@ -139,7 +140,7 @@ module PayoutsHelper
       # The current notice has the live minimum. Keep the original note only
       # when it explains a shortfall in settled funds at that same minimum.
       if payout_period_data[:settled_balance_cents]
-        minimum = user.formatted_dollar_amount(minimum_payout_amount_cents)
+        minimum = user.formatted_payout_minimum(minimum_payout_amount_cents)
         payout_note = nil unless payout_note.include?("below the #{minimum} minimum") || payout_note.include?("minimum payout amount of #{minimum} USD")
       else
         payout_period_data[:skipped_payout_date] = below_minimum[:date] if payout_period_data[:status] == "not_payable"

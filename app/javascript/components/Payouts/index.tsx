@@ -158,6 +158,7 @@ type CurrentPayoutsDataWithUserNotPayable = {
   is_current_period: boolean;
   should_be_shown_currencies_always: boolean;
   minimum_payout_amount_cents: number;
+  formatted_minimum_payout_amount?: string;
   balance_cents?: number | null;
   settled_balance_cents?: number | null;
   skipped_payout_date?: string | null;
@@ -200,6 +201,7 @@ type CurrentPeriodPayoutData = (
   payout_waiting_cents?: number | null;
   pause_checked_on?: string | null;
   minimum_payout_amount_cents: number;
+  formatted_minimum_payout_amount?: string;
   payout_note?: string | null;
 };
 

@@ -1974,6 +1974,7 @@ module Mcp
           payouts_status: user.payouts_status,
           payouts_paused_by: user.payouts_paused_by_source,
           minimum_payout_cents: minimum,
+          minimum_payout_formatted: (user.formatted_payout_minimum(minimum) if user.local_payout_minimum),
           next_payout: next_date && {
             estimated_date: next_date.iso8601,
             estimated_amount_cents: user.payout_amount_for_payout_date(next_date)
