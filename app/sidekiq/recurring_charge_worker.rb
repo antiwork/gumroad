@@ -129,6 +129,23 @@ class RecurringChargeWorker
     end
   end
 
+  # A paid renewal books the next one while this job still holds its lock, which drops a booking with
+  # the same arguments. Book it again once the lock is free. If the first booking got through, the lock
+  # drops this one.
+  def self.after_unlock(item)
+    ApplicationRecord.connected_to(role: :writing) do
+      subscription = Subscription.find_by(id: item["args"].first)
+      return unless subscription&.alive?(include_pending_cancellation: false)
+      return if subscription.charges_completed?
+
+      last_purchase = subscription.purchases.successful.last
+      return if last_purchase&.succeeded_at.nil?
+
+      next_charge_at = last_purchase.succeeded_at + subscription.period
+      subscription.schedule_charge(next_charge_at) if next_charge_at.future?
+    end
+  end
+
   private
     def renewal_terms(subscription, change)
       tier = change.tier
