@@ -72,6 +72,11 @@ describe "Signup Feature Scenario", js: true, type: :system do
       expect(page).to have_link("Log in", href: login_path(next: @oauth_authorize_url))
     end
 
+    it "shows the application's icon, as the consent screen does" do
+      expect(page).to have_css("img[src='#{ActionController::Base.helpers.image_path("gumroad_app.png")}']")
+      expect(page).to have_text("Already have an account?")
+    end
+
     it "navigates to OAuth authorization page" do
       fill_in "Email", with: user.email
       fill_in "Password", with: user.password

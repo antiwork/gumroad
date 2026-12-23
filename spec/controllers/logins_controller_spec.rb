@@ -85,6 +85,7 @@ describe LoginsController, type: :controller, inertia: true do
         expect(response).to be_successful
         expect(inertia.component).to eq("Logins/New")
         expect(inertia.props[:application_name]).to eq(@oauth_application.name)
+        expect(inertia.props[:application_icon_url]).to eq(ActionController::Base.helpers.image_path("gumroad_app.png"))
       end
 
       it "responds with bad request if format is json" do
