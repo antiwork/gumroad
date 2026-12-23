@@ -70,7 +70,7 @@ class Product::RichContentDeletionGuard
 
   # An empty document alone cannot distinguish two titled pages.
   def self.rewrite_description(description, title:)
-    description == [] ? { title: } : description
+    RichContent.has_body_content?(description) ? description : { title: }
   end
 
   # rewrite_budget: the shared allowance built by .build_rewrite_budget for the

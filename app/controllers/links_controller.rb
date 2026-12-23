@@ -1197,8 +1197,8 @@ class LinksController < ApplicationController
       validate_integration_shapes!(permitted)
       sanitize_cancellation_discount_shape!(permitted) if params.key?(:cancellation_discount) && Feature.active?(:cancellation_discounts, @product.user)
       sanitize_provenance_version_shape!(permitted)
-      if permitted.key?(:taxonomy_attribute_values) && !object_param?(permitted[:taxonomy_attribute_values])
-        permitted.delete(:taxonomy_attribute_values)
+      if !params[:taxonomy_attribute_values].nil? && !object_param?(params[:taxonomy_attribute_values])
+        raise Link::LinkInvalid, "We couldn't save your category attributes. Copy your edits before refreshing, then try again."
       end
       permitted
     end
@@ -1265,7 +1265,7 @@ class LinksController < ApplicationController
           next
         end
 
-        raise Link::LinkInvalid, "Content is invalid. Send each page description with a content list."
+        raise Link::LinkInvalid, "Content is invalid. Copy your edits before refreshing, then try again."
       end
     end
 
@@ -1278,7 +1278,7 @@ class LinksController < ApplicationController
         ids = [page[:id], page[:source_id]].compact
         next unless ids.any? { |id| owned_submitted_rich_content_pages_by_external_id[id]&.description.present? }
 
-        raise Link::LinkInvalid, "Content is invalid. Send each page description with a content list."
+        raise Link::LinkInvalid, "This save would erase existing text. Copy your edits before refreshing. Then check the page and try again."
       end
     end
 

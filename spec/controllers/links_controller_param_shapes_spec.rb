@@ -125,7 +125,7 @@ describe LinksController, type: :controller do
     json_put(variants:, files: kept_files, has_same_rich_content_for_all_variants: false)
 
     expect(response).to have_http_status(:unprocessable_entity)
-    expect(response.body).to include("Send each page description with a content list.")
+    expect(response.parsed_body["error_message"]).to include("Copy your edits before refreshing")
     expect(variant.reload.alive_rich_contents.sole).to have_attributes(id: page.id, description: body)
   end
 
@@ -173,6 +173,30 @@ describe LinksController, type: :controller do
 
     expect(product.reload.alive_rich_contents.sole).to eq(page)
     expect(response).to have_http_status(:unprocessable_entity)
+  end
+
+  it "does not let an empty paragraph replace a different titled page" do
+    Feature.deactivate_user(Product::SaveContract::FEATURE_NAME, seller)
+    content = [{ "type" => "paragraph" }]
+    page = create(:rich_content, entity: product, title: "Keep this title", description: content)
+    replacement = { id: SecureRandom.uuid, title: "New chapter", description: { type: "doc", content: } }
+
+    json_put(rich_content: [replacement], files: kept_files)
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(product.reload.alive_rich_contents.sole).to have_attributes(id: page.id, title: "Keep this title")
+  end
+
+  it "lets an editor replace a blank body with an empty paragraph under the same title" do
+    Feature.deactivate_user(Product::SaveContract::FEATURE_NAME, seller)
+    page = create(:rich_content, entity: product, title: "Chapter", description: [])
+    content = [{ "type" => "paragraph" }]
+    replacement = { id: SecureRandom.uuid, title: page.title, description: { type: "doc", content: } }
+
+    json_put(rich_content: [replacement], files: kept_files)
+
+    expect(response).to be_successful
+    expect(product.reload.alive_rich_contents.sole).to have_attributes(title: "Chapter", description: content)
   end
 
   it "accepts an empty list of stored nodes on a blank page" do

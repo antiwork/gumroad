@@ -37,15 +37,18 @@ describe LinksController, type: :controller do
     }.merge(overrides)
   end
 
-  it "keeps named attributes when the editor sends a numbered map" do
-    product = create(:product, user: seller, taxonomy: fonts)
-    product.save_taxonomy_attribute_values("format" => "OTF")
+  [{ "0" => { format: "TTF" } }, [{ format: "TTF" }], "TTF"].each do |values|
+    it "rejects malformed category attributes without changing saved values: #{values.inspect}" do
+      product = create(:product, user: seller, taxonomy: fonts)
+      product.save_taxonomy_attribute_values("format" => "OTF")
 
-    params = editor_save_params(product, taxonomy_attribute_values: { "0" => { format: "TTF" } })
-    post :update, params:, as: :json
+      params = editor_save_params(product, taxonomy_attribute_values: values)
+      post :update, params:, as: :json
 
-    expect(response).to be_successful
-    expect(product.reload.seller_taxonomy_attribute_values).to eq("format" => "OTF")
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["error_message"]).to include("category attributes")
+      expect(product.reload.seller_taxonomy_attribute_values).to eq("format" => "OTF")
+    end
   end
 
   it "clears the old taxonomy's attribute values on a category-only save that omits taxonomy_attribute_values" do
