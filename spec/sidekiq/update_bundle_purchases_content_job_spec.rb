@@ -55,5 +55,55 @@ describe UpdateBundlePurchasesContentJob do
         expect(chargedback_purchase.product_purchases.reload).to be_empty
       end
     end
+
+    context "when a purchase was made before the product became a bundle" do
+      let(:buyer) { create(:user) }
+      let!(:early_purchase) { create(:purchase, link: bundle, purchaser: buyer, email: buyer.email, created_at: 3.years.ago) }
+      let!(:refunded_early_purchase) { create(:refunded_purchase, link: bundle, created_at: 3.years.ago) }
+
+      before do
+        early_purchase.create_url_redirect!
+        BundleProduct.where(bundle:).update_all(created_at: 2.years.ago)
+      end
+
+      it "leaves it alone unless the seller includes it" do
+        described_class.new.perform(bundle.id)
+
+        expect(early_purchase.reload.is_bundle_purchase).to eq(false)
+        expect(early_purchase.product_purchases).to be_empty
+      end
+
+      it "gives the buyer the bundled products once, sends one email and keeps the original content" do
+        expect do
+          2.times { described_class.new.perform(bundle.id, true) }
+        end.to have_enqueued_mail(CustomerLowPriorityMailer, :bundle_content_updated).with(early_purchase.id).once
+
+        expect(early_purchase.reload.is_bundle_purchase).to eq(true)
+        expect(early_purchase.product_purchases.map(&:link_id)).to contain_exactly(product.id, versioned_product.id)
+        expect(early_purchase.unbundled_purchases).to eq([early_purchase, *early_purchase.product_purchases])
+        expect(LibraryPresenter.new(buyer).library_props[:results].map { _1[:purchase][:id] })
+          .to contain_exactly(early_purchase.external_id, *early_purchase.product_purchases.map(&:external_id))
+        expect(refunded_early_purchase.reload.is_bundle_purchase).to eq(false)
+        expect(refunded_early_purchase.product_purchases).to be_empty
+      end
+
+      it "refunds the added products with the purchase" do
+        described_class.new.perform(bundle.id, true)
+
+        early_purchase.reload.mark_product_purchases_as_refunded!(is_partially_refunded: false)
+
+        expect(early_purchase.product_purchases.reload.map(&:stripe_refunded)).to all(eq(true))
+      end
+
+      it "includes it in later updates" do
+        described_class.new.perform(bundle.id, true)
+        later_product = create(:product, user: seller)
+        create(:bundle_product, bundle:, product: later_product)
+
+        described_class.new.perform(bundle.id)
+
+        expect(early_purchase.product_purchases.reload.map(&:link_id)).to include(later_product.id)
+      end
+    end
   end
 end

@@ -1457,6 +1457,15 @@ describe LibraryPresenter do
         expect(results(bundle_ids: ["garbage"])).to be_empty
       end
 
+      it "keeps the original card when the purchase was made before the product became a bundle" do
+        purchase1.update_columns(created_at: 1.year.ago)
+
+        ids = library_props[:results].map { _1[:purchase][:id] }
+
+        expect(ids).to include(purchase1.external_id, *purchase1.product_purchases.map(&:external_id))
+        expect(ids).not_to include(purchase2.external_id)
+      end
+
       it "keeps a bundle purchase hidden when its member rows land on a later page" do
         create_list(:purchase, 15, purchaser: buyer) # push the bundle members past page 1
 

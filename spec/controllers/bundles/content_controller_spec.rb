@@ -259,7 +259,13 @@ describe Bundles::ContentController, inertia: true do
       expect(bundle.reload.has_outdated_purchases).to be(false)
       expect(response).to redirect_to(edit_bundle_content_path(bundle.external_id))
       expect(flash[:notice]).to eq("Queued an update to the content of all outdated purchases.")
-      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id)
+      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, false)
+    end
+
+    it "includes customers from before the bundle when the seller chooses to" do
+      bundle.update!(has_outdated_purchases: true)
+      put :update_purchases_content, params: { bundle_id: bundle.external_id, include_pre_bundle_purchases: true }
+      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, true)
     end
   end
 end

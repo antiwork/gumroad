@@ -4,8 +4,12 @@ class UpdateBundlePurchasesContentJob
   include Sidekiq::Job
   sidekiq_options retry: 3, queue: :low
 
-  def perform(bundle_id)
+  def perform(bundle_id, include_pre_bundle_purchases = false)
     bundle = Link.is_bundle.find(bundle_id)
+
+    if include_pre_bundle_purchases
+      bundle.pre_bundle_purchases.find_each { Purchase::ConvertToBundlePurchaseService.new(_1).perform }
+    end
 
     content_updated_at = bundle.bundle_products.alive.maximum(:updated_at)
 

@@ -788,10 +788,12 @@ class Link < ApplicationRecord
     with_bundle_content_access(sales.is_bundle_purchase)
   end
 
-  # Bought before the product became a bundle. These buyers keep the original content only.
-  # A recurring charge never carries the bundle flag, so it says nothing about when the buyer bought.
+  # Bought before the product became a bundle. These buyers keep the original content only, unless the
+  # seller includes them in an update. A recurring charge never carries the bundle flag, so it says
+  # nothing about when the buyer bought. The date keeps out a new bundle sale that is not flagged yet.
   def pre_bundle_purchases
     with_bundle_content_access(sales.not_is_bundle_purchase.not_is_bundle_product_purchase.not_subscription_or_original_purchase)
+      .where(created_at: ...(bundle_products.minimum(:created_at) || Time.current).change(usec: 0))
   end
 
   def publishable?

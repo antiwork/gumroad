@@ -48,6 +48,6 @@ class Bundle::UpdateProductsService
     def update_has_outdated_purchases
       return if @bundle.has_outdated_purchases?
 
-      @bundle.has_outdated_purchases = true if @bundle.updatable_bundle_purchases.exists?
+      @bundle.has_outdated_purchases = true if @bundle.updatable_bundle_purchases.exists? || @bundle.pre_bundle_purchases.exists?
     end
 end

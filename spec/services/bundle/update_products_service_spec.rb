@@ -69,12 +69,12 @@ describe Bundle::UpdateProductsService do
         expect(bundle.reload.has_outdated_purchases).to eq(true)
       end
 
-      it "does not flag the bundle when every purchase was made before it became a bundle" do
-        create(:purchase, link: bundle)
+      it "flags the bundle when the only purchase was made before it became a bundle" do
+        create(:purchase, link: bundle, created_at: 1.year.ago)
 
         described_class.new(bundle:, products:).perform
 
-        expect(bundle.reload.has_outdated_purchases).to eq(false)
+        expect(bundle.reload.has_outdated_purchases).to eq(true)
       end
 
       it "does not flag the bundle when its only bundle purchase was refunded" do

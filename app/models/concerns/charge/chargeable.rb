@@ -141,7 +141,7 @@ module Charge::Chargeable
         if !purchase.is_bundle_purchase?
           [purchase]
         elsif purchase.product_purchases.present?
-          purchase.product_purchases
+          purchase.made_before_bundle? ? [purchase, *purchase.product_purchases] : purchase.product_purchases
         elsif purchase.purchase_state.in?(Purchase::ALL_SUCCESS_STATES_INCLUDING_TEST)
           # Memberless successful bundles still need a receipt line (library does the same).
           [purchase]

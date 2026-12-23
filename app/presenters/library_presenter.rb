@@ -80,7 +80,8 @@ class LibraryPresenter
       unarchived_count = cards.count
     else
       visible = base.where.not(id: no_access_membership_purchase_ids(base))
-      cards = visible.where.not(id: replaced_ids)
+      # A buyer from before the product became a bundle also keeps the card for the original content.
+      cards = visible.where.not(id: replaced_ids - base.made_before_bundle.where(id: replaced_ids).ids)
       archived_count = visible.is_archived.count
       unarchived_count = visible.not_is_archived.count
     end
