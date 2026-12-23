@@ -35,11 +35,11 @@ export const BundleContentUpdatedStatus = ({ id, hasPreBundlePurchases }: Bundle
         {hasPreBundlePurchases ? (
           <span>
             Customers who purchased before this product became a bundle are not included. To give them the bundled
-            products, share a{" "}
+            products,{" "}
             <a href={Routes.checkout_discounts_path()} target="_blank" rel="noreferrer">
-              100% off discount code
+              create a 100% off discount code
             </a>{" "}
-            with them.
+            and share it with them.
           </span>
         ) : null}
       </div>

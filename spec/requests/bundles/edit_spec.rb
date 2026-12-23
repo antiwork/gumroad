@@ -589,8 +589,8 @@ describe("Bundle edit page", type: :system, js: true) do
 
       visit edit_bundle_content_path(bundle.external_id)
       expect(page).to have_text("Customers who purchased before this product became a bundle are not included.")
-      expect(page).to have_text("share a 100% off discount code with them.")
-      expect(page).to have_link("100% off discount code", href: checkout_discounts_path)
+      expect(page).to have_text("create a 100% off discount code and share it with them.")
+      expect(page).to have_link("create a 100% off discount code", href: checkout_discounts_path)
     end
 
     it "shows a notice from which the seller can update the purchases" do
