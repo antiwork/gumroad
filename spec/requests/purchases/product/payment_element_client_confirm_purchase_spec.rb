@@ -21,6 +21,24 @@ describe("PurchaseScenario using StripeJs client-confirm", type: :system, js: tr
     Feature.activate_user(Checkout::StripePaymentPresenter::STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_FEATURE_NAME, @seller)
   end
 
+  # The Payment Element needs the quote's amount to mount, so a failed first quote leaves the page without card fields.
+  it "lets the buyer retry with Pay when the first price quote fails, then complete the purchase" do
+    quote_fails = true
+    allow_any_instance_of(CustomerSurchargeController).to receive(:calculate_all).and_wrap_original do |original, *|
+      quote_fails ? original.receiver.head(:internal_server_error) : original.call
+    end
+    visit("/checkout?product=#{@product.unique_permalink}")
+    expect(checkout_payment_props["integration"]).to eq("payment_element_client_confirm")
+    expect(page).to have_alert(text: "Sorry, something went wrong. Please try again.")
+    expect(page).not_to have_selector("iframe[src*='elements-inner-payment']")
+
+    quote_fails = false
+    click_on "Pay"
+    expect(page).to have_text("Total US$10", normalize_ws: true)
+
+    check_out(@product, payment_element: true)
+  end
+
   it "completes a card purchase through the client-confirm handshake, charging exactly once" do
     visit("/checkout?product=#{@product.unique_permalink}")
 

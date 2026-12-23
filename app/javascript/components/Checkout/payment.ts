@@ -2181,6 +2181,8 @@ function applyCheckoutAction(state: State, action: Action) {
         state.buyerCurrency = state.buyerCurrencyRemint.previousCurrency;
       }
       state.surcharges = { type: "error" };
+      // The buyer is asked to try again, so the retry must not also resume an earlier submit.
+      state.resumeSubmitAfterCheckoutPayment = false;
       break;
   }
 }
