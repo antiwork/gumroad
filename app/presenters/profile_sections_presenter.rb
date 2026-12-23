@@ -268,9 +268,9 @@ class ProfileSectionsPresenter
           cached_props[:exclude_ids] = [omit_product.external_id]
         end
         if !viewer_is_owner
-          filtered_count = products.count { |product| product.hide_sold_out_variants? && product.remaining_for_sale_count == 0 }
-          products = products.reject { |product| product.hide_sold_out_variants? && product.remaining_for_sale_count == 0 }
-          cached_props[:search_results][:total] -= filtered_count
+          before = products.size
+          products = products.reject { |product| product.hide_sold_out_variants? && product.remaining_for_sale_count(use_loaded_counts: true) == 0 }
+          cached_props[:search_results][:total] -= before - products.size
         end
         cached_props[:search_results][:products] = products.map do |product|
           card_for_profile(product:, request:, recommended_by: params[:recommended_by])
@@ -312,7 +312,8 @@ class ProfileSectionsPresenter
     def card_for_profile(product:, request:, recommended_by:)
       @profile_cards ||= {}
       card = @profile_cards[[product.id, recommended_by]] ||=
-        ProductPresenter.card_for_web(product:, request:, recommended_by:, target: Product::Layout::PROFILE, show_seller: false, compute_description: false)
+        ProductPresenter.card_for_web(product:, request:, recommended_by:, target: Product::Layout::PROFILE, show_seller: false, compute_description: false, compute_inventory: false)
+          .merge(quantity_remaining: product.remaining_for_sale_count(use_loaded_counts: true), is_sales_limited: product.max_purchase_count?)
       card.deep_dup
     end
 

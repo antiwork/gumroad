@@ -80,18 +80,19 @@ class BaseVariant < ApplicationRecord
     display_price(symbol: false)
   end
 
-  def quantity_left
+  def quantity_left(use_loaded_counts: false)
     return nil if max_purchase_count.nil?
 
-    [max_purchase_count - sales_count_for_inventory.to_i, 0].max
+    sold = use_loaded_counts ? sales_count_for_inventory_cache : sales_count_for_inventory
+    [max_purchase_count - sold.to_i, 0].max
   end
 
-  def available?
+  def available?(use_loaded_counts: false)
     return false if deleted?
     return false if closed_to_new_buyers?
     return true if max_purchase_count.nil?
 
-    quantity_left > 0
+    quantity_left(use_loaded_counts:) > 0
   end
 
   def sold_out?

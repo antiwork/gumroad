@@ -999,9 +999,10 @@ class Link < ApplicationRecord
     end
   end
 
-  def remaining_for_sale_count
-    return 0 unless variants_available?
-    return tiers.first.quantity_left if tiers.size == 1
+  # Profile cards load the counts in bulk. Checkout must read the committed counts again.
+  def remaining_for_sale_count(use_loaded_counts: false)
+    return 0 unless variants_available?(use_loaded_counts:)
+    return tiers.first.quantity_left(use_loaded_counts:) if tiers.size == 1
 
     minimum_bundle_product_quantity_left = if is_bundle?
       alive_bundles = if bundle_products.loaded?
@@ -1010,11 +1011,14 @@ class Link < ApplicationRecord
         bundle_products.alive
       end
       alive_bundles.flat_map do
-        [_1.product.remaining_for_sale_count, _1.variant&.quantity_left]
+        [_1.product.remaining_for_sale_count(use_loaded_counts:), _1.variant&.quantity_left(use_loaded_counts:)]
       end.compact.min
     end
 
-    product_quantity_left = (max_purchase_count - sales_count_for_inventory.to_i) unless max_purchase_count.nil?
+    product_quantity_left = unless max_purchase_count.nil?
+      sold = use_loaded_counts ? sales_count_for_inventory_cache : sales_count_for_inventory
+      max_purchase_count - sold.to_i
+    end
 
     quantity_left = [product_quantity_left, minimum_bundle_product_quantity_left].compact.min
     return if quantity_left.nil?
@@ -1089,10 +1093,10 @@ class Link < ApplicationRecord
     self.class.where(id: id).pick(:sales_count_for_inventory_cache)
   end
 
-  def variants_available?
+  def variants_available?(use_loaded_counts: false)
     return true if variant_categories_alive.empty?
 
-    variant_categories_alive.any?(&:available?)
+    variant_categories_alive.any? { _1.available?(use_loaded_counts:) }
   end
 
   # Returns a visible (non-deleted) product identified by a permalink.
