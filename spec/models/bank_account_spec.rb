@@ -34,14 +34,72 @@ describe BankAccount do
     end
 
     it "accepts a real bank code" do
-      expect(build(:algeria_bank_account, bank_code: "EPALDZAL")).to be_valid
+      expect(build(:algeria_bank_account, bank_code: "EPALDZAL", account_number: "00001234567890123457")).to be_valid
     end
 
     it "still saves a stored row that already holds the example" do
-      account = create(:algeria_bank_account, bank_code: "EPALDZAL")
+      account = create(:algeria_bank_account, bank_code: "EPALDZAL", account_number: "00001234567890123457")
       account.update_column(:bank_number, "AAAADZDZXXX")
       account.account_holder_full_name = "Renamed"
       expect(account).to be_valid
+    end
+  end
+
+  describe "example account numbers" do
+    let(:message) { "That is the form's example, not a real account number. Enter your own account number." }
+
+    before { allow(Stripe).to receive(:api_key).and_return("sk_live_dummy") }
+
+    it "lists every example the payout form shows" do
+      source = File.read(Rails.root.join("app/javascript/utils/payoutAccountNumbers.ts"))
+      hints = source[/COUNTRY_ACCOUNT_NUMBER_HINTS[^=]*= \{(.*?)\n\};/m, 1]
+        .scan(/^  ([A-Z]{2}): \{\n    placeholder: "([^"]+)"/).to_h
+      examples = BankAccount::EXAMPLE_ACCOUNT_NUMBERS.transform_keys { _1.constantize.new.country }
+
+      expect(hints).not_to be_empty
+      expect(examples).to eq(hints)
+
+      form = File.read(Rails.root.join("app/javascript/components/Settings/PaymentsPage/BankAccountSection.tsx"))
+      expect(form).to include(%(?? { placeholder: "#{BankAccount::GENERIC_EXAMPLE_ACCOUNT_NUMBER}" }))
+    end
+
+    it "refuses the country's example and the generic example" do
+      [
+        build(:morocco_bank_account, account_number: "MA64011519000001205000534921"),
+        build(:vietnam_bank_account, account_number: "1234567890"),
+      ].each do |account|
+        account.valid?
+        expect(account.errors.full_messages).to include(message), account.type
+      end
+    end
+
+    it "accepts another country's example and an ordinary number" do
+      expect(build(:vietnam_bank_account, account_number: "1234567").tap(&:valid?).errors.full_messages).not_to include(message)
+      expect(build(:vietnam_bank_account, account_number: "000123456789").tap(&:valid?).errors.full_messages).not_to include(message)
+    end
+
+    it "accepts the example in Stripe test mode" do
+      allow(Stripe).to receive(:api_key).and_return("sk_test_dummy")
+      expect(build(:vietnam_bank_account, account_number: "1234567890")).to be_valid
+    end
+
+    it "still saves a stored row that already holds the example" do
+      account = create(:vietnam_bank_account)
+      account.update_column(:account_number, "1234567890")
+      account.account_holder_full_name = "Renamed"
+      expect(account).to be_valid
+    end
+  end
+
+  describe ".identifying_stripe_fingerprints" do
+    it "returns each fingerprint once, without blanks, example numbers or other users' banks" do
+      user = create(:user)
+      2.times { create(:ach_account, user:, stripe_fingerprint: "real") }
+      create(:ach_account, user:, stripe_fingerprint: nil)
+      create(:vietnam_bank_account, user:, account_number: "1234567890", stripe_fingerprint: "example")
+      create(:ach_account, stripe_fingerprint: "other_user")
+
+      expect(user.bank_accounts.identifying_stripe_fingerprints).to eq(["real"])
     end
   end
 

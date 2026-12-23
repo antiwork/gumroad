@@ -220,7 +220,7 @@ module User::Risk
   end
 
   def enable_accounts_with_same_stripe_fingerprint
-    fingerprints = bank_accounts.where.not(stripe_fingerprint: [nil, ""]).distinct.pluck(:stripe_fingerprint)
+    fingerprints = bank_accounts.identifying_stripe_fingerprints
     return if fingerprints.empty?
 
     user_ids_with_same_fingerprint = BankAccount.alive

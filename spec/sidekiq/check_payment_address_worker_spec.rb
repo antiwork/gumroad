@@ -105,6 +105,18 @@ describe CheckPaymentAddressWorker do
       expect(user.reload.flagged?).to be(false)
     end
 
+    it "does not flag a user who only shares the form's example account number" do
+      suspended_user = create(:user, user_risk_state: "suspended_for_fraud")
+      create(:ach_account, user: suspended_user, account_number: "1234567890", stripe_fingerprint: "example_fingerprint")
+      user = create(:user)
+      create(:ach_account, user:, account_number: "1234567890", stripe_fingerprint: "example_fingerprint")
+      PlatformBlock.add!(object_type: PlatformBlock::TYPES[:charge_processor_fingerprint], object_value: "example_fingerprint")
+
+      described_class.new.perform(user.id)
+
+      expect(user.reload.flagged?).to be(false)
+    end
+
     it "does not flag if stripe fingerprint is blank" do
       user = create(:user)
       create(:ach_account, user:, stripe_fingerprint: nil)

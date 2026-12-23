@@ -151,6 +151,18 @@ describe User::Risk do
       expect(sibling.reload).to be_suspended_for_tos_violation
     end
 
+    it "leaves a sibling that only shares the form's example account number suspended" do
+      user = create(:user)
+      user.suspend_for_fraud!(author_name: "admin", content: "reviewed")
+      sibling = create(:user)
+      sibling.suspend_for_fraud!(author_name: "suspend_sellers_other_accounts", content: "cascade")
+      [user, sibling].each { create(:ach_account, user: _1, account_number: "1234567890", stripe_fingerprint: "example") }
+
+      user.mark_compliant!(author_name: "admin", clear_suspension: true)
+
+      expect(sibling.reload).to be_suspended
+    end
+
     it "leaves a sibling alone when another lane suspends it mid-cascade" do
       # Ownership of the suspension is decided inside the transition, under the row lock, not
       # when the cascade picks the sibling up. Here the sibling starts out cascade-suspended

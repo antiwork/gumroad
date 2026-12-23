@@ -24,7 +24,7 @@ class SuspendAccountsWithPaymentAddressWorker
     end
 
     def suspend_users_with_same_stripe_fingerprint(suspended_user)
-      fingerprints = suspended_user.bank_accounts.where.not(stripe_fingerprint: [nil, ""]).distinct.pluck(:stripe_fingerprint)
+      fingerprints = suspended_user.bank_accounts.identifying_stripe_fingerprints
       return if fingerprints.empty?
 
       user_ids_with_same_fingerprint = BankAccount.alive

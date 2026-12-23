@@ -29,7 +29,7 @@ class CheckPaymentAddressWorker
     end
 
     def stripe_fingerprint_matches_suspended_account?(user)
-      fingerprints = user.alive_bank_accounts.where.not(stripe_fingerprint: [nil, ""]).distinct.pluck(:stripe_fingerprint)
+      fingerprints = user.alive_bank_accounts.identifying_stripe_fingerprints
       return false if fingerprints.empty?
 
       suspended_accounts_with_same_fingerprint = BankAccount
