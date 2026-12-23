@@ -49,7 +49,7 @@ Explain the reasoning behind your changes, not just the change itself. Describe 
 - Include updates to any tests, especially end-to-end tests!
 - Boot the branch locally and include QA steps with local-app evidence; preview deploys are optional. Exception: PRs that only touch documentation or agent skill files have nothing to boot — the diff is the QA evidence.
 - End the PR checklist at QA. After merge, open a growth issue for a seller or buyer feature only if no existing issue covers it.
-- **Verification marker**: one `Verification: verified @ <head-sha> (ran: <command or flow>; saw: <what it printed or showed>)` line in the description, pinned to the head commit, so evidence gathered at one commit cannot vouch for the next. Docs- and agent-skill-only diffs write `Verification: exempt (<reason>) @ <head-sha>` instead. `.github/workflows/verification-readiness.yml` surfaces it as the `verification/ready` check (`bin/verification-marker-check`); the standard is `.agents/skills/verify-pr`.
+- **Verification marker**: one `Verification: verified @ <head-sha> (ran: <command or flow>; saw: <what it printed or showed>)` line in the description, pinned to the head commit, so evidence gathered at one commit cannot vouch for the next. Docs- and agent-skill-only diffs write `Verification: exempt (<reason>) @ <head-sha>` instead. `.github/workflows/verification-readiness.yml` surfaces it as the `verification/ready` check (`bin/verification-marker-check`): after a push it is pending while the marker names an earlier commit of the same pull request, and red once `ci/green` passes without an update; the standard is `.agents/skills/verify-pr`.
 
 ### PR description structure
 

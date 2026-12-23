@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Publishes the `verification/ready` commit status for a pull request, from the verdict of
+# bin/verification-marker-check.
+#
+#   bin/verification-readiness --pr NUMBER     the verdict for the PR's head as it is now
+#   bin/verification-readiness --commit SHA    the same, only if SHA is an open PR's head whose
+#                                              status is still pending (ci-green.yml, after ci/green)
+#
+# With PUBLISH=false (a fork's token cannot write statuses) nothing is written and the exit code is
+# the verdict: 0 clear, 1 owed or waiting. Otherwise exit 0 means a verdict was published, whatever
+# it was, and any failure to reach one exits non-zero.
+
+set -euo pipefail
+
+REPO=${GITHUB_REPOSITORY:?}
+CONTEXT="verification/ready"
+CHECKER="$(dirname "$0")/verification-marker-check"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+# Prints the state of one status context on a commit, or nothing.
+status_of() {
+  gh api "repos/$REPO/commits/$1/status?per_page=100" > "$WORK/status.json"
+  jq -r --arg context "$2" '[.statuses[] | select(.context == $context) | .state][0] // empty' "$WORK/status.json"
+}
+
+# Sets HEAD, STATE and DETAIL from the PR and its CI state as they are now.
+evaluate() {
+  local ci code=0
+  gh pr view "$PR" --repo "$REPO" --json body,headRefOid,isDraft,files,commits > "$WORK/view.json"
+  HEAD=$(jq -er .headRefOid "$WORK/view.json")
+  ci=$(status_of "$HEAD" "ci/green")
+  jq --arg ci "$ci" '. + {ciGreen: ($ci == "success")}' "$WORK/view.json" > "$WORK/pr.json"
+  python3 "$CHECKER" "$WORK/pr.json" > "$WORK/out" 2> "$WORK/err" || code=$?
+  cat "$WORK/out" "$WORK/err"
+  case "$code" in
+    0) STATE=success; DETAIL=$(head -n 1 "$WORK/out") ;;
+    1) STATE=failure; DETAIL=$(head -n 1 "$WORK/err") ;;
+    2) STATE=pending; DETAIL=$(head -n 1 "$WORK/out") ;;
+    *) echo "::error::$CHECKER exited $code"; exit 1 ;;
+  esac
+  # A crash also exits 1, but without the checker's own message.
+  if [ "$STATE" = failure ] && [[ "$DETAIL" != *"$CONTEXT:"* ]]; then
+    echo "::error::$CHECKER did not reach a verdict"
+    exit 1
+  fi
+}
+
+publish() {
+  # GitHub refuses a description over 140 characters.
+  jq -n --arg state "$STATE" --arg context "$CONTEXT" --arg url "${RUN_URL:-}" \
+    --arg detail "$(printf '%s' "$DETAIL" | sed -E "s#^(⛔ $CONTEXT|verification): (waiting — )?##")" \
+    '{state: $state, context: $context, description: $detail[0:140]}
+     + (if $url == "" then {} else {target_url: $url} end)' > "$WORK/publish.json"
+  gh api "repos/$REPO/statuses/$HEAD" --input "$WORK/publish.json" > /dev/null
+  echo "$CONTEXT on $HEAD: $STATE"
+}
+
+case "${1:-}" in
+  --pr) PR=${2:?} ;;
+  --commit)
+    SHA=${2:?}
+    if [ "$(status_of "$SHA" "$CONTEXT")" != "pending" ]; then
+      echo "No pending $CONTEXT on $SHA."
+      exit 0
+    fi
+    gh api "repos/$REPO/commits/$SHA/pulls" > "$WORK/pulls.json"
+    PR=$(jq -r --arg sha "$SHA" '[.[] | select(.state == "open" and .head.sha == $sha) | .number][0] // empty' "$WORK/pulls.json")
+    if [ -z "$PR" ]; then
+      echo "$SHA is not the head of an open pull request."
+      exit 0
+    fi
+    ;;
+  *) echo "usage: bin/verification-readiness --pr NUMBER | --commit SHA" >&2; exit 64 ;;
+esac
+
+evaluate
+if [ "${PUBLISH:-true}" = "false" ]; then
+  [ "$STATE" = success ]
+  exit
+fi
+
+# The description, the head or ci/green can change between the read and the write, and another run
+# may write in between, so read again after each write until the published verdict is current.
+for _ in 1 2 3; do
+  publish
+  PUBLISHED="$HEAD $STATE"
+  evaluate
+  [ "$HEAD $STATE" = "$PUBLISHED" ] && exit 0
+done
+echo "::error::the pull request kept changing; re-run this job"
+exit 1

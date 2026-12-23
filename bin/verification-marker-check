@@ -20,9 +20,16 @@ become the way everything merges.
 The pin is what makes it evidence rather than a claim: any later push re-arms it, the same idiom as
 `Premerge review: clean @ <sha>` and `Marketing: ready @ <sha>`.
 
-Inputs: arg 1 is a JSON file in the `gh pr view --json body,headRefOid,isDraft,files` shape the
-workflow writes; otherwise the environment (PR_BODY, PR_HEAD, PR_DRAFT, PR_FILES as a JSON array or a
-newline-separated list). Exit 0 clear, 1 owed. `--self-test` asserts the grammar offline.
+A complete marker that names an earlier commit of the same pull request is "waiting", not owed, until
+`ci/green` passes on the head: the ruleset blocks the merge until then, and the author is often still
+pushing. Once `ci/green` passes, the same marker is owed. A draft with such a marker is waiting too.
+
+Inputs: arg 1 is a JSON file in the `gh pr view --json body,headRefOid,isDraft,files,commits` shape
+plus `ciGreen` (true when ci/green passed on the head), which bin/verification-readiness writes;
+otherwise the environment (PR_BODY, PR_HEAD, PR_DRAFT, PR_FILES as a JSON array or a
+newline-separated list). Exit 0 clear, 1 owed, 2 waiting. Without both `commits` and `ciGreen` the
+answer is never "waiting", so a caller that does not know the CI state gets the strict one.
+`--self-test` asserts the grammar offline.
 """
 import json
 import os
@@ -122,6 +129,33 @@ def check(body, head, draft=False, changed=None):
     return False, "no Verification: line in the body"
 
 
+def waiting(body, head, draft=False, changed=None, commits=None, ci_green=None):
+    """Why the marker is only waiting for an update, or '' when check()'s answer stands. Fails closed:
+    unknown commits or an unknown ci/green state never wait."""
+    if not commits or ci_green is None or (ci_green and not draft):
+        return ""
+    body, head = body or "", (head or "").lower()
+    older = [c.lower() for c in commits if c and c.lower() != head]
+    pinned = None
+    for m in EXEMPT.finditer(body):
+        sha = m.group(2).lower()
+        if head.startswith(sha):
+            return ""
+        if changed and not code_path(changed) and any(c.startswith(sha) for c in older):
+            pinned = sha
+    for m in VERIFIED.finditer(body):
+        sha = m.group(1).lower()
+        if head.startswith(sha):
+            return ""
+        line = _line_for(body, m)
+        if _ref(line, RAN) and _ref(line, SAW) and any(c.startswith(sha) for c in older):
+            pinned = sha
+    if not pinned:
+        return ""
+    due = "before this leaves draft" if draft else "before ci/green passes"
+    return f"marker names older commit {pinned[:12]}; verify {head[:12]} and update it {due}"
+
+
 def _paths(items):
     """The changed-file list arrives as gh's `{path: …}` dicts or as bare strings, depending on who
     is calling; both are accepted because a crash here reads as a broken gate to whoever hit it."""
@@ -138,7 +172,9 @@ def _load():
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         with open(sys.argv[1]) as f:
             pr = json.load(f)
-        return pr.get("body"), pr.get("headRefOid"), bool(pr.get("isDraft")), _paths(pr.get("files"))
+        commits = [c.get("oid") or "" for c in pr.get("commits") or []]
+        return (pr.get("body"), pr.get("headRefOid"), bool(pr.get("isDraft")), _paths(pr.get("files")),
+                commits, pr.get("ciGreen"))
 
     body = os.environ.get("PR_BODY")
     head = os.environ.get("PR_HEAD")
@@ -148,7 +184,7 @@ def _load():
         changed = _paths(json.loads(raw))
     except ValueError:
         changed = [ln.strip() for ln in raw.splitlines() if ln.strip()]
-    return body, head, draft, changed
+    return body, head, draft, changed, None, None
 
 
 def self_test():
@@ -170,6 +206,20 @@ def self_test():
     both = "Verification: verified @ %s (ran: old; saw: old)\n%s" % ("c" * 40, good)
     assert check(both, sha)[0] is True
     assert check(good, sha, True)[0] is True  # drafts are skipped
+    # Waiting: a complete marker for an earlier commit of this pull request, before ci/green.
+    old, code = "b" * 40, ["app/models/user.rb"]
+    assert waiting(line % old, sha, False, code, [old, sha], False)
+    assert waiting(line % old, sha, True, code, [old, sha], True)  # a draft cannot merge
+    assert not waiting(line % old, sha, False, code, [old, sha], True)  # mergeable, so owed
+    assert not waiting(line % old, sha, False, code, [old, sha], None)  # unknown CI state
+    assert not waiting(line % old, sha, False, code, None, False)  # unknown commits
+    assert not waiting(line % ("c" * 40), sha, False, code, [old, sha], False)  # not in this PR
+    assert not waiting("Prose only.", sha, False, code, [old, sha], False)
+    assert not waiting("Verification: verified @ %s (ran: n/a; saw: n/a)" % old, sha, False, code, [old, sha], False)
+    assert not waiting("Verification: exempt (docs) @ %s" % old, sha, False, code, [old, sha], False)
+    assert waiting("Verification: exempt (docs) @ %s" % old, sha, False, ["README.md"], [old, sha], False)
+    hollow_head = "%s\nVerification: verified @ %s (ran: n/a; saw: n/a)" % (line % old, sha)
+    assert not waiting(hollow_head, sha, False, code, [old, sha], False)
     print("verification-marker-check self-test OK")
     return 0
 
@@ -177,7 +227,11 @@ def self_test():
 def main():
     if "--self-test" in sys.argv[1:]:
         return self_test()
-    body, head, draft, changed = _load()
+    body, head, draft, changed, commits, ci_green = _load()
+    pending = waiting(body, head, draft, changed, commits, ci_green)
+    if pending:
+        print(f"verification: waiting — {pending}")
+        return 2
     ok, detail = check(body, head, draft, changed)
     if ok:
         print(f"verification: {detail}")
