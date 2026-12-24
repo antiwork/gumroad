@@ -15,6 +15,8 @@ class PostToPingEndpointsWorker
         ping_context = { resource_name:, subscription_id: subscription.id }
       else
         purchase = Purchase.find(purchase_id)
+        return if resource_name == ResourceSubscription::ACCESS_REVOKED_RESOURCE_NAME && !purchase.is_access_revoked?
+        return if resource_name == ResourceSubscription::ACCESS_RESTORED_RESOURCE_NAME && purchase.is_access_revoked?
         user = purchase.seller
         ping_params = purchase.payload_for_ping_notification(url_parameters: url_parameters.presence || purchase.url_parameters, resource_name:)
         ping_context = { resource_name:, purchase_id: purchase.id, subscription_id: purchase.subscription_id }

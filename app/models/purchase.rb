@@ -3824,6 +3824,16 @@ class Purchase < ApplicationRecord
     end
   end
 
+  def revoke_access!
+    update!(is_access_revoked: true)
+    send_access_notification_webhook(ResourceSubscription::ACCESS_REVOKED_RESOURCE_NAME)
+  end
+
+  def restore_access!
+    update!(is_access_revoked: false)
+    send_access_notification_webhook(ResourceSubscription::ACCESS_RESTORED_RESOURCE_NAME)
+  end
+
   def sync_status_with_charge_processor(mark_as_failed: false)
     Purchase::SyncStatusWithChargeProcessorService.new(self, mark_as_failed:).perform
   end
@@ -6757,6 +6767,16 @@ class Purchase < ApplicationRecord
       return if is_gift_sender_purchase
 
       PostToPingEndpointsWorker.perform_in(5.seconds, id, url_parameters, ResourceSubscription::REFUNDED_RESOURCE_NAME)
+    end
+
+    def send_access_notification_webhook(resource_name)
+      # A gift's access belongs to the giftee's purchase.
+      return if is_gift_sender_purchase
+
+      after_commit do
+        next if destroyed?
+        PostToPingEndpointsWorker.perform_in(5.seconds, id, url_parameters, resource_name)
+      end
     end
 
     def log_transition

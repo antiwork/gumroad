@@ -130,7 +130,8 @@ describe RelaunchCohortAssignmentService do
   end
 
   it "holds out about 20 percent of a cohort" do
-    users = create_list(:user, 200)
+    # The coin hashes the seller id, so fixed ids make the count the same on every run.
+    users = Array.new(200) { |index| create(:user, id: 1_000_000_000 + index) }
     rows = users.each_with_index.map do |user, index|
       row_for(state: "lapsed", days_since_sale: 200 + index, gmv_365d_cents: 150_000, user:)
     end

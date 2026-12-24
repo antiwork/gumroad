@@ -1,0 +1,22 @@
+name: Review policy tests
+
+# Runs on the pull request's own copy with a read-only token and no secrets.
+
+on:
+  pull_request:
+    paths:
+      - bin/review-policy
+      - .github/workflows/review-policy*.yml
+      - spec/bin/review_policy_test.py
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 spec/bin/review_policy_test.py

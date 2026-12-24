@@ -378,13 +378,59 @@ def self_test():
     if failed:
         print("self-test FAILED: " + ", ".join(failed))
         return 1
-    print(f"self-test ok ({len(cases) + 1} cases)")
+    block = "AI-Model: claude-opus-5-5\nAI-Provider: Anthropic\nAI-Prompt: Fix the receipt preview."
+    commits = [
+        ("commit with the block", f"Fix the preview\n\nBody.\n\n{block}\n", True),
+        ("commit with git comment lines after the block", f"Fix the preview\n\n{block}\n# Please enter the commit message\n", True),
+        ("commit with no model", "Bump the ledger\n\nAI-Model: none\n", True),
+        ("commit with a subject only", "Fix the preview\n", False),
+        ("commit with a body and no block", "Fix the preview\n\nBody.\n", False),
+        ("merge commit", "Merge branch 'main' into topic\n", True),
+        ("fixup commit", "fixup! Fix the preview\n", True),
+    ]
+    wrong = [name for name, text, want in commits if check_commit(text)[0] is not want]
+    if wrong:
+        print("self-test FAILED:", "; ".join(wrong))
+        return 1
+    print(f"self-test ok ({len(cases) + 1 + len(commits)} cases)")
     return 0
+
+
+SKIP_SUBJECT = re.compile(r"^(Merge |fixup! |squash! |amend! )")
+
+COMMIT_MESSAGE = """⛔ provenance: {why}
+
+End the commit message with this block (no blank lines inside it, nothing after it):
+
+  AI-Model: <the exact model id, e.g. claude-opus-5-5 or gpt-6.3-astra>
+  AI-Provider: <who served it, e.g. Anthropic, OpenAI, Amazon Bedrock>
+  AI-Prompt: <the prompt that led to this commit>
+
+or `AI-Model: none` when no model wrote any of it. Standard: CONTRIBUTING.md, "AI provenance"."""
+
+
+def check_commit(text):
+    """(ok, detail) for one commit message, as git will record it: no `#` comment lines."""
+    message = "\n".join(line for line in (text or "").replace("\r\n", "\n").split("\n") if not line.startswith("#")).strip()
+    if SKIP_SUBJECT.match(message):
+        return True, "merge or fixup commit"
+    if "\n\n" not in message:
+        return False, "the message is one paragraph, so it has no AI block"
+    ok, detail = check(message)
+    return ok, detail.replace("description", "commit message")
 
 
 def main(argv):
     if len(argv) > 1 and argv[1] == "--self-test":
         return self_test()
+    if len(argv) > 2 and argv[1] == "--commit-msg":
+        # git's commit-msg hook (.githooks/commit-msg): arg 2 is the message file.
+        with open(argv[2]) as f:
+            ok, detail = check_commit(f.read())
+        if ok:
+            return 0
+        print(COMMIT_MESSAGE.format(why=detail), file=sys.stderr)
+        return 1
     if len(argv) > 1:
         with open(argv[1]) as f:
             pr = json.load(f)

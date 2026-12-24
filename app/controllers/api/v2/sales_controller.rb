@@ -259,7 +259,7 @@ class Api::V2::SalesController < Api::V2::BaseController
       return error_with_sale(purchase)
     end
 
-    purchase.update!(is_access_revoked: true)
+    purchase.revoke_access!
     success_with_sale(purchase.as_json(version: 2, include_buyer_presentment: true, include_url_params: true))
   end
 
@@ -272,7 +272,7 @@ class Api::V2::SalesController < Api::V2::BaseController
       return error_with_sale(purchase)
     end
 
-    purchase.update!(is_access_revoked: false)
+    purchase.restore_access!
     success_with_sale(purchase.as_json(version: 2, include_buyer_presentment: true, include_url_params: true))
   end
 
