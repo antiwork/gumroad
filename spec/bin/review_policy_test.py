@@ -43,7 +43,10 @@ class AgentPulls(unittest.TestCase):
                      "app/services/payouts_service.rb", "app/models/purchase.rb", "app/models/user.rb",
                      "app/models/user/two_factor.rb", "app/controllers/api/v2/links_controller.rb", "app/policies/link_policy.rb",
                      "app/sidekiq/post_to_webhook_worker.rb", "db/migrate/1_add.rb", "config/routes.rb",
-                     ".github/workflows/tests.yml", "bin/review-policy", "Gemfile.lock"):
+                     ".github/workflows/tests.yml", "bin/review-policy", "Gemfile.lock", ".buildkite/pipeline.yml",
+                     ".buildkite/scripts/build.sh", ".claude/settings.json", ".agents/skills/x/SKILL.md", ".npmrc",
+                     "ci_scripts/install_nomad.sh", "scripts/x.sh", "patches/x.patch", "vendor/assets/x.js", "config.ru",
+                     "vite.config.widget.ts"):
             state, text, ask = decide(paths=(path,))
             self.assertEqual((state, ask), ("pending", True), path)
 

@@ -28,7 +28,8 @@ TESTS_AND_DOCS = re.compile(r"^(spec|test|docs)/|\.(test|spec)\.[jt]sx?$|^[^/]+\
 # The first match names the reason. A path that matches none of these, in a small change, needs nobody.
 AREAS = [
     ("CI, config, database or infrastructure",
-     r"^(\.github|bin|config|db|docker|nomad|infra|terraform|script|lib/middleware)/|^(Dockerfile|Gemfile|Makefile|package(-lock)?\.json)|\.lock$"),
+     r"^\.|^(bin|ci_scripts|config|db|docker|nomad|infra|terraform|scripts?|patches|vendor|lib/middleware)/|"
+     r"^(Dockerfile|Gemfile|Makefile|Rakefile|Procfile|config\.ru|package(-lock)?\.json)|^[^/]+\.config(\.\w+)?\.[jt]s$|\.lock$"),
     ("what people see", r"^(public|app/(javascript|views|assets|mailers|components))/"),
     ("money, login or personal data",
      r"pay|purchas|charg|refund|disput|balance|tax|(^|[/_])vat|card|stripe|braintree|price|pricing|fee|merchant|bank|subscri|"
