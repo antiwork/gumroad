@@ -5,16 +5,17 @@ module Onetime
     BATCH_SIZE = 500
     COMMENT_AUTHOR_NAME = "Stripe payouts sync"
 
-    def self.process(batch_size: BATCH_SIZE)
-      new.process(batch_size:)
+    # start_id and finish_id are inclusive merchant account ids, to run the backfill in parts.
+    def self.process(batch_size: BATCH_SIZE, start_id: nil, finish_id: nil)
+      new.process(batch_size:, start_id:, finish_id:)
     end
 
-    def process(batch_size: BATCH_SIZE)
+    def process(batch_size: BATCH_SIZE, start_id: nil, finish_id: nil)
       scope = MerchantAccount.stripe
         .charge_processor_alive
         .where.not(charge_processor_merchant_id: nil)
 
-      scope.in_batches(of: batch_size) do |batch|
+      scope.in_batches(of: batch_size, start: start_id, finish: finish_id) do |batch|
         ReplicaLagWatcher.watch
         batch.includes(:user).each { |merchant_account| backfill_comment(merchant_account) }
       end

@@ -33,6 +33,17 @@ describe Onetime::BackfillStripePayoutPauseComments do
       end.to change { user.comments.with_type_payouts_paused.count }.from(0).to(1)
     end
 
+    it "only covers the merchant accounts in the given id range" do
+      users = Array.new(3) { stripe_paused_user }
+      accounts = users.map.with_index do |user, index|
+        create(:merchant_account, user:, charge_processor_merchant_id: "acct_range_#{index}", stripe_disabled_reason: "listed")
+      end
+
+      described_class.process(start_id: accounts[1].id, finish_id: accounts[1].id)
+
+      expect(users.map { |user| user.comments.with_type_payouts_paused.count }).to eq([0, 1, 0])
+    end
+
     it "leaves a user alone when a pause comment with different text already exists" do
       user = stripe_paused_user
       create(:merchant_account, user:, charge_processor_merchant_id: "acct_six", stripe_disabled_reason: nil)
