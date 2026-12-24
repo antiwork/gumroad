@@ -31,13 +31,13 @@ module Onetime
         return unless user.payouts_paused? && user.payouts_paused_by_source == User::PAYOUT_PAUSE_SOURCE_STRIPE
         return unless merchant_account == user.stripe_account
 
-        comment = merchant_account.stripe_payouts_paused_comment
-        return if user.comments.with_type_payouts_paused.last&.content == comment
+        # Only fill in missing comments. An existing one can hold a better reason than the stored one.
+        return if user.comments.with_type_payouts_paused.exists?
 
         user.comments.create!(
           author_name: COMMENT_AUTHOR_NAME,
           comment_type: Comment::COMMENT_TYPE_PAYOUTS_PAUSED,
-          content: comment
+          content: merchant_account.stripe_payouts_paused_comment
         )
         puts "Backfilled payout pause comment for User #{user.id} → #{merchant_account.stripe_disabled_reason.inspect}"
       end
