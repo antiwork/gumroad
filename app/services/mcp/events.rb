@@ -126,6 +126,11 @@ module Mcp
         @authorize_sales.call
         verify!(candidate) if candidate
         subscription = store!(attributes, ttl: ttl_ms && ttl_ms / MILLISECONDS_PER_SECOND)
+        # A new destination for sales data, the same as a v2 API webhook. A refresh is not a change.
+        # Only the host: the rest of the URL can hold a secret.
+        if candidate || subscription.previously_new_record?
+          ApiChangeAlert.record(user:, application: oauth_application, kind: "webhook", subject: "#{URI.parse(delivery["url"]).host} (#{descriptor[:name]})")
+        end
         # No event type here replays, so there is no cursor to give and nothing was skipped.
         { id: subscription.public_id, refreshBefore: subscription.expires_at.utc.iso8601, cursor: nil, truncated: false }
       rescue ActiveRecord::RecordInvalid => e

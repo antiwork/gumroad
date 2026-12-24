@@ -64,6 +64,36 @@ describe "API change alerts", type: :request do
     expect_alert("receipt", "Guide")
   end
 
+  def call_mcp(method, params, connector: "muse")
+    post "/#{connector}/v1/mcp", params: { jsonrpc: "2.0", id: 1, method:, params: }.to_json,
+                                 headers: { "CONTENT_TYPE" => "application/json", "HOST" => DOMAIN, "Authorization" => "Bearer #{access_token}" }
+    expect(response.parsed_body["error"]).to be_nil, response.body
+    expect(response.parsed_body.dig("result", "isError")).not_to eq(true), response.body
+  end
+
+  it "records receipt text changed by an MCP tool, and not an unchanged text or another field" do
+    host! DOMAIN
+    2.times { call_mcp("tools/call", { name: "update_product", arguments: { id: product.external_id, custom_receipt_text: "Pay me elsewhere" } }) }
+    call_mcp("tools/call", { name: "update_product", arguments: { id: product.external_id, summary: "New summary" } })
+
+    expect(product.reload.custom_receipt_text).to eq("Pay me elsewhere")
+    expect_alert("receipt", "Guide")
+  end
+
+  it "records a new MCP event subscription with its host only, and not its refresh" do
+    host! DOMAIN
+    Feature.activate_user(:mcp_events, user)
+    allow(Resolv).to receive(:getaddresses).with("hooks.example.com").and_return(["93.184.216.34"])
+    callback_url = "https://hooks.example.com/secret-path"
+    stub_request(:post, callback_url).to_return(->(request) { { status: 200, body: { challenge: JSON.parse(request.body)["challenge"] }.to_json } })
+    delivery = { mode: "webhook", url: callback_url, secret: "whsec_#{Base64.strict_encode64(SecureRandom.bytes(32))}" }
+
+    2.times { call_mcp("events/subscribe", { name: "sale.created", arguments: {}, delivery:, cursor: nil }, connector: "chatgpt") }
+
+    expect(McpEventSubscription.count).to eq(1)
+    expect_alert("webhook", "hooks.example.com (sale.created)")
+  end
+
   it "records a new profile page, and not an unchanged one" do
     2.times { call(:put, "user/custom_html", custom_html: "<section>Hello</section>") }
 
