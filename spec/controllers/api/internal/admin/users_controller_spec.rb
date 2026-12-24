@@ -2309,6 +2309,41 @@ describe Api::Internal::Admin::UsersController do
       expect(SocialScoreShadowEvaluation.order(:id).map(&:attributes)).to eq(original_evaluations)
     end
 
+    it "returns no shadow evidence when the only stored evaluation was scored from Instagram" do
+      user = create(:user, email: "seller@example.com")
+      create(:social_score_shadow_evaluation, user:, evaluated_on: Date.new(2026, 9, 2), score: 60, would_have_released: true,
+                                              signals: { "platform" => "instagram", "handle" => "gumroad", "components" => { "followers" => 25 } })
+
+      expect { get :social_connections, params: { email: user.email } }.not_to change(SocialScoreShadowEvaluation, :count)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["latest_shadow_evaluation"]).to be_nil
+      expect(response.body).not_to include("instagram")
+    end
+
+    it "returns the newest shadow evidence not scored from Instagram when a later one was" do
+      user = create(:user, email: "seller@example.com")
+      older = create(:social_score_shadow_evaluation, user:, evaluated_on: Date.new(2026, 9, 1), score: 70,
+                                                      signals: { "platform" => "twitter", "handle" => "gumroad" })
+      create(:social_score_shadow_evaluation, user:, evaluated_on: Date.new(2026, 8, 31), score: 40, signals: { "platform" => "youtube" })
+      create(:social_score_shadow_evaluation, user:, evaluated_on: Date.new(2026, 9, 2), score: 60,
+                                              signals: { "platform" => "instagram", "handle" => "gumroad" })
+
+      get :social_connections, params: { email: user.email }
+
+      expect(response.parsed_body["latest_shadow_evaluation"]).to include("evaluated_on" => "2026-09-01", "score" => 70, "signals" => older.signals)
+      expect(response.body).not_to include("instagram")
+    end
+
+    it "returns the latest shadow evidence when it recorded no scored account" do
+      user = create(:user, email: "seller@example.com")
+      create(:social_score_shadow_evaluation, user:, evaluated_on: Date.new(2026, 9, 2), signals: nil)
+
+      get :social_connections, params: { email: user.email }
+
+      expect(response.parsed_body["latest_shadow_evaluation"]).to include("evaluated_on" => "2026-09-02", "signals" => nil)
+    end
+
     it "returns null without creating an evaluation when only another seller has evidence" do
       user = create(:user, email: "seller@example.com")
       create(:social_score_shadow_evaluation)

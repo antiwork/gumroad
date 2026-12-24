@@ -1057,7 +1057,7 @@ class Api::Internal::Admin::UsersController < Api::Internal::Admin::BaseControll
     end
 
     def serialize_latest_social_shadow_evaluation(user)
-      evaluation = SocialScoreShadowEvaluation.where(user_id: user.id).order(evaluated_on: :desc, id: :desc).first
+      evaluation = SocialScoreShadowEvaluation.usable_in_reviews.where(user_id: user.id).order(evaluated_on: :desc, id: :desc).first
       return nil unless evaluation
 
       {
