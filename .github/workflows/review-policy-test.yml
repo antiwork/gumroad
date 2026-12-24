@@ -20,3 +20,6 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 spec/bin/review_policy_test.py
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/collaborators?per_page=100" --jq '[.[] | select(.permissions.push)] | length'

@@ -118,6 +118,7 @@ def run(repo, number, writers):
     reviewed = any((r["user"] or {}).get("login") == REVIEWER and r["commit_id"] == head for r in pages(f"{here}/reviews"))
     if ask and not pr["draft"] and REVIEWER not in asked and not reviewed:
         gh(f"{here}/requested_reviewers", data={"reviewers": [REVIEWER]})
+        gh(f"repos/{repo}/issues/{number}/assignees", data={"assignees": [REVIEWER]})
 
 
 def main(argv=None):
