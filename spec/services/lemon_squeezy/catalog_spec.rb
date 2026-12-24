@@ -22,6 +22,7 @@ describe LemonSqueezy::Catalog do
     expect(result.products).to eq([{
                                     external_product_id: "10", name: "Icon Pack", description: "<p>Icons</p>", price: 1900, price_currency_type: "eur", customizable_price: false,
                                     files: [{ url: "#{LemonSqueezy::Api::BASE_URL}/files/1001", display_name: "icons" }, { url: "#{LemonSqueezy::Api::BASE_URL}/files/1002", display_name: "extras" }],
+                                    license_keys: false,
                                     covers: [{ url: "https://img.example.com/icons.png" }], thumbnail_url: "https://img.example.com/icons.png", variant_categories: [],
                                   }])
     expect(PartnerMigration.normalize_products(result.products).last).to be_nil
@@ -42,10 +43,34 @@ describe LemonSqueezy::Catalog do
     product = result.products.sole
     expect(product).to include(price: 2900, files: [], covers: [], thumbnail_url: nil)
     expect(product[:variant_categories]).to eq([{ title: "Version", variants: [
-                                                 { name: "Solo", description: nil, price_difference_cents: 0, files: [] },
-                                                 { name: "Team", description: "Up to 5 seats", price_difference_cents: 7000, files: [{ url: "#{LemonSqueezy::Api::BASE_URL}/files/1001", display_name: "team" }] },
+                                                 { name: "Solo", description: nil, price_difference_cents: 0, files: [], license_keys: false },
+                                                 { name: "Team", description: "Up to 5 seats", price_difference_cents: 7000, files: [{ url: "#{LemonSqueezy::Api::BASE_URL}/files/1001", display_name: "team" }], license_keys: false },
                                                ] }])
     expect(PartnerMigration.normalize_products(result.products).last).to be_nil
+  end
+
+  it "marks a product with one variant that gives buyers a license key" do
+    stub_lemon_squeezy_account(
+      products: [{ id: 10, store_id: 1, name: "Mac App", status: "published" }],
+      variants: [{ id: 100, product_id: 10, name: "Default", status: "pending", price: 2900, has_license_keys: true, license_activation_limit: 5 }]
+    )
+
+    expect(result.products.sole).to include(license_keys: true, variant_categories: [])
+    expect(PartnerMigration.normalize_products(result.products).first.sole).to include("license_keys" => true)
+  end
+
+  it "marks only the variants that give buyers a license key" do
+    stub_lemon_squeezy_account(
+      products: [{ id: 10, store_id: 1, name: "Mac App", status: "published" }],
+      variants: [
+        { id: 100, product_id: 10, name: "Trial", status: "published", sort: 1, price: 0, has_license_keys: false },
+        { id: 101, product_id: 10, name: "Pro", status: "published", sort: 2, price: 2900, has_license_keys: true },
+      ]
+    )
+
+    normalized = PartnerMigration.normalize_products(result.products).first.sole
+    expect(normalized).not_to have_key("license_keys")
+    expect(normalized["variant_categories"].sole["variants"]).to match([hash_excluding("license_keys"), hash_including("name" => "Pro", "license_keys" => true)])
   end
 
   it "sells a pay-what-you-want variant from its minimum price" do

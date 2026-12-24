@@ -16,6 +16,9 @@
   <%= render layout: "card", locals: { application: @migration.oauth_application, title: partner_migration_title(@migration) } do %>
     <%= render "product_names", migration: @migration %>
     <p>They arrive as drafts. Nothing is published until you publish it.</p>
+    <% if @migration.license_keys? %>
+      <p>Licensed products and versions give new buyers a Gumroad key. Keys you already issued, activation limits and expiry dates are not imported. Before you publish, update your app to also check <%= link_to "Gumroad's license API", help_center_article_path("76-license-keys"), class: "underline", target: "_blank", rel: "noopener" %>.</p>
+    <% end %>
     <% same_names = @migration.names_already_in_catalog(current_user) %>
     <% if same_names.any? %>
       <%= render "limited_list", items: same_names, title: same_names.one? ? "1 product has the same name as a product you already have on Gumroad. It will be imported as a separate draft:" : "#{same_names.size} products have the same name as products you already have on Gumroad. They will be imported as separate drafts:" %>

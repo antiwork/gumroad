@@ -139,6 +139,15 @@ describe PartnerMigrationNotificationJob do
     expect(migration.reload.notified_at).to be_present
   end
 
+  it "reminds a seller of products with license keys to update their app before they publish" do
+    email = -> { CreatorMailer.partner_migration_finished(migration.id, recipient: seller.email).body.decoded }
+    expect(email.call).not_to include("license")
+
+    migration.update!(products: [migration.products.first.merge("license_keys" => true)])
+
+    expect(Capybara.string(email.call)).to have_text("Before you publish a product with license keys, update your app to also check Gumroad's license API.")
+  end
+
   it "reports a partial import and sends an updated result after an automatic retry" do
     migration.update!(status: PartnerMigration::STATUS_FAILED, results: {
                         "0" => { "product_id" => "texture-pack" }, "1" => { "error" => "The file link expired." },

@@ -49,6 +49,24 @@ describe "Lemon Squeezy import", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Move your Lemon Squeezy products to Gumroad", "Lemon Squeezy API key")
+      expect(response.body).to include("the license keys you already issued are not imported.")
+    end
+
+    it "tells the seller about license keys when any version in any part has them" do
+      stub_const("PartnerMigration::MAX_PRODUCTS", 1)
+      variants = [{ id: 100, product_id: 10, name: "Default", status: "pending", price: 1900 }, { id: 110, product_id: 11, name: "Trial", status: "published", price: 0 }]
+      products = [{ id: 10, store_id: 1, name: "Icon Pack", status: "published" }, { id: 11, store_id: 1, name: "Mac App", status: "published" }]
+      notice = "Keys you already issued, activation limits and expiry dates are not imported."
+      confirmation_page = ->(pro) do
+        stub_lemon_squeezy_account(products:, variants: [*variants, pro])
+        post lemon_squeezy_import_path, params: { lemon_squeezy_api_key: "ls-key", authenticity_token: form_token }
+        follow_redirect!
+        response.body
+      end
+      pro = { id: 111, product_id: 11, name: "Pro", status: "published", price: 2900 }
+
+      expect(confirmation_page.call(pro)).not_to include(notice)
+      expect(confirmation_page.call(pro.merge(has_license_keys: true))).to include(notice, help_center_article_path("76-license-keys"))
     end
 
     it "reads the catalog, shows what will be imported and what will not, and imports after the seller confirms" do

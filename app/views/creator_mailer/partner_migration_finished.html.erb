@@ -5,6 +5,9 @@
   <% else %>
     <p>Your products from <%= @migration.oauth_application.name %> are on Gumroad as drafts. Review them, and publish each one when you are ready.</p>
   <% end %>
+  <% if @migration.license_keys? %>
+    <p>Before you publish a product with license keys, update your app to also check <%= link_to "Gumroad's license API", help_center_article_url("76-license-keys", host: DOMAIN, protocol: PROTOCOL) %>.</p>
+  <% end %>
   <% if @failed_products.any? %>
     <p>Not imported:</p>
     <ul>

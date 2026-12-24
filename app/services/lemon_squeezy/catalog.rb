@@ -2,7 +2,7 @@
 
 # Turns a Lemon Squeezy account into the product list that PartnerMigration.normalize_products takes.
 #
-# A Lemon Squeezy product has one or more variants, and the price and the files belong to the variant.
+# A Lemon Squeezy product has one or more variants, which hold the price, the files and the license keys.
 # A product with one variant becomes a product with that price and those files. A product with several
 # becomes a product with one "Version" category, as Gumroad sells them.
 #
@@ -71,6 +71,7 @@ class LemonSqueezy::Catalog
         price_currency_type: currency,
         customizable_price: variants.any? { _1.dig("attributes", "pay_what_you_want") },
         files: variants.one? ? variant_files.first : [],
+        license_keys: variants.one? && license_keys?(variants.first),
         covers: image_url ? [{ url: image_url }] : [],
         thumbnail_url: image_url,
         variant_categories: variants.one? ? [] : [{
@@ -80,8 +81,9 @@ class LemonSqueezy::Catalog
               name: variant.dig("attributes", "name"),
               description: TextScrubber.plain_text(variant.dig("attributes", "description").to_s).squish.truncate(PartnerMigration::MAX_VARIANT_DESCRIPTION_LENGTH).presence,
               price_difference_cents: prices[index] - base_price,
-              # Without files on any variant, the importer gives every variant the same content.
+              # Without files or license keys on any variant, the importer gives every variant the same content.
               files: variant_files.all?(&:empty?) ? nil : variant_files[index],
+              license_keys: license_keys?(variant),
             }
           end,
         }],
@@ -99,6 +101,8 @@ class LemonSqueezy::Catalog
     def price_cents(variant_attributes)
       variant_attributes["pay_what_you_want"] ? variant_attributes["min_price"].to_i : variant_attributes["price"].to_i
     end
+
+    def license_keys?(variant) = variant.dig("attributes", "has_license_keys") == true
 
     def file_list(files)
       files.select { _1.dig("attributes", "status") == "published" }.sort_by { _1.dig("attributes", "sort").to_i }.map do |file|
