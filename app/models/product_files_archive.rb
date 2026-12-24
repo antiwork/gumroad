@@ -57,6 +57,7 @@ class ProductFilesArchive < ApplicationRecord
   scope :folder_archives, -> { where.not(folder_id: nil) }
   scope :entity_archives, -> { where(folder_id: nil) }
   scope :post_archives, -> { where.not(installment_id: nil) }
+  scope :bundle_archives, -> { entity_archives.where(link_id: Link.is_bundle.select(:id)) }
 
   delegate :user, to: :with_product_files_owner
 
