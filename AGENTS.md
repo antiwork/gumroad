@@ -1,5 +1,27 @@
 @CONTRIBUTING.md
 
+## AI provenance: every commit and every pull request
+
+Some tools read only this file, so this rule is here in full. Before your first commit in a clone, turn the hooks on. The `commit-msg` hook then refuses a commit without the block:
+
+```bash
+git config --local core.hooksPath .githooks
+```
+
+End each commit message, and each pull request description, with this block as the very last paragraph:
+
+```
+AI-Model: <the exact model id your tool reports, such as claude-opus-5-6>
+AI-Provider: <who served the model, such as Anthropic or OpenAI>
+AI-Prompt: <one line per prompt, in the words that were used>
+```
+
+- Use `AI-Model: none`, and nothing else, only when no model wrote any part of the change.
+- Keep each line within 72 characters. Continue a long prompt on a line that starts with a space.
+- This repository is public. Replace names, emails and customer, money or legal detail in a prompt with `[redacted]`.
+
+`provenance/ready` checks the description, and a pull request cannot merge while that check fails. The full rule is in CONTRIBUTING.md, "AI provenance".
+
 ## Agent Skills
 
 Project skills live in `.agents/skills/<name>/SKILL.md`. The `.claude/skills/<name>` entries are symlinks for Claude Code compatibility. When adding or updating a project skill, edit `.agents/skills` and keep the matching Claude symlink in place.
