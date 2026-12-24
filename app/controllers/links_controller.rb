@@ -50,6 +50,8 @@ class LinksController < ApplicationController
   before_action :check_banned, only: %i[show landing_iframe_content landing_version]
   before_action :ensure_seller_is_not_deleted, only: %i[show landing_iframe_content landing_version]
   before_action :set_x_robots_tag_header, only: :show
+  # Before render_custom_html_if_present, which ends the request for a custom HTML page.
+  before_action :set_noindex_header_for_hidden_product, only: %i[show landing_iframe_content]
   before_action :check_payment_details, only: :index
 
   before_action :set_affiliate_cookie, only: [:show]
@@ -226,8 +228,6 @@ class LinksController < ApplicationController
         autocomplete: params[:autocomplete] == "true"
       )
     end
-
-    set_noindex_header if !@product.alive? || @product.exclude_from_search?
 
     respond_to do |format|
       format.html do
@@ -1868,6 +1868,10 @@ class LinksController < ApplicationController
       if @is_user_custom_domain
         e404_page unless @product.user == user_by_domain(request.host)
       end
+    end
+
+    def set_noindex_header_for_hidden_product
+      set_noindex_header if !@product.alive? || @product.exclude_from_search?
     end
 
     def custom_html_visible?
