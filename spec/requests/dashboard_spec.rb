@@ -77,7 +77,7 @@ describe "Dashboard", js: true, type: :system do
       visit dashboard_path
 
       expect(page).to have_text("Connect a social account (optional)")
-      expect(page).to have_text("If we ever review your account, a connected social account gives us more to go on.")
+      expect(page).to have_text("If we ever review your account, a connected social account other than Instagram gives us more to go on.")
       expect(page).not_to have_text("Connected:")
       click_on "Connect an account"
       expect(page).to have_current_path(settings_social_connections_path(social_connect_origin: "onboarding"))

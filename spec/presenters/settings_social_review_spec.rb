@@ -61,7 +61,7 @@ describe SettingsPresenter, "optional social connections for account review" do
     expect(connections).to eq([{ provider: "twitter", connected: false }])
   end
 
-  it "offers only seller-enabled providers and reads current identity associations" do
+  it "offers only seller-enabled providers, never Instagram, and reads current identity associations" do
     seller.update!(user_risk_state: "on_probation")
     Feature.activate_user(:youtube_connect, seller)
     Feature.activate_user(:instagram_connect, seller)
@@ -69,22 +69,20 @@ describe SettingsPresenter, "optional social connections for account review" do
     expect(connections).to eq([
                                 { provider: "twitter", connected: false },
                                 { provider: "youtube", connected: false },
-                                { provider: "instagram", connected: false },
                                 { provider: "tiktok", connected: false },
                               ])
     seller.create_youtube_identity!(channel_id: "example_channel", handle: "example_creator")
     seller.create_instagram_identity!(instagram_user_id: "123", handle: "example_creator")
     seller.create_tiktok_identity!(tiktok_open_id: "open-123", handle: "example_creator")
-    expect(connections.last(3)).to eq([
+    expect(connections.last(2)).to eq([
                                         { provider: "youtube", connected: true },
-                                        { provider: "instagram", connected: true },
                                         { provider: "tiktok", connected: true },
                                       ])
     seller.youtube_identity.destroy!
     seller.instagram_identity.destroy!
     seller.tiktok_identity.destroy!
     seller.reload
-    expect(connections.last(3).map { _1[:connected] }).to eq([false, false, false])
+    expect(connections.last(2).map { _1[:connected] }).to eq([false, false])
   end
 
   it "does not borrow provider availability from another seller" do

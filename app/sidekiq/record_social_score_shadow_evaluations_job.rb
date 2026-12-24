@@ -24,7 +24,7 @@ class RecordSocialScoreShadowEvaluationsJob
     evaluated_on = Date.parse(evaluated_on)
     failed_user_ids = []
 
-    SocialConnectVerification.distinct.pluck(:user_id).each_slice(BATCH_SIZE) do |user_ids|
+    SocialConnectVerification.usable_in_reviews.distinct.pluck(:user_id).each_slice(BATCH_SIZE) do |user_ids|
       ReplicaLagWatcher.watch
 
       User.where(id: user_ids).find_each do |user|

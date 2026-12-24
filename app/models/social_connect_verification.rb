@@ -2,6 +2,9 @@
 
 class SocialConnectVerification < ApplicationRecord
   PLATFORMS = %w[twitter youtube instagram tiktok].freeze
+  # Meta's Platform Terms do not allow Instagram data in eligibility decisions about a person,
+  # so no payout or risk review may read it.
+  REVIEW_PLATFORMS = (PLATFORMS - %w[instagram]).freeze
 
   belongs_to :user
 
@@ -12,6 +15,7 @@ class SocialConnectVerification < ApplicationRecord
   validates :platform, uniqueness: { scope: :user_id, conditions: -> { current } }, unless: :superseded?
 
   scope :current, -> { where(superseded_at: nil) }
+  scope :usable_in_reviews, -> { where(platform: REVIEW_PLATFORMS) }
 
   def superseded?
     superseded_at.present?

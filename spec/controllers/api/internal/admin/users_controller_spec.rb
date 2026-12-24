@@ -2248,20 +2248,18 @@ describe Api::Internal::Admin::UsersController do
       expect(response.parsed_body["social_connections"].sole).to include("uid" => "UC123", "currently_linked" => false)
     end
 
-    it "reports currently_linked from the user's live Instagram identity" do
+    it "leaves out Instagram, live or superseded, because reviews may not use it" do
       user = create(:user, email: "seller@example.com")
       create(:user_instagram_identity, user:, instagram_user_id: "17841400000000000")
       create(:social_connect_verification, user:, platform: "instagram", uid: "17841400000000000", handle: "gumroad")
+      create(:social_connect_verification, user:, platform: "instagram", uid: "17841400000000001", superseded_at: 1.day.ago)
+      create(:social_connect_verification, user:, platform: "twitter", uid: "123")
 
       get :social_connections, params: { email: user.email }
 
-      expect(response.parsed_body["social_connections"].sole).to include("uid" => "17841400000000000", "currently_linked" => true)
-
-      user.instagram_identity.destroy!
-
-      get :social_connections, params: { email: user.email }
-
-      expect(response.parsed_body["social_connections"].sole).to include("uid" => "17841400000000000", "currently_linked" => false)
+      expect(response.parsed_body["social_connections"].map { _1["platform"] }).to eq(["twitter"])
+      expect(response.body).not_to include("17841400000000000")
+      expect(Event.where(user_id: user.id, event_name: "social_connect_reviewed").pluck(:parent_referrer)).not_to include("instagram")
     end
 
     it "reports currently_linked from the user's live TikTok identity" do
