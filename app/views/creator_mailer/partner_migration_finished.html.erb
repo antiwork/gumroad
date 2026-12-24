@@ -14,7 +14,7 @@
     </ul>
   <% end %>
   <% if @incomplete_products.any? %>
-    <p>Imported, but something is missing:</p>
+    <p>Check these drafts before you publish them:</p>
     <ul>
       <% @shared_reasons.each do |reason, names| %>
         <li>
@@ -39,7 +39,7 @@
         </li>
       <% end %>
       <% if @incomplete_products_hidden_count.to_i.positive? %>
-        <li>and <%= pluralize(@incomplete_products_hidden_count, "more product") %>. Check each draft before you publish it.</li>
+        <li>and <%= pluralize(@incomplete_products_hidden_count, "more product") %>.</li>
       <% end %>
     </ul>
   <% end %>

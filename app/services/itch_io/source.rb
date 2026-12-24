@@ -13,13 +13,13 @@ class ItchIo::Source
   MAX_PAID_VERSIONS = PartnerMigration::MAX_VARIANTS_PER_CATEGORY - 1
   MAX_FILES = PartnerMigration::MAX_FILES_PER_PRODUCT
 
-  NO_FILES_NOTE = "This project has no files on itch.io."
-  FILES_NOT_LISTED_NOTE = "itch.io did not let us list this project's files. Add them to the draft yourself."
+  NO_FILES_NOTE = "No files on itch.io."
+  FILES_NOT_LISTED_NOTE = "Add the files to the draft yourself. itch.io did not let us copy them."
   TOO_MANY_FILES_NOTE = "We copied only the first #{MAX_FILES} files. Add the rest to the draft yourself."
-  NO_PAGE_NOTE = "We copied only the short description, cover and files, because we could not open this project's itch.io page. Check the description, images and prices in the draft."
+  NO_PAGE_NOTE = "Check the description, images and prices in the draft. We could not open the itch.io page, so we copied only the short description, cover and files."
 
-  SALE_UNKNOWN_NOTE = "We could not check whether this project is on sale on itch.io right now. If it is, files that cost extra may have their sale price, or be included at the base price. Check the files and prices in the draft."
-  HIDDEN_PRICES_NOTE = "Files that cost extra may be included at the base price, because this project is 100% off on itch.io right now. Check the files and prices in the draft."
+  SALE_UNKNOWN_NOTE = "Check the files and prices in the draft. We could not tell if itch.io has a sale on, so some prices may be too low."
+  HIDDEN_PRICES_NOTE = "Check the files and prices in the draft. Everything is 100% off on itch.io right now, so we could not see which files cost extra."
 
   def initialize(api_key)
     @api_key = api_key
