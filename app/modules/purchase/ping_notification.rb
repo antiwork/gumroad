@@ -77,6 +77,7 @@ module Purchase::PingNotification
 
     payload[:disputed] = chargedback?
     payload[:dispute_won] = chargeback_reversed?
+    payload[:access_revoked] = is_access_revoked? if resource_name.in?(ResourceSubscription::ACCESS_RESOURCE_NAMES)
 
     payload
   end

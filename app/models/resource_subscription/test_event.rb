@@ -10,6 +10,7 @@ class ResourceSubscription::TestEvent
     ResourceSubscription::REFUNDED_RESOURCE_NAME,
     ResourceSubscription::DISPUTE_RESOURCE_NAME,
     ResourceSubscription::DISPUTE_WON_RESOURCE_NAME,
+    *ResourceSubscription::ACCESS_RESOURCE_NAMES,
   ].freeze
 
   SAMPLE_TIMESTAMP = "2026-01-01T00:00:00Z"
@@ -62,6 +63,8 @@ class ResourceSubscription::TestEvent
         Refund.where(seller_id: seller.id).order(:created_at).last&.purchase
       when ResourceSubscription::DISPUTE_RESOURCE_NAME
         seller.sales.where.not(chargeback_date: nil).order(:chargeback_date).last
+      when ResourceSubscription::ACCESS_REVOKED_RESOURCE_NAME
+        seller.sales.is_access_revoked.order(:updated_at).last
       when ResourceSubscription::DISPUTE_WON_RESOURCE_NAME
         Dispute.where(seller_id: seller.id).where.not(won_at: nil).order(:won_at).last&.purchases&.find { _1&.seller_id == seller.id }
       end
@@ -126,7 +129,13 @@ class ResourceSubscription::TestEvent
         refunded: resource_name == ResourceSubscription::REFUNDED_RESOURCE_NAME,
         disputed: resource_name.in?([ResourceSubscription::DISPUTE_RESOURCE_NAME, ResourceSubscription::DISPUTE_WON_RESOURCE_NAME]),
         dispute_won: resource_name == ResourceSubscription::DISPUTE_WON_RESOURCE_NAME,
-      }
+      }.merge(access_sample_fields)
+    end
+
+    def access_sample_fields
+      return {} unless resource_name.in?(ResourceSubscription::ACCESS_RESOURCE_NAMES)
+
+      { access_revoked: resource_name == ResourceSubscription::ACCESS_REVOKED_RESOURCE_NAME }
     end
 
     def sample_subscription_payload
