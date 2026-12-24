@@ -4916,9 +4916,50 @@ describe StripeChargeProcessor, :vcr do
               expect { StripeChargeProcessor.handle_stripe_event(stripe_event) }.to raise_error(message)
             end
 
-            payment["legacy_balance_transaction_source"] = nil
-            expect { StripeChargeProcessor.handle_stripe_event(stripe_event) }.to raise_error(/names no balance transaction source/)
             expect(Credit.count).to eq(0)
+          end
+
+          describe "when Stripe names no balance transaction source, as on newer loans" do
+            let(:from_stripe_balance) { "Fund withheld to pay down financing cadv_1Example" }
+            let(:from_bank) { "Withheld funds from pndngpd_1Example to pay down financing cadv_1Example" }
+            let(:from_sale) { "Withheld funds from py_1Example to pay down financing cadv_1Example" }
+
+            before { payment["legacy_balance_transaction_source"] = nil }
+
+            it "books a repayment made from the Stripe balance, matched by its amount" do
+              stub_balance_transactions(
+                { source: nil, description: from_sale },
+                { source: nil, net: -100, description: from_bank },
+                { source: "flxlnpd_other", description: from_bank },
+                { source: nil, description: from_stripe_balance }
+              )
+
+              expect do
+                2.times { StripeChargeProcessor.handle_stripe_event(stripe_event) }
+              end.to change { creator.credits.sum(:amount_cents) }.by(-220156)
+            end
+
+            it "does not book a repayment made from the seller's bank" do
+              stub_balance_transactions({ source: nil, description: from_bank })
+
+              expect do
+                StripeChargeProcessor.handle_stripe_event(stripe_event)
+              end.not_to change { [Credit.count, BalanceTransaction.count] }
+            end
+
+            it "raises, booking nothing, when the funding cannot be proven" do
+              [
+                [[{ source: nil, description: from_sale }], /has no balance transaction yet/],
+                [[{ source: nil, net: -220155, description: from_stripe_balance }], /has no balance transaction yet/],
+                [[{ source: "flxlnpd_other", description: from_stripe_balance }], /has no balance transaction yet/],
+                [[{ source: nil, description: nil }], /unknown funding source/],
+                [[{ source: nil, description: from_bank }, { source: nil, description: from_stripe_balance }], /different funding/],
+              ].each do |transactions, message|
+                stub_balance_transactions(*transactions)
+                expect { StripeChargeProcessor.handle_stripe_event(stripe_event) }.to raise_error(message)
+              end
+              expect(Credit.count).to eq(0)
+            end
           end
 
           it "finishes a repayment whose first delivery stopped before the balance changed" do

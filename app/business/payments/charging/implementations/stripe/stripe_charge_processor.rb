@@ -1407,20 +1407,26 @@ class StripeChargeProcessor
   # Only the balance transaction does. Anything unrecognised raises, so the event retries and is seen.
   def self.capital_repayment_paid_from_stripe_balance?(data, amount_cents:, paid_at:)
     source = data["legacy_balance_transaction_source"].presence
-    raise "Capital repayment #{data["id"]} names no balance transaction source" unless source
 
     # Stripe returns nothing when this source is used as a list filter, so search around the repayment time.
     created = { gte: paid_at - CAPITAL_REPAYMENT_SEARCH_WINDOW.to_i, lte: paid_at + CAPITAL_REPAYMENT_SEARCH_WINDOW.to_i }
-    balance_transaction = Stripe::BalanceTransaction.list({ type: "financing_paydown", created:, limit: 100 }, { stripe_account: data["account"] })
-                                                    .auto_paging_each.find { _1.source == source }
-    raise "Capital repayment #{data["id"]} has no balance transaction yet" unless balance_transaction
-    raise "Capital repayment #{data["id"]} does not match its balance transaction amount" unless balance_transaction.net == amount_cents
+    balance_transactions = Stripe::BalanceTransaction.list({ type: "financing_paydown", created:, limit: 100 }, { stripe_account: data["account"] })
+                                                     .auto_paging_each.select { _1.source.presence == source }
+    # Newer loans name no source on either record. The amount identifies the repayment, once withholdings from sales are left out.
+    balance_transactions.select! { _1.net == amount_cents && !_1.description.to_s.start_with?("Withheld funds from py_") } unless source
+    raise "Capital repayment #{data["id"]} has no balance transaction yet" if balance_transactions.empty?
+    raise "Capital repayment #{data["id"]} does not match its balance transaction amount" if balance_transactions.any? { _1.net != amount_cents }
 
-    case balance_transaction.description
-    when /\AWithheld funds from pndngpd_/ then false # an external transfer brought this money in
-    when /\AFund withheld to pay down / then true
-    else raise "Capital repayment #{data["id"]} has an unknown funding source"
-    end
+    paid_from_stripe_balance = balance_transactions.map do |balance_transaction|
+      case balance_transaction.description
+      when /\AWithheld funds from pndngpd_/ then false # an external transfer brought this money in
+      when /\AFund withheld to pay down / then true
+      else raise "Capital repayment #{data["id"]} has an unknown funding source"
+      end
+    end.uniq
+    raise "Capital repayment #{data["id"]} matches balance transactions with different funding" if paid_from_stripe_balance.many?
+
+    paid_from_stripe_balance.first
   end
   private_class_method :capital_repayment_paid_from_stripe_balance?
 
