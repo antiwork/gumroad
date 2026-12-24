@@ -34,6 +34,8 @@ const RESOURCE_LABELS: Record<string, string> = {
   refund: "Refund",
   dispute: "Dispute",
   dispute_won: "Dispute won",
+  access_revoked: "Access revoked",
+  access_restored: "Access restored",
   cancellation: "Cancellation",
   subscription_ended: "Subscription ended",
   subscription_restarted: "Subscription restarted",

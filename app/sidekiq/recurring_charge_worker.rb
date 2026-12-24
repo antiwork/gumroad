@@ -4,7 +4,7 @@ class RecurringChargeWorker
   include Sidekiq::Job
   sidekiq_options retry: 5, queue: :default, lock: :until_executed
 
-  def perform(subscription_id, ignore_consecutive_failures = false, _deprecated = nil)
+  def perform(subscription_id, ignore_consecutive_failures = false, _deprecated = nil, retry_of = nil)
     ApplicationRecord.connected_to(role: :writing) do
       SuoSemaphore.recurring_charge(subscription_id).lock do
         Rails.logger.info("Processing RecurringChargeWorker#perform(#{subscription_id})")
@@ -43,10 +43,14 @@ class RecurringChargeWorker
         last_successful_purchase = subscription.purchases.successful.last
         return if last_successful_purchase && (last_successful_purchase.created_at + subscription.period) > Time.current
 
+        return if renewal_already_charged?(subscription, after: last_successful_purchase)
+
         last_purchase = subscription.purchases.last
 
         return if last_purchase.in_progress? && last_purchase.sync_status_with_charge_processor
         return if subscription.has_a_charge_in_progress?
+        # A newer try may have charged.
+        return if retry_of && last_purchase.id != retry_of
         if ignore_consecutive_failures && last_purchase.failed? && !indian_card_mandate_recovered
           if subscription.seconds_overdue_for_charge > Subscription::ALLOWED_TIME_BEFORE_FAIL_AND_UNSUBSCRIBE
             Rails.logger.info("RecurringChargeWorker#perform(#{subscription_id}): marking subscription failed")
@@ -129,7 +133,68 @@ class RecurringChargeWorker
     end
   end
 
+  # A paid renewal books the next one while this job still holds its lock, which drops a booking with
+  # the same arguments. Book it again once the lock is free. If the first booking got through, the lock
+  # drops this one.
+  def self.after_unlock(item)
+    ApplicationRecord.connected_to(role: :writing) do
+      subscription = Subscription.find_by(id: item["args"].first)
+      return unless subscription&.alive?(include_pending_cancellation: false)
+      return if subscription.charges_completed?
+
+      last_purchase = subscription.purchases.successful.last
+      return if last_purchase&.succeeded_at.nil?
+
+      next_charge_at = last_purchase.succeeded_at + subscription.period
+      subscription.schedule_charge(next_charge_at) if next_charge_at.future?
+    end
+  end
+
   private
+    # After a processor error the answer may be lost, not the charge. Ask before charging again. An
+    # error here fails the job, so nothing is charged while the answer is unknown.
+    def renewal_already_charged?(subscription, after:)
+      unanswered = subscription.purchases.failed
+        .where("purchases.id > ? AND purchases.created_at > ?", after&.id.to_i, Subscription::ALLOWED_TIME_BEFORE_FAIL_AND_UNSUBSCRIBE.ago)
+        .select { _1.has_payment_network_error? && renewal_try?(_1, subscription, after:) }
+
+      unanswered.any? do |purchase|
+        charge = charge_at_processor(purchase)
+        next false if charge.nil?
+
+        Rails.logger.info("RecurringChargeWorker#perform(#{subscription.id}): failed purchase #{purchase.id} has a charge")
+        # Records the payment, or leaves the purchase in progress until the charge settles. A charge
+        # that was refunded or disputed is not a payment to record, nor a reason to charge again.
+        unless money_returned?(charge)
+          Purchase::SyncStatusWithChargeProcessorService.new(purchase, require_final_charge_status: true).perform
+        end
+        true
+      end
+    end
+
+    # The updater's charge for an upgrade has the same flag as a renewal that applied a scheduled plan
+    # change. Only this worker marks a plan change applied, and only once the renewal is due.
+    def renewal_try?(purchase, subscription, after:)
+      return true unless purchase.is_upgrade_purchase?
+      return false if after.nil?
+
+      due_at = after.created_at + subscription.period
+      purchase.created_at >= due_at && subscription.subscription_plan_changes.applied.where("updated_at >= ?", due_at).exists?
+    end
+
+    def charge_at_processor(purchase)
+      charge = ChargeProcessor.get_or_search_charge(purchase)
+      return if charge.nil?
+
+      charge if money_returned?(charge) || charge.status.in?(ChargeProcessor.charge_processor_success_statuses(purchase.charge_processor_id))
+    rescue ChargeProcessorOrderNotFoundError
+      nil
+    end
+
+    def money_returned?(charge)
+      charge.try(:refunded) || charge.try(:disputed)
+    end
+
     def renewal_terms(subscription, change)
       tier = change.tier
       amount = change.perceived_price_cents

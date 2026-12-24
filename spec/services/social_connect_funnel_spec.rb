@@ -160,6 +160,15 @@ describe SocialConnectFunnel do
       expect(Event.last.parent_referrer).to eq("twitter")
     end
 
+    it "does not credit Instagram, which reviews may not use" do
+      create(:user_instagram_identity, user:, instagram_user_id: "17841400000000000")
+      create(:social_connect_verification, user:, platform: "instagram", uid: "17841400000000000")
+
+      described_class.record_hold_released!(user, surface: "mark_compliant")
+
+      expect(Event.where(event_name: "social_connect_hold_released", user_id: user.id).pluck(:parent_referrer)).to eq(["none"])
+    end
+
     it "allows another hold_released after a later offer" do
       described_class.record_hold_released!(user, surface: "mark_compliant")
       Event.where(event_name: "social_connect_hold_released", user_id: user.id).sole.update_column(:created_at, 3.hours.ago)

@@ -11,9 +11,10 @@ import { assertResponseError, request, ResponseError } from "$app/utils/request"
 
 import { Button } from "$app/components/Button";
 import { showAlert } from "$app/components/server-components/Alert";
-import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
+import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Input } from "$app/components/ui/Input";
 import { Label } from "$app/components/ui/Label";
+import { Radio } from "$app/components/ui/Radio";
 import { WithTooltip } from "$app/components/WithTooltip";
 
 import placeholderAppIcon from "$assets/images/gumroad_app.png";
@@ -29,6 +30,22 @@ export type Application = {
 
 const ALLOWED_ICON_EXTENSIONS = ["jpeg", "jpg", "png"];
 
+type TokenAccess = "read" | "full";
+
+const TOKEN_ACCESS_OPTIONS: { value: TokenAccess; label: string; description: string }[] = [
+  {
+    value: "read",
+    label: "Read only",
+    description:
+      "See your profile, products, sales and payouts, and send sales to a webhook. Cannot change products or refund sales.",
+  },
+  {
+    value: "full",
+    label: "Full access",
+    description: "Everything the API allows, including changing products, refunding sales and emailing customers.",
+  },
+];
+
 const ApplicationForm = ({ application }: { application?: Application }) => {
   const [name, setName] = React.useState<{ value: string; error?: boolean }>({ value: application?.name ?? "" });
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -39,7 +56,8 @@ const ApplicationForm = ({ application }: { application?: Application }) => {
   const [redirectUri, setRedirectUri] = React.useState<{ value: string; error?: boolean }>({
     value: application?.redirect_uri ?? "",
   });
-  const [token, setToken] = React.useState<string | null>(null);
+  const [token, setToken] = React.useState<{ value: string; access: TokenAccess } | null>(null);
+  const [tokenAccess, setTokenAccess] = React.useState<TokenAccess>("read");
   const [isUploadingIcon, setIsUploadingIcon] = React.useState(false);
   const nameRef = React.useRef<null | HTMLInputElement>(null);
   const redirectUriRef = React.useRef<null | HTMLInputElement>(null);
@@ -212,6 +230,28 @@ const ApplicationForm = ({ application }: { application?: Application }) => {
             <Input id={`${uid}-secret`} readOnly type="text" value={application.secret} />
           </Fieldset>
 
+          <Fieldset>
+            <FieldsetTitle>Token access</FieldsetTitle>
+            {TOKEN_ACCESS_OPTIONS.map((option) => (
+              <Label key={option.value} className="items-start">
+                <Radio
+                  name={`${uid}-tokenAccess`}
+                  value={option.value}
+                  checked={tokenAccess === option.value}
+                  onChange={() => setTokenAccess(option.value)}
+                  disabled={isGeneratingToken}
+                  aria-describedby={`${uid}-tokenAccess-${option.value}`}
+                />
+                <span className="grid gap-1">
+                  {option.label}
+                  <small id={`${uid}-tokenAccess-${option.value}`} className="text-muted">
+                    {option.description}
+                  </small>
+                </span>
+              </Label>
+            ))}
+          </Fieldset>
+
           {token ? (
             <Fieldset>
               <FieldsetTitle>
@@ -222,15 +262,25 @@ const ApplicationForm = ({ application }: { application?: Application }) => {
                   </WithTooltip>
                 </Label>
               </FieldsetTitle>
-              <Input id={`${uid}-accessToken`} readOnly type="text" value={token} />
+              <Input
+                id={`${uid}-accessToken`}
+                readOnly
+                type="text"
+                value={token.value}
+                aria-describedby={`${uid}-accessToken-description`}
+              />
+              <FieldsetDescription id={`${uid}-accessToken-description`} aria-live="polite">
+                <strong>{token.access === "full" ? "Full access" : "Read only"} token.</strong> Keep it out of public
+                code.
+              </FieldsetDescription>
             </Fieldset>
           ) : null}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button color="accent" onClick={handleSubmit} disabled={isSubmitting || isUploadingIcon}>
               <span>{isSubmitting ? "Updating..." : "Update application"}</span>
             </Button>
 
-            {!token ? (
+            {token?.access !== tokenAccess ? (
               <Button
                 onClick={asyncVoid(async () => {
                   setIsGeneratingToken(true);
@@ -239,12 +289,13 @@ const ApplicationForm = ({ application }: { application?: Application }) => {
                       url: Routes.settings_application_access_tokens_path(application.id),
                       method: "POST",
                       accept: "json",
+                      data: { access: tokenAccess },
                     });
                     const responseData = cast<{ success: true; token: string } | { success: false; message: string }>(
                       await response.json(),
                     );
                     if (!responseData.success) throw new ResponseError(responseData.message);
-                    setToken(responseData.token);
+                    setToken({ value: responseData.token, access: tokenAccess });
                   } catch (e) {
                     assertResponseError(e);
                     showAlert(e.message, "error");

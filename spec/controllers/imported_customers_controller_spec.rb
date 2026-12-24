@@ -57,5 +57,33 @@ describe ImportedCustomersController do
       let(:record) { imported_customer }
       let(:request_params) { { id: imported_customer.external_id } }
     end
+
+    # A stale audience table (or a replayed DELETE) can send an id this seller has no
+    # imported customer for: `find_by_external_id` returns nil and authorizing nil raises
+    # Pundit::NotDefinedError (NilClassPolicy). "Nothing to delete" is a plain failed delete.
+    it "answers success: false when the id is not one of the seller's imported customers" do
+      delete :destroy, params: { id: "qa-nonexistent-421768" }
+
+      expect(response).to be_successful
+      expect(response.parsed_body).to eq("success" => false)
+    end
+
+    it "answers success: false when the id belongs to another seller's imported customer" do
+      other = create(:imported_customer)
+
+      delete :destroy, params: { id: other.external_id }
+
+      expect(response).to be_successful
+      expect(response.parsed_body).to eq("success" => false)
+      expect(other.reload.deleted_at).to be_nil
+    end
+
+    it "deletes the seller's own imported customer" do
+      delete :destroy, params: { id: imported_customer.external_id }
+
+      expect(response).to be_successful
+      expect(response.parsed_body["success"]).to eq(true)
+      expect(imported_customer.reload.deleted_at).to be_present
+    end
   end
 end

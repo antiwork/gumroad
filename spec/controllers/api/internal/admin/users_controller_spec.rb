@@ -2248,20 +2248,18 @@ describe Api::Internal::Admin::UsersController do
       expect(response.parsed_body["social_connections"].sole).to include("uid" => "UC123", "currently_linked" => false)
     end
 
-    it "reports currently_linked from the user's live Instagram identity" do
+    it "leaves out Instagram, live or superseded, because reviews may not use it" do
       user = create(:user, email: "seller@example.com")
       create(:user_instagram_identity, user:, instagram_user_id: "17841400000000000")
       create(:social_connect_verification, user:, platform: "instagram", uid: "17841400000000000", handle: "gumroad")
+      create(:social_connect_verification, user:, platform: "instagram", uid: "17841400000000001", superseded_at: 1.day.ago)
+      create(:social_connect_verification, user:, platform: "twitter", uid: "123")
 
       get :social_connections, params: { email: user.email }
 
-      expect(response.parsed_body["social_connections"].sole).to include("uid" => "17841400000000000", "currently_linked" => true)
-
-      user.instagram_identity.destroy!
-
-      get :social_connections, params: { email: user.email }
-
-      expect(response.parsed_body["social_connections"].sole).to include("uid" => "17841400000000000", "currently_linked" => false)
+      expect(response.parsed_body["social_connections"].map { _1["platform"] }).to eq(["twitter"])
+      expect(response.body).not_to include("17841400000000000")
+      expect(Event.where(user_id: user.id, event_name: "social_connect_reviewed").pluck(:parent_referrer)).not_to include("instagram")
     end
 
     it "reports currently_linked from the user's live TikTok identity" do
@@ -2309,6 +2307,41 @@ describe Api::Internal::Admin::UsersController do
       expect(response.parsed_body["social_connections"].sole["uid"]).to eq(verification.uid)
       expect(user.reload.attributes).to eq(original_attributes)
       expect(SocialScoreShadowEvaluation.order(:id).map(&:attributes)).to eq(original_evaluations)
+    end
+
+    it "returns no shadow evidence when the only stored evaluation was scored from Instagram" do
+      user = create(:user, email: "seller@example.com")
+      create(:social_score_shadow_evaluation, user:, evaluated_on: Date.new(2026, 9, 2), score: 60, would_have_released: true,
+                                              signals: { "platform" => "instagram", "handle" => "gumroad", "components" => { "followers" => 25 } })
+
+      expect { get :social_connections, params: { email: user.email } }.not_to change(SocialScoreShadowEvaluation, :count)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["latest_shadow_evaluation"]).to be_nil
+      expect(response.body).not_to include("instagram")
+    end
+
+    it "returns the newest shadow evidence not scored from Instagram when a later one was" do
+      user = create(:user, email: "seller@example.com")
+      older = create(:social_score_shadow_evaluation, user:, evaluated_on: Date.new(2026, 9, 1), score: 70,
+                                                      signals: { "platform" => "twitter", "handle" => "gumroad" })
+      create(:social_score_shadow_evaluation, user:, evaluated_on: Date.new(2026, 8, 31), score: 40, signals: { "platform" => "youtube" })
+      create(:social_score_shadow_evaluation, user:, evaluated_on: Date.new(2026, 9, 2), score: 60,
+                                              signals: { "platform" => "instagram", "handle" => "gumroad" })
+
+      get :social_connections, params: { email: user.email }
+
+      expect(response.parsed_body["latest_shadow_evaluation"]).to include("evaluated_on" => "2026-09-01", "score" => 70, "signals" => older.signals)
+      expect(response.body).not_to include("instagram")
+    end
+
+    it "returns the latest shadow evidence when it recorded no scored account" do
+      user = create(:user, email: "seller@example.com")
+      create(:social_score_shadow_evaluation, user:, evaluated_on: Date.new(2026, 9, 2), signals: nil)
+
+      get :social_connections, params: { email: user.email }
+
+      expect(response.parsed_body["latest_shadow_evaluation"]).to include("evaluated_on" => "2026-09-02", "signals" => nil)
     end
 
     it "returns null without creating an evaluation when only another seller has evidence" do

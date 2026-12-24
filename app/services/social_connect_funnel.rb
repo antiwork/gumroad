@@ -108,7 +108,7 @@ class SocialConnectFunnel
       # Lifetime once breaks post-offer timing when a pre-offer compliant
       # transition already consumed the row; re-allow after a later offer.
       last_offer_at = Event.where(user_id: user.id, event_name: event_name("offered")).maximum(:created_at)
-      linked = user.social_connect_verifications.current.filter_map { |verification| verification.platform if verification.currently_linked? }.uniq
+      linked = user.social_connect_verifications.usable_in_reviews.current.filter_map { |verification| verification.platform if verification.currently_linked? }.uniq
       providers = linked.empty? ? %w[none] : linked
       providers.each do |provider|
         scope = Event.where(

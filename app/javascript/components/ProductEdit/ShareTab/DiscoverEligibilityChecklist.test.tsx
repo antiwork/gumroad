@@ -52,7 +52,11 @@ describe("DiscoverEligibilityChecklist", () => {
 
     expect(screen.getByText(/Your account is still under risk review/u)).not.toBeNull();
     expect(screen.getByText(/Discover stays off until the review finishes/u)).not.toBeNull();
-    expect(screen.getByText(/Connecting your largest social account in payouts settings/u)).not.toBeNull();
+    expect(
+      screen.getByText(
+        /connecting your largest social account other than Instagram in your social connections settings/u,
+      ),
+    ).not.toBeNull();
     expect(
       screen.getByText(/We're reviewing it because activity on your account matched a pattern we check/u),
     ).not.toBeNull();

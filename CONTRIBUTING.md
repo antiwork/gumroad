@@ -109,7 +109,8 @@ Where it goes:
 
 - **The pull request description ends with the block**: after everything else, one paragraph, no blank lines inside it. We squash-merge with the description as the commit message, so this is the copy that reaches `main`, where `git log --format='%(trailers:key=AI-Model)'` and `git log --grep='AI-Prompt:'` find it. A `Co-authored-by:` line for a fork contributor goes in the same block.
 - **Each commit on the branch carries it too**, with the prompts that led to that commit, so a branch can be read before it is squashed.
-- `.github/workflows/provenance-readiness.yml` surfaces the description's block as the `provenance/ready` check (`bin/ai-provenance-check`). It also refuses a prompt holding an email address, a phone number or anything shaped like a credential.
+- **Before the commit exists**: `git config --local core.hooksPath .githooks`, run once in a clone, turns on the `commit-msg` hook, which refuses a commit message without the block. Merge commits and `fixup!`/`squash!` commits are let through.
+- `.github/workflows/provenance-readiness.yml` checks the description's block as `provenance/ready` (`bin/ai-provenance-check`). The ruleset of `main` requires this check, so a pull request cannot merge while it fails. Editing the description runs it again. It also refuses a prompt holding an email address, a phone number or anything shaped like a credential.
 
 ## AI models
 

@@ -108,10 +108,14 @@ class OauthApplication < Doorkeeper::Application
     affiliate_basis_points / 100.0
   end
 
-  # Returns an existing active access token or creates one if none exist
-  def get_or_generate_access_token
+  # What a read-only access token may do. view_sales also lets it manage its own webhooks, which
+  # deliver sales it can already read. Tax forms need full access.
+  READ_ONLY_ACCESS_TOKEN_SCOPES = %w[view_public view_profile view_sales view_payouts].freeze
+
+  # Returns an existing active access token with the same rights or creates one if none exist
+  def get_or_generate_access_token(read_only: false)
     with_application_lock do
-      allowed_scopes = scopes.to_s
+      allowed_scopes = read_only ? read_only_access_token_scopes : scopes.to_s
       ensure_access_grant_exists(allowed_scopes:)
       access_tokens.where(resource_owner_id: owner.id,
                           revoked_at: nil,
@@ -167,6 +171,12 @@ class OauthApplication < Doorkeeper::Application
           status: OauthDeviceAuthorization::STATUS_APPROVED
         )
         .update_all(status: OauthDeviceAuthorization::STATUS_DENIED, denied_at:, updated_at: denied_at)
+    end
+
+    # view_public is Doorkeeper's default scope, so an application whose own scopes hold nothing readable
+    # still gets a usable token.
+    def read_only_access_token_scopes
+      (READ_ONLY_ACCESS_TOKEN_SCOPES & ["view_public", *scopes.to_a]).join(" ")
     end
 
     def ensure_access_grant_exists(allowed_scopes:)

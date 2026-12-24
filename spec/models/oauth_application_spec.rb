@@ -120,6 +120,32 @@ describe OauthApplication do
       end.to change(Doorkeeper::AccessToken, :count).by(1)
     end
 
+    it "generates a token with a prefix that secret scanners can recognize" do
+      expect(@oauth_application.get_or_generate_access_token.token).to match(/\Agmrd_at_[A-Za-z0-9]{49}\z/)
+    end
+
+    it "ends a new token with the base62 CRC32 of its random part" do
+      token = @oauth_application.get_or_generate_access_token.token
+      random_part, checksum = token.delete_prefix("gmrd_at_").match(/\A(.{43})(.{6})\z/).captures
+      alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+      expect(checksum.chars.reduce(0) { |sum, char| sum * 62 + alphabet.index(char) }).to eq(Zlib.crc32(random_part))
+    end
+
+    it "pads a short checksum to 6 characters" do
+      allow(Zlib).to receive(:crc32).and_return(61)
+
+      expect(OauthAccessTokenGenerator.checksum("a" * 43)).to eq("00000z")
+    end
+
+    it "keeps returning and accepting a token issued before the prefix and checksum existed" do
+      access_token = @oauth_application.get_or_generate_access_token
+      access_token.update_column(:token, "a" * 43)
+
+      expect(@oauth_application.get_or_generate_access_token.token).to eq("a" * 43)
+      expect(Doorkeeper::AccessToken.by_token("a" * 43)).to eq(access_token)
+    end
+
     it "generates access tokens and grants using the application scopes" do
       @oauth_application.update!(scopes: "edit_products view_sales")
 
@@ -127,6 +153,32 @@ describe OauthApplication do
 
       expect(access_token.scopes.to_s).to eq("edit_products view_sales")
       expect(@oauth_application.access_grants.last.scopes.to_s).to eq("edit_products view_sales")
+    end
+
+    context "when read_only is true" do
+      it "generates a token that can read but not write" do
+        access_token = @oauth_application.get_or_generate_access_token(read_only: true)
+
+        expect(access_token.scopes.to_a).to eq(%w[view_public view_profile view_sales view_payouts])
+      end
+
+      it "does not give the token a right that the application lacks" do
+        @oauth_application.update!(scopes: "edit_products view_sales")
+
+        access_token = @oauth_application.get_or_generate_access_token(read_only: true)
+
+        expect(access_token.scopes.to_a).to eq(%w[view_public view_sales])
+      end
+
+      it "does not return an existing full access token" do
+        full_access_token = @oauth_application.get_or_generate_access_token
+
+        read_only_token = @oauth_application.get_or_generate_access_token(read_only: true)
+
+        expect(read_only_token).not_to eq(full_access_token)
+        expect(@oauth_application.get_or_generate_access_token(read_only: true)).to eq(read_only_token)
+        expect(@oauth_application.get_or_generate_access_token).to eq(full_access_token)
+      end
     end
 
     it "reloads the application scopes under its lock before generating credentials" do

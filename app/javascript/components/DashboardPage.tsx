@@ -579,9 +579,9 @@ export const DashboardPage = ({
               <CardContent className="grid gap-3">
                 <h3>Connect a social account (optional)</h3>
                 <p>
-                  If we ever review your account, a connected social account gives us more to go on. It is not identity
-                  verification, and it does not guarantee approval or a payout date. We only read your public profile
-                  and never post for you.
+                  If we ever review your account, a connected social account other than Instagram gives us more to go
+                  on. Connecting is not identity verification, and it does not guarantee approval or a payout date. We
+                  read only your public profile and never post without your approval.
                 </p>
                 {connectedSocialNames.length ? <p>Connected: {connectedSocialNames.join(", ")}</p> : null}
                 <div>

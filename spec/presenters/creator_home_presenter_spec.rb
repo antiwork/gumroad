@@ -54,7 +54,7 @@ describe CreatorHomePresenter do
         Feature.activate_user(:instagram_connect, seller)
         Feature.activate_user(:tiktok_connect, seller)
         expect(presenter.creator_home_props[:social_connections]).to eq([
-                                                                          { name: "X", connected: false }, { name: "YouTube", connected: false }, { name: "Instagram", connected: false }, { name: "TikTok", connected: false }
+                                                                          { name: "X", connected: false }, { name: "YouTube", connected: false }, { name: "TikTok", connected: false }
                                                                         ])
       end
 
@@ -63,7 +63,7 @@ describe CreatorHomePresenter do
         seller.create_instagram_identity!(instagram_user_id: "example-instagram")
         seller.create_tiktok_identity!(tiktok_open_id: "example-tiktok")
         expect(presenter.creator_home_props[:social_connections]).to eq([
-                                                                          { name: "X", connected: false }, { name: "YouTube", connected: true }, { name: "Instagram", connected: true }, { name: "TikTok", connected: true }
+                                                                          { name: "X", connected: false }, { name: "YouTube", connected: true }, { name: "TikTok", connected: true }
                                                                         ])
 
         seller.youtube_identity.destroy!

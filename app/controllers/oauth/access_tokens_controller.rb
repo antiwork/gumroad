@@ -5,7 +5,7 @@ class Oauth::AccessTokensController < Sellers::BaseController
 
   def create
     authorize [:settings, :authorized_applications, @application]
-    access_token = @application.get_or_generate_access_token
+    access_token = @application.get_or_generate_access_token(read_only: params[:access] != "full")
 
     render json: { success: true, token: access_token.token }
   end

@@ -135,7 +135,7 @@ class Api::Internal::Admin::UsersController < Api::Internal::Admin::BaseControll
     user = find_internal_admin_user_for_read_or_render(include_deleted: true)
     return unless user
 
-    verifications = user.social_connect_verifications.order(:platform, Arel.sql("superseded_at IS NOT NULL"), last_verified_at: :desc).to_a
+    verifications = user.social_connect_verifications.usable_in_reviews.order(:platform, Arel.sql("superseded_at IS NOT NULL"), last_verified_at: :desc).to_a
     shared_identity_user_counts = shared_identity_user_counts_for(user, verifications)
     SocialConnectFunnel.record_reviewed!(user:, verifications:)
 
@@ -1057,7 +1057,7 @@ class Api::Internal::Admin::UsersController < Api::Internal::Admin::BaseControll
     end
 
     def serialize_latest_social_shadow_evaluation(user)
-      evaluation = SocialScoreShadowEvaluation.where(user_id: user.id).order(evaluated_on: :desc, id: :desc).first
+      evaluation = SocialScoreShadowEvaluation.usable_in_reviews.where(user_id: user.id).order(evaluated_on: :desc, id: :desc).first
       return nil unless evaluation
 
       {
