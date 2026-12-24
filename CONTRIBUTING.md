@@ -60,7 +60,7 @@ Non-trivial PRs should follow this structure:
 - **Before/After** — Video is required for all PRs, except PRs that only touch documentation or agent skill files, where the diff itself is the reviewable artifact. For user-facing changes, show before/after with desktop and mobile, light and dark mode. For non-user-facing changes, include a short video walking through the relevant existing functionality.
 - **Test Results** — List the relevant test commands/checks run. No screenshot of passing specs or terminal output is required.
 
-Publish visual evidence (screenshots and videos) as a [pull request artifact](https://docs.github.com/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request) — one short Markdown report with the media attached. Do not commit media files to the repo, and do not paste a wall of images into the description:
+Publish visual evidence (screenshots and videos) as a [pull request artifact](https://docs.github.com/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request) — one short Markdown report with the media attached, **and also put the before/after media directly in the PR description**. Artifacts do not show up in GitHub for iOS yet, which the team primarily uses and everyone on the team is expected to use. Do not commit media files to the repo:
 
 ```bash
 gh extension install github/gh-pr-artifact   # once
@@ -68,7 +68,7 @@ gh pr-artifact publish <number> evidence.md --name "Before and after" \
   --attach './before.png#Checkout before' --attach './after.png#Checkout after' --attach './demo.mp4'
 ```
 
-Reference an attachment inline in the report as `![alt](./before.png)` and the CLI rewrites it to the uploaded asset URL. An artifact is tied to the commit it was published for, so the reviewer can see whether the evidence is for the current head: after a push that changes what the evidence shows, publish it again (`gh pr-artifact publish` with the same `--name` adds a new version). Keep the description to What / Why / Verification and point at the artifact from the `saw:` line.
+Reference an attachment inline in the report as `![alt](./before.png)` and the CLI rewrites it to the uploaded asset URL. An artifact is tied to the commit it was published for, so the reviewer can see whether the evidence is for the current head: after a push that changes what the evidence shows, publish it again (`gh pr-artifact publish` with the same `--name` adds a new version). After publishing, `gh pr-artifact view <number> <artifact number> --json body --jq .body` prints the uploaded asset URLs: embed them under Before/After in the description (dark mode can go in `<details>`), and update them when you publish a new version.
 
 Pull request artifacts are a GitHub preview: turn on **Pull Request Artifacts** under your avatar → Feature preview to see the Artifacts tab. If you cannot publish one (a fork without the preview, for example), attach the media to the PR instead with the GitHub CLI's `--attach` flag (gh 2.99+):
 
