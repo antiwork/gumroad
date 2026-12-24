@@ -2365,6 +2365,44 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "api_changes" do
+    let(:seller) { create(:user) }
+
+    def change(app: "Sales Sync", kind: "page", subject: "About") = { app:, kind:, subject: }.to_json
+
+    it "lists each change with its application and how to revoke access" do
+      mail = ContactingCreatorMailer.api_changes(seller.id, [
+                                                   change(kind: "webhook", subject: "sale to hooks.example.com"),
+                                                   change(app: nil, kind: "receipt", subject: "Terraforming Guide"),
+                                                 ])
+
+      expect(mail.to).to eq [seller.email]
+      expect(mail.subject).to eq "An application changed your Gumroad account"
+      body = mail.body.encoded
+      expect(body).to include("Sales Sync", "sale to hooks.example.com", "An application", "Terraforming Guide")
+      expect(body).to include(settings_authorized_applications_url)
+    end
+
+    it "escapes names that come from the application" do
+      mail = ContactingCreatorMailer.api_changes(seller.id, [change(app: "<b>App</b>", subject: "<script>x</script>")])
+
+      expect(mail.body.encoded).not_to include("<script>x", "<b>App</b>")
+    end
+
+    it "lists 20 changes and counts the rest" do
+      mail = ContactingCreatorMailer.api_changes(seller.id, (1..23).map { change(subject: "Page #{_1}.") })
+
+      expect(mail.body.encoded).to include("Page 20.", "3 more")
+      expect(mail.body.encoded).not_to include("Page 21.")
+    end
+
+    it "does not email a deleted account" do
+      seller.update!(deleted_at: Time.current)
+
+      expect(ContactingCreatorMailer.api_changes(seller.id, [change]).message).to be_a(ActionMailer::Base::NullMail)
+    end
+  end
+
   describe "undelivered_receipts" do
     let(:seller) { create(:user) }
     let(:product) { create(:product, user: seller, name: "Terraforming Guide") }

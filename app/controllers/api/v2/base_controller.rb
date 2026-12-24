@@ -50,6 +50,11 @@ class Api::V2::BaseController < ApplicationController
       @current_resource_owner ||= User.find(doorkeeper_token.resource_owner_id)
     end
 
+    # Call only after the change is saved.
+    def alert_seller_of_api_change(kind, subject)
+      ApiChangeAlert.record(user: current_resource_owner, application: doorkeeper_token.application, kind:, subject:)
+    end
+
     def success_with_object(object_type, object, additional_info = {})
       if object.nil?
         render_response(true, message: "The #{object_type} was deleted successfully.")

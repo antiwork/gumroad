@@ -165,6 +165,14 @@ class ContactingCreatorMailerPreview < ActionMailer::Preview
     ContactingCreatorMailer.undelivered_receipts(Purchase.last&.seller_id, Purchase.last(2).map(&:id))
   end
 
+  def api_changes
+    ContactingCreatorMailer.api_changes(User.last&.id, [
+                                          { app: "Sales Sync", kind: "webhook", subject: "sale to hooks.example.com" }.to_json,
+                                          { app: "Sales Sync", kind: "receipt", subject: "Terraforming Guide" }.to_json,
+                                          { app: "Page Builder", kind: "page", subject: "Your profile page" }.to_json,
+                                        ])
+  end
+
   def video_preview_conversion_error
     ContactingCreatorMailer.video_preview_conversion_error(Link.last&.id)
   end

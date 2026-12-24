@@ -16,6 +16,8 @@ class ContactingCreatorMailer < ApplicationMailer
 
   default from: ApplicationMailer::SUPPORT_EMAIL_WITH_NAME
 
+  MAX_API_CHANGES_LISTED = 20
+
   # Registered above `after_action :deliver_email` on purpose: the template renders inside that
   # callback, and an around filter only encloses the callbacks declared after it.
   around_action :read_notify_from_primary, only: :notify
@@ -583,6 +585,17 @@ class ContactingCreatorMailer < ApplicationMailer
     @purchases = still_affected.first(UndeliveredReceiptNotifier::MAX_LISTED_PER_SELLER)
     @undisclosed_count = @total - @purchases.size
     @subject = "#{@total == 1 ? "A buyer" : "#{@total} buyers"} may not have received their receipt"
+  end
+
+  def api_changes(seller_id, events)
+    @seller = User.alive.find_by(id: seller_id)
+    return do_not_send if @seller.nil?
+
+    changes = events.map { JSON.parse(_1) }
+    @total = changes.size
+    @changes_by_app = changes.first(MAX_API_CHANGES_LISTED).group_by { _1["app"].presence || "An application" }
+    @undisclosed_count = @total - changes.first(MAX_API_CHANGES_LISTED).size
+    @subject = "An application changed your Gumroad account"
   end
 
   def chargeback_lost_no_refund_policy(dispute_id)

@@ -1,0 +1,58 @@
+<%= header_section(@subject) %>
+<% kind_labels = { "webhook" => "Webhook added", "page" => "Page changed", "receipt" => "Receipt text changed" } %>
+<div>
+  <p>
+    If you made <%= @total == 1 ? "this change" : "these changes" %> with a tool you connected to
+    Gumroad, you do not need to do anything.
+  </p>
+  <p>
+    <% if @total == 1 %>
+      An application used an API token to make a change to your account:
+    <% else %>
+      <%= @total %> changes were made to your account with an API token:
+    <% end %>
+  </p>
+  <table class="list">
+    <thead>
+      <tr>
+        <th>Application</th>
+        <th>Change</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @changes_by_app.each do |app_name, changes| %>
+        <% changes.each do |change| %>
+          <tr>
+            <td><%= app_name %></td>
+            <td>
+              <%= kind_labels.fetch(change["kind"], "Change") %>
+              <br>
+              <span class="small muted"><%= change["subject"] %></span>
+            </td>
+          </tr>
+        <% end %>
+      <% end %>
+    </tbody>
+  </table>
+  <% if @undisclosed_count.positive? %>
+    <p>
+      …and <%= @undisclosed_count %> more that <%= @undisclosed_count == 1 ? "is" : "are" %> not listed.
+    </p>
+  <% end %>
+  <p>
+    If this was not you, someone else may have your API token. To stop them:
+  </p>
+  <ol>
+    <li>
+      Revoke the application under
+      <%= link_to "Settings > Applications", settings_authorized_applications_url %>.
+      This removes its access and deletes the webhooks it added.
+    </li>
+    <li>
+      If a page or receipt text is listed above, check it and put it back the way you want it.
+    </li>
+  </ol>
+  <p>
+    Reply to this email if you need help. We send this at most once an hour.
+  </p>
+</div>
