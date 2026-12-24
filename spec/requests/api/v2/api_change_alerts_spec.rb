@@ -91,7 +91,7 @@ describe "API change alerts", type: :request do
     2.times { call_mcp("events/subscribe", { name: "sale.created", arguments: {}, delivery:, cursor: nil }, connector: "chatgpt") }
 
     expect(McpEventSubscription.count).to eq(1)
-    expect_alert("webhook", "hooks.example.com (sale.created)")
+    expect_alert("webhook", "hooks.example.com (sale created)")
   end
 
   it "records a new profile page, and not an unchanged one" do
