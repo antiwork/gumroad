@@ -191,6 +191,12 @@ describe Api::Internal::Installments::RecipientCountsController do
       expect(response.parsed_body).to include("recipient_count" => 3, "audience_count" => 5)
     end
 
+    it "ignores a non-numeric paid_more_than_cents filter instead of failing the count" do
+      get :show, params: { installment_type: "seller", paid_more_than_cents: ";sleep 0.8" }
+      expect(response).to be_successful
+      expect(response.parsed_body).to include("recipient_count" => 3, "audience_count" => 5)
+    end
+
     it "returns counts for seller installment type with bought_products filter" do
       get :show, params: { installment_type: "seller", bought_products: [product2.unique_permalink] }
       expect(response).to be_successful

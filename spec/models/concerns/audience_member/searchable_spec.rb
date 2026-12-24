@@ -238,6 +238,14 @@ describe AudienceMember::Searchable, :freeze_time do
       expect_filter_count(1, paid_more_than_cents: 100, bought_product_ids: [9], bought_variant_ids: [2])
     end
 
+    it "drops a non-numeric price bound instead of sending it to the long field" do
+      create_member(purchases: [{ "price_cents" => 100 }])
+      create_member(purchases: [{ "price_cents" => 200 }])
+
+      expect_filter_count(2, paid_more_than_cents: ";sleep 0.8")
+      expect_filter_count(2, paid_less_than_cents: "abc")
+    end
+
     it "counts members with multiple matching purchases once" do
       create_member(purchases: [
                       { "price_cents" => 100 },
