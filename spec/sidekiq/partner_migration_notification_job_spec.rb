@@ -145,7 +145,7 @@ describe PartnerMigrationNotificationJob do
 
     migration.update!(products: [migration.products.first.merge("license_keys" => true)])
 
-    expect(Capybara.string(email.call)).to have_text("Before you publish a product with license keys, update your app to also check Gumroad's license API.")
+    expect(Capybara.string(email.call)).to have_text("Before you publish a product with license keys, update your app to also accept keys from Gumroad.")
   end
 
   it "reports a partial import and sends an updated result after an automatic retry" do
