@@ -203,7 +203,7 @@ class CreatorHomePresenter
       return nil if steps.all? { |step| step["done"] }
 
       if social_connections.present? && social_connections.none? { |connection| connection[:connected] }
-        steps << setup_guide_step("social", "Connect a social account", "If we ever review your account, a connected social account gives us more to go on. We never use Instagram in a review. Connecting is not identity verification, and it does not guarantee approval or a payout date. We only read your public profile and never post without your approval.", routes.settings_social_connections_path(social_connect_origin: "onboarding"), "Connect an account", done: false, optional: true)
+        steps << setup_guide_step("social", "Connect a social account", "If we ever review your account, a connected social account other than Instagram gives us more to go on. Connecting is not identity verification, and it does not guarantee approval or a payout date. We read only your public profile and never post without your approval.", routes.settings_social_connections_path(social_connect_origin: "onboarding"), "Connect an account", done: false, optional: true)
       end
       unless stats["connected_ai"] || stats["used_cli"]
         steps << setup_guide_step("ai", "Connect Claude or ChatGPT", "Check sales, draft products and track payouts from the AI assistant you already use.", routes.mcp_path, "Connect an assistant", done: false, optional: true)
