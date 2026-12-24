@@ -33,6 +33,26 @@ describe Oauth::AccessTokensController do
       end
     end
 
+    context "with a choice of access" do
+      let(:application) { create(:oauth_application, owner: seller) }
+
+      it "creates a read-only token unless full access is asked for" do
+        [{}, { access: "read" }, { access: "unknown" }].each do |choice|
+          post :create, params: { application_id: application.external_id, **choice }, session: { format: :json }
+
+          token = Doorkeeper::AccessToken.by_token(response.parsed_body["token"])
+          expect(token.scopes.to_a).to eq(OauthApplication::READ_ONLY_ACCESS_TOKEN_SCOPES)
+        end
+      end
+
+      it "creates a token with every right of the application when full access is asked for" do
+        post :create, params: { application_id: application.external_id, access: "full" }, session: { format: :json }
+
+        token = Doorkeeper::AccessToken.by_token(response.parsed_body["token"])
+        expect(token.scopes.to_a).to eq(application.scopes.to_a)
+      end
+    end
+
     context "when user does not own the application" do
       before do
         @oauth_application = create(:oauth_application)
