@@ -28,7 +28,10 @@ describe "Sales analytics", :js, :sidekiq_inline, :elasticsearch_wait_for_refres
 
     # The stubbed 500s below are the scenario under test, not incidental breakage. Capybara stores
     # the raised error and re-raises it at teardown, so each example clears it before restoring the
-    # setting.
+    # setting. The page loads several endpoints at once and the example ends as soon as one outcome
+    # shows, so a request can still be in flight then. Resetting the session leaves the page, waits
+    # for those requests and clears their error while raising is still off. A failing example keeps
+    # its page so the failure screenshot shows it.
     def failing_analytics_loads(succeeds_within_days: nil)
       Capybara.raise_server_errors = false
       allow_any_instance_of(CreatorAnalytics::CachingProxy).to receive(:data_for_dates).and_wrap_original do |original, start_date, end_date, **kwargs|
@@ -37,7 +40,7 @@ describe "Sales analytics", :js, :sidekiq_inline, :elasticsearch_wait_for_refres
       end
       yield
     ensure
-      Capybara.current_session.server&.reset_error!
+      $! ? Capybara.current_session.server&.reset_error! : Capybara.reset_sessions!
       Capybara.raise_server_errors = true
     end
 
@@ -83,9 +86,9 @@ describe "Sales analytics", :js, :sidekiq_inline, :elasticsearch_wait_for_refres
           expect(page).to have_text("This range couldn't load, so we're retrying with the most recent half.", wait: 20)
           expect(page).to have_current_path(/from=2023-01-01.*to=2024-01-01/, wait: 20)
         end.not_to change { ActionMailer::Base.deliveries.size }
+        # Checked in here: the helper leaves the page once the block ends.
+        expect(page).to have_no_text("on its way to your email")
       end
-
-      expect(page).to have_no_text("on its way to your email")
     end
 
     it "defaults to monthly aggregation for ranges wider than 366 days" do
