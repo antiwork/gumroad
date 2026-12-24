@@ -1467,5 +1467,8 @@ module RendersCustomHtmlPages
       response.set_header("Content-Security-Policy", CUSTOM_HTML_CSP)
       response.set_header("X-Frame-Options", "SAMEORIGIN")
       response.set_header("Referrer-Policy", "no-referrer")
+      # Keeps the embed URL itself out of Google while its text still counts for the page that
+      # frames it, which a plain noindex would drop. A plain noindex already set stays.
+      response.headers["X-Robots-Tag"] ||= "googlebot: noindex, indexifembedded"
     end
 end
