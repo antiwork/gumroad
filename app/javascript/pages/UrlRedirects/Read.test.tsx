@@ -947,6 +947,42 @@ describe("reader height chain", () => {
     expect(container.style.height).toBe("640px");
   });
 
+  it("repeats the resize when the reading area gets its new height after the event", () => {
+    let readingAreaResized = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          readingAreaResized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const readingArea = document.createElement("div");
+    readingArea.setAttribute("role", "document");
+    const container = document.createElement("div");
+    container.style.height = "100%";
+    readingArea.appendChild(container);
+    Object.defineProperty(readingArea, "clientHeight", { value: 682, configurable: true });
+    Object.defineProperty(container, "clientHeight", { get: () => parseInt(container.style.height, 10) });
+    const release = syncPinnedReaderHeight(container);
+    window.dispatchEvent(new Event("resize"));
+    expect(container.style.height).toBe("682px");
+
+    const onResize = vi.fn();
+    window.addEventListener("resize", onResize);
+    Object.defineProperty(readingArea, "clientHeight", { value: 626, configurable: true });
+    readingAreaResized();
+    expect(container.style.height).toBe("626px");
+    readingAreaResized();
+    expect(onResize).toHaveBeenCalledTimes(1);
+
+    window.removeEventListener("resize", onResize);
+    release();
+    vi.unstubAllGlobals();
+  });
+
   it("leaves an unpinned container alone on resize", () => {
     const container = document.createElement("div");
     const release = syncPinnedReaderHeight(container);

@@ -127,7 +127,18 @@ export const syncPinnedReaderHeight = (container: HTMLElement): (() => void) => 
     if (container.style.height) container.style.height = `${getReadingAreaHeight(container)}px`;
   };
   window.addEventListener("resize", handleResize);
-  return () => window.removeEventListener("resize", handleResize);
+  // iOS web views send "resize" before the page has its new height, so both the pin and the engines
+  // keep the old one. Send it again once the reading area has really changed.
+  const readingArea = container.closest<HTMLElement>('[role="document"]');
+  const observer = new ResizeObserver(() => {
+    if (container.style.height && readingArea && container.clientHeight !== readingArea.clientHeight)
+      window.dispatchEvent(new Event("resize"));
+  });
+  if (readingArea) observer.observe(readingArea);
+  return () => {
+    observer.disconnect();
+    window.removeEventListener("resize", handleResize);
+  };
 };
 
 const isDisplayedEpubLocation = (value: unknown) =>
