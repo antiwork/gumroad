@@ -20,9 +20,13 @@ class SellerProfileSections::SaveService
   end
 
   def create!(attributes)
-    attributes = decrypt_ids(attributes.except(:id, :displayed_posts, :shown_products_version))
+    attributes = attributes.except(:id, :displayed_posts, :shown_products_version)
+    section_class = section_class_for(attributes[:type])
+    attributes = attributes.merge(type: section_class.name)
+    ensure_section_fields!(section_class, attributes)
+    attributes = decrypt_ids(attributes)
     attributes = derive_hide_header(attributes)
-    if attributes[:text].present? && attributes[:type] == "SellerProfileRichTextSection"
+    if attributes[:text].present? && section_class == SellerProfileRichTextSection
       attributes[:text][:content] = process_text(attributes[:text][:content])
     end
     seller.seller_profile_sections.create!(attributes)
@@ -35,7 +39,9 @@ class SellerProfileSections::SaveService
     list_version = attributes[:shown_products_version]
     excepted = [:id, :type, :product_id, :shown_products_version]
     excepted.push(:shown_posts, :displayed_posts) unless allow_shown_posts
-    attributes = decrypt_ids(attributes.except(*excepted))
+    attributes = attributes.except(*excepted)
+    ensure_section_fields!(section.class, attributes.except(:displayed_posts))
+    attributes = decrypt_ids(attributes)
     attributes = derive_hide_header(attributes)
     attributes = keep_posts_not_displayed(section, attributes) if allow_shown_posts
     if guard_products_list && self.class.products_list_conflict?(section:, attributes:, submitted_ids: attributes[:shown_products], limit: keep_products_after, list_version:)
@@ -107,6 +113,31 @@ class SellerProfileSections::SaveService
       return attributes unless attributes.fetch(:add_new_products, section.add_new_products)
       added_since_load = Array(section.shown_products).select { _1 > limit.to_i } - Array(attributes[:shown_products])
       added_since_load.empty? ? attributes : attributes.merge(shown_products: Array(attributes[:shown_products]) + added_since_load)
+    end
+
+    # GUMROAD-2HM: a create request carries every permitted section field, whichever type the
+    # section is, and the json_schema setters exist only on the type that owns each field. Passing
+    # another type's field to create!/update! raised ActiveModel::UnknownAttributeError (a
+    # NoMethodError) inside ActiveRecord's attribute writer, which the controllers do not rescue:
+    # a 500 instead of a validation error. Reject the field by name before assigning anything.
+    def ensure_section_fields!(section_class, attributes)
+      record = section_class.new
+      unknown = attributes.keys.map(&:to_s).reject { |field| record.respond_to?(:"#{field}=") }
+      return if unknown.empty?
+
+      unknown.each { |field| record.errors.add(:base, "#{field} is not a field of this section") }
+      raise ActiveRecord::RecordInvalid.new(record)
+    end
+
+    # The type names the STI subclass whose fields the payload may carry. A blank type is the
+    # column default (a products section). The STI base class and unknown names are rejected the
+    # same way ActiveRecord rejects them, so the controllers answer 422 "Invalid section type".
+    def section_class_for(type)
+      name = SellerProfileSection.type_for_attribute("type").cast(type.presence || SellerProfileSection.column_defaults["type"])
+      section_class = SellerProfileSection.sti_class_for(name)
+      raise ActiveRecord::SubclassNotFound, "Invalid section type: #{name}" unless section_class < SellerProfileSection
+
+      section_class
     end
 
     def decrypt_ids(attributes)

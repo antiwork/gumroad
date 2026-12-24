@@ -91,6 +91,37 @@ describe SellerProfileSections::SaveService do
         service.create!(section_params(type: "SellerProfileFakeSection"))
       end.to raise_error(ActiveRecord::SubclassNotFound)
     end
+
+    # GUMROAD-2HM: the create payload carried featured_product_id (a field only a featured-product
+    # section has) and no usable type, so the model's attribute writer raised UnknownAttributeError
+    # (a NoMethodError) that no controller rescued: a 500 instead of a validation error.
+    it "names a field that belongs to another section type instead of raising UnknownAttributeError" do
+      expect do
+        service.create!(section_params(type: "SellerProfileProductsSection", header: "Hi", shown_products: [], default_product_sort: "page_layout", show_filters: false, add_new_products: true, featured_product_id: ""))
+      end.to raise_error(ActiveRecord::RecordInvalid, /featured_product_id is not a field of this section/)
+
+      expect(seller.seller_profile_sections.count).to eq(0)
+    end
+
+    it "names a field that belongs to another section type when the type is omitted" do
+      expect do
+        service.create!(section_params(shown_products: [""], featured_product_id: ""))
+      end.to raise_error(ActiveRecord::RecordInvalid, /featured_product_id is not a field of this section/)
+
+      expect(seller.seller_profile_sections.count).to eq(0)
+    end
+
+    it "stores the default products type when the type is blank" do
+      section = service.create!(section_params(type: "", header: "Hi", shown_products: [], default_product_sort: "page_layout", show_filters: false, add_new_products: true))
+
+      expect(section.reload.type).to eq("SellerProfileProductsSection")
+    end
+
+    it "rejects the base class as a section type" do
+      expect do
+        service.create!(section_params(type: "SellerProfileSection", header: "Hi"))
+      end.to raise_error(ActiveRecord::SubclassNotFound)
+    end
   end
 
   describe "#update!" do
@@ -187,6 +218,14 @@ describe SellerProfileSections::SaveService do
       expect do
         service.update!(section, section_params(show_filters: "nope"))
       end.to raise_error(ActiveRecord::RecordInvalid, /show_filters/)
+    end
+
+    it "names a field that belongs to another section type instead of raising UnknownAttributeError" do
+      expect do
+        service.update!(section, section_params(header: "B!", featured_product_id: "abc"))
+      end.to raise_error(ActiveRecord::RecordInvalid, /featured_product_id is not a field of this section/)
+
+      expect(section.reload.header).to eq("A!")
     end
   end
 
