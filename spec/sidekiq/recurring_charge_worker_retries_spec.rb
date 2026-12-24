@@ -166,6 +166,8 @@ describe RecurringChargeWorker, "retrying a declined renewal" do
 
     it "books no daily retry after a processor error" do
       stub_processor(processor_unavailable, soft_decline)
+      # The one-hour retry asks for the lost charge first.
+      allow(ChargeProcessor).to receive(:get_or_search_charge).and_return(nil)
 
       run_missed_renewal
       expect(run_next).to eq(due_at + 1.hour)
