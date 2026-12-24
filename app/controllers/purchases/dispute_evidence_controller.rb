@@ -172,7 +172,11 @@ class Purchases::DisputeEvidenceController < ApplicationController
 
     def set_dispute_evidence
       disputable = @purchase.charge.presence || @purchase
-      @dispute_evidence = disputable.dispute.dispute_evidence
+      @dispute_evidence = disputable.dispute&.dispute_evidence
+      # A charge can exist with no dispute on it (legacy or unformalized charges), and a dispute
+      # can exist before its evidence row does. There is no evidence page to show in either case,
+      # so answer the same 404 as a purchase that is not there instead of raising a 500.
+      e404 unless @dispute_evidence
     end
 
     def check_if_needs_redirect
