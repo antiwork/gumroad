@@ -1,13 +1,14 @@
 <%= header_section("You have passed #{@annual_threshold} in sales this year") %>
 <div>
   <p>Hi there,</p>
-  <p>For the rest of this year, your fee on new sales from your own links is <%= @high_volume_rate %> instead of <%= @standard_rate %>, including in months when you sell less than <%= @monthly_threshold %>. You don't need to do anything.</p>
+  <p>Your fee on new sales from your own links is now <%= @high_volume_rate %> instead of <%= @standard_rate %>, including in months when you sell less than <%= @monthly_threshold %>. You don't need to do anything. This introductory rate runs through December 31, but we may change or end it sooner.</p>
   <p>Here is how it works:</p>
   <ul>
-    <li>If refunds take your paid sales for the year back under <%= @annual_threshold %>, the annual rate stops. You then get <%= @high_volume_rate %> only in months when you reach <%= @monthly_threshold %>.</li>
-    <li>On January 1, the yearly count starts again from zero.</li>
-    <li>Earlier sales keep the fee they were charged. Discover sales stay at 30%, and payment processing fees are separate and unchanged. A custom fee on your account, if you have one, still applies.</li>
-    <li>This is an introductory rate, and we may change or end it before the year ends.</li>
+    <li>If refunds take your paid sales for the year back under <%= @annual_threshold %>, you get <%= @high_volume_rate %> only in months when you reach <%= @monthly_threshold %>.</li>
+    <li>On January 1, your fee goes back to <%= @standard_rate %> until you qualify again.</li>
+    <li>Earlier sales keep the fee they were charged.</li>
+    <li>Discover sales stay at 30%, and payment processing fees don't change.</li>
+    <li>If you have a custom fee, it still applies.</li>
   </ul>
-  <p>You can read more in <%= link_to "our fees article", @fees_article_url %>. If something looks wrong, reply to this email and we'll help.</p>
+  <p><%= link_to "Read how Gumroad fees work", @fees_article_url %>. If something looks wrong, reply to this email and we'll help.</p>
 </div>

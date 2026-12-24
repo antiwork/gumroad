@@ -1263,8 +1263,8 @@ describe ContactingCreatorMailer do
       expect(mail.subject).to eq "Your Gumroad fee is 5% + $0.50: you passed $100,000 this year"
       body = (mail.html_part || mail).body.decoded
       expect(body).to include "5% + $0.50 instead of 10% + $0.50, including in months when you sell less than $20,000"
-      expect(body).to include "On January 1, the yearly count starts again from zero"
-      expect(body).to include "introductory rate"
+      expect(body).to include "On January 1, your fee goes back to 10% + $0.50 until you qualify again"
+      expect(body).to include "This introductory rate runs through December 31, but we may change or end it sooner"
       expect(body).to include "https://gumroad.com/help/article/66-gumroads-fees"
     end
 
