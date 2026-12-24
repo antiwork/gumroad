@@ -112,7 +112,7 @@ describe MerchantRegistrationMailer do
       expect(mail.reply_to).to eq([ApplicationMailer::SUPPORT_EMAIL])
       expect(mail.body.encoded).to include("temporarily paused payouts on your account because it is re-checking some information about you before releasing them")
       expect(mail.body.encoded).to include("in most cases this finishes on its own and your payouts resume")
-      expect(mail.body.encoded).to include("connect your largest social account")
+      expect(mail.body.encoded).to include("connect your largest social account other than Instagram")
       expect(mail.body.encoded).to include(settings_social_connections_url)
       expect(mail.body.encoded).not_to include("There's nothing you need to do right now.")
       expect(mail.body.encoded).to include("reply to this email")

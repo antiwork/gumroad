@@ -76,6 +76,7 @@ export default function SocialConnectionsPage() {
     tiktok_connected,
     tiktok_handle,
   } = cast<SocialConnectionsPageProps>(usePage().props);
+  const instagramShown = instagram_connect_enabled || instagram_connected;
 
   const disconnect = (unlink: () => Promise<unknown>) =>
     asyncVoid(async () => {
@@ -134,7 +135,7 @@ export default function SocialConnectionsPage() {
           },
         ]
       : []),
-    ...(instagram_connect_enabled || instagram_connected
+    ...(instagramShown
       ? [
           {
             key: "instagram" as const,
@@ -181,8 +182,9 @@ export default function SocialConnectionsPage() {
           <>
             <h2>Social connections</h2>
             <FieldsetDescription>
-              Connecting a social account is optional. It gives us extra context when we review your account. We read
-              your public profile. On X, we post only the launch posts you write and approve.
+              {instagramShown
+                ? "Connecting a social account is optional. We may use a connected account as extra context when we review your account. We never use Instagram for that. We read your public profile. From Instagram we read your account ID, username, follower count, number of posts and the time of your latest post. On X and Instagram, we post only the posts you write and approve."
+                : "Connecting a social account is optional. It gives us extra context when we review your account. We read your public profile. On X, we post only the launch posts you write and approve."}
             </FieldsetDescription>
           </>
         }

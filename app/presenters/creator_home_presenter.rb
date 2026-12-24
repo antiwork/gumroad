@@ -203,7 +203,7 @@ class CreatorHomePresenter
       return nil if steps.all? { |step| step["done"] }
 
       if social_connections.present? && social_connections.none? { |connection| connection[:connected] }
-        steps << setup_guide_step("social", "Connect a social account", "If we ever review your account, a connected social account gives us more to go on. It is not identity verification, and it does not guarantee approval or a payout date. We only read your public profile and never post for you.", routes.settings_social_connections_path(social_connect_origin: "onboarding"), "Connect an account", done: false, optional: true)
+        steps << setup_guide_step("social", "Connect a social account", "If we ever review your account, a connected social account gives us more to go on. We never use Instagram in a review. It is not identity verification, and it does not guarantee approval or a payout date. We only read your public profile and never post on our own.", routes.settings_social_connections_path(social_connect_origin: "onboarding"), "Connect an account", done: false, optional: true)
       end
       unless stats["connected_ai"] || stats["used_cli"]
         steps << setup_guide_step("ai", "Connect Claude or ChatGPT", "Check sales, draft products and track payouts from the AI assistant you already use.", routes.mcp_path, "Connect an assistant", done: false, optional: true)
@@ -269,9 +269,6 @@ class CreatorHomePresenter
       connections = [{ name: "X", connected: seller.twitter_user_id.present? }]
       if seller.youtube_identity.present? || Feature.active?(:youtube_connect, seller)
         connections << { name: "YouTube", connected: seller.youtube_identity.present? }
-      end
-      if seller.instagram_identity.present? || Feature.active?(:instagram_connect, seller)
-        connections << { name: "Instagram", connected: seller.instagram_identity.present? }
       end
       if seller.tiktok_identity.present? || Feature.active?(:tiktok_connect, seller)
         connections << { name: "TikTok", connected: seller.tiktok_identity.present? }

@@ -4,7 +4,7 @@ import type { AutomaticPayoutHold } from "$app/components/Payouts";
 import { AutomaticPayoutHoldNotice } from "$app/components/Payouts/AutomaticPayoutHoldNotice";
 import { Alert } from "$app/components/ui/Alert";
 
-const SOCIAL_PROVIDER_NAMES = { twitter: "X", youtube: "YouTube", instagram: "Instagram" };
+const SOCIAL_PROVIDER_NAMES = { twitter: "X", youtube: "YouTube", tiktok: "TikTok" };
 
 const SupportLink = () => (
   <>
@@ -35,7 +35,7 @@ export type AccountStatus = {
   compliance_actions: ComplianceAction[];
   needs_id_upload: boolean;
   gumroad_status: string | null;
-  social_connections_for_review: { provider: "twitter" | "youtube" | "instagram"; connected: boolean }[] | null;
+  social_connections_for_review: { provider: "twitter" | "youtube" | "tiktok"; connected: boolean }[] | null;
   stripe_rejected: boolean;
   stripe_rejected_balance_status: "stripe_hold" | "auto_payout" | "too_small" | "held" | null;
   stripe_rejected_formatted_balance: string | null;
@@ -188,11 +188,12 @@ export default function AccountStatusSection({
       {showReviewNotice && accountStatus.social_connections_for_review ? (
         <Alert role="status" variant="info">
           <div className="flex flex-col gap-3">
-            <h3 className="font-bold">While you wait: connect your largest social account</h3>
+            <h3 className="font-bold">While you wait: connect a social account</h3>
             <p>
-              This step is optional, but a connected social account gives the review more to go on, so pick the one with
-              the most followers. It is not identity verification, and it does not guarantee approval or a payout date.
-              We only read your public profile and never post for you.
+              This step is optional, but a connected social account gives the review more to go on. The review never
+              uses Instagram, so pick another account, the one with the most followers. It is not identity verification,
+              and it does not guarantee approval or a payout date. We only read your public profile and never post on
+              our own.
             </p>
             {connectedProviderNames.length ? <p>Connected: {connectedProviderNames.join(", ")}</p> : null}
             <p>

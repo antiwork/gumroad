@@ -155,6 +155,17 @@ describe("SocialConnectionsPage", () => {
     expect(screen.getByRole("button", { name: "Reconnect @gumroad from X" })).toBeTruthy();
   });
 
+  it("says what Instagram is read for, and that reviews never use it, only when the row is shown", () => {
+    renderPage({ instagram_connect_enabled: true });
+    expect(screen.getByText(/We never use Instagram for that/u)).toBeTruthy();
+    expect(screen.getByText(/On X and Instagram, we post only the posts you write and approve/u)).toBeTruthy();
+    cleanup();
+
+    renderPage();
+    expect(screen.queryByText(/never use Instagram/u)).toBeNull();
+    expect(screen.getByText(/On X, we post only the launch posts you write and approve/u)).toBeTruthy();
+  });
+
   // Meta's dialog asks the seller to pick a business portfolio; without one there is no way past
   // that screen, so the row says so before the click.
   it("says the Instagram dialog needs a professional account and a business portfolio", () => {

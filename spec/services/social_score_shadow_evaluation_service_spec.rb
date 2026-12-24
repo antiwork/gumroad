@@ -36,13 +36,13 @@ describe SocialScoreShadowEvaluationService do
   end
 
   describe "#evaluate" do
-    %w[twitter youtube instagram].each do |platform|
+    %w[twitter youtube].each do |platform|
       it "scores a currently linked #{platform} identity" do
-        linked_verification(user:, platform:, account_created_at: platform == "instagram" ? nil : 5.years.ago)
+        linked_verification(user:, platform:, account_created_at: 5.years.ago)
 
         result = described_class.new(user).evaluate
 
-        expect(result[:score]).to eq(platform == "instagram" ? 55 : 85)
+        expect(result[:score]).to eq(85)
         expect(result[:would_have_released]).to be(true)
       end
 
@@ -258,62 +258,28 @@ describe SocialScoreShadowEvaluationService do
       expect(result[:would_have_released]).to be(false)
     end
 
-    it "prefers a threshold-passing Instagram score over a higher raw score that misses its own threshold" do
+    it "never scores a linked Instagram account, however strong its signals" do
       linked_verification(
         user:,
-        platform: "twitter",
-        account_created_at: 3.months.ago,
+        platform: "instagram",
+        account_created_at: 5.years.ago,
         follower_count: 100_000,
         post_count: 5_000,
         last_posted_at: 1.day.ago,
       )
-      linked_verification(
-        user:,
-        platform: "instagram",
-        account_created_at: nil,
-        follower_count: 5_000,
-        post_count: 1_000,
-        last_posted_at: 1.day.ago,
-      )
 
-      result = described_class.new(user).evaluate
-
-      expect(result[:signals][:platform]).to eq("instagram")
-      expect(result[:score]).to eq(55)
-      expect(result[:would_have_released]).to be(true)
+      expect(described_class.new(user).evaluate).to include(score: 0, would_have_released: false, signals: nil)
     end
 
-    it "uses all available Instagram signals instead of requiring an unavailable account age" do
-      linked_verification(
-        user:,
-        platform: "instagram",
-        account_created_at: nil,
-        follower_count: 5_000,
-        post_count: 1_000,
-        last_posted_at: 1.day.ago,
-      )
+    it "does not let a shared Instagram identity veto a release" do
+      strong_verification
+      linked_verification(user:, platform: "instagram", uid: "17841400000000000")
+      create(:social_connect_verification, user: create(:user), platform: "instagram", uid: "17841400000000000")
 
       result = described_class.new(user).evaluate
 
-      expect(result[:score]).to eq(55)
-      expect(result[:signals][:release_threshold]).to eq(55)
+      expect(result[:signals][:platform]).to eq("twitter")
       expect(result[:would_have_released]).to be(true)
-    end
-
-    it "does not release an Instagram account without every available signal" do
-      linked_verification(
-        user:,
-        platform: "instagram",
-        account_created_at: nil,
-        follower_count: 500,
-        post_count: 1_000,
-        last_posted_at: 1.day.ago,
-      )
-
-      result = described_class.new(user).evaluate
-
-      expect(result[:score]).to eq(40)
-      expect(result[:would_have_released]).to be(false)
     end
 
     it "ignores stale verifications" do
