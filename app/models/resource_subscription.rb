@@ -12,6 +12,8 @@ class ResourceSubscription < ApplicationRecord
   REFUNDED_RESOURCE_NAME = "refund"
   DISPUTE_RESOURCE_NAME = "dispute"
   DISPUTE_WON_RESOURCE_NAME = "dispute_won"
+  ACCESS_REVOKED_RESOURCE_NAME = "access_revoked"
+  ACCESS_RESTORED_RESOURCE_NAME = "access_restored"
 
   VALID_RESOURCE_NAMES = [SALE_RESOURCE_NAME,
                           CANCELLED_RESOURCE_NAME,
@@ -20,7 +22,11 @@ class ResourceSubscription < ApplicationRecord
                           SUBSCRIPTION_UPDATED_RESOURCE_NAME,
                           REFUNDED_RESOURCE_NAME,
                           DISPUTE_RESOURCE_NAME,
-                          DISPUTE_WON_RESOURCE_NAME].freeze
+                          DISPUTE_WON_RESOURCE_NAME,
+                          ACCESS_REVOKED_RESOURCE_NAME,
+                          ACCESS_RESTORED_RESOURCE_NAME].freeze
+
+  ACCESS_RESOURCE_NAMES = [ACCESS_REVOKED_RESOURCE_NAME, ACCESS_RESTORED_RESOURCE_NAME].freeze
 
   belongs_to :user, optional: true
   belongs_to :oauth_application, optional: true

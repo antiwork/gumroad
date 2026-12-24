@@ -964,10 +964,9 @@ changed.each do |path|
     # Same: standalone ruby (ruby spec/bin/verification_*_test.rb), which the Verification
     # readiness job runs on every PR.
     next
-  elsif ["bin/low-risk-approval", ".github/low-risk-approval.json", ".github/workflows/low-risk-approval.yml",
-         ".github/workflows/low-risk-approval-test.yml", "spec/bin/low_risk_approval_test.py",
-         "spec/bin/low_risk_approval_pulls.json"].include?(path)
-    # Python, not ruby: low-risk-approval-test.yml runs its test on every PR that changes it.
+  elsif ["bin/review-policy", ".github/workflows/review-policy.yml", ".github/workflows/review-policy-trigger.yml",
+         ".github/workflows/review-policy-test.yml", "spec/bin/review_policy_test.py"].include?(path)
+    # Python, not ruby: review-policy-test.yml runs its test on every PR that changes it.
     next
   elsif ["bin/deploy-before-main-suite", "bin/deploy-before-main-suite-gate", "spec/bin/deploy_before_main_suite_gate_test.rb",
          "bin/unblock-buildkite-deploy", "spec/bin/unblock_buildkite_deploy_test.rb"].include?(path)

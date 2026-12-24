@@ -7,15 +7,19 @@ class ImportedCustomersController < ApplicationController
 
   def destroy
     imported_customer = current_seller.imported_customers.find_by_external_id(params[:id])
+    # A stale audience table can DELETE a customer that is not in this seller's imports;
+    # authorizing nil raises Pundit::NotDefinedError, so "nothing to delete" is a plain
+    # failed delete.
+    unless imported_customer
+      skip_authorization
+      return render json: { success: false }
+    end
+
     authorize imported_customer
 
-    if imported_customer.present?
-      imported_customer.deleted_at = Time.current
-      imported_customer.save!
-      render json: { success: true, message: "Deleted!", imported_customer: }
-    else
-      render json: { success: false }
-    end
+    imported_customer.deleted_at = Time.current
+    imported_customer.save!
+    render json: { success: true, message: "Deleted!", imported_customer: }
   end
 
   def unsubscribe

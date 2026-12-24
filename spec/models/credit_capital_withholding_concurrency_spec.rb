@@ -22,10 +22,11 @@ describe Credit, "concurrent Capital withholdings without a provable sale" do
     User.where(id: @seller.id).delete_all
   end
 
-  def capital_event
+  def capital_event(reason: "automatic_withholding", description: nil)
     { "type" => "capital.financing_transaction.created", "created" => 1.day.ago.to_i, "data" => { "object" => {
       "type" => "payment", "id" => financing_id, "account" => @merchant_account.charge_processor_merchant_id,
-      "created_at" => 1.day.ago.to_i, "details" => { "currency" => "usd", "total_amount" => 780, "reason" => "automatic_withholding" }
+      "created_at" => 1.day.ago.to_i, "details" => { "currency" => "usd", "total_amount" => 780, "reason" => reason },
+      "user_facing_description" => description
     } } }
   end
 
@@ -48,7 +49,7 @@ describe Credit, "concurrent Capital withholdings without a provable sale" do
   # Holds the first delivery right after `pause_after_sql` runs inside its transaction, then starts the
   # second and releases the first once the second is blocked on `lock_table` (or has already finished,
   # which only happens when nothing serializes them).
-  def deliver_concurrently(pause_after_sql:, lock_table:)
+  def deliver_concurrently(pause_after_sql:, lock_table:, event: capital_event)
     first_paused = Queue.new
     release_first = Queue.new
     second_process_id = Queue.new
@@ -65,7 +66,7 @@ describe Credit, "concurrent Capital withholdings without a provable sale" do
         ActiveRecord::Base.connection_pool.with_connection do |connection|
           second_process_id << connection.select_value("SELECT CONNECTION_ID()") if role == :second
           Thread.current[:capital_delivery] = role
-          StripeChargeProcessor.handle_stripe_capital_loan_event(capital_event)
+          StripeChargeProcessor.handle_stripe_capital_loan_event(event)
         end
       end
     end
@@ -99,6 +100,20 @@ describe Credit, "concurrent Capital withholdings without a provable sale" do
     deliver_concurrently(pause_after_sql: "INSERT INTO `credits`", lock_table: "merchant_accounts")
 
     expect_one_applied_deduction
+  end
+
+  it "creates one credit when two first deliveries of a manual repayment race" do
+    admin = create(:admin_user)
+    stub_const("GUMROAD_ADMIN_ID", admin.id)
+
+    deliver_concurrently(pause_after_sql: "INSERT INTO `credits`", lock_table: "merchant_accounts",
+                         event: capital_event(reason: "collection", description: "Forced debit from Stripe Payments"))
+
+    expect_one_applied_deduction
+  ensure
+    Comment.where(commentable: @seller).delete_all
+    Credit.where(user: @seller).update_all(crediting_user_id: nil)
+    User.where(id: admin.id).delete_all if admin
   end
 
   it "creates one transaction when two retries of a saved credit race" do

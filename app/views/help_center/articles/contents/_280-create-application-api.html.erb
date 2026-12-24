@@ -28,7 +28,7 @@
   </ul>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/61f2668b8200bc052eb82fdb/file-EqaVvlFOVC.png" %></figure>
   <p>Keep the application ID and secret values safe and confidential, but they are not necessary for manually generating an access token. Instead, use the "Generate access token" button to get your access token.</p>
-  <p>Keep your access token safe and confidential, like a password. When you make an API call, include it in the request's header. Here's an example of a request with the access token (replace ACCESS_TOKEN with the string from your application):</p>
+  <p>Keep your access token safe and confidential, like a password. Anyone who has it can read your sales and change your products, so never put it in website code that runs in the browser or in a public GitHub repository. When you make an API call, include it in the request's header. Here's an example of a request with the access token (replace ACCESS_TOKEN with the string from your application):</p>
   <pre><p><b>curl https://api.gumroad.com/v2/products \</b></p><p><b>-d "access_token=ACCESS_TOKEN" \</b></p><p><b>-X GET</b></p></pre>
   <p>You can always edit your application or find your Access Token again through the <a href="https://gumroad.com/settings/advanced#application-form">advanced settings</a> page.</p>
   <figure><%= image_tag "https://lh6.googleusercontent.com/UMeo3fb3gE4foWhgh58VZ4ZTIOmZmpKM5ThlR236oZDJnSA3QmCb324TyFuaFu_ZdIACXWs9CB-XMWihn6JGX1sdEj0SlW1Jp8mhwqgAIUpYoIP92WYzLI9fcTSFGfgNHyH0RuSO5mWmHnijcXDV-g" %></figure>

@@ -10,8 +10,9 @@ import { RESOURCE_SUBSCRIPTION_FIELDS } from "../responseFieldDefinitions";
 const ResourceSubscriptionsDescription = () => (
   <>
     <p>
-      Subscribe to a resource. Currently there are 8 supported resource names - "sale", "refund", "dispute",
-      "dispute_won", "cancellation", "subscription_updated", "subscription_ended", and "subscription_restarted".
+      Subscribe to a resource. Currently there are 10 supported resource names - "sale", "refund", "dispute",
+      "dispute_won", "cancellation", "subscription_updated", "subscription_ended", "subscription_restarted",
+      "access_revoked", and "access_restored".
     </p>
 
     <div className="flex flex-col gap-4">
@@ -158,6 +159,13 @@ const ResourceSubscriptionsDescription = () => (
       </p>
 
       <p>
+        <strong>access_revoked</strong> and <strong>access_restored</strong> - When subscribed to these resources, you
+        will be notified when a buyer's access to a sale is revoked or restored. The format of the POST is the same as
+        described on the <a href="/ping">Gumroad Ping</a> page, plus <strong>access_revoked</strong> (true or false). A
+        refund does not send these events, so subscribe to "refund" as well.
+      </p>
+
+      <p>
         <em>Testing:</em> refund, dispute and dispute_won events only fire from real charges. A test purchase of your
         own product creates no charge, so it cannot be refunded or disputed. To exercise any handler without moving
         money, use <a href="#post-/resource_subscriptions/:resource_subscription_id/test_event">send a test event</a>.
@@ -212,7 +220,7 @@ export const GetResourceSubscriptions = () => (
     <ApiParameters>
       <ApiParameter
         name="resource_name"
-        description='(string) - Currently there are 8 supported values - "sale", "refund", "dispute", "dispute_won", "cancellation", "subscription_updated", "subscription_ended", and "subscription_restarted".'
+        description='(string) - Currently there are 10 supported values - "sale", "refund", "dispute", "dispute_won", "cancellation", "subscription_updated", "subscription_ended", "subscription_restarted", "access_revoked", and "access_restored".'
       />
     </ApiParameters>
     <ApiResponseFields>

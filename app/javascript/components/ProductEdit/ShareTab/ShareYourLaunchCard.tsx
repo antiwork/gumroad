@@ -57,7 +57,8 @@ const FAILURE_MESSAGES: Record<string, string> = {
   instagram_rejected: "Instagram didn't accept it. A very tall or very wide cover image is a common reason.",
   instagram_image_not_ready: "Instagram couldn't process your cover image.",
   instagram_unavailable: "Instagram didn't respond.",
-  x_rejected: "X didn't accept it. X often refuses text you have already posted.",
+  x_credits_depleted: "Gumroad can't post to X for you right now. You can post directly on X.",
+  x_rejected: "X didn't accept this post.",
   product_not_published: "This product wasn't published.",
 };
 

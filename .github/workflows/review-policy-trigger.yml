@@ -1,0 +1,15 @@
+name: Review policy trigger
+
+# Only starts review-policy.yml again when a review changes. It reads nothing and holds no rights.
+
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - run: "true"

@@ -310,10 +310,46 @@ class Credit < ApplicationRecord
     create_for_balance_change_on_stripe_account!(amount_cents_holding_currency: amount_cents, merchant_account:)
   end
 
-  def self.create_for_manual_paydown_on_stripe_loan!(amount_cents:, merchant_account:, stripe_loan_paydown_id:)
-    credit = create_for_balance_change_on_stripe_account!(amount_cents_holding_currency: amount_cents, merchant_account:)
-    credit.update!(stripe_loan_paydown_id:)
-    credit
+  # Stripe redelivers events, so the paydown id is saved with the credit and its transaction, under a lock.
+  def self.create_for_manual_paydown_on_stripe_loan!(amount_cents:, merchant_account:, stripe_loan_paydown_id:, deducted_at: nil)
+    raise ArgumentError, "A Capital repayment needs its Stripe id" if stripe_loan_paydown_id.blank?
+
+    credit = new(user: merchant_account.user, merchant_account:, crediting_user: User.find(GUMROAD_ADMIN_ID),
+                 stripe_loan_paydown_id:, stripe_loan_paydown_deducted_at: deducted_at)
+    credit.amount_cents = credit.get_usd_cents(merchant_account.currency, amount_cents)
+
+    ApplicationRecord.connected_to(role: :writing) do
+      credit = merchant_account.with_lock do
+        existing_credit = merchant_account.user.credits.find_by("json_data->'$.stripe_loan_paydown_id' = ?", stripe_loan_paydown_id)
+        next existing_credit if existing_credit
+
+        credit.save!
+        BalanceTransaction.create!(
+          user: credit.user,
+          merchant_account:,
+          credit:,
+          issued_amount: BalanceTransaction::Amount.new(currency: Currency::USD, gross_cents: credit.amount_cents, net_cents: credit.amount_cents),
+          holding_amount: BalanceTransaction::Amount.new(currency: merchant_account.currency, gross_cents: amount_cents, net_cents: amount_cents),
+          update_user_balance: false
+        )
+        credit
+      end
+
+      credit.finish_manual_capital_paydown!
+    end
+  end
+
+  # Applies a saved repayment whose first delivery stopped before the balance changed. No-op once applied.
+  def finish_manual_capital_paydown!
+    ApplicationRecord.connected_to(role: :writing) do
+      reload
+      return self if automatic_capital_deduction? || balance_id.present? || balance_transaction.nil?
+
+      # Runs outside any other lock: it selects and locks a Balance.
+      balance_transaction.update_balance!
+      update!(balance: balance_transaction.balance)
+      self
+    end
   end
 
   def self.create_for_balance_change_on_stripe_account!(amount_cents_holding_currency:, merchant_account:, amount_cents_usd: nil)

@@ -9,6 +9,7 @@ class Marketing::XApi
 
   Response = Struct.new(:status, :body, keyword_init: true) do
     def created? = status == 201
+    def credits_depleted? = status == 402
     def tweet_id = body.dig("data", "id")
     # A 401 always means this token cannot authenticate. A 403 means it cannot write for
     # OAuth 1.0a user context — read-only app tier or scopes as minted — unless X refused
