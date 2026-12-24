@@ -121,6 +121,39 @@ describe JsonData do
     end
   end
 
+  describe "stored json_data with legacy escape sequences" do
+    let(:user) { create(:named_seller) }
+    let(:raw) { '{"gumroad_day_timezone":"Pacific Time (US \\u0026 Canada)","payout_frequency":"weekly"}' }
+
+    before do
+      User.where(id: user.id).update_all(["json_data = ?", raw])
+    end
+
+    it "does not leave the record dirty when a reader decodes the stored text" do
+      record = User.find(user.id)
+      record.payout_frequency
+
+      expect(record.changed?).to be(false)
+    end
+
+    it "can still be locked after an accessor was read" do
+      record = User.find(user.id)
+      record.payout_frequency
+
+      expect { record.with_lock { record.id } }.not_to raise_error
+    end
+
+    it "still tracks and persists a write made after the read" do
+      record = User.find(user.id)
+      record.payout_frequency
+      record.payout_threshold_cents = 7777
+
+      expect(record.json_data_changed?).to be(true)
+      record.save!
+      expect(User.find(user.id).payout_threshold_cents).to eq(7777)
+    end
+  end
+
   describe "json_data_for_attr" do
     it "gets the attribute in json_data" do
       model.json_data = { "attribute" => "hi" }

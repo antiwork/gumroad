@@ -203,6 +203,8 @@ class UrlRedirectsController < ApplicationController
     (product_file = @url_redirect.product_file(params[:product_file_id])) || e404
     e404 unless @url_redirect.is_file_downloadable?(product_file)
     (subtitle_file = product_file.subtitle_files.alive.find_by_external_id(params[:subtitle_file_id])) || e404
+    # A subtitle row that points outside storage has no key to sign; answer 404 like a missing object.
+    e404 if subtitle_file.s3_key.blank?
 
     redirect_to @url_redirect.signed_video_url(subtitle_file), allow_other_host: true
   rescue Aws::S3::Errors::NotFound
@@ -229,8 +231,12 @@ class UrlRedirectsController < ApplicationController
     # SubtitleFile's S3 object is never overwritten in place (re-uploads create
     # new records/keys), so cache on the record itself. Every buyer streaming
     # the same video shares one S3 fetch + conversion.
+    # A subtitle row that points outside storage has no object to read; answer 404 like a missing file.
+    s3_object = subtitle_file.s3_object
+    e404 if s3_object.nil?
+
     vtt = Rails.cache.fetch("subtitle_file_vtt/#{subtitle_file.cache_key_with_version}", expires_in: 1.day) do
-      SubtitleToVttService.new(subtitle_file.s3_object.get.body.read).perform
+      SubtitleToVttService.new(s3_object.get.body.read).perform
     end
 
     expires_in 1.hour, public: false
@@ -534,6 +540,8 @@ class UrlRedirectsController < ApplicationController
       # account that never existed. Every other guest purchase renders `/d/<token>` directly; the
       # bundle's own download page lists the members instead (gumroad-private#1720).
       return if purchase.purchaser_id.nil?
+      # This buyer paid for the original content, which is on this page and not on a member purchase.
+      return if purchase.made_before_bundle?
       # The library filters by `bundle_id`, which only the member purchases carry, so a bundle
       # whose members can't render there would land the buyer on an empty filtered library. Let
       # the download page render the bundle's own content instead — LibraryPresenter shows the

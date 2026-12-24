@@ -99,6 +99,45 @@ describe "MCP publish card", type: :system, js: true do
     expect(answer("ui/update-model-context") { {} }.dig("content", 0, "text")).to include(product.long_url)
   end
 
+  # The frame has no clipboard permission, as in the desktop app of Claude.
+  it "copies the link when the chat app refuses the clipboard" do
+    complete_listing
+    product.publish!
+    open_card
+    card do
+      execute_script(<<~JS)
+        Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new DOMException("Denied")) } });
+      JS
+      click_on "Copy link"
+      expect(page).to have_button("Copied")
+    end
+
+    execute_script("document.body.append(Object.assign(document.createElement('textarea'), { id: 'pasted' }))")
+    find("#pasted").click
+    page.driver.browser.execute_cdp("Input.dispatchKeyEvent", type: "keyDown", commands: ["paste"])
+
+    expect(page).to have_field("pasted", with: product.long_url)
+  end
+
+  it "does not intercept the next copy if the fallback throws" do
+    complete_listing
+    product.publish!
+    open_card
+    card do
+      execute_script(<<~JS)
+        Object.defineProperty(navigator, "clipboard", { value: undefined });
+        document.execCommand = () => { throw new DOMException("Copy refused", "NotAllowedError"); };
+      JS
+      click_on "Copy link"
+      expect(page).to have_button("Could not copy")
+      intercepted = evaluate_script(<<~JS)
+        !document.dispatchEvent(new ClipboardEvent("copy", { cancelable: true, clipboardData: new DataTransfer() }))
+      JS
+      expect(intercepted).to be(false)
+      expect(evaluate_script("getSelection().rangeCount")).to eq(0)
+    end
+  end
+
   it "asks the assistant for what is missing" do
     complete_listing
     product.asset_previews.each(&:mark_deleted!)

@@ -734,4 +734,40 @@ describe Link do
       expect(product.cart_item({})[:rental]).to eq(false)
     end
   end
+
+  describe "#delete! with a stored price below the currency minimum" do
+    it "deletes the product instead of raising a validation error" do
+      seller = create(:user)
+      product = create(:product, user: seller, price_cents: 9_900)
+      # A legacy pair: an INR product whose stored price predates the ₹73 floor.
+      product.update_columns(price_currency_type: "inr")
+      Price.where(link_id: product.id).update_all(currency: "inr", price_cents: 100)
+      product.reload
+      expect(product).not_to be_valid
+
+      expect { product.delete! }.not_to raise_error
+      expect(product.reload).to be_deleted
+    end
+
+    it "still rejects a save that is not a deletion" do
+      seller = create(:user)
+      product = create(:product, user: seller, price_cents: 9_900)
+      product.update_columns(price_currency_type: "inr")
+      Price.where(link_id: product.id).update_all(currency: "inr", price_cents: 100)
+      product.reload
+
+      expect { product.update!(name: "Renamed") }.to raise_error(ActiveRecord::RecordInvalid, /must be at least ₹73/)
+    end
+
+    it "still rejects a restore of the deleted product" do
+      seller = create(:user)
+      product = create(:product, user: seller, price_cents: 9_900)
+      product.update_columns(price_currency_type: "inr")
+      Price.where(link_id: product.id).update_all(currency: "inr", price_cents: 100)
+      product.reload
+      product.delete!
+
+      expect { product.mark_undeleted! }.to raise_error(ActiveRecord::RecordInvalid, /must be at least ₹73/)
+    end
+  end
 end

@@ -52,10 +52,14 @@ class ProductPublishSchedule < ApplicationRecord
       publish_at = parse_local_time(local_time, seller)
       raise Invalid, "Choose a time at least #{MIN_LEAD_TIME.in_minutes.to_i} minutes from now." if publish_at < now + MIN_LEAD_TIME
 
+      # Check storage outside the lock. Publication checks it again when the schedule runs.
+      reason = schedule_restriction(product) || product.publish_precheck_error
+      raise Invalid, reason if reason
+
       transaction do
         # Serializes concurrent requests for one product; the unique index is the backstop.
         product.lock!
-        reason = ineligibility_reason(product)
+        reason = schedule_restriction(product) || product.publish_precheck_error(check_deliverable: false)
         raise Invalid, reason if reason
 
         where(product_id: product.id, status: "failed").delete_all
@@ -65,14 +69,12 @@ class ProductPublishSchedule < ApplicationRecord
       end
     end
 
-    def ineligibility_reason(product)
+    def schedule_restriction(product)
       return "Only products that have never been published can be scheduled." unless product.draft? && product.first_published_at.nil?
       # `purchase_disabled_at` is not a blocker: LinksController#create stamps it on every new draft.
       return "This product can't be scheduled." if product.deleted_at || product.banned_at || product.archived?
       return "Pre-orders can't be scheduled." if product.is_in_preorder_state
-      return "Your account can't publish products right now." if product.user.suspended?
-
-      product.publish_precheck_error
+      "Your account can't publish products right now." if product.user.suspended?
     end
 
     def parse_local_time(local_time, seller)
@@ -102,7 +104,7 @@ class ProductPublishSchedule < ApplicationRecord
     fresh = Link.find_by(id: product_id)
     # The Link after_save cancellation only reaches unclaimed rows, and never sees an archive.
     return discard! if self.class.withdrawn?(fresh)
-    return finish!("failed", LATE_MESSAGE) if now > publish_at + MAX_LATENESS
+    return finish!("failed", failure_message.presence || LATE_MESSAGE) if now > publish_at + MAX_LATENESS
     return finish!("failed", AUTHORITY_REVOKED_MESSAGE) unless scheduler_authorized?(fresh)
 
     begin
@@ -113,6 +115,12 @@ class ProductPublishSchedule < ApplicationRecord
       finish!("published")
     rescue Withdrawn
       discard!
+    rescue Link::DeliverableCheckIncomplete => e
+      return finish!("failed", e.message) if now >= publish_at + MAX_LATENESS
+
+      # The next dispatch can fall after the deadline. Keep the reason for the failure notice.
+      claimed.update_all(status: "scheduled", claimed_at: nil, failure_message: e.message)
+      nil
     rescue Link::LinkInvalid, ActiveRecord::RecordInvalid => e
       finish!("failed", fresh.errors.full_messages.first.presence || e.message)
     end

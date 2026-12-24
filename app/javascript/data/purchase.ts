@@ -85,6 +85,7 @@ export type PurchaseLineItemPayload = {
   recommenderModelName: string | null;
   affiliateId: string | null;
   customFields: CustomFields;
+  withdrawalConsent?: { version: string; immediateSupply: boolean; lossOfRight: boolean } | null;
   urlParameters: string | null;
   referrer: string;
   isPppDiscounted: boolean;
@@ -325,6 +326,9 @@ export const createPurchasesRequestData = (
       restart_intent: lineItem.restartIntent ?? undefined,
       confirmed_duplicate_purchase: lineItem.confirmedDuplicatePurchase,
       custom_fields: lineItem.customFields,
+      withdrawal_consent_version: lineItem.withdrawalConsent?.version,
+      immediate_supply_consent: lineItem.withdrawalConsent?.immediateSupply,
+      loss_of_right_acknowledged: lineItem.withdrawalConsent?.lossOfRight,
     })),
   };
   if (payload.fullName) {

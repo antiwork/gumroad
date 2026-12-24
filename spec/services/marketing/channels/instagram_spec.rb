@@ -13,7 +13,7 @@ describe Marketing::Channels::Instagram do
   let(:action) do
     create(:marketing_action, user: seller, link: product, utm_link:, channel: "instagram", copy: "New thing").tap(&:approve!)
   end
-  let(:image) { instance_double(Marketing::InstagramImage, available?: true, url: "https://cdn.example.com/cover.jpg") }
+  let(:image) { instance_double(Marketing::InstagramImage, available?: true, key: "cover-1", url: "https://cdn.example.com/cover.jpg") }
   let(:graph) { "#{Marketing::InstagramApi::GRAPH_URL}/#{INSTAGRAM_API_VERSION}" }
 
   before do
@@ -162,6 +162,41 @@ describe Marketing::Channels::Instagram do
     expect(result.action).to be_failed
     expect(result.action.error_code).to eq("instagram_post_result_unknown")
     expect(WebMock).not_to have_requested(:any, /graph\.facebook\.com/)
+  end
+
+  it "fails cleanly when the cover cannot be converted, instead of stranding the claim" do
+    allow(image).to receive(:url).and_raise(StandardError, "conversion failed")
+    allow(ErrorNotifier).to receive(:notify)
+
+    result = described_class.new(action).call
+
+    expect(result.action).to be_failed
+    expect(result.action.error_code).to eq("instagram_image_not_ready")
+    expect(ErrorNotifier).to have_received(:notify)
+    expect(WebMock).not_to have_requested(:any, /graph\.facebook\.com/)
+  end
+
+  it "refuses a confirmation made for a different cover image" do
+    reviewed = action.confirmation_token
+    allow(image).to receive(:key).and_return("cover-2")
+
+    expect { described_class.new(action, confirmation_token: reviewed).call }.to raise_error(Marketing::Action::ConfirmationChanged)
+    expect(action.reload).to be_approved
+    expect(WebMock).not_to have_requested(:any, /graph\.facebook\.com/)
+  end
+
+  it "posts from the account in place when the claim is made, not one loaded earlier" do
+    executor = described_class.new(action)
+    executor.send(:identity)
+    UserInstagramIdentity.find(identity.id).update!(instagram_user_id: "17841400000000001", handle: "new_account")
+    container = stub_graph(:post, "17841400000000001/media", body: { id: "container-1" })
+    stub_status("FINISHED")
+    stub_graph(:post, "17841400000000001/media_publish", body: { id: "media-9" })
+    stub_permalink
+
+    executor.call
+
+    expect(container).to have_been_requested.once
   end
 
   it "refuses a confirmation made for different copy" do

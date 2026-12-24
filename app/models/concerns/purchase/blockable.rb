@@ -173,7 +173,7 @@ module Purchase::Blockable
       blocked_by_recent_stripe_fingerprint?
   end
 
-  def block_buyer!(blocking_user_id: nil, comment_content: nil)
+  def block_buyer!(blocking_user_id: nil, comment_content: nil, idempotency_key: nil)
     block_by_browser_guid!(by_user_id: blocking_user_id)
     block_by_email!(by_user_id: blocking_user_id)
     block_by_paypal_email!(by_user_id: blocking_user_id)
@@ -186,7 +186,7 @@ module Purchase::Blockable
     blocking_user = User.find_by(id: blocking_user_id) if blocking_user_id.present?
     update!(is_buyer_blocked_by_admin: true) if blocking_user&.is_team_member?
 
-    create_blocked_buyer_comments!(blocking_user:, comment_content:)
+    create_blocked_buyer_comments!(blocking_user:, comment_content:, idempotency_key:)
   end
 
   # Unblocking is scoped to the BUYER, not to this purchase row. The purchase an agent opens to
@@ -1262,7 +1262,7 @@ module Purchase::Blockable
       @_failed_purchases_count_redis_namespace ||= Redis::Namespace.new(:failed_purchases_count, redis: $redis)
     end
 
-    def create_blocked_buyer_comments!(blocking_user: nil, comment_content:)
+    def create_blocked_buyer_comments!(blocking_user: nil, comment_content:, idempotency_key: nil)
       comment_params = { content: comment_content, comment_type: "note", author_id: blocking_user&.id || GUMROAD_ADMIN_ID }
 
       if comment_params[:content].blank?
@@ -1276,6 +1276,12 @@ module Purchase::Blockable
       end
 
       purchaser.comments.create!(comment_params.merge(purchase: self)) if purchaser.present?
+      if idempotency_key
+        comment_params[:idempotency_key] = idempotency_key
+        comment_params[:radar_block_ids] = blocked_by_attributes.values.compact.filter_map do |block|
+          block.id if Radar::ValueListSyncService.syncs?(block.object_type)
+        end.uniq
+      end
       comments.create!(comment_params)
     end
 end

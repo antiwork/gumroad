@@ -579,19 +579,70 @@ describe("Bundle edit page", type: :system, js: true) do
   end
 
   context "bundle has purchases with outdated content" do
-    before { bundle.update!(has_outdated_purchases: true) }
+    before do
+      create(:purchase, link: bundle, is_bundle_purchase: true)
+      bundle.update!(has_outdated_purchases: true)
+    end
+
+    it "asks for confirmation before including customers from before the bundle" do
+      create(:purchase, link: bundle, created_at: 1.year.ago)
+
+      visit edit_bundle_content_path(bundle.external_id)
+      check "Also include customers who bought this product before it became a bundle"
+      click_on "Yes, update"
+
+      within_modal "Give earlier customers access?" do
+        expect(page).to have_text("This can't be undone.")
+        expect(page).to have_text("When you update customers' access in the future, they'll be included.")
+        click_on "Yes, give access"
+      end
+      expect(page).to have_alert(text: "We're giving your customers access. Until we finish, this page may still ask you to update. Check back later for anyone we couldn't include.")
+      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, true)
+    end
+
+    it "leaves customers from before the bundle out by default" do
+      create(:purchase, link: bundle, created_at: 1.year.ago)
+
+      visit edit_bundle_content_path(bundle.external_id)
+      expect(page).to have_unchecked_field("Also include customers who bought this product before it became a bundle")
+      click_on "Yes, update"
+
+      expect(page).to have_alert(text: "Queued an update to the content of all outdated purchases.")
+      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, false)
+    end
+
+    it "names the earlier customers the last update skipped, says why and what to do" do
+      skipped = create(:purchase, link: bundle, created_at: 1.year.ago, email: "skipped@example.com")
+      Bundle::SkippedPurchases.new(bundle).replace("shipping" => [skipped.id])
+
+      visit edit_bundle_content_path(bundle.external_id)
+
+      expect(page).to have_text("1 earlier customer didn't get the bundle's products")
+      expect(page).to have_text("No shipping address: skipped@example.com")
+      expect(page).to have_text("remove any product that needs a shipping address, save your changes, and update again")
+      expect(page).to have_link("skipped@example.com", href: customer_sale_path(skipped.external_id))
+
+      collaborator = create(:collaborator, seller: bundle.user, products: [bundle]).affiliate_user
+      login_as collaborator
+      visit edit_bundle_content_path(bundle.external_id)
+
+      expect(page).to have_text("1 earlier customer didn't get the bundle's products")
+      expect(page).to have_text("The seller can see who and why on this page.")
+      expect(page).not_to have_text("skipped@example.com")
+    end
 
     it "shows a notice from which the seller can update the purchases" do
       visit edit_bundle_content_path(bundle.external_id)
       expect(page).to have_text("Some of your customers don't have access to the latest content in your bundle.")
       expect(page).to have_text("Would you like to give them access and send them an email notification?")
+      expect(page).not_to have_text("before it became a bundle")
 
       click_on "Yes, update"
       expect(page).to have_alert(text: "Queued an update to the content of all outdated purchases.")
 
       expect(page).to_not have_text("Some of your customers don't have access to the latest content in your bundle.")
 
-      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id)
+      expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, false)
     end
   end
 

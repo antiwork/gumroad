@@ -840,7 +840,7 @@ class StripePayoutProcessor
     []
   rescue Stripe::InvalidRequestError => e
     failed = true
-    failure_reason = stripe_invalid_request_error_failure_reason(e)
+    failure_reason = stripe_invalid_request_error_failure_reason(e, payout_requested:)
     ErrorNotifier.notify(e) if failure_reason.nil?
     payment.error_message = e.message.to_s.truncate(1000)
     Rails.logger.info("Payouts: Payout errors for user with id: #{payment.user_id} #{e.message}")
@@ -975,7 +975,7 @@ class StripePayoutProcessor
   end
   private_class_method :hold_payouts_for_unaccounted_money!
 
-  def self.stripe_invalid_request_error_failure_reason(error)
+  def self.stripe_invalid_request_error_failure_reason(error, payout_requested: false)
     return Payment::FailureReason::INSUFFICIENT_FUNDS if error.code.to_s == "balance_insufficient"
 
     case error.message.to_s
@@ -1002,6 +1002,9 @@ class StripePayoutProcessor
       # minimum. Nothing is wrong: the funds stay on the connected account and
       # roll into the next payout once the balance grows past the minimum.
       Payment::FailureReason::BELOW_STRIPE_PAYOUT_MINIMUM
+    when /\AAmount must be no more than/
+      # An internal transfer can hit its own amount limit before a bank payout is requested.
+      Payment::FailureReason::ABOVE_STRIPE_PAYOUT_MAXIMUM if payout_requested
     when /requires further intervention/
       # Stripe has frozen actions on the connected account until the seller
       # resolves outstanding requirements directly with Stripe. Only the

@@ -75,7 +75,13 @@ class PaypalRestApi
 
   def fetch_order(order_id:)
     @request = new_request(path: "/v2/checkout/orders/#{order_id}", verb: "GET")
-    execute_request
+    execute_with_token_check
+  end
+
+  def fetch_capture(capture_id:, merchant_account:)
+    @request = new_request(path: "/v2/payments/captures/#{capture_id}", verb: "GET")
+    @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(merchant_account.charge_processor_merchant_id)
+    execute_with_token_check
   end
 
   def capture(order_id:, billing_agreement_id:)
@@ -95,7 +101,7 @@ class PaypalRestApi
     execute_request
   end
 
-  def refund(capture_id:, merchant_account: nil, amount: nil)
+  def refund(capture_id:, merchant_account: nil, amount: nil, request_id: nil)
     paypal_account_id = merchant_account&.charge_processor_merchant_id
     currency = merchant_account&.currency
 
@@ -113,11 +119,11 @@ class PaypalRestApi
     end
 
     @request = new_request(path: "/v2/payments/captures/#{capture_id}/refund", verb: "POST")
-    @request.headers["PayPal-Request-Id"] = "refund-#{capture_id}-#{amount}-#{timestamp}"
+    @request.headers["PayPal-Request-Id"] = request_id || "refund-#{capture_id}-#{amount}-#{timestamp}"
     @request.headers["Prefer"] = "return=representation"
     @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(paypal_account_id)
     @request.body = refund_body(amount, currency)
-    execute_request
+    execute_with_token_check
   end
 
   def successful_response?(api_response)
@@ -219,6 +225,17 @@ class PaypalRestApi
 
     def money_object(currency:, value:)
       { currency_code: currency.upcase, value: }
+    end
+
+    def execute_with_token_check
+      response = execute_request
+      if response.status_code == 401
+        issue = PaypalChargeProcessor.paypal_rejection_issue(response)
+        if %w[AUTHENTICATION_FAILURE INVALID_TOKEN].include?(issue) || response.result.try(:error) == "invalid_token"
+          PaypalPartnerRestCredentials.invalidate_if_current(@request.headers.fetch("Authorization"))
+        end
+      end
+      response
     end
 
     def execute_request

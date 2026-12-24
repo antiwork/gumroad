@@ -50,7 +50,7 @@ class Link < ApplicationRecord
             :flag_query_mode => :bit_operator,
             check_for_column: false
 
-  include ProductsHelper, PreorderHelper, CurrencyHelper, SocialShareUrlHelper, Product::AsJson, Product::Stats, Product::Preview,
+  include ProductsHelper, PreorderHelper, CurrencyHelper, SocialShareUrlHelper, Product::AsJson, Product::WithdrawalConsent, Product::Stats, Product::Preview,
           Product::Validations, Product::Caching, Product::NativeTypeTemplates, Product::Recommendations,
           Product::Prices, Product::Shipping, Product::Searchable, Product::Tags, Product::Taxonomies,
           Product::ReviewStat, Product::Utils, Product::PublicationStatus, Product::StructuredData, ActionView::Helpers::SanitizeHelper,
@@ -94,6 +94,9 @@ class Link < ApplicationRecord
     self.const_set("NATIVE_TYPE_#{native_type.upcase}", native_type)
   end
   SERVICE_TYPES = [NATIVE_TYPE_COMMISSION, NATIVE_TYPE_CALL, NATIVE_TYPE_COFFEE].freeze
+
+  NEW_PAYPAL_SELLER_PERIOD = 30.days
+  MISSING_DELIVERABLE_MESSAGE = "Add a file or text for buyers on the Content tab before you publish."
   LEGACY_TYPES = ["podcast", "newsletter", "audiobook"].freeze
   TAXJAR_SAAS_TAX_CODE = "30070"
 
@@ -665,12 +668,46 @@ class Link < ApplicationRecord
     !!publishing
   end
 
+  # PayPal Connect sends funds straight to the seller. Even a free product can accept a payment.
+  def publish_deliverable_error(preorder_release: false)
+    return unless draft? || preorder_release
+
+    published_at = first_published_at if preorder_release
+    return if user.created_at + NEW_PAYPAL_SELLER_PERIOD <= (published_at || Time.current)
+    return unless Feature.active?(:new_paypal_seller_deliverable_gate, user)
+    return if user.paypal_connect_account.blank?
+    return if native_type == NATIVE_TYPE_COFFEE
+    # Preorders collect payment at release, when PreorderLink checks the content.
+    return if !preorder_release && is_in_preorder_state? && preorder_link.present?
+    if is_bundle?
+      return if bundle_products.alive.exists?
+
+      return "Add a product to this bundle on the Content tab before you publish."
+    end
+    return if community_chat_enabled? && communities.alive.exists?
+
+    case ContentModeration::ModerateRecordService.new(self, :product).publish_deliverable_status
+    when :present then return
+    when :unchecked
+      message = "We couldn't verify your files. Check that the upload finished or add text on the Content tab, then try again."
+      errors.add(:base, message)
+      raise DeliverableCheckIncomplete, message
+    end
+
+    return "Add a file or text for buyers on the Content tab before you release this pre-order." if preorder_release
+
+    MISSING_DELIVERABLE_MESSAGE
+  end
+
   # The read-only checks publish! runs before it takes locks; the scheduler refuses to accept a
   # product that already fails them. Returns the seller-facing message or nil.
-  def publish_precheck_error
+  def publish_precheck_error(check_deliverable: true)
     return "To publish a product, we need you to have an email." if user.email.blank?
 
-    enforce_publish_gates!
+    enforce_publish_gates!(check_deliverable:)
+    nil
+  rescue DeliverableCheckIncomplete
+    # A schedule can wait for storage. The job still needs confirmation before it publishes.
     nil
   rescue LinkInvalid => e
     TextScrubber.plain_text(e.message)
@@ -744,6 +781,22 @@ class Link < ApplicationRecord
 
   def active_sales_hold
     sales_holds.active.first
+  end
+
+  # Purchases the seller's "Yes, update" on the bundle's Content tab gives newly added products to.
+  def updatable_bundle_purchases
+    with_bundle_content_access(sales.is_bundle_purchase)
+  end
+
+  # Bought before the product became a bundle. These buyers keep the original content only, unless the
+  # seller includes them in an update. A recurring charge never carries the bundle flag, so it says
+  # nothing about when the buyer bought. The date keeps out a new bundle sale that is not flagged yet.
+  def pre_bundle_purchases
+    first_product_added_at = bundle_products.minimum(:created_at)
+    return sales.none unless first_product_added_at && bundle_products.alive.exists?
+
+    with_bundle_content_access(sales.not_is_bundle_purchase.not_is_bundle_product_purchase.not_subscription_or_original_purchase)
+      .where(created_at: ...first_product_added_at.change(usec: 0))
   end
 
   def publishable?
@@ -962,9 +1015,10 @@ class Link < ApplicationRecord
     end
   end
 
-  def remaining_for_sale_count
-    return 0 unless variants_available?
-    return tiers.first.quantity_left if tiers.size == 1
+  # Profile cards load the counts in bulk. Checkout must read the committed counts again.
+  def remaining_for_sale_count(use_loaded_counts: false)
+    return 0 unless variants_available?(use_loaded_counts:)
+    return tiers.first.quantity_left(use_loaded_counts:) if tiers.size == 1
 
     minimum_bundle_product_quantity_left = if is_bundle?
       alive_bundles = if bundle_products.loaded?
@@ -973,11 +1027,14 @@ class Link < ApplicationRecord
         bundle_products.alive
       end
       alive_bundles.flat_map do
-        [_1.product.remaining_for_sale_count, _1.variant&.quantity_left]
+        [_1.product.remaining_for_sale_count(use_loaded_counts:), _1.variant&.quantity_left(use_loaded_counts:)]
       end.compact.min
     end
 
-    product_quantity_left = (max_purchase_count - sales_count_for_inventory.to_i) unless max_purchase_count.nil?
+    product_quantity_left = unless max_purchase_count.nil?
+      sold = use_loaded_counts ? sales_count_for_inventory_cache : sales_count_for_inventory
+      max_purchase_count - sold.to_i
+    end
 
     quantity_left = [product_quantity_left, minimum_bundle_product_quantity_left].compact.min
     return if quantity_left.nil?
@@ -1052,10 +1109,10 @@ class Link < ApplicationRecord
     self.class.where(id: id).pick(:sales_count_for_inventory_cache)
   end
 
-  def variants_available?
+  def variants_available?(use_loaded_counts: false)
     return true if variant_categories_alive.empty?
 
-    variant_categories_alive.any?(&:available?)
+    variant_categories_alive.any? { _1.available?(use_loaded_counts:) }
   end
 
   # Returns a visible (non-deleted) product identified by a permalink.
@@ -2117,13 +2174,20 @@ class Link < ApplicationRecord
       ProductPublishSchedule.cancel_pending!(id)
     end
 
-    def enforce_publish_gates!(skip_seller_plan_gate: false)
+    def enforce_publish_gates!(skip_seller_plan_gate: false, check_deliverable: true)
       enforce_not_unpublished_by_admin!
       enforce_no_active_sales_hold!
       enforce_shipping_destinations_presence!
       enforce_user_email_confirmation!
       enforce_seller_plan! unless skip_seller_plan_gate
       enforce_merchant_account_exits_for_new_users!
+      return unless check_deliverable
+
+      deliverable_error = publish_deliverable_error
+      return unless deliverable_error
+
+      errors.add(:base, deliverable_error)
+      raise LinkInvalid, deliverable_error
     end
 
     def enforce_no_active_sales_hold!(lock: false)
@@ -2203,11 +2267,18 @@ class Link < ApplicationRecord
     class LinkInvalid < StandardError
     end
 
+    class DeliverableCheckIncomplete < LinkInvalid
+    end
+
     def self.short_url_base
       SHORT_DOMAIN.to_s
     end
 
   private
+    def with_bundle_content_access(purchases)
+      purchases.successful_gift_or_nongift.not_chargedback_or_chargedback_reversed.not_fully_refunded.not_is_access_revoked
+    end
+
     # Seller before product, the order publish! and the permalink claim take them in. `seller` is the
     # account the operator looked up; if it was deleted, changed email or stopped owning this product
     # since, nothing is written.

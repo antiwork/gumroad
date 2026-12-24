@@ -113,32 +113,6 @@ describe Order do
     end
   end
 
-  describe "#test?" do
-    context "when the purchase is not a test purchase" do
-      it "returns false" do
-        expect(order.test?).to eq(false)
-      end
-    end
-
-    context "when there are no successful purchases" do
-      let(:purchase) { create(:failed_purchase) }
-
-      it "returns false instead of raising" do
-        expect(order.test?).to eq(false)
-      end
-    end
-
-    context "when the purchase is a test purchase" do
-      before do
-        allow_any_instance_of(Purchase).to receive(:is_test_purchase?).and_return(true)
-      end
-
-      it "returns true" do
-        expect(order.test?).to eq(true)
-      end
-    end
-  end
-
   describe "#purchase_with_payment_as_orderable" do
     let(:purchase) { create(:failed_purchase) }
     let(:free_purchase) { create(:free_purchase) }

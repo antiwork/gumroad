@@ -1134,7 +1134,7 @@ describe("Product Edit Scenario", type: :system, js: true) do
           expect(page).to have_selector("li", text: "The current content of your product will no longer be editable.")
           expect(page).to have_selector("li", text: "You'll select the products to include in your new bundle.")
           expect(page).to have_selector("li", text: "After you save your product, new customers will get access to the selected products.")
-          expect(page).to have_selector("li", text: "Your previous customers will retain access to the original content. They will not have access to the new content.")
+          expect(page).to have_selector("li", text: "Your earlier customers will keep access to the original content. They will not get the new products unless you choose to give them access later.")
           expect(page).to have_selector("li", text: "All your sales data will remain intact.")
         end
         expect(page).to have_text("Conversion is not reversible once completed.")

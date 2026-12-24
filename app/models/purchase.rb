@@ -119,6 +119,9 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :direct_affiliate_credit_cents
   attr_json_data_accessor :direct_affiliate_basis_points
   attr_json_data_accessor :collaborator_basis_points
+  # When the buyer ticked the two Product::WithdrawalConsent statements, and which wording they saw.
+  attr_json_data_accessor :withdrawal_consent_at
+  attr_json_data_accessor :withdrawal_consent_version
   # What a non-USD PayPal capture charged, in that currency; see Purchase::PaypalChargeCurrencySnapshot.
   attr_json_data_accessor :paypal_charge_currency_amounts
 
@@ -698,6 +701,8 @@ class Purchase < ApplicationRecord
             :flag_query_mode => :bit_operator,
             check_for_column: false
 
+  attr_reader :attached_bundle_members
+
   attr_accessor :wallet_payment, :tax_location_check_deferred, :chargeable, :card_data_handling_error, :save_card, :price_range, :friend_actions,
                 :discount_code, :purchaser_plugins, :is_automatic_charge, :sales_tax_country_code_election, :business_vat_id,
                 :save_shipping_address, :flow_of_funds, :prorated_discount_price_cents,
@@ -992,6 +997,12 @@ class Purchase < ApplicationRecord
       .not_chargedback_or_chargedback_reversed
       .not_is_archived_original_subscription_purchase
       .not_is_access_revoked
+  }
+  # A bundle purchase whose buyer paid for the product's original content, before it held other products.
+  # Purchases store whole seconds and bundle products store fractions, so a purchase from the same
+  # second as the first bundle product counts as a bundle sale.
+  scope :made_before_bundle, -> {
+    is_bundle_purchase.where("purchases.created_at + INTERVAL 1 SECOND <= (SELECT MIN(bundle_products.created_at) FROM bundle_products WHERE bundle_products.bundle_id = purchases.link_id)")
   }
   scope :for_library, -> { granting_access.not_is_gift_sender_purchase }
   # The rows the buyer's library can actually render. LibraryPresenter loads exactly this set, so
@@ -2497,6 +2508,13 @@ class Purchase < ApplicationRecord
     giftee_purchase.save!
   end
 
+  def made_before_bundle?
+    return false unless is_bundle_purchase?
+
+    first_product_added_at = link.bundle_products.minimum(:created_at)
+    first_product_added_at.present? && created_at < first_product_added_at.change(usec: 0)
+  end
+
   def mark_product_purchases_as_refunded!(is_partially_refunded:)
     return unless is_bundle_purchase?
 
@@ -2737,7 +2755,7 @@ class Purchase < ApplicationRecord
     Purchase::MarkFailedService.new(self).perform
   end
 
-  def set_price_and_rate(locked_rate: nil)
+  def calculate_display_price_with_discounts
     if once_per_cart_discount_allocation.present? && !has_cached_offer_code?
       allocated_offer_code = OfferCode.find_by(id: once_per_cart_discount_allocation[:offer_code_id])
       if allocated_offer_code&.is_cents? && allocated_offer_code.once_per_cart?
@@ -2772,9 +2790,12 @@ class Purchase < ApplicationRecord
       end
     end
 
-    self.build_purchasing_power_parity_info(factor: purchasing_power_parity_factor) if is_purchasing_power_parity_discounted? && purchasing_power_parity_factor < 1
+    determine_customized_price_cents || calculate_price_range_cents || minimum_paid_price_cents
+  end
 
-    self.displayed_price_cents = determine_customized_price_cents || calculate_price_range_cents || minimum_paid_price_cents
+  def set_price_and_rate(locked_rate: nil)
+    self.displayed_price_cents = calculate_display_price_with_discounts
+    self.build_purchasing_power_parity_info(factor: purchasing_power_parity_factor) if is_purchasing_power_parity_discounted? && purchasing_power_parity_factor < 1
     self.displayed_price_currency_type = link.price_currency_type
     # Reusing the quote's bound rate here (rather than a fresh `get_rate`) keeps this
     # purchase's total in agreement with what BuyerCurrencyQuote.verify! signed
@@ -3732,11 +3753,12 @@ class Purchase < ApplicationRecord
   # find_each's snapshot is not the check: lock and reload each member first, or a claim
   # that lands after the select is overwritten.
   def attach_unclaimed_bundle_product_purchases
+    @attached_bundle_members = nil
     return unless is_bundle_purchase?
     return if purchaser_id.nil?
 
     product_purchases.all_success_states.where(purchaser_id: nil).find_each do |member|
-      member.with_lock do
+      attached = member.with_lock do
         next if member.purchaser_id.present?
         next unless email.present? && member.email.to_s.casecmp?(email)
         next if member.is_reassignment_locked?
@@ -3744,6 +3766,7 @@ class Purchase < ApplicationRecord
         member.purchaser = purchaser
         member.save!(validate: false)
       end
+      (@attached_bundle_members ||= []) << member if attached
     rescue => e
       ErrorNotifier.notify(e, context: { purchase_id: member.id, bundle_purchase_id: id, user_id: purchaser_id })
       Rails.logger.error("Purchase#attach_unclaimed_bundle_product_purchases: member #{member.id} failed for bundle purchase #{id}: #{e.class}: #{e.message}")

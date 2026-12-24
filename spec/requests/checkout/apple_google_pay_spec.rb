@@ -5,7 +5,8 @@ require "spec_helper"
 describe "Checkout with Payment Request API", :js, type: :system do
   # Builds a minimal Stripe Payment Request mock and injects it via CDP so it
   # runs before any other scripts on every subsequent page load.
-  def inject_payment_request_mock(apple_pay: false, google_pay: false)
+  # With `open_sheet`, show() leaves a sheet open for the spec to drive through window.paymentSheet.
+  def inject_payment_request_mock(apple_pay: false, google_pay: false, open_sheet: false)
     apple_pay_session_mock = apple_pay ? <<~JS : ""
       window.ApplePaySession = window.ApplePaySession || {
         canMakePayments: function() { return true; },
@@ -59,6 +60,29 @@ describe "Checkout with Payment Request API", :js, type: :system do
               throw err;
             });
           };
+          if (#{open_sheet}) {
+            pr.show = function() {
+              const answers = [];
+              window.paymentSheet = {
+                answers: answers,
+                changeShippingAddress: function(shippingAddress) {
+                  return new Promise(function(resolve) {
+                    pr.emit('shippingaddresschange', {
+                      shippingAddress: shippingAddress,
+                      updateWith: function(answer) { answers.push(answer); resolve(answer); }
+                    });
+                  });
+                },
+                pay: function(event) {
+                  pr.emit('paymentmethod', Object.assign({ complete: function() {} }, event));
+                },
+                close: function() {
+                  window.paymentSheet = null;
+                  pr.emit('cancel');
+                }
+              };
+            };
+          }
           return pr;
         }
 
@@ -245,6 +269,118 @@ describe "Checkout with Payment Request API", :js, type: :system do
       choose "Card"
       expect(page).to have_checked_field("Card")
       expect(page).to have_text("Card information")
+    end
+  end
+
+  context "when the buyer changes the shipping address in the sheet" do
+    let(:product) do
+      # The physical_product factory also ships everywhere else for free, so no country would be refused.
+      create(:product, is_physical: true, require_shipping: true, price_cents: 20_00, name: "Printed guide").tap do |product|
+        product.shipping_destinations << build(:shipping_destination, country_code: "US", one_item_rate_cents: 10_00)
+        product.shipping_destinations << build(:shipping_destination, country_code: "GB", one_item_rate_cents: 15_00)
+        product.save!
+      end
+    end
+    # Wallets hide the street and the end of a UK postal code until the buyer pays.
+    let(:uk_address) { { country: "GB", region: "", city: "London", postalCode: "SW1A", recipient: "", addressLine: [] } }
+    let(:french_address) { { country: "FR", region: "", city: "Paris", postalCode: "75001", recipient: "", addressLine: [] } }
+    let(:uk_answer) do
+      {
+        "status" => "success",
+        "shippingOptions" => [{ "id" => "standard", "label" => "Standard Shipping", "detail" => "", "amount" => 15_00 }],
+        "total" => { "amount" => 35_00, "label" => "Gumroad" }
+      }
+    end
+
+    before { allow_any_instance_of(ActionDispatch::Request).to receive(:remote_ip).and_return("72.229.28.185") } # US
+
+    def open_payment_sheet(wallet)
+      visit product.long_url
+      add_to_cart(product)
+      expect(page).to have_text("Shipping rate US$10", normalize_ws: true)
+      expect(page).to have_text("Total US$30", normalize_ws: true)
+
+      fill_in "Email address", with: "buyer@example.com"
+      choose wallet
+      click_on "Pay"
+      expect(page).to have_button("Processing...", disabled: true)
+    end
+
+    def change_shipping_address(address)
+      page.evaluate_async_script("window.paymentSheet.changeShippingAddress(arguments[0]).then(arguments[1])", address)
+    end
+
+    [["Apple Pay", { apple_pay: true }], ["Google Pay", { google_pay: true }]].each do |wallet, options|
+      it "gives the #{wallet} sheet the shipping cost and total for the new country" do
+        inject_payment_request_mock(**options, open_sheet: true)
+        open_payment_sheet(wallet)
+
+        expect(change_shipping_address(uk_address)).to eq(uk_answer)
+
+        expect(page).to have_text("Shipping rate US$15", normalize_ws: true)
+        expect(page).to have_text("Total US$35", normalize_ws: true)
+      end
+    end
+
+    it "refuses a country the product does not ship to, then accepts one it does" do
+      inject_payment_request_mock(apple_pay: true, open_sheet: true)
+      open_payment_sheet("Apple Pay")
+
+      expect(change_shipping_address(french_address)).to eq("status" => "invalid_shipping_address")
+      expect(change_shipping_address(uk_address)).to eq(uk_answer)
+
+      expect(page.evaluate_script("window.paymentSheet.answers.length")).to eq(2)
+    end
+
+    it "lets the buyer retry with Pay after the shipping quote fails" do
+      quote_fails = false
+      allow_any_instance_of(CustomerSurchargeController).to receive(:calculate_all).and_wrap_original do |original, *|
+        quote_fails ? original.receiver.head(:internal_server_error) : original.call
+      end
+      inject_payment_request_mock(apple_pay: true, open_sheet: true)
+      open_payment_sheet("Apple Pay")
+
+      quote_fails = true
+      expect(change_shipping_address(uk_address)).to eq("status" => "invalid_shipping_address")
+      page.execute_script("window.paymentSheet.close()")
+      expect(page).to have_alert(text: "Sorry, something went wrong. Please try again.")
+
+      quote_fails = false
+      click_on "Pay"
+      expect(page).to have_text("Total US$35", normalize_ws: true)
+      expect(page.evaluate_script("window.paymentSheet")).to be_nil
+
+      click_on "Pay"
+      expect(page).to have_button("Processing...", disabled: true)
+      expect(change_shipping_address(uk_address)).to eq(uk_answer)
+    end
+
+    it "charges the shipping cost of the new country and saves the address" do
+      inject_payment_request_mock(apple_pay: true, open_sheet: true)
+      open_payment_sheet("Apple Pay")
+      expect(change_shipping_address(uk_address)).to eq(uk_answer)
+
+      payment_method = StripePaymentMethodHelper.success.to_stripejs_wallet_payment_method
+      page.execute_script(
+        "window.paymentSheet.pay(arguments[0])",
+        {
+          payerName: "Jane Buyer",
+          payerEmail: "buyer@example.com",
+          shippingAddress: uk_address.merge(postalCode: "SW1A 1AA", recipient: "Jane Buyer", addressLine: ["10 Downing Street"]),
+          paymentMethod: payment_method.to_hash
+        }
+      )
+
+      expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to buyer@example.com", visible: :all, wait: 60)
+      expect(product.sales.successful.sole).to have_attributes(
+        shipping_cents: 15_00,
+        total_transaction_cents: 35_00,
+        full_name: "Jane Buyer",
+        street_address: "10 Downing Street",
+        city: "London",
+        zip_code: "SW1A 1AA",
+        country: "United Kingdom"
+      )
     end
   end
 

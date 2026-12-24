@@ -19,7 +19,7 @@ describe("marketing action errors", () => {
           new Response(JSON.stringify({ success: false, error: "Connect X first." }), { status: 422 }),
         ),
     );
-    await expect(approveMarketingAction("p1", "a1")).rejects.toThrow("Connect X first.");
+    await expect(approveMarketingAction("p1", "a1", "token")).rejects.toThrow("Connect X first.");
   });
 
   it("does not use an error body of the wrong shape as the message", async () => {
@@ -27,7 +27,7 @@ describe("marketing action errors", () => {
       "fetch",
       vi.fn().mockResolvedValue(new Response(JSON.stringify({ success: false, error: 42 }), { status: 422 })),
     );
-    const error = await approveMarketingAction("p1", "a1").catch((e: unknown) => e);
+    const error = await approveMarketingAction("p1", "a1", "token").catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ResponseError);
     expect(String(error)).not.toContain("42");
   });

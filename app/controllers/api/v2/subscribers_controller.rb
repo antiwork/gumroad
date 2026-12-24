@@ -8,6 +8,9 @@ class Api::V2::SubscribersController < Api::V2::BaseController
 
   def index
     subscriptions = Subscription.where(link_id: @product.id).active
+    if !params[:email].nil? && !params[:email].is_a?(String)
+      return error_400("Invalid email.")
+    end
     if params[:email].present?
       # Email-filter via a join-based id subquery rather than chaining
       # `.where(purchases: { email: })` onto the includes-loaded relation.

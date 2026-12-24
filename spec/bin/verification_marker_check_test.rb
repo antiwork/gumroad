@@ -67,6 +67,18 @@ assert(code == 1, "a hollow receipt is owed (got #{code})")
 code, = run_with(pr(verified(ran: "bin/rspec", saw: "")))
 assert(code == 1, "a missing saw: is owed (got #{code})")
 
+# With the commit list and the CI state, a marker for an earlier commit of the PR is only waiting.
+stale = pr(verified(sha: "b" * 40)).merge("commits" => [{ "oid" => "b" * 40 }, { "oid" => SHA }])
+code, out, = run_with(stale.merge("ciGreen" => false))
+assert(code == 2, "a stale marker waits before ci/green (got #{code})")
+assert(out.include?("older commit #{"b" * 12}"), "and names the commit it is pinned to: #{out.inspect}")
+
+code, = run_with(stale.merge("ciGreen" => true))
+assert(code == 1, "a stale marker is owed after ci/green (got #{code})")
+
+code, = run_with(stale)
+assert(code == 1, "a caller that does not send the CI state gets the strict answer (got #{code})")
+
 doc_only = ["CONTRIBUTING.md", ".agents/skills/verify-pr/SKILL.md"]
 code, = run_with(pr("Verification: exempt (docs + skill) @ #{SHA}", files: doc_only))
 assert(code.zero?, "exempt clears a documentation-only diff (got #{code})")

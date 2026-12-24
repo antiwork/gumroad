@@ -80,7 +80,8 @@ class LibraryPresenter
       unarchived_count = cards.count
     else
       visible = base.where.not(id: no_access_membership_purchase_ids(base))
-      cards = visible.where.not(id: replaced_ids)
+      # A buyer from before the product became a bundle also keeps the card for the original content.
+      cards = visible.where.not(id: replaced_ids - base.made_before_bundle.where(id: replaced_ids).ids)
       archived_count = visible.is_archived.count
       unarchived_count = visible.not_is_archived.count
     end
@@ -146,7 +147,8 @@ class LibraryPresenter
 
       if bundle_ids.any?
         bundle_link_ids = bundle_ids.filter_map { Link.from_external_id(_1) }
-        scope = scope.where(id: BundleProductPurchase.joins(:bundle_purchase).where(purchases: { link_id: bundle_link_ids }).select(:product_purchase_id))
+        member_ids = BundleProductPurchase.joins(:bundle_purchase).where(purchases: { link_id: bundle_link_ids }).select(:product_purchase_id)
+        scope = scope.where(id: member_ids).or(scope.made_before_bundle.where(link_id: bundle_link_ids))
       end
 
       if query.present?

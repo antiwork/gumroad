@@ -95,6 +95,23 @@ RSpec.describe ProductReviewVideos::StreamingUrlsController, type: :controller d
       end
     end
 
+    context "when the video object is missing from storage" do
+      before do
+        product_review_video.approved!
+        allow_any_instance_of(VideoFile).to receive(:signed_download_url)
+          .and_raise(Aws::S3::Errors::NotFound.new(nil, "Not Found"))
+      end
+
+      it "returns 404 instead of raising" do
+        get :index, params: {
+          product_review_video_id: product_review_video.external_id
+        }, format: :json
+
+        expect(response).to have_http_status(:not_found)
+        expect(response.parsed_body).to eq("success" => false, "error" => "Not found")
+      end
+    end
+
     context "when the product review video is not found" do
       it "raises a RecordNotFound error" do
         expect do

@@ -860,6 +860,19 @@ describe User::OmniauthCallbacksController do
         expect(identity.can_publish?).to eq(true)
       end
 
+      it "clears the reconnect reason only when the new connection can publish" do
+        Feature.activate_user(:marketing_instagram_posting, user)
+        action = create(:marketing_action, user:, channel: "instagram", error_code: Marketing::Action::INSTAGRAM_PUBLISH_PERMISSION_MISSING)
+
+        connect_through("login-config")
+        post :instagram
+        expect(action.reload.error_code).to eq(Marketing::Action::INSTAGRAM_PUBLISH_PERMISSION_MISSING)
+
+        connect_through("publish-config")
+        post :instagram
+        expect(action.reload.error_code).to be_nil
+      end
+
       it "keeps no token when the seller connected through the profile-only configuration" do
         Feature.activate_user(:marketing_instagram_posting, user)
         connect_through("login-config")

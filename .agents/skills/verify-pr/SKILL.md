@@ -55,5 +55,7 @@ everything is a verification nobody reads. An honest gap is the strongest thing 
   is more than one commit, every quoted number belongs to an older one until you re-derive it.
 - **A green run is not a run.** A reused or skipped suite reports `success`; count the jobs before
   calling it green, and say "suite reused" when it was.
+- **Pending is not clear.** After a push, a marker for an earlier commit of the PR shows as pending. It
+  turns red when `ci/green` passes, so update it before then. A missing marker is red at once.
 - **The marker is read from the body now.** Editing the description re-runs `verification/ready` with
   no push, so a body edit is the whole fix when only the marker is wrong.

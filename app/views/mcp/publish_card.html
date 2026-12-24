@@ -430,12 +430,40 @@
     renderAfterClick(stateOf(), { opened: true, refused, unchecked: !current });
   }
 
-  async function copyLink(button) {
+  function copyWithCommand(text) {
+    const selection = getSelection();
+    if (!selection || !document.execCommand) return false;
+
+    const ranges = Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index));
+    let copied = false;
+    const onCopy = (event) => {
+      event.preventDefault();
+      if (!event.clipboardData) return;
+      event.clipboardData.setData("text/plain", text);
+      copied = true;
+    };
+
     try {
-      await navigator.clipboard.writeText(data.product.url);
+      // Safari requires a selection. The visible link omits the protocol.
+      selection.selectAllChildren($("link"));
+      document.addEventListener("copy", onCopy);
+      return document.execCommand("copy") && copied;
+    } catch {
+      return false;
+    } finally {
+      document.removeEventListener("copy", onCopy);
+      selection.removeAllRanges();
+      ranges.forEach((range) => selection.addRange(range));
+    }
+  }
+
+  async function copyLink(button) {
+    const { url } = data.product;
+    try {
+      await navigator.clipboard.writeText(url);
       button.textContent = "Copied";
     } catch {
-      button.textContent = "Could not copy";
+      button.textContent = copyWithCommand(url) ? "Copied" : "Could not copy";
     }
     setTimeout(() => (button.textContent = "Copy link"), COPIED_MS);
   }

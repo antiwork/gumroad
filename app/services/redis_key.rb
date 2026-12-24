@@ -185,5 +185,6 @@ class RedisKey
     def blast_delivery_delta_ids = "blast:delivery_delta_ids"
     # Set by a blast's first delivery, so later ones buffer instead of updating the row.
     def blast_delivery_started(blast_id) = "blast:#{blast_id}:delivery_started"
+    def bundle_skipped_purchases(bundle_id) = "bundle:#{bundle_id}:skipped_purchases"
   end
 end

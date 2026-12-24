@@ -23,6 +23,7 @@ import {
   isRecurringUpiPaymentConfig,
 } from "$app/components/Checkout/buyerCurrencyDisplay";
 import { Creator } from "$app/components/Checkout/cartState";
+import { getWithdrawalConsent, type WithdrawalConsentTerms } from "$app/components/Checkout/withdrawalConsent";
 import { showAlert } from "$app/components/server-components/Alert";
 import { useDebouncedCallback } from "$app/components/useDebouncedCallback";
 import { useOriginalLocation } from "$app/components/useOriginalLocation";
@@ -247,6 +248,7 @@ export type Product = {
   isPreorder: boolean;
   canGift: boolean;
   nativeType: ProductNativeType;
+  withdrawalConsent?: WithdrawalConsentTerms | null;
   recurrence: RecurrenceId | null;
   subscription_id?: string;
   subscriptionPlan?: SubscriptionPlanSelection;
@@ -1140,12 +1142,15 @@ export function isProcessing(state: State) {
 
 export function isSubmitDisabled(state: State) {
   const emailTypoBlocking = state.requireEmailTypoAcknowledgment && state.emailTypoSuggestion !== null;
+  // After a failed quote, Pay stays enabled because the refused submit is what requests a new one
+  // (see "offer"). A failed currency quote has its own "Retry price update" button instead.
+  const canRetryQuote = state.surcharges.type === "error" && !state.buyerCurrencyRemint;
   // checkoutPaymentStale: a cart edit is still waiting on the server's answer for which element
   // this cart should be paying through. Same reasoning as an unloaded surcharge response — the
   // buyer must not be able to pay on a configuration computed for the previous cart.
   return (
     isProcessing(state) ||
-    state.surcharges.type !== "loaded" ||
+    (state.surcharges.type !== "loaded" && !canRetryQuote) ||
     state.checkoutPaymentStale ||
     emailTypoBlocking ||
     getUnshippableProducts(state).length > 0
@@ -1529,6 +1534,9 @@ function validatePaymentMethodIndependentFields(state: State) {
     if ((field.type === "terms" || field.required) && !state.customFieldValues[field.key])
       errors.add(`customFields.${field.key}`);
   }
+  for (const key of Object.values(getWithdrawalConsent(state)?.keys ?? {})) {
+    if (state.customFieldValues[key] !== "true") errors.add(`customFields.${key}`);
+  }
   if (isTippingEnabled(state) && state.tip.type === "fixed" && state.tip.amount === null) errors.add("tip");
   if (
     requiresPayment(state) &&
@@ -1877,13 +1885,14 @@ function applyCheckoutAction(state: State, action: Action) {
     case "offer": {
       // Never start a payment on a stale total: while surcharges are pending/loading (or
       // errored), the on-screen totals and the buyer-currency quote token aren't the ones the
-      // charge would use. The submit button is disabled in this window, but other dispatch
-      // paths (wallets, offer pipeline, keyboard) must be refused here too.
+      // charge would use. The submit button is disabled while a quote is on its way, but after a
+      // failed one it is the retry, and other dispatch paths (wallets, offer pipeline, keyboard)
+      // must be refused here too.
       if (state.surcharges.type !== "loaded") {
         // A failed fetch would otherwise be terminal: the refetch effect only fires on
         // "pending", so nothing retries an errored fetch and every submit path stays refused —
-        // the native PayPal button in particular remains clickable and would silently do
-        // nothing forever. Resetting to "pending" queues a refetch, turning the buyer's retry
+        // Pay and the native PayPal button remain clickable and would silently do nothing
+        // forever. Resetting to "pending" queues a refetch, turning the buyer's retry
         // click into an actual retry.
         if (state.surcharges.type === "error") state.surcharges = { type: "pending" };
         // Keep any validation errors already on screen — the refusal isn't a revalidation, so
@@ -2172,6 +2181,8 @@ function applyCheckoutAction(state: State, action: Action) {
         state.buyerCurrency = state.buyerCurrencyRemint.previousCurrency;
       }
       state.surcharges = { type: "error" };
+      // The buyer is asked to try again, so the retry must not also resume an earlier submit.
+      state.resumeSubmitAfterCheckoutPayment = false;
       break;
   }
 }

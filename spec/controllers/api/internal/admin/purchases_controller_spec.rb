@@ -1539,6 +1539,33 @@ describe Api::Internal::Admin::PurchasesController do
       )
     end
 
+    it "records the moved purchases and their previous owner in the audit log" do
+      post :reassign, params: { from: from_email, to: to_email }
+
+      undo_record = AdminApiAuditLog.last.params_snapshot["undo_record"]
+      expect(undo_record).to eq(
+        "purchases" => [purchase1, purchase2].map { { "id" => _1.id, "purchaser_id" => buyer.id, "is_deleted_by_buyer" => false } }
+      )
+      expect(undo_record.to_json).not_to include("@")
+    end
+
+    it "records the moved purchases when the move raises after saving them" do
+      allow(CustomerMailer).to receive(:grouped_receipt).and_raise("mail queue is down")
+
+      expect { post :reassign, params: { from: from_email, to: to_email } }.to raise_error("mail queue is down")
+
+      audit_log = AdminApiAuditLog.last
+      expect(audit_log.response_status).to eq(500)
+      expect(audit_log.params_snapshot["undo_record"]["purchases"].pluck("id")).to match_array([purchase1.id, purchase2.id])
+    end
+
+    it "ignores an undo_record parameter and stores none when nothing moved" do
+      post :reassign, params: { from: "nobody@example.com", to: to_email, undo_record: "forged" }
+
+      expect(response).to have_http_status(:not_found)
+      expect(AdminApiAuditLog.last.params_snapshot).not_to have_key("undo_record")
+    end
+
     it "returns 422 when every purchase save fails" do
       allow_any_instance_of(Purchase).to receive(:save).and_return(false)
 

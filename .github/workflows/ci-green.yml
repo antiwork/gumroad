@@ -140,3 +140,25 @@ jobs:
             -f context="ci/green" \
             -f description="$DESC" \
             -f target_url="$RUN_URL"
+
+  # A stale verification marker is pending only while ci/green is not. This turns it red as soon as
+  # the head can merge. It is a separate job so that it can never hold ci/green back.
+  settle_verification_marker:
+    needs: report
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: bin
+          persist-credentials: false
+      - name: Re-check a pending verification marker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bin/verification-readiness --commit "$SHA"

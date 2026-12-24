@@ -46,6 +46,35 @@ class BankAccount < ApplicationRecord
     "TurkeyBankAccount" => "AAAAPKKAXXX",
   }.freeze
 
+  # Example account numbers the payout form shows, so many unrelated sellers type them. They never identify a
+  # person. Keep in sync with COUNTRY_ACCOUNT_NUMBER_HINTS in payoutAccountNumbers.ts (checked by a spec).
+  GENERIC_EXAMPLE_ACCOUNT_NUMBER = "1234567890"
+  EXAMPLE_ACCOUNT_NUMBERS = {
+    "MoroccoBankAccount" => "MA64011519000001205000534921",
+    "SenegalBankAccount" => "SN08SN0100152000048500003035",
+    "SerbiaBankAccount" => "RS35908000000001650142",
+    "MoldovaBankAccount" => "MD24AG000225100013104168",
+    "GambiaBankAccount" => "000123000456000789",
+    "MozambiqueBankAccount" => "001234567890123456789",
+    "QatarBankAccount" => "QA87CITI123456789012345678901",
+    "NorthMacedoniaBankAccount" => "MK49250120000058907",
+    "GabonBankAccount" => "00001234567890123456789",
+    "AlgeriaBankAccount" => "00001234567890123456",
+    "EthiopiaBankAccount" => "0000000012345",
+    "BangladeshBankAccount" => "1234567890123",
+    "ArmeniaBankAccount" => "00001234567890",
+    "ArgentinaBankAccount" => "0110000600000000000000",
+    "PeruBankAccount" => "12345678901234567890",
+    "MexicoBankAccount" => "032180000118359719",
+    "KoreaBankAccount" => "00012345678901",
+    "NewZealandBankAccount" => "1234567890123456",
+    "JapanBankAccount" => "1234567",
+    "GibraltarBankAccount" => "01234567",
+    "TanzaniaBankAccount" => "0123456789",
+    "OmanBankAccount" => "123456789012",
+    "CanadianBankAccount" => "12345678",
+  }.freeze
+
   belongs_to :user, optional: true
   has_many :payments
   belongs_to :credit_card, optional: true
@@ -58,6 +87,7 @@ class BankAccount < ApplicationRecord
                         message: "We could not save your bank account information."
 
   validate :refuse_example_bank_code, unless: -> { Stripe.api_key.to_s.start_with?("sk_test_") }
+  validate :refuse_example_account_number, unless: -> { Stripe.api_key.to_s.start_with?("sk_test_") }
 
   after_create_commit :handle_stripe_bank_account
   after_create_commit :handle_compliance_info_request
@@ -69,6 +99,23 @@ class BankAccount < ApplicationRecord
     event :mark_verified do
       transition unverified: :verified
     end
+  end
+
+  # Skips example account numbers: sellers who typed the same example share a fingerprint, not a bank account.
+  def self.identifying_stripe_fingerprints
+    where.not(stripe_fingerprint: [nil, ""]).reject(&:example_account_number?).map(&:stripe_fingerprint).uniq
+  end
+
+  # Filters the matching side too: a number can share its Stripe fingerprint with an example it is not equal to
+  # (El Salvador pads both to the same IBAN).
+  def self.user_ids_identified_by(fingerprints)
+    where(stripe_fingerprint: fingerprints).reject(&:example_account_number?).map(&:user_id).uniq
+  end
+
+  # Reads the column, because CardBankAccount#account_number returns the card's masked number.
+  def example_account_number?
+    number = self[:account_number].to_s.strip.upcase
+    number == GENERIC_EXAMPLE_ACCOUNT_NUMBER || number == EXAMPLE_ACCOUNT_NUMBERS[self.class.name]
   end
 
   # Public: The routing transit number that is the identifier used to reference
@@ -215,6 +262,13 @@ class BankAccount < ApplicationRecord
       return unless new_record? || will_save_change_to_bank_number?
 
       errors.add :base, "That is the form's example, not a real code. Enter your own bank's SWIFT / BIC code."
+    end
+
+    def refuse_example_account_number
+      return unless new_record? || will_save_change_to_account_number?
+      return unless example_account_number?
+
+      errors.add :base, "That is the form's example, not a real account number. Enter your own account number."
     end
 
     def handle_stripe_bank_account

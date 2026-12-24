@@ -166,6 +166,10 @@ class RichContent < ApplicationRecord
   # NODE_TYPES_WITHOUT_OWN_CONTENT for the set the moderation code passes and
   # why.
   def has_body_content?(excluding_node_types: [])
+    self.class.has_body_content?(description, excluding_node_types:)
+  end
+
+  def self.has_body_content?(description, excluding_node_types: [])
     description.present? && description.any? { node_has_content?(_1, excluding_node_types:) }
   end
 
@@ -447,7 +451,7 @@ class RichContent < ApplicationRecord
     # text, media/embed nodes (which have no "content" array), or a container
     # with at least one contentful child. A bare `{"type" => "paragraph"}` — the
     # editor's blank placeholder — is not content.
-    def node_has_content?(node, excluding_node_types: [])
+    def self.node_has_content?(node, excluding_node_types: [])
       return false unless node.is_a?(Hash)
       return false if node["type"].in?(excluding_node_types)
       return true if node["text"].present?
@@ -462,4 +466,5 @@ class RichContent < ApplicationRecord
         !node["type"].in?(%w[paragraph heading])
       end
     end
+    private_class_method :node_has_content?
 end

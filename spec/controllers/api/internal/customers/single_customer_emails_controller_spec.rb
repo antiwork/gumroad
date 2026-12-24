@@ -521,6 +521,66 @@ describe Api::Internal::Customers::SingleCustomerEmailsController do
       expect(response.parsed_body).to eq("success" => true)
     end
 
+    it "retries with a suffixed slug when another post claims the email slug before the insert" do
+      save_attempts = 0
+      allow_any_instance_of(Installment).to receive(:save!).and_wrap_original do |save, *args, **kwargs|
+        save_attempts += 1
+        if save_attempts == 1
+          save.receiver.valid?
+          raise ActiveRecord::RecordNotUnique, "Mysql2::Error: Duplicate entry 'a-quick-update' for key 'installments.index_installments_on_slug'"
+        end
+
+        save.call(*args, **kwargs)
+      end
+      allow(PostEmailApi).to receive(:process) do |post:, recipients:, after_provider_delivery: nil|
+        create(:creator_contacting_customers_email_info_sent, installment: post, purchase:)
+      end
+
+      expect do
+        post :create, params: request_params, as: :json
+      end.to change(Installment, :count).by(1)
+        .and change(PostEmailBlast, :count).by(1)
+
+      expect(response).to be_successful
+      expect(response.parsed_body).to eq("success" => true)
+      installment = Installment.last
+      expect(installment.slug).to match(/\Aa-quick-update-[0-9a-f]{16}\z/)
+      expect(installment.name).to eq("A quick update")
+      expect(installment.message).to eq("<p>Thanks for your purchase.</p>")
+      expect(installment).to be_published
+      expect(installment.single_recipient_email?).to eq(true)
+      expect(PostEmailApi).to have_received(:process).once
+    end
+
+    it "does not retry a duplicate on an unrelated unique index" do
+      error = ActiveRecord::RecordNotUnique.new("Duplicate entry for key 'PRIMARY'")
+      allow_any_instance_of(Installment).to receive(:save!).and_wrap_original do |save, *args, **kwargs|
+        raise error
+      end
+      expect(PostEmailApi).to_not receive(:process)
+
+      expect do
+        post :create, params: request_params, as: :json
+      end.to raise_error(error)
+        .and not_change(Installment, :count)
+    end
+
+    it "bounds slug retries when the slug keeps colliding" do
+      save_attempts = 0
+      error = ActiveRecord::RecordNotUnique.new("Duplicate entry for key 'installments.index_installments_on_slug'")
+      allow_any_instance_of(Installment).to receive(:save!).and_wrap_original do |_save, *args, **kwargs|
+        save_attempts += 1
+        raise error
+      end
+
+      expect do
+        post :create, params: request_params, as: :json
+      end.to raise_error(error)
+        .and not_change(Installment, :count)
+
+      expect(save_attempts).to eq(4)
+    end
+
     it "returns a JSON 404 when the seller does not have a customers email audience" do
       purchase
       seller.audience_members.destroy_all

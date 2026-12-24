@@ -2550,6 +2550,32 @@ describe("reduceCheckoutState", () => {
         expect(quoted.resumeSubmitAfterCheckoutPayment).toBe(false);
       });
 
+      it("waits for a new press on Pay after the quote fails, and that press only requests a quote", () => {
+        const stale = reduceCheckoutState(state({ status: { type: "offering" }, surcharges: { type: "pending" } }), {
+          type: "invalidate-checkout-payment",
+        });
+        const refused = reduceCheckoutState(stale, { type: "validate" });
+        const refreshed = reduceCheckoutState(refused, {
+          type: "update-checkout-payment",
+          checkoutPayment: paymentElementConfig,
+        });
+        const loading = (current: State, requestId: number): State => ({
+          ...current,
+          surcharges: { type: "loading", requestId, abort: vi.fn() },
+        });
+        const failed = reduceCheckoutState(loading(refreshed, 1), { type: "surcharges-fetch-failed", requestId: 1 });
+
+        const retried = reduceCheckoutState(failed, { type: "offer" });
+        expect(retried.surcharges.type).toBe("pending");
+        const quoted = reduceCheckoutState(loading(retried, 2), {
+          type: "surcharges-fetch-succeeded",
+          requestId: 2,
+          result: loadedSurcharges().result,
+        });
+
+        expect(quoted.status).toEqual({ type: "input", errors: new Set() });
+      });
+
       it("resumes on the configuration when the quote landed first", () => {
         // The other arrival order. Whichever of the two completes the pair performs the resume.
         const stale = reduceCheckoutState(state({ status: { type: "offering" }, surcharges: { type: "pending" } }), {

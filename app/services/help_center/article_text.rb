@@ -62,7 +62,9 @@ module HelpCenter::ArticleText
   # staleness these endpoints exist to remove. (Production already namespaces the whole cache by
   # revision; keying it here means development and any other environment behave the same way.)
   def plain_text(article)
-    Rails.cache.fetch("help_center/article_text/#{cache_version}/#{article.slug}") { render_plain_text(article) }
+    # Articles state different payout minimums while this flag is on.
+    variant = "/local_payout_minimums" if Country::PayoutMinimum.show_in_help_center?
+    Rails.cache.fetch("help_center/article_text/#{cache_version}/#{article.slug}#{variant}") { render_plain_text(article) }
   end
 
   # Identifies the deployed code, so a deploy that edits an article invalidates its cached text.

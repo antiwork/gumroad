@@ -536,6 +536,7 @@ describe CheckoutPresenter do
             shippable_country_codes: [],
             ships_nowhere: false,
             custom_fields: [],
+            withdrawal_consent: nil,
             supports_paypal: nil,
             paypal_order_merchant_id: nil,
             paypal_card_funding_disabled: false,

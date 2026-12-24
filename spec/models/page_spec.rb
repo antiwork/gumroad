@@ -81,6 +81,10 @@ describe Page do
       '<p>Card number</p><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter"><input name="n">',
       '<div>CVV</div><x>removed by sanitizer</x><input name="sec">',
       '<svg><style><div></div><input name="card_number"><input name="cvv"></style></svg>',
+      '<p>Card number</p><div><input name="n"></div>',
+      '<div><p>CVV</p></div><div><span><input name="v"></span></div>',
+      '<p>Card number</p><br><input name="n">',
+      '<p>Card number</p><div><span>*</span><input name="n"></div>',
     ].each do |html|
       it "rejects #{html}" do
         page = described_class.new(pageable: user, custom_html: html)
@@ -103,6 +107,46 @@ describe Page do
 
       page.custom_html += '<input autocomplete="cc-number">'
       expect(page).not_to be_valid
+    end
+
+    it "stops at the nearest text before a wrapped field" do
+      page = described_class.new(pageable: user, custom_html: '<p>Card number</p><p>Email</p><div><input name="email"></div>')
+
+      page.send(:reject_card_collection_fields)
+
+      expect(page.errors[:custom_html]).to be_empty
+    end
+
+    [
+      '<div><input type="radio" name="method" value="card">Credit card</div><div><input type="radio" name="method" value="cash">Cash</div>',
+      '<input type="radio" name="method" value="card">Credit card<br><input type="radio" name="method" value="cash">Cash',
+      '<div><input type="radio" name="method" value="card">Credit card</div><div><input type="email" placeholder="Email"></div>',
+      '<h2>Credit card</h2><form><input type="hidden" name="plan" value="pro"></form>',
+    ].each do |html|
+      it "allows a card named as a payment choice or heading in #{html}" do
+        expect(described_class.new(pageable: user, custom_html: html)).to be_valid
+      end
+    end
+
+    it "still rejects a card named right beside a field" do
+      expect(described_class.new(pageable: user, custom_html: '<p>Credit card</p> <input name="n">')).not_to be_valid
+    end
+
+    it "finds a caption split across elements" do
+      page = described_class.new(pageable: user, custom_html: '<p>Card <b>number</b></p><div><input name="n"></div>')
+
+      expect(page).not_to be_valid
+    end
+
+    it "reads each text once when wrapped fields are nested" do
+      html = "<div>" * 50 + " " * 1_000 + "</div><div><input></div>" * 50
+      fragment = Nokogiri::HTML5.fragment(html)
+      text_nodes = fragment.xpath(".//text()").to_a
+      reads = 0
+      allow(text_nodes.first).to receive(:text).and_wrap_original { |original| reads += 1; original.call }
+
+      expect(described_class.new.send(:card_collection_result, fragment)).to be_nil
+      expect(reads).to eq(1)
     end
 
     it "allows plain requests for nonpayment card numbers" do

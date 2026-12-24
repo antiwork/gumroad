@@ -1,4 +1,4 @@
-<% if @chargeable.orderable.test? %>
+<% if @chargeable.successful_purchases.any?(&:is_test_purchase?) %>
   <%= render("layouts/mailers/test_purchase_notice") %>
 <% end %>
 <% footer_info = @receipt_presenter.footer_info %>

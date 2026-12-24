@@ -267,6 +267,9 @@ class User < ApplicationRecord
   # through grant_email_sending_override!; see email_sending_override_active?.
   attr_json_data_accessor :email_sending_override_parent_id
   attr_json_data_accessor :payout_threshold_cents, default: -> { minimum_payout_threshold_cents }
+  # Tells a $100 the seller picked from the $100 older saves stored for everyone. See
+  # `effective_payout_threshold_cents`.
+  attr_json_data_accessor :payout_threshold_chosen_by_seller, default: false
   attr_json_data_accessor :payout_frequency, default: User::PayoutSchedule::WEEKLY
   attr_json_data_accessor :custom_fee_per_thousand
   attr_json_data_accessor :payouts_paused_by
@@ -1194,7 +1197,17 @@ class User < ApplicationRecord
 
     # json_data stores the writer's value uncast, so a threshold written through a
     # string-typed client is a String and comparing it with the integer minimum raised.
-    [payout_threshold_cents.to_i, minimum_payout_threshold_cents].max
+    [effective_payout_threshold_cents.to_i, minimum_payout_threshold_cents].max
+  end
+
+  # When the minimum rose to $100, every lower stored threshold was rewritten to $100, and each
+  # settings save stored the minimum too. So a stored $100 is not a choice unless it is marked as
+  # one, and must not hold a seller above their country's lower minimum.
+  def effective_payout_threshold_cents
+    return payout_threshold_cents if payout_threshold_chosen_by_seller
+    return payout_threshold_cents unless local_payout_minimum && payout_threshold_cents.to_i == Payouts::MIN_AMOUNT_CENTS
+
+    minimum_payout_threshold_cents
   end
 
   # Memoized because the weekly payout batch calls minimum_payout_amount_cents
@@ -1209,10 +1222,40 @@ class User < ApplicationRecord
   end
 
   def minimum_payout_threshold_cents
-    country_code = alive_user_compliance_info&.legal_entity_country_code
-    country = Country.new(country_code) if country_code.present?
+    country = payout_minimum_country
+    return Payouts::MIN_AMOUNT_CENTS if country.nil?
 
-    [Payouts::MIN_AMOUNT_CENTS, country&.min_cross_border_payout_amount_usd_cents].compact.max
+    country.minimum_payout_usd_cents(local_payout_minimum(country))
+  end
+
+  # The country's minimum in the seller's payout currency. Nil while the flag is off or when we
+  # have no amount for the country, and the seller then has the standard USD minimum.
+  def local_payout_minimum(country = nil)
+    return unless Feature.active?(:local_payout_minimums, self)
+
+    country ||= payout_minimum_country
+    return if country.nil?
+
+    # Only looked up where the rail changes the amount; the payout batch asks for every seller.
+    rail_matters = Country::PayoutMinimum::BANK_ACCOUNT_AMOUNTS.key?(country.alpha2_code)
+    country.payout_minimum(bank_account: rail_matters && active_bank_account.present?)
+  end
+
+  # The payout run checks whole dollars after rounding down the local amount.
+  # At the cap the local amount can be worth more than the required balance.
+  def formatted_payout_minimum(minimum_cents = minimum_payout_amount_cents)
+    dollars = formatted_dollar_amount(minimum_cents)
+    local_minimum = local_payout_minimum
+    return dollars if local_minimum.nil? || local_minimum.usd? || minimum_cents != minimum_payout_threshold_cents
+
+    return dollars if minimum_cents >= Payouts::MIN_AMOUNT_CENTS
+
+    "#{dollars} (based on #{local_minimum.formatted})"
+  end
+
+  def payout_minimum_country
+    country_code = alive_user_compliance_info&.legal_entity_country_code
+    Country.new(country_code) if country_code.present?
   end
 
   def active_bank_account

@@ -423,6 +423,21 @@ describe Payment::FailureReason do
           end
         end
 
+        context "when failure reason is above_stripe_payout_maximum" do
+          it "adds a seller-visible payout note that keeps the details alone and names the processor maximum" do
+            expect do
+              payment.mark_failed!(Payment::FailureReason::ABOVE_STRIPE_PAYOUT_MAXIMUM)
+            end.to change { payment.user.comments.count }.by(1)
+
+            note = payment.user.comments.last
+            expect(note.content).to eq(
+              "Payout via Stripe on #{payment.created_at} failed because the payout amount was above the maximum the payout processor can send in a single payout in your bank account's currency. " \
+              "Solution: No action needed in your payout settings — your balance is safe and stays in your account; Gumroad is looking into how to pay out balances above this limit."
+            )
+            expect(PayoutNoteVisibility.seller_visible?(note)).to eq(true)
+          end
+        end
+
         context "when solution is not present" do
           it "doesn't add payout note to the user" do
             expect do

@@ -244,7 +244,7 @@ class ProductFile < ApplicationRecord
   # RecordProductFileMissingFromStorageJob to stamp deleted_from_cdn_at once the
   # upload can no longer be in flight (gumroad-private#1370). External links have
   # no object; the URL is the deliverable.
-  def stored_file_present?
+  def stored_file_present?(on_storage_error: true)
     known_from_row = stored_file_presence_known_from_row
     return known_from_row unless known_from_row.nil?
 
@@ -271,9 +271,9 @@ class ProductFile < ApplicationRecord
     end
     present
   rescue Aws::Errors::ServiceError, Seahorse::Client::NetworkingError => e
-    # Unreachable storage is not evidence the file is missing. Fail open.
+    # Moderation assumes the file exists. Publication needs a confirmed result.
     Rails.logger.warn("ProductFile#stored_file_present? failed (#{id}): #{e.class} => #{e.message}")
-    true
+    on_storage_error
   end
 
   # true / false from the row, nil when only storage can say. Lets a multi-file
@@ -297,6 +297,11 @@ class ProductFile < ApplicationRecord
   # list (as_json, subtitle_files_for_mobile, the buyer download page) drop the entry instead of
   # failing the whole response for one missing object.
   def safe_signed_download_url(s3_key, s3_filename, is_video: false)
+    # A subtitle row saved before its URL was checked can point outside storage (a legacy
+    # "undefined" url, Sentry GUMROAD-2H5). It has no key to sign, so callers drop the entry
+    # as they do for an object that is gone from S3.
+    return nil if s3_key.blank? || s3_filename.blank?
+
     signed_download_url_for_s3_key_and_filename(s3_key, s3_filename, is_video:)
   rescue Aws::S3::Errors::NotFound
     nil

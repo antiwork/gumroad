@@ -183,43 +183,94 @@ describe Api::V2::FilesController do
       it "returns 400 when part_number is an array instead of a scalar" do
         post action, params: params.merge(parts: [{ part_number: [1], etag: '"etag-abc"' }])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("part_number must be an integer from 1 to 10000")
       end
 
       it "returns 400 when etag is an array instead of a scalar" do
         post action, params: params.merge(parts: [{ part_number: 1, etag: ['"etag-abc"'] }])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("etag must be a nonempty string or a finite number")
       end
 
       it "returns 400 when parts contains a string element" do
         post action, params: params.merge(parts: ["not-a-hash"])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("each part must be an object with part_number and etag")
       end
 
       it "returns 400 when parts contains a nested array element" do
         post action, params: params.merge(parts: [[1, '"etag-abc"']])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("each part must be an object with part_number and etag")
       end
 
       it "returns 400 when part_number is a nested object instead of a scalar" do
         post action, params: params.merge(parts: [{ part_number: { "0" => "1" }, etag: "etag-abc" }])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("part_number must be an integer from 1 to 10000")
       end
 
       it "returns 400 when etag is a nested object instead of a scalar" do
         post action, params: params.merge(parts: [{ part_number: 1, etag: { "0" => "etag-abc" } }])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("etag must be a nonempty string or a finite number")
+      end
+
+      [0, -1, 10_001, 2.9, "3abc", "1.5", "abc"].each do |number|
+        it "rejects part number #{number.inspect} before contacting S3" do
+          expect_any_instance_of(Aws::S3::Client).not_to receive(:complete_multipart_upload)
+
+          post action, params: params.merge(parts: [{ part_number: number, etag: "abc" }]), as: :json
+
+          expect(response.status).to eq(400)
+          expect(response.parsed_body["error"]).to eq("part_number must be an integer from 1 to 10000")
+        end
+      end
+
+      it "rejects a blank ETag" do
+        expect_any_instance_of(Aws::S3::Client).not_to receive(:complete_multipart_upload)
+
+        post action, params: params.merge(parts: [{ part_number: 1, etag: " " }]), as: :json
+
+        expect(response.status).to eq(400)
+        expect(response.parsed_body["error"]).to eq("etag must be a nonempty string or a finite number")
+      end
+
+      it "sends numeric and string JSON parts to S3 in order" do
+        expect_any_instance_of(Aws::S3::Client).to receive(:complete_multipart_upload).with(
+          hash_including(multipart_upload: { parts: [{ part_number: 1, etag: "123" }, { part_number: 2, etag: "abc" }, { part_number: 10_000, etag: "xyz" }] })
+        )
+
+        post action, params: params.merge(parts: [{ part_number: 1, etag: 123 }, { part_number: "2", etag: "abc" }, { part_number: 10_000.0, etag: "xyz" }]), as: :json
+
+        expect(response.status).to eq(200)
+      end
+
+      it "returns 400 when a JSON number overflows" do
+        expect_any_instance_of(Aws::S3::Client).not_to receive(:complete_multipart_upload)
+
+        post action, body: params.to_json.sub('"part_number":1', '"part_number":1e400'), as: :json
+
+        expect(response.status).to eq(400)
+        expect(response.parsed_body["error"]).to eq("part_number must be an integer from 1 to 10000")
+      end
+
+      it "returns 400 when part_number is a boolean" do
+        post action, params: params.merge(parts: [{ part_number: true, etag: '"etag-abc"' }]), as: :json
+        expect(response.status).to eq(400)
+        expect(response.parsed_body["error"]).to eq("part_number must be an integer from 1 to 10000")
+      end
+
+      it "returns 400 when etag is a boolean" do
+        post action, params: params.merge(parts: [{ part_number: 1, etag: false }]), as: :json
+        expect(response.status).to eq(400)
+        expect(response.parsed_body["error"]).to eq("etag must be a nonempty string or a finite number")
       end
 
       it "returns 400 when part_number is missing" do
         post action, params: params.merge(parts: [{ etag: "etag-abc" }])
         expect(response.status).to eq(400)
-        expect(response.parsed_body["error"]).to eq("each part must have scalar part_number and etag values")
+        expect(response.parsed_body["error"]).to eq("each part must be an object with part_number and etag")
       end
 
       it "returns 400 with the S3 error message when the upload_id no longer exists" do

@@ -1,0 +1,469 @@
+#!/usr/bin/env python3
+"""Approve a very low risk pull request by the agent account, so it can merge without a person.
+
+    bin/low-risk-approval check --pr N        decide, publish the `low-risk/approval` status
+    bin/low-risk-approval check --commit SHA  the same for the open pull request whose head is SHA
+    bin/low-risk-approval approve --pr N      decide again and post the approving review
+    bin/low-risk-approval daily [--hours 24]  list what was approved, with the command that undoes it
+
+.github/workflows/low-risk-approval.yml runs this from main. It never checks out or runs anything of
+the pull request: the change is read through the API, as text, at one fixed head commit.
+
+What may be approved is .github/low-risk-approval.json, also read from main. Everything not named
+there needs a person, and so does anything this script cannot read in full. The checks, in short:
+the author and every commit and push are the agent account's; no fork, draft, person holding the pull
+request, or credit to someone else; only text edits to the help articles on the list, 400 lines or
+fewer, with no code, new markup, contact or link out of the help center; and, for that exact head
+commit, `ci/green` and the author's `Premerge review: clean @ <sha>` line. The author writes that line,
+so nobody else vouches for the change: the short list and the size limit are what keep this safe.
+
+Off switch: the repository variable LOW_RISK_APPROVAL. Unless it is `on`, nothing is approved, the
+status says what would have happened, and an approval this script gave is withdrawn at the next event.
+
+The review is posted with APPROVER_TOKEN, a separate GitHub App whose key only a job on main can read.
+The built-in token is not used for it: letting that one approve would let a workflow on any branch do so.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+from collections import Counter
+from html.parser import HTMLParser
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+POLICY = os.path.join(ROOT, ".github", "low-risk-approval.json")
+CONTEXT = "low-risk/approval"
+REVIEW_MARK = "<!-- low-risk-approval -->"
+HOLD_LABEL = "awaiting-human"
+PLAIN_FILE = 0o100644
+ARTICLES = "app/views/help_center/articles/contents"
+CREDIT = re.compile(r"^\s*co-?authored-by\s*:", re.I | re.M)
+MARKER = re.compile(r"^\W*Premerge review:\s*(\w+)\s*(?:@\s*([0-9a-f]{7,40})\b)?", re.I | re.M)
+
+ERB_IMAGE = re.compile(r'<%= image_tag "help_center/[A-Za-z0-9_./-]+"(?:, (?:alt: "[^"#<>%\\]*"|width: \d+|height: \d+))* %>')
+ERB_ANY = re.compile(r"<%.*?%>", re.S)
+PLAIN_TAGS = {"p", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "a", "strong", "b", "em", "i", "code", "pre", "br",
+              "hr", "div", "span", "figure", "figcaption", "blockquote", "table", "thead", "tbody", "tr", "th", "td"}
+PLAIN_ATTRS = {"href", "target", "rel", "id", "colspan", "rowspan", "scope"}
+# The help center only: elsewhere on gumroad.com are sellers' pages, and pages that act for whoever opens them.
+OWN_LINK = re.compile(r"(?:#[\w-]*|(?:(?:https://(?:www\.)?gumroad\.com)?/help/article/)?[0-9]+-[a-z0-9-]+(?:#[\w-]*)?)")
+INLINE_TAGS = {"a", "strong", "b", "em", "i", "code", "span"}
+# A web address, an email address's domain or a phone number, which a reader could follow without a link.
+CONTACT = re.compile(r"\w+://\S*|(?:[\w-]+\.)+[^\W\d_]{2,}|\+?\d[\d ().-]{7,}\d")
+OWN_HOST = re.compile(r"(?:(?:app|help|www)\.)?gumroad\.com", re.I)
+
+
+class Unreadable(Exception):
+    """GitHub did not give a full answer, so the pull request needs a person."""
+
+
+def load_policy():
+    with open(POLICY) as handle:
+        return json.load(handle)
+
+
+# ---- the decision: pure functions of what was read ----------------------------------------------
+
+def is_listed(path, policy):
+    return path in {f"{ARTICLES}/_{name}.html.erb" for name in policy["help_articles"]}
+
+
+def file_problem(files, policy):
+    """Why these files need a person, from the pull request's file list alone, or None."""
+    if not files:
+        return "it changes no files"
+    if len(files) > policy["max_files"]:
+        return f"it changes more than {policy['max_files']} files"
+    for entry in files:
+        path = entry["filename"]
+        if not is_listed(path, policy):
+            return f"{path} is not on the low-risk list"
+        if entry["status"] != "modified" or entry.get("previous_filename"):
+            return f"{path} is {entry['status']}, not a plain edit"
+        # No patch means a binary, a mode change or a file too big to show: its size cannot be trusted.
+        if not entry.get("patch") or entry["additions"] + entry["deletions"] < 1:
+            return f"{path} has a change that cannot be read"
+        if entry["deletions"] > entry["additions"]:
+            return f"{path} removes more lines than it adds"
+    lines = sum(entry["additions"] + entry["deletions"] for entry in files)
+    if lines > policy["max_lines"]:
+        return f"it changes {lines} lines, over {policy['max_lines']}"
+    return None
+
+
+class Markup(HTMLParser):
+    """Every piece of an article that is more than plain text: tags, attributes, links and contacts."""
+
+    def __init__(self, text):
+        super().__init__(convert_charrefs=True)
+        self.unusual, self.text = Counter(), ""
+        self.feed(text)
+        if "<" in self.rawdata:  # close() may drop it without a word
+            self.unusual[f"unfinished {self.rawdata}"] += 1
+        self.close()
+        for contact in CONTACT.findall(self.text):
+            if not OWN_HOST.fullmatch(contact):
+                self.unusual[f"contact {contact}"] += 1
+
+    def handle_starttag(self, tag, attrs):
+        self.gap(tag)
+        if tag not in PLAIN_TAGS:
+            self.unusual[f"<{tag}> {sorted((k, v or '') for k, v in attrs)}"] += 1
+            return
+        for name, value in attrs:
+            if name not in PLAIN_ATTRS:
+                self.unusual[f"{name}={value}"] += 1
+            elif name == "href" and not OWN_LINK.fullmatch(value or ""):
+                self.unusual[f"link to {value}"] += 1
+
+    def handle_endtag(self, tag):
+        self.gap(tag)
+
+    def gap(self, tag):
+        """Bold inside an address does not hide it; the end of a paragraph does end a word."""
+        self.text += "" if tag in INLINE_TAGS else " "
+
+    def handle_data(self, data):
+        if self.cdata_elem:  # the inside of a <script> or <style> the article already has
+            self.unusual[f"code {data}"] += 1
+        else:
+            self.text += data
+
+    def handle_comment(self, data):
+        self.unusual[f"comment {data}"] += 1
+
+    def handle_decl(self, decl):
+        self.unusual[f"declaration {decl}"] += 1
+
+    def handle_pi(self, data):
+        self.unusual[f"instruction {data}"] += 1
+
+    def unknown_decl(self, data):
+        self.unusual[f"declaration {data}"] += 1
+
+
+def article_problem(path, base, head):
+    """A help article is an ERB template, so it can run code. Only text may change: other than a
+    literal help-center image, every ERB tag must be the one main already has, in the same order, and
+    markup beyond plain formatting must already be in the article."""
+    code = [[tag for tag in ERB_ANY.findall(ERB_IMAGE.sub("", text))] for text in (base, head)]
+    if code[0] != code[1]:
+        return f"{path} changes code in the template"
+    plain = [ERB_ANY.sub("", text) for text in (base, head)]
+    if "<%" in plain[1] or "%>" in plain[1]:
+        return f"{path} changes code in the template"
+    new = Markup(plain[1]).unusual - Markup(plain[0]).unusual
+    if new:
+        return f"{path} adds markup, a contact or an outside link ({next(iter(new))[:60]})"
+    return None
+
+
+def content_problem(files, contents):
+    """`contents` is {path: {mode, base_mode, base, head}}."""
+    for entry in files:
+        path = entry["filename"]
+        seen = contents.get(path)
+        if not seen or seen["head"] is None:
+            return f"{path} could not be read"
+        if seen["mode"] != PLAIN_FILE or seen["base_mode"] != PLAIN_FILE:
+            return f"{path} is not a plain file"
+        if seen["base"] is None:
+            return f"{path} could not be read on main"
+        problem = article_problem(path, seen["base"], seen["head"])
+        if problem:
+            return problem
+    return None
+
+
+def is_author(user, policy):
+    return bool(user) and user.get("id") == policy["author"]["id"] and user.get("login") == policy["author"]["login"]
+
+
+def people_problem(facts, policy):
+    """Who made this, and whether a person has it in hand."""
+    pr, repo = facts["pr"], facts["repo"]
+    if not is_author(pr["user"], policy):
+        return f"it was not opened by {policy['author']['login']}"
+    if pr["state"] != "open" or pr["draft"]:
+        return "it is not open for merging"
+    if pr["base"]["ref"] != "main" or pr["base"]["repo"]["full_name"] != repo:
+        return "it does not target main"
+    if (pr["head"].get("repo") or {}).get("full_name") != repo:
+        return "it comes from a fork"
+    if any(label["name"] == HOLD_LABEL for label in pr["labels"]):
+        return "it is waiting for a person"
+    holders = [u["login"] for u in pr["assignees"] + pr["requested_reviewers"] if not is_author(u, policy)]
+    if holders or pr["requested_teams"]:
+        return f"{', '.join(holders) or 'a team'} is asked to look at it"
+    talkers = [u["login"] for u in facts["commenters"] if u and u["type"] == "User" and not is_author(u, policy)]
+    if talkers:
+        return f"{talkers[0]} commented on it or reviewed it"
+    commits = facts["commits"]
+    if not commits or len(commits) != pr["commits"]:
+        return "its commits could not all be read"
+    for commit in commits:
+        web = (commit.get("committer") or {}).get("login") == "web-flow"
+        if not is_author(commit["author"], policy) or not (web or is_author(commit["committer"], policy)):
+            return f"commit {commit['sha'][:8]} is not by {policy['author']['login']}"
+        if CREDIT.search(commit["commit"]["message"]):
+            return f"commit {commit['sha'][:8]} credits someone else"
+    # The author of a commit is only a name in it. Who pushed it is what GitHub saw.
+    if not facts["pushers"] or not all(is_author(u, policy) for u in facts["pushers"]):
+        return "someone else pushed to its branch"
+    if CREDIT.search(pr["body"] or ""):
+        return "its description credits someone else"
+    return None
+
+
+def evidence_problem(facts, policy):
+    head, body = facts["pr"]["head"]["sha"], facts["pr"]["body"] or ""
+    green = next((s for s in facts["statuses"] if s["context"] == "ci/green"), None)
+    if not green or green["state"] != "success" or green["creator"]["login"] != "github-actions[bot]":
+        return "ci/green has not passed on this commit"
+    lines = MARKER.findall(body)
+    if not lines or not all(word.lower() == "clean" and sha and head.startswith(sha.lower()) for word, sha in lines):
+        return "it has no `Premerge review: clean` line for this commit"
+    return None
+
+
+def decide(facts, policy):
+    """None when the pull request is very low risk, else the first reason that it needs a person."""
+    pr, files = facts["pr"], facts["files"]
+    problem = people_problem(facts, policy) or file_problem(files, policy)
+    if problem:
+        return problem
+    if len(files) != pr["changed_files"] \
+            or sum(f["additions"] for f in files) != pr["additions"] or sum(f["deletions"] for f in files) != pr["deletions"]:
+        return "its file list is incomplete"
+    return content_problem(files, facts["contents"]) or evidence_problem(facts, policy)
+
+
+# ---- reading GitHub ------------------------------------------------------------------------------
+
+def gh(*args, data=None, token=None):
+    out = subprocess.run(["gh", "api", *args] + (["--input", "-"] if data is not None else []),
+                         input=json.dumps(data) if data is not None else None, capture_output=True, text=True, timeout=90,
+                         env={**os.environ, "GH_TOKEN": token} if token else None)
+    if out.returncode != 0:
+        raise Unreadable(f"gh api {args[0]}: {out.stderr.strip()[:200]}")
+    return json.loads(out.stdout) if out.stdout.strip() else None
+
+
+def pages(path):
+    sep = "&" if "?" in path else "?"
+    found = gh("--paginate", "--slurp", f"{path}{sep}per_page=100")
+    return [item for page in found for item in page]
+
+
+def graphql(query, **variables):
+    answer = gh("graphql", data={"query": query, "variables": variables})
+    if answer.get("errors"):
+        raise Unreadable(f"graphql: {str(answer['errors'])[:200]}")
+    return answer["data"]
+
+
+BLOB = """query($owner: String!, $name: String!, $dir: String!, $file: String!) {
+  repository(owner: $owner, name: $name) {
+    tree: object(expression: $dir) { ... on Tree { entries { name mode type } } }
+    blob: object(expression: $file) { ... on Blob { text isBinary isTruncated } }
+  } }"""
+
+
+def read_file(repo, commit, path):
+    """(mode, text) at one commit, or (None, None) when it is not there. The mode comes from the tree:
+    the contents API would follow a symlink and show the file behind it."""
+    owner, name = repo.split("/")
+    folder, _, leaf = path.rpartition("/")
+    data = graphql(BLOB, owner=owner, name=name, dir=f"{commit}:{folder}", file=f"{commit}:{path}")["repository"]
+    entry = next((e for e in (data["tree"] or {}).get("entries", []) if e["name"] == leaf), None)
+    if entry is None:
+        return None, None
+    blob = data["blob"] or {}
+    if entry["type"] != "blob" or blob.get("isBinary") or blob.get("isTruncated") or blob.get("text") is None:
+        return entry["mode"], None
+    return entry["mode"], blob["text"]
+
+
+def gather(repo, number, policy):
+    """What decide() needs. Reading stops at the first answer that already needs a person."""
+    pr = gh(f"repos/{repo}/pulls/{number}")
+    head, here = pr["head"]["sha"], f"repos/{repo}/pulls/{number}"
+    facts = {"repo": repo, "pr": pr, "contents": {}}
+    if not is_author(pr["user"], policy) or pr["state"] != "open" or pr["draft"]:
+        return facts, people_problem({**facts, "commenters": [], "commits": [], "pushers": []}, policy)
+    facts["files"] = pages(f"{here}/files")
+    problem = file_problem(facts["files"], policy)
+    if problem:
+        return facts, problem
+    facts["commits"] = pages(f"{here}/commits")
+    facts["commenters"] = [c["user"] for path in (f"{here}/reviews", f"{here}/comments", f"repos/{repo}/issues/{number}/comments")
+                           for c in pages(path)]
+    branch = urllib.parse.quote(f"refs/heads/{pr['head']['ref']}", safe="")
+    facts["pushers"] = [a["actor"] for a in pages(f"repos/{repo}/activity?ref={branch}")]
+    facts["statuses"] = pages(f"repos/{repo}/commits/{head}/statuses")
+    fork_point = gh(f"repos/{repo}/compare/{pr['base']['sha']}...{head}?per_page=1")["merge_base_commit"]["sha"]
+    for entry in facts["files"]:
+        base_mode, base = read_file(repo, fork_point, entry["filename"])
+        mode, text = read_file(repo, head, entry["filename"])
+        facts["contents"][entry["filename"]] = {"mode": mode, "base_mode": base_mode, "base": base, "head": text}
+    return facts, decide(facts, policy)
+
+
+APPROVED = """query($search: String!, $after: String) {
+  search(query: $search, type: ISSUE, first: 50, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest {
+      number title url state mergedAt mergeCommit { oid }
+      reviews(last: 50) { nodes { body submittedAt state author { __typename login } commit { oid } } }
+    } } } }"""
+
+
+def approvals(repo, policy, hours):
+    """This script's approvals in the last hours, newest state of each, withdrawn ones included."""
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    search, after, found = f"repo:{repo} is:pr author:{policy['author']['login']} updated:>={since}", None, []
+    while True:
+        page = graphql(APPROVED, search=search, after=after)["search"]
+        for pr in page["nodes"]:
+            for review in pr["reviews"]["nodes"]:
+                if is_ours(review["body"], (review["author"] or {}).get("__typename")) and review["submittedAt"] >= since:
+                    found.append({**pr, "review": review})
+        if not page["pageInfo"]["hasNextPage"]:
+            return found
+        after = page["pageInfo"]["endCursor"]
+
+
+def is_ours(body, account_type):
+    return account_type == "Bot" and REVIEW_MARK in (body or "")
+
+
+# ---- acting ---------------------------------------------------------------------------------------
+
+def publish(repo, sha, text):
+    """Always a success: it informs, and must never look like a failed check."""
+    gh(f"repos/{repo}/statuses/{sha}", data={"state": "success", "context": CONTEXT, "description": text[:140],
+                                           **({"target_url": os.environ["RUN_URL"]} if os.environ.get("RUN_URL") else {})})
+
+
+def withdraw(repo, number, why):
+    """Take back an approval of ours that no longer holds, so auto-merge cannot use it."""
+    for review in pages(f"repos/{repo}/pulls/{number}/reviews"):
+        if review["state"] == "APPROVED" and is_ours(review["body"], review["user"]["type"]):
+            gh("-X", "PUT", f"repos/{repo}/pulls/{number}/reviews/{review['id']}/dismissals",
+               data={"message": f"Low-risk approval withdrawn: {why}."})
+            print(f"withdrew review {review['id']}")
+
+
+def output(name, value):
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
+            handle.write(f"{name}={value}\n")
+
+
+def pull_for(repo, commit):
+    """The open pull request whose head is `commit`, waiting for ci-green.yml, which starts from the
+    same event as this run, to write its status."""
+    number = next((p["number"] for p in gh(f"repos/{repo}/commits/{commit}/pulls")
+                   if p["state"] == "open" and p["head"]["sha"] == commit), None)
+    for _ in range(20 if number else 0):
+        if any(s["context"] == "ci/green" for s in pages(f"repos/{repo}/commits/{commit}/statuses")):
+            break
+        time.sleep(15)
+    return number
+
+
+def check(repo, number, policy, enabled):
+    facts, problem = gather(repo, number, policy)
+    pr = facts["pr"]
+    print(f"#{number} at {pr['head']['sha']}: {problem or 'very low risk'}")
+    if not is_author(pr["user"], policy):
+        return
+    if problem or not enabled:
+        withdraw(repo, number, problem or "LOW_RISK_APPROVAL is not on")
+    if problem:
+        text = f"Needs a person: {problem}"
+    else:
+        text = "Very low risk: approving" if enabled else "Would be approved as very low risk (LOW_RISK_APPROVAL is not on)"
+    if pr["state"] == "open" and (pr["head"].get("repo") or {}).get("full_name") == repo:
+        publish(repo, pr["head"]["sha"], text)
+    output("eligible", "true" if enabled and not problem else "false")
+    output("number", number)
+
+
+def approve(repo, number, policy, enabled):
+    if not enabled:
+        print("LOW_RISK_APPROVAL is not on; nothing approved.")
+        return
+    facts, problem = gather(repo, number, policy)
+    head = facts["pr"]["head"]["sha"]
+    if not problem:
+        given = approvals(repo, policy, 24)
+        if any(a["number"] == number and a["review"]["state"] == "APPROVED" and a["review"]["commit"]["oid"] == head for a in given):
+            print("Already approved at this commit.")
+            return
+        if len(given) >= policy["max_approvals_per_day"]:
+            problem = f"the daily limit of {policy['max_approvals_per_day']} low-risk approvals is used up"
+    if problem:
+        print(f"Not approved: {problem}")
+        publish(repo, head, f"Needs a person: {problem}")
+        return
+    lines = facts["pr"]["additions"] + facts["pr"]["deletions"]
+    gh(f"repos/{repo}/pulls/{number}/reviews", token=os.environ["APPROVER_TOKEN"], data={
+        "event": "APPROVE", "commit_id": head,
+        "body": f"Approved as very low risk at {head[:12]}: only help article changes, {lines} lines, "
+                f"`ci/green` passed and the author's premerge review is clean. {REVIEW_MARK}"})
+    # GitHub dismisses an approval on a push it sees after the approval. A push in between it would not.
+    if gh(f"repos/{repo}/pulls/{number}")["head"]["sha"] != head:
+        withdraw(repo, number, "the branch moved while it was checked")
+        return
+    publish(repo, head, "Approved as very low risk")
+
+
+def daily(repo, policy, hours):
+    latest = {a["number"]: a for a in approvals(repo, policy, hours)}
+    out = [f"## Approved without a person in the last {hours} hours: {len(latest)}", ""]
+    for number, a in sorted(latest.items()):
+        if a["mergedAt"]:
+            state = f"merged {a['mergedAt']}, undo with `git revert {a['mergeCommit']['oid']}`"
+        else:
+            state = f"{a['state'].lower()}, not merged"
+        title = re.sub(r"[\[\]<>`|\\]", "", a["title"])
+        out.append(f"- [#{number}]({a['url']}) {title}: {state}")
+    return "\n".join(out)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    for name in ("check", "approve"):
+        command = sub.add_parser(name)
+        which = command.add_mutually_exclusive_group(required=True)
+        which.add_argument("--pr", type=int)
+        if name == "check":
+            which.add_argument("--commit")
+    sub.add_parser("daily").add_argument("--hours", type=int, default=24)
+    args = parser.parse_args(argv)
+    repo, policy = os.environ["GITHUB_REPOSITORY"], load_policy()
+    enabled = os.environ.get("LOW_RISK_APPROVAL") == "on"
+    if args.cmd == "daily":
+        print(daily(repo, policy, args.hours))
+        return 0
+    number = args.pr or pull_for(repo, args.commit)
+    if not number:
+        print("No open pull request has this head.")
+        return 0
+    (check if args.cmd == "check" else approve)(repo, number, policy, enabled)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Unreadable as error:
+        print(f"::error::{error}")
+        sys.exit(1)

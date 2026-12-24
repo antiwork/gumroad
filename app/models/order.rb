@@ -46,10 +46,6 @@ class Order < ApplicationRecord
     purchase_as_orderable&.locale
   end
 
-  def test?
-    purchase_as_orderable&.is_test_purchase? || false
-  end
-
   def send_charge_receipts
     return unless uses_charge_receipt?
 

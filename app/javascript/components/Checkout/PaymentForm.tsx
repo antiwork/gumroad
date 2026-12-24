@@ -82,6 +82,8 @@ import {
 import { getPaymentElementApplePayOption } from "$app/components/Checkout/paymentElementApplePayOption";
 import { PaymentElementController, PaymentElementInput } from "$app/components/Checkout/PaymentElementInput";
 import { applyWalletBillingAddressToCheckout } from "$app/components/Checkout/walletBillingAddress";
+import { needsWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
+import { WithdrawalConsentField } from "$app/components/Checkout/WithdrawalConsentField";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Popover, PopoverAnchor, PopoverContent } from "$app/components/Popover";
@@ -1179,6 +1181,9 @@ const CreditCardContent = ({
     heldWalletPaymentRef.current = null;
     if (resolution.type === "continue") {
       dispatch({ type: "set-payment-method", paymentMethod: resolution.paymentMethod });
+    } else if (resolution.type === "confirm-delivery") {
+      dispatch({ type: "cancel" });
+      dispatch({ type: "validate" });
     } else if (resolution.type === "re-confirm") {
       dispatch({ type: "cancel" });
       showAlert(
@@ -1319,7 +1324,8 @@ const CreditCardPayButtonContent = ({
       <Button
         color="primary"
         onClick={() => {
-          onPayClick?.();
+          // Without a quote this click only requests a new one, so it must not open a wallet sheet.
+          if (state.surcharges.type === "loaded") onPayClick?.();
           dispatch({ type: "offer" });
         }}
         disabled={disabled || isSubmitDisabled(state)}
@@ -1772,7 +1778,11 @@ const useStripePaymentRequest = (disabled: boolean) => {
       dispatch({ type: "set-value", ...getAddress(e.shippingAddress) });
       setShippingAddressChangeEvent(e);
     });
-    paymentRequest.on("cancel", () => dispatch({ type: "cancel" }));
+    paymentRequest.on("cancel", () => {
+      // Apple Pay throws if a closed sheet gets an answer, so a quote that loads later must not send one.
+      setShippingAddressChangeEvent(null);
+      dispatch({ type: "cancel" });
+    });
     paymentRequest.on("paymentmethod", (e) =>
       (async () => {
         const state = stateRef.current;
@@ -1784,6 +1794,18 @@ const useStripePaymentRequest = (disabled: boolean) => {
           applyWalletBillingAddressToCheckout(e.paymentMethod.billing_details.address, state, dispatch);
         }
         dispatch({ type: "set-value", fullName: e.payerName, ...(state.email ? {} : { email: e.payerEmail }) });
+        // The wallet's country can require consent boxes that weren't on the page when the buyer pressed Pay.
+        const country = hasShipping(state)
+          ? e.shippingAddress?.country
+          : e.paymentMethod.billing_details.address?.country;
+        if (needsWithdrawalConsent({ ...state, country: country ?? state.country })) {
+          e.complete("fail");
+          // The browser may show the sheet again after a failure, on top of the boxes.
+          if (paymentRequest.isShowing()) paymentRequest.abort();
+          dispatch({ type: "cancel" });
+          dispatch({ type: "validate" });
+          return;
+        }
         setPaymentMethodEvent(e);
         const selectedPaymentMethod = preparePaymentRequestPaymentMethodData(e);
         const shippingAddress = hasShipping(state) && e.shippingAddress ? getAddress(e.shippingAddress) : null;
@@ -1841,6 +1863,11 @@ const useStripePaymentRequest = (disabled: boolean) => {
   React.useEffect(() => {
     if (!paymentRequest) return;
     if (shippingAddressChangeEvent) {
+      // Checkout clears a country the cart can't ship to and never requests a quote for it, so waiting
+      // would leave the sheet unanswered until Stripe's 30-second limit.
+      const awaitingQuote =
+        state.country !== "" && (state.surcharges.type === "pending" || state.surcharges.type === "loading");
+      if (awaitingQuote) return;
       shippingAddressChangeEvent.updateWith(
         state.surcharges.type === "loaded"
           ? {
@@ -2018,7 +2045,8 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
   const payWithSavedPayPal = !!state.savedPayPal && (useSavedPayPal || !isPayPalAvailable);
   const hasMultiplePaymentMethods = showPayPal || canPay;
   const usesPaymentElement = canUseStripePaymentElement(state) || canUseStripePaymentElementClientConfirm(state);
-  const cardPayDisabled = usesPaymentElement && !paymentElementReady;
+  // The element can't mount before a first quote, so after a failed one Pay must not wait for it.
+  const cardPayDisabled = usesPaymentElement && !paymentElementReady && state.surcharges.type !== "error";
 
   // Flat payment-methods list (flat_payment_methods, server-owned): the element's accordion IS
   // the payment-method selector — Card (plus wallets and local methods where enabled) renders
@@ -2225,6 +2253,7 @@ export const PaymentForm = ({
   return (
     <div className={`flex flex-col gap-6 ${className}`} aria-label="Payment form" ref={paymentFormRef}>
       {showCustomFields ? <CustomFields className="p-4 sm:p-5" /> : null}
+      <WithdrawalConsentField className="p-4 sm:p-5" />
       <CustomerDetails className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5" />
       {!showFreeLayout ? (
         // One box for the whole payment step: the buyer's email address (plus name/country when

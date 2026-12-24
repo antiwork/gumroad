@@ -1,4 +1,5 @@
 import { getStripePaymentElementAmount, getTotalPrice, State } from "$app/components/Checkout/payment";
+import { needsWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
 
 // A payment tokenized through the Payment Element (a wallet sheet, or a pane like UPI that
 // collects the billing address itself), held back from submission because applying the
@@ -20,6 +21,7 @@ export type HeldWalletPayment<PaymentMethod> = {
 export type HeldWalletPaymentResolution<PaymentMethod> =
   // Surcharges are still reloading for the new tax location — keep holding.
   | { type: "wait" }
+  | { type: "confirm-delivery" }
   // The recalculated total matches what the wallet sheet showed — safe to submit the held payment.
   | { type: "continue"; paymentMethod: PaymentMethod }
   // The recalculated total differs from (or could not be verified against) the approved one.
@@ -41,6 +43,7 @@ export const resolveHeldWalletPayment = <PaymentMethod>(
   // Surcharges failed to reload: the recalculated total is unknowable, so the approved and
   // submitted totals can't be shown to agree — treat it like a mismatch and re-confirm.
   if (state.surcharges.type === "error") return { type: "re-confirm" };
+  if (needsWithdrawalConsent(state)) return { type: "confirm-delivery" };
   const amount = getStripePaymentElementAmount(state);
   // Both recorded numbers must still match. The element amount catches lanes where the mount
   // amount tracks the recalculated total; the checkout total catches the method-forced surface,

@@ -331,10 +331,7 @@ module WithProductFiles
     # The second segment of a well-formed attachments/ key: the uploader's external id, or a random
     # guid for transfers, renames and older uploads.
     def storage_upload_folder(url)
-      key = url.delete_prefix(S3_BASE_URL)
-      segments = key.split("/", -1)
-      clean_key = segments.none? { _1.empty? || _1 == "." || _1 == ".." } && !key.match?(/%2f|%5c|\\/i)
-      segments.second if clean_key && segments.length > 2 && segments.first == "attachments"
+      S3UploadFolder.from_url(url)
     end
 
     def storage_url_owned_by?(owner, url)

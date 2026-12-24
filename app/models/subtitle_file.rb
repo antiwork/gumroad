@@ -30,7 +30,10 @@ class SubtitleFile < ApplicationRecord
   end
 
   def calculate_size
-    self.size = s3_object.content_length
+    object = s3_object
+    return if object.nil?
+
+    self.size = object.content_length
     save!
   end
 

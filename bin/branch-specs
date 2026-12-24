@@ -959,9 +959,15 @@ changed.each do |path|
     # readiness job on every PR (provenance-readiness.yml), so there is no rspec
     # file for it and none should be selected.
     next
-  elsif path == "bin/verification-marker-check" || path == "spec/bin/verification_marker_check_test.rb"
-    # Same: standalone ruby (ruby spec/bin/verification_marker_check_test.rb), which the
-    # Verification readiness job runs on every PR.
+  elsif ["bin/verification-marker-check", "spec/bin/verification_marker_check_test.rb",
+         "bin/verification-readiness", "spec/bin/verification_readiness_test.rb"].include?(path)
+    # Same: standalone ruby (ruby spec/bin/verification_*_test.rb), which the Verification
+    # readiness job runs on every PR.
+    next
+  elsif ["bin/low-risk-approval", ".github/low-risk-approval.json", ".github/workflows/low-risk-approval.yml",
+         ".github/workflows/low-risk-approval-test.yml", "spec/bin/low_risk_approval_test.py",
+         "spec/bin/low_risk_approval_pulls.json"].include?(path)
+    # Python, not ruby: low-risk-approval-test.yml runs its test on every PR that changes it.
     next
   elsif ["bin/deploy-before-main-suite", "bin/deploy-before-main-suite-gate", "spec/bin/deploy_before_main_suite_gate_test.rb",
          "bin/unblock-buildkite-deploy", "spec/bin/unblock_buildkite_deploy_test.rb"].include?(path)

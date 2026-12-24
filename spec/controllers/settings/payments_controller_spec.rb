@@ -256,6 +256,28 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    # Sentry GUMROAD-2HC: an unknown bank account type raised a bare RuntimeError (500).
+    describe "unknown bank account type" do
+      it "answers with the reload message instead of raising when a holder name is sent" do
+        create(:merchant_account, user: seller)
+        bank_account = create(:ach_account, user:)
+
+        put :update, params: { user: params, bank_account: { type: "invalid-type", account_holder_full_name: "Synthetic Holder" } }
+
+        expect(response).to redirect_to(settings_payments_path)
+        expect(session[:inertia_errors][:base]).to eq(["Your bank account wasn't saved. Reload the page and enter your details again."])
+        expect(bank_account.reload.account_holder_full_name).not_to eq("Synthetic Holder")
+      end
+
+      it "answers with the reload message instead of raising when an account number is sent" do
+        put :update, params: { user: params, bank_account: { type: "invalid-type", account_holder_full_name: "Synthetic Holder", account_number: "000123456789", account_number_confirmation: "000123456789" } }
+
+        expect(response).to redirect_to(settings_payments_path)
+        expect(session[:inertia_errors][:base]).to eq(["Your bank account wasn't saved. Reload the page and enter your details again."])
+        expect(user.reload.bank_accounts.alive).to be_empty
+      end
+    end
+
     describe "US outlying area handling (issue #394)" do
       def expect_territory_rejection_error
         expect(session[:inertia_errors][:base]).to include(
@@ -581,6 +603,74 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         expect(response).to have_http_status :found
         expect(session[:inertia_errors][:base]).to include("Your payout threshold must be greater than the minimum payout amount")
         expect(user.reload.payout_threshold_cents).to eq(Payouts::MIN_AMOUNT_CENTS)
+      end
+
+      it "keeps an explicit change to $100 when the local minimum starts" do
+        user.update!(payout_threshold_cents: 200_00)
+        put :update, params: { payout_threshold_cents: 100_00 }
+
+        Redis::Namespace.new(:currencies, redis: $redis).set("INR", "92.82")
+        user.alive_user_compliance_info&.mark_deleted!
+        create(:user_compliance_info_empty, user:, country: "India")
+        Feature.activate_user(:local_payout_minimums, user)
+        expect(User.find(user.id).minimum_payout_amount_cents).to eq(100_00)
+      end
+
+      it "does not mark an unchanged $100 default as the seller's choice" do
+        put :update, params: { payout_threshold_cents: 100_00 }
+        expect(user.reload.payout_threshold_chosen_by_seller).to be_falsey
+      end
+
+      context "with a local payout minimum" do
+        before do
+          Redis::Namespace.new(:currencies, redis: $redis).set("INR", "92.82")
+          user.alive_user_compliance_info&.mark_deleted!
+          create(:user_compliance_info_empty, user:, country: "India")
+          Feature.activate_user(:local_payout_minimums, user)
+        end
+
+        it "preserves a chosen threshold when the exchange rate moves and the seller saves another setting" do
+          user.update!(payout_threshold_cents: 12_00, payout_threshold_chosen_by_seller: true)
+          rates = Redis::Namespace.new(:currencies, redis: $redis)
+          rates.set("INR", "80")
+          expect(User.find(user.id).minimum_payout_threshold_cents).to eq(12_00)
+
+          put :update, params: { payout_frequency: "daily" }
+
+          rates.set("INR", "92.82")
+          expect(user.reload.payout_frequency).to eq("daily")
+          expect(user.minimum_payout_amount_cents).to eq(12_00)
+        end
+
+        it "keeps the seller's threshold when local minimums turn off before an unrelated save" do
+          user.update!(payout_threshold_cents: 150_00, payout_threshold_chosen_by_seller: true)
+          Feature.deactivate_user(:local_payout_minimums, user)
+
+          put :update, params: { payout_frequency: "daily" }
+
+          expect(user.reload.payout_frequency).to eq("daily")
+          expect(user.minimum_payout_amount_cents).to eq(150_00)
+        end
+
+        it "refuses a threshold below it and names it in the seller's currency" do
+          put :update, params: { payout_threshold_cents: 9_99 }
+
+          expect(session[:inertia_errors][:base]).to include("Your payout threshold must be at least $10 (based on ₹1,000).")
+        end
+
+        it "keeps the seller on the minimum, not its USD value today, when they save it" do
+          put :update, params: { payout_threshold_cents: 10_00 }
+          expect(user.reload.json_data["payout_threshold_cents"]).to be_nil
+
+          Redis::Namespace.new(:currencies, redis: $redis).set("INR", "120")
+          expect(User.find(user.id).minimum_payout_amount_cents).to eq(8_00)
+        end
+
+        it "stores a higher threshold as the seller's choice, including exactly $100" do
+          put :update, params: { payout_threshold_cents: 100_00 }
+
+          expect(User.find(user.id).minimum_payout_amount_cents).to eq(100_00)
+        end
       end
 
       { "an array" => ["20000"], "a hash" => { "a" => "20000" } }.each do |label, value|

@@ -49,7 +49,7 @@ Explain the reasoning behind your changes, not just the change itself. Describe 
 - Include updates to any tests, especially end-to-end tests!
 - Boot the branch locally and include QA steps with local-app evidence; preview deploys are optional. Exception: PRs that only touch documentation or agent skill files have nothing to boot — the diff is the QA evidence.
 - End the PR checklist at QA. After merge, open a growth issue for a seller or buyer feature only if no existing issue covers it.
-- **Verification marker**: one `Verification: verified @ <head-sha> (ran: <command or flow>; saw: <what it printed or showed>)` line in the description, pinned to the head commit, so evidence gathered at one commit cannot vouch for the next. Docs- and agent-skill-only diffs write `Verification: exempt (<reason>) @ <head-sha>` instead. `.github/workflows/verification-readiness.yml` surfaces it as the `verification/ready` check (`bin/verification-marker-check`); the standard is `.agents/skills/verify-pr`.
+- **Verification marker**: one `Verification: verified @ <head-sha> (ran: <command or flow>; saw: <what it printed or showed>)` line in the description, pinned to the head commit, so evidence gathered at one commit cannot vouch for the next. Docs- and agent-skill-only diffs write `Verification: exempt (<reason>) @ <head-sha>` instead. `.github/workflows/verification-readiness.yml` surfaces it as the `verification/ready` check (`bin/verification-marker-check`): after a push it is pending while the marker names an earlier commit of the same pull request, and red once `ci/green` passes without an update; the standard is `.agents/skills/verify-pr`.
 
 ### PR description structure
 
@@ -92,7 +92,7 @@ AI-Prompt: Make the receipt preview stop restyling the product editor.
 AI-Prompt: Use an iframe, the way the cart recovery preview does.
 ```
 
-- **`AI-Model`** is the exact model id the tool reports (`claude-opus-5-5`, `gpt-5.4`), not a product name like "Claude" or "Cursor". Repeat the line if more than one model wrote the change.
+- **`AI-Model`** must match the exact ID that the tool reports, such as `claude-opus-5-5`, `gpt-6.3-astra` or `gpt-6-sol`. The check rejects product names such as `Claude` or `Cursor` and family names such as `gpt-6`. For Codex, copy `model` from the session file under `~/.codex/sessions`. Use one ID per line. Repeat the line if more than one model wrote the change.
 - **`AI-Provider`** is who served the model: `Anthropic`, `OpenAI`, `Amazon Bedrock`, `Google Vertex AI` and so on.
 - **`AI-Prompt`** is one line per prompt, in the order given, in the words that were used. Keep every line of the block within 72 characters and continue a long prompt on lines that start with a space: GitHub wraps the squash commit at 72 columns without that space, and git then reads no trailers. List the prompts that shaped the change; "yes" and "continue" can be left out.
 - A change no model touched says `AI-Model: none` and nothing else.

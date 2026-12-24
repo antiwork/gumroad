@@ -304,6 +304,8 @@ type PaymentsPageProps = {
   payouts_paused_by_user: boolean;
   payout_threshold_cents: number;
   minimum_payout_threshold_cents: number;
+  // Set when the minimum is defined in the seller's payout currency, such as "$10 (based on ₹1,000)".
+  formatted_minimum_payout_threshold?: string;
   payout_country_name: string | null;
   payout_frequency: PayoutFrequency;
   payout_frequency_daily_supported: boolean;
@@ -510,6 +512,15 @@ export default function PaymentsPage() {
       previousCountryRef.current = currentCountry;
     }
   }, [props.compliance_info.country, props.compliance_info.business_country]);
+
+  // A save can move the seller's minimum, such as a switch from bank to PayPal. Follow it unless they
+  // edited the field; otherwise the old minimum looks like their edit and the next save stores it.
+  const previousPayoutThresholdRef = React.useRef(props.payout_threshold_cents);
+  React.useEffect(() => {
+    if (form.data.payout_threshold_cents === previousPayoutThresholdRef.current)
+      form.setData("payout_threshold_cents", props.payout_threshold_cents);
+    previousPayoutThresholdRef.current = props.payout_threshold_cents;
+  }, [props.payout_threshold_cents]);
 
   // Sync showNewBankAccount when bank account details change (e.g., after successful save or country change)
   React.useEffect(() => {
@@ -1326,6 +1337,9 @@ export default function PaymentsPage() {
   const payoutThresholdBelowMinimum =
     form.data.payout_threshold_cents != null && form.data.payout_threshold_cents < props.minimum_payout_threshold_cents;
   const payoutThresholdError = payoutThresholdEdited && payoutThresholdBelowMinimum;
+  const formattedMinimumPayoutThreshold =
+    props.formatted_minimum_payout_threshold ??
+    formatPriceCentsWithCurrencySymbol("usd", props.minimum_payout_threshold_cents, { symbolFormat: "long" });
 
   // Sending the Connect email on an unrelated save would pin it as the payout address.
   const paypalEmailAddress = form.data.payment_address ?? props.paypal_connect_email;
@@ -1409,18 +1423,14 @@ export default function PaymentsPage() {
             : {}),
         },
         payouts_paused_by_user: data.payouts_paused_by_user,
-        // A stored threshold below a raised platform minimum makes the server reject every save, so
-        // raise the untouched value; an edited value never reaches here (validateForm refuses it).
-        payout_threshold_cents:
-          data.payout_threshold_cents != null &&
-          data.payout_threshold_cents === props.payout_threshold_cents &&
-          data.payout_threshold_cents < props.minimum_payout_threshold_cents
-            ? props.minimum_payout_threshold_cents
-            : data.payout_threshold_cents,
         payout_frequency: data.payout_frequency,
         disable_buyer_local_currency: data.disable_buyer_local_currency,
         disable_buyer_currency_rounding: data.disable_buyer_currency_rounding,
       };
+
+      // The minimum can move above a stored threshold. Submitting an untouched one would fail the save
+      // or replace the seller's choice.
+      if (payoutThresholdEdited) transformed.payout_threshold_cents = data.payout_threshold_cents;
 
       if (selectedPayoutMethod === "bank") {
         transformed.bank_account = data.bank_account;
@@ -1572,10 +1582,7 @@ export default function PaymentsPage() {
               <h2>Payout schedule</h2>
               <p>
                 Payouts will only happen on your chosen schedule once the minimum balance of{" "}
-                {formatPriceCentsWithCurrencySymbol("usd", props.minimum_payout_threshold_cents, {
-                  symbolFormat: "long",
-                })}{" "}
-                is reached.
+                {formattedMinimumPayoutThreshold} is reached.
               </p>
             </>
           }
@@ -1627,10 +1634,7 @@ export default function PaymentsPage() {
               />
               <FieldsetDescription>
                 The minimum payout threshold for {props.payout_country_name ?? "your country"} is{" "}
-                {formatPriceCentsWithCurrencySymbol("usd", props.minimum_payout_threshold_cents, {
-                  symbolFormat: "long",
-                })}
-                .
+                {formattedMinimumPayoutThreshold}.
                 {payoutThresholdBelowMinimum && !payoutThresholdEdited
                   ? " Until you enter a higher amount, your payouts use that minimum."
                   : null}
