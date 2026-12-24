@@ -13,6 +13,9 @@ class CreatorMailer < ApplicationMailer
     # A partner gets each product's result from the API. A seller's own import has only this email.
     @failed_products = @migration.self_serve? ? @migration.failed_products.first(PartnerMigration::REPORT_SIZE) : []
     @skipped_products = @migration.self_serve? ? @migration.head.skipped_products.to_a.first(PartnerMigration::REPORT_SIZE) : []
+    incomplete_products = @migration.self_serve? ? @migration.incomplete_products : []
+    @incomplete_products = incomplete_products.first(PartnerMigration::REPORT_SIZE)
+    @incomplete_products_hidden_count = incomplete_products.size - @incomplete_products.size
 
     mail to: recipient, subject: @subject
   end

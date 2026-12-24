@@ -8,6 +8,8 @@
 # limit is enforced while the body arrives, so an oversized file never fills the disk or memory.
 class PartnerMigration::RemoteFileTransfer
   class Error < StandardError; end
+  # The seller's key for the other service is gone or no longer works, so no file of the import can follow.
+  class SourceKeyError < Error; end
   # A response that can succeed later. It is not an Error, so the import job lets Sidekiq retry it.
   class TemporaryError < StandardError; end
 

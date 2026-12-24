@@ -13,6 +13,24 @@
       <% end %>
     </ul>
   <% end %>
+  <% if @incomplete_products.any? %>
+    <p>Imported, but something is missing:</p>
+    <ul>
+      <% @incomplete_products.each do |product| %>
+        <li>
+          <%= product["name"] %>
+          <ul>
+            <% product["reasons"].each do |reason| %>
+              <li><%= reason %></li>
+            <% end %>
+          </ul>
+        </li>
+      <% end %>
+      <% if @incomplete_products_hidden_count.to_i.positive? %>
+        <li>and <%= pluralize(@incomplete_products_hidden_count, "more product") %>. Check each draft before you publish it.</li>
+      <% end %>
+    </ul>
+  <% end %>
   <% if @skipped_products.any? %>
     <p>Skipped:</p>
     <ul>

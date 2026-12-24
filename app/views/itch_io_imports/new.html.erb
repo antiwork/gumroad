@@ -1,0 +1,19 @@
+<%= form_tag itch_io_import_path, method: :post, style: "display: contents" do %>
+  <% content_for :partner_migration_footer do %>
+    <%= button_tag "See your projects", class: partner_migration_button_class %>
+  <% end %>
+  <%= render layout: "partner_migrations/card", locals: { application: nil, title: "Move your itch.io projects to Gumroad" } do %>
+    <p>We copy each project's title, description, price (including pay what you want), cover, screenshots and files. They arrive as drafts. You pick the projects on the next page, and nothing is imported until you confirm the list.</p>
+    <label class="flex flex-col gap-2">
+      itch.io API key
+      <%= password_field_tag :itch_io_api_key, nil, required: true, autocomplete: "off", autofocus: true, aria: { describedby: "api-key-hint api-key-access", invalid: @error_message.present? }, class: "w-full rounded border bg-background p-3 #{@error_message.present? ? "border-danger" : "border-border"}" %>
+      <% if @error_message.present? %>
+        <div role="alert"><%= render "layouts/shared/flash/danger", message: @error_message %></div>
+      <% end %>
+      <small id="api-key-hint">Create one on itch.io under Settings, <%= link_to "API keys", "https://itch.io/user/settings/api-keys", target: "_blank", rel: "noopener noreferrer" %>, Generate new API key.</small>
+    </label>
+    <p id="api-key-access">itch.io has no read-only keys, so this key gives full access to your itch.io account. We only read with it. We keep it encrypted until the import ends, or for 7 days if you never confirm the import, then erase it. Delete the key on itch.io after that.</p>
+    <p>Files that cost extra on itch.io become a separate paid version. Files hosted outside itch.io cannot be copied. The project is still imported, and the email we send when the import ends lists those files.</p>
+    <p>Buyers, sales, reviews, community posts and devlogs are not imported.</p>
+  <% end %>
+<% end %>

@@ -67,6 +67,81 @@ describe PartnerMigrationImportJob do
     expect(migration.reload).to have_attributes(status: PartnerMigration::STATUS_COMPLETED, source_api_key: nil)
   end
 
+  describe "an itch.io import" do
+    let(:page_url) { "https://maker.itch.io/project-1" }
+    let(:migration) do
+      products, = PartnerMigration.normalize_products([{ external_product_id: "1", name: "Forest Pack", price: 0, customizable_price: true }])
+      PartnerMigration.create_self_serve!(oauth_application: PartnerMigration.itch_io_application, external_user_id: "55", products:, source_api_key: "itch-key").first.tap do
+        _1.claim!(seller, expected_code_digest: _1.code_digest)
+      end
+    end
+
+    before do
+      allow_any_instance_of(ItchIo::Api).to receive(:sleep)
+      stub_itch_io_account(games: [itch_io_game(1)])
+      stub_itch_io("/games/1/uploads", { uploads: [{ id: 1, filename: "forest.zip" }, { id: 2, filename: "extra.zip" }] })
+      stub_itch_io_download(1, "https://files.example.com/pack.zip")
+      stub_itch_io_download(2, "https://files.example.com/extended.zip")
+      remote_files[page_url] = ["text/html", itch_io_page(1, cover: "https://files.example.com/cover.png", screenshots: ["https://files.example.com/wide.png"], uploads: { "forest.zip" => nil, "extra.zip" => "$4.99 USD" })]
+    end
+
+    it "makes a draft with the page's text and images, and a version for the files that cost extra" do
+      described_class.new.perform(migration.id)
+
+      product = seller.links.sole
+      expect(product).to have_attributes(name: "Forest Pack", description: "<p>Full text</p>", price_cents: 0, customizable_price: true, draft: true, purchase_disabled_at: be_present)
+      expect(product.asset_previews.alive.count).to eq(2)
+      expect(product.variant_categories.sole.variants.map { [_1.name, _1.price_difference_cents, _1.product_files.map(&:name_displayable)] }).to eq([["Standard", 0, ["forest"]], ["With extra", 499, ["forest", "extra"]]])
+      expect(migration.reload).to have_attributes(status: PartnerMigration::STATUS_COMPLETED, source_api_key: nil, incomplete_products: [])
+    end
+
+    it "imports a project without the file and the image that cannot be downloaded, and says so" do
+      remote_files.delete("https://files.example.com/extended.zip")
+      remote_files.delete("https://files.example.com/wide.png")
+
+      described_class.new.perform(migration.id)
+
+      expect(seller.links.sole.product_files.alive.map(&:name_displayable)).to eq(["forest"])
+      expect(seller.links.sole.variant_categories.sole.variants.map { _1.product_files.size }).to eq([1, 1])
+      expect(migration.reload.status).to eq(PartnerMigration::STATUS_COMPLETED)
+      expect(migration.incomplete_products).to eq([{ "name" => "Forest Pack", "reasons" => ['We could not download "extra" (The file download failed with HTTP 404). Add it to the draft yourself.', "1 image was not copied."] }])
+    end
+
+    it "imports a project with no file that can be downloaded" do
+      remote_files.delete("https://files.example.com/pack.zip")
+      remote_files.delete("https://files.example.com/extended.zip")
+
+      described_class.new.perform(migration.id)
+
+      expect(seller.links.sole.product_files).to be_empty
+      expect(migration.reload.incomplete_products.sole["reasons"].size).to eq(2)
+    end
+
+    it "fails the project, so the seller can run it again, when the key stops working" do
+      stub_itch_io("/uploads/2/download", { errors: ["invalid key"] }, status: 403)
+
+      described_class.new.perform(migration.id)
+
+      expect(seller.links).to be_empty
+      expect(migration.reload.failed_products.sole["reason"]).to include("no longer accepts the API key")
+    end
+
+    it "keeps the project for the retry when itch.io is down" do
+      stub_itch_io("/uploads/1/download", "", status: 503)
+
+      expect { described_class.new.perform(migration.id) }.to raise_error(PartnerMigration::RemoteFileTransfer::TemporaryError)
+      expect(migration.reload).to have_attributes(status: PartnerMigration::STATUS_CLAIMED, results: nil, source_api_key: "itch-key")
+    end
+
+    it "keeps what was missing when the job stopped during the images" do
+      migration.update!(results: { "0" => { "product_id" => "abc", "media_pending" => true, "notes" => ["Missing file."] } })
+
+      described_class.new.perform(migration.id)
+
+      expect(migration.reload.incomplete_products.sole["reasons"]).to eq(["Missing file.", "The import stopped while we copied the images. Check them in the draft."])
+    end
+  end
+
   it "imports each product as a draft with its variants, files, cover, and thumbnail" do
     migration = create_claimed_migration([product_attributes])
 

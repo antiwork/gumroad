@@ -54,10 +54,13 @@ class PartnerMigration < ApplicationRecord
   class PartError < StandardError; end
   class AccountSetupError < StandardError; end
 
-  # The application that stands for the sellers who import their own Lemon Squeezy account (see
-  # LemonSqueezy::Import). It is not a partner, so no token of it can call the partner API.
   REPORT_SIZE = 50
+
+  # The applications that stand for the sellers who import their own account from another platform (see
+  # LemonSqueezy::Import and ItchIo::Import). They are not partners, so no token of them can call the partner API.
   LEMON_SQUEEZY_APPLICATION_UID = "lemon-squeezy-self-serve-import"
+  ITCH_IO_APPLICATION_UID = "itch-io-self-serve-import"
+  SELF_SERVE_APPLICATION_NAMES = { LEMON_SQUEEZY_APPLICATION_UID => "Lemon Squeezy", ITCH_IO_APPLICATION_UID => "itch.io" }.freeze
 
   INVALID_LINK_MESSAGE = "This link is invalid or expired."
   ALREADY_EXPORTED_REASON = "Already in an earlier import."
@@ -67,7 +70,7 @@ class PartnerMigration < ApplicationRecord
   belongs_to :oauth_application
   belongs_to :user, optional: true
 
-  # A Lemon Squeezy key can do everything in the seller's account, so it is stored encrypted, on part 1,
+  # A self-serve import's key can do everything in the seller's account, so it is stored encrypted, on part 1,
   # and only until the import ends.
   encrypts :source_api_key
   after_commit :erase_source_api_key, on: :update, if: -> { [STATUS_COMPLETED, STATUS_FAILED].include?(status) }
@@ -190,13 +193,35 @@ class PartnerMigration < ApplicationRecord
     migrations.pluck(Arel.sql("JSON_EXTRACT(products, '$[*].external_product_id')")).flat_map { Array(_1.is_a?(String) ? JSON.parse(_1) : _1) }
   end
 
-  def self.lemon_squeezy_application
+  def self.lemon_squeezy_application = self_serve_application(LEMON_SQUEEZY_APPLICATION_UID)
+  def self.itch_io_application = self_serve_application(ITCH_IO_APPLICATION_UID)
+
+  def self.self_serve_application(uid)
     # Without validation, because it has no owner. It has no scopes and nobody knows its secret, so
     # it cannot call the API: it only names the source of these imports.
-    OauthApplication.find_by(uid: LEMON_SQUEEZY_APPLICATION_UID) ||
-      OauthApplication.new(uid: LEMON_SQUEEZY_APPLICATION_UID, secret: SecureRandom.hex(32), name: "Lemon Squeezy", redirect_uri: "urn:ietf:wg:oauth:2.0:oob", confidential: true).tap { _1.save!(validate: false) }
+    OauthApplication.find_by(uid:) ||
+      OauthApplication.new(uid:, secret: SecureRandom.hex(32), name: SELF_SERVE_APPLICATION_NAMES.fetch(uid), redirect_uri: "urn:ietf:wg:oauth:2.0:oob", confidential: true).tap { _1.save!(validate: false) }
   rescue ActiveRecord::RecordNotUnique
-    OauthApplication.find_by!(uid: LEMON_SQUEEZY_APPLICATION_UID)
+    OauthApplication.find_by!(uid:)
+  end
+
+  # Stores a catalog that the seller's own API key gave, in as many parts as it needs. The key stays on
+  # part 1 only while a part waits or runs. Returns part 1 and the code that opens its confirmation page.
+  def self.create_self_serve!(oauth_application:, external_user_id:, products:, source_api_key:, batch: 1, skipped_products: nil)
+    parts = products.each_slice(MAX_PRODUCTS).to_a
+    # One transaction, so a job that a retry queues waits for the key that it reads.
+    transaction do
+      head = code = nil
+      parts.each.with_index(1) do |part_products, part|
+        # Each call replaces the code of part 1, so the last one opens the page.
+        migration, code = create_for!(oauth_application:, external_user_id:, products: part_products, batch:, part:, total_parts: parts.size, new_link: true)
+        head = migration if part == 1
+      end
+      head.reload
+      running = head.parts.where(status: [STATUS_PENDING, STATUS_CLAIMED]).exists?
+      head.update!(source_api_key: running ? source_api_key : nil, skipped_products:)
+      [head, code]
+    end
   end
 
   # A pending import that its seller never confirmed keeps the key until the link expires.
@@ -431,7 +456,7 @@ class PartnerMigration < ApplicationRecord
   rescue URI::InvalidURIError
     false
   end
-  private_class_method :skip_products_in_other_batches, :external_product_ids, :catalog_identity, :normalize_product, :normalize_files, :normalize_variant_categories, :string?, :unique_tag_names, :tag_error, :https_url?
+  private_class_method :skip_products_in_other_batches, :external_product_ids, :catalog_identity, :normalize_files, :normalize_variant_categories, :string?, :unique_tag_names, :tag_error
 
   def pending? = status == STATUS_PENDING
   def expired?(at = Time.current) = expires_at <= at
@@ -474,25 +499,14 @@ class PartnerMigration < ApplicationRecord
   end
 
   # The seller started this import with their own key. No partner sends the catalog again.
-  def self_serve? = oauth_application.uid == LEMON_SQUEEZY_APPLICATION_UID
+  def self_serve? = SELF_SERVE_APPLICATION_NAMES.key?(oauth_application.uid)
 
-  # For ProductImporter. A Lemon Squeezy download link expires after an hour, so the catalog stores each
-  # file's API address, and this asks for the link and the filename just before the download.
-  def file_source
-    return unless self_serve?
-
-    api_key = head.source_api_key
-    lambda do |url|
-      raise RemoteFileTransfer::Error, "The Lemon Squeezy API key is no longer stored. Start the import again." if api_key.blank?
-
-      file = LemonSqueezy::Api.new(api_key).file(url)
-      raise RemoteFileTransfer::Error, "Lemon Squeezy gave no download link for this file." if file[:url].blank?
-
-      file
-    rescue LemonSqueezy::Api::TemporaryError => e
-      raise RemoteFileTransfer::TemporaryError, e.message
-    rescue LemonSqueezy::Api::Error => e
-      raise RemoteFileTransfer::Error, e.message
+  # What a self-serve import asks the other service for while it runs. Nil for a partner, whose catalog
+  # already holds everything. Read it once per job, because a source can keep what it fetched.
+  def source
+    case oauth_application.uid
+    when LEMON_SQUEEZY_APPLICATION_UID then LemonSqueezy::Source.new(head.source_api_key)
+    when ITCH_IO_APPLICATION_UID then ItchIo::Source.new(head.source_api_key)
     end
   end
 
@@ -623,7 +637,7 @@ class PartnerMigration < ApplicationRecord
             # An earlier export can retry before the seller confirms this one.
             reserved = self.class.reserved_product_ids(earlier)
             if parts.any? { |part| part.products.any? { reserved.include?(_1["external_product_id"]) } }
-              raise ClaimError, "An earlier import now includes products in this list. Ask #{oauth_application.name} to send a new link for any remaining products."
+              raise ClaimError, "An earlier import now includes products in this list. #{self_serve? ? "Start the import again" : "Ask #{oauth_application.name} to send a new link"} for any remaining products."
             end
           end
           link_partner_seller!(claimer)
@@ -713,6 +727,13 @@ class PartnerMigration < ApplicationRecord
   def failed_products
     parts.flat_map do |part|
       part.results.to_h.filter_map { |index, result| { "name" => part.products[index.to_i]["name"], "reason" => result["error"] } if result["error"].present? }
+    end
+  end
+
+  # The products of every part that imported without something, such as a file, each with what is missing.
+  def incomplete_products
+    parts.flat_map do |part|
+      part.results.to_h.filter_map { |index, result| { "name" => part.products[index.to_i]["name"], "reasons" => result["notes"] } if result["product_id"].present? && result["notes"].present? }
     end
   end
 

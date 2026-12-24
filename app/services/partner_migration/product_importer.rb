@@ -16,14 +16,19 @@ class PartnerMigration::ProductImporter
   ].freeze
 
   # `heartbeat` runs around each remote transfer, so the caller can record that the import is alive.
-  # `file_source` turns a stored file URL into { url:, filename: } just before the download, for a
-  # source whose download links expire (see PartnerMigration#file_source).
-  def initialize(seller:, attributes:, heartbeat: -> { }, file_source: nil)
+  # `source` is the service that a seller imports from with their own key (see PartnerMigration#source).
+  # It turns a stored file URL into { url:, filename: } just before the download, because its links
+  # expire, and decides whether a file that cannot be downloaded fails the product or becomes a note.
+  def initialize(seller:, attributes:, heartbeat: -> { }, source: nil)
     @seller = seller
     @attributes = attributes
     @heartbeat = heartbeat
-    @file_source = file_source
+    @source = source
+    @notes = attributes["notes"].to_a.dup
   end
+
+  # What the product misses, in sentences for the seller.
+  attr_reader :notes
 
   # Raises the same error that create_product! would, for the validations that read only the
   # attributes. A product can have files of many GB, so this runs before download_files. The account
@@ -38,11 +43,18 @@ class PartnerMigration::ProductImporter
   # Returns the S3 URLs of unique_files, in order. On an error, deletes the files it uploaded.
   def download_files
     @uploaded_urls = []
-    unique_files.each do |file|
+    unique_files.dup.each do |file|
       heartbeat.call
-      source = file_source ? file_source.call(file["url"]) : { url: file["url"] }
-      @uploaded_urls << PartnerMigration::RemoteFileTransfer.new(seller:, **source).perform
+      link = source ? source.file(file["url"]) : { url: file["url"] }
+      @uploaded_urls << PartnerMigration::RemoteFileTransfer.new(seller:, **link).perform
       heartbeat.call
+    rescue SsrfFilter::UnresolvedHostname
+      # A DNS lookup can fail for a moment, so the job tries again.
+      raise
+    rescue PartnerMigration::RemoteFileTransfer::Error, SsrfFilter::Error, URI::InvalidURIError => e
+      raise if !source&.partial_products? || e.is_a?(PartnerMigration::RemoteFileTransfer::SourceKeyError)
+
+      skip_file(file, e)
     end
     @uploaded_urls
   rescue StandardError
@@ -78,11 +90,13 @@ class PartnerMigration::ProductImporter
 
   # Returns warnings for the covers and thumbnail that were not imported.
   def attach_media(product)
-    attach_covers(product) + attach_thumbnail(product)
+    warnings = attach_covers(product) + attach_thumbnail(product)
+    notes << "#{warnings.one? ? "1 image was" : "#{warnings.size} images were"} not copied." if warnings.any? && source&.partial_products?
+    warnings
   end
 
   private
-    attr_reader :seller, :attributes, :heartbeat, :file_source
+    attr_reader :seller, :attributes, :heartbeat, :source
 
     # Both validate_product! and create_product! build the product here, so the check reads the
     # attributes that save! validates.
@@ -112,6 +126,19 @@ class PartnerMigration::ProductImporter
     # downloads once.
     def unique_files
       @unique_files ||= (attributes["files"] + variant_attributes_list.flat_map { _1["files"].to_a }).uniq { _1["url"] }
+    end
+
+    # Leaves the file out of the product and its variants, so unique_files stays in step with the uploads.
+    def skip_file(file, error)
+      notes << "We could not download \"#{file["display_name"].presence || "a file"}\" (#{error.message.delete_suffix(".")}). Add it to the draft yourself."
+      keep = ->(files) { files&.reject { _1["url"] == file["url"] } }
+      @attributes = attributes.merge(
+        "files" => keep.call(attributes["files"]),
+        "variant_categories" => attributes["variant_categories"].map do |category|
+          category.merge("variants" => category["variants"].map { |variant| variant.key?("files") ? variant.merge("files" => keep.call(variant["files"])) : variant })
+        end,
+      )
+      @unique_files = nil
     end
 
     # Returns [variant, its attributes] pairs.

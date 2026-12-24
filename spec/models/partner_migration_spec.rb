@@ -1032,27 +1032,27 @@ describe PartnerMigration do
       expect { described_class.erase_expired_source_api_keys }.not_to change { migration.reload.source_api_key }
     end
 
-    describe "#file_source" do
+    describe "#source" do
       it "asks Lemon Squeezy for the download link and the filename of a stored file" do
         stub_request(:get, file_url).with(headers: { "Authorization" => "Bearer ls-key" })
           .to_return(lemon_squeezy_response(data: { id: "1001", attributes: { name: "icons.zip", download_url: "https://files.example.com/signed" } }))
 
-        expect(start_import.file_source.call(file_url)).to eq(url: "https://files.example.com/signed", filename: "icons.zip")
+        expect(start_import.source.file(file_url)).to eq(url: "https://files.example.com/signed", filename: "icons.zip")
       end
 
       it "fails the product when the key is gone or the file is" do
         migration = start_import
         stub_request(:get, file_url).to_return(lemon_squeezy_response({}, status: 404))
-        expect { migration.file_source.call(file_url) }.to raise_error(PartnerMigration::RemoteFileTransfer::Error, "Lemon Squeezy no longer has this item.")
+        expect { migration.source.file(file_url) }.to raise_error(PartnerMigration::RemoteFileTransfer::Error, "Lemon Squeezy no longer has this item.")
 
         migration.update!(source_api_key: nil)
-        expect { migration.file_source.call(file_url) }.to raise_error(PartnerMigration::RemoteFileTransfer::Error, /no longer stored/)
+        expect { migration.source.file(file_url) }.to raise_error(PartnerMigration::RemoteFileTransfer::Error, /no longer stored/)
       end
 
       it "lets the job retry when Lemon Squeezy limits the rate" do
         stub_request(:get, file_url).to_return(lemon_squeezy_response({}, status: 429))
 
-        expect { start_import.file_source.call(file_url) }.to raise_error(PartnerMigration::RemoteFileTransfer::TemporaryError)
+        expect { start_import.source.file(file_url) }.to raise_error(PartnerMigration::RemoteFileTransfer::TemporaryError)
       end
 
       it "is nil for a partner's import, whose file URLs are the downloads" do
@@ -1060,7 +1060,7 @@ describe PartnerMigration do
         products, = described_class.normalize_products([{ external_product_id: "a", name: "A", price: 500 }])
         migration, = described_class.create_for!(oauth_application: partner, external_user_id: "ext-9", products:)
 
-        expect(migration.file_source).to be_nil
+        expect(migration.source).to be_nil
       end
     end
 
