@@ -1515,6 +1515,14 @@ describe CustomerMailer do
       expect(document.to_html).to include("@media (prefers-color-scheme: dark)", "wordmark-dark")
     end
 
+    it "sets no pure white background in the dark variant, which Apple Mail would darken under black text" do
+      document = Nokogiri::HTML(CustomerMailer.receipt(nil, charge.id).html_body.decoded)
+      dark_styles = document.css("style").map(&:text).find { _1.include?("prefers-color-scheme: dark") }
+
+      expect(dark_styles).to include(".button.primary { background-color: #fffffe !important;")
+      expect(dark_styles).not_to match(/background(-color)?:\s*(#fff(fff)?\b|white\b)/i)
+    end
+
     it "sets the page colour its black text sits on and asks clients to keep it light" do
       Feature.activate_user(:graphics_light_receipt, seller)
       document = Nokogiri::HTML(CustomerMailer.receipt(nil, charge.id).html_body.decoded)
