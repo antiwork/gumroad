@@ -31,6 +31,36 @@ describe PartnerMigrationNotificationJob do
     expect(body).not_to include("Icon Pack:")
   end
 
+  it "says what an imported project lacks, and stops after the first products" do
+    stub_const("PartnerMigration::REPORT_SIZE", 1)
+    products, = PartnerMigration.normalize_products([{ external_product_id: "1", name: "Forest Pack", price: 0 }, { external_product_id: "2", name: "City Pack", price: 0 }])
+    own, = PartnerMigration.create_for!(oauth_application: PartnerMigration.itch_io_application, external_user_id: "77", products:)
+    own.claim!(seller, expected_code_digest: own.code_digest)
+    notes = ["The file \"trees.zip\" could not be downloaded."]
+    own.update!(status: PartnerMigration::STATUS_COMPLETED, completed_at: Time.current, results: { "0" => { "product_id" => "forest", "notes" => notes }, "1" => { "product_id" => "city", "notes" => notes } })
+
+    described_class.new.perform(own.id)
+
+    text = Nokogiri::HTML(ActionMailer::Base.deliveries.sole.html_part.decoded).text.squish
+    expect(text).to include("Your products from itch.io are on Gumroad as drafts.")
+    expect(text).to include("Forest Pack The file \"trees.zip\" could not be downloaded.")
+    expect(text).to include("and 1 more product.")
+    expect(text).not_to include("City Pack")
+  end
+
+  it "says a reason that many projects share once, and tells the seller to delete the key" do
+    products, = PartnerMigration.normalize_products([{ external_product_id: "1", name: "Forest Pack", price: 0 }, { external_product_id: "2", name: "City Pack", price: 0 }])
+    own, = PartnerMigration.create_for!(oauth_application: PartnerMigration.itch_io_application, external_user_id: "78", products:)
+    own.claim!(seller, expected_code_digest: own.code_digest)
+    own.update!(status: PartnerMigration::STATUS_COMPLETED, completed_at: Time.current, results: { "0" => { "product_id" => "forest", "notes" => ["No page.", "No trees."] }, "1" => { "product_id" => "city", "notes" => ["No page."] } })
+
+    described_class.new.perform(own.id)
+
+    text = Nokogiri::HTML(ActionMailer::Base.deliveries.sole.html_part.decoded).text.squish
+    expect(text).to include("No page. Forest Pack City Pack Forest Pack No trees.")
+    expect(text).to include("You can now delete the itch.io API key that you made for this import.")
+  end
+
   it "sends one email for a catalog in parts, once every part finished" do
     export = ->(part, name) do
       products, = PartnerMigration.normalize_products([{ external_product_id: name, name:, price: 500 }])

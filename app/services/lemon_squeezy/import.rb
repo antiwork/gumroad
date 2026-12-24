@@ -25,23 +25,10 @@ class LemonSqueezy::Import
       raise Error, test_mode_only ? "This is a test mode key. Create a live mode API key in Lemon Squeezy." : NOTHING_TO_IMPORT_MESSAGE
     end
 
-    parts = products.each_slice(PartnerMigration::MAX_PRODUCTS).to_a
-    raise Error, "This catalog has more than #{PartnerMigration::MAX_PRODUCTS * PartnerMigration::MAX_PARTS} products. Contact Gumroad support to import it." if parts.size > PartnerMigration::MAX_PARTS
+    max_products = PartnerMigration::MAX_PRODUCTS * PartnerMigration::MAX_PARTS
+    raise Error, "This catalog has more than #{max_products} products. Contact Gumroad support to import it." if products.size > max_products
 
-    application = PartnerMigration.lemon_squeezy_application
-    # One transaction, so a job that a retry queues waits for the key that it reads.
-    PartnerMigration.transaction do
-      head = code = nil
-      parts.each.with_index(1) do |part_products, part|
-        # Each call replaces the code of part 1, so the last one opens the page.
-        migration, code = PartnerMigration.create_for!(oauth_application: application, external_user_id: catalog.external_user_id, products: part_products, part:, total_parts: parts.size, new_link: true)
-        head = migration if part == 1
-      end
-      head.reload
-      running = head.parts.where(status: [PartnerMigration::STATUS_PENDING, PartnerMigration::STATUS_CLAIMED]).exists?
-      head.update!(source_api_key: running ? api_key.to_s.strip : nil, skipped_products: skipped.presence)
-      [head, code]
-    end
+    PartnerMigration.create_self_serve!(oauth_application: PartnerMigration.lemon_squeezy_application, external_user_id: catalog.external_user_id, products:, source_api_key: api_key.to_s.strip, skipped_products: skipped.presence)
   rescue PartnerMigration::CatalogConflict
     raise Error, "You already imported this Lemon Squeezy account, and its products have changed since then. Importing the changes is not supported yet."
   end

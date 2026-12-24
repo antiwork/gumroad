@@ -73,16 +73,17 @@ class PartnerMigrationImportJob
       # An error that a retry may fix does not hold back the products after it. The job imports them,
       # then raises the first such error, so the Sidekiq retry imports only the products left.
       retry_error = nil
+      source = migration.source
       migration.products.each_with_index do |attributes, index|
         result = migration.results&.dig(index.to_s)
         if result.nil?
           raise AccountInactive unless account_active?(migration)
 
-          import_product(migration, index, attributes)
+          import_product(migration, index, attributes, source)
         elsif result["media_pending"]
           # A previous attempt stopped after it created the product. Retrying the media could add
           # the same covers twice, so report it instead.
-          record_result(migration, index, { "product_id" => result["product_id"], "warnings" => ["The import stopped before the covers and thumbnail were added."] }, only_while_media_pending: true)
+          record_result(migration, index, { "product_id" => result["product_id"], "warnings" => ["The import stopped before the covers and thumbnail were added."], "notes" => stopped_notes(result, source) }.compact, only_while_media_pending: true)
         end
       rescue AccountInactive
         return stop_for_inactive_account(migration)
@@ -138,9 +139,10 @@ class PartnerMigrationImportJob
       end
     end
 
-    def import_product(migration, index, attributes)
-      importer = PartnerMigration::ProductImporter.new(seller: migration.user, attributes:, heartbeat: -> { migration.touch }, file_source: migration.file_source)
+    def import_product(migration, index, attributes, source)
       migration.touch
+      attributes = source.complete(attributes) if source
+      importer = PartnerMigration::ProductImporter.new(seller: migration.user, attributes:, heartbeat: -> { migration.touch }, source:)
       # A retry sends the same product again, so a product that only the attributes reject must fail
       # before a download that can transfer many GB.
       importer.validate_product!
@@ -159,7 +161,7 @@ class PartnerMigrationImportJob
             next
           end
 
-          importer.create_product!(file_urls).tap { record_result(migration, index, { "product_id" => _1.external_id, "media_pending" => true }) }
+          importer.create_product!(file_urls).tap { record_result(migration, index, { "product_id" => _1.external_id, "media_pending" => true, "notes" => importer.notes.presence }.compact) }
         end
       rescue StandardError
         # An after_commit callback can raise after the product is saved. Its files must stay.
@@ -170,7 +172,7 @@ class PartnerMigrationImportJob
       return if product.nil?
 
       warnings = importer.attach_media(product)
-      record_result(migration, index, { "product_id" => product.external_id, "warnings" => warnings.presence }.compact)
+      record_result(migration, index, { "product_id" => product.external_id, "warnings" => warnings.presence, "notes" => importer.notes.presence }.compact)
     rescue SsrfFilter::UnresolvedHostname
       # A DNS lookup can fail for a moment, so Sidekiq retries it.
       raise
@@ -179,6 +181,12 @@ class PartnerMigrationImportJob
       raise if product_recorded?(migration, index)
 
       record_result(migration, index, { "error" => e.message })
+    end
+
+    def stopped_notes(result, source)
+      return result["notes"] unless source&.partial_products?
+
+      [*result["notes"], "The import stopped while we copied the images. Check them in the draft."]
     end
 
     def product_recorded?(migration, index)

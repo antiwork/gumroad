@@ -727,6 +727,48 @@ describe "Rack::Attack throttle", type: :request do
     end
   end
 
+  describe "itch.io import throttle" do
+    before { reset_rack_attack! }
+    after { reset_rack_attack! }
+
+    let(:request_for) do
+      lambda do |user, path, method = "POST"|
+        env = Rack::MockRequest.env_for(path, method:, input: "", "HTTP_CF_CONNECTING_IP" => "203.0.113.82")
+        env["warden"] = double(user:)
+        Rack::Attack::Request.new(env)
+      end
+    end
+
+    it "shares one bucket for a seller across the requests that read itch.io, and none with another seller" do
+      seller = create(:user)
+      requests = [["/imports/itch-io", "POST"], ["/imports/itch-io/projects", "GET"], ["/imports/itch-io/projects", "POST"]]
+
+      travel_to(Time.current) do
+        10.times do |i|
+          request = request_for.call(seller, *requests[i % 3])
+
+          expect(Rack::Attack.configuration.throttled?(request)).to be(false), "request #{i + 1} unexpectedly throttled"
+        end
+
+        requests.each { expect(Rack::Attack.configuration.throttled?(request_for.call(seller, *_1))).to be(true) }
+        expect(Rack::Attack.configuration.throttled?(request_for.call(create(:user), "/imports/itch-io"))).to be(false)
+      end
+    end
+
+    it "does not count the key form, a logged-out visitor or another import" do
+      seller = create(:user)
+
+      travel_to(Time.current) do
+        12.times do
+          expect(Rack::Attack.configuration.throttled?(request_for.call(seller, "/imports/itch-io", "GET"))).to be(false)
+          expect(Rack::Attack.configuration.throttled?(request_for.call(nil, "/imports/itch-io"))).to be(false)
+          expect(Rack::Attack.configuration.throttled?(request_for.call(seller, "/imports/lemon-squeezy"))).to be(false)
+        end
+        expect(Rack::Attack.configuration.throttled?(request_for.call(seller, "/imports/itch-io"))).to be(false)
+      end
+    end
+  end
+
   describe "GET /api/mobile/url_redirects/download throttle" do
     before { reset_rack_attack! }
     after { reset_rack_attack! }

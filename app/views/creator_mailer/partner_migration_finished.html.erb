@@ -13,6 +13,36 @@
       <% end %>
     </ul>
   <% end %>
+  <% if @incomplete_products.any? %>
+    <p>Check these drafts before you publish them:</p>
+    <ul>
+      <% @shared_reasons.each do |reason, names| %>
+        <li>
+          <%= reason %>
+          <ul>
+            <% names.each do |name| %>
+              <li><%= name %></li>
+            <% end %>
+          </ul>
+        </li>
+      <% end %>
+      <% @incomplete_products.each do |product| %>
+        <% own_reasons = product["reasons"] - @shared_reasons.keys %>
+        <% next if own_reasons.empty? %>
+        <li>
+          <%= product["name"] %>
+          <ul>
+            <% own_reasons.each do |reason| %>
+              <li><%= reason %></li>
+            <% end %>
+          </ul>
+        </li>
+      <% end %>
+      <% if @incomplete_products_hidden_count.to_i.positive? %>
+        <li>and <%= pluralize(@incomplete_products_hidden_count, "more product") %>.</li>
+      <% end %>
+    </ul>
+  <% end %>
   <% if @skipped_products.any? %>
     <p>Skipped:</p>
     <ul>
@@ -20,6 +50,9 @@
         <li><%= product["name"] %>: <%= product["reason"] %></li>
       <% end %>
     </ul>
+  <% end %>
+  <% if @migration.self_serve? && !@failed %>
+    <p>You can now delete the <%= @migration.oauth_application.name %> API key that you made for this import.</p>
   <% end %>
   <% if @migration.account_setup_open? %>
     <p>To see them, first set your password with the link in the email "Your Gumroad account is ready".</p>

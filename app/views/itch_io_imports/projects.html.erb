@@ -1,0 +1,208 @@
+<%# Works without JavaScript: every row is a plain checkbox in the form, and the controls that need JavaScript start hidden. %>
+<% available, unavailable = @projects.partition { _1.unavailable_reason.blank? } %>
+<% checkbox_class = "peer size-[calc(1lh+0.125rem)] shrink-0 cursor-pointer appearance-none rounded-[min(var(--radius-lg),calc(var(--radius)*2))] border border-border bg-background text-base leading-snug checked:bg-accent-with-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indicator" %>
+<% text_button_class = "min-h-11 cursor-pointer border-0 bg-transparent px-0 py-2 font-[inherit] text-base text-current underline" %>
+<% thumbnail_class = "h-12 w-15 shrink-0 rounded border border-border bg-active-bg object-cover" %>
+<%= form_tag itch_io_import_projects_path, method: :post, style: "display: contents", data: { itch_picker: true } do %>
+  <% content_for :partner_migration_footer do %>
+    <% if available.any? %>
+      <%= button_tag class: partner_migration_button_class, data: { submit: true } do %>
+        <span data-submit-label>Continue</span>
+      <% end %>
+      <small>You confirm the list on the next page. Nothing is imported until then.</small>
+    <% else %>
+      <%= link_to "Use another API key", itch_io_import_path, class: partner_migration_button_class %>
+    <% end %>
+  <% end %>
+  <%= render layout: "partner_migrations/card", locals: { application: nil, title: "Pick the projects to import", width_class: "max-w-2xl", sticky_footer: available.any? } do %>
+    <% if @error_message.present? %>
+      <div role="alert"><%= render "layouts/shared/flash/danger", message: @error_message %></div>
+    <% end %>
+    <% if available.empty? %>
+      <p>None of the projects on this itch.io account can be imported.</p>
+    <% else %>
+      <p>They arrive as drafts. Buyers, sales and reviews are not imported.</p>
+      <% if available.many? %>
+        <%# Stays on screen while the list scrolls. Shown by the script below. %>
+        <div hidden data-toolbar class="sticky top-0 z-10 -mx-4 w-[calc(100%+2rem)] max-w-none border-b border-border bg-background px-4 py-2">
+          <div class="flex flex-col gap-1">
+            <% if available.size >= 8 %>
+              <label class="flex flex-col gap-2">
+                <span class="sr-only">Filter projects by name</span>
+                <input type="search" data-filter placeholder="Filter by name" autocomplete="off" spellcheck="false" aria-describedby="filter-status" class="w-full rounded border border-border bg-background p-3 font-[inherit] text-base text-current focus:outline-2 focus:outline-offset-0 focus:outline-indicator">
+              </label>
+            <% end %>
+            <div class="flex flex-wrap items-center justify-between gap-x-4">
+              <strong data-count role="status" class="font-bold"></strong>
+              <span class="flex gap-x-4">
+                <button type="button" data-select class="<%= text_button_class %>">Select all</button>
+                <button type="button" data-clear class="<%= text_button_class %>">Clear all</button>
+              </span>
+            </div>
+            <div hidden data-filter-status-row>
+              <small id="filter-status" data-filter-status role="status" class="block pb-2 text-muted"></small>
+            </div>
+          </div>
+        </div>
+      <% end %>
+      <fieldset>
+        <legend class="sr-only">Projects to import</legend>
+        <ul data-list class="m-0 list-none rounded border-x border-b border-border pl-0">
+          <% available.each do |project| %>
+            <li data-row data-name="<%= project.name.to_s.downcase %>" class="border-t border-border [contain-intrinsic-size:auto_4.25rem] [content-visibility:auto]">
+              <label class="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 hover:bg-active-bg">
+                <span class="relative inline-flex shrink-0 items-center justify-center">
+                  <%= check_box_tag "project_ids[]", project.id, project.selected, id: "project-#{project.id}", class: checkbox_class %>
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" class="pointer-events-none absolute hidden size-5 text-accent-foreground peer-checked:block"><path d="m10 15.59-3.29-3.3-1.42 1.42 4.71 4.7 9.71-9.7-1.42-1.42z"/></svg>
+                </span>
+                <% if project.cover_url.present? %>
+                  <img src="<%= project.cover_url %>" alt="" width="315" height="250" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="<%= thumbnail_class %>">
+                <% else %>
+                  <span aria-hidden="true" class="<%= thumbnail_class %>"></span>
+                <% end %>
+                <span class="flex min-w-0 flex-1 flex-col">
+                  <span class="line-clamp-2" title="<%= project.name %>"><%= project.name %></span>
+                  <small class="text-muted"><%= project.price_label %><%= " · Draft on itch.io" unless project.published %></small>
+                </span>
+              </label>
+            </li>
+          <% end %>
+        </ul>
+        <div hidden data-empty>
+          <div class="flex flex-wrap items-center gap-x-2">
+            <span>No project has that name.</span>
+            <button type="button" data-reset class="<%= text_button_class %>">Show all</button>
+          </div>
+        </div>
+      </fieldset>
+    <% end %>
+    <% if unavailable.any? %>
+      <details <%= "open" if unavailable.size <= 5 || available.empty? %>>
+        <summary class="min-h-11 cursor-pointer py-2"><%= unavailable.one? ? "1 project cannot be selected" : "#{number_with_delimiter(unavailable.size)} projects cannot be selected" %></summary>
+        <ul class="m-0 list-none rounded border-x border-b border-border pl-0">
+          <% unavailable.each do |project| %>
+            <li class="flex items-center gap-3 border-t border-border px-3 py-2 [contain-intrinsic-size:auto_4.25rem] [content-visibility:auto]">
+              <% if project.cover_url.present? %>
+                <img src="<%= project.cover_url %>" alt="" width="315" height="250" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="<%= thumbnail_class %> opacity-50">
+              <% else %>
+                <span aria-hidden="true" class="<%= thumbnail_class %>"></span>
+              <% end %>
+              <span class="flex min-w-0 flex-1 flex-col">
+                <span class="line-clamp-2" title="<%= project.name %>"><%= project.name %></span>
+                <small class="text-muted"><%= project.unavailable_reason %></small>
+              </span>
+            </li>
+          <% end %>
+        </ul>
+      </details>
+    <% end %>
+  <% end %>
+<% end %>
+<%= javascript_tag nonce: SecureHeaders.content_security_policy_script_nonce(request), data: { cfasync: "false" } do %>
+  (function () {
+    const form = document.querySelector('[data-itch-picker]');
+    if (!form) return;
+    const one = (name) => form.querySelector('[data-' + name + ']');
+    const rows = Array.from(form.querySelectorAll('[data-row]')).map((el) => ({
+      el: el,
+      box: el.querySelector('input[type="checkbox"]'),
+      name: el.dataset.name,
+      shown: true,
+    }));
+    const submit = one('submit');
+    const submitLabel = one('submit-label');
+    if (!rows.length || !submit) return;
+
+    const toolbar = one('toolbar');
+    const filter = one('filter');
+    const count = one('count');
+    const selectButton = one('select');
+    const clearButton = one('clear');
+    const statusRow = one('filter-status-row');
+    const status = one('filter-status');
+    const list = one('list');
+    const empty = one('empty');
+    const number = (n) => n.toLocaleString('en-US');
+    const projects = (n) => number(n) + (n === 1 ? ' project' : ' projects');
+    let lastClicked = null;
+
+    function update() {
+      const selected = rows.filter((row) => row.box.checked).length;
+      submitLabel.textContent = selected ? 'Continue with ' + projects(selected) : 'Pick at least one project';
+      submit.disabled = selected === 0;
+      if (!toolbar) return;
+      const text = number(selected) + ' of ' + number(rows.length) + ' selected';
+      if (count.textContent !== text) count.textContent = text;
+    }
+
+    function applyFilter() {
+      const query = filter ? filter.value.trim().toLowerCase() : '';
+      let shown = 0;
+      rows.forEach((row) => {
+        row.shown = !query || row.name.includes(query);
+        row.el.hidden = !row.shown;
+        if (row.shown) shown += 1;
+      });
+      list.hidden = shown === 0;
+      empty.hidden = shown !== 0;
+      statusRow.hidden = !query;
+      selectButton.textContent = query ? 'Select ' + number(shown) + ' shown' : 'Select all';
+      clearButton.textContent = query ? 'Clear ' + number(shown) + ' shown' : 'Clear all';
+      selectButton.disabled = clearButton.disabled = shown === 0;
+      status.textContent = query
+        ? number(shown) + ' of ' + number(rows.length) + ' shown. Hidden projects keep their selection.'
+        : '';
+      lastClicked = null;
+    }
+
+    function setShown(checked) {
+      rows.forEach((row) => {
+        if (row.shown) row.box.checked = checked;
+      });
+      update();
+    }
+
+    form.addEventListener('change', (event) => {
+      if (event.target.name === 'project_ids[]') update();
+    });
+
+    // Shift and click selects or clears the whole range, as in a file list.
+    list.addEventListener('click', (event) => {
+      const box = event.target;
+      if (box.name !== 'project_ids[]') return;
+      const index = rows.findIndex((row) => row.box === box);
+      if (event.shiftKey && lastClicked !== null && lastClicked !== index) {
+        const from = Math.min(lastClicked, index);
+        const to = Math.max(lastClicked, index);
+        for (let i = from; i <= to; i += 1) {
+          if (rows[i].shown) rows[i].box.checked = box.checked;
+        }
+        update();
+      }
+      lastClicked = index;
+    });
+
+    if (toolbar) {
+      selectButton.addEventListener('click', () => setShown(true));
+      clearButton.addEventListener('click', () => setShown(false));
+      toolbar.hidden = false;
+    }
+    if (filter) {
+      filter.addEventListener('input', applyFilter);
+      filter.addEventListener('keydown', (event) => {
+        // Enter in the filter must not send the form.
+        if (event.key === 'Enter') event.preventDefault();
+      });
+      one('reset').addEventListener('click', () => {
+        filter.value = '';
+        applyFilter();
+        filter.focus();
+      });
+      // The browser can restore the filter text on Back.
+      if (filter.value) applyFilter();
+    }
+    update();
+    // The browser can restore the checkboxes after this script runs, on Back or reload.
+    window.addEventListener('pageshow', update);
+  })();
+<% end %>

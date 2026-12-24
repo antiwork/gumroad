@@ -1150,6 +1150,10 @@ Rails.application.routes.draw do
     # A seller's own import from Lemon Squeezy. It ends on the partner migration confirmation page.
     get "/imports/lemon-squeezy" => "lemon_squeezy_imports#new", as: :lemon_squeezy_import
     post "/imports/lemon-squeezy" => "lemon_squeezy_imports#create"
+    get "/imports/itch-io" => "itch_io_imports#new", as: :itch_io_import
+    post "/imports/itch-io" => "itch_io_imports#create"
+    get "/imports/itch-io/projects" => "itch_io_imports#projects", as: :itch_io_import_projects
+    post "/imports/itch-io/projects" => "itch_io_imports#update_projects"
 
     get "/dashboard" => "dashboard#index", as: :dashboard
     get "/dashboard/customers_count" => "dashboard#customers_count", as: :dashboard_customers_count
