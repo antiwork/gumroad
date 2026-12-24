@@ -156,7 +156,7 @@ class RecurringChargeWorker
     def renewal_already_charged?(subscription, after:)
       unanswered = subscription.purchases.failed
         .where("purchases.id > ? AND purchases.created_at > ?", after&.id.to_i, Subscription::ALLOWED_TIME_BEFORE_FAIL_AND_UNSUBSCRIBE.ago)
-        .select { _1.has_payment_network_error? && !_1.is_upgrade_purchase? }
+        .select { _1.has_payment_network_error? && renewal_try?(_1, subscription, after:) }
 
       unanswered.any? do |purchase|
         charge = charge_at_processor(purchase)
@@ -170,6 +170,16 @@ class RecurringChargeWorker
         end
         true
       end
+    end
+
+    # The updater's charge for an upgrade has the same flag as a renewal that applied a scheduled plan
+    # change. Only this worker marks a plan change applied, and only once the renewal is due.
+    def renewal_try?(purchase, subscription, after:)
+      return true unless purchase.is_upgrade_purchase?
+      return false if after.nil?
+
+      due_at = after.created_at + subscription.period
+      purchase.created_at >= due_at && subscription.subscription_plan_changes.applied.where("updated_at >= ?", due_at).exists?
     end
 
     def charge_at_processor(purchase)

@@ -174,6 +174,34 @@ describe RecurringChargeWorker, "after a processor error on a renewal" do
     expect(lost.reload).to be_successful
   end
 
+  context "when the renewal applies a scheduled plan change" do
+    before do
+      create(:subscription_plan_change, subscription:, tier: product.default_tier, recurrence: "monthly", perceived_price_cents: 10_00)
+    end
+
+    it "records the first charge and does not charge again" do
+      processor_has(processor_charge)
+
+      run_missed_renewal
+      expect(tries.sole).to be_failed
+      expect(tries.sole).to be_is_upgrade_purchase
+      run_retry
+
+      expect_charge_calls(1)
+      expect(tries.sole).to be_successful
+    end
+  end
+
+  it "does not count an upgrade the buyer tried before the renewal was due" do
+    run_missed_renewal
+    tries.sole.update!(is_upgrade_purchase: true, created_at: due_at - 1.day)
+    expect(ChargeProcessor).not_to receive(:get_or_search_charge)
+
+    run_retry
+
+    expect_charge_calls(2)
+  end
+
   it "does not ask the processor after a plain decline" do
     answers.replace([ChargeProcessorCardError.new("card_declined_insufficient_funds", "Your card has insufficient funds."), :paid])
     expect(ChargeProcessor).not_to receive(:get_or_search_charge)
