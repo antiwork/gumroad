@@ -104,7 +104,7 @@ describe PartnerMigrationImportJob do
       expect(seller.links.sole.product_files.alive.map(&:name_displayable)).to eq(["forest"])
       expect(seller.links.sole.variant_categories.sole.variants.map { _1.product_files.size }).to eq([1, 1])
       expect(migration.reload.status).to eq(PartnerMigration::STATUS_COMPLETED)
-      expect(migration.incomplete_products).to eq([{ "name" => "Forest Pack", "reasons" => ['We could not download "extra" (The file download failed with HTTP 404). Add it to the draft yourself.', "1 image was not copied."] }])
+      expect(migration.incomplete_products).to eq([{ "name" => "Forest Pack", "reasons" => ['We could not download "extra". Add it to the draft yourself.', "1 image was not copied."] }])
     end
 
     it "imports a project with no file that can be downloaded" do

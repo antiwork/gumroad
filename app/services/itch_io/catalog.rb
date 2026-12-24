@@ -29,6 +29,17 @@ class ItchIo::Catalog
     url if PartnerMigration.https_url?(url)
   end
 
+  # Says in the seller's words why PartnerMigration.normalize_product did not take a project.
+  def self.unavailable_reason(error, price:, currency:)
+    return if error.nil?
+    return "Gumroad does not support this project's currency. Add the product to Gumroad yourself." unless CURRENCY_CHOICES.key?(currency)
+
+    minimum = CURRENCY_CHOICES[currency]["min_price"]
+    return error.upcase_first unless price.positive? && price < minimum
+
+    "Gumroad's minimum price is #{MoneyFormatter.format(minimum, currency.to_sym, no_cents_if_whole: true, symbol: true)}. Raise the price on itch.io or make the project free."
+  end
+
   private
     attr_reader :api
 
@@ -67,7 +78,7 @@ class ItchIo::Catalog
         price_label: price_label(price, currency, pay_what_you_want),
         published: game["published"] == true,
         product:,
-        unavailable_reason: error&.upcase_first,
+        unavailable_reason: self.class.unavailable_reason(error, price:, currency:),
       )
     end
 

@@ -150,7 +150,7 @@
       clearButton.textContent = query ? 'Clear ' + number(shown) + ' shown' : 'Clear all';
       selectButton.disabled = clearButton.disabled = shown === 0;
       status.textContent = query
-        ? number(shown) + ' of ' + number(rows.length) + ' shown. Select and Clear change only these. Hidden projects keep their selection.'
+        ? number(shown) + ' of ' + number(rows.length) + ' shown. Hidden projects keep their selection.'
         : '';
       lastClicked = null;
     }

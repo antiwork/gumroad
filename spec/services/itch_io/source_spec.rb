@@ -42,7 +42,7 @@ describe ItchIo::Source do
     expect(source.complete(stored)["price_currency_type"]).to eq("eur")
 
     stub_itch_io_pages({ page_url => itch_io_page(1, currency: "XYZ") })
-    expect { source.complete(stored) }.to raise_error(PartnerMigration::RemoteFileTransfer::Error, "Price_currency_type is not a supported currency.")
+    expect { source.complete(stored) }.to raise_error(PartnerMigration::RemoteFileTransfer::Error, "Gumroad does not support this project's currency. Add the product to Gumroad yourself.")
   end
 
   it "keeps the short description and the cover when no visitor can open the page" do

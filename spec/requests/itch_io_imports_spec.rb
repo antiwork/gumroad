@@ -53,7 +53,7 @@ describe "itch.io import", type: :request do
       expect(response).to redirect_to(itch_io_import_projects_path)
       get itch_io_import_projects_path
       expect(page.css("input[name='project_ids[]']").map { [_1["value"], _1.key?("checked")] }).to eq([["1", true], ["2", true]])
-      expect(response.body).to include("Price must be 0 or at least 99 cents in usd.")
+      expect(response.body).to include(CGI.escapeHTML("Gumroad's minimum price is $0.99. Raise the price on itch.io or make the project free."))
       expect(response.body).not_to include("itch-key")
       expect(response.headers["X-Robots-Tag"]).to eq("noindex")
 

@@ -130,7 +130,8 @@ class PartnerMigration::ProductImporter
 
     # Leaves the file out of the product and its variants, so unique_files stays in step with the uploads.
     def skip_file(file, error)
-      notes << "We could not download \"#{file["display_name"].presence || "a file"}\" (#{error.message.delete_suffix(".")}). Add it to the draft yourself."
+      Rails.logger.info("Partner migration file not copied: #{error.message}")
+      notes << "We could not download #{file["display_name"].present? ? "\"#{file["display_name"]}\"" : "a file"}. Add it to the draft yourself."
       keep = ->(files) { files&.reject { _1["url"] == file["url"] } }
       @attributes = attributes.merge(
         "files" => keep.call(attributes["files"]),

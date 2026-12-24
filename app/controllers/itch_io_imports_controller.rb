@@ -5,7 +5,7 @@
 # PartnerMigrationsController. No page or URL carries the key back: it stays encrypted on the migration.
 class ItchIoImportsController < ApplicationController
   UNREACHABLE_MESSAGE = "We could not reach itch.io. Try again in a few minutes."
-  EXPIRED_MESSAGE = "This import expired and we erased your API key. Enter the key again to start over."
+  EXPIRED_MESSAGE = "This project list is no longer available. Enter the key again to start over."
   TEMPORARY_ERRORS = [ItchIo::Api::TemporaryError, PartnerMigration::PartError, *INTERNET_EXCEPTIONS].freeze
 
   before_action :hide_layouts

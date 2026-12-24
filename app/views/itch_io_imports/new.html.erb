@@ -10,9 +10,9 @@
       <% if @error_message.present? %>
         <div role="alert"><%= render "layouts/shared/flash/danger", message: @error_message %></div>
       <% end %>
-      <small id="api-key-hint">Create one on itch.io under Settings, <%= link_to "API keys", "https://itch.io/user/settings/api-keys", target: "_blank", rel: "noopener noreferrer" %>, Generate new API key.</small>
+      <small id="api-key-hint"><%= link_to "Create an API key on itch.io", "https://itch.io/user/settings/api-keys", target: "_blank", rel: "noopener noreferrer" %>, then paste it here.</small>
     </label>
-    <p id="api-key-access">itch.io has no read-only keys, so this key gives full access to your itch.io account. We only read with it. We keep it encrypted until the import ends, or for 7 days if you never confirm the import, then erase it. Delete the key on itch.io after that.</p>
+    <p id="api-key-access">This key gives full access to your itch.io account, but we only use it to copy your projects. We store it encrypted and erase it when the import ends, or after 7 days if you do not confirm. When the import ends, delete the key on itch.io.</p>
     <p>Files that cost extra on itch.io become a separate paid version. Files hosted outside itch.io cannot be copied. The project is still imported, and the email we send when the import ends lists those files.</p>
     <p>Buyers, sales, reviews, community posts and devlogs are not imported.</p>
   <% end %>

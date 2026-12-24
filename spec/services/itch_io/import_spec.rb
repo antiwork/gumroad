@@ -44,7 +44,7 @@ describe ItchIo::Import do
     expect(projects.map(&:price_label)).to eq(["€5+", "€0+", "Free", "€0.10+", "€0+"])
     expect(projects.map(&:selected)).to eq([true, false, false, false, false])
     expect(projects.map(&:published)).to eq([true, true, true, true, false])
-    expect(projects.map(&:unavailable_reason)).to eq([nil, nil, nil, "Price must be 0 or at least 79 cents in eur.", nil])
+    expect(projects.map(&:unavailable_reason)).to eq([nil, nil, nil, "Gumroad's minimum price is €0.79. Raise the price on itch.io or make the project free.", nil])
   end
 
   it "uses dollars when no page shows the currency" do

@@ -23,7 +23,7 @@ class ItchIo::Api
   MAX_RATE_LIMIT_WAIT = 30
 
   INVALID_KEY_MESSAGE = "That API key did not work. Check that you copied the whole key, or generate a new one."
-  UNREADABLE_MESSAGE = "itch.io sent a response that we could not read."
+  UNREADABLE_MESSAGE = "We could not read your itch.io account. Try again in a few minutes."
 
   def self.file_url(upload_id) = "#{BASE_URL}/uploads/#{upload_id}/download"
 
@@ -122,7 +122,7 @@ class ItchIo::Api
       when 404 then raise NotFound, "itch.io no longer has this item."
       when 429 then raise RateLimited, response.headers["retry-after"]
       when 408, 425, 500.. then raise TemporaryError, "itch.io answered with HTTP #{response.code}."
-      else raise Error, "itch.io answered with HTTP #{response.code}."
+      else raise Error, UNREADABLE_MESSAGE
       end
     end
 end

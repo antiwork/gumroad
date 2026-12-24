@@ -15,8 +15,8 @@ class ItchIo::Source
 
   NO_FILES_NOTE = "This project has no files on itch.io."
   FILES_NOT_LISTED_NOTE = "itch.io did not let us list this project's files. Add them to the draft yourself."
-  TOO_MANY_FILES_NOTE = "This project has more than #{MAX_FILES} files. Only the first #{MAX_FILES} were copied."
-  NO_PAGE_NOTE = "We could not open this project's public page, which happens with a draft or restricted project. Only the short description and the cover were copied, and we do not know which files cost extra. Check the description, images and prices."
+  TOO_MANY_FILES_NOTE = "We copied only the first #{MAX_FILES} files. Add the rest to the draft yourself."
+  NO_PAGE_NOTE = "We copied only the short description, cover and files, because we could not open this project's itch.io page. Check the description, images and prices in the draft."
 
   HIDDEN_PRICES_NOTE = "This project is 100% off on itch.io right now, so its page does not show which files cost extra. Check the files and prices."
 
@@ -53,7 +53,7 @@ class ItchIo::Source
       raw.merge!(split_by_price(files, page ? page.file_prices : [], raw[:price], currency, notes))
 
       product, error = PartnerMigration.normalize_product(raw)
-      raise ItchIo::Api::Error, error.upcase_first if error
+      raise ItchIo::Api::Error, ItchIo::Catalog.unavailable_reason(error, price: raw[:price], currency:) if error
 
       product.merge("notes" => notes)
     end
