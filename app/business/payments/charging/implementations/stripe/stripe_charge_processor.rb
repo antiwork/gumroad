@@ -22,6 +22,10 @@ class StripeChargeProcessor
   # Charge::Refundable#handle_event_refund_updated!.
   HANDLED_REFUND_EVENTS = %w(refund.updated refund.failed).freeze
 
+  # Capital repayments Stripe did not withhold from a sale: started by the seller, or collected by Stripe.
+  MANUAL_CAPITAL_REPAYMENT_REASONS = %w(user_initiated collection).freeze
+  CAPITAL_REPAYMENT_SEARCH_WINDOW = 5.minutes
+
   # https://stripe.com/docs/api/refunds/create#create_refund-reason
   REFUND_REASON_FRAUDULENT = "fraudulent"
   EXTERNAL_REFUND_REVERSAL_METADATA_KEY = "external_refund_id"
@@ -1364,8 +1368,8 @@ class StripeChargeProcessor
       merchant_account.user.credits.find_by("json_data->'$.stripe_loan_paydown_id' = ?", stripe_loan_paydown_id)
     end
     if existing_credit
-      # Manual repayments are recorded once and left alone.
-      return unless existing_credit.automatic_capital_deduction?
+      # Manual repayments are recorded once; a redelivery only finishes one that never reached the balance.
+      return existing_credit.finish_manual_capital_paydown! unless existing_credit.automatic_capital_deduction?
 
       return existing_credit.apply_financing_paydown!(merchant_account:, amount_cents: capital_withholding_amount_cents(data), currency:,
                                                       reason: data["details"]["reason"])
@@ -1390,8 +1394,35 @@ class StripeChargeProcessor
       else
         Credit.create_for_account_capital_withholding!(**deduction, linked_payment_id:, linked_transfer_id:)
       end
+    elsif data["details"]["reason"].in?(MANUAL_CAPITAL_REPAYMENT_REASONS)
+      amount_cents = capital_withholding_amount_cents(data)
+      deducted_at = capital_deduction_time(stripe_event, data)
+      return unless capital_repayment_paid_from_stripe_balance?(data, amount_cents:, paid_at: deducted_at)
+
+      Credit.create_for_manual_paydown_on_stripe_loan!(amount_cents:, merchant_account:, stripe_loan_paydown_id:, deducted_at:)
     end
   end
+
+  # A seller can repay from her bank or from her Stripe balance, and the event does not say which.
+  # Only the balance transaction does. Anything unrecognised raises, so the event retries and is seen.
+  def self.capital_repayment_paid_from_stripe_balance?(data, amount_cents:, paid_at:)
+    source = data["legacy_balance_transaction_source"].presence
+    raise "Capital repayment #{data["id"]} names no balance transaction source" unless source
+
+    # Stripe returns nothing when this source is used as a list filter, so search around the repayment time.
+    created = { gte: paid_at - CAPITAL_REPAYMENT_SEARCH_WINDOW.to_i, lte: paid_at + CAPITAL_REPAYMENT_SEARCH_WINDOW.to_i }
+    balance_transaction = Stripe::BalanceTransaction.list({ type: "financing_paydown", created:, limit: 100 }, { stripe_account: data["account"] })
+                                                    .auto_paging_each.find { _1.source == source }
+    raise "Capital repayment #{data["id"]} has no balance transaction yet" unless balance_transaction
+    raise "Capital repayment #{data["id"]} does not match its balance transaction amount" unless balance_transaction.net == amount_cents
+
+    case balance_transaction.description
+    when /\AWithheld funds from pndngpd_/ then false # an external transfer brought this money in
+    when /\AFund withheld to pay down / then true
+    else raise "Capital repayment #{data["id"]} has an unknown funding source"
+    end
+  end
+  private_class_method :capital_repayment_paid_from_stripe_balance?
 
   # Only a positive integer total is a withholding; anything else would book no debit or add funds.
   def self.capital_withholding_amount_cents(data)
