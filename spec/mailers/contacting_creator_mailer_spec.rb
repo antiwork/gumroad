@@ -4449,6 +4449,7 @@ describe ContactingCreatorMailer do
       body = described_class.api_token_leaked(access_token.id, url).body.encoded
 
       expect(body).to include("can no longer connect to your Gumroad account", "to Gumroad again")
+      expect(body).not_to include("environment variable")
       expect(body).not_to include("Generate access token")
     end
 

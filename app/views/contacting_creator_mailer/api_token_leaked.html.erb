@@ -13,20 +13,14 @@
   <% end %>
   <% if @own_app %>
     <p>If a script or website of yours uses this token, it has stopped working. To fix it:</p>
+    <ol>
+      <li><%= link_to "Open your advanced settings", settings_advanced_url %>, choose "<%= @app_name %>" and click "Generate access token".</li>
+      <li>Keep the new token out of your code. Put it in an environment variable or your host's secret settings, on the server side only.</li>
+      <li>Remove the old token from the file. It no longer works, so you do not need to clean up the Git history.</li>
+    </ol>
   <% else %>
-    <p>"<%= @app_name %>" can no longer connect to your Gumroad account. To fix it:</p>
+    <p>"<%= @app_name %>" can no longer connect to your Gumroad account. To keep using it, connect it to Gumroad again.</p>
   <% end %>
-  <ol>
-    <li>
-      <% if @own_app %>
-        <%= link_to "Open your advanced settings", settings_advanced_url %>, choose "<%= @app_name %>" and click "Generate access token".
-      <% else %>
-        Connect "<%= @app_name %>" to Gumroad again.
-      <% end %>
-    </li>
-    <li>Keep the new token out of your code. Put it in an environment variable or your host's secret settings, on the server side only.</li>
-    <li>Remove the old token from the file. It no longer works, so you do not need to clean up the Git history.</li>
-  </ol>
   <% if @can_edit_products %>
     <p>Check your products for changes you did not make. If you find any, reply to this email.</p>
   <% end %>
