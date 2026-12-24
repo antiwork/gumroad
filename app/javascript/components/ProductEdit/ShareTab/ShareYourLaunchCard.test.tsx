@@ -227,6 +227,15 @@ describe("ShareYourLaunchCard", () => {
     expect(screen.queryByRole("button", { name: "Write a post" })).toBeNull();
   });
 
+  it.each([
+    ["x_credits_depleted", "Gumroad can't post to X for you right now. You can post directly on X."],
+    ["x_rejected", "X didn't accept this post."],
+  ])("explains %s without guessing that the seller repeated a post", async (errorCode, message) => {
+    await renderCard([xChannel({ action: action({ status: "failed", error_code: errorCode }) })]);
+
+    expect(row("X").getByText(`Nothing was posted. ${message}`)).toBeDefined();
+  });
+
   it("offers a status check while a post is in flight", async () => {
     await renderCard([instagramChannel({ action: action({ channel: "instagram", status: "queued" }) })]);
 

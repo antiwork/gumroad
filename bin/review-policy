@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Say whether a pull request still needs a person's review, as the `review/policy` status.
+
+    bin/review-policy --pr N | --commit SHA | --all
+
+gumclaw's pull requests need gianfrancopiana's approval when they change what people see, money, login,
+personal data, the database, CI or infrastructure, or are large. The rest merge on `ci/green` and the
+`Premerge review: clean @ <sha>` line. Everyone else's need one approval from another person, as before.
+An approval counts for the commit it was given on.
+
+.github/workflows/review-policy.yml runs this from main, so a pull request cannot change the rules that
+judge it. The change is only read through the API. Anything that cannot be read in full is not passed.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+AGENT = "gumclaw"
+REVIEWER = "gianfrancopiana"
+CONTEXT = "review/policy"
+MAX_LINES = 300
+MAX_FILES = 15
+
+TESTS_AND_DOCS = re.compile(r"^(spec|test|docs)/|\.(test|spec)\.[jt]sx?$|^[^/]+\.md$")
+# The first match names the reason. A path that matches none of these, in a small change, needs nobody.
+AREAS = [
+    ("CI, config, database or infrastructure",
+     r"^\.|^(bin|ci_scripts|config|db|docker|nomad|infra|terraform|scripts?|patches|vendor|lib/middleware)/|"
+     r"^(Dockerfile|Gemfile|Makefile|Rakefile|Procfile|config\.ru|package(-lock)?\.json)|^[^/]+\.config(\.\w+)?\.[jt]s$|\.lock$"),
+    ("what people see", r"^(public|app/(javascript|views|assets|mailers|components))/"),
+    ("money, login or personal data",
+     r"pay|purchas|charg|refund|disput|balance|tax|(^|[/_])vat|card|stripe|braintree|price|pricing|fee|merchant|bank|subscri|"
+     r"checkout|(^|[/_])(cart|order)|affiliate|commission|credit|auth|login|session|password|two_factor|totp|token|secret|"
+     r"credential|encrypt|permission|polic|admin|secur|complian|privacy|gdpr|csrf|cors|webhook|(^|/)user[_./]|"
+     r"(^|/)app/controllers/(application|api|concerns)"),
+]
+MARKER = re.compile(r"^\W*Premerge review:\s*(\w+)\s*@\s*([0-9a-f]{7,40})\b", re.I | re.M)
+
+
+def sensitive(pr, files):
+    """Why gumclaw's change needs the reviewer, or None."""
+    if len(files) != pr["changed_files"]:
+        return "not every file could be read"
+    code = []
+    for entry in files:
+        paths = [p for p in (entry["filename"], entry.get("previous_filename")) if p]
+        if all(TESTS_AND_DOCS.search(p) for p in paths):
+            continue
+        for reason, pattern in AREAS:
+            if any(re.search(pattern, p, re.I) for p in paths):
+                return f"changes {reason} ({paths[0]})"
+        code.append(entry)
+    lines = sum(e["additions"] + e["deletions"] for e in code)
+    if lines > MAX_LINES or len(code) > MAX_FILES:
+        return f"large: {lines} lines in {len(code)} files of code"
+    return None
+
+
+def decide(pr, files, commits, reviews, writers):
+    """(state, description, ask the reviewer). `writers` holds the logins that can push to the repository."""
+    head, author = pr["head"]["sha"], pr["user"]["login"]
+    latest = {}
+    for review in reviews:
+        if review["user"] and review["user"].get("type") != "Bot" and review["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            latest[review["user"]["login"]] = review
+    objectors = [who for who, r in latest.items() if r["state"] == "CHANGES_REQUESTED" and who in writers]
+    if objectors:
+        return "pending", f"{objectors[0]} asked for changes", False
+    approvers = {who for who, r in latest.items()
+                 if r["state"] == "APPROVED" and r["commit_id"] == head and who in writers and who != author}
+    if REVIEWER in approvers:
+        return "success", f"Approved by {REVIEWER}", False
+
+    # gumclaw's work, also when it sits on a branch that a person opened.
+    agent_wrote = author == AGENT or len(commits) != pr["commits"] or any(
+        (c.get("author") or {}).get("login") == AGENT for c in commits)
+    why = sensitive(pr, files) if agent_wrote else None
+    if why and author != REVIEWER:
+        return "pending", f"Needs {REVIEWER}: {why}", True
+    if author != AGENT:
+        people = sorted(approvers - {AGENT})
+        if people or (AGENT in approvers and not why):
+            return "success", f"Approved by {(people or [AGENT])[0]}", False
+        return "pending", "Needs one approval from someone other than the author", False
+    marker = MARKER.findall(pr["body"] or "")
+    if not marker or marker[-1][0].lower() != "clean" or not head.startswith(marker[-1][1].lower()):
+        return "pending", "Needs `Premerge review: clean @ <head sha>` in the description", False
+    return "success", "No person needed: small change outside UX, money, login, data and CI", False
+
+
+# ---- GitHub ---------------------------------------------------------------------------------------
+
+def gh(*args, data=None):
+    out = subprocess.run(["gh", "api", *args] + (["--input", "-"] if data is not None else []),
+                         input=json.dumps(data) if data is not None else None, capture_output=True, text=True, timeout=90)
+    if out.returncode != 0:
+        raise RuntimeError(f"gh api {args[0]}: {out.stderr.strip()[:200]}")
+    return json.loads(out.stdout) if out.stdout.strip() else None
+
+
+def pages(path):
+    sep = "&" if "?" in path else "?"
+    return [item for page in gh("--paginate", "--slurp", f"{path}{sep}per_page=100") for item in page]
+
+
+class Writers:
+    """Who can push here. Asked per login: the workflow's token is not shown every collaborator in the list."""
+    def __init__(self, repo):
+        self.repo, self.known = repo, {}
+
+    def __contains__(self, login):
+        if login not in self.known:
+            self.known[login] = gh(f"repos/{self.repo}/collaborators/{login}/permission")["permission"] in ("admin", "write")
+        return self.known[login]
+
+
+def run(repo, number, writers):
+    pr = gh(f"repos/{repo}/pulls/{number}")
+    if pr["state"] != "open" or pr["base"]["ref"] != "main":
+        return
+    here, head = f"repos/{repo}/pulls/{number}", pr["head"]["sha"]
+    state, text, ask = decide(pr, pages(f"{here}/files"), pages(f"{here}/commits"), pages(f"{here}/reviews"), writers)
+    print(f"#{number} at {head}: {state}: {text}")
+    gh(f"repos/{repo}/statuses/{head}", data={"state": state, "context": CONTEXT, "description": text[:140],
+       **({"target_url": os.environ["RUN_URL"]} if os.environ.get("RUN_URL") else {})})
+    asked = [u["login"] for u in pr["requested_reviewers"]]
+    reviewed = any((r["user"] or {}).get("login") == REVIEWER and r["commit_id"] == head for r in pages(f"{here}/reviews"))
+    if ask and not pr["draft"] and REVIEWER not in asked and not reviewed:
+        gh(f"{here}/requested_reviewers", data={"reviewers": [REVIEWER]})
+        gh(f"repos/{repo}/issues/{number}/assignees", data={"assignees": [REVIEWER]})
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--pr", type=int)
+    which.add_argument("--commit")
+    which.add_argument("--all", action="store_true")
+    args = parser.parse_args(argv)
+    repo = os.environ.get("GITHUB_REPOSITORY", "antiwork/gumroad")
+    writers = Writers(repo)
+    numbers = [args.pr] if args.pr else [p["number"] for p in pages(f"repos/{repo}/pulls?state=open&base=main")
+                                         if args.all or p["head"]["sha"] == args.commit]
+    failed = 0
+    for number in numbers:
+        try:
+            run(repo, number, writers)
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            print(f"#{number}: {error}", file=sys.stderr)
+            failed = 1
+    return failed
+
+
+if __name__ == "__main__":
+    sys.exit(main())

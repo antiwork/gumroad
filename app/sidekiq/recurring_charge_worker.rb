@@ -4,7 +4,7 @@ class RecurringChargeWorker
   include Sidekiq::Job
   sidekiq_options retry: 5, queue: :default, lock: :until_executed
 
-  def perform(subscription_id, ignore_consecutive_failures = false, _deprecated = nil)
+  def perform(subscription_id, ignore_consecutive_failures = false, _deprecated = nil, retry_of = nil)
     ApplicationRecord.connected_to(role: :writing) do
       SuoSemaphore.recurring_charge(subscription_id).lock do
         Rails.logger.info("Processing RecurringChargeWorker#perform(#{subscription_id})")
@@ -49,6 +49,8 @@ class RecurringChargeWorker
 
         return if last_purchase.in_progress? && last_purchase.sync_status_with_charge_processor
         return if subscription.has_a_charge_in_progress?
+        # A newer try may have charged.
+        return if retry_of && last_purchase.id != retry_of
         if ignore_consecutive_failures && last_purchase.failed? && !indian_card_mandate_recovered
           if subscription.seconds_overdue_for_charge > Subscription::ALLOWED_TIME_BEFORE_FAIL_AND_UNSUBSCRIBE
             Rails.logger.info("RecurringChargeWorker#perform(#{subscription_id}): marking subscription failed")
@@ -128,6 +130,23 @@ class RecurringChargeWorker
         subscription.charge!(override_params:)
         Rails.logger.info("Completed processing RecurringChargeWorker#perform(#{subscription_id})")
       end
+    end
+  end
+
+  # A paid renewal books the next one while this job still holds its lock, which drops a booking with
+  # the same arguments. Book it again once the lock is free. If the first booking got through, the lock
+  # drops this one.
+  def self.after_unlock(item)
+    ApplicationRecord.connected_to(role: :writing) do
+      subscription = Subscription.find_by(id: item["args"].first)
+      return unless subscription&.alive?(include_pending_cancellation: false)
+      return if subscription.charges_completed?
+
+      last_purchase = subscription.purchases.successful.last
+      return if last_purchase&.succeeded_at.nil?
+
+      next_charge_at = last_purchase.succeeded_at + subscription.period
+      subscription.schedule_charge(next_charge_at) if next_charge_at.future?
     end
   end
 

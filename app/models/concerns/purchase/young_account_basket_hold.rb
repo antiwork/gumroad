@@ -46,7 +46,7 @@ module Purchase::YoungAccountBasketHold
       return
     end
 
-    update!(is_access_revoked: true)
+    revoke_access!
     comments.create!(
       comment_type: Comment::COMMENT_TYPE_NOTE,
       author_name: "young_account_basket_hold",

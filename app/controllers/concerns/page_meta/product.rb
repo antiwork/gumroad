@@ -35,7 +35,14 @@ module PageMeta::Product
       # The currency can be NULL on legacy rows, and a price can survive a
       # blank currency when a stale Price row's currency is NULL too — skip
       # both tags rather than crash or publish an amount with no currency.
-      price_cents = product.price_cents
+      #
+      # A tiered membership stores its price on each tier's VariantPrices and
+      # keeps the Link column at 0 (Product::Prices#associate_price returns
+      # early for it), so product.price_cents reads 0 on a paid membership.
+      # Publish the price the page shows — the lowest open tier at the default
+      # recurrence, as the product card, the crawl fallback and the JSON-LD
+      # Offer do — instead of the unused column.
+      price_cents = product.is_tiered_membership? ? product.display_price_cents(for_default_duration: true) : product.price_cents
       currency = product.price_currency_type
       unless price_cents.nil? || currency.blank?
         # JPY is stored in major units (unit_scaling_factor == 1); a hardcoded 100

@@ -53,7 +53,7 @@ const PING_PARAMETERS: PingParameter[] = [
   { name: "referrer", description: "-" },
   { name: "gumroad_fee", description: "Gumroad's fee, in USD cents" },
   { name: "card", description: "Payment instrument details" },
-  { name: "resource_name", description: <>What the ping is about. <Code>sale</Code> for a purchase, <Code>refund</Code> when the same purchase is later refunded</> },
+  { name: "resource_name", description: <>What the ping is about. <Code>sale</Code> for a purchase, <Code>refund</Code> when the same purchase is later refunded, <Code>access_revoked</Code> or <Code>access_restored</Code> when access to it changes</> },
   { name: "retry_count", description: "Only present on a retried delivery: 1, 2 or 3" },
 ];
 
