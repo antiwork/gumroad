@@ -5858,6 +5858,31 @@ class LinksControllerShowTest < ActionController::TestCase
     assert html_doc.css("link[rel='canonical'][href='#{product.long_url}']").present?
   end
 
+  # A tiered membership keeps Link#price_cents at 0 because the price lives on
+  # each tier's VariantPrice. The tag must quote the lowest open tier, as the
+  # product page and the JSON-LD Offer do, not the unused column.
+  test "GET show emits product:price:amount from the lowest tier price for a tiered membership" do
+    product = create_membership_product_with_preset_tiered_pricing(user: @user)
+
+    get :show, params: { id: product.unique_permalink }
+
+    assert_response :success
+    html_doc = Nokogiri::HTML(response.body)
+    assert html_doc.css("meta[property='product:price:amount'][content='3.0']").present?
+    assert html_doc.css("meta[property='product:price:currency'][content='USD']").present?
+  end
+
+  test "GET show omits the price meta tags for a tiered membership with no currency" do
+    product = create_membership_product_with_preset_tiered_pricing(user: @user)
+    product.update_column(:price_currency_type, nil)
+
+    get :show, params: { id: product.unique_permalink }
+
+    assert_response :success
+    assert_no_match "product:price:amount", response.body
+    assert_no_match "product:price:currency", response.body
+  end
+
   test "GET show includes product data in Inertia props" do
     product = create_product(user: @user, price_currency_type: "usd", price_cents: 525)
     @request.headers["X-Inertia"] = "true"
