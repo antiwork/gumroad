@@ -14,7 +14,9 @@ export type MobileAppAudioPlayerInfo = {
 export type ReactNativeMessage =
   | { type: "mobileAppPageChange"; payload: { pageIndex: number } }
   | { type: "mobileAppSettingsSave" }
-  | { type: "mobileAppAudioPlayerInfo"; payload: MobileAppAudioPlayerInfo };
+  | { type: "mobileAppAudioPlayerInfo"; payload: MobileAppAudioPlayerInfo }
+  | { type: "mobileAppEpubTextRequest"; payload: { requestId: string; section: number; fromVisible: boolean } }
+  | { type: "mobileAppEpubProgress"; payload: { section: number; block: number; offset: number } };
 
 // The native app sends this payload both as a message and as a CustomEvent detail, so both
 // entry points check it with the same guard.
@@ -28,6 +30,20 @@ export const isReactNativeMessage = (data: unknown): data is ReactNativeMessage 
   if (hasType(data, "mobileAppSettingsSave")) return true;
   if (hasType(data, "mobileAppPageChange")) return isRecord(data.payload) && isNumber(data.payload.pageIndex);
   if (hasType(data, "mobileAppAudioPlayerInfo")) return isMobileAppAudioPlayerInfo(data.payload);
+  if (hasType(data, "mobileAppEpubTextRequest"))
+    return (
+      isRecord(data.payload) &&
+      isString(data.payload.requestId) &&
+      isNumber(data.payload.section) &&
+      isBoolean(data.payload.fromVisible)
+    );
+  if (hasType(data, "mobileAppEpubProgress"))
+    return (
+      isRecord(data.payload) &&
+      isNumber(data.payload.section) &&
+      isNumber(data.payload.block) &&
+      isNumber(data.payload.offset)
+    );
   return false;
 };
 

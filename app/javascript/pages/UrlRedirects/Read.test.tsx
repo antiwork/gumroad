@@ -138,6 +138,7 @@ const buildEpubHarness = () => {
     next: vi.fn(() => Promise.resolve()),
     prev: vi.fn(() => Promise.resolve()),
     getContents: vi.fn(() => [{}]),
+    hooks: { content: { register: vi.fn() } },
     location,
     on,
     off,
@@ -543,6 +544,26 @@ describe("EPUB reader lifecycle", () => {
     cleanup();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("tells the mobile app where the book is, when the reader turns a page, and when the book closes", async () => {
+    const postMessage = vi.fn<(message: string) => void>();
+    vi.stubGlobal("ReactNativeWebView", { postMessage });
+    const lastMessage = () => postMessage.mock.calls.at(-1)?.[0];
+    const { unmount } = render(<Read />);
+    await waitFor(() =>
+      expect(lastMessage()).toBe(
+        JSON.stringify({ type: "epubReaderState", payload: { section: 5, sectionCount: 10 } }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    harness.location.start.cfi = "epubcfi(/6/10!/4/2/8:0)";
+    act(() => harness.emit("relocated", harness.location));
+    expect(lastMessage()).toBe(JSON.stringify({ type: "epubReaderMoved" }));
+
+    unmount();
+    expect(lastMessage()).toBe(JSON.stringify({ type: "epubReaderState", payload: null }));
   });
 
   it("resumes from the server CFI and persists visible reading progress", async () => {

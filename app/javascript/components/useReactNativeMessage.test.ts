@@ -15,6 +15,15 @@ describe("isReactNativeMessage", () => {
         payload: { fileId: "f1", isPlaying: false, latestMediaLocation: "12" },
       }),
     ).toBe(true);
+    expect(
+      isReactNativeMessage({
+        type: "mobileAppEpubTextRequest",
+        payload: { requestId: "1", section: 2, fromVisible: true },
+      }),
+    ).toBe(true);
+    expect(isReactNativeMessage({ type: "mobileAppEpubProgress", payload: { section: 2, block: 0, offset: 14 } })).toBe(
+      true,
+    );
   });
 
   it("rejects unknown messages and messages with a wrong payload", () => {
@@ -28,6 +37,10 @@ describe("isReactNativeMessage", () => {
         payload: { fileId: "f1", isPlaying: true, latestMediaLocation: 12 },
       }),
     ).toBe(false);
+    expect(isReactNativeMessage({ type: "mobileAppEpubTextRequest", payload: { requestId: "1", section: 2 } })).toBe(
+      false,
+    );
+    expect(isReactNativeMessage({ type: "mobileAppEpubProgress", payload: { section: 2, block: 0 } })).toBe(false);
   });
 });
 
