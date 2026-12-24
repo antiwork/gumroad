@@ -65,7 +65,7 @@ class Api::V2::NotionUnfurlUrlsController < Api::V2::BaseController
           "type": "inline",
           "inline": {
             "plain_text": {
-              "value": %(★ #{@product.average_rating}#{total_ratings.zero? ? "" : " (#{pluralize(total_ratings, "rating")})"}),
+              "value": %(★ #{@product.average_rating}#{total_ratings.zero? ? "" : " (#{total_ratings} #{"rating".pluralize(total_ratings)})"}),
               "section": "secondary",
             }
           }
