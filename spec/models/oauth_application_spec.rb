@@ -121,7 +121,7 @@ describe OauthApplication do
     end
 
     it "generates a token with a prefix that secret scanners can recognize" do
-      expect(@oauth_application.get_or_generate_access_token.token).to match(/\Agumroad_at_[A-Za-z0-9]{43}\z/)
+      expect(@oauth_application.get_or_generate_access_token.token).to match(/\Agmrd_at_[A-Za-z0-9]{43}\z/)
     end
 
     it "keeps returning and accepting a token issued before the prefix existed" do
