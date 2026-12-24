@@ -166,6 +166,19 @@ describe ProfileSectionsController do
       expect(response).to have_http_status :unprocessable_content
       expect(response.parsed_body["error"]).to include("The property '#/show_filters' of type string did not match the following type: boolean")
     end
+
+    # GUMROAD-2HM: this payload raised ActiveModel::UnknownAttributeError (featured_product_id is
+    # only a field of a featured-product section) inside the model's attribute writer, which the
+    # controller did not rescue: a 500 instead of a 422.
+    it "answers 422 instead of 500 when a section carries a field of another section type" do
+      expect do
+        post :create, params: {
+          featured_product_id: "", shown_products: [""], type: { "$ne" => "1" }
+        }, as: :json
+      end.not_to change { seller.seller_profile_sections.count }
+      expect(response).to have_http_status :unprocessable_content
+      expect(response.parsed_body["error"]).to eq("featured_product_id is not a field of this section")
+    end
   end
 
   describe "PATCH update" do
