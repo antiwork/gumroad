@@ -120,6 +120,32 @@ describe OauthApplication do
       end.to change(Doorkeeper::AccessToken, :count).by(1)
     end
 
+    it "generates a token with a prefix that secret scanners can recognize" do
+      expect(@oauth_application.get_or_generate_access_token.token).to match(/\Agmrd_at_[A-Za-z0-9]{49}\z/)
+    end
+
+    it "ends a new token with the base62 CRC32 of its random part" do
+      token = @oauth_application.get_or_generate_access_token.token
+      random_part, checksum = token.delete_prefix("gmrd_at_").match(/\A(.{43})(.{6})\z/).captures
+      alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+      expect(checksum.chars.reduce(0) { |sum, char| sum * 62 + alphabet.index(char) }).to eq(Zlib.crc32(random_part))
+    end
+
+    it "pads a short checksum to 6 characters" do
+      allow(Zlib).to receive(:crc32).and_return(61)
+
+      expect(OauthAccessTokenGenerator.checksum("a" * 43)).to eq("00000z")
+    end
+
+    it "keeps returning and accepting a token issued before the prefix and checksum existed" do
+      access_token = @oauth_application.get_or_generate_access_token
+      access_token.update_column(:token, "a" * 43)
+
+      expect(@oauth_application.get_or_generate_access_token.token).to eq("a" * 43)
+      expect(Doorkeeper::AccessToken.by_token("a" * 43)).to eq(access_token)
+    end
+
     it "generates access tokens and grants using the application scopes" do
       @oauth_application.update!(scopes: "edit_products view_sales")
 
