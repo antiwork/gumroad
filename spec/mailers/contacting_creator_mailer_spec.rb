@@ -1253,6 +1253,28 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "annual_high_volume_fee_enabled" do
+    let(:seller) { create(:user) }
+
+    it "tells the seller the rate now holds for the year and when it stops" do
+      mail = ContactingCreatorMailer.annual_high_volume_fee_enabled(seller.id)
+
+      expect(mail.to).to eq [seller.email]
+      expect(mail.subject).to eq "You passed $100,000 this year: your fee stays at 5% + $0.50"
+      body = (mail.html_part || mail).body.decoded
+      expect(body).to include "5% + $0.50 instead of 10% + $0.50, including in months when you sell less than $20,000"
+      expect(body).to include "On January 1, the yearly count starts again from zero"
+      expect(body).to include "introductory rate"
+      expect(body).to include "https://gumroad.com/help/article/66-gumroads-fees"
+    end
+
+    it "does not send when the seller's account is not active" do
+      seller.update!(user_risk_state: "suspended_for_fraud")
+
+      expect(ContactingCreatorMailer.annual_high_volume_fee_enabled(seller.id).to).to be_nil
+    end
+  end
+
   describe "high_volume_fee_enabled with an unusable address" do
     it "does not send" do
       seller = create(:user)

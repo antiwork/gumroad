@@ -94,6 +94,8 @@ class User < ApplicationRecord
   # Eligibility is cached so purchase fee calc does not SUM the seller's sales (closed #4283).
   HIGH_VOLUME_FEE_PER_THOUSAND = 50
   HIGH_VOLUME_FEE_THRESHOLD_CENTS = 2_000_000
+  # The same rate, kept until the calendar year ends once year-to-date GMV reaches $100k (gp#6704).
+  ANNUAL_HIGH_VOLUME_FEE_THRESHOLD_CENTS = 10_000_000
 
   # Ceiling on how long a cached avatar URL can keep being served after the file
   # behind it goes away (avatar URLs are otherwise stable for the seller's picture).
@@ -333,9 +335,22 @@ class User < ApplicationRecord
     json_data_will_change!
   end
 
-  # The month we last emailed the seller to say the lower high-volume fee is on for them.
-  # Month-keyed like high_volume_fee_month: the rate itself is monthly, so a new month is a new
-  # notice, and a seller who leaves and comes back in the same month is not emailed twice.
+  def high_volume_fee_year
+    json_data_for_attr("high_volume_fee_year")
+  end
+
+  def high_volume_fee_year=(value)
+    if value.nil?
+      json_data.delete("high_volume_fee_year")
+    else
+      set_json_data_for_attr("high_volume_fee_year", value)
+    end
+    json_data_will_change!
+  end
+
+  # The period we last emailed the seller about: "2026-12" for the monthly rate, "2026" for the
+  # annual one. Keyed like the rate itself, so a new period is a new notice, and a seller who
+  # leaves and comes back in the same period is not emailed twice.
   def high_volume_fee_notice_month
     json_data_for_attr("high_volume_fee_notice_month")
   end
@@ -355,8 +370,18 @@ class User < ApplicationRecord
     high_volume_fee_month == Time.current.strftime("%Y-%m")
   end
 
+  # Year-keyed so eligibility expires on its own when the calendar year ends.
+  def annual_high_volume_fee_eligible?
+    high_volume_fee_year == Time.current.strftime("%Y")
+  end
+
+  def annual_high_volume_seller_fee?
+    Feature.active?(:annual_high_volume_seller_fee, self) && annual_high_volume_fee_eligible?
+  end
+
+  # One rate, two ways to reach it: $20k in a calendar month, or $100k in a calendar year.
   def high_volume_seller_fee?
-    Feature.active?(:high_volume_seller_fee, self) && high_volume_fee_eligible?
+    (Feature.active?(:high_volume_seller_fee, self) && high_volume_fee_eligible?) || annual_high_volume_seller_fee?
   end
 
   def gumroad_fee_per_thousand
@@ -368,6 +393,10 @@ class User < ApplicationRecord
 
   def month_to_date_gross_sales_cents
     sales.paid.where("purchases.created_at >= ?", Time.current.beginning_of_month).sum(:price_cents)
+  end
+
+  def year_to_date_gross_sales_cents
+    sales.paid.where("purchases.created_at >= ?", Time.current.beginning_of_year).sum(:price_cents)
   end
 
   # with_lock so the SUM and the write are atomic per seller: without it a refresh
@@ -395,16 +424,35 @@ class User < ApplicationRecord
     eligible
   end
 
+  # Same shape as refresh_high_volume_fee_eligibility!, for the calendar year. Kept separate because
+  # summing a year of sales is too slow to run inside the request that made the sale.
+  def refresh_annual_high_volume_fee_eligibility!
+    reload
+    became_eligible = false
+    eligible = with_lock do
+      eligible = year_to_date_gross_sales_cents >= ANNUAL_HIGH_VOLUME_FEE_THRESHOLD_CENTS
+      new_year = eligible ? Time.current.strftime("%Y") : nil
+      if high_volume_fee_year != new_year
+        self.high_volume_fee_year = new_year
+        save!(validate: false)
+        became_eligible = new_year.present?
+      end
+      eligible
+    end
+    HighVolumeFeeEnabledEmailJob.perform_async(id) if became_eligible && Feature.active?(:annual_high_volume_seller_fee, self)
+    eligible
+  end
+
   # Spends this month's notice, returning true only for the caller that spent it. with_lock so the
   # two events that can fire it — support turning the flag on and the eligibility refresh — cannot
   # both queue the same email. reload first for the reason above: lock! raises on a dirty record.
   def claim_high_volume_fee_notice!
     reload
     with_lock do
-      month = Time.current.strftime("%Y-%m")
-      spent = high_volume_fee_notice_month == month
+      period = Time.current.strftime(annual_high_volume_seller_fee? ? "%Y" : "%Y-%m")
+      spent = high_volume_fee_notice_month == period
       unless spent
-        self.high_volume_fee_notice_month = month
+        self.high_volume_fee_notice_month = period
         save!(validate: false)
       end
       !spent
