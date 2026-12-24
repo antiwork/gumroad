@@ -1260,7 +1260,7 @@ describe ContactingCreatorMailer do
       mail = ContactingCreatorMailer.annual_high_volume_fee_enabled(seller.id)
 
       expect(mail.to).to eq [seller.email]
-      expect(mail.subject).to eq "You passed $100,000 this year: your fee stays at 5% + $0.50"
+      expect(mail.subject).to eq "Your Gumroad fee is 5% + $0.50: you passed $100,000 this year"
       body = (mail.html_part || mail).body.decoded
       expect(body).to include "5% + $0.50 instead of 10% + $0.50, including in months when you sell less than $20,000"
       expect(body).to include "On January 1, the yearly count starts again from zero"

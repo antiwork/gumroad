@@ -419,7 +419,7 @@ class ContactingCreatorMailer < ApplicationMailer
     @monthly_threshold = "$#{ActiveSupport::NumberHelper.number_to_delimited(User::HIGH_VOLUME_FEE_THRESHOLD_CENTS / 100)}"
     @annual_threshold = "$#{ActiveSupport::NumberHelper.number_to_delimited(User::ANNUAL_HIGH_VOLUME_FEE_THRESHOLD_CENTS / 100)}"
     @fees_article_url = "https://gumroad.com/help/article/66-gumroads-fees"
-    @subject = "You passed #{@annual_threshold} this year: your fee stays at #{@high_volume_rate}"
+    @subject = "Your Gumroad fee is #{@high_volume_rate}: you passed #{@annual_threshold} this year"
   end
 
   # One-off note to a past high-volume seller who no longer sells here: the 5% + $0.50 rate is now

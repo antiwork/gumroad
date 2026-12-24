@@ -1,10 +1,9 @@
 <%= header_section("You have passed #{@annual_threshold} in sales this year") %>
 <div>
   <p>Hi there,</p>
-  <p>Your account now keeps our high-volume rate for the rest of this calendar year. New sales on your own links are <%= @high_volume_rate %> instead of <%= @standard_rate %>, including in months when you sell less than <%= @monthly_threshold %>. You don't need to do anything.</p>
+  <p>For the rest of this year, your fee on new sales from your own links is <%= @high_volume_rate %> instead of <%= @standard_rate %>, including in months when you sell less than <%= @monthly_threshold %>. You don't need to do anything.</p>
   <p>Here is how it works:</p>
   <ul>
-    <li>If you are already on <%= @high_volume_rate %> this month, your fee does not change today. It just no longer depends on reaching <%= @monthly_threshold %> each month.</li>
     <li>If refunds take your paid sales for the year back under <%= @annual_threshold %>, the annual rate stops. You then get <%= @high_volume_rate %> only in months when you reach <%= @monthly_threshold %>.</li>
     <li>On January 1, the yearly count starts again from zero.</li>
     <li>Earlier sales keep the fee they were charged. Discover sales stay at 30%, and payment processing fees are separate and unchanged. A custom fee on your account, if you have one, still applies.</li>
