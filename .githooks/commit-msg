@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuses a commit message without the AI provenance block (CONTRIBUTING.md, "AI provenance").
+# Turn the hooks of this folder on once per clone: git config --local core.hooksPath .githooks
+exec python3 "$(git rev-parse --show-toplevel)/bin/ai-provenance-check" --commit-msg "$1"

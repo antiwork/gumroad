@@ -286,14 +286,14 @@ class PurchasesController < ApplicationController
   def revoke_access
     authorize [:audience, @purchase]
 
-    @purchase.update!(is_access_revoked: true)
+    @purchase.revoke_access!
     head :no_content
   end
 
   def undo_revoke_access
     authorize [:audience, @purchase]
 
-    @purchase.update!(is_access_revoked: false)
+    @purchase.restore_access!
     head :no_content
   end
 
