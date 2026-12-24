@@ -180,6 +180,25 @@ describe SitemapService do
       expect(xml).to include("#{UrlService.discover_domain_with_protocol}/3d")
       expect(xml).to include("#{UrlService.discover_domain_with_protocol}/software-development/programming")
     end
+
+    it "lists the creator pages on the root host" do
+      path = "#{Rails.public_path}/#{SitemapService::SITEMAP_PATH_CATEGORIES}sitemap.xml.gz"
+      service.generate_categories
+
+      xml = Zlib::GzipReader.open(path, &:read)
+      ["/features", "/pricing", "/saas"].each do |page|
+        expect(xml).to include("<loc>#{UrlService.root_domain_with_protocol}#{page}</loc>")
+      end
+      expect(xml).not_to include("/sell/3d")
+    end
+
+    it "lists /sell/3d once the flag is on for everyone" do
+      Feature.activate(:sell_3d_page)
+      service.generate_categories
+
+      xml = Zlib::GzipReader.open("#{Rails.public_path}/#{SitemapService::SITEMAP_PATH_CATEGORIES}sitemap.xml.gz", &:read)
+      expect(xml).to include("<loc>#{UrlService.root_domain_with_protocol}/sell/3d</loc>")
+    end
   end
 
   describe "#generate_wishlists" do
