@@ -71,6 +71,15 @@ describe "OAuth device authorizations", type: :request do
       expect(response.parsed_body).to include("error" => "invalid_scope")
     end
 
+    it "rejects a non-scalar client_id instead of raising" do
+      expect do
+        post oauth_device_code_path, params: { client_id: { a: "x" }, scope: "account" }
+      end.not_to change { OauthDeviceAuthorization.count }
+
+      expect(response).to have_http_status(:bad_request)
+      expect(response.parsed_body).to include("error" => "invalid_request")
+    end
+
     it "rejects clients that are not opted in to device authorization" do
       unauthorized_application = create(:oauth_application, owner: user, scopes: "view_profile", confidential: false, device_authorization_enabled: false)
 
