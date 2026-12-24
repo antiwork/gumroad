@@ -186,5 +186,8 @@ class RedisKey
     # Set by a blast's first delivery, so later ones buffer instead of updating the row.
     def blast_delivery_started(blast_id) = "blast:#{blast_id}:delivery_started"
     def bundle_skipped_purchases(bundle_id) = "bundle:#{bundle_id}:skipped_purchases"
+    def api_change_alert_events(user_id) = "api_change_alert:#{user_id}:events"
+    def api_change_alert_scheduled(user_id) = "api_change_alert:#{user_id}:scheduled"
+    def api_change_alert_last_sent(user_id) = "api_change_alert:#{user_id}:last_sent"
   end
 end

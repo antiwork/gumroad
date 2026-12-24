@@ -54,6 +54,7 @@ class Api::V2::PagesController < Api::V2::BaseController
     assign_article_structured_data(page)
 
     if page.save
+      alert_seller_of_api_change("page_added", page.title)
       render_response(true, page: page_json(page))
     else
       error_with_object(:page, page)
@@ -71,6 +72,7 @@ class Api::V2::PagesController < Api::V2::BaseController
     assign_article_structured_data(@page)
 
     if @page.save
+      alert_seller_of_api_change("page_changed", @page.title) if @page.saved_change_to_content? || @page.saved_change_to_custom_html?
       render_response(true, page: page_json(@page))
     else
       error_with_object(:page, @page)
@@ -79,6 +81,7 @@ class Api::V2::PagesController < Api::V2::BaseController
 
   def destroy
     @page.destroy!
+    alert_seller_of_api_change("page_deleted", @page.title)
     render_response(true, message: "The page was deleted successfully.")
   end
 

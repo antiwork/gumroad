@@ -1,0 +1,59 @@
+<%= header_section(@subject) %>
+<%
+  kind_labels = {
+    "webhook" => "Data now sent to another site",
+    "page_added" => "Page added",
+    "page_changed" => "Page changed",
+    "page_deleted" => "Page deleted",
+    "receipt" => "Receipt text changed",
+  }
+%>
+<div>
+  <p>Here is what changed:</p>
+  <table class="list">
+    <thead>
+      <tr>
+        <th>Application</th>
+        <th>Change</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @changes_by_app.each do |app_name, changes| %>
+        <% changes.each do |change| %>
+          <tr>
+            <td><%= app_name %></td>
+            <td>
+              <%= kind_labels.fetch(change["kind"], "Change") %>
+              <br>
+              <span class="small muted"><%= change["subject"] %></span>
+            </td>
+          </tr>
+        <% end %>
+      <% end %>
+    </tbody>
+  </table>
+  <% if @undisclosed_count.positive? %>
+    <p>
+      …and <%= @undisclosed_count %> more that <%= @undisclosed_count == 1 ? "is" : "are" %> not listed.
+    </p>
+  <% end %>
+  <p>
+    If you expected this, you can ignore this email.
+  </p>
+  <p>
+    If you did not expect this, someone else may be using an application's access to your
+    account.
+  </p>
+  <ol>
+    <li>
+      <%= link_to "Revoke the application's access", settings_authorized_applications_url %>
+      in your settings. This also stops the data it sends to other sites.
+    </li>
+    <li>
+      Check any page or receipt text listed above and undo changes you did not make. You will need to recreate deleted pages.
+    </li>
+  </ol>
+  <p>
+    Reply to this email if you need help. We send this at most once an hour.
+  </p>
+</div>

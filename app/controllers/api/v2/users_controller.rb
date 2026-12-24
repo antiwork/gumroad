@@ -112,6 +112,7 @@ class Api::V2::UsersController < Api::V2::BaseController
       return error_with_object(:user, e.record)
     end
 
+    alert_seller_of_api_change(custom_page_change_kind(result.previous_custom_html, result.custom_html), "Your profile page") if result.custom_html != result.previous_custom_html
     render_response(true, custom_html: result.custom_html, previous_custom_html: result.previous_custom_html, sanitization_report: result.sanitization_report, profile_url: profile_url_for(user))
   end
 
@@ -146,6 +147,7 @@ class Api::V2::UsersController < Api::V2::BaseController
     end
 
     return render_response(false, message: result.error) unless result.success?
+    alert_seller_of_api_change(custom_page_change_kind(result.previous_custom_html, result.custom_html), "Your profile page") if result.custom_html != result.previous_custom_html
 
     render_response(true, custom_html: result.custom_html, previous_custom_html: result.previous_custom_html, sanitization_report: result.sanitization_report, profile_url: profile_url_for(user))
   end

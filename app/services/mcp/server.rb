@@ -1103,6 +1103,7 @@ module Mcp
         # attached before it did.
         currency_changed = false
         codes_before_currency_change = nil
+        receipt_text_before = nil
         # `price_cents=` saves its Price row at once, so a later validation failure must roll it back.
         ActiveRecord::Base.transaction do
           if changes.key?("permalink")
@@ -1184,6 +1185,8 @@ module Mcp
           # The same json_data keys the editor's Additional details rows write; the list is replaced whole.
           product.json_data = product.json_data.to_h.merge("custom_attributes" => normalized_additional_details(changes["additional_details"])) if changes.key?("additional_details")
           # The Receipt tab's two fields, the same json_data keys the editor writes; an empty value clears one.
+          # Read under the lock, so the alert below compares against the committed text.
+          receipt_text_before = product.custom_receipt_text.presence
           product.json_data = product.json_data.to_h.merge("custom_receipt_text" => changes["custom_receipt_text"].to_s.presence) if changes.key?("custom_receipt_text")
           product.json_data = product.json_data.to_h.merge("custom_view_content_button_text" => changes["custom_view_content_button_text"].to_s.presence) if changes.key?("custom_view_content_button_text")
           # Link's validations enforce the editor's permalink rules, and its after_commit redirects the outgoing slug.
@@ -1199,6 +1202,10 @@ module Mcp
           product.save_tags!(normalized_tags(changes["tags"], current_count: product.tags.length)) if changes.key?("tags")
         end
         result = { product: product_payload(product.reload).merge(category: category_payload(product), description: product.description, summary: product.custom_summary, additional_details: additional_details_payload(product), tags: product.tags.pluck(:name), custom_receipt_text: product.custom_receipt_text, custom_view_content_button_text: product.custom_view_content_button_text) }
+        # After the commit, like the v2 API: a leaked token can put its own payment link on a receipt.
+        if changes.key?("custom_receipt_text") && receipt_text_before != product.custom_receipt_text.presence
+          ApiChangeAlert.record(user:, application: token.application, kind: "receipt", subject: product.name)
+        end
         # A lower price can push an existing discount below the minimum, and a new currency strands
         # the codes denominated in the old one; the editor warns rather than refuses. Both checks run
         # on either change: the minimum is per currency, so re-denominating at the same number can

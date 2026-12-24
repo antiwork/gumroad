@@ -31,6 +31,8 @@ class Api::V2::ResourceSubscriptionsController < Api::V2::BaseController
         resource_name:,
         post_url:
       )
+      # Only the host: the rest of the URL can hold a secret.
+      alert_seller_of_api_change("webhook", "#{URI.parse(post_url).host} (#{resource_name.humanize.downcase})")
       success_with_resource_subscription(resource_subscription)
     else
       error_with_subscription_resource(resource_subscription)

@@ -457,6 +457,7 @@ class Api::V2::LinksController < Api::V2::BaseController
     previous_custom_html = nil
     sanitization_report = nil
     file_id_mappings = {}
+    previous_receipt = [@product.custom_receipt.presence, @product.custom_receipt_text.presence]
     # MySQL rolls the whole transaction back when it picks it as a deadlock victim, so the update
     # is replayed once from a clean start. The save writes many rows (product, prices, files, pages,
     # tags, rich content) whose lock order varies with the payload, and two overlapping saves can
@@ -637,6 +638,9 @@ class Api::V2::LinksController < Api::V2::BaseController
       return render_response(false, message: "This product's custom_permalink changed while the update was waiting. Nothing was saved; retry the request.")
     end
 
+    alert_seller_of_api_change(custom_page_change_kind(previous_custom_html, @product.custom_html), @product.name) if params.key?(:custom_html) && previous_custom_html.presence != @product.custom_html.presence
+    alert_seller_of_api_change("receipt", @product.name) if previous_receipt != [@product.custom_receipt.presence, @product.custom_receipt_text.presence]
+
     additional_info = params.key?(:custom_html) ? { previous_custom_html: previous_custom_html, sanitization_report: sanitization_report } : {}
     additional_info[:file_id_mappings] = file_id_mappings if file_id_mappings.present?
     warnings = [check_offer_code_validity]
@@ -762,6 +766,7 @@ class Api::V2::LinksController < Api::V2::BaseController
     end
 
     return render_response(false, message: result.error) unless result.success?
+    alert_seller_of_api_change(custom_page_change_kind(result.previous_custom_html, result.custom_html), @product.name) if result.custom_html != result.previous_custom_html
 
     additional_info = { custom_html: result.custom_html, previous_custom_html: result.previous_custom_html, sanitization_report: result.sanitization_report, landing_url: @product.long_url }
     # An edit that empties the page unpublishes it and the native page (with its own buy button)
