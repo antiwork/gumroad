@@ -172,8 +172,10 @@ describe Marketing::Channels::X do
     expect(WebMock).not_to have_requested(:post, Marketing::XApi::TWEETS_URL)
   end
 
-  it "records an X credit failure without asking the seller to reconnect" do
+  it "records an X credit failure and alerts us without asking the seller to reconnect" do
     stub_tweets(status: 402, body: { title: "CreditsDepleted" })
+    expect(ErrorNotifier).to receive(:notify)
+      .with("X posting credits are depleted", exclude_request_context: true, marketing_action_id: action.id).once
 
     result = described_class.new(action).call
 
@@ -185,6 +187,7 @@ describe Marketing::Channels::X do
   it "reports a content refusal as rejected instead of asking the seller to reconnect" do
     stub_tweets(status: 403, body: { title: "Forbidden",
                                      detail: "You are not allowed to create a Tweet with duplicate content." })
+    expect(ErrorNotifier).not_to receive(:notify)
 
     result = described_class.new(action).call
 

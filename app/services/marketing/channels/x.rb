@@ -62,6 +62,9 @@ class Marketing::Channels::X
         action.mark_posted!
       elsif response.credits_depleted?
         fail_with!("x_credits_depleted")
+        # Gumroad's own X app ran out of credits, so every seller's post fails until someone
+        # tops it up. The fixed message keeps all of them in one Sentry issue.
+        ErrorNotifier.notify("X posting credits are depleted", exclude_request_context: true, marketing_action_id: action.id)
       elsif response.write_forbidden?
         require_reconnect!
       elsif response.rejected?
