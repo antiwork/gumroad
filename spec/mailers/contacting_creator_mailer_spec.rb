@@ -4435,6 +4435,14 @@ describe ContactingCreatorMailer do
                                            access_token.revoked_at.utc.strftime("%B %-d, %Y"))
     end
 
+    it "does not ask about product changes when the token could only read" do
+      access_token.update!(scopes: "view_sales")
+
+      body = described_class.api_token_leaked(access_token.id, url).body.encoded
+
+      expect(body).not_to include("Check your products")
+    end
+
     it "asks the seller to reconnect an app that someone else owns" do
       application.update!(owner: create(:user))
 

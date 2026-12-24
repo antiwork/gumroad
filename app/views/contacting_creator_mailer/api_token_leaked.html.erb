@@ -23,5 +23,7 @@
     <li>Keep the new token out of your code. Put it in an environment variable or your host's secret settings, on the server side only.</li>
     <li>Remove the old token from the file. It no longer works, so you do not need to clean up the Git history.</li>
   </ol>
-  <p>Please check your products for changes that you did not make, and reply to this email if you find any.</p>
+  <% if @can_edit_products %>
+    <p>Check your products for changes you did not make. If you find any, reply to this email.</p>
+  <% end %>
 </div>
