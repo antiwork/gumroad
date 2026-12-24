@@ -133,14 +133,14 @@ class Api::Mobile::SalesController < Api::Mobile::BaseController
   def revoke_access
     return fetch_error("Not authorized", status: :unauthorized) unless purchase_policy.revoke_access?
 
-    @purchase.update!(is_access_revoked: true)
+    @purchase.revoke_access!
     render json: { success: true }
   end
 
   def undo_revoke_access
     return fetch_error("Not authorized", status: :unauthorized) unless purchase_policy.undo_revoke_access?
 
-    @purchase.update!(is_access_revoked: false)
+    @purchase.restore_access!
     render json: { success: true }
   end
 
