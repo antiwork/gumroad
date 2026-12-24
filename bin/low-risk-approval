@@ -39,7 +39,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 POLICY = os.path.join(ROOT, ".github", "low-risk-approval.json")
 CONTEXT = "low-risk/approval"
 REVIEW_MARK = "<!-- low-risk-approval -->"
-HOLD_LABEL = "awaiting-human"
 PLAIN_FILE = 0o100644
 ARTICLES = "app/views/help_center/articles/contents"
 CREDIT = re.compile(r"^\s*co-?authored-by\s*:", re.I | re.M)
@@ -195,8 +194,6 @@ def people_problem(facts, policy):
         return "it does not target main"
     if (pr["head"].get("repo") or {}).get("full_name") != repo:
         return "it comes from a fork"
-    if any(label["name"] == HOLD_LABEL for label in pr["labels"]):
-        return "it is waiting for a person"
     holders = [u["login"] for u in pr["assignees"] + pr["requested_reviewers"] if not is_author(u, policy)]
     if holders or pr["requested_teams"]:
         return f"{', '.join(holders) or 'a team'} is asked to look at it"

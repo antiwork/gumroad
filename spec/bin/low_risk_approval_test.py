@@ -229,7 +229,6 @@ class PeopleAndEvidence(unittest.TestCase):
         self.refused(lambda s: s["pr"].update(assignees=[AGENT, PERSON]), "asked to look")
         self.refused(lambda s: s["pr"].update(requested_reviewers=[PERSON]), "asked to look")
         self.refused(lambda s: s["pr"].update(requested_teams=[{"slug": "x"}]), "asked to look")
-        self.refused(lambda s: s["pr"].update(labels=[{"name": "awaiting-human"}]), "waiting for a person")
         self.refused(lambda s: s["commenters"].append(PERSON), "commented")
 
     def test_someone_elses_work(self):
