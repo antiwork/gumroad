@@ -47,8 +47,10 @@
   <%# The dark variant of the shared stylesheet, for a client that reads prefers-color-scheme (Apple
       Mail, Outlook.com, iOS Mail). Gmail inverts an email itself and ignores this. Premailer cannot
       inline a media query, hence the ignore; each rule needs !important to beat the inlined light
-      one. Buttons: primary swaps to white on black text, accent stays pink. Literal values, as in
-      email/_tokens.scss. The wordmark is a fixed-colour PNG, so a white copy is shown instead. %>
+      one. Buttons: primary swaps to black text on white, accent stays pink. Apple Mail darkens
+      a pure #ffffff background in dark mode and leaves the text alone, so a white fill here is
+      #fffffe. Literal values, as in email/_tokens.scss. The wordmark is a fixed-colour PNG, so a
+      white copy is shown instead. %>
   <style data-premailer="ignore">
     .email .wordmark-dark { display: none; }
     @media (prefers-color-scheme: dark) {
@@ -76,7 +78,7 @@
       .email:not(.post) .callout, .email:not(.post) .pill { background-color: #262624 !important; color: #e8e8e4 !important; }
       .email:not(.post) .callout.warning { background-color: #3d3516 !important; }
       .email:not(.post) .button { background-color: #1c1c1a !important; border-color: #55554f !important; color: #ffffff !important; }
-      .email:not(.post) .button.primary { background-color: #ffffff !important; border-color: #ffffff !important; color: #000000 !important; }
+      .email:not(.post) .button.primary { background-color: #fffffe !important; border-color: #ffffff !important; color: #000000 !important; }
       .email:not(.post) .button.accent { background-color: #ff90e8 !important; border-color: #ff90e8 !important; color: #000000 !important; }
       .email .wordmark-light { display: none !important; }
       .email .wordmark-dark { display: inline-block !important; }
