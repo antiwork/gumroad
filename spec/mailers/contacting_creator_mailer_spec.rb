@@ -4430,7 +4430,7 @@ describe ContactingCreatorMailer do
       mail = described_class.api_token_leaked(access_token.id, url)
 
       expect(mail.to).to eq([seller.form_email])
-      expect(mail.subject).to eq("We turned off a Gumroad API token that was public on GitHub")
+      expect(mail.subject).to eq("We turned off a Gumroad access token that was public on GitHub")
       expect(mail.body.encoded).to include("your Gumroad app", "Stock sync", "read your sales and change your products", url,
                                            access_token.revoked_at.utc.strftime("%B %-d, %Y"))
     end
@@ -4448,7 +4448,7 @@ describe ContactingCreatorMailer do
 
       body = described_class.api_token_leaked(access_token.id, url).body.encoded
 
-      expect(body).to include("Connect", "so that it gets a new token")
+      expect(body).to include("can no longer connect to your Gumroad account", "to Gumroad again")
       expect(body).not_to include("Generate access token")
     end
 

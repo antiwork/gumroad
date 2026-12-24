@@ -11,13 +11,17 @@
     </p>
     <p>Other files in the same repository may contain it too.</p>
   <% end %>
-  <p>If a script or website of yours uses this token, it has stopped working. To fix it:</p>
+  <% if @own_app %>
+    <p>If a script or website of yours uses this token, it has stopped working. To fix it:</p>
+  <% else %>
+    <p>"<%= @app_name %>" can no longer connect to your Gumroad account. To fix it:</p>
+  <% end %>
   <ol>
     <li>
       <% if @own_app %>
-        In Gumroad, go to <%= link_to "Settings > Advanced", settings_advanced_url %>, open "<%= @app_name %>" and click "Generate access token".
+        <%= link_to "Open your advanced settings", settings_advanced_url %>, choose "<%= @app_name %>" and click "Generate access token".
       <% else %>
-        Connect "<%= @app_name %>" to Gumroad again, so that it gets a new token.
+        Connect "<%= @app_name %>" to Gumroad again.
       <% end %>
     </li>
     <li>Keep the new token out of your code. Put it in an environment variable or your host's secret settings, on the server side only.</li>

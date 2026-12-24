@@ -599,7 +599,7 @@ class ContactingCreatorMailer < ApplicationMailer
     @can_edit_products = token.scopes.exists?("edit_products")
     @url = url.to_s if url.to_s.match?(%r{\Ahttps://(gist\.)?github\.com/})
     @revoked_on = token.revoked_at.utc.strftime("%B %-d, %Y")
-    @subject = "We turned off a Gumroad API token that was public on GitHub"
+    @subject = "We turned off a Gumroad access token that was public on GitHub"
   end
 
   def api_changes(seller_id, events)
