@@ -416,6 +416,14 @@ class Rack::Attack
     req.env["warden"]&.user&.id if req.path.match?(%r{\A/products/[^/]+/marketing_actions/[^/]+/execute(?:\.[^/]+)?\z}) && req.post?
   end
 
+  # Each request reads the seller's itch.io account again: the profile, every project and one public page.
+  # The form itself (GET /imports/itch-io) reads nothing. Initial: 10rpm, Max: 60 requests/3 days (per user)
+  throttle_with_exponential_backoff(name: "/params:/imports/itch-io", requests: 10, period: 60.seconds, max_level: 6) do |req|
+    next unless req.path.match?(%r{\A/imports/itch-io(?:/projects)?(?:\.[^/]+)?/?\z})
+
+    req.env["warden"]&.user&.id if req.post? || req.path.include?("/projects")
+  end
+
   # Passkey login is unauthenticated, so throttle by IP. Initial: 10rpm, Max: 60 requests/3 days (per IP)
   throttle_with_exponential_backoff(name: "/ip:/login/passkey/options:POST", requests: 10, period: 60.seconds, max_level: 6) do |req|
     req.remote_ip if req.path.match?(%r{\A/login/passkey/options(?:\.[^/]+)?\z}) && req.post?

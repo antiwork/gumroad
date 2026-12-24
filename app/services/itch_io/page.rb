@@ -6,6 +6,10 @@ class ItchIo::Page
   HOST_SUFFIX = ".itch.io"
   MAX_BYTES = 5.megabytes
   MAX_DURATION = 30.seconds
+  # itch.io throttles its public pages (429) and answers 5xx at times. The import job tries a page this
+  # many more times, a few seconds apart, before it goes on without the page.
+  TEMPORARY_RETRIES = 2
+  RETRY_WAIT = 2.seconds
   # A file's price reads "$4.99 USD".
   AMOUNT_FORMAT = /\d[\d,]*(?:\.\d+)?/
   CURRENCY_FORMAT = /\b[A-Z]{3}\b/
@@ -13,18 +17,35 @@ class ItchIo::Page
   FilePrice = Struct.new(:name, :cents, keyword_init: true)
 
   # Returns nil when the seller's project has no page that a visitor can open, such as a draft, a project
-  # with a password, or a page that itch.io does not show to our servers.
-  def self.fetch(url, game_id:)
+  # with a password, or a page that itch.io does not show to our servers. A page that itch.io throttles
+  # or cannot serve right now is the same to the import: the project comes over without it.
+  #
+  # `patient` tries a throttled page again after a wait. For a background job only: a web request must
+  # not sleep.
+  def self.fetch(url, game_id:, patient: false)
     uri = https_uri(url)
     return if uri.nil?
 
-    html = PartnerMigration::RemoteFileTransfer.download(uri.to_s, max_bytes: MAX_BYTES, max_duration: MAX_DURATION) { |file, _filename| file.read }
-    page = new(html, uri)
+    page = new(download(uri, patient:), uri, patient:)
     page if page.game_id == game_id.to_s
   rescue SsrfFilter::UnresolvedHostname
     raise
-  rescue PartnerMigration::RemoteFileTransfer::Error, SsrfFilter::Error, URI::InvalidURIError
+  rescue PartnerMigration::RemoteFileTransfer::Error, PartnerMigration::RemoteFileTransfer::TemporaryError, SsrfFilter::Error, URI::InvalidURIError
     nil
+  end
+
+  # Only `uri`s that https_uri built come here, so every request goes to an itch.io host over https.
+  def self.download(uri, patient:)
+    attempts = 0
+    begin
+      PartnerMigration::RemoteFileTransfer.download(uri.to_s, max_bytes: MAX_BYTES, max_duration: MAX_DURATION) { |file, _filename| file.read }
+    rescue PartnerMigration::RemoteFileTransfer::TemporaryError
+      raise unless patient && attempts < TEMPORARY_RETRIES
+
+      attempts += 1
+      sleep(RETRY_WAIT * attempts)
+      retry
+    end
   end
 
   # The API's documentation shows http addresses. itch.io serves the same pages over https.
@@ -37,9 +58,10 @@ class ItchIo::Page
     nil
   end
 
-  def initialize(html, uri)
+  def initialize(html, uri, patient: false)
     @document = Nokogiri::HTML(html, nil, "UTF-8")
     @uri = uri
+    @patient = patient
   end
 
   # The page names its own project, so a redirect to another page is not taken for this one.
@@ -87,8 +109,14 @@ class ItchIo::Page
   # While everything is 100% off, the page shows no price for any file.
   def file_prices_hidden? = document.at_css(".upload").present? && sale_rate == 100
 
+  # itch.io did not say whether a sale is on, so the file prices may be the discounted ones.
+  def sale_unknown?
+    sale_rate
+    @sale_unknown.present?
+  end
+
   private
-    attr_reader :document, :uri
+    attr_reader :document, :uri, :patient
 
     def absolute_url(url)
       URI.join(uri.to_s, url.to_s.strip).to_s
@@ -124,9 +152,11 @@ class ItchIo::Page
 
     def fetch_sale_rate
       data_uri = uri.dup.tap { _1.path = "#{uri.path.chomp("/")}/data.json" }
-      json = PartnerMigration::RemoteFileTransfer.download(data_uri.to_s, max_bytes: MAX_BYTES, max_duration: MAX_DURATION) { |file, _filename| file.read }
-      sale = JSON.parse(json)["sale"]
+      sale = JSON.parse(self.class.download(data_uri, patient:))["sale"]
       sale.is_a?(Hash) ? sale["rate"].to_i.clamp(0, 100) : 0
+    rescue PartnerMigration::RemoteFileTransfer::TemporaryError
+      @sale_unknown = true
+      0
     rescue PartnerMigration::RemoteFileTransfer::Error, JSON::ParserError, TypeError
       0
     end

@@ -60,6 +60,40 @@ describe ItchIo::Page do
     expect(SsrfFilter).not_to have_received(:get)
   end
 
+  [429, 503, 408].each do |status|
+    it "is nil for a page that itch.io answers with HTTP #{status}, without a wait" do
+      stub_itch_io_pages({ url => status })
+      expect(described_class).not_to receive(:sleep)
+
+      expect(described_class.fetch(url, game_id: 1)).to be_nil
+      expect(SsrfFilter).to have_received(:get).once
+    end
+
+    it "tries a page with HTTP #{status} again for the job, then goes on without it" do
+      stub_itch_io_pages({ url => status })
+      allow(described_class).to receive(:sleep)
+
+      expect(described_class.fetch(url, game_id: 1, patient: true)).to be_nil
+      expect(SsrfFilter).to have_received(:get).exactly(1 + described_class::TEMPORARY_RETRIES).times
+      expect(described_class).to have_received(:sleep).exactly(described_class::TEMPORARY_RETRIES).times
+    end
+  end
+
+  it "reads a page that opens on a later try" do
+    stub_itch_io_pages({ url => [429, 503, itch_io_page(1, currency: "EUR")] })
+    allow(described_class).to receive(:sleep)
+
+    expect(described_class.fetch(url, game_id: 1, patient: true).currency).to eq("eur")
+  end
+
+  it "says when itch.io did not tell whether a sale is on" do
+    page = fetch(uploads: { "A" => "$4.99 USD" }, extra: { "#{url}/data.json" => 429 })
+
+    expect(page.file_prices.map(&:cents)).to eq([499])
+    expect(page).to be_sale_unknown
+    expect(fetch(uploads: { "A" => "$4.99 USD" })).not_to be_sale_unknown
+  end
+
   it "lets a failed lookup through, so the job tries again" do
     allow(SsrfFilter).to receive(:get).and_raise(SsrfFilter::UnresolvedHostname)
 

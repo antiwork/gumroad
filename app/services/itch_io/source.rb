@@ -18,6 +18,7 @@ class ItchIo::Source
   TOO_MANY_FILES_NOTE = "We copied only the first #{MAX_FILES} files. Add the rest to the draft yourself."
   NO_PAGE_NOTE = "We copied only the short description, cover and files, because we could not open this project's itch.io page. Check the description, images and prices in the draft."
 
+  SALE_UNKNOWN_NOTE = "We could not check whether this project is on sale on itch.io right now. If it is, files that cost extra may have their sale price, or be included at the base price. Check the files and prices in the draft."
   HIDDEN_PRICES_NOTE = "Files that cost extra may be included at the base price, because this project is 100% off on itch.io right now. Check the files and prices in the draft."
 
   def initialize(api_key)
@@ -39,9 +40,10 @@ class ItchIo::Source
       raise ItchIo::Api::NotFound, "itch.io no longer has this project." if game.nil?
 
       notes = []
-      page = ItchIo::Page.fetch(game["url"], game_id:)
+      page = ItchIo::Page.fetch(game["url"], game_id:, patient: true)
       notes << NO_PAGE_NOTE if page.nil?
       notes << HIDDEN_PRICES_NOTE if page&.file_prices_hidden?
+      notes << SALE_UNKNOWN_NOTE if page&.sale_unknown?
       files = list_files(game_id, notes)
       currency = page&.currency || attributes["price_currency_type"]
 

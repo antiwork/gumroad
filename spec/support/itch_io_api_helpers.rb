@@ -36,11 +36,18 @@ module ItchIoApiHelpers
     HTML
   end
 
-  # Answers the SSRF-safe downloads from a map of URL => body. Any other URL is a 404.
+  # Answers the SSRF-safe downloads from a map of URL => body. Any other URL is a 404. An Integer in place
+  # of a body is the HTTP status of a failure, and an Array answers one request after another.
   def stub_itch_io_pages(pages)
+    pages = pages.transform_values { _1.is_a?(Array) ? _1.dup : _1 }
     allow(SsrfFilter).to receive(:get) do |url, &block|
       body = pages[url.to_s]
-      response = body ? Net::HTTPOK.new("1.1", "200", "") : Net::HTTPNotFound.new("1.1", "404", "")
+      body = body.size > 1 ? body.shift : body.first if body.is_a?(Array)
+      response = case body
+                 when Integer then Net::HTTPResponse::CODE_TO_OBJ.fetch(body.to_s).new("1.1", body.to_s, "")
+                 when nil then Net::HTTPNotFound.new("1.1", "404", "")
+                 else Net::HTTPOK.new("1.1", "200", "")
+      end
       allow(response).to receive(:read_body).and_yield(body.to_s)
       block&.call(response)
       response

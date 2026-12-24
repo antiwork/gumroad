@@ -54,6 +54,26 @@ describe ItchIo::Source do
     expect(product["files"].size).to eq(1)
   end
 
+  [429, 502].each do |status|
+    it "keeps the short description and the cover when the page answers with HTTP #{status}" do
+      allow(ItchIo::Page).to receive(:sleep)
+      stub_itch_io_pages({ page_url => status })
+
+      product = source.complete(stored)
+
+      expect(product).to include("description" => "Short", "covers" => stored["covers"], "notes" => [described_class::NO_PAGE_NOTE])
+      expect(product["files"].size).to eq(1)
+      expect(ItchIo::Page).to have_received(:sleep).exactly(ItchIo::Page::TEMPORARY_RETRIES).times
+    end
+  end
+
+  it "notes a sale that it could not check" do
+    allow(ItchIo::Page).to receive(:sleep)
+    stub_itch_io_pages({ page_url => itch_io_page(1), "#{page_url}/data.json" => 429 })
+
+    expect(source.complete(stored)["notes"]).to eq([described_class::SALE_UNKNOWN_NOTE])
+  end
+
   it "makes a version for each file price, so no buyer gets a file for less" do
     stub_uploads({ id: 1, filename: "base.zip" }, { id: 2, filename: "extra.zip" }, { id: 3, filename: "src.zip", display_name: "Source files" }, { id: 4, filename: "docs.pdf" })
     stub_itch_io_pages({ page_url => itch_io_page(1, uploads: { "base.zip" => nil, "extra.zip" => "$7.50 USD", "Source files" => "$20.00 USD", "docs.pdf" => "$3.00 USD" }) })
