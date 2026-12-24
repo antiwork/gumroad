@@ -22,4 +22,7 @@ jobs:
       - run: python3 spec/bin/review_policy_test.py
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/collaborators?per_page=100" --jq '[.[] | "\(.login):\(.role_name):\(.permissions.push)"] | join(" ")'
+        run: |
+          for u in slavingia gumclaw rmarescu xrav3nz steveo-es gianfrancopiana octocat; do
+            echo "PERM $u $(gh api "repos/$GITHUB_REPOSITORY/collaborators/$u/permission" --jq .permission)"
+          done
