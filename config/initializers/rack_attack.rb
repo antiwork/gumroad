@@ -37,6 +37,12 @@ class Rack::Attack
       remote_ip == "127.0.0.1" || remote_ip == "::1"
     end
 
+    # Our uptime checks. Anyone can send this User-Agent, so it must never skip a throttle:
+    # it only picks the rule without the multi-hour tiers for `/`.
+    def uptime_check?
+      user_agent.to_s.start_with?("Gumroad-Uptime/")
+    end
+
     def json_params
       @json_params ||= begin
         JSON.parse(body.read) rescue {}
@@ -201,7 +207,11 @@ class Rack::Attack
     throttle_by_ip path: "/sellers/brand_accounts.json", requests: 3, period: 20.seconds, method: :post # Initial: 9rpm, Max: 45 requests/9 hours
   end
 
-  throttle_by_ip path: "/",                               requests: 60, period: 30.seconds # Initial: 120rpm, Max: 600 requests/9 hours
+  # The uptime checks fetch several storefront root pages every minute from one address. That is far
+  # below the per-minute limit, but it spends the 9-hour budget in a few hours, and the checks then
+  # report a working site as down. They keep the 30-second limit and skip the longer tiers.
+  throttle_by_ip path: "/",                               requests: 60, period: 30.seconds, only_if: ->(req) { !req.uptime_check? } # Initial: 120rpm, Max: 600 requests/9 hours
+  throttle_by_ip path: "/",                               requests: 60, period: 30.seconds, max_level: 1, only_if: :uptime_check?.to_proc, name_prefix: "/ip/uptime" # 120rpm, no backoff tiers
   throttle_by_ip path: "/api/mobile/purchases/index.json", requests: 60, period: 30.seconds # Initial: 120rpm, Max: 600 requests/9 hours
   throttle_by_ip path: "/mobile/purchases/index.json",    requests: 60, period: 30.seconds # Initial: 120rpm, Max: 600 requests/9 hours
   throttle_by_ip path: "/discover",                       requests: 60, period: 30.seconds # Initial: 120rpm, Max: 600 requests/9 hours
