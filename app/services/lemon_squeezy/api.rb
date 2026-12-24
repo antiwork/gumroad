@@ -14,6 +14,7 @@ class LemonSqueezy::Api
   HEADERS = { "Accept" => "application/vnd.api+json", "Content-Type" => "application/vnd.api+json" }.freeze
   PAGE_SIZE = 100
   REQUEST_TIMEOUT = 10.seconds
+  INVALID_KEY_MESSAGE = "Lemon Squeezy did not accept this API key. Check that you copied all of it."
 
   def self.file_url(file_id) = "#{BASE_URL}/files/#{file_id}"
 
@@ -23,11 +24,13 @@ class LemonSqueezy::Api
 
   def get(path, query = {})
     raise InvalidKey, "Enter your Lemon Squeezy API key." if api_key.empty?
+    # The key goes into a header, and a line break in a header value is an ArgumentError, not a refusal.
+    raise InvalidKey, INVALID_KEY_MESSAGE if api_key.match?(/[[:cntrl:]]/)
 
     response = HTTParty.get("#{BASE_URL}#{path}", query:, headers: HEADERS.merge("Authorization" => "Bearer #{api_key}"), timeout: REQUEST_TIMEOUT.to_i, follow_redirects: false)
     case response.code
     when 200 then response.parsed_response.is_a?(Hash) ? response.parsed_response : raise(Error, "Lemon Squeezy sent a response that we could not read.")
-    when 401, 403 then raise InvalidKey, "Lemon Squeezy did not accept this API key. Check that you copied all of it."
+    when 401, 403 then raise InvalidKey, INVALID_KEY_MESSAGE
     when 404 then raise NotFound, "Lemon Squeezy no longer has this item."
     when 408, 425, 429, 500.. then raise TemporaryError, "Lemon Squeezy answered with HTTP #{response.code}."
     else raise Error, "Lemon Squeezy answered with HTTP #{response.code}."
