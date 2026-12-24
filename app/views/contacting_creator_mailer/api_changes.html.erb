@@ -1,7 +1,7 @@
 <%= header_section(@subject) %>
 <%
   kind_labels = {
-    "webhook" => "Data now sent to another site (webhook)",
+    "webhook" => "Data now sent to another site",
     "page_added" => "Page added",
     "page_changed" => "Page changed",
     "page_deleted" => "Page deleted",
@@ -9,13 +9,7 @@
   }
 %>
 <div>
-  <p>
-    <% if @total == 1 %>
-      A change was made to your Gumroad account through the application below:
-    <% else %>
-      <%= @total %> changes were made to your Gumroad account through the applications below:
-    <% end %>
-  </p>
+  <p>Here is what changed:</p>
   <table class="list">
     <thead>
       <tr>
@@ -48,7 +42,7 @@
   </p>
   <p>
     If you did not expect this, someone else may be using an application's access to your
-    account. To stop them:
+    account.
   </p>
   <ol>
     <li>
@@ -56,7 +50,7 @@
       in your settings. This also stops the data it sends to other sites.
     </li>
     <li>
-      If a page or receipt text is listed above, check it and put it back the way you want it. A deleted page has to be made again.
+      Check any page or receipt text listed above and undo changes you did not make. You will need to recreate deleted pages.
     </li>
   </ol>
   <p>

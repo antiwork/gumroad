@@ -2372,16 +2372,16 @@ describe ContactingCreatorMailer do
 
     it "lists each change with its application and how to revoke access" do
       mail = ContactingCreatorMailer.api_changes(seller.id, [
-                                                   change(kind: "webhook", subject: "Sends sale details to hooks.example.com"),
+                                                   change(kind: "webhook", subject: "hooks.example.com (sale)"),
                                                    change(app: nil, kind: "receipt", subject: "Terraforming Guide"),
                                                  ])
 
       expect(mail.to).to eq [seller.email]
       expect(mail.subject).to eq "An application changed your Gumroad account"
       body = mail.body.encoded
-      expect(body).to include("Sales Sync", "Data now sent to another site (webhook)", "Sends sale details to hooks.example.com")
+      expect(body).to include("Sales Sync", "Data now sent to another site", "hooks.example.com (sale)")
       expect(body).to include("An application", "Receipt text changed", "Terraforming Guide")
-      expect(body).to include("2 changes were made", "If you expected this, you can ignore this email.")
+      expect(body).to include("Here is what changed:", "If you expected this, you can ignore this email.")
       expect(body).not_to include("API token")
       expect(body).to include(settings_authorized_applications_url)
     end

@@ -28,7 +28,7 @@ describe "API change alerts", type: :request do
 
     call(:put, "resource_subscriptions", resource_name: "sale", post_url: "https://hooks.example.com/secret-path?key=1")
 
-    expect_alert("webhook", "Sends sale details to hooks.example.com")
+    expect_alert("webhook", "hooks.example.com (sale)")
   end
 
   it "records a new product page, and not an unchanged one" do

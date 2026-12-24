@@ -167,7 +167,7 @@ class ContactingCreatorMailerPreview < ActionMailer::Preview
 
   def api_changes
     ContactingCreatorMailer.api_changes(User.last&.id, [
-                                          { app: "Sales Sync", kind: "webhook", subject: "Sends sale details to hooks.example.com" }.to_json,
+                                          { app: "Sales Sync", kind: "webhook", subject: "hooks.example.com (sale)" }.to_json,
                                           { app: "Sales Sync", kind: "receipt", subject: "Terraforming Guide" }.to_json,
                                           { app: "Page Builder", kind: "page_changed", subject: "Your profile page" }.to_json,
                                         ])
