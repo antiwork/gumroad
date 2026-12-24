@@ -99,6 +99,8 @@ describe("createEpubReadAloud", () => {
       display: vi.fn((_target: unknown) => Promise.resolve()),
       getContents: () => [{ sectionIndex: 0, document, cfiFromRange: (range: Range) => `cfi:${String(range)}` }],
       getRange: () => visibleRange,
+      off: () => undefined,
+      on: () => undefined,
     };
     const readAloud = createEpubReadAloud({
       book: cast<Book>({
