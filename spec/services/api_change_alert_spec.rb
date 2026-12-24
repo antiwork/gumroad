@@ -6,7 +6,7 @@ describe ApiChangeAlert do
   let(:user) { create(:user) }
   let(:application) { create(:oauth_application, name: "Sales Sync") }
 
-  def record(kind: "page", subject: "About")
+  def record(kind: "page_changed", subject: "About")
     described_class.record(user:, application:, kind:, subject:)
   end
 
@@ -21,7 +21,7 @@ describe ApiChangeAlert do
       record(kind: "receipt", subject: "Guide")
 
       expect(events).to contain_exactly(
-        { "app" => "Sales Sync", "kind" => "page", "subject" => "About" },
+        { "app" => "Sales Sync", "kind" => "page_changed", "subject" => "About" },
         { "app" => "Sales Sync", "kind" => "receipt", "subject" => "Guide" },
       )
       expect(SendApiChangeAlertJob.jobs.size).to eq(1)

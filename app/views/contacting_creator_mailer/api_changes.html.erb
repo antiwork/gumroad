@@ -1,15 +1,19 @@
 <%= header_section(@subject) %>
-<% kind_labels = { "webhook" => "Webhook added", "page" => "Page changed", "receipt" => "Receipt text changed" } %>
+<%
+  kind_labels = {
+    "webhook" => "Data now sent to another site (webhook)",
+    "page_added" => "Page added",
+    "page_changed" => "Page changed",
+    "page_deleted" => "Page deleted",
+    "receipt" => "Receipt text changed",
+  }
+%>
 <div>
   <p>
-    If you made <%= @total == 1 ? "this change" : "these changes" %> with a tool you connected to
-    Gumroad, you do not need to do anything.
-  </p>
-  <p>
     <% if @total == 1 %>
-      An application used an API token to make a change to your account:
+      A change was made to your Gumroad account through the application below:
     <% else %>
-      <%= @total %> changes were made to your account with an API token:
+      <%= @total %> changes were made to your Gumroad account through the applications below:
     <% end %>
   </p>
   <table class="list">
@@ -40,16 +44,19 @@
     </p>
   <% end %>
   <p>
-    If this was not you, someone else may have your API token. To stop them:
+    If you expected this, you can ignore this email.
+  </p>
+  <p>
+    If you did not expect this, someone else may be using an application's access to your
+    account. To stop them:
   </p>
   <ol>
     <li>
-      Revoke the application under
-      <%= link_to "Settings > Applications", settings_authorized_applications_url %>.
-      This removes its access and deletes the webhooks it added.
+      <%= link_to "Revoke the application's access", settings_authorized_applications_url %>
+      in your settings. This also stops the data it sends to other sites.
     </li>
     <li>
-      If a page or receipt text is listed above, check it and put it back the way you want it.
+      If a page or receipt text is listed above, check it and put it back the way you want it. A deleted page has to be made again.
     </li>
   </ol>
   <p>

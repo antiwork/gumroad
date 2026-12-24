@@ -28,13 +28,13 @@ describe "API change alerts", type: :request do
 
     call(:put, "resource_subscriptions", resource_name: "sale", post_url: "https://hooks.example.com/secret-path?key=1")
 
-    expect_alert("webhook", "sale to hooks.example.com")
+    expect_alert("webhook", "Sends sale details to hooks.example.com")
   end
 
-  it "records a changed product page, and not an unchanged one" do
+  it "records a new product page, and not an unchanged one" do
     2.times { call(:put, "products/#{product.external_id}", custom_html: "<section>Hello</section>") }
 
-    expect_alert("page", "Guide")
+    expect_alert("page_added", "Guide")
   end
 
   it "queues the email for a real call" do
@@ -54,7 +54,7 @@ describe "API change alerts", type: :request do
 
     call(:post, "products/#{product.external_id}/custom_html/edit", find: "Hello", replace: "Bye")
 
-    expect_alert("page", "Guide")
+    expect_alert("page_changed", "Guide")
   end
 
   it "records changed receipt text, and not an update of another field" do
@@ -64,10 +64,10 @@ describe "API change alerts", type: :request do
     expect_alert("receipt", "Guide")
   end
 
-  it "records a changed profile page, and not an unchanged one" do
+  it "records a new profile page, and not an unchanged one" do
     2.times { call(:put, "user/custom_html", custom_html: "<section>Hello</section>") }
 
-    expect_alert("page", "Your profile page")
+    expect_alert("page_added", "Your profile page")
   end
 
   it "records an edited profile page" do
@@ -75,20 +75,20 @@ describe "API change alerts", type: :request do
 
     call(:post, "user/custom_html/edit", find: "Hello", replace: "Bye")
 
-    expect_alert("page", "Your profile page")
+    expect_alert("page_changed", "Your profile page")
   end
 
   it "records a created, changed and deleted page, and not a new title" do
     call(:post, "pages", title: "About", content: "<p>One</p>")
-    expect_alert("page", "About")
+    expect_alert("page_added", "About")
 
     call(:put, "pages/about", title: "Story")
     expect(ApiChangeAlert).not_to have_received(:record).with(hash_including(subject: "Story"))
 
     call(:put, "pages/about", content: "<p>Two</p>")
-    expect_alert("page", "Story")
+    expect_alert("page_changed", "Story")
 
     call(:delete, "pages/about")
-    expect_alert("page", "Story (deleted)")
+    expect_alert("page_deleted", "Story")
   end
 end

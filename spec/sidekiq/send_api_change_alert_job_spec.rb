@@ -5,7 +5,7 @@ require "spec_helper"
 describe SendApiChangeAlertJob do
   let(:user) { create(:user) }
   let(:events_key) { RedisKey.api_change_alert_events(user.id) }
-  let(:event) { { app: "Sales Sync", kind: "page", subject: "About" }.to_json }
+  let(:event) { { app: "Sales Sync", kind: "page_changed", subject: "About" }.to_json }
 
   it "emails the stored changes once, clears them and starts the hour" do
     $redis.sadd(events_key, event)

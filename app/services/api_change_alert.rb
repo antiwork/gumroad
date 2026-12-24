@@ -3,7 +3,7 @@
 # Emails a seller what an API token changed: a new webhook, a custom page or receipt text.
 # A leaked token can do all three silently. Changes are grouped, at most one email per hour.
 class ApiChangeAlert
-  KINDS = %w[webhook page receipt].freeze
+  KINDS = %w[webhook page_added page_changed page_deleted receipt].freeze
   INTERVAL = 1.hour
   # An integration often makes several changes in a row; the first email waits for them.
   SETTLE_TIME = 5.minutes

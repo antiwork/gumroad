@@ -2368,19 +2368,28 @@ describe ContactingCreatorMailer do
   describe "api_changes" do
     let(:seller) { create(:user) }
 
-    def change(app: "Sales Sync", kind: "page", subject: "About") = { app:, kind:, subject: }.to_json
+    def change(app: "Sales Sync", kind: "page_changed", subject: "About") = { app:, kind:, subject: }.to_json
 
     it "lists each change with its application and how to revoke access" do
       mail = ContactingCreatorMailer.api_changes(seller.id, [
-                                                   change(kind: "webhook", subject: "sale to hooks.example.com"),
+                                                   change(kind: "webhook", subject: "Sends sale details to hooks.example.com"),
                                                    change(app: nil, kind: "receipt", subject: "Terraforming Guide"),
                                                  ])
 
       expect(mail.to).to eq [seller.email]
       expect(mail.subject).to eq "An application changed your Gumroad account"
       body = mail.body.encoded
-      expect(body).to include("Sales Sync", "sale to hooks.example.com", "An application", "Terraforming Guide")
+      expect(body).to include("Sales Sync", "Data now sent to another site (webhook)", "Sends sale details to hooks.example.com")
+      expect(body).to include("An application", "Receipt text changed", "Terraforming Guide")
+      expect(body).to include("2 changes were made", "If you expected this, you can ignore this email.")
+      expect(body).not_to include("API token")
       expect(body).to include(settings_authorized_applications_url)
+    end
+
+    it "says whether a page was added, changed or deleted" do
+      mail = ContactingCreatorMailer.api_changes(seller.id, %w[page_added page_changed page_deleted].map { change(kind: _1) })
+
+      expect(mail.body.encoded).to include("Page added", "Page changed", "Page deleted")
     end
 
     it "escapes names that come from the application" do
