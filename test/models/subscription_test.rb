@@ -1838,8 +1838,8 @@ class SubscriptionTest < ActiveSupport::TestCase
       freeze_time do
         charge_section_setup
         ChargeProcessor.stubs(:create_payment_intent_or_charge!).raises(ChargeProcessorCardError.new("card_declined_insufficient_funds"))
-        @subscription.charge!
-        assert_sidekiq_enqueued(RecurringChargeWorker, args: [@subscription.id], at: 1.day.from_now)
+        declined_purchase = @subscription.charge!
+        assert_sidekiq_enqueued(RecurringChargeWorker, args: [@subscription.id, false, nil, declined_purchase.id], at: 1.day.from_now)
       end
     end
   end
