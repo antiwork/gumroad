@@ -580,8 +580,8 @@ export const DashboardPage = ({
                 <h3>Connect a social account (optional)</h3>
                 <p>
                   If we ever review your account, a connected social account gives us more to go on. We never use
-                  Instagram in a review. It is not identity verification, and it does not guarantee approval or a payout
-                  date. We only read your public profile and never post on our own.
+                  Instagram in a review. Connecting is not identity verification, and it does not guarantee approval or
+                  a payout date. We only read your public profile and never post without your approval.
                 </p>
                 {connectedSocialNames.length ? <p>Connected: {connectedSocialNames.join(", ")}</p> : null}
                 <div>

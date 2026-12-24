@@ -191,9 +191,9 @@ export default function AccountStatusSection({
             <h3 className="font-bold">While you wait: connect a social account</h3>
             <p>
               This step is optional, but a connected social account gives the review more to go on. The review never
-              uses Instagram, so pick another account, the one with the most followers. It is not identity verification,
-              and it does not guarantee approval or a payout date. We only read your public profile and never post on
-              our own.
+              uses Instagram, so pick your largest account on another platform. Connecting is not identity verification,
+              and it does not guarantee approval or a payout date. We only read your public profile and never post
+              without your approval.
             </p>
             {connectedProviderNames.length ? <p>Connected: {connectedProviderNames.join(", ")}</p> : null}
             <p>
