@@ -67,6 +67,8 @@ class ItchIo::Api
 
     def get(path, expect_redirect: false)
       raise InvalidKey, "Enter your itch.io API key." if api_key.empty?
+      # The key goes into a header, and a line break in a header value is an ArgumentError, not a refusal.
+      raise InvalidKey, INVALID_KEY_MESSAGE if api_key.match?(/[[:cntrl:]]/)
 
       waits = 0
       begin

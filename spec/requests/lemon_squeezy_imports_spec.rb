@@ -84,6 +84,14 @@ describe "Lemon Squeezy import", type: :request do
       expect(PartnerMigration.count).to eq(0)
     end
 
+    it "shows the form again when the pasted key has a line break" do
+      post lemon_squeezy_import_path, params: { lemon_squeezy_api_key: "qa\r\nX-QA: 1", authenticity_token: form_token }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(Nokogiri::HTML(response.body).at_css('[role="alert"]').text.squish).to eq("Lemon Squeezy did not accept this API key. Check that you copied all of it.")
+      expect(PartnerMigration.count).to eq(0)
+    end
+
     it "asks to try again when Lemon Squeezy is not reachable" do
       stub_request(:get, "#{LemonSqueezy::Api::BASE_URL}/users/me").to_return(lemon_squeezy_response({}, status: 503))
 

@@ -39,6 +39,11 @@ describe ItchIo::Api do
     end
   end
 
+  it "rejects a key with a line break without a request" do
+    expect { described_class.new("qa\r\nX-QA: 1").profile }.to raise_error(described_class::InvalidKey, described_class::INVALID_KEY_MESSAGE)
+    expect { described_class.new("qa\nAccept: text/html").profile }.to raise_error(described_class::InvalidKey, described_class::INVALID_KEY_MESSAGE)
+  end
+
   it "tells a rejected key from an item that the key cannot open" do
     stub_itch_io("/profile", { errors: ["invalid key"] }, status: 403)
     stub_itch_io("/games/1/uploads", { errors: ["invalid game"] }, status: 403)
