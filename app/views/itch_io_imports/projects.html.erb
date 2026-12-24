@@ -78,7 +78,7 @@
     <% end %>
     <% if unavailable.any? %>
       <details <%= "open" if unavailable.size <= 5 || available.empty? %>>
-        <summary class="min-h-11 cursor-pointer py-2"><%= unavailable.one? ? "1 project cannot be imported" : "#{number_with_delimiter(unavailable.size)} projects cannot be imported" %></summary>
+        <summary class="min-h-11 cursor-pointer py-2"><%= unavailable.one? ? "1 project cannot be selected" : "#{number_with_delimiter(unavailable.size)} projects cannot be selected" %></summary>
         <ul class="m-0 list-none rounded border-x border-b border-border pl-0">
           <% unavailable.each do |project| %>
             <li class="flex items-center gap-3 border-t border-border px-3 py-2 [contain-intrinsic-size:auto_4.25rem] [content-visibility:auto]">

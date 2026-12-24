@@ -48,6 +48,19 @@ describe PartnerMigrationNotificationJob do
     expect(text).not_to include("City Pack")
   end
 
+  it "says a reason that many projects share once, and tells the seller to delete the key" do
+    products, = PartnerMigration.normalize_products([{ external_product_id: "1", name: "Forest Pack", price: 0 }, { external_product_id: "2", name: "City Pack", price: 0 }])
+    own, = PartnerMigration.create_for!(oauth_application: PartnerMigration.itch_io_application, external_user_id: "78", products:)
+    own.claim!(seller, expected_code_digest: own.code_digest)
+    own.update!(status: PartnerMigration::STATUS_COMPLETED, completed_at: Time.current, results: { "0" => { "product_id" => "forest", "notes" => ["No page.", "No trees."] }, "1" => { "product_id" => "city", "notes" => ["No page."] } })
+
+    described_class.new.perform(own.id)
+
+    text = Nokogiri::HTML(ActionMailer::Base.deliveries.sole.html_part.decoded).text.squish
+    expect(text).to include("No page. Forest Pack City Pack Forest Pack No trees.")
+    expect(text).to include("You can now delete the itch.io API key that you made for this import.")
+  end
+
   it "sends one email for a catalog in parts, once every part finished" do
     export = ->(part, name) do
       products, = PartnerMigration.normalize_products([{ external_product_id: name, name:, price: 500 }])
