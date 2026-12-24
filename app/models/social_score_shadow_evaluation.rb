@@ -9,4 +9,10 @@ class SocialScoreShadowEvaluation < ApplicationRecord
   validates :hold_source, presence: true
   validates :score, presence: true
   validates :unpaid_balance_cents, presence: true
+
+  # Rows scored before Instagram left reviews stay stored; an allowlist keeps them out of any reader.
+  scope :usable_in_reviews, -> {
+    platform = "JSON_UNQUOTE(JSON_EXTRACT(signals, '$.platform'))"
+    where("#{platform} IS NULL OR #{platform} IN (?)", SocialConnectVerification::REVIEW_PLATFORMS)
+  }
 end
