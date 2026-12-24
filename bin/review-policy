@@ -59,11 +59,11 @@ def sensitive(pr, files):
 
 
 def decide(pr, files, commits, reviews, writers):
-    """(state, description, ask the reviewer). `writers` are the logins that can push to the repository."""
+    """(state, description, ask the reviewer). `writers` holds the logins that can push to the repository."""
     head, author = pr["head"]["sha"], pr["user"]["login"]
     latest = {}
     for review in reviews:
-        if review["user"] and review["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+        if review["user"] and review["user"].get("type") != "Bot" and review["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
             latest[review["user"]["login"]] = review
     objectors = [who for who, r in latest.items() if r["state"] == "CHANGES_REQUESTED" and who in writers]
     if objectors:
@@ -105,6 +105,17 @@ def pages(path):
     return [item for page in gh("--paginate", "--slurp", f"{path}{sep}per_page=100") for item in page]
 
 
+class Writers:
+    """Who can push here. Asked per login: the workflow's token is not shown every collaborator in the list."""
+    def __init__(self, repo):
+        self.repo, self.known = repo, {}
+
+    def __contains__(self, login):
+        if login not in self.known:
+            self.known[login] = gh(f"repos/{self.repo}/collaborators/{login}/permission")["permission"] in ("admin", "write")
+        return self.known[login]
+
+
 def run(repo, number, writers):
     pr = gh(f"repos/{repo}/pulls/{number}")
     if pr["state"] != "open" or pr["base"]["ref"] != "main":
@@ -129,7 +140,7 @@ def main(argv=None):
     which.add_argument("--all", action="store_true")
     args = parser.parse_args(argv)
     repo = os.environ.get("GITHUB_REPOSITORY", "antiwork/gumroad")
-    writers = {u["login"] for u in pages(f"repos/{repo}/collaborators") if u["permissions"]["push"]}
+    writers = Writers(repo)
     numbers = [args.pr] if args.pr else [p["number"] for p in pages(f"repos/{repo}/pulls?state=open&base=main")
                                          if args.all or p["head"]["sha"] == args.commit]
     failed = 0
