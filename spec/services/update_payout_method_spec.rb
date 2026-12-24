@@ -382,8 +382,8 @@ describe UpdatePayoutMethod do
             bank_account: {
               type: AlgeriaBankAccount.name,
               account_holder_full_name: "Named User",
-              account_number: "00001234567890123456",
-              account_number_confirmation: "00001234567890123456",
+              account_number: "00001234567890123457",
+              account_number_confirmation: "00001234567890123457",
               bank_code: "AAAADZDZXXX",
             }
           )

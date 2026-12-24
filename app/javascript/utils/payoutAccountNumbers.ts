@@ -13,7 +13,8 @@
 //
 // Each `pattern` mirrors the country's bank-account model regex, and each placeholder is a value the
 // model accepts. A placeholder must not be an account number Stripe reserves for tests: live mode
-// refuses those, and a seller copying the hint cannot tell it apart from their own number.
+// refuses those, and a seller copying the hint cannot tell it apart from their own number. The server
+// refuses the placeholder itself in live mode: keep BankAccount::EXAMPLE_ACCOUNT_NUMBERS in sync.
 //
 // Deliberately no `maxLength` anywhere: the server strips separators before it validates (see
 // normalizeAccountNumber below), so "12-3456-7890123-00" is a valid New Zealand entry even though
