@@ -27,21 +27,27 @@ describe "Sales analytics", :js, :sidekiq_inline, :elasticsearch_wait_for_refres
     end
 
     # The stubbed 500s below are the scenario under test, not incidental breakage. Capybara stores
-    # the raised error and re-raises it at teardown, so each example clears it before restoring the
-    # setting. The page loads several endpoints at once and the example ends as soon as one outcome
-    # shows, so a request can still be in flight then. Resetting the session leaves the page, waits
-    # for those requests and clears their error while raising is still off. A failing example keeps
-    # its page so the failure screenshot shows it.
+    # the raised error and re-raises it at teardown, so each example turns that off and clears the
+    # error before turning it back on.
+    #
+    # Capybara.threadsafe is on, so a session copies its options when it is made: the switch has to
+    # be set on the session, since Capybara.raise_server_errors only reaches later sessions.
+    #
+    # The page loads several endpoints at once and the example ends as soon as one outcome shows, so
+    # a request can still be in flight then. Resetting the session leaves the page, waits for those
+    # requests and clears their error while raising is still off. A failing example keeps its page
+    # so the failure screenshot shows it.
     def failing_analytics_loads(succeeds_within_days: nil)
-      Capybara.raise_server_errors = false
+      session = Capybara.current_session
+      session.config.raise_server_errors = false
       allow_any_instance_of(CreatorAnalytics::CachingProxy).to receive(:data_for_dates).and_wrap_original do |original, start_date, end_date, **kwargs|
         raise "boom" if succeeds_within_days.nil? || (end_date - start_date).to_i > succeeds_within_days
         original.call(start_date, end_date, **kwargs)
       end
       yield
     ensure
-      $! ? Capybara.current_session.server&.reset_error! : Capybara.reset_sessions!
-      Capybara.raise_server_errors = true
+      $! ? session.server&.reset_error! : session.reset!
+      session.config.raise_server_errors = true
     end
 
     it "halves the range until a load succeeds and emails the full range as a CSV" do
