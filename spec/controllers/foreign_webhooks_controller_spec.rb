@@ -661,6 +661,83 @@ describe ForeignWebhooksController do
     end
   end
 
+  describe "#github_secret_scanning" do
+    let(:key) { OpenSSL::PKey::EC.generate("prime256v1") }
+    let(:seller) { create(:user) }
+    let(:access_token) do
+      create("doorkeeper/access_token", application: create(:oauth_application, owner: seller), resource_owner_id: seller.id, scopes: "view_sales")
+    end
+    let(:body) do
+      [{ token: access_token.plaintext_token || access_token.token, type: "gumroad_access_token",
+         url: "https://github.com/octocat/store/blob/main/config.js" }].to_json
+    end
+
+    before do
+      stub_request(:get, GithubSecretScanningSignature::KEYS_URL).to_return(
+        status: 200,
+        headers: { "Content-Type" => "application/json" },
+        body: { public_keys: [{ key_identifier: "key-1", key: key.public_to_pem, is_current: true }] }.to_json,
+      )
+      Rails.cache.delete(GithubSecretScanningSignature::CACHE_KEY)
+    end
+
+    def deliver(payload, signed: payload, key_id: "key-1")
+      request.headers["Github-Public-Key-Identifier"] = key_id
+      request.headers["Github-Public-Key-Signature"] = Base64.strict_encode64(key.sign("SHA256", signed))
+      post :github_secret_scanning, body: payload, as: :json
+    end
+
+    it "revokes the reported token when GitHub signed the report" do
+      deliver(body)
+
+      expect(response).to have_http_status(:ok)
+      expect(access_token.reload).to be_revoked
+    end
+
+    it "rejects a report that does not match its signature" do
+      deliver(body, signed: "[]")
+
+      expect(response).to have_http_status(:bad_request)
+      expect(access_token.reload).not_to be_revoked
+    end
+
+    it "rejects a report signed with a key GitHub does not list" do
+      deliver(body, key_id: "key-2")
+
+      expect(response).to have_http_status(:bad_request)
+      expect(access_token.reload).not_to be_revoked
+    end
+
+    it "rejects a report without a signature" do
+      post :github_secret_scanning, body:, as: :json
+
+      expect(response).to have_http_status(:bad_request)
+      expect(access_token.reload).not_to be_revoked
+    end
+
+    it "rejects a signed body that is not a list of reports" do
+      deliver('{"token":"x"}')
+
+      expect(response).to have_http_status(:bad_request)
+    end
+
+    it "answers 503 when GitHub's keys cannot be read" do
+      stub_request(:get, GithubSecretScanningSignature::KEYS_URL).to_return(status: 500)
+      expect(ErrorNotifier).to receive(:notify).with(an_instance_of(GithubSecretScanningSignature::KeysUnavailable))
+
+      deliver(body)
+
+      expect(response).to have_http_status(:service_unavailable)
+      expect(access_token.reload).not_to be_revoked
+    end
+
+    it "keeps the reported token out of the logs" do
+      filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
+
+      expect(filter.filter("_json" => [{ "token" => "gmrd_at_secret" }])).to eq("_json" => [{ "token" => "[FILTERED]" }])
+    end
+  end
+
   private
     def stripe_signature_header(payload, secret)
       timestamp = Time.now.utc

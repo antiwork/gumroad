@@ -4417,4 +4417,44 @@ describe ContactingCreatorMailer do
       end
     end
   end
+
+  describe "#api_token_leaked" do
+    let(:seller) { create(:user) }
+    let(:application) { create(:oauth_application, owner: seller, name: "Stock sync") }
+    let(:access_token) do
+      create("doorkeeper/access_token", application:, resource_owner_id: seller.id, scopes: "view_sales edit_products").tap(&:revoke)
+    end
+    let(:url) { "https://github.com/octocat/store/blob/main/config.js" }
+
+    it "tells the seller which token was turned off and where it was found" do
+      mail = described_class.api_token_leaked(access_token.id, url)
+
+      expect(mail.to).to eq([seller.form_email])
+      expect(mail.subject).to eq("We turned off a Gumroad API token that was public on GitHub")
+      expect(mail.body.encoded).to include("your Gumroad app", "Stock sync", "read your sales and change your products", url,
+                                           access_token.revoked_at.utc.strftime("%B %-d, %Y"))
+    end
+
+    it "asks the seller to reconnect an app that someone else owns" do
+      application.update!(owner: create(:user))
+
+      body = described_class.api_token_leaked(access_token.id, url).body.encoded
+
+      expect(body).to include("Connect", "so that it gets a new token")
+      expect(body).not_to include("Generate access token")
+    end
+
+    it "does not link an address outside GitHub" do
+      body = described_class.api_token_leaked(access_token.id, "https://evil.example/x").body.encoded
+
+      expect(body).not_to include("evil.example")
+    end
+
+    it "sends nothing to a suspended seller" do
+      access_token
+      seller.update!(user_risk_state: "suspended_for_fraud")
+
+      expect(described_class.api_token_leaked(access_token.id, url).message).to be_a(ActionMailer::Base::NullMail)
+    end
+  end
 end

@@ -1,0 +1,27 @@
+<%= header_section(@subject) %>
+<div>
+  <p>
+    The access token for <%= @own_app ? "your Gumroad app" : "the app" %> "<%= @app_name %>" was public on GitHub, so we turned it off on <%= @revoked_on %> (UTC).
+    <% if @abilities.any? %>Anyone who had it could <%= @abilities.join(" and ") %>.<% end %>
+  </p>
+  <% if @url %>
+    <p>
+      This is where it was found:<br>
+      <%= link_to @url, @url %>
+    </p>
+    <p>Other files in the same repository may contain it too.</p>
+  <% end %>
+  <p>If a script or website of yours uses this token, it has stopped working. To fix it:</p>
+  <ol>
+    <li>
+      <% if @own_app %>
+        In Gumroad, go to <%= link_to "Settings > Advanced", settings_advanced_url %>, open "<%= @app_name %>" and click "Generate access token".
+      <% else %>
+        Connect "<%= @app_name %>" to Gumroad again, so that it gets a new token.
+      <% end %>
+    </li>
+    <li>Keep the new token out of your code. Put it in an environment variable or your host's secret settings, on the server side only.</li>
+    <li>Remove the old token from the file. It no longer works, so you do not need to clean up the Git history.</li>
+  </ol>
+  <p>Please check your products for changes that you did not make, and reply to this email if you find any.</p>
+</div>

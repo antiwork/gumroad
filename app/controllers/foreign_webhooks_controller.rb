@@ -47,10 +47,23 @@ class ForeignWebhooksController < ApplicationController
     validate_sendgrid_webhook(public_keys)
   end
 
+  before_action :validate_github_secret_scanning_webhook, only: [:github_secret_scanning]
+
   # Rails' JSON parser turns a number out of Float range (1e400) into Float::INFINITY,
   # and Sidekiq's payload encoder refuses it (JSON::GeneratorError), so the enqueue
   # crashed with a 500. A sender posting such a body is not sending a valid event.
   before_action :reject_non_finite_params, only: [:sendgrid, :paypal, :resend]
+
+  # GitHub reports API tokens of ours that it found in public. It accepts any 2xx as received.
+  def github_secret_scanning
+    reports = JSON.parse(request.raw_post)
+    return head :bad_request unless reports.is_a?(Array) && reports.all?(Hash)
+
+    RevokeLeakedAccessTokens.new(reports).perform
+    head :ok
+  rescue JSON::ParserError
+    head :bad_request
+  end
 
   def stripe
     if @stripe_event["id"]
@@ -221,6 +234,18 @@ class ForeignWebhooksController < ApplicationController
       verified ? nil : "Invalid signature"
     rescue => e
       "Verification raised: #{e.message}"
+    end
+
+    def validate_github_secret_scanning_webhook
+      valid = GithubSecretScanningSignature.valid?(
+        payload: request.raw_post,
+        key_id: request.headers["Github-Public-Key-Identifier"],
+        signature: request.headers["Github-Public-Key-Signature"],
+      )
+      head :bad_request unless valid
+    rescue GithubSecretScanningSignature::KeysUnavailable => e
+      ErrorNotifier.notify(e)
+      head :service_unavailable
     end
 
     def validate_resend_webhook(secret)
