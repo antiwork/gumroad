@@ -18,6 +18,11 @@ class AudienceMember < ApplicationRecord
     exclude_emails include_emails
   ].freeze
 
+  # The two price bounds are mapped as `long` in Elasticsearch, so a non-numeric value
+  # makes the whole range query fail with a 400 (and MySQL silently coerces it to 0, so the
+  # two engines disagree). Only an integer bound is kept; anything else drops the filter.
+  INTEGER_FILTER_KEYS = %i[paid_more_than_cents paid_less_than_cents].freeze
+
   belongs_to :seller, class_name: "User"
   after_initialize :assign_default_details_value
   before_validation :compact_details
@@ -28,6 +33,11 @@ class AudienceMember < ApplicationRecord
 
   def self.normalize_filter_params(params)
     params = params.slice(*FILTER_PARAM_KEYS)
+    INTEGER_FILTER_KEYS.each do |key|
+      next unless params.key?(key)
+      integer = Integer(params[key].to_s, 10, exception: false)
+      integer.nil? ? params.delete(key) : params[key] = integer
+    end
     if params.key?(:active_customers_only)
       params[:active_customers_only] = ActiveModel::Type::Boolean.new.cast(params[:active_customers_only])
     end

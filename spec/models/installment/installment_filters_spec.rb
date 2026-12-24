@@ -63,6 +63,15 @@ describe "InstallmentFilters"  do
       end
     end
 
+    it "drops non-numeric price bounds instead of storing them or raising" do
+      installment = create(:seller_installment, seller: user)
+      expect do
+        expect(installment.add_and_validate_filters({ paid_more_than_cents: ";sleep 0.8", paid_less_than_cents: "abc" }, user)).to be(true)
+      end.not_to raise_error
+      expect(installment.paid_more_than_cents).to be_nil
+      expect(installment.paid_less_than_cents).to be_nil
+    end
+
     it "ignores unparseable and out-of-range dates" do
       installment = create(:audience_installment, seller: user)
       ["not-a-date", "252026-05-06"].each do |value|

@@ -65,14 +65,14 @@ module WithFiltering
 
     self.paid_more_than_cents = if seller_or_product_or_variant_type?
       if params[:paid_more_than_cents].present?
-        params[:paid_more_than_cents]
+        integer_filter_cents(params[:paid_more_than_cents])
       elsif params[:paid_more_than].present?
         price_filter_cents(params[:paid_more_than], currency)
       end
     end
     self.paid_less_than_cents = if seller_or_product_or_variant_type?
       if params[:paid_less_than_cents].present?
-        params[:paid_less_than_cents]
+        integer_filter_cents(params[:paid_less_than_cents])
       elsif params[:paid_less_than].present?
         price_filter_cents(params[:paid_less_than], currency)
       end
@@ -130,6 +130,12 @@ module WithFiltering
   # Bounds the parsed value so a compact exponent-form price (e.g. "1e100000") can't force
   # BigDecimal#to_i to allocate a many-thousand-digit Integer.
   MAX_PRICE_FILTER_MAGNITUDE = BigDecimal("1e15")
+
+  # A non-numeric cents filter would crash the comparison below with ArgumentError and make
+  # the audience count query fail, so anything that is not an integer is dropped.
+  def integer_filter_cents(value)
+    Integer(value.to_s, 10, exception: false)
+  end
 
   def price_filter_cents(value, currency)
     amount = BigDecimal(value.to_s)
