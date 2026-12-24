@@ -84,12 +84,25 @@ describe "OauthApplicationsPages", type: :system, js: true do
     application = create(:oauth_application_valid)
     login_as(application.owner)
     visit("/oauth/applications/#{application.external_id}/edit")
+    choose "Full access"
     click_on "Generate access token"
     wait_for_ajax
     expect(page).to have_field("Access Token", with: application.access_tokens.last.token)
     expect(application.access_grants.count).to eq 1
     expect(application.access_tokens.count).to eq 1
     expect(application.access_tokens.last.scopes.to_a).to eq %w[edit_products edit_emails view_sales mark_sales_as_shipped edit_sales revenue_share ifttt view_profile edit_profile view_payouts view_tax_data view_library account]
+  end
+
+  it "generates a read-only token by default" do
+    logout
+    application = create(:oauth_application_valid)
+    login_as(application.owner)
+    visit("/oauth/applications/#{application.external_id}/edit")
+    expect(page).to have_checked_field("Read only")
+    click_on "Generate access token"
+    wait_for_ajax
+    expect(page).to have_field("Access Token", with: application.access_tokens.last.token)
+    expect(application.access_tokens.sole.scopes.to_a).to eq %w[view_public view_profile view_sales view_payouts]
   end
 
   it "doesn't list the application if there are no grants for it" do

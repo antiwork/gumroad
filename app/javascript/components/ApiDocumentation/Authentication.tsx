@@ -9,7 +9,7 @@ export const Authentication = () => (
     </CardContent>
     <CardContent>
       <p className="grow">
-        On the application page, click{" "}
+        On the application page, choose Read only or Full access, then click{" "}
         <a href="#" data-helper-prompt="How do I generate an access token?">
           Generate access token
         </a>{" "}

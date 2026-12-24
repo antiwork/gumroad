@@ -129,6 +129,32 @@ describe OauthApplication do
       expect(@oauth_application.access_grants.last.scopes.to_s).to eq("edit_products view_sales")
     end
 
+    context "when read_only is true" do
+      it "generates a token that can read but not write" do
+        access_token = @oauth_application.get_or_generate_access_token(read_only: true)
+
+        expect(access_token.scopes.to_a).to eq(%w[view_public view_profile view_sales view_payouts])
+      end
+
+      it "does not give the token a right that the application lacks" do
+        @oauth_application.update!(scopes: "edit_products view_sales")
+
+        access_token = @oauth_application.get_or_generate_access_token(read_only: true)
+
+        expect(access_token.scopes.to_a).to eq(%w[view_public view_sales])
+      end
+
+      it "does not return an existing full access token" do
+        full_access_token = @oauth_application.get_or_generate_access_token
+
+        read_only_token = @oauth_application.get_or_generate_access_token(read_only: true)
+
+        expect(read_only_token).not_to eq(full_access_token)
+        expect(@oauth_application.get_or_generate_access_token(read_only: true)).to eq(read_only_token)
+        expect(@oauth_application.get_or_generate_access_token).to eq(full_access_token)
+      end
+    end
+
     it "reloads the application scopes under its lock before generating credentials" do
       @oauth_application.update!(scopes: "edit_products edit_profile")
       OauthApplication.where(id: @oauth_application.id).update_all(scopes: "edit_products")
