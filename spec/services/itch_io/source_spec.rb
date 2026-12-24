@@ -85,7 +85,7 @@ describe ItchIo::Source do
     product = source.complete(stored)
 
     expect(product["variant_categories"]).to eq([])
-    expect(product["notes"]).to eq(['"gone.zip" costs $7.50 on itch.io, but we could not match it to a file. Check the prices.'])
+    expect(product["notes"]).to eq(['We could not set the $7.50 price for "gone.zip". Check the files and prices in the draft.'])
   end
 
   it "says when a 100% sale hides which files cost extra" do

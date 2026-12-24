@@ -91,7 +91,7 @@ class PartnerMigration::ProductImporter
   # Returns warnings for the covers and thumbnail that were not imported.
   def attach_media(product)
     warnings = attach_covers(product) + attach_thumbnail(product)
-    notes << "#{warnings.one? ? "1 image was" : "#{warnings.size} images were"} not copied." if warnings.any? && source&.partial_products?
+    notes << "We could not copy #{warnings.one? ? "1 image. Add it" : "#{warnings.size} images. Add them"} to the draft yourself." if warnings.any? && source&.partial_products?
     warnings
   end
 

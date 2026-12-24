@@ -18,7 +18,7 @@ class ItchIo::Source
   TOO_MANY_FILES_NOTE = "We copied only the first #{MAX_FILES} files. Add the rest to the draft yourself."
   NO_PAGE_NOTE = "We copied only the short description, cover and files, because we could not open this project's itch.io page. Check the description, images and prices in the draft."
 
-  HIDDEN_PRICES_NOTE = "This project is 100% off on itch.io right now, so its page does not show which files cost extra. Check the files and prices."
+  HIDDEN_PRICES_NOTE = "Files that cost extra may be included at the base price, because this project is 100% off on itch.io right now. Check the files and prices in the draft."
 
   def initialize(api_key)
     @api_key = api_key
@@ -129,7 +129,7 @@ class ItchIo::Source
           price_by_url[file[:url]] = file_price.cents
         else
           price = MoneyFormatter.format(file_price.cents, currency.to_sym, no_cents_if_whole: true, symbol: true)
-          notes << "\"#{file_price.name}\" costs #{price} on itch.io, but we could not match it to a file. Check the prices."
+          notes << "We could not set the #{price} price for \"#{file_price.name}\". Check the files and prices in the draft."
         end
       end
       plain_files = files.map { _1.slice(:url, :display_name) }
