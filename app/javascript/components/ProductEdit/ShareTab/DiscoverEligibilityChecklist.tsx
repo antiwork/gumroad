@@ -54,13 +54,13 @@ const CRITERIA: { key: string; label: string; fix: string }[] = [
   {
     key: "user_compliant",
     label: "Your account is still under risk review.",
-    fix: "Discover stays off until the review finishes. To give the review more to go on, go to payouts settings and connect your largest social account other than Instagram.",
+    fix: "Discover stays off until the review finishes. You can help by connecting your largest social account other than Instagram in your social connections settings.",
   },
 ];
 
 const USER_COMPLIANT_REVIEW_OPEN = {
   label: "Your account is still under risk review.",
-  fix: "Discover stays off until the review finishes. To give the review more to go on, go to payouts settings and connect your largest social account other than Instagram.",
+  fix: "Discover stays off until the review finishes. You can help by connecting your largest social account other than Instagram in your social connections settings.",
 };
 
 // `compliant?` is false for an account whose review is open and for one nobody has looked at yet.

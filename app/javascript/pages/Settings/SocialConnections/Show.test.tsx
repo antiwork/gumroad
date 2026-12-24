@@ -157,9 +157,7 @@ describe("SocialConnectionsPage", () => {
 
   it("says what Instagram is read for, and that reviews never use it, only when the row is shown", () => {
     renderPage({ instagram_connect_enabled: true });
-    expect(
-      screen.getByText(/Any account except Instagram gives us more to go on when we review your account/u),
-    ).toBeTruthy();
+    expect(screen.getByText(/we never use Instagram in reviews/u)).toBeTruthy();
     expect(screen.getByText(/On X and Instagram, we post only what you write and approve/u)).toBeTruthy();
     cleanup();
 

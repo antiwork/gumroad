@@ -183,7 +183,7 @@ export default function SocialConnectionsPage() {
             <h2>Social connections</h2>
             <FieldsetDescription>
               {instagramShown
-                ? "Connecting a social account is optional. Any account except Instagram gives us more to go on when we review your account. We read only your public profile. On Instagram, we read your account ID, username, follower count, number of posts and the time of your latest post. On X and Instagram, we post only what you write and approve."
+                ? "Connecting a social account is optional. It gives us extra context when we review your account, but we never use Instagram in reviews. We read only your public profile. On Instagram, that means your account ID, username, follower count, number of posts and the time of your latest post. On X and Instagram, we post only what you write and approve."
                 : "Connecting a social account is optional. It gives us extra context when we review your account. We read your public profile. On X, we post only the launch posts you write and approve."}
             </FieldsetDescription>
           </>
