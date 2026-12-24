@@ -61,6 +61,69 @@ describe DeleteUnusedProductFilesArchivesJob do
     end
   end
 
+  def bundle_archive(updated_at:, last_downloaded_at: nil, state: "ready")
+    archive = create(:product, :bundle).product_files_archives.create!(product_files_archive_state: state)
+    archive.update_columns(updated_at:, last_downloaded_at:)
+    archive
+  end
+
+  it "deletes unused bundle archives and keeps those downloaded or built within 30 days" do
+    unused = bundle_archive(updated_at: 40.days.ago)
+    downloaded_recently = bundle_archive(updated_at: 90.days.ago, last_downloaded_at: 2.days.ago)
+    built_recently = bundle_archive(updated_at: 2.days.ago)
+
+    described_class.new.perform
+
+    expect(unused.reload).to be_deleted
+    expect(downloaded_recently.reload).to be_alive
+    expect(built_recently.reload).to be_alive
+  end
+
+  it "keeps bundle archives until their downloads have been observed for a full interval" do
+    $redis.set(described_class::POST_TRACKING_STARTED_AT_KEY, 29.days.ago.to_i)
+    archive = bundle_archive(updated_at: 90.days.ago)
+
+    described_class.new.perform
+    expect(archive.reload).to be_alive
+
+    travel 1.day do
+      described_class.new.perform
+      expect(archive.reload).to be_deleted
+    end
+  end
+
+  it "deletes old failed and too_large bundle rows, which count against the bundle's next build" do
+    archives = %w[failed too_large].map { |state| bundle_archive(updated_at: 40.days.ago, state:) }
+
+    described_class.new.perform
+
+    expect(archives.map { _1.reload.deleted? }).to eq([true, true])
+  end
+
+  it "deletes bundle archives before older folder ones when the cap is reached" do
+    stub_const("#{described_class}::MAX_DELETIONS_PER_RUN", 1)
+    folder = folder_archive(updated_at: 90.days.ago)
+    bundle = bundle_archive(updated_at: 40.days.ago)
+
+    described_class.new.perform
+    expect(bundle.reload).to be_deleted
+    expect(folder.reload).to be_alive
+
+    described_class.new.perform
+    expect(folder.reload).to be_deleted
+  end
+
+  it "keeps a bundle archive downloaded between the read and the delete" do
+    archive = bundle_archive(updated_at: 40.days.ago)
+    allow_any_instance_of(ActiveRecord::Relation).to receive(:pluck).and_wrap_original do |original, *args|
+      original.call(*args).tap { archive.record_download! }
+    end
+
+    described_class.new.perform
+
+    expect(archive.reload).to be_alive
+  end
+
   it "deletes unused post archives and keeps product ones" do
     post = create(:installment)
     unused_post_archive = post.product_files_archives.create!(product_files_archive_state: "ready")
