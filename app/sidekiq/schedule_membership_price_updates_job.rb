@@ -15,16 +15,21 @@ class ScheduleMembershipPriceUpdatesJob
       next if subscription.charges_completed? || subscription.deactivated?
       next unless subscription.for_tier?(tier)
       effective_on = subscription.end_time_of_subscription
-      effective_on += subscription.period until effective_on >= tier.subscription_price_change_effective_date
+      charges_before = 0
+      until effective_on >= tier.subscription_price_change_effective_date
+        effective_on += subscription.period
+        charges_before += 1
+      end
 
       original_purchase = subscription.original_purchase
+      discount_ended = !subscription.discount_applies_to_next_charge?(charges_before:)
       plan_change = subscription.latest_plan_change
       selected_tier = plan_change.present? ? plan_change.tier : subscription.tier
       next if selected_tier.id != tier_id
 
       selected_recurrence = plan_change.present? ? plan_change.recurrence : subscription.recurrence
 
-      existing_price = plan_change.present? ? plan_change.perceived_price_cents : original_purchase.displayed_price_cents
+      existing_price = plan_change.present? ? plan_change.perceived_price_cents : displayed_price_cents(original_purchase, discount_ended:)
       new_price = nil
       if plan_change.present?
         ActiveRecord::Base.transaction do
@@ -43,13 +48,13 @@ class ScheduleMembershipPriceUpdatesJob
             Rails.logger.info("ScheduleMembershipPriceUpdatesJob failed for #{subscription.id}: #{e.class} (#{e.message})")
             raise ActiveRecord::Rollback
           end
-          new_price = subscription.reload.original_purchase.displayed_price_cents
+          new_price = displayed_price_cents(subscription.reload.original_purchase, discount_ended:)
           raise ActiveRecord::Rollback
         end
       else
         ActiveRecord::Base.transaction do
           original_purchase.set_price_and_rate
-          new_price = original_purchase.displayed_price_cents
+          new_price = discount_ended ? original_purchase.minimum_paid_price_cents_per_unit_before_discount * original_purchase.quantity : original_purchase.displayed_price_cents
           raise ActiveRecord::Rollback
         end
       end
@@ -75,4 +80,9 @@ class ScheduleMembershipPriceUpdatesJob
       subscription.subscription_plan_changes.for_product_price_change.alive.where.not(id: new_plan_change.id).each(&:mark_deleted!)
     end
   end
+
+  private
+    def displayed_price_cents(purchase, discount_ended:)
+      discount_ended ? purchase.displayed_price_cents_before_offer_code(include_deleted: true) : purchase.displayed_price_cents
+    end
 end

@@ -188,7 +188,7 @@ class CustomerLowPriorityMailer < ApplicationMailer
       ) + "You can modify or cancel your membership at any time."
     @next_payment_date = @subscription.end_time_of_subscription.strftime("%B %e, %Y")
     original_purchase = @subscription.original_purchase
-    @previous_price = original_purchase.format_displayed_price_cents(original_purchase.displayed_price_cents)
+    @previous_price = original_purchase.format_displayed_price_cents(@subscription.current_subscription_price_cents)
     @new_price = original_purchase.format_displayed_price_cents(new_price)
     if original_purchase.has_tax_label?
       @previous_price += " (plus taxes)"

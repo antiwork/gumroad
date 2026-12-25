@@ -97,6 +97,50 @@ describe ScheduleMembershipPriceUpdatesJob do
             expect(latest_plan_change.recurrence).to eq enabled_subscription.recurrence
             expect(latest_plan_change.perceived_price_cents).to eq new_price - 1_50
           end
+
+          context "that covers only the first charges" do
+            let(:billing_cycles) { 1 }
+
+            before do
+              offer_code = create(:percentage_offer_code, products: [product], amount_percentage: 50, duration_in_billing_cycles: billing_cycles)
+              purchase = enabled_subscription.original_purchase
+              purchase.update!(offer_code:, displayed_price_cents: original_price / 2)
+              purchase.create_purchase_offer_code_discount!(
+                offer_code:, offer_code_amount: 50, offer_code_is_percent: true,
+                pre_discount_minimum_price_cents: original_price, duration_in_billing_cycles: billing_cycles
+              )
+            end
+
+            it "leaves out a code that has run out" do
+              described_class.new.perform(enabled_tier.id)
+
+              expect(enabled_subscription.subscription_plan_changes.sole.perceived_price_cents).to eq new_price
+            end
+
+            it "does nothing when the full price has not changed" do
+              enabled_tier.prices.alive.find_by(recurrence: "monthly").update!(price_cents: original_price)
+
+              expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
+            end
+
+            context "when it still covers the next charge" do
+              let(:billing_cycles) { 2 }
+
+              it "applies the code if the raise starts with that charge" do
+                described_class.new.perform(enabled_tier.id)
+
+                expect(enabled_subscription.subscription_plan_changes.sole.perceived_price_cents).to eq new_price / 2
+              end
+
+              it "leaves out the code if the raise starts later" do
+                enabled_tier.update!(subscription_price_change_effective_date: 40.days.from_now.to_date)
+
+                described_class.new.perform(enabled_tier.id)
+
+                expect(enabled_subscription.subscription_plan_changes.sole.perceived_price_cents).to eq new_price
+              end
+            end
+          end
         end
 
         context "when the subscription has a pending plan change" do

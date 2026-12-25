@@ -31,6 +31,8 @@ class Subscription < ApplicationRecord
   FREE_TRIAL_EXPIRING_REMINDER_EMAIL = 2.days
   # time to access membership manage page after requesting magic link
   TOKEN_VALIDITY = 24.hours
+
+  CARD_ATTRIBUTES = %i[charge_processor_id merchant_account_id stripe_fingerprint card_type card_visual card_country card_expiry_month card_expiry_year credit_card_zipcode].freeze
   ALLOWED_TIME_BEFORE_SENDING_REPEATED_CANCELLATION_EMAIL_TO_CREATOR = 7.days
 
   AutoRenewalDiscount = Struct.new(:offer_code, :offer_code_amount, :offer_code_is_percent, keyword_init: true) do
@@ -1418,7 +1420,7 @@ class Subscription < ApplicationRecord
   # Any changes to the subscription made here must be reverted in `Subscription::UpdaterService#restore_original_purchase`
   def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, once_per_cart_discount_allocation: nil)
     raise Subscription::UpdateFailed, "Installment plans cannot be updated." if is_installment_plan?
-    raise Subscription::UpdateFailed, "Changing plans for fixed-length subscriptions is not currently supported." if has_fixed_length?
+    raise Subscription::UpdateFailed, "Changing plans for fixed-length subscriptions is not currently supported." if has_fixed_length? && !is_applying_plan_change
 
     ActiveRecord::Base.transaction do
       payment_option = last_payment_option
@@ -1438,6 +1440,7 @@ class Subscription < ApplicationRecord
       new_purchase.is_applying_plan_change = is_applying_plan_change
       # avoid preparing chargeable, in cases where we simply want to calculate the new price
       new_purchase.skip_preparing_for_charge = skip_preparing_for_charge
+      new_purchase.assign_attributes(original_purchase.slice(CARD_ATTRIBUTES)) if skip_preparing_for_charge
       new_purchase.variant_attributes = variants_for_plan_change(new_variants, scheduled: is_applying_plan_change)
       new_purchase.is_original_subscription_purchase = true
       new_purchase.perceived_price_cents = perceived_price_cents
@@ -2009,11 +2012,11 @@ class Subscription < ApplicationRecord
     !ended? && !cancelled_by_seller?
   end
 
-  def discount_applies_to_next_charge?
+  def discount_applies_to_next_charge?(charges_before: 0)
     return true if is_installment_plan
 
     duration = original_purchase.purchase_offer_code_discount&.duration_in_billing_cycles
-    duration.blank? || charges_under_current_discount_count < duration
+    duration.blank? || charges_under_current_discount_count + charges_before < duration
   end
 
   # Charges made since the current offer code was applied. A code applied when the membership

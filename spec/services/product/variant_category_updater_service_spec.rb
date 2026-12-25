@@ -71,6 +71,15 @@ describe Product::VariantCategoryUpdaterService do
 
           Product::VariantCategoryUpdaterService.new(product: product, category_params: variant_category_params).perform
         end
+
+        it "schedules it only once the save commits" do
+          ActiveRecord::Base.transaction do
+            Product::VariantCategoryUpdaterService.new(product: product, category_params: variant_category_params).perform
+            expect(ScheduleMembershipPriceUpdatesJob.jobs.size).to eq(0)
+          end
+
+          expect(ScheduleMembershipPriceUpdatesJob.jobs.size).to eq(1)
+        end
       end
 
       context "when disabling apply_price_changes_to_existing_memberships" do
