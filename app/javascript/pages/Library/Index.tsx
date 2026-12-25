@@ -17,6 +17,7 @@ import { Button } from "$app/components/Button";
 import { useDiscoverUrl } from "$app/components/DomainSettings";
 import { startZipDownload, ZipDownloadTray } from "$app/components/Download/ZipDownloads";
 import { HeaderNavContext } from "$app/components/HeaderNavContext";
+import { BulkDownloadBar } from "$app/components/Library/BulkDownload";
 import { Layout } from "$app/components/Library/Layout";
 import { Modal } from "$app/components/Modal";
 import { useRegisterPageSearch } from "$app/components/PageSearch";
@@ -112,10 +113,12 @@ export const Card = ({
   result,
   onArchive,
   onDelete,
+  selection,
 }: {
   result: Result;
   onArchive: () => void;
   onDelete: (confirm?: boolean) => void;
+  selection?: { selected: boolean; onToggle: () => void } | undefined;
 }) => {
   const { product, purchase } = result;
   const [isPopoverOpen, setIsPopoverOpen] = React.useState(false);
@@ -140,6 +143,15 @@ export const Card = ({
       <ProductCardFigure className="relative">
         <Thumbnail url={product.thumbnail_url} nativeType={product.native_type} />
         {product.preview_images.length > 0 ? <PreviewGallery name={name} images={product.preview_images} /> : null}
+        {selection && purchase.download_url ? (
+          <Checkbox
+            wrapperClassName="!absolute top-2 left-2 z-10"
+            className="before:absolute before:-inset-2 before:content-['']"
+            aria-label={`Select ${name}`}
+            checked={selection.selected}
+            onChange={selection.onToggle}
+          />
+        ) : null}
       </ProductCardFigure>
       <ProductCardHeader>
         {purchase.download_url ? (
@@ -284,6 +296,7 @@ type Props = {
     permalink: string;
     has_third_party_analytics: boolean;
   }[];
+  bulk_download?: { max_purchases: number } | null;
 };
 
 export default function LibraryPage() {
@@ -298,6 +311,7 @@ export default function LibraryPage() {
     search,
     purchase_analytics,
     receipt_purchases,
+    bulk_download,
   } = cast<Props>(usePage().props);
 
   const discoverUrl = useDiscoverUrl();
@@ -369,6 +383,17 @@ export default function LibraryPage() {
     activeSearch.bundles.length > 0;
   const [deleting, setDeleting] = React.useState<Result | null>(null);
 
+  // Kept across pages and filters, so a buyer can collect products from several of them.
+  const [selected, setSelected] = React.useState<ReadonlySet<string>>(() => new Set());
+  const toggleSelected = (id: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const unselect = (id: string) =>
+    setSelected((current) => new Set([...current].filter((selectedId) => selectedId !== id)));
+
   const sortUid = React.useId();
   const bundlesUid = React.useId();
 
@@ -384,6 +409,7 @@ export default function LibraryPage() {
   const deletePurchase = asyncVoid(async (result: Result) => {
     try {
       await deletePurchasedProduct({ purchase_id: result.purchase.id });
+      unselect(result.purchase.id);
       router.reload();
       showAlert("Removed from your library!", "success");
     } catch (e) {
@@ -677,29 +703,49 @@ export default function LibraryPage() {
               ) : null}
             </UICard>
           ) : null}
-          <ProductCardGrid>
-            {results.map((result) => (
-              <Card
-                key={result.purchase.id}
-                result={result}
-                onArchive={refreshAfterArchiveChange}
-                onDelete={(confirm = true) => (confirm ? setDeleting(result) : deletePurchase(result))}
+          {/* Without the flag this wrapper takes no box, so the page layout is unchanged. */}
+          <div className={bulk_download ? "grid gap-4" : "contents"}>
+            {bulk_download ? (
+              <BulkDownloadBar
+                selected={selected}
+                pageIds={results.flatMap(({ purchase }) => (purchase.download_url ? [purchase.id] : []))}
+                maxPurchases={bulk_download.max_purchases}
+                onChange={setSelected}
               />
-            ))}
-            {pagination.pages > 1 ? (
-              <div className="col-[1/-1]">
-                <Pagination
-                  pagination={{ pages: pagination.pages, page: pagination.page }}
-                  onChangePage={(page) => navigate({ page })}
-                />
-              </div>
             ) : null}
-          </ProductCardGrid>
+            <ProductCardGrid>
+              {results.map((result) => (
+                <Card
+                  key={result.purchase.id}
+                  selection={
+                    bulk_download
+                      ? {
+                          selected: selected.has(result.purchase.id),
+                          onToggle: () => toggleSelected(result.purchase.id),
+                        }
+                      : undefined
+                  }
+                  result={result}
+                  onArchive={refreshAfterArchiveChange}
+                  onDelete={(confirm = true) => (confirm ? setDeleting(result) : deletePurchase(result))}
+                />
+              ))}
+              {pagination.pages > 1 ? (
+                <div className="col-[1/-1]">
+                  <Pagination
+                    pagination={{ pages: pagination.pages, page: pagination.page }}
+                    onChangePage={(page) => navigate({ page })}
+                  />
+                </div>
+              ) : null}
+            </ProductCardGrid>
+          </div>
         </div>
         <DeleteProductModal
           deleting={deleting}
           onCancel={() => setDeleting(null)}
-          onDelete={() => {
+          onDelete={(deleted) => {
+            unselect(deleted.purchase.id);
             router.reload();
             setDeleting(null);
           }}
