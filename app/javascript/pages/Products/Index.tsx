@@ -43,7 +43,6 @@ const ProductsContent = ({
       {memberships.length === 0 && products.length === 0 && status ? (
         <Placeholder>
           <h2>{query ? `No ${status} products match “${query}”` : `No ${status} products`}</h2>
-          <p>{query ? "Try a different search or status." : "Try a different status to see your other products."}</p>
           <div>
             <Button onClick={onClearFilters}>{query ? "Clear search and filter" : "Show all products"}</Button>
           </div>
