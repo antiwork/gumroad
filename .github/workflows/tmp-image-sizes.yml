@@ -1,0 +1,25 @@
+name: TEMP image sizes
+on:
+  push:
+    branches: [gc/ci-win-image-size]
+permissions:
+  contents: read
+jobs:
+  sizes:
+    runs-on: ubicloud-standard-4
+    env:
+      IMAGE: antiwork/gumroad-web:test-bcb2be43e5c62e6f2a788063eb73c42ecd23d311
+    steps:
+      - run: echo "$P" | docker login -u "$U" --password-stdin
+        env:
+          U: ${{ secrets.DOCKERHUB_USERNAME }}
+          P: ${{ secrets.DOCKERHUB_PASSWORD }}
+      - run: |
+          echo "MANIFEST"
+          docker manifest inspect -v "$IMAGE" | jq -r '[.. | .layers? // empty] | first | .[].size'
+          time docker pull --quiet "$IMAGE"
+          echo "HISTORY"
+          docker history --no-trunc --format '{{.Size}}\t{{.CreatedBy}}' "$IMAGE" | cut -c1-200
+          echo "BIG DIRS"
+          docker run --rm --entrypoint="" --user root "$IMAGE" sh -c 'du -xsh /app/* /app/tmp/cache/* /app/public/* /app/spec/support/fixtures /bundle_path /usr/lib /usr/share /usr/local /home/app/.[a-z]* /root/.[a-z]* /tmp 2>/dev/null | sort -rh | head -40'
+          echo "END"
