@@ -120,7 +120,7 @@ describe("LibraryTransferPage", () => {
     renderPage("ready", { ...readyTransfer, has_saved_card: false });
 
     expect(screen.getByRole("status").textContent).toBe(
-      "You don't have a saved card. Add one before that date, or the membership ends. After you accept, you can add it from Subscriptions in your Library.",
+      "You don't have a saved card. After you accept, add one from Subscriptions in your Library before that date, or the membership ends.",
     );
     expect(screen.queryByText(/It renews/u)).toBeNull();
   });

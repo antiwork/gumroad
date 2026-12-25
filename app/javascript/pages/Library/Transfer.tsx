@@ -157,9 +157,8 @@ const ReadyTransfer = ({ transfer }: { transfer: TransferDetails }) => {
             <p>{oneMembership ? "It renews" : "They renew"} on the card saved to your Gumroad account.</p>
           ) : (
             <Alert role="status" variant="warning">
-              You don't have a saved card. Add one before {oneMembership ? "that date" : "those dates"}, or the{" "}
-              {oneMembership ? "membership ends" : "memberships end"}. After you accept, you can add it from
-              Subscriptions in your Library.
+              You don't have a saved card. After you accept, add one from Subscriptions in your Library before{" "}
+              {oneMembership ? "that date, or the membership ends." : "those dates, or the memberships end."}
             </Alert>
           )}
         </section>
