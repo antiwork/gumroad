@@ -116,6 +116,11 @@ describe "PurchaseInstallments", :vcr do
       reload = statements.find { |sql| sql.include?("installments.*") && sql.include?("email_infos.sent_at") }
       expect(reload).to be_present
       expect(reload).to include("FROM (SELECT")
+      # MySQL 8.4 merges a derived table by default, which puts `installments`
+      # back as the driving table and walks every recipient row of every
+      # candidate post — the same fan-out this subquery exists to avoid. The
+      # hint has to survive into the SQL.
+      expect(reload).to include("/*+ NO_MERGE(email_infos) */")
     end
 
     it "returns one post per (purchase, installment) pair in the emailed seller reload" do
