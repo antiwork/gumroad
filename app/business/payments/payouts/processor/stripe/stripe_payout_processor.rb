@@ -742,6 +742,9 @@ class StripePayoutProcessor
     failed = false
     failure_reason = nil
     payout_requested = false
+    # A split payout is never sent again: any of its parts may already be at Stripe.
+    return [] if payment.was_created_in_split_mode?
+
     merchant_account = payment.user.merchant_accounts.find_by(charge_processor_merchant_id: payment.stripe_connect_account_id)
     # A relinked Stripe Connect account shares its id with the row a takeover retired; the live row wins.
     if merchant_account.retired_by_adoption?
@@ -816,26 +819,15 @@ class StripePayoutProcessor
     # Past this point a bank payout may exist at Stripe even if we never see the response, so a
     # connection loss here is NOT the same as one raised while building the request above.
     payout_requested = true
-    stripe_payout = Stripe::Payout.create(params, { stripe_account: payment.stripe_connect_account_id })
-    # No bank named in the request (retired-account drain, foreign currency): record Stripe's answer,
-    # never the seller's active bank, which is on another account.
-    if bank_account.nil?
-      destination = stripe_payout[:destination]
-      payment.stripe_payout_destination_id = destination.is_a?(String) ? destination : destination&.id
-      # Card destinations carry last4/fingerprint too, so this is not bank-account-only.
-      if destination.respond_to?(:last4)
-        payment.stripe_payout_destination_last4 = destination[:last4]
-        payment.stripe_payout_destination_fingerprint = destination[:fingerprint]
-        payment.stripe_payout_destination_bank_name = destination[:bank_name]
-      end
-      payment.bank_account = if payment.stripe_payout_destination_id.present?
-        payment.user.bank_accounts.find_by(stripe_connect_account_id: payment.stripe_connect_account_id,
-                                           stripe_bank_account_id: payment.stripe_payout_destination_id)
-      end
+    begin
+      stripe_payout = Stripe::Payout.create(params, { stripe_account: payment.stripe_connect_account_id })
+    rescue Stripe::InvalidRequestError => e
+      part_amounts = StripeSplitPayout.part_amounts(payment, amount_cents, e)
+      raise if part_amounts.nil?
+
+      return StripeSplitPayout.send_parts(payment, params, part_amounts)
     end
-    payment.stripe_transfer_id = stripe_payout.id
-    payment.arrival_date = stripe_payout.arrival_date
-    payment.gumroad_fee_cents = stripe_payout.application_fee_amount if payment.payout_type == Payouts::PAYOUT_TYPE_INSTANT
+    record_bank_payout(payment, stripe_payout)
     payment.save!
     []
   rescue Stripe::InvalidRequestError => e
@@ -883,6 +875,29 @@ class StripePayoutProcessor
       # that is what `main` did, and no caller distinguishes the exception class.
       reverse_internal_transfer_or_hold_payouts!(payment, failure_reason, reraise: true)
     end
+  end
+
+  # Public: Writes what Stripe answered for a created bank payout onto the payment. Does not save.
+  def self.record_bank_payout(payment, stripe_payout)
+    # No bank named in the request (retired-account drain, foreign currency): record Stripe's answer,
+    # never the seller's active bank, which is on another account.
+    if payment.bank_account.nil?
+      destination = stripe_payout[:destination]
+      payment.stripe_payout_destination_id = destination.is_a?(String) ? destination : destination&.id
+      # Card destinations carry last4/fingerprint too, so this is not bank-account-only.
+      if destination.respond_to?(:last4)
+        payment.stripe_payout_destination_last4 = destination[:last4]
+        payment.stripe_payout_destination_fingerprint = destination[:fingerprint]
+        payment.stripe_payout_destination_bank_name = destination[:bank_name]
+      end
+      payment.bank_account = if payment.stripe_payout_destination_id.present?
+        payment.user.bank_accounts.find_by(stripe_connect_account_id: payment.stripe_connect_account_id,
+                                           stripe_bank_account_id: payment.stripe_payout_destination_id)
+      end
+    end
+    payment.stripe_transfer_id = stripe_payout.id
+    payment.arrival_date = stripe_payout.arrival_date
+    payment.gumroad_fee_cents = stripe_payout.application_fee_amount if payment.payout_type == Payouts::PAYOUT_TYPE_INSTANT
   end
 
   # Sends a failed payout's internal transfer back, and — when the money's whereabouts cannot be
@@ -1064,6 +1079,7 @@ class StripePayoutProcessor
       payment = Payment
                 .processed_by(PayoutProcessorType::STRIPE)
                 .find_by(stripe_connect_account_id:, stripe_transfer_id: stripe_payout_id)
+      payment ||= StripeSplitPayout.find_payment(stripe_payout, stripe_connect_account_id)
       raise "Stripe Event #{stripe_event_id}: payout does not match any payment." if payment.nil?
       # A Gumroad-created payout carries the currency of the Payment it was created for, which is not
       # necessarily the connected account's own currency (see gumroad-private#2693).
@@ -1071,7 +1087,10 @@ class StripePayoutProcessor
       payment_metadata_id = stripe_payout["metadata"]["payment"]
       raise "Stripe Event #{stripe_event_id}: payout mismatches on payment ID." if payment_metadata_id.present? && payment.external_id != payment_metadata_id
 
-      if is_payout_reversal
+      if payment.was_created_in_split_mode?
+        # One part's event says nothing about the others, so the whole set is read from Stripe.
+        StripeSplitPayout.handle_stripe_event(payment, reversal: is_payout_reversal)
+      elsif is_payout_reversal
         reversing_payout_id = event_object["id"]
 
         case stripe_event_type

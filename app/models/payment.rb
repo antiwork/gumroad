@@ -612,6 +612,13 @@ class Payment < ApplicationRecord
       needs_reverse_transfer = false
       send_failure_email = false
 
+      # Ahead of the branches below: a split payout with no recorded id yet may still have sent money.
+      if was_created_in_split_mode?
+        message = StripeSplitPayout.settle(self)
+        errors.add :base, message if message
+        return
+      end
+
       if stripe_transfer_id.present? && stripe_connect_account_id.present?
         stripe_payout = Stripe::Payout.retrieve(stripe_transfer_id, { stripe_account: stripe_connect_account_id })
         with_lock do
