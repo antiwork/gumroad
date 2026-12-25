@@ -46,6 +46,15 @@ describe Api::V2::NotionUnfurlUrlsController do
         end
       end
 
+      context "when the 'uri' parameter is not a string" do
+        it "returns error" do
+          post :create, params: { uri: { "$ne" => nil } }
+
+          expect(response).to have_http_status(:not_found)
+          expect(response.parsed_body).to eq("error" => { "status" => 404, "message" => "Product not found" })
+        end
+      end
+
       context "when corresponding seller is not found for the specified 'uri'" do
         let(:uri) { "#{PROTOCOL}://someone.#{ROOT_DOMAIN}" }
 
