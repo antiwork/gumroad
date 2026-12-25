@@ -347,6 +347,8 @@ IGNORED_PATTERNS = [
   # Minitest suite; test_minitest runs all of it on every PR, unfiltered.
   %r{\Atest/},
   %r{\Aqa-media/},
+  # The React Native app has its own jest and Android smoke workflows.
+  %r{\Amobile/},
   %r{\Adocs?/},
   %r{\.md\z},
   %r{\A\.agents/},
