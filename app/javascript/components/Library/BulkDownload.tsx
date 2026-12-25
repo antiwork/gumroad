@@ -70,7 +70,7 @@ export const BulkDownloadBar = ({
       );
     } catch (e) {
       assertResponseError(e);
-      showAlert("Something went wrong.", "error");
+      showAlert("Your downloads did not start. Try again.", "error");
     } finally {
       setPreparing(false);
     }
