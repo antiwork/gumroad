@@ -1,0 +1,11 @@
+{
+  "name": "pdf-text",
+  "version": "1.0.0",
+  "description": "Extracts PDF page text for the Gumroad mobile app.",
+  "main": "index.ts",
+  "sideEffects": false,
+  "license": "MIT",
+  "peerDependencies": {
+    "expo": "*"
+  }
+}

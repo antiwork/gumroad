@@ -1,0 +1,56 @@
+appId: ${APP_ID}
+---
+# iOS-only: PR #345 restored background/lock-screen playback on iOS after PR #215's
+# blanket AppState pause (added for an Android-only media3 ANR) had killed it there too.
+# Android intentionally still pauses on background, so this flow only runs on iOS.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runFlow:
+          file: utils/sign-in.yaml
+          env:
+            EMAIL: mobile_buyer_do_not_edit@gumroad.com
+            PASSWORD: password
+      - tapOn: ".*Mobile Test Product 1.*"
+      - extendedWaitUntil:
+          visible: Mobile Test Video
+          timeout: 30000
+      - tapOn: "Watch|Watch again"
+      - extendedWaitUntil:
+          visible:
+            id: video-player
+          timeout: 20000
+      - assertNotVisible: This video failed to load
+      # Narrow window so the margin below is computed against a known worst case,
+      # not a range that could itself eat into the post-relaunch wait budget.
+      - tapOn:
+          point: "50%,40%"
+      - extendedWaitUntil:
+          visible: "0:0[1-2]"
+          timeout: 20000
+      # Background the app without stopping the process — pressKey: Home leaves audio
+      # session playback running, which is exactly the behavior this PR restored.
+      - pressKey: Home
+      # `tapOn` with `repeat: N` fires N taps separated by (N-1) `delay` waits — repeat: 2
+      # gives exactly ONE delay period, not repeat*delay. This hold is real ~6s (not the
+      # previous ~5s label, which the actual repeat:2/delay:2500 config only delivered ~2.5s
+      # of), matching the tap-sleep idiom in audio-restart-resume.yaml / flaky-network-recovery.yaml.
+      - tapOn:
+          point: "1%,1%"
+          repeat: 2
+          delay: 6000
+      - launchApp:
+          stopApp: false
+      # Assert the advance with a short, tight post-launch window. Worst case for a
+      # resume-on-reopen player: it paused at the top of the pre-background window (0:02)
+      # and only starts advancing again after relaunch, so in this 2s wait it can reach at
+      # most 0:04 — well short of the 0:08 (0:02 + ~6s real background) a genuinely
+      # continuous player lands at. That gap is what makes "resumed on reopen" and "kept
+      # playing while backgrounded" distinguishable instead of both passing.
+      - tapOn:
+          point: "50%,40%"
+      - extendedWaitUntil:
+          visible: "0:0[7-9]"
+          timeout: 2000
+      - assertNotVisible: This video failed to load

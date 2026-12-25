@@ -103,6 +103,13 @@ end
 
 SPEC_STUB = "# frozen_string_literal: true\n"
 
+check(
+  "Mobile app files select no specs",
+  base_files: { "mobile/app/index.tsx" => "1\n" },
+  head_files: { "mobile/app/index.tsx" => "2\n", "mobile/package.json" => "{}\n" },
+  expect_specs: []
+)
+
 # Public lookup components + data layer -> PublicController coverage
 check(
   "Public lookup component maps to public_controller + license lookup specs",
