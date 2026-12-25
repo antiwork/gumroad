@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, SearchMinus, SearchPlus, X } from "@boxicons/react";
 import { usePage } from "@inertiajs/react";
-import type { Book, Rendition, Location as EpubLocation } from "epubjs";
+import type { Book, Contents, Rendition, Location as EpubLocation } from "epubjs";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFSinglePageViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import * as React from "react";
@@ -15,6 +15,7 @@ import {
   getLinearSectionRank,
   sanitizeSerializedEpubSection,
 } from "$app/pages/UrlRedirects/epub";
+import { createEpubReadAloud } from "$app/pages/UrlRedirects/epubReadAloud";
 import { cast } from "$app/utils/cast";
 import { isBoolean, isNumber, isOneOf, isRecord, isString } from "$app/utils/guards";
 import { selectAdjacentRadio } from "$app/utils/radioGroupKeyboard";
@@ -23,6 +24,7 @@ import { Button } from "$app/components/Button";
 import { Popover, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Range } from "$app/components/ui/Range";
+import { useReactNativeMessage } from "$app/components/useReactNativeMessage";
 import { WithTooltip } from "$app/components/WithTooltip";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 
@@ -125,7 +127,18 @@ export const syncPinnedReaderHeight = (container: HTMLElement): (() => void) => 
     if (container.style.height) container.style.height = `${getReadingAreaHeight(container)}px`;
   };
   window.addEventListener("resize", handleResize);
-  return () => window.removeEventListener("resize", handleResize);
+  // iOS web views send "resize" before the page has its new height, so both the pin and the engines
+  // keep the old one. Send it again once the reading area has really changed.
+  const readingArea = container.closest<HTMLElement>('[role="document"]');
+  const observer = new ResizeObserver(() => {
+    if (container.style.height && readingArea && container.clientHeight !== readingArea.clientHeight)
+      window.dispatchEvent(new Event("resize"));
+  });
+  if (readingArea) observer.observe(readingArea);
+  return () => {
+    observer.disconnect();
+    window.removeEventListener("resize", handleResize);
+  };
 };
 
 const isDisplayedEpubLocation = (value: unknown) =>
@@ -548,6 +561,12 @@ const EpubReader = ({
   const cleanupReaderRef = React.useRef<() => void>(() => undefined);
   const themeRef = React.useRef<EpubThemeName>("light");
   const linearSectionIndexesRef = React.useRef<number[]>([]);
+  const readAloudRef = React.useRef<ReturnType<typeof createEpubReadAloud> | null>(null);
+
+  useReactNativeMessage((data) => {
+    if (data.type === "mobileAppEpubTextRequest" || data.type === "mobileAppEpubProgress")
+      readAloudRef.current?.handleMessage(data);
+  });
 
   const handleReaderError = React.useCallback(() => {
     cleanupReaderRef.current();
@@ -585,6 +604,7 @@ const EpubReader = ({
     (direction: "previous" | "next") => {
       const rendition = renditionRef.current;
       if (!rendition) return;
+      readAloudRef.current?.readerMoves();
       void (direction === "next" ? rendition.next() : rendition.prev()).catch(handleReaderError);
     },
     [handleReaderError],
@@ -595,6 +615,7 @@ const EpubReader = ({
     const clamped = Math.max(1, Math.min(newSectionNumber, sectionCount));
     const spineIndex = linearSectionIndexesRef.current[clamped - 1];
     if (spineIndex == null) return;
+    readAloudRef.current?.readerMoves();
     // epub.js accepts a raw 0-based spine index as a display target.
     void displayEpubLocation(renditionRef.current, spineIndex).catch(handleReaderError);
   };
@@ -628,6 +649,8 @@ const EpubReader = ({
       cancelled = true;
       archiveDownloadController.abort();
       renditionRef.current = null;
+      readAloudRef.current?.close();
+      readAloudRef.current = null;
       destroyBook();
     };
     cleanupReaderRef.current = cleanupReader;
@@ -700,6 +723,16 @@ const EpubReader = ({
         releaseHeightSync = syncPinnedReaderHeight(container);
         const rendition = openedBook.renderTo(container, { width: "100%", height: "100%" });
         renditionRef.current = rendition;
+        const readAloud = createEpubReadAloud({
+          book: openedBook,
+          rendition,
+          container,
+          sectionIndexes: linearSectionIndexes,
+        });
+        readAloudRef.current = readAloud;
+        rendition.hooks.content.register((contents: Contents) => {
+          contents.on("linkClicked", readAloud.readerMoves);
+        });
         let isInitialFallbackSuppressed = true;
         let suppressedInitialCfi: string | null = null;
         let lastRelocatedLocation: EpubLocation | null = null;
@@ -726,6 +759,7 @@ const EpubReader = ({
           lastRelocatedLocation = location;
           const linearSectionIndex = getLinearSectionRank(location.start.index, linearSectionIndexes);
           setSectionNumber(linearSectionIndex + 1);
+          readAloud.relocated(location, linearSectionIndex + 1);
           if (isFallbackSettlementPending) {
             const fallbackResumeCfi = pendingFallbackResumeCfi;
             isFallbackSettlementPending = false;
