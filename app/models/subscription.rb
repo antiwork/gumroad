@@ -31,9 +31,9 @@ class Subscription < ApplicationRecord
   FREE_TRIAL_EXPIRING_REMINDER_EMAIL = 2.days
   # time to access membership manage page after requesting magic link
   TOKEN_VALIDITY = 24.hours
+  ALLOWED_TIME_BEFORE_SENDING_REPEATED_CANCELLATION_EMAIL_TO_CREATOR = 7.days
 
   CARD_ATTRIBUTES = %i[charge_processor_id merchant_account_id stripe_fingerprint card_type card_visual card_country card_expiry_month card_expiry_year credit_card_zipcode].freeze
-  ALLOWED_TIME_BEFORE_SENDING_REPEATED_CANCELLATION_EMAIL_TO_CREATOR = 7.days
 
   AutoRenewalDiscount = Struct.new(:offer_code, :offer_code_amount, :offer_code_is_percent, keyword_init: true) do
     def resolved_percent

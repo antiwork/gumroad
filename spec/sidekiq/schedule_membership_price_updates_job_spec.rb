@@ -98,6 +98,13 @@ describe ScheduleMembershipPriceUpdatesJob do
             expect(latest_plan_change.perceived_price_cents).to eq new_price - 1_50
           end
 
+          it "keeps a member free whose code takes off the full price for good" do
+            offer_code = create(:percentage_offer_code, products: [product], amount_percentage: 100)
+            enabled_subscription.original_purchase.update!(offer_code:, displayed_price_cents: 0)
+
+            expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
+          end
+
           context "that covers only the first charges" do
             let(:billing_cycles) { 1 }
 
@@ -231,6 +238,22 @@ describe ScheduleMembershipPriceUpdatesJob do
             expect do
               described_class.new.perform(enabled_tier.id)
             end.not_to change { sub.reload.subscription_plan_changes.count }
+          end
+        end
+
+        context "for a fixed length subscription with one charge left" do
+          before { enabled_subscription.update!(charge_occurrence_count: 2) }
+
+          it "records a plan change when that charge comes after the effective date" do
+            described_class.new.perform(enabled_tier.id)
+
+            expect(enabled_subscription.subscription_plan_changes.sole.perceived_price_cents).to eq new_price
+          end
+
+          it "does nothing when that charge comes before the effective date" do
+            enabled_tier.update!(subscription_price_change_effective_date: 40.days.from_now.to_date)
+
+            expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
           end
         end
 

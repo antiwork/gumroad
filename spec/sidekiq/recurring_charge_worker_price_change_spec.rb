@@ -31,6 +31,34 @@ describe RecurringChargeWorker, "when the card step of a plan change fails" do
     end
   end
 
+  it "does not bill a fixed-length member whose code made the membership free" do
+    offer_code = create(:percentage_offer_code, products: [product], amount_percentage: 100)
+    purchase.update!(offer_code:, displayed_price_cents: 0)
+    offer_code.mark_deleted!
+    subscription.update!(charge_occurrence_count: 12)
+
+    expect { renew_with_price(12_00) }.not_to change { subscription.purchases.count }
+
+    expect(subscription).to be_alive
+    expect(subscription.current_subscription_price_cents).to eq 0
+  end
+
+  it "keeps the full new price when the member's code ran out before the change" do
+    tier.prices.alive.is_buy.find_by!(recurrence: "monthly").update!(price_cents: 12_00)
+    offer_code = create(:percentage_offer_code, products: [product], amount_percentage: 80, duration_in_billing_cycles: 1)
+    purchase.update!(offer_code:, displayed_price_cents: 2_00)
+    purchase.create_purchase_offer_code_discount!(
+      offer_code:, offer_code_amount: 80, offer_code_is_percent: true,
+      pre_discount_minimum_price_cents: 10_00, duration_in_billing_cycles: 1
+    )
+
+    renew_with_price(12_00)
+    expect(subscription.purchases.last.displayed_price_cents).to eq 12_00
+
+    create(:purchase, link: product, subscription:, price_cents: 12_00)
+    expect(Subscription.find(subscription.id).current_subscription_price_cents).to eq 12_00
+  end
+
   context "because the processor is down" do
     before do
       card = CreditCard.new(charge_processor_id: "stripe", visual: "**** 4242", card_type: "visa")

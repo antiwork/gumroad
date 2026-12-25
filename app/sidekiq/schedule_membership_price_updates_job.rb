@@ -20,6 +20,8 @@ class ScheduleMembershipPriceUpdatesJob
         effective_on += subscription.period
         charges_before += 1
       end
+      # Every remaining charge is made at the old price, so there is no change to announce.
+      next if subscription.has_fixed_length? && subscription.remaining_charges_count <= charges_before
 
       original_purchase = subscription.original_purchase
       discount_ended = !subscription.discount_applies_to_next_charge?(charges_before:)
