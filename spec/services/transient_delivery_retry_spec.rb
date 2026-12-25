@@ -61,6 +61,33 @@ describe TransientDeliveryRetry do
     end
   end
 
+  # A 429 is the provider refusing the request before it accepts a recipient, so the same
+  # retry is safe as a connect blip; the burst that earned it is over by the next attempt.
+  it "retries a rate-limit rejection from the provider" do
+    calls = 0
+    result = described_class.call(context: "test") do
+      calls += 1
+      raise Resend::Error::RateLimitExceededError.new("Too many requests", 429) if calls < 2
+      :sent
+    end
+
+    expect(result).to eq(:sent)
+    expect(calls).to eq(2)
+  end
+
+  it "gives up on a sustained rate-limit rejection and re-raises it" do
+    calls = 0
+
+    expect do
+      described_class.call(context: "test") do
+        calls += 1
+        raise Resend::Error::RateLimitExceededError.new("Too many requests", 429)
+      end
+    end.to raise_error(Resend::Error::RateLimitExceededError)
+
+    expect(calls).to eq(described_class::ATTEMPTS)
+  end
+
   it "does not retry an error the provider will raise again" do
     calls = 0
 

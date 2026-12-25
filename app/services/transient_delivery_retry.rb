@@ -8,12 +8,14 @@
 #
 # Deliberately narrow on which errors qualify:
 #
-#   * Only errors that can ONLY be raised while opening the connection, so a retry cannot
-#     duplicate a send. `Errno::ECONNRESET` and `Net::ReadTimeout` are excluded because they
-#     can fire after the ESP accepted the payload. So are `Errno::EHOSTUNREACH` and
-#     `Errno::ETIMEDOUT`: those are raw syscall errors that the response-read can raise just
-#     as well as the connect can (an ICMP unreachable during a routing flap), and the rescue
-#     cannot tell the two phases apart.
+#   * Only errors that can ONLY be raised while opening the connection, or that the vendor
+#     raises instead of accepting the payload, so a retry cannot duplicate a send.
+#     `Errno::ECONNRESET` and `Net::ReadTimeout` are excluded because they can fire after the
+#     ESP accepted the payload. So are `Errno::EHOSTUNREACH` and `Errno::ETIMEDOUT`: those
+#     are raw syscall errors that the response-read can raise just as well as the connect can
+#     (an ICMP unreachable during a routing flap), and the rescue cannot tell the two phases
+#     apart. `Resend::Error::RateLimitExceededError` (HTTP 429) is included: Resend rejects the
+#     request without handing any recipient to the network, so the retry sends nothing twice.
 #   * A rejected payload (`ResendApiResponseError`, a SendGrid 4xx) raises straight
 #     through: the identical payload will be rejected again, so retrying only delays the
 #     real failure and hides it from Sidekiq's own retry.
@@ -32,6 +34,7 @@ module TransientDeliveryRetry
     Socket::ResolutionError,
     Errno::ECONNREFUSED,
     Net::OpenTimeout,
+    Resend::Error::RateLimitExceededError,
   ].freeze
 
   def self.call(context:)
@@ -43,7 +46,7 @@ module TransientDeliveryRetry
       raise e if attempt >= ATTEMPTS
 
       Rails.logger.info(
-        "[TransientDeliveryRetry] #{context} transient connection error on attempt #{attempt} " \
+        "[TransientDeliveryRetry] #{context} transient delivery error on attempt #{attempt} " \
         "(#{e.class}: #{e.message}), retrying")
       sleep(BACKOFF.fetch(attempt - 1, BACKOFF.last))
       retry
