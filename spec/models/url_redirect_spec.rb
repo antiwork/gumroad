@@ -1481,4 +1481,94 @@ describe UrlRedirect do
       expect(TranscodeVideoForStreamingWorker.jobs).to be_empty
     end
   end
+
+  describe ".preload_alive_product_files!" do
+    def embed(file) = { "type" => "fileEmbed", "attrs" => { "id" => file.external_id, "uid" => SecureRandom.uuid } }
+
+    def redirect_for(purchase)
+      create(:url_redirect, link: purchase.link, purchase:)
+    end
+
+    let(:buyer) { create(:user) }
+
+    # One purchase for each branch of #alive_product_files.
+    def create_redirects
+      plain = create(:product)
+      create(:product_file, link: plain, position: 2)
+      create(:product_file, link: plain, position: 1)
+      create(:product_file, link: plain, deleted_at: Time.current)
+
+      rich = create(:product)
+      rich_files = Array.new(3) { |i| create(:product_file, link: rich, position: i) }
+      create(:product_rich_content, entity: rich, description: [embed(rich_files[2]), embed(rich_files[0])])
+
+      with_variant = create(:product)
+      category = create(:variant_category, link: with_variant)
+      variant = create(:variant, variant_category: category, product_files: [create(:product_file, link: with_variant, position: 1), create(:product_file, link: with_variant, position: 0)])
+      other_variant = create(:variant, variant_category: category)
+
+      fileless = create(:product)
+
+      [
+        redirect_for(create(:purchase, purchaser: buyer, link: plain)),
+        redirect_for(create(:purchase, purchaser: buyer, link: rich)),
+        redirect_for(create(:purchase, purchaser: buyer, link: with_variant, variant_attributes: [variant])),
+        redirect_for(create(:purchase, purchaser: buyer, link: with_variant, variant_attributes: [other_variant])),
+        redirect_for(create(:purchase, purchaser: buyer, link: fileless))
+      ]
+    end
+
+    let!(:redirects) { create_redirects }
+
+    def reloaded
+      UrlRedirect.where(id: redirects.map(&:id)).order(:id).includes(:purchase).to_a
+    end
+
+    it "caches the same files, in the same order, that #alive_product_files finds on its own" do
+      expected = reloaded.map { |ur| ur.alive_product_files.map(&:id) }
+      expect(expected.map(&:size)).to eq([2, 2, 2, 0, 0])
+
+      preloaded = reloaded
+      described_class.preload_alive_product_files!(preloaded)
+
+      expect(preloaded.map { |ur| ur.alive_product_files.map(&:id) }).to eq(expected)
+    end
+
+    it "serializes the same file data" do
+      expected = reloaded.map(&:product_file_json_data_for_mobile)
+
+      preloaded = reloaded
+      described_class.preload_alive_product_files!(preloaded)
+
+      expect(preloaded.map(&:product_file_json_data_for_mobile)).to eq(expected)
+    end
+
+    it "runs a bounded number of queries however many redirects there are" do
+      count_queries = lambda do |records|
+        count = 0
+        counter = ->(*, payload) { count += 1 unless payload[:name] == "SCHEMA" || payload[:sql].to_s.match?(/\A\s*(BEGIN|COMMIT|SAVEPOINT|RELEASE)/) }
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+          described_class.preload_alive_product_files!(records)
+          records.each(&:alive_product_files)
+        end
+        count
+      end
+
+      one_set = count_queries.call(reloaded)
+      create_redirects
+      create_redirects
+      three_sets = count_queries.call(UrlRedirect.where(purchase_id: buyer.purchases.select(:id)).includes(:purchase).to_a)
+
+      expect(three_sets).to be <= one_set + 2
+      expect(one_set).to be < 20
+    end
+
+    it "leaves redirects of installments to the per-instance path" do
+      installment = create(:installment)
+      redirect = create(:url_redirect, installment:, purchase: create(:purchase, purchaser: buyer))
+      described_class.preload_alive_product_files!([redirect])
+
+      expect(redirect.instance_variable_get(:@cached_alive_product_files)).to be_nil
+    end
+  end
 end

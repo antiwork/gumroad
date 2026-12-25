@@ -1,0 +1,7 @@
+Hi Ruby,
+
+An update on the switch we spoke about. The bug is fixed and live: in a product's editor, turning "Ask me before support refunds a sale" on or off and saving now keeps the change, so you can set it yourself on any product instead of writing to us each time.
+
+Two things that stay as they are. The hold is still on for every product we set it on in December, and nothing there changes. On a product that has no refund policy of its own, the switch has nothing to attach to, so set a policy on that product first and then turn the switch on.
+
+Nothing else on your account has changed.

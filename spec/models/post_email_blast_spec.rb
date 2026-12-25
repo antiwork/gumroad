@@ -366,11 +366,114 @@ RSpec.describe PostEmailBlast do
 
       travel_to current_time + 1.hour do
         described_class.acknowledge_email_delivery(blast.id)
+        described_class.flush_delivery_delta!(blast.id)
         blast.reload
         expect(blast.first_email_delivered_at).to eq(1.hour.ago)
         expect(blast.last_email_delivered_at).to eq(Time.current)
         expect(blast.delivery_count).to eq(2)
       end
+    end
+
+    it "buffers every delivery after the first instead of writing the row" do
+      described_class.acknowledge_email_delivery(blast.id, by: 10)
+
+      expect do
+        5.times { described_class.acknowledge_email_delivery(blast.id, by: 100) }
+      end.not_to change { blast.reload.delivery_count }
+
+      expect(blast.reload.delivery_count).to eq(10)
+      expect($redis.sismember(RedisKey.blast_delivery_delta_ids, blast.id)).to be(true)
+
+      described_class.flush_delivery_delta!(blast.id)
+      expect(blast.reload.delivery_count).to eq(510)
+      expect($redis.sismember(RedisKey.blast_delivery_delta_ids, blast.id)).to be(false)
+    end
+
+    it "records the earliest and latest buffered delivery, not the order they arrive in" do
+      described_class.acknowledge_email_delivery(blast.id, by: 1)
+      first_at = blast.reload.first_email_delivered_at
+
+      described_class.acknowledge_email_delivery(blast.id, by: 1)
+      later = Time.current + 30.seconds
+      travel_to later do
+        described_class.acknowledge_email_delivery(blast.id, by: 1)
+      end
+      described_class.flush_delivery_delta!(blast.id)
+
+      blast.reload
+      expect(blast.delivery_count).to eq(3)
+      expect(blast.first_email_delivered_at).to eq(first_at)
+      expect(blast.last_email_delivered_at).to eq(later.change(usec: 0))
+    end
+
+    it "writes through when Redis is down" do
+      allow($redis).to receive(:set).and_raise(Redis::BaseError)
+
+      expect do
+        described_class.acknowledge_email_delivery(blast.id, by: 7)
+      end.to change { blast.reload.delivery_count }.from(0).to(7)
+    end
+
+    it "does not count a delivery that lands mid-flush twice or lose it" do
+      described_class.acknowledge_email_delivery(blast.id, by: 1)
+      2.times { described_class.acknowledge_email_delivery(blast.id, by: 10) }
+
+      allow(described_class).to receive(:write_delivery_delta!).and_wrap_original do |m, *args, **kwargs|
+        described_class.acknowledge_email_delivery(blast.id, by: 3)
+        m.call(*args, **kwargs)
+      end
+
+      described_class.flush_delivery_delta!(blast.id)
+      expect(blast.reload.delivery_count).to eq(21)
+
+      allow(described_class).to receive(:write_delivery_delta!).and_call_original
+      expect($redis.sismember(RedisKey.blast_delivery_delta_ids, blast.id)).to be(true)
+
+      described_class.flush_delivery_delta!(blast.id)
+      expect(blast.reload.delivery_count).to eq(24)
+      expect($redis.sismember(RedisKey.blast_delivery_delta_ids, blast.id)).to be(false)
+    end
+
+    it "puts a claimed delta back when the row update fails" do
+      described_class.acknowledge_email_delivery(blast.id, by: 1)
+      2.times { described_class.acknowledge_email_delivery(blast.id, by: 10) }
+
+      allow(described_class).to receive(:write_delivery_delta!).and_raise(ActiveRecord::StatementInvalid)
+      expect do
+        described_class.flush_delivery_delta!(blast.id)
+      end.to raise_error(ActiveRecord::StatementInvalid)
+      expect(blast.reload.delivery_count).to eq(1)
+
+      allow(described_class).to receive(:write_delivery_delta!).and_call_original
+      described_class.flush_delivery_delta!(blast.id)
+      expect(blast.reload.delivery_count).to eq(21)
+    end
+
+    it "does not move last_email_delivered_at backwards when an older delta flushes after a newer one" do
+      described_class.acknowledge_email_delivery(blast.id, by: 1)
+      later = Time.current + 1.minute
+      travel_to later do
+        described_class.acknowledge_email_delivery(blast.id, by: 1)
+        described_class.flush_delivery_delta!(blast.id)
+      end
+
+      travel_to later - 30.seconds do
+        described_class.buffer_delivery_delta(blast.id, by: 1, at: Time.current)
+        described_class.flush_delivery_delta!(blast.id)
+      end
+
+      blast.reload
+      expect(blast.last_email_delivered_at).to eq(later.change(usec: 0))
+      expect(blast.delivery_count).to eq(3)
+    end
+
+    it "ignores a non-positive count" do
+      described_class.acknowledge_email_delivery(blast.id, by: 0)
+      described_class.flush_delivery_delta!(blast.id)
+
+      blast.reload
+      expect(blast.delivery_count).to eq(0)
+      expect(blast.first_email_delivered_at).to be_nil
     end
   end
 

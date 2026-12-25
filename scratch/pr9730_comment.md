@@ -1,0 +1,1 @@
+This removes the `_gumroad_guid` cookie from the widget loader responses, and that cookie feeds guest carts, affiliate credit and platform blocks, so the merge call stays a person's rather than auto-merge.

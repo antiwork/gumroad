@@ -1,0 +1,19 @@
+Completed 1.1 KiB/1.1 KiB (4.1 KiB/s) with 1 file(s) remainingupload: ../../../../tmp/console-audit-20261219T121827Z-cd336423.json to s3://gumroad-logs/gumclaw/production-console-access/2026/12/19/20261219T121827Z-cd336423.json
+=== request_id: 20261219T121827Z-cd336423  status: ok  rc=0  bytes=2046  9000ms  replica_lag=1s  host=DATABASE_WORKER_REPLICA1_HOST ===
+Using cached allocation aaf1794b-6f4a-263c-86d6-37fe636d9844 on 10.1.34.212 (24s old)
+Connecting to console allocation aaf1794b-6f4a-263c-86d6-37fe636d9844 on 10.1.34.212 via bastion-production.gumroad.net...
+== maratnur uid=20183041 sign_in=178.90.193.26 last=178.90.193.26 created_ip= state={"successful" => 6}
+363343605 | successful | 805 | rjr1996@hotmail.com | 2601:18c:400:855:ea95:d285:590a:7645 | United States | US | sOmmQWuB | 2026-11-28 | 15603034
+364489925 | successful | 900 | oobleck@comcast.net | 68.235.46.41 | United States | US | PfUoEHbA | 2026-12-07 | 15603034
+364825602 | successful | 900 | colby.gannon@hotmail.com | 2600:100d:a121:5bd4:68f9:7dac:da41:358f | United States | US | aDyndv7Y | 2026-12-10 | 15603034
+364825603 | successful | 4500 | colby.gannon@hotmail.com | 2600:100d:a121:5bd4:68f9:7dac:da41:358f | United States | US | aDyndv7Y | 2026-12-10 | 16180364
+365230718 | successful | 4500 | nickkihara23@gmail.com | 91.130.0.104 | Sweden | KE | pm_0UmFD | 2026-12-13 | 16180364
+365917252 | successful | 4500 | lexchrisx@gmail.com | 2a09:bac5:2783:28d2::411:48 | Cyprus | CY | z1QLuaJu | 2026-12-19 | 16180364
+== mernashesham uid=27209327 sign_in=102.45.28.107 last=197.56.210.157 created_ip= state={"test_successful" => 2, "successful" => 4}
+340594137 | test_successful | 2899 | mernahesham712@gmail.com | 41.40.154.234 | Egypt |  |  | 2026-05-23 | 12716181
+340733068 | successful | 6000 | nada.wahba@yahoo.com | 197.47.51.169 | Egypt | EG | Q1UzCn1y | 2026-05-24 | 12716181
+340813108 | successful | 4000 | a.ragab95@gmail.com | 197.47.51.169 | Egypt | EG | 1xkw5f3G | 2026-05-25 | 12716181
+342459740 | test_successful | 2800 | mernahesham712@gmail.com | 41.43.152.39 | Egypt |  |  | 2026-06-08 | 12716181
+342459956 | successful | 2800 | yassora202@gmail.com | 196.128.176.19 | Egypt | EG | s1QTAF1P | 2026-06-08 | 12716181
+365917758 | successful | 9900 | yasseresmat95@gmail.com | 102.45.28.107 | Egypt | EG | pm_0UoM9 | 2026-12-19 | 12716181
+Pseudo-terminal will not be allocated because stdin is not a terminal.
