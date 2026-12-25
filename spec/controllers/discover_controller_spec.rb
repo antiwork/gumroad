@@ -50,6 +50,35 @@ describe DiscoverController, type: :controller, inertia: true do
       expect(inertia.props).not_to have_key(:recommended_wishlists)
     end
 
+    context "with the link to the 3D creator page" do
+      it "sends no URL when the sell_3d_page flag is off" do
+        get :index, params: { taxonomy: "3d" }
+
+        expect(inertia.props).to include(sell_3d_url: nil)
+      end
+
+      it "sends the root domain URL when the flag is on, on every category" do
+        Feature.activate(:sell_3d_page)
+
+        ["3d", "design"].each do |taxonomy|
+          get :index, params: { taxonomy: }
+
+          expect(inertia.props[:sell_3d_url]).to eq("#{UrlService.root_domain_with_protocol}/sell/3d")
+        end
+      end
+
+      it "sends the URL only to the user the flag is on for" do
+        Feature.activate_user(:sell_3d_page, @buyer)
+
+        get :index, params: { taxonomy: "3d" }
+        expect(inertia.props[:sell_3d_url]).to be_present
+
+        sign_out @buyer
+        get :index, params: { taxonomy: "3d" }
+        expect(inertia.props[:sell_3d_url]).to be_nil
+      end
+    end
+
     it "sets black friday page props when offer code is provided" do
       allow(Feature).to receive(:active?).and_call_original
       allow(Feature).to receive(:active?).with(:offer_codes_search).and_return(true)
