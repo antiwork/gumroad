@@ -18,6 +18,22 @@ describe OneOffMailer do
       expect(mail.body.encoded).to include("https://example.com/unsubscribe/abc")
     end
 
+    it "shows the image above the body, with its URL and alt text escaped" do
+      mail = described_class.email(email:, subject:, body:, image_url: "https://public-files.gumroad.com/a?b=1&c=2", image_alt: %(Fees "drop"))
+      html = Nokogiri::HTML(mail.body.decoded)
+      image = html.at_css(".main img")
+
+      expect(image["src"]).to eq("https://public-files.gumroad.com/a?b=1&c=2")
+      expect(image["alt"]).to eq(%(Fees "drop"))
+      expect(html.at_css(".main").to_html.index("<img")).to be < html.at_css(".main").to_html.index(body)
+    end
+
+    it "shows no image by default" do
+      mail = described_class.email(email:, subject:, body:)
+
+      expect(Nokogiri::HTML(mail.body.decoded).at_css(".main img")).to be_nil
+    end
+
     it "adds no unsubscribe headers by default" do
       mail = described_class.email(email:, subject:, body:)
 
