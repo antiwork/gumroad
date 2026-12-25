@@ -34,6 +34,14 @@ describe ForeignWebhooksController do
       expect(HandleStripeEventWorker.jobs.size).to eq(0)
     end
 
+    it "responds with bad request for a stripe signature header whose scheme has no value" do
+      json = { type: "charge.succeeded", id: "evt_dafasdfadsf", pending_webhooks: "0", user_id: "1" }
+      request.headers["Stripe-Signature"] = "t=#{Time.now.to_i},v1"
+      post :stripe, params: json, as: :json
+      expect(response).to be_a_bad_request
+      expect(HandleStripeEventWorker.jobs.size).to eq(0)
+    end
+
     it "responds with bad request for missing stripe signature header" do
       json = { type: "charge.succeeded", id: "evt_dafasdfadsf", pending_webhooks: "0", user_id: "1" }
       post :stripe, params: json
@@ -66,6 +74,14 @@ describe ForeignWebhooksController do
     it "responds with bad request for invalid stripe signature" do
       json = { type: "transfer.paid", id: "evt_dafasdfadsf", pending_webhooks: "0", user_id: "acct_1234" }
       request.headers["Stripe-Signature"] = "invalid"
+      post :stripe_connect, params: json, as: :json
+      expect(response).to be_a_bad_request
+      expect(HandleStripeEventWorker.jobs.size).to eq(0)
+    end
+
+    it "responds with bad request for a stripe signature header whose scheme has no value" do
+      json = { type: "transfer.paid", id: "evt_dafasdfadsf", pending_webhooks: "0", user_id: "acct_1234" }
+      request.headers["Stripe-Signature"] = "t=#{Time.now.to_i},v1"
       post :stripe_connect, params: json, as: :json
       expect(response).to be_a_bad_request
       expect(HandleStripeEventWorker.jobs.size).to eq(0)

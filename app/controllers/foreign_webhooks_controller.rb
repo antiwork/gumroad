@@ -186,9 +186,23 @@ class ForeignWebhooksController < ApplicationController
       nil
     end
 
+    # Stripe's verifier reads the value after each scheme as a string and compares it against
+    # the expected signature; a header item with no value (`v1` with no `=`) makes it compare
+    # against nil. The endpoint is public, so a malformed header is a rejected sender, not a 500.
+    def well_formed_stripe_signature_header?(sig_header)
+      return false if sig_header.blank?
+
+      sig_header.split(/,\s*/).all? do |item|
+        _key, value = item.split("=", 2)
+        value.present?
+      end
+    end
+
     def validate_stripe_webhook(endpoint_secret)
       payload = request.raw_post
       sig_header = request.env["HTTP_STRIPE_SIGNATURE"]
+
+      return render json: { success: false }, status: :bad_request unless well_formed_stripe_signature_header?(sig_header)
 
       begin
         @stripe_event = Stripe::Webhook.construct_event(
