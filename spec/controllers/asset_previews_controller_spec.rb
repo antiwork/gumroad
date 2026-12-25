@@ -192,6 +192,36 @@ describe AssetPreviewsController do
       expect(product.asset_previews.alive.count).to eq(0)
     end
 
+    it "loads the covers' Active Storage chain in batches when rendering the remaining covers" do
+      count_per_row_storage_queries = lambda do |preview_id|
+        queries = []
+        counter = lambda do |*, payload|
+          sql = payload[:sql].to_s
+          next unless sql.start_with?("SELECT")
+          # A batched preload reads `WHERE record_id IN (...)` / `WHERE id IN (...)`; a bare
+          # `= <id>` is the per-cover shape AssetPreview#as_json triggers without the preload.
+          next unless sql.match?(/FROM `active_storage_(attachments|blobs)`/) && sql.match?(/`(record_id|id)` = \d+/)
+          queries << sql
+        end
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+          delete(:destroy, params: { link_id: product.unique_permalink, id: preview_id, format: :json })
+        end
+        queries.size
+      end
+
+      previews = Array.new(2) { create(:asset_preview, link: product) }
+      previews.each { |preview| preview.url }
+      baseline = count_per_row_storage_queries.call(previews.first.guid)
+      expect(response.parsed_body["success"]).to eq(true)
+      expect(response.parsed_body["asset_previews"].size).to eq(2)
+
+      previews = Array.new(4) { create(:asset_preview, link: product) }
+      previews.each { |preview| preview.url }
+
+      expect(count_per_row_storage_queries.call(previews.first.guid)).to eq(baseline)
+      expect(response.parsed_body["asset_previews"].size).to eq(5)
+    end
+
     it "returns a failed result when the preview does not belong to the product" do
       delete(:destroy, params: { link_id: product.unique_permalink, id: SecureRandom.hex(16), format: :json })
 
