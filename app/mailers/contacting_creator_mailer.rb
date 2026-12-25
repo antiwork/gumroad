@@ -407,6 +407,21 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "Your Gumroad fee is now #{@high_volume_rate}"
   end
 
+  # Sent once a year, when the seller's sales reach the annual threshold (gp#6704).
+  def annual_high_volume_fee_enabled(user_id)
+    @seller = User.find_by(id: user_id)
+    return do_not_send if @seller.nil?
+    return do_not_send unless @seller.account_active?
+    return do_not_send unless EmailFormatValidator.valid?(@seller.form_email)
+
+    @high_volume_rate = "#{User::HIGH_VOLUME_FEE_PER_THOUSAND / 10}% + $0.50"
+    @standard_rate = "#{Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND / 10}% + $0.50"
+    @monthly_threshold = "$#{ActiveSupport::NumberHelper.number_to_delimited(User::HIGH_VOLUME_FEE_THRESHOLD_CENTS / 100)}"
+    @annual_threshold = "$#{ActiveSupport::NumberHelper.number_to_delimited(User::ANNUAL_HIGH_VOLUME_FEE_THRESHOLD_CENTS / 100)}"
+    @fees_article_url = "https://gumroad.com/help/article/66-gumroads-fees"
+    @subject = "Your Gumroad fee is #{@high_volume_rate}: you passed #{@annual_threshold} this year"
+  end
+
   # One-off note to a past high-volume seller who no longer sells here: the 5% + $0.50 rate is now
   # automatic (gp#5381). Sent once per seller by Onetime::EmailPastHighVolumeSellers, which owns the
   # audience and the once-only marker. `cc` is passed in by whoever runs the send, so no personal
