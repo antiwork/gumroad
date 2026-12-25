@@ -613,9 +613,11 @@ describe("PDF reader failure state", () => {
     it("prints only the current page, or nothing, as the seller chose", async () => {
       const view = await openReader({ print_limit: "current_page" });
       const printCss = () => document.querySelector("style[media='print']")?.textContent;
-      expect(printCss()).toContain('.page:not([data-page-number="1"]) { display: none');
+      expect(printCss()).toContain('.page[data-page-number="1"] * { visibility: visible');
       act(() => mocks.emitPdf("pagechanging", { pageNumber: 2 }));
-      expect(printCss()).toContain('.page:not([data-page-number="2"]) { display: none');
+      expect(printCss()).toContain('.page[data-page-number="2"] * { visibility: visible');
+      // Taking the other pages out of the layout would scroll the reader back to page 1.
+      expect(printCss()).not.toContain("display: none");
       view.unmount();
 
       pdf = buildPdfDocument();

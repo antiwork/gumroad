@@ -38,7 +38,9 @@ export const printLimitCss = (limit: PrintLimit, pageNumber: number): string => 
   const page = `.pdfViewer .page[data-page-number="${pageNumber}"]`;
   return [
     "body * { visibility: hidden !important; }",
-    `.pdfViewer .page:not([data-page-number="${pageNumber}"]) { display: none !important; }`,
+    // The other pages keep their space, and the padding stands in for the page lifted out of the flow.
+    // A shorter document would move the scroll position and lose the buyer's saved page.
+    ".pdfViewer { padding-bottom: 10000px !important; overflow-anchor: none; }",
     `${page}, ${page} * { visibility: visible !important; }`,
     `${page} { position: fixed !important; top: 0; left: 0; margin: 0 !important; }`,
   ].join("\n");
