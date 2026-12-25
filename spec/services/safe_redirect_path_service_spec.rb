@@ -86,6 +86,61 @@ describe "SafeRedirectPathService" do
       end
     end
 
+    context "when path uses a percent-encoded delimiter to pass an external host off as userinfo" do
+      before do
+        stub_const("ROOT_DOMAIN", "gumroad.com")
+        @request = OpenStruct.new(host: "gumroad.com")
+      end
+
+      {
+        "//gumroad.com%2F@evil.com/x" => "/@evil.com/x",
+        "https://gumroad.com%2F@evil.com/x" => "/@evil.com/x",
+        "https://gumroad.com:443%2F@evil.com/x" => "/@evil.com/x",
+        "https://gumroad.com%3F@evil.com/x" => "?@evil.com/x",
+        "https://gumroad.com%23@evil.com/x" => "/",
+        "https://username.gumroad.com%2F@evil.com/x" => "/@evil.com/x",
+      }.each do |path, expected|
+        it "keeps #{path} on the current host" do
+          @path = path
+
+          expect(service.process).to eq expected
+        end
+      end
+
+      it "does not treat an external host with an encoded slash as a subdomain" do
+        @path = "https://evil.com%2F.gumroad.com/x"
+
+        expect(service.process).to eq "/.gumroad.com/x"
+      end
+    end
+
+    context "when path has a scheme other than http or https" do
+      before { @request = OpenStruct.new(host: "test2.gumroad.com") }
+
+      %w[javascript data ftp].each do |scheme|
+        it "drops the #{scheme} scheme and the host" do
+          @path = "#{scheme}://test2.gumroad.com/x"
+
+          expect(service.process).to eq "/x"
+        end
+      end
+
+      it "does not raise on a scheme with no slashes" do
+        @path = "https:evil.com"
+
+        expect(service.process).to eq "/"
+      end
+    end
+
+    context "when a same-host path has percent-encoded characters outside the host" do
+      it "returns the path without decoding it" do
+        @request = OpenStruct.new(host: "test2.gumroad.com")
+        @path = "https://test2.gumroad.com/a%20b?next=https%3A%2F%2Fexample.com%2F%23c&q=100%25"
+
+        expect(service.process).to eq @path
+      end
+    end
+
     context "when a same-host path has a backslash in the query string" do
       it "preserves the backslash because browsers do not treat it as a separator in the query" do
         @request = OpenStruct.new(host: "test2.gumroad.com")
