@@ -32,6 +32,13 @@ describe LibraryPresenter do
       expect(download[:skipped]).to eq([])
     end
 
+    it "names a product when only some of its files can be downloaded" do
+      create(:streamable_video, link: product, stream_only: true)
+
+      expect(download[:files].size).to eq(product.alive_product_files.count - 1)
+      expect(download[:skipped]).to eq([product.name])
+    end
+
     it "returns nothing for a purchase that no longer grants access" do
       purchase.update!(is_access_revoked: true)
 

@@ -61,6 +61,9 @@ export const BulkDownloadBar = ({
       const response = await getLibraryDownloadFiles([...selected]);
       if (!mounted.current) return;
       setSkipped(response.skipped);
+      // A purchase that lost access after the page loaded is in neither list.
+      if (response.files.length === 0 && response.skipped.length === 0)
+        showAlert("There are no files to download. Reload the page and try again.", "error");
       startNext(
         response.files.map((file) => file.url),
         0,
@@ -68,8 +71,9 @@ export const BulkDownloadBar = ({
     } catch (e) {
       assertResponseError(e);
       showAlert("Something went wrong.", "error");
+    } finally {
+      setPreparing(false);
     }
-    setPreparing(false);
   });
 
   const stop = () => {

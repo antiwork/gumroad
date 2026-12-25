@@ -707,6 +707,22 @@ describe("bulk download", () => {
     expect(frames()).toEqual(["/r/a"]);
   });
 
+  it("says so when nothing can be downloaded, and allows another try", async () => {
+    mocks.getDownloadFiles.mockResolvedValue({ files: [], skipped: [] });
+    renderPage(props());
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Castle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download files" }));
+
+    await waitFor(() =>
+      expect(showAlert).toHaveBeenCalledWith("There are no files to download. Reload the page and try again.", "error"),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Download files" })).toHaveProperty("disabled", false),
+    );
+    expect(frames()).toEqual([]);
+  });
+
   it("refuses a selection over the limit", () => {
     renderPage({ ...props(), bulk_download: { max_purchases: 1 } });
 

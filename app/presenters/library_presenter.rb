@@ -122,10 +122,11 @@ class LibraryPresenter
     skipped = []
     purchases.each do |purchase|
       redirect = purchase.stripe_refunded ? replacement_redirects[purchase.id] : purchase.url_redirect
-      downloadable = redirect && bulk_download_allowed?(redirect) ? redirect.alive_product_files.select { redirect.is_file_downloadable?(_1) } : []
+      granted = redirect && bulk_download_allowed?(redirect) ? redirect.alive_product_files.to_a : []
+      downloadable = granted.select { redirect.is_file_downloadable?(_1) }
       unstamped, ready = downloadable.partition { _1.must_be_pdf_stamped? && redirect.missing_stamped_pdf?(_1) }
       PdfStampingService.enqueue_buyer_download_stamp!(redirect.purchase_id) if unstamped.any?
-      skipped << purchase.link.name if ready.empty? || unstamped.any?
+      skipped << purchase.link.name if ready.empty? || ready.size < granted.size
       ready.each do |file|
         files << { url: url_redirect_download_product_files_path(redirect.token, product_file_ids: [file.external_id]) }
       end
