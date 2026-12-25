@@ -22,6 +22,10 @@ AI-Prompt: <one line per prompt, in the words that were used>
 
 `provenance/ready` checks the description, and a pull request cannot merge while that check fails. The full rule is in CONTRIBUTING.md, "AI provenance".
 
+## Mobile app
+
+The iOS and Android app (Expo) is in `mobile/`, with its own `package.json`, lint and tests. Run its commands from `mobile/` and read `mobile/AGENTS.md`. The web lint, typecheck, tests and Docker image leave it out.
+
 ## Agent Skills
 
 Project skills live in `.agents/skills/<name>/SKILL.md`. The `.claude/skills/<name>` entries are symlinks for Claude Code compatibility. When adding or updating a project skill, edit `.agents/skills` and keep the matching Claude symlink in place.
@@ -31,7 +35,7 @@ Project skills live in `.agents/skills/<name>/SKILL.md`. The `.claude/skills/<na
 Write comments for a reader who already knows this codebase. They are a colleague, not a
 student — so say the one thing the code cannot say, and stop.
 
-Keep: the non-obvious *why*, ordering constraints, and traps that will bite the next person
+Keep: the non-obvious _why_, ordering constraints, and traps that will bite the next person
 to edit this. Cut: vendor or company history, anything restating the line below it, narration
 of how the bug was found, and re-explanations of a named constant the reader can click
 through to. If a comment runs past about three lines, ask what you would delete.

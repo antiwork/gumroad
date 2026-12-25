@@ -1,0 +1,13 @@
+diff --git a/node_modules/expo-speech/android/src/main/java/expo/modules/speech/SpeechModule.kt b/node_modules/expo-speech/android/src/main/java/expo/modules/speech/SpeechModule.kt
+index af958a5..0afd94b 100644
+--- a/node_modules/expo-speech/android/src/main/java/expo/modules/speech/SpeechModule.kt
++++ b/node_modules/expo-speech/android/src/main/java/expo/modules/speech/SpeechModule.kt
+@@ -60,6 +60,8 @@ class SpeechModule : Module() {
+     }
+ 
+     AsyncFunction<Unit>("stop") {
++      // Speech requested before the engine is ready waits here, so stop has to drop it too.
++      synchronized(this@SpeechModule) { delayedUtterances.clear() }
+       textToSpeech.stop()
+     }
+ 
