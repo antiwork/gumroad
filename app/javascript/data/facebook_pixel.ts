@@ -8,14 +8,13 @@ import {
   ProductAnalyticsEvent,
 } from "$app/utils/user_analytics";
 
-export type FacebookPixelConfig = { facebookPixelId: string | null };
+export type FacebookPixelConfig = { facebookPixelId: string | null; facebookAddToCart?: boolean };
 
 type FacebookProductAnalyticsEvent = Exclude<
   ProductAnalyticsEvent,
   BeginCheckoutEvent | BuyerCurrencyDisplayViewedEvent
 >;
 
-// Facebook only has one `"InitiateCheckout"` event that we fire when a product is added to the cart
 const FacebookEvents: Record<Exclude<GumroadEvents, "begin_checkout" | "buyer_currency_display_viewed">, string> = {
   viewed: "ViewContent",
   iwantthis: "InitiateCheckout",
@@ -47,13 +46,17 @@ export function trackProductEvent(config: AnalyticsConfig, data: FacebookProduct
       );
     }
   } else {
-    fbq("trackSingle", config.facebookPixelId, FacebookEvents[data.action], {
+    const payload = {
       content_ids: [data.permalink],
       content_type: "product",
       ...(data.action === "iwantthis" && data.value !== undefined && data.currency
         ? { value: data.value, currency: data.currency }
         : {}),
-    });
+    };
+    fbq("trackSingle", config.facebookPixelId, FacebookEvents[data.action], payload);
+    // Meta catalog ads need AddToCart. InitiateCheckout stays for ad sets that optimize on it.
+    if (data.action === "iwantthis" && config.facebookAddToCart)
+      fbq("trackSingle", config.facebookPixelId, "AddToCart", payload);
   }
 }
 

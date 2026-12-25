@@ -80,6 +80,7 @@ export type AnalyticsData = {
   facebook_pixel_id: string | null;
   tiktok_pixel_id: string | null;
   free_sales: boolean;
+  facebook_add_to_cart?: boolean;
 };
 
 export type FreeTrialDurationUnit = "month" | "hour" | "week";
