@@ -207,12 +207,15 @@ jobs:
             fi
 
             # shellcheck disable=SC2086
+            # The image already holds node_modules. A second `npm ci` inside
+            # assets:precompile would put another copy into the committed layer.
             docker run \
               --network web_${{ github.run_id }}_${{ github.run_attempt }}_default \
               --entrypoint="" \
               --shm-size="2g" \
               --memory-swappiness="0" \
               -e RAILS_ENV="test" \
+              -e VITE_RUBY_SKIP_ASSETS_PRECOMPILE_INSTALL="true" \
               $VITE_CACHE_MOUNT \
               --label routes_compiled=true \
               --name worker_web_${{ github.run_id }}_${{ github.run_attempt }} \
@@ -275,18 +278,6 @@ jobs:
               && logger "Pushed $WEB_REPO:test-cache" \
               || logger "Failed to push test-cache (non-fatal)"
           fi
-      # Every test shard pulls this image before it runs a spec, so show what is in it.
-      - name: Report test image layer sizes
-        continue-on-error: true
-        env:
-          IMAGE: antiwork/gumroad-web:${{ steps.test_image_tag.outputs.tag }}
-        run: |
-          echo "Compressed layers, in bytes (what a shard downloads):"
-          docker manifest inspect -v "$IMAGE" \
-            | jq -r '[.. | .layers? // empty] | first | .[].size'
-          docker pull --quiet "$IMAGE"
-          echo "Unpacked layers, newest first:"
-          docker history --no-trunc --format '{{.Size}}\t{{.CreatedBy}}' "$IMAGE" | cut -c1-160
       - name: Save Vite test build cache
         if: github.event_name == 'push' && steps.test_image_tag.outputs.exists != 'true' && steps.vite_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
