@@ -24,7 +24,7 @@ class LibraryTransferMailer < ApplicationMailer
     @product_name = product_name
     @skipped_names = skipped_names
     @includes_membership = includes_membership
-    send_mail(to: User.find(sender_id).email, subject: "Your transfer is complete")
+    send_mail(to: User.find(sender_id).email, subject: skipped_names.any? ? "Some of your products weren't transferred" : "Your transfer is complete")
   end
 
   def not_completed(sender_id, recipient_email, skipped_names)

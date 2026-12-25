@@ -195,7 +195,7 @@ describe Library::TransfersController, type: :controller, inertia: true do
       post :accept, params: { token: }
 
       expect(response).to redirect_to(library_path)
-      expect(flash[:notice]).to eq("Transfer accepted!")
+      expect(flash[:notice]).to eq("Transfer accepted.")
       expect(purchase.reload.purchaser).to eq(recipient)
       expect(LibraryTransfer.find(token)).to be_nil
     end

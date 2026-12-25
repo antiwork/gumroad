@@ -89,8 +89,8 @@ class Purchase::TransferOwnershipService
     def refusal_reason_for(group)
       group.purchases.each do |purchase|
         return "This purchase is under review and can't be transferred. Please contact support for help." if purchase.is_reassignment_locked?
-        return "You sell this product, so your own copy can't be transferred." if purchase.link.user_id == @from.id
-        return "The recipient sells this product, so it can't be transferred to them." if @to && purchase.claim_by_seller?(@to)
+        return own_product_reason if purchase.link.user_id == @from.id
+        return "You sell this product, so it can't be transferred to you." if @to && purchase.claim_by_seller?(@to)
         return "This pre-order can be transferred after it's released." if purchase.preorder_authorization_successful?
         return "This commission can be transferred after it's completed." if purchase.is_commission_deposit_purchase? && purchase.commission&.is_in_progress?
       end
@@ -105,7 +105,20 @@ class Purchase::TransferOwnershipService
       return "A payment for this membership is in progress. Please try again in a few minutes." if subscription.has_a_charge_in_progress?
 
       # The recipient's saved card would be charged at once for a period they never agreed to pay for.
-      "The last payment for this membership failed. Update your payment method, then transfer it." if subscription.pending_failure?
+      failed_payment_reason if subscription.pending_failure?
+    end
+
+    # The sender reads a reason before sending (no @to yet), the recipient on the accept page.
+    def own_product_reason
+      return "The sender sells this product, so their copy can't be transferred." if @to
+
+      "You sell this product, so your own copy can't be transferred."
+    end
+
+    def failed_payment_reason
+      return "The last payment for this membership failed. Ask the sender to update their payment method, then accept again." if @to
+
+      "The last payment for this membership failed. Update your payment method, then transfer it."
     end
 
     def owns_subscription?(subscription)

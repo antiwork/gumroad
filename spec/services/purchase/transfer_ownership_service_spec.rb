@@ -171,7 +171,8 @@ describe Purchase::TransferOwnershipService do
       it "refuses after a failed payment" do
         create(:failed_purchase, link: purchase.link, subscription:, purchaser: from, email: from.email, created_at: 1.minute.from_now)
 
-        expect(transfer(purchase).skipped.first.refusal_reason).to include("last payment for this membership failed")
+        expect(transfer(purchase).skipped.first.refusal_reason).to include("Ask the sender to update their payment method")
+        expect(described_class.new(from:).refusal_reason(purchase)).to include("Update your payment method, then transfer it.")
         expect(subscription.reload.user).to eq(from)
       end
 
@@ -221,13 +222,17 @@ describe Purchase::TransferOwnershipService do
     context "when the sender sells the product" do
       let(:purchase) { owned_purchase(link: create(:product, user: from)) }
 
-      it { is_expected.to include("You sell this product") }
+      it { is_expected.to include("The sender sells this product") }
+
+      it "speaks to the sender before a recipient is chosen" do
+        expect(described_class.new(from:).refusal_reason(purchase)).to include("You sell this product, so your own copy")
+      end
     end
 
     context "when the recipient sells the product" do
       let(:purchase) { owned_purchase(link: create(:product, user: to)) }
 
-      it { is_expected.to include("recipient sells this product") }
+      it { is_expected.to include("You sell this product, so it can't be transferred to you.") }
     end
 
     context "with a pre-order that isn't released" do

@@ -38,10 +38,18 @@ describe LibraryTransferMailer do
     expect(mail.body.encoded).to include("Art &lt;b&gt;Pack&lt;/b&gt; to new@example.com")
   end
 
+  it "tells the sender when everything moved" do
+    mail = described_class.completed_for_sender(sender.id, "new@example.com", nil, [], false)
+
+    expect(mail.subject).to eq("Your transfer is complete")
+    expect(mail.body.encoded).to include("Your products are now in their Library and no longer in yours.")
+  end
+
   it "tells the sender what moved and what stayed" do
     mail = described_class.completed_for_sender(sender.id, "new@example.com", nil, ["<i>Stayed</i>"], true)
 
-    expect(mail.body.encoded).to include("Your products are now in their Library", "We won't charge your card", "&lt;i&gt;Stayed&lt;/i&gt;")
+    expect(mail.subject).to eq("Some of your products weren't transferred")
+    expect(mail.body.encoded).to include("Some of your products are now in their Library", "We won't charge your card", "&lt;i&gt;Stayed&lt;/i&gt;")
   end
 
   it "tells the sender when nothing moved" do

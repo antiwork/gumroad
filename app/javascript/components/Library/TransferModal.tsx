@@ -47,7 +47,7 @@ export const TransferModal = ({
     setIsSending(true);
     try {
       await createLibraryTransfer(everything ? { to_email, everything: true } : { to_email, purchase_id: purchaseId });
-      showAlert(`Transfer sent! We emailed ${to_email} a link to accept it.`, "success");
+      showAlert(`Transfer sent. We emailed ${to_email} a link to accept it.`, "success");
       onSent();
     } catch (e) {
       assertResponseError(e);

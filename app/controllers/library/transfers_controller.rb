@@ -55,11 +55,11 @@ class Library::TransfersController < Sellers::BaseController
 
     if @transfer.everything?
       CompleteLibraryTransferJob.perform_async(@transfer.sender_id, logged_in_user.id, @transfer.requested_at.to_i)
-      return redirect_to library_path, notice: "Transfer accepted! Your products will show up here in a few minutes.", status: :see_other
+      return redirect_to library_path, notice: "Transfer accepted. Your products will show up here in a few minutes.", status: :see_other
     end
 
     result = @transfer.complete!(logged_in_user)
-    return redirect_to library_path, notice: "Transfer accepted!", status: :see_other if result.moved.any?
+    return redirect_to library_path, notice: "Transfer accepted.", status: :see_other if result.moved.any?
 
     # Nothing moved, so the same link has to keep working once the reason is gone.
     @transfer.store! if result.skipped.any?

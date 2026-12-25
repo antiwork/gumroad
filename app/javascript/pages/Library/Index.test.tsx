@@ -720,7 +720,7 @@ describe("transfers", () => {
     await waitFor(() => expect(mocks.routerReload).toHaveBeenCalledTimes(1));
     expect(mocks.createLibraryTransfer).toHaveBeenCalledWith({ to_email: "friend@example.com", purchase_id: "p1" });
     expect(showAlert).toHaveBeenCalledWith(
-      "Transfer sent! We emailed friend@example.com a link to accept it.",
+      "Transfer sent. We emailed friend@example.com a link to accept it.",
       "success",
     );
     expect(screen.queryByRole("dialog")).toBeNull();

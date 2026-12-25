@@ -24,7 +24,7 @@ describe "Library transfer", type: :system, js: true do
   it "moves one product after the recipient accepts" do
     login_as sender
     send_transfer(to: recipient.email)
-    expect(page).to have_alert(text: "Transfer sent! We emailed recipient@example.com a link to accept it.")
+    expect(page).to have_alert(text: "Transfer sent. We emailed recipient@example.com a link to accept it.")
     expect(page).to have_text("Your transfer of Icon pack to recipient@example.com is waiting for them to accept.")
     token = LibraryTransfer.pending_for(sender).token
     expect(purchase.reload.purchaser).to eq(sender)
@@ -36,7 +36,7 @@ describe "Library transfer", type: :system, js: true do
     expect(page).not_to have_text("Font pack")
     click_on "Accept transfer"
 
-    expect(page).to have_alert(text: "Transfer accepted!")
+    expect(page).to have_alert(text: "Transfer accepted.")
     expect(page).to have_current_path(library_path)
     expect(page).to have_product_card(purchase.link)
     expect(purchase.reload).to have_attributes(purchaser: recipient, email: recipient.email)
@@ -57,7 +57,7 @@ describe "Library transfer", type: :system, js: true do
     expect(page).to have_text("sender@example.com wants to transfer everything in their Library to you.")
     click_on "Accept transfer"
 
-    expect(page).to have_alert(text: "Transfer accepted!")
+    expect(page).to have_alert(text: "Transfer accepted.")
     expect(page).to have_product_card(purchase.link)
     expect(page).to have_product_card(other_purchase.link)
   end
