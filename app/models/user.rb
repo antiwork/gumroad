@@ -992,7 +992,9 @@ class User < ApplicationRecord
       facebook_pixel_id:,
       tiktok_pixel_id:,
       free_sales: !skip_free_sale_analytics?,
-    }
+    }.tap do |data|
+      data[:facebook_add_to_cart] = true if Feature.active?(:meta_pixel_add_to_cart, self)
+    end
   end
 
   def custom_html=(value)

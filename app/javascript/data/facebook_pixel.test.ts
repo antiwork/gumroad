@@ -76,4 +76,23 @@ describe("trackProductEvent", () => {
       currency: "USD",
     });
   });
+
+  it("also sends AddToCart on the buy click when enabled for the seller", () => {
+    const enabled = { ...config, facebookAddToCart: true };
+    trackProductEvent(enabled, { action: "viewed", permalink: "demo", product_name: "Demo" });
+    trackProductEvent(enabled, {
+      action: "iwantthis",
+      permalink: "demo",
+      product_name: "Demo",
+      value: 26,
+      currency: "USD",
+    });
+
+    const payload = { content_ids: ["demo"], content_type: "product", value: 26, currency: "USD" };
+    expect(fbq.mock.calls).toEqual([
+      ["trackSingle", "1234567890", "ViewContent", { content_ids: ["demo"], content_type: "product" }],
+      ["trackSingle", "1234567890", "InitiateCheckout", payload],
+      ["trackSingle", "1234567890", "AddToCart", payload],
+    ]);
+  });
 });

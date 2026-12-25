@@ -15,6 +15,52 @@ describe LibraryController, :vcr, type: :controller, inertia: true do
     sign_in user
   end
 
+  describe "GET download_files" do
+    let!(:purchase) { create(:purchase, purchaser: user, link: create(:product_with_pdf_file)) }
+
+    before { purchase.create_url_redirect! }
+
+    context "with the feature off" do
+      it "is not found, and the Library offers no selection" do
+        expect { get :download_files, params: { purchase_ids: purchase.external_id } }.to raise_error(ActionController::RoutingError)
+
+        get :index
+        expect(inertia.props[:bulk_download]).to be_nil
+      end
+    end
+
+    context "with the feature on" do
+      before { Feature.activate_user(:library_bulk_download, user) }
+
+      it_behaves_like "authorize called for action", :get, :download_files do
+        let(:record) { Purchase }
+        let(:policy_method) { :index? }
+      end
+
+      it "offers selection and returns the download page's own file links" do
+        get :index
+        expect(inertia.props[:bulk_download]).to eq(max_purchases: 100)
+
+        get :download_files, params: { purchase_ids: purchase.external_id }
+
+        file = purchase.url_redirect.alive_product_files.first
+        expect(response.parsed_body).to eq(
+          "files" => [{ "url" => url_redirect_download_product_files_path(purchase.url_redirect.token, product_file_ids: [file.external_id]) }],
+          "skipped" => []
+        )
+      end
+
+      it "ignores another buyer's purchase" do
+        other = create(:purchase, link: create(:product_with_pdf_file))
+        other.create_url_redirect!
+
+        get :download_files, params: { purchase_ids: other.external_id }
+
+        expect(response.parsed_body).to eq("files" => [], "skipped" => [])
+      end
+    end
+  end
+
   describe "GET index" do
     it_behaves_like "authorize called for action", :get, :index do
       let(:record) { Purchase }

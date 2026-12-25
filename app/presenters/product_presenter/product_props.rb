@@ -90,6 +90,7 @@ class ProductPresenter::ProductProps
         bundle_products: product.bundle_products.in_order.includes(:variant, product: ProductPresenter::ASSOCIATIONS_FOR_CARD).alive.map { bundle_product_props(_1, request:, recommended_by:, layout:) },
         public_files: product.alive_public_files.attached.map { PublicFilePresenter.new(public_file: _1).props },
         file_summaries: Product::FileSummaryService.new(product).perform,
+        **bundle_item_strikethrough_props,
       },
       discount_code: discount_code_result,
       sale_label: sale_label(discount_code_result),
@@ -212,6 +213,11 @@ class ProductPresenter::ProductProps
 
     def collaborator
       @_collaborator ||= product.collaborator_for_display
+    end
+
+    def bundle_item_strikethrough_props
+      return {} unless product.is_bundle? && Feature.active?(:hide_bundle_item_strikethrough, product.user)
+      { hide_bundle_item_strikethrough: true }
     end
 
     def bundle_product_props(bundle_product, request:, recommended_by: nil, layout: nil)

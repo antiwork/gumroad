@@ -927,6 +927,7 @@ Rails.application.routes.draw do
     # library
     get "/library", to: "library#index", as: :library
     get "/library/purchase/:id", to: "library#index", as: :library_purchase
+    get "/library/download_files", to: "library#download_files", as: :library_download_files
     get "/library/purchase/:purchase_id/update/:id", to: "posts#redirect_from_purchase_id", as: :redirect_from_purchase_id
     patch "/library/purchase/:id/archive", to: "library#archive", as: :library_archive
     patch "/library/purchase/:id/unarchive", to: "library#unarchive", as: :library_unarchive
@@ -1601,6 +1602,7 @@ Rails.application.routes.draw do
     get "/d/:id/play/:grant(/*path)", to: "product_build_player_files#show", as: :custom_domain_product_build_player_file, format: false
 
     get "/library", to: "library#index"
+    get "/library/download_files", to: "library#download_files"
     patch "/library/purchase/:id/archive", to: "library#archive"
     patch "/library/purchase/:id/unarchive", to: "library#unarchive"
 

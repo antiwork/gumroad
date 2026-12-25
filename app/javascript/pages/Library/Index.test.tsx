@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// @vitest-environment-options { "settings": { "disableIframePageLoading": true, "handleDisabledFileLoadingAsSuccess": true } }
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   cancelLibraryTransfer: vi.fn(),
   createLibraryTransfer: vi.fn(),
   getArchiveStatus: vi.fn(),
+  getDownloadFiles: vi.fn(),
   routerGet: vi.fn(),
   routerReload: vi.fn(),
   routerReplace: vi.fn(),
@@ -32,6 +34,7 @@ vi.mock("$app/data/library", () => ({
   cancelLibraryTransfer: mocks.cancelLibraryTransfer,
   createLibraryTransfer: mocks.createLibraryTransfer,
   deletePurchasedProduct: vi.fn(),
+  getLibraryDownloadFiles: mocks.getDownloadFiles,
   setPurchaseArchived: vi.fn(),
 }));
 vi.mock("$app/data/products", async (importOriginal) => ({
@@ -89,6 +92,7 @@ const defaultProps = (): {
   }[];
   archived_count: number;
   unarchived_count: number;
+  bulk_download?: { max_purchases: number } | null;
   search: SearchParams;
   can_transfer: boolean;
   pending_transfer: { to_email: string; product_name: string | null } | null;
@@ -816,5 +820,88 @@ describe("transfers", () => {
     await waitFor(() => expect(showAlert).toHaveBeenCalledWith("Something went wrong.", "error"));
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(mocks.routerReload).not.toHaveBeenCalled();
+  });
+});
+
+describe("bulk download", () => {
+  const props = () => ({
+    ...defaultProps(),
+    results: [result("one", "Castle"), result("two", "Dragon")],
+    bulk_download: { max_purchases: 100 },
+  });
+  const frames = () => [...document.querySelectorAll("iframe")].map((frame) => frame.getAttribute("src"));
+
+  afterEach(() => {
+    vi.useRealTimers();
+    document.querySelectorAll("iframe").forEach((frame) => frame.remove());
+  });
+
+  it("offers no selection without the flag", () => {
+    renderPage({ ...props(), bulk_download: null });
+
+    expect(screen.queryByRole("checkbox", { name: "Select Castle" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Select all on this page" })).toBeNull();
+  });
+
+  it("starts the selected purchases' files one at a time and names the ones it skipped", async () => {
+    vi.useFakeTimers();
+    mocks.getDownloadFiles.mockResolvedValue({ files: [{ url: "/r/a" }, { url: "/r/b" }], skipped: ["Dragon"] });
+    renderPage(props());
+
+    fireEvent.click(screen.getByRole("button", { name: "Select all on this page" }));
+    expect(screen.getByText("2 products selected")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Download files" }));
+      await Promise.resolve();
+    });
+
+    expect(mocks.getDownloadFiles).toHaveBeenCalledWith(["one", "two"]);
+    expect(frames()).toEqual(["/r/a"]);
+    expect(screen.getByText(/Open each product to check its files: Dragon/u)).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(frames()).toEqual(["/r/a", "/r/b"]);
+  });
+
+  it("stops starting files when asked", async () => {
+    vi.useFakeTimers();
+    mocks.getDownloadFiles.mockResolvedValue({ files: [{ url: "/r/a" }, { url: "/r/b" }], skipped: [] });
+    renderPage(props());
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Castle" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Download files" }));
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    act(() => void vi.advanceTimersByTime(5000));
+
+    expect(frames()).toEqual(["/r/a"]);
+  });
+
+  it("says so when nothing can be downloaded, and allows another try", async () => {
+    mocks.getDownloadFiles.mockResolvedValue({ files: [], skipped: [] });
+    renderPage(props());
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Castle" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download files" }));
+
+    await waitFor(() =>
+      expect(showAlert).toHaveBeenCalledWith("There are no files to download. Reload the page and try again.", "error"),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Download files" })).toHaveProperty("disabled", false),
+    );
+    expect(frames()).toEqual([]);
+  });
+
+  it("refuses a selection over the limit", () => {
+    renderPage({ ...props(), bulk_download: { max_purchases: 1 } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Select all on this page" }));
+
+    expect(screen.getByRole("button", { name: "Download files" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "You can download up to 1 products at a time. Unselect some to continue.",
+    );
   });
 });

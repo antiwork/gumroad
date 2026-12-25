@@ -1946,6 +1946,7 @@ class LinksController < ApplicationController
       @products_page_presenter ||= DashboardProductsPagePresenter.new(
         pundit_user:,
         query: index_params[:query],
+        status: index_params[:status],
         products_page: index_params[:products_page],
         products_sort: index_params[:products_sort],
         memberships_page: index_params[:memberships_page],
@@ -1956,13 +1957,14 @@ class LinksController < ApplicationController
     def index_params
       @index_params ||= begin
         permitted = params.permit(
-          :query, :products_page, :memberships_page,
+          :query, :status, :products_page, :memberships_page,
           :products_sort_key, :products_sort_direction,
           :memberships_sort_key, :memberships_sort_direction
         )
 
         {
           query: permitted[:query],
+          status: permitted[:status],
           products_page: permitted[:products_page],
           products_sort: extract_sort_params(:products, permitted),
           memberships_page: permitted[:memberships_page],

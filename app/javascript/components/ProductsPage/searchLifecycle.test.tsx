@@ -26,7 +26,7 @@ describe.each([
     useSearch: useProductsSearch,
     delay: 300,
     data: { products_page: undefined, memberships_page: undefined },
-    only: ["products_data", "memberships_data", "has_products"],
+    only: ["products_data", "memberships_data", "has_products", "status"],
     reset: ["products_data", "memberships_data"],
   },
   {
@@ -92,5 +92,53 @@ describe.each([
     });
     advance(delay);
     expect(reload).toHaveBeenCalledExactlyOnceWith({ data: { ...data, query: "current" }, only, reset });
+  });
+});
+
+describe("products status filter", () => {
+  const reloadedWith = (query: string | undefined, status: string | undefined) => ({
+    data: { query, status, products_page: undefined, memberships_page: undefined },
+    only: ["products_data", "memberships_data", "has_products", "status"],
+    reset: ["products_data", "memberships_data"],
+  });
+
+  it("applies a choice at once, together with a search still waiting on the debounce", () => {
+    const { result } = renderHook(useProductsSearch);
+    act(() => {
+      result.current.setQuery("ebook");
+    });
+    act(() => {
+      result.current.setStatus("unpublished");
+    });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(reload).toHaveBeenCalledExactlyOnceWith(reloadedWith("ebook", "unpublished"));
+  });
+
+  it("reads the choice from the URL and keeps it on the next search", () => {
+    window.history.replaceState({}, "", "/?status=unpublished");
+    const { result } = renderHook(useProductsSearch);
+    expect(result.current.status).toBe("unpublished");
+    act(() => {
+      result.current.setQuery("ebook");
+    });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(reload).toHaveBeenCalledExactlyOnceWith(reloadedWith("ebook", "unpublished"));
+  });
+
+  it("clears the search and the choice together", () => {
+    window.history.replaceState({}, "", "/?query=ebook&status=unpublished");
+    const { result } = renderHook(useProductsSearch);
+    act(() => {
+      result.current.clearSearchAndStatus();
+    });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(result.current).toMatchObject({ query: "", status: null });
+    expect(reload).toHaveBeenLastCalledWith(reloadedWith(undefined, undefined));
   });
 });

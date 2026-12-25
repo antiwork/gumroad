@@ -30,9 +30,11 @@ class DashboardProductsPagePresenter
     { tiers: :alive_prices },
   ].freeze
 
+  STATUS_FILTERS = %w[published unpublished].freeze
+
   attr_reader :products_sort, :memberships_sort, :query
 
-  def initialize(pundit_user:, archived: false, products_page: 1, memberships_page: 1, products_sort: nil, memberships_sort: nil, query: nil)
+  def initialize(pundit_user:, archived: false, products_page: 1, memberships_page: 1, products_sort: nil, memberships_sort: nil, query: nil, status: nil)
     @pundit_user = pundit_user
     @archived = archived
     @products_page = products_page
@@ -40,6 +42,7 @@ class DashboardProductsPagePresenter
     @products_sort = products_sort
     @memberships_sort = memberships_sort
     @query = query
+    @status = status
   end
 
   def empty?
@@ -73,7 +76,11 @@ class DashboardProductsPagePresenter
     if archived?
       props
     else
-      props.merge(archived_products_count: -> { presenter.send(:base_props)[:archived_products_count] })
+      props.merge(
+        archived_products_count: -> { presenter.send(:base_props)[:archived_products_count] },
+        status_filter_enabled: status_filter_enabled?,
+        status: status_filter,
+      )
     end
   end
 
@@ -108,6 +115,27 @@ class DashboardProductsPagePresenter
 
     def archived? = @archived
 
+    # Every archived product is unpublished, so the Archived tab has nothing to filter.
+    def status_filter_enabled?
+      !archived? && Feature.active?(:products_status_filter, seller)
+    end
+
+    def status_filter
+      @status if status_filter_enabled? && STATUS_FILTERS.include?(@status)
+    end
+
+    # Same rule as Product::PublicationStatus. A pre-order can be bought, so it counts as published.
+    def filter_by_status(products)
+      case status_filter
+      when "published"
+        products.where("(links.draft IS NULL OR links.draft = ?) AND links.purchase_disabled_at IS NULL", false)
+      when "unpublished"
+        products.where("links.draft = ? OR links.purchase_disabled_at IS NOT NULL", true)
+      else
+        products
+      end
+    end
+
     def base_props
       @base_props ||= if archived?
         {
@@ -131,6 +159,7 @@ class DashboardProductsPagePresenter
       memberships = seller.products.membership.visible
       memberships = archived? ? memberships.archived : memberships.not_archived
       memberships = memberships.where("name like ?", "%#{query}%") if query.present?
+      memberships = filter_by_status(memberships)
 
       pagination, memberships = sort_and_paginate_products(
         key: memberships_sort&.dig(:key),
@@ -150,6 +179,7 @@ class DashboardProductsPagePresenter
       products = seller.products.non_membership.visible
       products = archived? ? products.archived : products.not_archived
       products = products.where("links.name like ?", "%#{query}%") if query.present?
+      products = filter_by_status(products)
 
       pagination, products = sort_and_paginate_products(
         key: products_sort&.dig(:key),

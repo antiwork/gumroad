@@ -31,3 +31,13 @@ export async function cancelLibraryTransfer() {
   const response = await request({ url: Routes.library_transfers_path(), method: "DELETE", accept: "json" });
   await assertTransferSucceeded(response);
 }
+
+export async function getLibraryDownloadFiles(purchaseIds: string[]) {
+  const response = await request({
+    url: Routes.library_download_files_path({ purchase_ids: purchaseIds.join(",") }),
+    method: "GET",
+    accept: "json",
+  });
+  if (!response.ok) throw new ResponseError();
+  return cast<{ files: { url: string }[]; skipped: string[] }>(await response.json());
+}

@@ -34,7 +34,7 @@ export const Layout = ({ creatorProfile, hideFollowForm, currencySelector, shown
 
   const headerButtons =
     creatorProfile.can_edit || creatorProfile.twitter_handle || youtubeChannelId || hasCartItems(cartItemsCount) ? (
-      <div className="flex shrink-0 items-center gap-3 lg:ml-auto">
+      <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 lg:ml-auto lg:flex-nowrap lg:gap-3">
         {creatorProfile.can_edit ? (
           <NavigationButton color="filled" className="whitespace-nowrap" href={Routes.profile_url({ host: appDomain })}>
             <Pencil className="size-5" />
@@ -67,31 +67,42 @@ export const Layout = ({ creatorProfile, hideFollowForm, currencySelector, shown
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="z-20 border-border bg-background text-lg lg:border-b lg:px-4 lg:py-6">
-        <div className="mx-auto flex max-w-6xl flex-wrap lg:flex-nowrap lg:items-center lg:gap-6">
-          <div className="relative flex min-w-0 grow flex-wrap items-center gap-3 border-b border-border p-4 lg:flex-1 lg:flex-nowrap lg:border-0 lg:p-0">
-            {creatorProfile.avatar_url ? <Avatar src={creatorProfile.avatar_url} alt="Profile Picture" /> : null}
-            <a href={Routes.root_path()} className="flex max-w-full min-w-0 items-center gap-2 no-underline">
-              <span className="truncate">{creatorProfile.name}</span>
-              {creatorProfile.is_verified ? (
-                <WithTooltip tip="Top creator" position="bottom" className="shrink-0">
-                  <TopCreatorBadge />
-                </WithTooltip>
+      <header className="z-20 border-b border-border bg-background text-lg lg:px-4 lg:py-6">
+        <div className="mx-auto flex max-w-6xl flex-col lg:flex-row lg:items-center lg:gap-6">
+          <div className="flex flex-wrap items-center gap-4 p-4 lg:contents">
+            <div className="flex min-w-0 grow basis-60 items-center gap-3 lg:basis-80 lg:gap-4">
+              {creatorProfile.avatar_url ? (
+                <Avatar className="w-12 object-cover lg:w-14" src={creatorProfile.avatar_url} alt="Profile Picture" />
               ) : null}
-            </a>
-            {creatorProfile.reputation ? (
-              <div className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-muted" aria-label="Creator rating">
-                <Star pack="filled" className="size-4" />
-                {`${creatorProfile.reputation.average} from ${creatorProfile.reputation.count} verified ${creatorProfile.reputation.count === 1 ? "review" : "reviews"} across ${creatorProfile.reputation.products_count} products`}
+              <div className="grid min-w-0 gap-1">
+                <a
+                  href={Routes.root_path()}
+                  className="flex min-w-0 items-center gap-2 leading-snug no-underline lg:text-xl"
+                >
+                  <span className="line-clamp-2 min-w-0 break-words">{creatorProfile.name}</span>
+                  {creatorProfile.is_verified ? (
+                    <WithTooltip tip="Top creator" position="bottom" className="shrink-0">
+                      <TopCreatorBadge />
+                    </WithTooltip>
+                  ) : null}
+                </a>
+                {creatorProfile.reputation ? (
+                  <div className="flex items-start gap-1 text-sm text-muted" aria-label="Creator rating">
+                    <Star pack="filled" className="mt-0.5 size-4 shrink-0" />
+                    <span className="min-w-0 text-balance">
+                      {`${creatorProfile.reputation.average} from ${creatorProfile.reputation.count} verified ${creatorProfile.reputation.count === 1 ? "review" : "reviews"} across ${creatorProfile.reputation.products_count} products`}
+                    </span>
+                  </div>
+                ) : null}
               </div>
-            ) : null}
+            </div>
+            {isDesktop ? null : headerButtons}
           </div>
           {!hideSubscribeForm ? (
-            <div className="flex basis-full items-center gap-3 border-b border-border p-4 lg:basis-auto lg:border-0 lg:p-0">
+            <div className="flex items-center gap-3 border-t border-border p-4 lg:border-0 lg:p-0">
               <FollowForm creatorProfile={creatorProfile} />
             </div>
           ) : null}
-          {!isDesktop && headerButtons ? <div className="flex basis-full p-4">{headerButtons}</div> : null}
           {isDesktop ? headerButtons : null}
         </div>
       </header>
