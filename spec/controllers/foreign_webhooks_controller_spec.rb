@@ -679,6 +679,7 @@ describe ForeignWebhooksController do
         body: { public_keys: [{ key_identifier: "key-1", key: key.public_to_pem, is_current: true }] }.to_json,
       )
       Rails.cache.delete(GithubSecretScanningSignature::CACHE_KEY)
+      Rails.cache.delete(GithubSecretScanningSignature::LAST_FETCH_CACHE_KEY)
     end
 
     def deliver(payload, signed: payload, key_id: "key-1")
@@ -729,6 +730,29 @@ describe ForeignWebhooksController do
 
       expect(response).to have_http_status(:service_unavailable)
       expect(access_token.reload).not_to be_revoked
+    end
+
+    it "fetches and reports once a minute while GitHub refuses the keys" do
+      deliver(body)
+      refused = stub_request(:get, GithubSecretScanningSignature::KEYS_URL).to_return(status: 403)
+      WebMock.reset_executed_requests!
+      allow(ErrorNotifier).to receive(:notify)
+
+      travel_to(2.minutes.from_now) do
+        3.times do
+          deliver(body, key_id: "made-up")
+          expect(response).to have_http_status(:service_unavailable)
+        end
+        expect(refused).to have_been_requested.once
+        expect(ErrorNotifier).to have_received(:notify).once
+
+        # A key we already hold still works.
+        deliver(body)
+        expect(response).to have_http_status(:ok)
+      end
+
+      travel_to(4.minutes.from_now) { deliver(body, key_id: "made-up") }
+      expect(refused).to have_been_requested.twice
     end
 
     it "keeps the reported token out of the logs" do

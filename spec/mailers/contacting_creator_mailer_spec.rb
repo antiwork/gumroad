@@ -4430,17 +4430,47 @@ describe ContactingCreatorMailer do
       mail = described_class.api_token_leaked(access_token.id, url)
 
       expect(mail.to).to eq([seller.form_email])
-      expect(mail.subject).to eq("We turned off a Gumroad access token that was public on GitHub")
-      expect(mail.body.encoded).to include("your Gumroad app", "Stock sync", "read your sales and change your products", url,
+      expect(mail.subject).to eq("We turned off a Gumroad access token that was public online")
+      expect(mail.body.encoded).to include("your Gumroad app", "Stock sync", "read your sales", "change your products", url,
                                            access_token.revoked_at.utc.strftime("%B %-d, %Y"))
     end
 
-    it "does not ask about product changes when the token could only read" do
-      access_token.update!(scopes: "view_sales")
+    it "asks for no check when the token could only read" do
+      access_token.update!(scopes: "view_sales view_payouts")
 
       body = described_class.api_token_leaked(access_token.id, url).body.encoded
 
-      expect(body).not_to include("Check your products")
+      expect(body).to include("read your sales", "see your payouts")
+      expect(body).not_to include("Check your account")
+      expect(body).not_to include("refund")
+    end
+
+    %w[edit_sales refund_sales mobile_api].each do |scope|
+      it "names refunds when the token has #{scope}" do
+        access_token.update!(scopes: scope)
+
+        body = described_class.api_token_leaked(access_token.id, url).body.encoded
+
+        expect(body).to include("refund your sales", "Check your account for refunds that did not come from you")
+        expect(body).not_to include("change your products")
+      end
+    end
+
+    it "names everything an account token could do" do
+      create(:user_compliance_info, user: seller)
+      access_token.update!(scopes: "account")
+
+      text = Nokogiri::HTML(described_class.api_token_leaked(access_token.id, url).body.encoded).text.squish
+
+      expect(text).to include("refund your sales", "send emails to your audience", "change your products",
+                              "read your sales, including buyer details", "see your payouts", "see your tax forms",
+                              "Check your account for refunds, emails to your audience and product changes that did not come from you.")
+    end
+
+    it "links a public npm package" do
+      npm_url = "https://www.npmjs.com/package/stock-sync"
+
+      expect(described_class.api_token_leaked(access_token.id, npm_url).body.encoded).to include(npm_url)
     end
 
     it "asks the seller to reconnect an app that someone else owns" do

@@ -594,12 +594,27 @@ class ContactingCreatorMailer < ApplicationMailer
 
     @app_name = token.application.name
     @own_app = token.application.owner == @seller
-    @abilities = { view_sales: "read your sales", edit_products: "change your products" }
-      .filter_map { |scope, ability| ability if token.scopes.exists?(scope) }
-    @can_edit_products = token.scopes.exists?("edit_products")
-    @url = url.to_s if url.to_s.match?(%r{\Ahttps://(gist\.)?github\.com/})
+    # The API accepts the `account` scope for each of these (Api::V2::BaseController#doorkeeper_authorize!).
+    can = ->(*scopes) { [*scopes, "account"].any? { token.scopes.exists?(_1) } }
+    can_refund = can.("edit_sales", "refund_sales", "mobile_api")
+    can_send_emails = can.("edit_emails")
+    can_edit_products = can.("edit_products")
+    @abilities = [
+      ("refund your sales" if can_refund),
+      ("send emails to your audience" if can_send_emails),
+      ("change your products" if can_edit_products),
+      ("read your sales, including buyer details" if can.("view_sales", "mobile_api")),
+      ("see your payouts" if can.("view_payouts")),
+      ("see your tax forms" if can.("view_tax_data") && @seller.tax_center_enabled?),
+    ].compact
+    @checks = [
+      ("refunds" if can_refund),
+      ("emails to your audience" if can_send_emails),
+      ("product changes" if can_edit_products),
+    ].compact
+    @url = url.to_s if url.to_s.match?(%r{\Ahttps://((gist\.)?github\.com|(www\.)?npmjs\.com|registry\.npmjs\.org)/})
     @revoked_on = token.revoked_at.utc.strftime("%B %-d, %Y")
-    @subject = "We turned off a Gumroad access token that was public on GitHub"
+    @subject = "We turned off a Gumroad access token that was public online"
   end
 
   def api_changes(seller_id, events)

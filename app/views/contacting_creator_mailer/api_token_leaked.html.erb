@@ -1,27 +1,34 @@
 <%= header_section(@subject) %>
 <div>
   <p>
-    The access token for <%= @own_app ? "your Gumroad app" : "the app" %> "<%= @app_name %>" was public on GitHub, so we turned it off on <%= @revoked_on %> (UTC).
-    <% if @abilities.any? %>Anyone who had it could <%= @abilities.join(" and ") %>.<% end %>
+    GitHub told us that the access token for <%= @own_app ? "your Gumroad app" : "the app" %> "<%= @app_name %>" was public online, so we turned it off on <%= @revoked_on %> (UTC).
   </p>
+  <% if @abilities.any? %>
+    <p>Anyone who had it could:</p>
+    <ul>
+      <% @abilities.each do |ability| %>
+        <li><%= ability %></li>
+      <% end %>
+    </ul>
+  <% end %>
   <% if @url %>
     <p>
       This is where it was found:<br>
       <%= link_to @url, @url %>
     </p>
-    <p>Other files in the same repository may contain it too.</p>
+    <p>Other files in the same repository or package may contain it too.</p>
   <% end %>
   <% if @own_app %>
     <p>If a script or website of yours uses this token, it has stopped working. To fix it:</p>
     <ol>
       <li><%= link_to "Open your advanced settings", settings_advanced_url %>, choose "<%= @app_name %>" and click "Generate access token".</li>
       <li>Keep the new token out of your code. Put it in an environment variable or your host's secret settings, on the server side only.</li>
-      <li>Remove the old token from the file. It no longer works, so you do not need to clean up the Git history.</li>
+      <li>Remove the old token from the file. It no longer works, so you do not need to clean up old commits or package versions.</li>
     </ol>
   <% else %>
     <p>"<%= @app_name %>" can no longer connect to your Gumroad account. To keep using it, connect it to Gumroad again.</p>
   <% end %>
-  <% if @can_edit_products %>
-    <p>Check your products for changes you did not make. If you find any, reply to this email.</p>
+  <% if @checks.any? %>
+    <p>Check your account for <%= @checks.to_sentence(last_word_connector: " and ") %> that did not come from you. If you find any, reply to this email.</p>
   <% end %>
 </div>

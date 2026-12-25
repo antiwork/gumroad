@@ -144,6 +144,44 @@ describe "Sentry configuration" do
     end
   end
 
+  describe "reports of leaked tokens" do
+    def event_for(url, event)
+      env = Rack::MockRequest.env_for(url, method: "POST", input: [{ token: "gmrd_at_secret" }].to_json, "CONTENT_TYPE" => "application/json")
+      scope = Sentry::Scope.new
+      scope.set_rack_env(env)
+      scope.add_breadcrumb(Sentry::Breadcrumb.new(category: "sql.active_record", data: { sql: "WHERE token = 'gmrd_at_secret'" }))
+      scope.apply_to_event(event)
+      event
+    end
+
+    let(:error) { Sentry::ErrorEvent.new(configuration: Sentry.configuration) }
+    let(:transaction) do
+      Sentry::TransactionEvent.new(configuration: Sentry.configuration, transaction: Sentry::Transaction.new(name: "POST", op: "http.server"))
+    end
+
+    it "keeps the error and drops the token from it" do
+      event = event_for("https://example.com/github-secret-scanning-webhook", error)
+      expect(event.to_h.to_json.scan("gmrd_at_secret").size).to eq(2)
+
+      sent = Sentry.configuration.before_send.call(event, nil)
+
+      expect(sent.request.url).to eq("https://example.com/github-secret-scanning-webhook")
+      expect(sent.to_h.to_json).not_to include("gmrd_at_secret")
+    end
+
+    it "drops transactions, whose spans hold the SQL" do
+      event = event_for("https://example.com/github-secret-scanning-webhook", transaction)
+
+      expect(Sentry.configuration.before_send_transaction.call(event, nil)).to be_nil
+    end
+
+    it "keeps the request data of other URLs" do
+      event = event_for("https://example.com/purchases", error)
+
+      expect(Sentry.configuration.before_send.call(event, nil).request.data).to include("gmrd_at_secret")
+    end
+  end
+
   describe "failed Help Center contact deliveries" do
     include Sentry::TestHelper
 

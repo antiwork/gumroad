@@ -27,6 +27,26 @@ describe RevokeLeakedAccessTokens do
     end.to have_enqueued_mail(ContactingCreatorMailer, :api_token_leaked).once
   end
 
+  it "emails the owner when the report comes again after the email could not be queued" do
+    token = access_token.plaintext_token || access_token.token
+    allow(ContactingCreatorMailer).to receive(:api_token_leaked).and_raise(RedisClient::CannotConnectError)
+    expect { described_class.new([report(token)]).perform }.to raise_error(RedisClient::CannotConnectError)
+    expect(access_token.reload).to be_revoked
+    allow(ContactingCreatorMailer).to receive(:api_token_leaked).and_call_original
+
+    expect do
+      2.times { described_class.new([report(token)]).perform }
+    end.to have_enqueued_mail(ContactingCreatorMailer, :api_token_leaked).with(access_token.id, url).once
+  end
+
+  it "sends no email for a token its owner turned off before the report" do
+    access_token.revoke
+
+    expect do
+      described_class.new([report(access_token.plaintext_token || access_token.token)]).perform
+    end.not_to have_enqueued_mail
+  end
+
   it "ignores reports that match no token" do
     expect do
       described_class.new([report("gmrd_at_unknown"), report(nil), report(""), {}]).perform

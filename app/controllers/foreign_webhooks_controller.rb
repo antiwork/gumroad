@@ -243,8 +243,7 @@ class ForeignWebhooksController < ApplicationController
         signature: request.headers["Github-Public-Key-Signature"],
       )
       head :bad_request unless valid
-    rescue GithubSecretScanningSignature::KeysUnavailable => e
-      ErrorNotifier.notify(e)
+    rescue GithubSecretScanningSignature::KeysUnavailable
       head :service_unavailable
     end
 
