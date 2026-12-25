@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_05_000001) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_05_000002) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1598,6 +1598,7 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_05_000001) do
     t.string "scopes"
     t.string "resource"
     t.bigint "team_membership_id"
+    t.datetime "last_used_at", precision: nil
     t.index ["application_id", "revoked_at"], name: "index_oauth_access_tokens_on_application_id_and_revoked_at"
     t.index ["refresh_token"], name: "index_oauth_access_tokens_on_refresh_token", unique: true
     t.index ["resource_owner_id"], name: "index_oauth_access_tokens_on_resource_owner_id"
