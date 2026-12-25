@@ -933,7 +933,7 @@ const FileEmbedNodeView = ({
                       <option value="none">Off</option>
                     </Select>
                     <FieldsetDescription>
-                      These apply to the browser reader and deter casual copying. They do not stop screenshots.
+                      Copy and print limits apply when buyers read in their browser. Buyers can still take screenshots.
                     </FieldsetDescription>
                   </Fieldset>
                 </>

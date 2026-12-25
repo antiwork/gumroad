@@ -41,7 +41,7 @@ describe LinksController, type: :controller do
     save_file(copy_word_limit: 0)
 
     expect(response).to have_http_status(:unprocessable_entity)
-    expect(response.parsed_body["error_message"]).to include("Copy word limit")
+    expect(response.parsed_body["error_message"]).to include("Enter a whole number from 1 to 100,000 for words buyers can copy at a time.")
     expect(file.reload.copy_word_limit).to be_nil
   end
 end

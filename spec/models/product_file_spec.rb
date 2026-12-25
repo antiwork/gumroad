@@ -105,9 +105,10 @@ describe ProductFile do
     end
 
     it "rejects other values" do
-      [0, -1, 1.5, "many"].each do |value|
+      [0, -1, 1.5, 100_001, "many"].each do |value|
         product_file.copy_word_limit = value
         expect(product_file).not_to be_valid
+        expect(product_file.errors.full_messages).to eq(["Enter a whole number from 1 to 100,000 for words buyers can copy at a time."])
       end
       product_file.copy_word_limit = nil
       product_file.print_limit = "twice"

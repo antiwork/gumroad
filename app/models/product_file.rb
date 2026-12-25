@@ -107,7 +107,7 @@ class ProductFile < ApplicationRecord
   attr_json_data_accessor :copy_word_limit
   attr_json_data_accessor :print_limit
   PRINT_LIMITS = %w[current_page none].freeze
-  validates :copy_word_limit, numericality: { only_integer: true, in: 1..100_000 }, allow_nil: true
+  validate :copy_word_limit_is_in_range
   validates :print_limit, inclusion: { in: PRINT_LIMITS }, allow_nil: true
   has_s3_fields :url
 
@@ -635,6 +635,13 @@ class ProductFile < ApplicationRecord
       return if (link.present? && installment.nil?) || (link.nil? && installment.present?)
 
       errors.add(:base, "A file needs to either belong to a product or an installment")
+    end
+
+    def copy_word_limit_is_in_range
+      return if copy_word_limit.nil?
+      return if copy_word_limit.to_s.match?(/\A\d+\z/) && copy_word_limit.to_i.between?(1, 100_000)
+
+      errors.add(:base, "Enter a whole number from 1 to 100,000 for words buyers can copy at a time.")
     end
 
     def set_filegroup
