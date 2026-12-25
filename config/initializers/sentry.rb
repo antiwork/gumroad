@@ -26,6 +26,10 @@ Sentry.init do |config|
   # both, so drop every event for those URLs.
   retired_gumhead_request = ->(event) { event.request&.url.to_s.include?("/v2/gumhead/") }
 
+  # GitHub posts leaked tokens here, and one can still work when the request fails. The body
+  # holds them, and so can the SQL that looks them up, which is in breadcrumbs and in spans.
+  leaked_token_report = ->(event) { event.request&.url.to_s.include?("/github-secret-scanning-webhook") }
+
   # A failed job's arguments ride on its event. A Help Center contact delivery
   # holds the message and up to 6 MB of base64 screenshots: stored in Sentry, or
   # past the SDK size limit, where the event is dropped silently. Matched on the
@@ -64,10 +68,14 @@ Sentry.init do |config|
     return nil if stdin_runner_error || retired_gumhead_request.call(event)
 
     redact_support_contact_job.call(event)
+    if leaked_token_report.call(event)
+      event.request.data = nil
+      event.breadcrumbs = nil
+    end
     event
   end
 
   config.before_send_transaction = lambda do |event, _hint|
-    retired_gumhead_request.call(event) ? nil : event
+    retired_gumhead_request.call(event) || leaked_token_report.call(event) ? nil : event
   end
 end

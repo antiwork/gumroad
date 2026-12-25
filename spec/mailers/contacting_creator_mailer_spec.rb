@@ -4439,4 +4439,83 @@ describe ContactingCreatorMailer do
       end
     end
   end
+
+  describe "#api_token_leaked" do
+    let(:seller) { create(:user) }
+    let(:application) { create(:oauth_application, owner: seller, name: "Stock sync") }
+    let(:access_token) do
+      create("doorkeeper/access_token", application:, resource_owner_id: seller.id, scopes: "view_sales edit_products").tap(&:revoke)
+    end
+    let(:url) { "https://github.com/octocat/store/blob/main/config.js" }
+
+    it "tells the seller which token was turned off and where it was found" do
+      mail = described_class.api_token_leaked(access_token.id, url)
+
+      expect(mail.to).to eq([seller.form_email])
+      expect(mail.subject).to eq("We turned off a Gumroad access token that was public online")
+      expect(mail.body.encoded).to include("your Gumroad app", "Stock sync", "read your sales", "change your products", url,
+                                           access_token.revoked_at.utc.strftime("%B %-d, %Y"))
+    end
+
+    it "asks for no check when the token could only read" do
+      access_token.update!(scopes: "view_sales view_payouts")
+
+      body = described_class.api_token_leaked(access_token.id, url).body.encoded
+
+      expect(body).to include("read your sales", "see your payouts")
+      expect(body).not_to include("Check your account")
+      expect(body).not_to include("refund")
+    end
+
+    %w[edit_sales refund_sales mobile_api].each do |scope|
+      it "names refunds when the token has #{scope}" do
+        access_token.update!(scopes: scope)
+
+        body = described_class.api_token_leaked(access_token.id, url).body.encoded
+
+        expect(body).to include("refund your sales", "Check your account for refunds that did not come from you")
+        expect(body).not_to include("change your products")
+      end
+    end
+
+    it "names everything an account token could do" do
+      create(:user_compliance_info, user: seller)
+      access_token.update!(scopes: "account")
+
+      text = Nokogiri::HTML(described_class.api_token_leaked(access_token.id, url).body.encoded).text.squish
+
+      expect(text).to include("refund your sales", "send emails to your audience", "change your products",
+                              "read your sales, including buyer details", "see your payouts", "see your tax forms",
+                              "Check your account for refunds, emails to your audience and product changes that did not come from you.")
+    end
+
+    it "links a public npm package" do
+      npm_url = "https://www.npmjs.com/package/stock-sync"
+
+      expect(described_class.api_token_leaked(access_token.id, npm_url).body.encoded).to include(npm_url)
+    end
+
+    it "asks the seller to reconnect an app that someone else owns" do
+      application.update!(owner: create(:user))
+
+      body = described_class.api_token_leaked(access_token.id, url).body.encoded
+
+      expect(body).to include("can no longer connect to your Gumroad account", "to Gumroad again")
+      expect(body).not_to include("environment variable")
+      expect(body).not_to include("Generate access token")
+    end
+
+    it "does not link an address outside GitHub" do
+      body = described_class.api_token_leaked(access_token.id, "https://evil.example/x").body.encoded
+
+      expect(body).not_to include("evil.example")
+    end
+
+    it "sends nothing to a suspended seller" do
+      access_token
+      seller.update!(user_risk_state: "suspended_for_fraud")
+
+      expect(described_class.api_token_leaked(access_token.id, url).message).to be_a(ActionMailer::Base::NullMail)
+    end
+  end
 end
