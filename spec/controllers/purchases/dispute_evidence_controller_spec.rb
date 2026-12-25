@@ -145,6 +145,30 @@ describe Purchases::DisputeEvidenceController, type: :controller, inertia: true 
       it_behaves_like "shows the dispute evidence page for the purchase"
     end
 
+    # A charge can exist with no dispute row on it (legacy or unformalized charges). There is no
+    # dispute evidence to show for it, so the page is not found rather than a 500.
+    context "when the purchase has a charge but no dispute" do
+      let!(:purchase) { create(:purchase) }
+      let!(:charge) { create(:charge, purchases: [purchase], seller: purchase.seller) }
+
+      it "404s on show" do
+        expect do
+          get :show, params: { purchase_id: purchase.external_id }
+        end.to raise_error(ActionController::RoutingError)
+      end
+
+      it "404s on update without saving anything" do
+        expect do
+          put :update, params: {
+            purchase_id: purchase.external_id,
+            dispute_evidence: { reason_for_winning: "Reason for winning" }
+          }
+        end.to raise_error(ActionController::RoutingError)
+
+        expect(DisputeEvidence.count).to eq(0)
+      end
+    end
+
     it "404s for an invalid purchase id" do
       expect do
         get :show, params: { purchase_id: "1234" }
