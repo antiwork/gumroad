@@ -348,9 +348,9 @@ class User < ApplicationRecord
     json_data_will_change!
   end
 
-  # The period we last emailed the seller about: "2026-12" for the monthly rate, "2026" for the
-  # annual one. Keyed like the rate itself, so a new period is a new notice, and a seller who
-  # leaves and comes back in the same period is not emailed twice.
+  # The month we last emailed the seller to say the lower high-volume fee is on for them.
+  # Month-keyed like high_volume_fee_month: the rate itself is monthly, so a new month is a new
+  # notice, and a seller who leaves and comes back in the same month is not emailed twice.
   def high_volume_fee_notice_month
     json_data_for_attr("high_volume_fee_notice_month")
   end
@@ -360,6 +360,21 @@ class User < ApplicationRecord
       json_data.delete("high_volume_fee_notice_month")
     else
       set_json_data_for_attr("high_volume_fee_notice_month", value)
+    end
+    json_data_will_change!
+  end
+
+  # The same for the annual rate. Its own key, so a monthly notice between two annual ones does not
+  # make the seller look untold.
+  def high_volume_fee_notice_year
+    json_data_for_attr("high_volume_fee_notice_year")
+  end
+
+  def high_volume_fee_notice_year=(value)
+    if value.nil?
+      json_data.delete("high_volume_fee_notice_year")
+    else
+      set_json_data_for_attr("high_volume_fee_notice_year", value)
     end
     json_data_will_change!
   end
@@ -443,29 +458,38 @@ class User < ApplicationRecord
     eligible
   end
 
-  # Spends this month's notice, returning true only for the caller that spent it. with_lock so the
-  # two events that can fire it — support turning the flag on and the eligibility refresh — cannot
-  # both queue the same email. reload first for the reason above: lock! raises on a dirty record.
+  # Spends this month's notice, or this year's on the annual rate, returning true only for the
+  # caller that spent it. with_lock so the two events that can fire it — support turning the flag on
+  # and the eligibility refresh — cannot both queue the same email. reload first for the reason above: lock! raises on a dirty record.
   def claim_high_volume_fee_notice!
     reload
     with_lock do
-      period = Time.current.strftime(annual_high_volume_seller_fee? ? "%Y" : "%Y-%m")
-      spent = high_volume_fee_notice_month == period
-      unless spent
-        self.high_volume_fee_notice_month = period
-        save!(validate: false)
+      if annual_high_volume_seller_fee?
+        year = Time.current.strftime("%Y")
+        next false if high_volume_fee_notice_year == year
+        self.high_volume_fee_notice_year = year
+      else
+        month = Time.current.strftime("%Y-%m")
+        next false if high_volume_fee_notice_month == month
+        self.high_volume_fee_notice_month = month
       end
-      !spent
+      save!(validate: false)
+      true
     end
   end
 
   # Gives the claim back when the email could not be queued, so a later event still tells the
-  # seller. Scoped to this month's marker, which is the key this attr alone writes.
+  # seller. Scoped to the marker of the rate the seller is on, which is the one the claim wrote.
   def release_high_volume_fee_notice_claim!
     reload
     with_lock do
-      next if high_volume_fee_notice_month.blank?
-      self.high_volume_fee_notice_month = nil
+      if annual_high_volume_seller_fee?
+        next if high_volume_fee_notice_year.blank?
+        self.high_volume_fee_notice_year = nil
+      else
+        next if high_volume_fee_notice_month.blank?
+        self.high_volume_fee_notice_month = nil
+      end
       save!(validate: false)
     end
   end

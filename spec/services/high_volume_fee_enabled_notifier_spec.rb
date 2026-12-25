@@ -63,6 +63,30 @@ describe HighVolumeFeeEnabledNotifier do
       expect { described_class.notify_if_ready(seller.reload) }
         .to have_enqueued_mail(ContactingCreatorMailer, :annual_high_volume_fee_enabled).with(seller.id)
     end
+
+    it "does not repeat either notice when refunds move the seller between the two rates" do
+      travel_to(Time.utc(2026, 6, 15)) do
+        seller.update!(high_volume_fee_month: "2026-06", high_volume_fee_year: "2026")
+        expect(described_class.notify_if_ready(seller.reload)).to be(true)
+
+        seller.reload.update!(high_volume_fee_year: nil)
+        expect { described_class.notify_if_ready(seller.reload) }
+          .to have_enqueued_mail(ContactingCreatorMailer, :high_volume_fee_enabled).with(seller.id)
+
+        seller.reload.update!(high_volume_fee_year: "2026")
+        expect { expect(described_class.notify_if_ready(seller.reload)).to be(false) }.not_to have_enqueued_mail
+
+        seller.reload.update!(high_volume_fee_year: nil)
+        expect { expect(described_class.notify_if_ready(seller.reload)).to be(false) }.not_to have_enqueued_mail
+      end
+    end
+
+    it "gives the annual claim back when the email cannot be queued" do
+      allow(ContactingCreatorMailer).to receive(:annual_high_volume_fee_enabled).and_raise(StandardError, "boom")
+
+      expect(described_class.notify_if_ready(seller.reload)).to be(false)
+      expect(seller.reload.high_volume_fee_notice_year).to be_nil
+    end
   end
 
   it "does nothing while the flag is off" do
