@@ -120,6 +120,17 @@ describe("PagesEdit", () => {
     expect(screen.getByRole("button", { name: "Insert image" })).toBeTruthy();
   });
 
+  it("offers no video or X post insert, which the page sanitizer would drop on save", async () => {
+    renderEditor();
+
+    expect(screen.queryByRole("button", { name: "Insert video" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Insert" }));
+    await waitFor(() => expect(screen.getByText("Divider")).toBeTruthy());
+    expect(screen.getByText("Button")).toBeTruthy();
+    expect(screen.queryByText("X post")).toBeNull();
+  });
+
   it("uploads an image pasted into the page content editor", async () => {
     const { container } = renderEditor();
     pasteImage(container);

@@ -490,6 +490,8 @@ export default function PagesEdit() {
                     editable={canEdit}
                     // Published pages are static HTML; the upsell card is a client-only node.
                     allowUpsells={false}
+                    // The page sanitizer drops iframes, so an embed would vanish on save.
+                    allowMediaEmbeds={false}
                     onChange={setContent}
                   />
                 </ImageUploadSettingsContext.Provider>

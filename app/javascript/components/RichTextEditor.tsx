@@ -234,7 +234,10 @@ export const validateUrl = (url?: string) => {
   }
 };
 
-export const baseEditorOptions = (extensions: Extensions) => ({
+export const baseEditorOptions = (
+  extensions: Extensions,
+  { allowMediaEmbeds = true }: { allowMediaEmbeds?: boolean } = {},
+) => ({
   parseOptions: { preserveWhitespace: true },
   injectCSS: false,
   extensions: [
@@ -246,7 +249,7 @@ export const baseEditorOptions = (extensions: Extensions) => ({
     Link,
     TiptapButton,
     Image,
-    Raw,
+    ...(allowMediaEmbeds ? [Raw] : []),
     CodeBlock,
     ReviewCard,
   ]
@@ -301,6 +304,7 @@ export const useRichTextEditor = ({
   immediatelyRender = false,
   extensions = [],
   allowUpsells = true,
+  allowMediaEmbeds = true,
   onChange,
   onCreate,
   onInputNonImageFiles,
@@ -318,6 +322,9 @@ export const useRichTextEditor = ({
   // First-class Pages publish as static HTML with no client JS, and Page#content
   // sanitization drops <upsell-card>. Keep the insert off that surface.
   allowUpsells?: boolean | undefined;
+  // Page#content sanitization also drops iframes, so a video or X post would
+  // show in the editor and be missing from the published page.
+  allowMediaEmbeds?: boolean | undefined;
   onChange?: ((newValue: string) => void) | undefined;
   onCreate?: ((editor: Editor) => void) | undefined;
   onInputNonImageFiles?: (files: File[]) => void;
@@ -386,7 +393,8 @@ export const useRichTextEditor = ({
 
     if (typeof initialValue !== "object" || initialValue === null) return initialValue;
 
-    const schema = editorSchemaRef.current ?? getSchema(baseEditorOptions(extensionsRef.current).extensions);
+    const schema =
+      editorSchemaRef.current ?? getSchema(baseEditorOptions(extensionsRef.current, { allowMediaEmbeds }).extensions);
     if (Array.isArray(initialValue)) return dropUnknownNodes(initialValue, schema);
     if (!initialValue.content) return initialValue;
     return { ...initialValue, content: dropUnknownNodes(initialValue.content, schema) };
@@ -399,7 +407,7 @@ export const useRichTextEditor = ({
   };
 
   const editor = useEditor({
-    ...baseEditorOptions(dedupedExtensions),
+    ...baseEditorOptions(dedupedExtensions, { allowMediaEmbeds }),
     immediatelyRender,
     editable,
     editorProps: {
@@ -819,6 +827,7 @@ export const RichTextEditor = ({
   onCreate,
   extensions,
   allowUpsells = true,
+  allowMediaEmbeds = true,
 }: {
   id?: string;
   className?: string;
@@ -830,6 +839,7 @@ export const RichTextEditor = ({
   onCreate?: (editor: Editor) => void;
   extensions?: Extensions;
   allowUpsells?: boolean;
+  allowMediaEmbeds?: boolean;
 }) => {
   const editor = useRichTextEditor({
     id,
@@ -842,6 +852,7 @@ export const RichTextEditor = ({
     onCreate,
     extensions,
     allowUpsells,
+    allowMediaEmbeds,
   });
 
   return (
