@@ -36,6 +36,8 @@ const parseLocaleAwareCurrencyString = (currencyString: string): string | null =
 
   // Remove all non-numericals, period and comma
   let parsedCurrency = currencyString.replace(/[^0-9.,]/gu, "");
+  // The separator checks below need a digit before the separator, so ".99" has to be read as "0.99".
+  if (/^[.,]\d{1,2}$/u.test(parsedCurrency)) parsedCurrency = `0${parsedCurrency}`;
   const negativePrefix = /\s*-/u.exec(currencyString) ? "-" : "",
     lastPeriodIndex = parsedCurrency.lastIndexOf("."),
     lastCommaIndex = parsedCurrency.lastIndexOf(","),

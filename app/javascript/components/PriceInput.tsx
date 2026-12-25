@@ -19,8 +19,10 @@ const GROUP_DIGITS = 3;
 const FRACTION_DIGITS = 2;
 
 // Unsettled while another key can still change what the trailing separator means ("7,90" may
-// become the group "7,900"); only settled values are written back in canonical form.
-const UNSETTLED_VALUE = new RegExp(`\\.\\d?$|,\\d{0,${FRACTION_DIGITS}}$`, "u");
+// become the group "7,900"); only settled values are written back in canonical form. A leading
+// separator is unsettled too: deleting the 1 of "1.99" to type a 2 passes through ".99", and
+// rewriting that to "0.99" would move the caret to the end.
+const UNSETTLED_VALUE = new RegExp(`^\\.|\\.\\d?$|,\\d{0,${FRACTION_DIGITS}}$`, "u");
 
 // A comma followed by exactly GROUP_DIGITS digits groups thousands ("7,900"); any other trailing
 // separator is the decimal point. Count digits only, since the parser drops the rest ("7,900 ").
