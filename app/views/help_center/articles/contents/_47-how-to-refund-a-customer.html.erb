@@ -10,7 +10,7 @@
   <br>
   <div class="callout-red">
     <p>Refunds can only be processed if your balance is able to cover the transaction amount. If your balance is too low you will need to make additional sales until the refund can be issued.</p>
-    <p>Please only issue refunds from your Gumroad dashboard. Our system does not support refunds issued directly from Stripe or PayPal accounts.</p>
+    <p>Please issue refunds from your Gumroad dashboard. For sales through an existing Stripe Connect account, you can also issue the refund from your Stripe account; see <a href="330-stripe-connect">Connect your Stripe account to Gumroad</a>.</p>
   </div>
   <h3 id="full">Full refund</h3>
   <p>Go to your <a href="https://gumroad.com/customers">Sales dashboard</a> and click on the sale to open the customer drawer. Then scroll down and click the <strong>Refund fully</strong> button:</p>
@@ -22,14 +22,18 @@
   <p>If it is a Membership that is pending cancellation and has 'Members will lose access when their Membership ends' toggled on, issuing a partial refund will end the Membership and revoke the customer's access.</p>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/62469f0eab585b230a8a7601/file-nnUgqbE3pw.gif" %></figure>
   <h3 id="paypal">PayPal refund</h3>
-  <p>If you refund a <a href="275-paypal-connect">PayPal Connect</a> purchase, PayPal keeps its fees on the sale but refunds 100% of the amount to the customer. In this case, you would be responsible for Gumroad and PayPal's fees.</p>
+  <p>If you refund a <a href="275-paypal-connect">PayPal Connect</a> purchase, your customer receives the full refunded amount, and Gumroad's fee on the refunded portion is returned to your PayPal account. PayPal usually keeps the fee it charged on the sale, and you are responsible for that fee.</p>
   <h3 id="after">After issuing a refund</h3>
   <p>Customers receive an email confirmation after a refund is issued. Credit card funds usually take 5-10 business days to appear on the buyer’s account while PayPal refunds are immediate. </p>
   <p>In the case of a full refund, customers will no longer be able to access the content or receive the respective product’s updates.</p>
   <p>Refunding a customer fully will also delete any <a href="222-product-ratings-on-gumroad">product rating</a> they've given.</p>
   <h3 id="Refund-fees-hk-4p">Refund fees</h3>
   <p>When a sale is refunded (fully or partially), your customer receives the full refunded amount, and Gumroad's own <a href="https://gumroad.com/help/article/66-gumroads-fees">fee</a> on the refunded portion is returned to you. The underlying payment-processing portion of the fee is retained, because payment processors do not return it to Gumroad on a refund.</p>
-  <p>Sales processed through your own connected payment account work differently: for <a href="330-stripe-connect">Stripe Connect</a> and <a href="275-paypal-connect">PayPal Connect</a> purchases, the processor keeps its fees on the sale, and you are responsible for Gumroad's and the processor's fees on the refund.</p>
+  <p>Sales processed through your own connected payment account work differently:</p>
+  <ul>
+    <li><a href="330-stripe-connect">Stripe Connect</a>: Stripe keeps its fees on the sale, and Gumroad's fee is not returned. You are responsible for both.</li>
+    <li><a href="275-paypal-connect">PayPal Connect</a>: Gumroad's fee on the refunded portion is returned to your PayPal account. PayPal usually keeps the fee it charged on the sale, and you are responsible for that fee.</li>
+  </ul>
 </div>
 <div>
   <h3>Related Articles</h3>
