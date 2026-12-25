@@ -72,6 +72,7 @@ export function startTrackingForSeller(id: string, data: AnalyticsData) {
   const config: AnalyticsConfig = {
     id,
     facebookPixelId: data.facebook_pixel_id,
+    facebookAddToCart: data.facebook_add_to_cart ?? false,
     googleAnalyticsId: data.google_analytics_id,
     tiktokPixelId: data.tiktok_pixel_id,
     trackFreeSales: data.free_sales,
