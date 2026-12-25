@@ -1,5 +1,5 @@
 <%= header_section(@subject) %>
 <div>
-  <p><%= @recipient_email %> accepted your transfer, but we couldn't transfer these, so they're still in your Library:</p>
+  <p><%= @recipient_email %> accepted, but these products are still in your Library:</p>
   <%= render "library_transfer_mailer/skipped_products" %>
 </div>

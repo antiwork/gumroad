@@ -9,7 +9,7 @@ class LibraryTransferMailer < ApplicationMailer
     return unless @transfer
 
     @sender_email = @transfer.sender.email
-    send_mail(to: @transfer.to_email, subject: @transfer.everything? ? "You've been sent products on Gumroad" : "You've been sent a product on Gumroad")
+    send_mail(to: @transfer.to_email, subject: @transfer.everything? ? "Someone wants to transfer products to you on Gumroad" : "Someone wants to transfer a product to you on Gumroad")
   end
 
   def requested(token)

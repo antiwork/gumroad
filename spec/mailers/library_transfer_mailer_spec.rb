@@ -17,7 +17,7 @@ describe LibraryTransferMailer do
       mail = described_class.invite(transfer.token)
 
       expect(mail.to).to eq(["new@example.com"])
-      expect(mail.subject).to eq("You've been sent a product on Gumroad")
+      expect(mail.subject).to eq("Someone wants to transfer a product to you on Gumroad")
       expect(mail.body.encoded).to include(sender.email, "/library/transfers/#{transfer.token}")
       expect(mail.body.encoded).not_to include("Buy pills")
       expect(mail.body.encoded).not_to include("Pack")

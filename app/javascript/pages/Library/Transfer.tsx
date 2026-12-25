@@ -145,7 +145,7 @@ const ReadyTransfer = ({ transfer }: { transfer: TransferDetails }) => {
                     <div className="grid gap-1 wrap-anywhere">
                       <strong>{name}</strong>
                       <span>
-                        You'll pay {price}, starting {renews_on}.
+                        {price}, starting {renews_on}
                       </span>
                     </div>
                   </li>

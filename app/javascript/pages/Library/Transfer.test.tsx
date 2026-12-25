@@ -111,7 +111,7 @@ describe("LibraryTransferPage", () => {
   it("says a membership renews on the recipient's saved card", () => {
     renderPage("ready", readyTransfer);
 
-    expect(screen.getByText("You'll pay $10 a month, starting January 5, 2027.")).toBeTruthy();
+    expect(screen.getByText("$10 a month, starting January 5, 2027")).toBeTruthy();
     expect(screen.getByText("It renews on the card saved to your Gumroad account.")).toBeTruthy();
     expect(screen.queryByText(/don't have a saved card/u)).toBeNull();
   });
