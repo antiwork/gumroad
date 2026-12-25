@@ -15,7 +15,9 @@ vi.mock("$app/components/ProductEdit/RefundPolicy", async (importOriginal) => ({
   RefundPolicyModalPreview: () => null,
 }));
 
-const captured = vi.hoisted<{ product: { refund_policy: unknown } | undefined }>(() => ({ product: undefined }));
+const captured = vi.hoisted<{
+  product: { refund_policy: unknown; hide_bundle_item_strikethrough?: boolean } | undefined;
+}>(() => ({ product: undefined }));
 vi.mock("$app/components/Product", () => ({
   ProductDiscount: {},
   Product: ({ product }: { product: { refund_policy: unknown } }) => {
@@ -119,5 +121,19 @@ describe("BundleEdit ProductPreview refund policy", () => {
       fine_print: "Within 30 days.",
       updated_at: "",
     });
+  });
+});
+
+describe("BundleEdit ProductPreview item strikethrough", () => {
+  it("passes the seller's hidden item strikethrough to the preview", () => {
+    renderPreview({ bundle: { ...baseBundle, hide_bundle_item_strikethrough: true } });
+
+    expect(captured.product?.hide_bundle_item_strikethrough).toBe(true);
+  });
+
+  it("keeps the item strikethrough when the bundle does not hide it", () => {
+    renderPreview({ bundle: baseBundle });
+
+    expect(captured.product?.hide_bundle_item_strikethrough).toBe(false);
   });
 });
