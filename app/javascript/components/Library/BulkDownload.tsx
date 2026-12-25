@@ -128,8 +128,11 @@ export const BulkDownloadBar = ({
       ) : null}
       {skipped.length > 0 ? (
         <Alert variant="warning">
-          We could not download all files from these products. Open each product to check its files:{" "}
-          {skipped.join(", ")}
+          {/* The bar is sticky, so a long list has to scroll or it covers the library. */}
+          <div className="max-h-32 overflow-y-auto">
+            We could not download all files from these products. Open each product to check its files:{" "}
+            {skipped.join(", ")}
+          </div>
         </Alert>
       ) : null}
     </div>
