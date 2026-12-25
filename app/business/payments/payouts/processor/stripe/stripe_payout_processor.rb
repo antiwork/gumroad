@@ -1089,7 +1089,7 @@ class StripePayoutProcessor
 
       if payment.was_created_in_split_mode?
         # One part's event says nothing about the others, so the whole set is read from Stripe.
-        StripeSplitPayout.handle_stripe_event(payment, reversal: is_payout_reversal)
+        StripeSplitPayout.handle_stripe_event(payment, stripe_event_type, reversal: (event_object if is_payout_reversal))
       elsif is_payout_reversal
         reversing_payout_id = event_object["id"]
 

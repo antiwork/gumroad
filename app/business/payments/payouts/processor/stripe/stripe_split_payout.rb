@@ -115,9 +115,12 @@ module StripeSplitPayout
     nil
   end
 
-  def self.handle_stripe_event(payment, reversal:)
+  # `reversal` is the reversing payout, when the event is about one. Its id and the event type are in
+  # the message because a reversal can itself fail, and each part can be reversed on its own.
+  def self.handle_stripe_event(payment, event_type, reversal: nil)
     message = if reversal
-      "Split payout #{payment.id}: a part was reversed at Stripe. Reconcile it by hand."
+      "Split payout #{payment.id}: Stripe sent #{event_type} for #{reversal["id"]}, the reversal of part " \
+        "#{reversal["original_payout"]}. Reconcile it by hand."
     else
       settle(payment)
     end
@@ -126,7 +129,8 @@ module StripeSplitPayout
 
   # The Payment a later part belongs to: only the first part's id is in `stripe_transfer_id`.
   def self.find_payment(stripe_payout, stripe_connect_account_id)
-    external_id = stripe_payout["metadata"]["payment"]
+    metadata = stripe_payout["metadata"]
+    external_id = metadata["payment"] if metadata
     return if external_id.blank?
 
     payment = Payment.processed_by(PayoutProcessorType::STRIPE).where(stripe_connect_account_id:).find_by_external_id(external_id)

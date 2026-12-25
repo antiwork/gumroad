@@ -99,6 +99,16 @@ describe StripeSplitPayout do
       expect(balance.reload.state).to eq("unpaid")
     end
 
+    it "fails the payout as retryable when the first part is rate limited" do
+      stub_payout_create(Stripe::RateLimitError.new("Too many requests"))
+      StripePayoutProcessor.perform_payment(payment)
+
+      expect(payment.reload).to be_failed
+      expect(payment.failure_reason).to eq(Payment::FailureReason::PROCESSOR_RATE_LIMITED)
+      expect(payment.split_payments_info).to be_nil
+      expect(balance.reload.state).to eq("unpaid")
+    end
+
     {
       "refused" => [Stripe::InvalidRequestError.new("Nope", "amount"), %w[sent not_sent not_sent]],
       "of unknown outcome" => [Stripe::APIConnectionError.new("reset"), %w[sent sending not_sent]],
@@ -207,19 +217,31 @@ describe StripeSplitPayout do
       expect(balance.reload.state).to eq("processing")
     end
 
-    it "leaves a reversed part to a person" do
-      stub_statuses("paid", "paid", "paid")
-      allow(Stripe::Payout).to receive(:retrieve).with("po_2", anything).and_return(payout("po_2", status: "paid"))
-      expect(HandlePayoutReversedWorker).not_to receive(:perform_in)
-      expect(ErrorNotifier).to receive(:notify).with(a_string_including("reversed"), anything)
+    it "cancels the payout and reverses its transfer when every part was canceled" do
+      stub_statuses("canceled", "canceled", "canceled")
+      expect(StripePayoutProcessor).to receive(:reverse_internal_transfer_or_defer!).with(payment).once
 
-      StripePayoutProcessor.handle_stripe_event(
-        { "id" => "evt_2", "type" => "payout.paid",
-          "data" => { "object" => { "object" => "payout", "id" => "po_r", "original_payout" => "po_2" } } },
-        stripe_connect_account_id: "acct_split"
-      )
+      2.times { deliver_event("payout.canceled", "po_2") }
 
-      expect(payment.reload).to be_processing
+      expect(payment.reload).to be_cancelled
+      expect(balance.reload.state).to eq("unpaid")
+    end
+
+    { "payout.paid" => "po_r1", "payout.failed" => "po_r2" }.each do |event_type, reversing_id|
+      it "leaves a reversal reported as #{event_type} to a person" do
+        stub_statuses("paid", "paid", "paid")
+        expect(HandlePayoutReversedWorker).not_to receive(:perform_in)
+        expect(ErrorNotifier).to receive(:notify)
+          .with(a_string_including(event_type, reversing_id, "reversal of part po_2"), anything)
+
+        StripePayoutProcessor.handle_stripe_event(
+          { "id" => "evt_2", "type" => event_type,
+            "data" => { "object" => { "object" => "payout", "id" => reversing_id, "original_payout" => "po_2" } } },
+          stripe_connect_account_id: "acct_split"
+        )
+
+        expect(payment.reload).to be_processing
+      end
     end
   end
 end
