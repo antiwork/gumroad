@@ -175,6 +175,9 @@ class BundlePresenter
         id: bundle.external_id,
         unique_permalink: bundle.unique_permalink,
         is_bundle: bundle.is_bundle?,
-      }
+      }.tap do |props|
+        # Keeps the editor preview the same as the public bundle page.
+        props[:bundle][:hide_bundle_item_strikethrough] = true if Feature.active?(:hide_bundle_item_strikethrough, bundle.user)
+      end
     end
 end

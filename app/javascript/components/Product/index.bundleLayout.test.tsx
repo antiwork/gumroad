@@ -186,6 +186,38 @@ describe("long product titles", () => {
   });
 });
 
+describe("bundle contents prices", () => {
+  const renderPrices = (hideItemStrikethrough: boolean) => {
+    const { container } = render(
+      <Product
+        product={{ ...product, hide_bundle_item_strikethrough: hideItemStrikethrough }}
+        purchase={null}
+        selection={selection}
+        disableAnalytics
+      />,
+    );
+    return {
+      item: screen.getByLabelText("Price"),
+      struck: [...container.querySelectorAll("s")].map((element) => element.textContent),
+    };
+  };
+
+  it("strikes each item price and the total when the bundle is cheaper", () => {
+    const { item, struck } = renderPrices(false);
+
+    expect(item.querySelector("s")?.textContent).toBe("$123.45");
+    expect(struck).toHaveLength(2);
+  });
+
+  it("keeps the struck total but not the item strike when the item strike is hidden", () => {
+    const { item, struck } = renderPrices(true);
+
+    expect(item.textContent).toBe("$123.45");
+    expect(item.querySelector("s")).toBeNull();
+    expect(struck).toEqual(["$123.45"]);
+  });
+});
+
 describe("product page recovery prompt", () => {
   it("places recovery after the main purchase button", () => {
     render(<Product product={product} purchase={null} selection={selection} disableAnalytics />);

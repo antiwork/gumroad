@@ -188,6 +188,7 @@ export type Product = {
   // Present while the page takes waitlist signups in place of purchases. The count is only sent to the seller.
   waitlist?: { recaptcha_site_key: string | null; count: number | null } | null;
   refund_policy: RefundPolicy | null;
+  hide_bundle_item_strikethrough?: boolean;
   bundle_products: {
     id: string;
     name: string;
@@ -684,7 +685,9 @@ export const Product = ({
                   </CartItemMain>
                   <CartItemEnd className="max-w-1/2 shrink-0 flex-row items-start gap-4 p-4 text-right">
                     <span className="current-price whitespace-nowrap" aria-label="Price">
-                      {comparisonPriceCents !== null && discountedPriceCents < comparisonPriceCents ? (
+                      {!product.hide_bundle_item_strikethrough &&
+                      comparisonPriceCents !== null &&
+                      discountedPriceCents < comparisonPriceCents ? (
                         <s>{price}</s>
                       ) : (
                         price

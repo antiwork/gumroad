@@ -91,6 +91,13 @@ describe BundlePresenter do
   end
 
   describe "#edit_product_props" do
+    it "tells the preview to hide item strikethroughs only when the seller has the flag" do
+      expect(described_class.new(bundle:).edit_product_props[:bundle]).not_to have_key(:hide_bundle_item_strikethrough)
+
+      Feature.activate_user(:hide_bundle_item_strikethrough, bundle.user)
+      expect(described_class.new(bundle:).edit_product_props[:bundle][:hide_bundle_item_strikethrough]).to eq(true)
+    end
+
     let(:seller) { create(:named_seller, :eligible_for_service_products) }
     let(:bundle) { create(:product, :bundle, user: seller) }
 

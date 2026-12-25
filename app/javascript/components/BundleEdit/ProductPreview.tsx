@@ -25,6 +25,7 @@ type ProductPreviewBundle = {
   installment_plan: { number_of_installments: number } | null;
   display_product_reviews: boolean;
   hide_bundle_product_reviews?: boolean;
+  hide_bundle_item_strikethrough?: boolean;
   quantity_enabled: boolean;
   should_show_sales_count: boolean;
   custom_button_text_option: CustomButtonTextOption | null;
@@ -133,6 +134,7 @@ export const ProductPreview = ({
             productRefundPolicyEnabled: bundle.product_refund_policy_enabled,
             productRefundPolicy: bundle.refund_policy,
           }),
+          hide_bundle_item_strikethrough: bundle.hide_bundle_item_strikethrough ?? false,
           bundle_products: bundle.products.map((bundleProduct) => ({
             ...bundleProduct,
             price: computeStandalonePrice(bundleProduct),
