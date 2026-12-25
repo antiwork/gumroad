@@ -49,4 +49,49 @@ describe DashboardProductsPagePresenter do
       expect(row_for(other_product)).to include("play_sessions_count" => 1)
     end
   end
+
+  describe "status filter" do
+    let!(:published) { create(:product, user: seller) }
+    let!(:preorder) { create(:product, user: seller, is_in_preorder_state: true) }
+    let!(:draft) { create(:product, user: seller, draft: true) }
+    let!(:disabled) { create(:product, user: seller, purchase_disabled_at: Time.current) }
+    let!(:published_membership) { create(:membership_product, user: seller) }
+    let!(:unpublished_membership) { create(:membership_product, user: seller, purchase_disabled_at: Time.current) }
+
+    def presenter_for(status)
+      described_class.new(pundit_user:, status:)
+    end
+
+    def product_ids(status)
+      presenter_for(status).products_table_props[:products].map { _1["id"] }
+    end
+
+    def membership_ids(status)
+      presenter_for(status).memberships_table_props[:memberships].map { _1["id"] }
+    end
+
+    context "with the flag on" do
+      before { Feature.activate_user(:products_status_filter, seller) }
+
+      it "lists published products and memberships, pre-orders included" do
+        expect(product_ids("published")).to contain_exactly(published.id, preorder.id)
+        expect(membership_ids("published")).to contain_exactly(published_membership.id)
+      end
+
+      it "lists drafts and disabled listings as unpublished" do
+        expect(product_ids("unpublished")).to contain_exactly(draft.id, disabled.id)
+        expect(membership_ids("unpublished")).to contain_exactly(unpublished_membership.id)
+      end
+
+      it "ignores a value it does not know" do
+        expect(product_ids("sold")).to contain_exactly(published.id, preorder.id, draft.id, disabled.id)
+        expect(presenter_for("sold").page_props).to include(status_filter_enabled: true, status: nil)
+      end
+    end
+
+    it "does not filter or offer the menu with the flag off" do
+      expect(product_ids("unpublished")).to contain_exactly(published.id, preorder.id, draft.id, disabled.id)
+      expect(presenter_for("unpublished").page_props).to include(status_filter_enabled: false, status: nil)
+    end
+  end
 end
