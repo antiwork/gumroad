@@ -46,6 +46,22 @@ describe Api::V2::NotionUnfurlUrlsController do
         end
       end
 
+      context "when the specified 'uri' parameter cannot be parsed as a URI" do
+        it "returns error" do
+          uri = "x\r\nX-Injected: 1"
+          post :create, params: { uri: }
+
+          expect(response).to have_http_status(:not_found)
+          expect(response.parsed_body).to eq({
+                                               "uri" => uri,
+                                               "operations" => [{
+                                                 "path" => ["error"],
+                                                 "set" => { "status" => 404, "message" => "Product not found" }
+                                               }]
+                                             })
+        end
+      end
+
       context "when the 'uri' parameter is not a string" do
         it "returns error" do
           post :create, params: { uri: { "$ne" => nil } }

@@ -24,6 +24,8 @@ class Api::V2::NotionUnfurlUrlsController < Api::V2::BaseController
       return render_invalid_uri_error if @parsed_uri.host.blank?
 
       @parsed_uri.query = nil
+    rescue Addressable::URI::InvalidURIError
+      render_invalid_uri_error
     end
 
     def fetch_product
