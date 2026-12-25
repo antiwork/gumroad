@@ -122,6 +122,35 @@ describe SubtitleToVttService do
       VTT
     end
 
+    it "splits cues separated by a line that only contains whitespace" do
+      srt = "1\n00:00:01,000 --> 00:00:02,000\nFirst\n \n" \
+            "2\n00:00:03,000 --> 00:00:04,000\nSecond\n\t \n\n" \
+            "3\n00:00:05,000 --> 00:00:06,000\nThird\n"
+
+      expect(convert(srt)).to eq(<<~VTT)
+        WEBVTT
+
+        00:00:01.000 --> 00:00:02.000 align:center position:50%
+        First
+
+        00:00:03.000 --> 00:00:04.000 align:center position:50%
+        Second
+
+        00:00:05.000 --> 00:00:06.000 align:center position:50%
+        Third
+      VTT
+    end
+
+    it "keeps the text after a whitespace-only line inside a cue" do
+      srt = "1\n00:00:01,000 --> 00:00:02,000\nLine one\n \nHome --> Settings\n\n" \
+            "2\n00:00:03,000 --> 00:00:04,000\nSecond\n"
+
+      expect(convert(srt)).to eq(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000 align:center position:50%\nLine one\n \nHome --> Settings\n\n" \
+        "00:00:03.000 --> 00:00:04.000 align:center position:50%\nSecond\n"
+      )
+    end
+
     it "returns a bare WebVTT header for an empty file" do
       expect(convert("")).to eq("WEBVTT\n")
       expect(convert(nil)).to eq("WEBVTT\n")
@@ -147,6 +176,21 @@ describe SubtitleToVttService do
 
         00:00:01.000 --> 00:00:04.000 align:center position:50%
         Bare cue
+      EXPECTED
+    end
+
+    it "injects cue settings into every cue when separator lines contain whitespace" do
+      vtt = "WEBVTT\n \n00:01.000 --> 00:02.000\nFirst\n\t\noutro\n00:03.000 --> 00:04.000\nSecond\n"
+
+      expect(convert(vtt)).to eq(<<~EXPECTED)
+        WEBVTT
+
+        00:01.000 --> 00:02.000 align:center position:50%
+        First
+
+        outro
+        00:03.000 --> 00:04.000 align:center position:50%
+        Second
       EXPECTED
     end
 
