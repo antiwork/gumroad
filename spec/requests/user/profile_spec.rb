@@ -57,6 +57,36 @@ describe "User profile page", type: :system, js: true do
       page.driver.browser.execute_cdp("Emulation.clearDeviceMetricsOverride")
     end
 
+    it "sizes the avatar as the seller's brand mark, with the name and rating beside it, on phones and desktops" do
+      seller = create(:named_seller, :with_avatar, name: "Alexandria Montgomery-Featherstonehaugh Photography Studio", twitter_handle: "alexandria")
+      Feature.activate_user(:seller_reputation_summary, seller)
+      allow_any_instance_of(User).to receive(:seller_reputation_summary).and_return({ average: 4.8, count: 1280, products_count: 12 })
+      visit seller.subdomain_with_protocol
+      expect(page).to have_css("[aria-label='Creator rating']", text: "4.8 from 1280 verified reviews across 12 products")
+
+      { 320 => 48, 390 => 48, 768 => 48, 1024 => 56, 1440 => 56 }.each do |width, avatar_size|
+        page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride", width:, height: 812, deviceScaleFactor: 1, mobile: false)
+        expect(page).to have_css("img[alt='Profile Picture']", style: { "width" => "#{avatar_size}px", "height" => "#{avatar_size}px" })
+
+        layout = page.evaluate_script(<<~JS)
+          (() => {
+            const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+            const avatar = rect("img[alt='Profile Picture']");
+            const name = rect("header a[href='/']");
+            const rating = rect("[aria-label='Creator rating']");
+            return {
+              nameBesideAvatar: name.left >= avatar.right,
+              ratingUnderName: rating.top >= name.bottom && rating.left === name.left,
+              overflows: document.documentElement.scrollWidth > window.innerWidth,
+            };
+          })()
+        JS
+        expect(layout).to eq("nameBesideAvatar" => true, "ratingUnderName" => true, "overflows" => false)
+      end
+    ensure
+      page.driver.browser.execute_cdp("Emulation.clearDeviceMetricsOverride")
+    end
+
     describe "viewing products" do
       it "displays the lowest cost variant's price for a product with variants" do
         recreate_model_indices(Link)
