@@ -142,7 +142,7 @@ class PayoutsPresenter
 
     def validated_page_num(payouts_count)
       total_pages = (payouts_count / PAST_PAYMENTS_PER_PAGE.to_f).ceil
-      page_num = params[:page].to_i
+      page_num = scalar_page_number(params[:page])
 
       if page_num <= 0
         1
@@ -151,5 +151,12 @@ class PayoutsPresenter
       else
         page_num
       end
+    end
+
+    # The page arrives from the query string; a nested or repeated param
+    # (`?page[]=2`, `?page[a]=2`) is an Array or ActionController::Parameters,
+    # where `.to_i` raises. Only a scalar carries a page number.
+    def scalar_page_number(value)
+      value.is_a?(String) || value.is_a?(Integer) ? value.to_i : 0
     end
 end

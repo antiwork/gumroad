@@ -448,6 +448,11 @@ class Purchase < ApplicationRecord
     purchase.purchase_state_previously_changed? && purchase.purchase_state == "successful"
   }
 
+  after_commit :enqueue_annual_high_volume_fee_eligibility_refresh, if: -> (purchase) {
+    purchase.stripe_refunded_previously_changed? ||
+      (purchase.purchase_state_previously_changed? && purchase.purchase_state == "successful")
+  }
+
   # Refunds and failed-refund reversals flip stripe_refunded without touching
   # purchase_state. Refresh synchronously: async would let a sale land on the stale
   # cached rate until the low queue drains. Cheap because refunds are rare.
@@ -4159,6 +4164,17 @@ class Purchase < ApplicationRecord
     else
       RefreshHighVolumeSellerFeeEligibilityJob.perform_async(seller_id)
     end
+  end
+
+  # Always in the background: this sums a year of the seller's sales. A sale that lands before the
+  # job runs keeps the rate the seller already had.
+  def enqueue_annual_high_volume_fee_eligibility_refresh
+    return if seller.nil? || price_cents.to_i <= 0
+    return unless Feature.active?(:annual_high_volume_seller_fee, seller)
+    # A sale cannot take the annual rate away, only a refund can.
+    return if seller.annual_high_volume_fee_eligible? && !stripe_refunded_previously_changed?
+
+    RefreshAnnualHighVolumeSellerFeeEligibilityJob.perform_async(seller_id)
   end
 
   def refresh_high_volume_fee_eligibility

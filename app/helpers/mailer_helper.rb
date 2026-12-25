@@ -2,7 +2,7 @@
 
 module MailerHelper
   # This regex matches all non-ASCII characters from the Latin script
-  EXTENDED_LATIN_REGEX = /[\p{InLatin-1_Supplement}|\p{InLatin_Extended-A}|\p{InLatin_Extended-B}]/
+  EXTENDED_LATIN_REGEX = /[\p{InLatin-1_Supplement}\p{InLatin_Extended-A}\p{InLatin_Extended-B}]/
   # This regex matches if there is a non-ASCII character from the Latin script AND a symbol
   EXTENDED_LATIN_AND_SYMBOL_REGEX = /(#{EXTENDED_LATIN_REGEX}.*[[:punct:]])|([[:punct:]].*#{EXTENDED_LATIN_REGEX})/m
   private_constant :EXTENDED_LATIN_REGEX, :EXTENDED_LATIN_AND_SYMBOL_REGEX

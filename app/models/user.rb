@@ -94,6 +94,8 @@ class User < ApplicationRecord
   # Eligibility is cached so purchase fee calc does not SUM the seller's sales (closed #4283).
   HIGH_VOLUME_FEE_PER_THOUSAND = 50
   HIGH_VOLUME_FEE_THRESHOLD_CENTS = 2_000_000
+  # The same rate, kept until the calendar year ends once year-to-date GMV reaches $100k (gp#6704).
+  ANNUAL_HIGH_VOLUME_FEE_THRESHOLD_CENTS = 10_000_000
 
   # Ceiling on how long a cached avatar URL can keep being served after the file
   # behind it goes away (avatar URLs are otherwise stable for the seller's picture).
@@ -333,6 +335,19 @@ class User < ApplicationRecord
     json_data_will_change!
   end
 
+  def high_volume_fee_year
+    json_data_for_attr("high_volume_fee_year")
+  end
+
+  def high_volume_fee_year=(value)
+    if value.nil?
+      json_data.delete("high_volume_fee_year")
+    else
+      set_json_data_for_attr("high_volume_fee_year", value)
+    end
+    json_data_will_change!
+  end
+
   # The month we last emailed the seller to say the lower high-volume fee is on for them.
   # Month-keyed like high_volume_fee_month: the rate itself is monthly, so a new month is a new
   # notice, and a seller who leaves and comes back in the same month is not emailed twice.
@@ -349,14 +364,39 @@ class User < ApplicationRecord
     json_data_will_change!
   end
 
+  # The same for the annual rate. Its own key, so a monthly notice between two annual ones does not
+  # make the seller look untold.
+  def high_volume_fee_notice_year
+    json_data_for_attr("high_volume_fee_notice_year")
+  end
+
+  def high_volume_fee_notice_year=(value)
+    if value.nil?
+      json_data.delete("high_volume_fee_notice_year")
+    else
+      set_json_data_for_attr("high_volume_fee_notice_year", value)
+    end
+    json_data_will_change!
+  end
+
   # Month-keyed so eligibility expires on its own at calendar-month rollover,
   # before the nightly refresh gets to the seller.
   def high_volume_fee_eligible?
     high_volume_fee_month == Time.current.strftime("%Y-%m")
   end
 
+  # Year-keyed so eligibility expires on its own when the calendar year ends.
+  def annual_high_volume_fee_eligible?
+    high_volume_fee_year == Time.current.strftime("%Y")
+  end
+
+  def annual_high_volume_seller_fee?
+    Feature.active?(:annual_high_volume_seller_fee, self) && annual_high_volume_fee_eligible?
+  end
+
+  # One rate, two ways to reach it: $20k in a calendar month, or $100k in a calendar year.
   def high_volume_seller_fee?
-    Feature.active?(:high_volume_seller_fee, self) && high_volume_fee_eligible?
+    (Feature.active?(:high_volume_seller_fee, self) && high_volume_fee_eligible?) || annual_high_volume_seller_fee?
   end
 
   def gumroad_fee_per_thousand
@@ -368,6 +408,10 @@ class User < ApplicationRecord
 
   def month_to_date_gross_sales_cents
     sales.paid.where("purchases.created_at >= ?", Time.current.beginning_of_month).sum(:price_cents)
+  end
+
+  def year_to_date_gross_sales_cents
+    sales.paid.where("purchases.created_at >= ?", Time.current.beginning_of_year).sum(:price_cents)
   end
 
   # with_lock so the SUM and the write are atomic per seller: without it a refresh
@@ -395,29 +439,57 @@ class User < ApplicationRecord
     eligible
   end
 
-  # Spends this month's notice, returning true only for the caller that spent it. with_lock so the
-  # two events that can fire it — support turning the flag on and the eligibility refresh — cannot
-  # both queue the same email. reload first for the reason above: lock! raises on a dirty record.
+  # Same shape as refresh_high_volume_fee_eligibility!, for the calendar year. Kept separate because
+  # summing a year of sales is too slow to run inside the request that made the sale.
+  def refresh_annual_high_volume_fee_eligibility!
+    reload
+    became_eligible = false
+    eligible = with_lock do
+      eligible = year_to_date_gross_sales_cents >= ANNUAL_HIGH_VOLUME_FEE_THRESHOLD_CENTS
+      new_year = eligible ? Time.current.strftime("%Y") : nil
+      if high_volume_fee_year != new_year
+        self.high_volume_fee_year = new_year
+        save!(validate: false)
+        became_eligible = new_year.present?
+      end
+      eligible
+    end
+    HighVolumeFeeEnabledEmailJob.perform_async(id) if became_eligible && Feature.active?(:annual_high_volume_seller_fee, self)
+    eligible
+  end
+
+  # Spends this month's notice, or this year's on the annual rate, returning true only for the
+  # caller that spent it. with_lock so the two events that can fire it — support turning the flag on
+  # and the eligibility refresh — cannot both queue the same email. reload first for the reason above: lock! raises on a dirty record.
   def claim_high_volume_fee_notice!
     reload
     with_lock do
-      month = Time.current.strftime("%Y-%m")
-      spent = high_volume_fee_notice_month == month
-      unless spent
+      if annual_high_volume_seller_fee?
+        year = Time.current.strftime("%Y")
+        next false if high_volume_fee_notice_year == year
+        self.high_volume_fee_notice_year = year
+      else
+        month = Time.current.strftime("%Y-%m")
+        next false if high_volume_fee_notice_month == month
         self.high_volume_fee_notice_month = month
-        save!(validate: false)
       end
-      !spent
+      save!(validate: false)
+      true
     end
   end
 
   # Gives the claim back when the email could not be queued, so a later event still tells the
-  # seller. Scoped to this month's marker, which is the key this attr alone writes.
+  # seller. Scoped to the marker of the rate the seller is on, which is the one the claim wrote.
   def release_high_volume_fee_notice_claim!
     reload
     with_lock do
-      next if high_volume_fee_notice_month.blank?
-      self.high_volume_fee_notice_month = nil
+      if annual_high_volume_seller_fee?
+        next if high_volume_fee_notice_year.blank?
+        self.high_volume_fee_notice_year = nil
+      else
+        next if high_volume_fee_notice_month.blank?
+        self.high_volume_fee_notice_month = nil
+      end
       save!(validate: false)
     end
   end

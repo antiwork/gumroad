@@ -50,7 +50,14 @@ module OauthClientAuthentication
 
     def oauth_client_credentials
       basic_client_id, basic_client_secret = ActionController::HttpAuthentication::Basic.user_name_and_password(request)
-      [params[:client_id].presence || basic_client_id, params[:client_secret].presence || basic_client_secret]
+      [scalar_param(:client_id).presence || basic_client_id, scalar_param(:client_secret).presence || basic_client_secret]
+    end
+
+    # Client credentials are strings; a nested param (client_id[a]=x) is not a
+    # client, and passing it to a query raises TypeError "can't quote ...".
+    def scalar_param(key)
+      value = params[key]
+      value if value.is_a?(String)
     end
 
     def valid_oauth_client_secret?(oauth_application, client_secret)

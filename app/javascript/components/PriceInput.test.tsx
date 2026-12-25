@@ -224,6 +224,38 @@ describe("PriceInput amount typing", () => {
     expect(onChange).toHaveBeenLastCalledWith(790_000);
   });
 
+  it.each([
+    [".99", 99],
+    [",50", 50],
+  ])("reports an amount typed without a leading zero (%j)", (keys, cents) => {
+    const { input, onChange, type } = renderAmount("usd");
+    type(keys);
+
+    expect(input.value).toBe(keys);
+    expect(onChange).toHaveBeenLastCalledWith(cents);
+  });
+
+  it("reports no amount for a lone decimal separator", () => {
+    const { input, onChange, type } = renderAmount("usd");
+    type(".");
+
+    expect(input.value).toBe(".");
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  // Rewriting ".99" to "0.99" here would send the caret to the end, and the 2 would land there.
+  it("leaves the amount as typed while its whole part is being replaced", () => {
+    const { input, onChange, paste } = renderAmount("usd");
+    paste("1.99");
+    paste(".99");
+
+    expect(input.value).toBe(".99");
+    expect(onChange).toHaveBeenLastCalledWith(99);
+    paste("2.99");
+    expect(input.value).toBe("2.99");
+    expect(onChange).toHaveBeenLastCalledWith(299);
+  });
+
   it("caps the fraction at two digits", () => {
     const { input, onChange, type } = renderAmount("usd");
     type("1.999");

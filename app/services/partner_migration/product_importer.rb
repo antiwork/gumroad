@@ -82,7 +82,7 @@ class PartnerMigration::ProductImporter
       product.set_template_properties_if_needed
       product.save_tags!(attributes["tags"]) if attributes["tags"].present?
       variants = create_variant_categories!(product)
-      save_files!(product, file_urls, variants) if file_urls.any?
+      save_content!(product, file_urls, variants) if file_urls.any? || licensed?
     end
 
     product
@@ -112,15 +112,18 @@ class PartnerMigration::ProductImporter
         display_product_reviews: true,
         is_adult: attributes["is_adult"],
         customizable_price: attributes["customizable_price"] || false,
-        # Without variant files, every variant (for example, each license) gets the same files.
-        has_same_rich_content_for_all_variants: !variant_files?,
+        # Without variant content, every variant (for example, each license) gets the same content.
+        has_same_rich_content_for_all_variants: !variant_content?,
+        is_licensed: licensed?,
         taxonomy: Taxonomy.find_by(id: attributes["taxonomy_id"]) || Taxonomy.find_by(slug: "other"),
       )
     end
 
     def variant_attributes_list = attributes["variant_categories"].flat_map { _1["variants"] }
 
-    def variant_files? = variant_attributes_list.any? { _1["files"] }
+    def variant_content? = variant_attributes_list.any? { _1["files"] || _1["license_keys"] }
+
+    def licensed? = [attributes, *variant_attributes_list].any? { _1["license_keys"] }
 
     # The files of the product and its variants, each URL once, so a file that several licenses share
     # downloads once.
@@ -153,9 +156,9 @@ class PartnerMigration::ProductImporter
       end
     end
 
-    # Buyers see the files that the content pages embed. Without variant files, one product page embeds
-    # every file. With them, each variant gets a page with its own files, or with the product's files.
-    def save_files!(product, file_urls, variants)
+    # Buyers see what the content pages embed. Without variant content, one product page embeds it all.
+    # With it, each variant gets a page with its own files, or with the product's files.
+    def save_content!(product, file_urls, variants)
       files = file_urls.each_with_index.map do |url, position|
         { url:, display_name: unique_files[position]["display_name"].presence, position: }.compact
       end
@@ -163,22 +166,25 @@ class PartnerMigration::ProductImporter
       product.save!
 
       product_files = unique_files.map { _1["url"] }.zip(product.alive_product_files.sort_by(&:position)).to_h
-      if variant_files?
+      if variant_content?
         variants.each do |variant, variant_attributes|
           variant_product_files = (variant_attributes["files"] || attributes["files"]).map { product_files.fetch(_1["url"]) }
-          next if variant_product_files.empty?
+          # Without a page, the variant would give a key: see Purchase#variant_content_permits_license_key?.
+          next if variant_product_files.empty? && !licensed?
 
           variant.product_files = variant_product_files
-          variant.alive_rich_contents.create!(title: nil, description: file_embeds(variant_product_files), position: 0)
+          create_page!(variant, variant_product_files, license_key: variant_attributes["license_keys"])
         end
       else
-        product.alive_rich_contents.create!(title: nil, description: file_embeds(product_files.values), position: 0)
+        create_page!(product, product_files.values, license_key: attributes["license_keys"])
       end
       product.invalidate_stale_product_files_archives!
     end
 
-    def file_embeds(product_files)
-      product_files.map { { "type" => RichContent::FILE_EMBED_NODE_TYPE, "attrs" => { "id" => _1.external_id, "uid" => SecureRandom.uuid } } }
+    def create_page!(owner, product_files, license_key:)
+      blocks = product_files.map { { "type" => RichContent::FILE_EMBED_NODE_TYPE, "attrs" => { "id" => _1.external_id, "uid" => SecureRandom.uuid } } }
+      blocks << { "type" => RichContent::LICENSE_KEY_NODE_TYPE } if license_key
+      owner.alive_rich_contents.create!(title: nil, description: blocks.presence || [{ "type" => "paragraph" }], position: 0)
     end
 
     # AssetPreview#url= reads the whole response into memory, so covers use the bounded download.

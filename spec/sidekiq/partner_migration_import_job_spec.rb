@@ -210,6 +210,41 @@ describe PartnerMigrationImportJob do
     expect(delivered_names.call(extended)).to eq(["Pack", "Extended"])
   end
 
+  it "gives buyers a license key after the files when the product has license keys" do
+    migration = create_claimed_migration([product_attributes.merge(license_keys: true, variant_categories: [])])
+
+    described_class.new.perform(migration.id)
+
+    product = seller.links.sole
+    expect(product.alive_rich_contents.sole.description.pluck("type")).to eq(["fileEmbed", "licenseKey"])
+    expect(product).to be_is_licensed
+    expect(create(:free_purchase, link: product, seller:).tap(&:create_license!).license_key).to be_present
+  end
+
+  it "gives a license key only to buyers of the versions that have one" do
+    versions = [{ name: "Trial" }, { name: "Pro", license_keys: true }]
+    migration = create_claimed_migration([product_attributes.merge(files: [], variant_categories: [{ title: "Version", variants: versions }])])
+
+    described_class.new.perform(migration.id)
+
+    product = seller.links.sole
+    trial, pro = product.variant_categories.sole.variants.sort_by(&:id)
+    license_key = ->(version) { create(:free_purchase, link: product, seller:, variant_attributes: [version]).tap(&:create_license!).license_key }
+    expect(license_key.call(trial)).to be_nil
+    expect(license_key.call(pro)).to be_present
+  end
+
+  it "gives a version without files no content page when no version has license keys" do
+    versions = [{ name: "Trial", files: [] }, { name: "Pro", files: [{ url: "https://files.example.com/pack.zip" }] }]
+    migration = create_claimed_migration([product_attributes.merge(files: [], variant_categories: [{ title: "Version", variants: versions }])])
+
+    described_class.new.perform(migration.id)
+
+    trial, pro = seller.links.sole.variant_categories.sole.variants.sort_by(&:id)
+    expect(trial.alive_rich_contents).to be_empty
+    expect(pro.alive_rich_contents.sole.description.pluck("type")).to eq(["fileEmbed"])
+  end
+
   it "records a product that cannot be imported and continues with the others" do
     migration = create_claimed_migration([
                                            product_attributes.merge(external_product_id: "Missing file", name: "Missing file", files: [{ url: "https://files.example.com/missing.zip" }]),

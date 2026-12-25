@@ -977,6 +977,21 @@ describe UsersController do
       expect(response).to redirect_to(root_path)
     end
 
+    it "unsubscribes on a one-click POST with a secure external id" do
+      @user.update!(announcement_notification_enabled: true)
+      secure_id = @user.secure_external_id(scope: "email_unsubscribe")
+      post :email_unsubscribe, params: { email_type: "product_update", id: secure_id }
+      expect(@user.reload.announcement_notification_enabled).to be(false)
+    end
+
+    it "refuses a POST with a plain external id, even when signed in" do
+      sign_in(@user)
+      expect do
+        post :email_unsubscribe, params: { email_type: "notify", id: @user.external_id }
+      end.to raise_error(ActionController::RoutingError)
+      expect(@user.reload.enable_payment_email).to be(true)
+    end
+
     context "with regular external id when user exists" do
       it "redirects to secure redirect page for confirmation" do
         get :email_unsubscribe, params: { email_type: "notify", id: @user.external_id }

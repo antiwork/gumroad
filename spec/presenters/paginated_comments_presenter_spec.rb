@@ -40,6 +40,22 @@ describe PaginatedCommentsPresenter do
       end
     end
 
+    context "when the 'page' option arrives as a non-scalar param" do
+      [[{ page: ["2"] }, "an array"], [{ page: ActionController::Parameters.new(a: "2") }, "a hash"]].each do |page_options, description|
+        context "when it is #{description}" do
+          let(:options) { page_options }
+
+          it "falls back to the first page instead of raising" do
+            result = presenter.result
+
+            expect(result[:comments].length).to eq(1)
+            expect(result[:comments].first[:id]).to eq(comment1.external_id)
+            expect(result[:pagination]).to eq(count: 2, items: 1, pages: 2, page: 1, next: 2, prev: nil, last: 2)
+          end
+        end
+      end
+    end
+
     context "when the specified 'page' option is an overflowing page number" do
       let(:options) { { page: 3 } }
 

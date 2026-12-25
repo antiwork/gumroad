@@ -16,9 +16,11 @@ class Api::V2::NotionUnfurlUrlsController < Api::V2::BaseController
 
   private
     def parse_uri
-      return render_no_uri_error if params[:uri].blank?
+      uri = params[:uri]
+      return render_no_uri_error unless uri.is_a?(String)
+      return render_no_uri_error if uri.blank?
 
-      @parsed_uri = Addressable::URI.parse(params[:uri])
+      @parsed_uri = Addressable::URI.parse(uri)
       return render_invalid_uri_error if @parsed_uri.host.blank?
 
       @parsed_uri.query = nil
@@ -67,7 +69,7 @@ class Api::V2::NotionUnfurlUrlsController < Api::V2::BaseController
           "type": "inline",
           "inline": {
             "plain_text": {
-              "value": %(★ #{@product.average_rating}#{total_ratings.zero? ? "" : " (#{pluralize(total_ratings, "rating")})"}),
+              "value": %(★ #{@product.average_rating}#{total_ratings.zero? ? "" : " (#{total_ratings} #{"rating".pluralize(total_ratings)})"}),
               "section": "secondary",
             }
           }

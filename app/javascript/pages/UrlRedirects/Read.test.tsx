@@ -138,6 +138,7 @@ const buildEpubHarness = () => {
     next: vi.fn(() => Promise.resolve()),
     prev: vi.fn(() => Promise.resolve()),
     getContents: vi.fn(() => [{}]),
+    hooks: { content: { register: vi.fn() } },
     location,
     on,
     off,
@@ -545,6 +546,26 @@ describe("EPUB reader lifecycle", () => {
     vi.unstubAllGlobals();
   });
 
+  it("tells the mobile app where the book is, when the reader turns a page, and when the book closes", async () => {
+    const postMessage = vi.fn<(message: string) => void>();
+    vi.stubGlobal("ReactNativeWebView", { postMessage });
+    const lastMessage = () => postMessage.mock.calls.at(-1)?.[0];
+    const { unmount } = render(<Read />);
+    await waitFor(() =>
+      expect(lastMessage()).toBe(
+        JSON.stringify({ type: "epubReaderState", payload: { section: 5, sectionCount: 10 } }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    harness.location.start.cfi = "epubcfi(/6/10!/4/2/8:0)";
+    act(() => harness.emit("relocated", harness.location));
+    expect(lastMessage()).toBe(JSON.stringify({ type: "epubReaderMoved" }));
+
+    unmount();
+    expect(lastMessage()).toBe(JSON.stringify({ type: "epubReaderState", payload: null }));
+  });
+
   it("resumes from the server CFI and persists visible reading progress", async () => {
     render(<Read />);
 
@@ -924,6 +945,42 @@ describe("reader height chain", () => {
     Object.defineProperty(readingArea, "clientHeight", { value: 500, configurable: true });
     window.dispatchEvent(new Event("resize"));
     expect(container.style.height).toBe("640px");
+  });
+
+  it("repeats the resize when the reading area gets its new height after the event", () => {
+    let readingAreaResized = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          readingAreaResized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const readingArea = document.createElement("div");
+    readingArea.setAttribute("role", "document");
+    const container = document.createElement("div");
+    container.style.height = "100%";
+    readingArea.appendChild(container);
+    Object.defineProperty(readingArea, "clientHeight", { value: 682, configurable: true });
+    Object.defineProperty(container, "clientHeight", { get: () => parseInt(container.style.height, 10) });
+    const release = syncPinnedReaderHeight(container);
+    window.dispatchEvent(new Event("resize"));
+    expect(container.style.height).toBe("682px");
+
+    const onResize = vi.fn();
+    window.addEventListener("resize", onResize);
+    Object.defineProperty(readingArea, "clientHeight", { value: 626, configurable: true });
+    readingAreaResized();
+    expect(container.style.height).toBe("626px");
+    readingAreaResized();
+    expect(onResize).toHaveBeenCalledTimes(1);
+
+    window.removeEventListener("resize", onResize);
+    release();
+    vi.unstubAllGlobals();
   });
 
   it("leaves an unpinned container alone on resize", () => {

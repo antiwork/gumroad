@@ -62,6 +62,15 @@ describe Api::V2::NotionUnfurlUrlsController do
         end
       end
 
+      context "when the 'uri' parameter is not a string" do
+        it "returns error" do
+          post :create, params: { uri: { "$ne" => nil } }
+
+          expect(response).to have_http_status(:not_found)
+          expect(response.parsed_body).to eq("error" => { "status" => 404, "message" => "Product not found" })
+        end
+      end
+
       context "when corresponding seller is not found for the specified 'uri'" do
         let(:uri) { "#{PROTOCOL}://someone.#{ROOT_DOMAIN}" }
 
@@ -215,6 +224,34 @@ describe Api::V2::NotionUnfurlUrlsController do
                                                  ]
                                                }]
                                              })
+        end
+
+        context "when the product has ratings" do
+          before do
+            create(:product_review_stat, link: product, reviews_count: 1, average_rating: 5.0, ratings_of_five_count: 1)
+          end
+
+          it "includes the rating count in the rating attribute" do
+            post :create, params: { uri: }
+
+            expect(response).to have_http_status(:ok)
+            rating = response.parsed_body["operations"][0]["set"].find { |a| a["id"] == "rating" }
+            expect(rating["inline"]["plain_text"]["value"]).to eq("★ 5.0 (1 rating)")
+          end
+        end
+
+        context "when the product has several ratings" do
+          before do
+            create(:product_review_stat, link: product, reviews_count: 3, average_rating: 4.7, ratings_of_five_count: 2, ratings_of_four_count: 1)
+          end
+
+          it "pluralizes the rating count" do
+            post :create, params: { uri: }
+
+            expect(response).to have_http_status(:ok)
+            rating = response.parsed_body["operations"][0]["set"].find { |a| a["id"] == "rating" }
+            expect(rating["inline"]["plain_text"]["value"]).to eq("★ 4.7 (3 ratings)")
+          end
         end
 
         context "when corresponding product has a cover image" do

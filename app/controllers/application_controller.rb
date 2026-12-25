@@ -21,6 +21,7 @@ class ApplicationController < ActionController::Base
   include CurrentSeller
   include UtmLinkTracking
   include RackMiniProfilerAuthorization
+  include RecordsAccessTokenUse
   include InertiaRendering
   include PromotesDashboardNavItems
   include PageMeta::Base, PageMeta::Analytics
