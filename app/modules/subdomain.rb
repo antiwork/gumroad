@@ -18,6 +18,11 @@ module Subdomain
       end
     end
 
+    # The seller whose former username this host is.
+    def find_renamed_seller_by_request(request)
+      UsernameRedirect.find_seller(request.host.split(".", 2)[0]) if subdomain_request?(request.host)
+    end
+
     def find_seller_by_username(username, scope: User.alive)
       username = username.to_s
       return if username.blank?

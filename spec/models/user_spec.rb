@@ -1816,6 +1816,100 @@ describe User, :vcr do
         expect(@user).to be_invalid
       end
 
+      describe "after a change" do
+        let(:seller) { create(:user, username: "first") }
+
+        before { create(:product, user: seller) }
+
+        it "keeps the former username of a seller who only has a post" do
+          seller.links.each(&:mark_deleted!)
+          create(:audience_installment, seller:)
+
+          seller.update!(username: "second")
+
+          expect(UsernameRedirect.find_seller("first")).to eq(seller)
+        end
+
+        it "gives up the former username of a seller without a product or a post" do
+          seller.links.each(&:mark_deleted!)
+
+          seller.update!(username: "second")
+
+          expect(build(:user, username: "first")).to be_valid
+        end
+
+        it "keeps every former username redirecting to the seller" do
+          seller.update!(username: "second")
+          seller.update!(username: "third")
+
+          expect(UsernameRedirect.find_seller("first")).to eq(seller)
+          expect(UsernameRedirect.find_seller("second")).to eq(seller)
+        end
+
+        it "keeps the redirect when the seller clears their username" do
+          seller.update!(username: nil)
+
+          expect(UsernameRedirect.find_seller("first")).to eq(seller)
+        end
+
+        it "keeps the former username with its seller, who can take it back" do
+          seller.update!(username: "second")
+
+          other_seller = build(:user, username: "first")
+          expect(other_seller).to be_invalid
+          expect(other_seller.errors.full_messages).to eq(["Username has already been taken"])
+
+          seller.update!(username: "first")
+          expect(seller.username_redirects.pluck(:username)).to eq(["second"])
+        end
+
+        it "lets a brand account take its admin's former username, but not its other members'" do
+          seller.update!(username: "second")
+          brand = create(:user, username: "brand")
+          membership = create(:team_membership, user: seller, seller: brand, role: TeamMembership::ROLE_MARKETING)
+          expect(brand.update(username: "first")).to eq(false)
+
+          membership.update!(role: TeamMembership::ROLE_ADMIN)
+          brand.update!(username: "first")
+
+          expect(UsernameRedirect.exists?(username: "first")).to eq(false)
+        end
+
+        it "lets the seller change back and forth" do
+          2.times do
+            seller.update!(username: "second")
+            seller.update!(username: "first")
+          end
+
+          expect(UsernameRedirect.pluck(:seller_id, :username)).to eq([[seller.id, "second"]])
+        end
+
+        it "moves the redirect to the last seller to use the name" do
+          other_seller = create(:user, username: "other")
+          UsernameRedirect.create!(seller: other_seller, username: seller.username)
+
+          seller.update!(username: "second")
+
+          expect(UsernameRedirect.find_seller("first")).to eq(seller)
+        end
+
+        it "keeps the most recent former usernames up to the limit" do
+          stub_const("UsernameRedirect::MAX_PER_SELLER", 2)
+
+          %w[second third fourth].each { seller.update!(username: _1) }
+
+          expect(seller.username_redirects.pluck(:username)).to contain_exactly("second", "third")
+        end
+
+        it "drops the redirects when the account closes" do
+          seller.update!(username: "second")
+
+          expect(seller.deactivate!).to eq(true)
+
+          expect(UsernameRedirect.count).to eq(0)
+        end
+      end
+
       describe "validation condition" do
         before do
           @user2 = create(:user)

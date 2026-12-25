@@ -215,6 +215,7 @@ class User < ApplicationRecord
   has_one :totp_credential, dependent: :destroy
   has_many :webauthn_credentials, dependent: :destroy
   has_many :utm_links, dependent: :destroy, foreign_key: :seller_id
+  has_many :username_redirects, dependent: :destroy, foreign_key: :seller_id
   has_many :seller_communities, class_name: "Community", foreign_key: :seller_id, dependent: :destroy
   has_many :community_chat_messages, dependent: :destroy
   has_many :last_read_community_chat_messages, dependent: :destroy
@@ -510,6 +511,7 @@ class User < ApplicationRecord
                        format: { with: /\A[a-z0-9]*[a-z][a-z0-9]*\z/, message: "has to contain at least one letter and may only contain lower case letters and numbers." },
                        allow_nil: true,
                        if: :username_changed? # validate only when seller changes their username
+  validate :username_not_kept_by_another_seller, if: :username_changed?
 
   validates :name, length: { maximum: MAX_LENGTH_NAME, too_long: "Your name is too long. Please try again with a shorter one." },
                    format: { without: INVALID_NAME_FOR_EMAIL_DELIVERY_REGEX, message: "cannot contain colons (:) as it causes email delivery problems. Please remove any colons from your name and try again.", if: :name_changed? }
@@ -640,6 +642,7 @@ class User < ApplicationRecord
 
   after_update :clear_products_cache, if: -> (user) { (User::LINK_PROPERTIES & user.saved_changes.keys).present? || user.tiktok_pixel_id_changed_in_json_data? || (%w[font background_color highlight_color] & user.seller_profile&.saved_changes&.keys).present? }
 
+  after_save :redirect_former_username, if: ->(user) { user.saved_change_to_username? }
   after_save :create_updated_stripe_apple_pay_domain, if: ->(user) { user.saved_change_to_username? }
   after_save :delete_old_stripe_apple_pay_domain, if: ->(user) { user.saved_change_to_username? }
   after_save :enqueue_stripe_business_profile_sync, if: ->(user) { user.saved_change_to_username? }
@@ -1081,6 +1084,7 @@ class User < ApplicationRecord
     installments.alive.each { |installment| installment.mark_deleted!(validate: false) }
     user_compliance_infos.alive.each { |info| info.mark_deleted!(validate: false) }
     bank_accounts.alive.each { |account| account.mark_deleted!(validate: false) }
+    username_redirects.destroy_all
 
     # Piracy reports are kept: a sent notice's record must outlive the account. Only reports that
     # never went out are cancelled, under a lock so a concurrent screening decision is not overwritten.
@@ -2190,6 +2194,20 @@ class User < ApplicationRecord
       return if read_attribute(:username).present?
 
       GenerateUsernameJob.perform_async(id)
+    end
+
+    def username_not_kept_by_another_seller
+      keeper_id = UsernameRedirect.find_by(username: read_attribute(:username))&.seller_id
+      # A brand account can take a username its admin used to have.
+      return if keeper_id.nil? || keeper_id == id || seller_memberships.not_deleted.role_admin.exists?(user_id: keeper_id)
+
+      errors.add(:username, :taken)
+    end
+
+    def redirect_former_username
+      former, current = saved_change_to_username
+      UsernameRedirect.find_by(username: current)&.destroy!
+      UsernameRedirect.record!(seller: self, username: former) if former.present?
     end
 
     def create_updated_stripe_apple_pay_domain

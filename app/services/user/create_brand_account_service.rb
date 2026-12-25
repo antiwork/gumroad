@@ -65,6 +65,8 @@ class User::CreateBrandAccountService
     end
 
     ActiveRecord::Base.transaction do
+      # The brand can take a username its creator used to have.
+      creator.username_redirects.find_by(username: @username)&.destroy!
       @brand_user.save!
 
       creator.create_owner_membership_if_needed!

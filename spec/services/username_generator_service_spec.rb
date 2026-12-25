@@ -26,6 +26,15 @@ describe UsernameGeneratorService do
       expect(ends_with_different_number || ends_with_two_numbers).to be_truthy
     end
 
+    it "adds a number to the end if the username is another seller's former one" do
+      seller = create(:user, username: "johnsmith")
+      create(:product, user: seller)
+      seller.update!(username: "johnsmithbooks")
+      expect(username_generator).to receive(:openai_completion).and_return("johnsmith")
+
+      expect(username_generator.username).to match(/\Ajohnsmith\d+\z/)
+    end
+
     it "uses the user's name when they don't have an email address", :vcr do
       user = build(:user, email: nil, name: "Alexander Nathaniel Harrison")
       expect(described_class.new(user).username).to eq "alxnatharrison"

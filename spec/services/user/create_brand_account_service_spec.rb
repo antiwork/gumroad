@@ -89,6 +89,28 @@ describe User::CreateBrandAccountService do
       end
     end
 
+    context "when the username is the creator's former one" do
+      before do
+        create(:product, user: creator)
+        creator.update!(username: "mypersonal")
+      end
+
+      it "gives the username to the brand account" do
+        service = build_service(username: "personalbrand")
+
+        expect(service.perform).to eq(true)
+        expect(service.brand_user.username).to eq("personalbrand")
+        expect(UsernameRedirect.count).to eq(0)
+      end
+
+      it "keeps the redirect when the brand account is not created" do
+        service = build_service(username: "personalbrand", email: "invalid")
+
+        expect(service.perform).to eq(false)
+        expect(UsernameRedirect.find_seller("personalbrand")).to eq(creator)
+      end
+    end
+
     context "when a concurrent request hits the database's unique index" do
       it "returns false with a friendly message instead of raising" do
         service = build_service

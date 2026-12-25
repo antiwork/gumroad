@@ -63,7 +63,8 @@ module CustomDomainConfig
     def set_user
       if params[:username]
         @user = User.find_by(username: params[:username]) ||
-          User.find_by(external_id: params[:username])
+          User.find_by(external_id: params[:username]) ||
+          UsernameRedirect.find_seller(params[:username])
       end
 
       error_if_user_not_found(@user)

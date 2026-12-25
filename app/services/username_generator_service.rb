@@ -11,7 +11,7 @@ class UsernameGeneratorService
     return if user_data.nil?
 
     name = ensure_valid_username(openai_completion)
-    name += random_digit while User.exists?(username: name)
+    name += random_digit while User.exists?(username: name) || UsernameRedirect.exists?(username: name)
     return if name.length > 20
 
     name

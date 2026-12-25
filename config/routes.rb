@@ -3,6 +3,7 @@
 require "api_domain_constraint"
 require "product_custom_domain_constraint"
 require "user_custom_domain_constraint"
+require "username_redirect_constraint"
 require "gumroad_domain_constraint"
 require "discover_domain_constraint"
 require "discover_taxonomy_constraint"
@@ -1681,6 +1682,10 @@ Rails.application.routes.draw do
     get "/:slug/landing/version", to: "user_pages#landing_version", constraints: { slug: page_slug }, as: :user_page_landing_version
     get "/:slug", to: "user_pages#show", constraints: { slug: page_slug }, as: :user_page
     get "/", to: "users#show", defaults: { format: "html" }
+  end
+
+  constraints UsernameRedirectConstraint do
+    get "/(*path)", to: "username_redirects#show"
   end
 
   put "/product_reviews/set", to: "product_reviews#set", format: :json
