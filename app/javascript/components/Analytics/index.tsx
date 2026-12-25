@@ -419,7 +419,7 @@ const Analytics = ({
       selectedTab="sales"
       actions={
         hasContent ? (
-          <>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             <Select
               aria-label="Aggregate by"
               value={aggregateBy}
@@ -456,7 +456,7 @@ const Analytics = ({
               }
             />
             <ExportSalesPopover />
-          </>
+          </div>
         ) : null
       }
     >

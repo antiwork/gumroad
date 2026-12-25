@@ -148,6 +148,50 @@ describe "Sales analytics", :js, :sidekiq_inline, :elasticsearch_wait_for_refres
       expect(page).to have_current_path(sales_dashboard_path(from: "2020-01-01", to: "2024-01-01"))
     end
 
+    it "keeps the chevrons clear of the text and the buttons inside the header at narrow widths" do
+      visit sales_dashboard_path(from: "2023-11-25", to: "2023-12-25")
+      date_range = find('[aria-label="Date range selector"]')
+      products = find(:disclosure_button, "Select products...")
+
+      aggregate_failures do
+        [[1100, false], [900, false], [768, false], [640, false], [390, true], [320, true]].each do |width, mobile|
+          page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride", width:, height: 900, deviceScaleFactor: 1, mobile:)
+          geometry = page.evaluate_script(<<~JS, date_range, products)
+            ((dateRange, products) => {
+              // Text cut off by an ellipsis ends at its element's edge, not at the end of the full string.
+              const gap = (control) => {
+                const chevron = control.querySelector("svg");
+                const label = chevron.previousElementSibling;
+                const text = document.createRange();
+                text.selectNodeContents(label);
+                const clips = getComputedStyle(label).overflowX !== "visible";
+                const right = text.getBoundingClientRect().right;
+                return chevron.getBoundingClientRect().left - (clips ? Math.min(right, label.getBoundingClientRect().right) : right);
+              };
+              const label = dateRange.querySelector("span");
+              const next = [...document.querySelectorAll("button")].find((b) => b.textContent === "Export analytics").getBoundingClientRect();
+              const range = dateRange.getBoundingClientRect();
+              return {
+                viewport: window.innerWidth,
+                dateGap: gap(dateRange),
+                productsGap: gap(products),
+                dateCut: label.scrollWidth > label.clientWidth && getComputedStyle(label).display !== "inline",
+                dateCoversExport: range.right > next.left && range.left < next.right && range.bottom > next.top && range.top < next.bottom,
+              };
+            })(arguments[0], arguments[1])
+          JS
+          expect(geometry["viewport"]).to eq(width)
+          expect(geometry["dateGap"]).to be >= 7, "#{width}px: #{geometry}"
+          expect(geometry["productsGap"]).to be >= 7, "#{width}px: #{geometry}"
+          expect(geometry["dateCut"]).to eq(false), "#{width}px: #{geometry}"
+          expect(geometry["dateCoversExport"]).to eq(false), "#{width}px: #{geometry}"
+        end
+      end
+    ensure
+      # The emulation override outlives the session reset, so later examples would keep this viewport.
+      page.driver.browser.execute_cdp("Emulation.clearDeviceMetricsOverride")
+    end
+
     it "shows the export confirmation popover linking to the unfiltered export" do
       visit sales_dashboard_path
       select_disclosure "Export all sales" do
