@@ -46,6 +46,17 @@ describe PaginatedUtmLinksPresenter do
       end.not_to raise_error
     end
 
+    [[{ page: ["2"] }, "an array"], [{ page: ActionController::Parameters.new(a: "2") }, "a hash"]].each do |extra, description|
+      it "falls back to the first page when page arrives as #{description}" do
+        stub_const("PaginatedUtmLinksPresenter::PER_PAGE", 2)
+
+        props = described_class.new(seller:, **extra).props
+
+        expect(props[:pagination]).to eq(pages: 2, page: 1)
+        expect(props[:utm_links].size).to eq(2)
+      end
+    end
+
     it "sorts by date by default" do
       props = described_class.new(seller:).props
       expect(props[:utm_links].map { _1[:id] }).to eq([

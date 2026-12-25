@@ -283,5 +283,17 @@ describe PayoutsPresenter do
       result = instance.pagination_data
       expect(result).to include(:pages)
     end
+
+    [[{ page: ["2"] }, "an array"], [{ page: ActionController::Parameters.new(a: "2") }, "a hash"]].each do |extra_params, description|
+      it "falls back to the first page when page arrives as #{description}" do
+        user = create(:user, user_risk_state: "compliant")
+        create_list(:payment_completed, 5, user: user)
+        instance = described_class.new(seller: user, params: ActionController::Parameters.new(extra_params))
+
+        result = instance.pagination_data
+
+        expect(result).to include(page: 1)
+      end
+    end
   end
 end

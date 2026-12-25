@@ -20,7 +20,7 @@ class PaginatedUtmLinksPresenter
   def initialize(seller:, query: nil, page: nil, sort: nil)
     @seller = seller
     @query = query&.strip.presence
-    @page = [page.to_i, 1].max
+    @page = [scalar_page_number(page), 1].max
     sort = sort.presence || {}
     @sort_key = SORT_KEY_TO_COLUMN_MAP[sort[:key]] || SORT_KEY_TO_COLUMN_MAP["date"]
     @sort_direction = sort[:direction].to_s.downcase == "asc" ? "asc" : "desc"
@@ -72,4 +72,11 @@ class PaginatedUtmLinksPresenter
 
   private
     attr_reader :seller, :query, :page, :sort_key, :sort_direction
+
+    # The page arrives from the query string; a nested or repeated param
+    # (`?page[]=2`, `?page[a]=2`) is an Array or ActionController::Parameters,
+    # where `.to_i` raises. Only a scalar carries a page number.
+    def scalar_page_number(value)
+      value.is_a?(String) || value.is_a?(Integer) ? value.to_i : 0
+    end
 end
