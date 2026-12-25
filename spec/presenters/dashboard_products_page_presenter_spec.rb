@@ -83,6 +83,17 @@ describe DashboardProductsPagePresenter do
         expect(membership_ids("unpublished")).to contain_exactly(unpublished_membership.id)
       end
 
+      it "stays empty when nothing matches and the list is sorted by price" do
+        Link.where(id: [draft.id, disabled.id]).update_all(draft: false, purchase_disabled_at: nil)
+        index_model_records(Link)
+
+        presenter = described_class.new(
+          pundit_user:, status: "unpublished", products_sort: { key: "display_price_cents", direction: "asc" }
+        )
+
+        expect(presenter.products_table_props[:products]).to be_empty
+      end
+
       it "ignores a value it does not know" do
         expect(product_ids("sold")).to contain_exactly(published.id, preorder.id, draft.id, disabled.id)
         expect(presenter_for("sold").page_props).to include(status_filter_enabled: true, status: nil)
