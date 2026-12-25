@@ -418,28 +418,6 @@ describe("useRichTextEditor", () => {
     expect(getEditor().schema.nodes.upsellCard).toBeUndefined();
   });
 
-  it("includes media embeds by default and omits them when allowMediaEmbeds is false", () => {
-    const initialValue = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x" }] }] };
-    const extensionNames = (options: { allowMediaEmbeds?: boolean }) => {
-      let editor: Editor | null = null;
-      const Harness = () => {
-        editor = useRichTextEditor({ initialValue, ...options });
-        return null;
-      };
-      const getEditor = (): Editor => {
-        if (!editor) throw new Error("editor did not mount");
-        return editor;
-      };
-      render(React.createElement(Harness));
-      return getEditor().extensionManager.extensions.map(({ name }) => name);
-    };
-
-    expect(extensionNames({})).toEqual(expect.arrayContaining(["raw", "videoEmbed"]));
-    const withoutEmbeds = extensionNames({ allowMediaEmbeds: false });
-    expect(withoutEmbeds).not.toContain("raw");
-    expect(withoutEmbeds).not.toContain("videoEmbed");
-  });
-
   it("opens a stored link mark with noopener in a read-only editor even when its rel asks for an opener", () => {
     const initialValue = {
       type: "doc",

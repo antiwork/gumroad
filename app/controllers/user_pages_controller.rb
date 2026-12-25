@@ -9,7 +9,7 @@
 #
 # - Rich text pages (written in the in-app editor) render server-side into a
 #   minimal branded document — sanitized markup only, no seller scripts, so no
-#   sandbox is needed.
+#   sandbox is needed. Embedded players load from the allowlisted providers.
 # - Custom HTML pages (pushed by an agent or the CLI) render exactly like the
 #   custom-HTML profile: a trusted wrapper page embedding the seller's HTML in
 #   a sandboxed, strictly-CSP'd iframe served from /<slug>/landing/embed.
@@ -131,7 +131,8 @@ class UserPagesController < ApplicationController
     # from Pages::RichTextDocument, shared with the API's pull render.
     def rich_text_page_document
       profile_href = @is_user_custom_domain ? "/" : @user.profile_url
-      Pages::RichTextDocument.render(page: @page, seller_name: @user.name_or_username, profile_href:, head_extra: page_meta_head)
+      Pages::RichTextDocument.render(page: @page, seller_name: @user.name_or_username, profile_href:, head_extra: page_meta_head,
+                                     nonce: SecureHeaders.content_security_policy_script_nonce(request))
     end
 
     # Mirrors UsersController#profile_custom_html_wrapper_document, scoped to a
