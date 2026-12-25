@@ -480,7 +480,7 @@ jobs:
     needs: ci_gate
     if: |
       (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name != github.repository) &&
-      (github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/gc/ci-win-image-size')
+      (github.event_name != 'push' || github.ref == 'refs/heads/main')
     uses: ./.github/workflows/build-test-image.yml
     secrets: inherit
 

@@ -8,7 +8,7 @@ jobs:
   sizes:
     runs-on: ubicloud-standard-4
     env:
-      IMAGE: antiwork/gumroad-web:test-bcb2be43e5c62e6f2a788063eb73c42ecd23d311
+      IMAGE: antiwork/gumroad-web:test-76827916fec9273cf836bfba8d3a10188b560ff1
     steps:
       - run: echo "$P" | docker login -u "$U" --password-stdin
         env:
