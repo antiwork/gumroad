@@ -769,6 +769,48 @@ describe "Rack::Attack throttle", type: :request do
     end
   end
 
+  describe "GET / throttle" do
+    before { reset_rack_attack! }
+    after { reset_rack_attack! }
+
+    let(:uptime_agent) { "Gumroad-Uptime/1.0 (+https://gumroad.com)" }
+
+    def root_request(user_agent:, ip: "203.0.113.95")
+      Rack::Attack::Request.new(
+        Rack::MockRequest.env_for("/", method: "GET", "HTTP_CF_CONNECTING_IP" => ip, "HTTP_USER_AGENT" => user_agent)
+      )
+    end
+
+    # A steady 3 requests a minute, the rate of the uptime checks, inside one 9-hour window.
+    def throttled_at_steady_rate?(user_agent, minutes:)
+      window = 8**5
+      start = Time.zone.at((Time.current.to_i / window + 1) * window)
+
+      minutes.times.any? do |minute|
+        travel_to(start + minute.minutes) do
+          3.times.map { Rack::Attack.configuration.throttled?(root_request(user_agent:)) }.any?
+        end
+      end
+    end
+
+    it "does not spend a multi-hour budget on the uptime checks" do
+      expect(throttled_at_steady_rate?(uptime_agent, minutes: 210)).to be(false)
+    end
+
+    it "keeps the multi-hour budget for every other client" do
+      expect(throttled_at_steady_rate?("Mozilla/5.0", minutes: 200)).to be(false)
+      reset_rack_attack!
+      expect(throttled_at_steady_rate?("Mozilla/5.0", minutes: 210)).to be(true)
+    end
+
+    it "still limits a burst sent with the uptime User-Agent" do
+      travel_to(Time.current) do
+        60.times { expect(Rack::Attack.configuration.throttled?(root_request(user_agent: uptime_agent))).to be(false) }
+        expect(Rack::Attack.configuration.throttled?(root_request(user_agent: uptime_agent))).to be(true)
+      end
+    end
+  end
+
   describe "GET /api/mobile/url_redirects/download throttle" do
     before { reset_rack_attack! }
     after { reset_rack_attack! }
