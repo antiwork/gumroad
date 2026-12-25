@@ -53,7 +53,7 @@ class Api::V2::PagesController < Api::V2::BaseController
     assign_seo(page)
     assign_article_structured_data(page)
 
-    if page.save
+    if page.save_with_unique_slug(explicit_slug: requested_slug.present?)
       alert_seller_of_api_change("page_added", page.title)
       render_response(true, page: page_json(page))
     else

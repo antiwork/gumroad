@@ -88,6 +88,33 @@ describe PagesController, type: :controller, inertia: true do
       expect(seller.pages.last.slug).to eq("posts-2")
     end
 
+    it "retries with a numbered slug when the insert loses a slug race" do
+      create(:user_page, pageable: seller, slug: "my-faq", title: "My FAQ")
+      save_attempts = 0
+      allow_any_instance_of(Page).to receive(:save).and_wrap_original do |save, *args, **kwargs|
+        save_attempts += 1
+        raise ActiveRecord::RecordNotUnique, "Mysql2::Error: Duplicate entry 'my-faq' for key 'pages.index_pages_on_pageable_and_slug'" if save_attempts == 1
+
+        save.call(*args, **kwargs)
+      end
+
+      post :create, params: { title: "My FAQ", content: "<p>Second</p>" }
+
+      expect(response).to redirect_to(edit_page_path("my-faq-2"))
+      expect(seller.pages.order(:id).last.slug).to eq("my-faq-2")
+    end
+
+    it "shows the form error when the slug keeps colliding after the retries" do
+      allow_any_instance_of(Page).to receive(:save).and_raise(
+        ActiveRecord::RecordNotUnique.new("Mysql2::Error: Duplicate entry 'my-faq' for key 'pages.index_pages_on_pageable_and_slug'")
+      )
+
+      post :create, params: { title: "My FAQ", content: "<p>Second</p>" }
+
+      expect(response).to redirect_to(new_page_path)
+      expect(seller.pages.count).to eq(0)
+    end
+
     it "rejects a blank title" do
       post :create, params: { title: "", content: "<p>Hi</p>" }
 

@@ -62,7 +62,7 @@ class PagesController < Sellers::BaseController
     page = current_seller.pages.build(title: params[:title].to_s.strip, content: params[:content].to_s, **seo_params)
     page.slug = generate_slug(page.title)
 
-    if page.save
+    if page.save_with_unique_slug
       redirect_to edit_page_path(page.slug), notice: "Page created!", status: :see_other
     else
       redirect_to new_page_path, inertia: { errors: page_errors(page) }

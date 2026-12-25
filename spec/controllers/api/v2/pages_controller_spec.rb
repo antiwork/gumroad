@@ -98,6 +98,60 @@ describe Api::V2::PagesController do
       expect(@user.pages.last.slug).to eq("questions")
     end
 
+    it "retries with a fresh slug when the insert loses a slug race" do
+      create(:user_page, pageable: @user, slug: "faq", title: "FAQ", content: "<p>Someone else's</p>")
+      save_attempts = 0
+      allow_any_instance_of(Page).to receive(:save).and_wrap_original do |save, *args, **kwargs|
+        save_attempts += 1
+        raise ActiveRecord::RecordNotUnique, "Mysql2::Error: Duplicate entry 'faq' for key 'pages.index_pages_on_pageable_and_slug'" if save_attempts == 1
+
+        save.call(*args, **kwargs)
+      end
+
+      post :create, params: { format: :json, access_token: @token.token, title: "FAQ", content: "<p>Mine</p>" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["success"]).to eq(true)
+      expect(response.parsed_body["page"]["slug"]).to eq("faq-2")
+      expect(@user.pages.pluck(:slug)).to contain_exactly("faq", "faq-2")
+    end
+
+    it "answers an explicit slug that loses a race with the taken-slug error, not a 500" do
+      create(:user_page, pageable: @user, slug: "questions", title: "FAQ", content: "<p>First</p>")
+      allow_any_instance_of(Page).to receive(:save).and_raise(
+        ActiveRecord::RecordNotUnique.new("Mysql2::Error: Duplicate entry 'questions' for key 'pages.index_pages_on_pageable_and_slug'")
+      )
+
+      post :create, params: { format: :json, access_token: @token.token, title: "FAQ", slug: "questions" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to eq("success" => false, "message" => "Slug has already been taken")
+      expect(@user.pages.where(slug: "questions").count).to eq(1)
+    end
+
+    it "reports a slug that keeps colliding after the retries instead of raising" do
+      save_attempts = 0
+      allow_any_instance_of(Page).to receive(:save).and_wrap_original do |_save, *args, **kwargs|
+        save_attempts += 1
+        raise ActiveRecord::RecordNotUnique, "Mysql2::Error: Duplicate entry 'faq' for key 'pages.index_pages_on_pageable_and_slug'"
+      end
+
+      post :create, params: { format: :json, access_token: @token.token, title: "FAQ" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to eq("success" => false, "message" => "Slug has already been taken")
+      expect(save_attempts).to eq(4)
+    end
+
+    it "re-raises a duplicate on an unrelated unique index" do
+      error = ActiveRecord::RecordNotUnique.new("Mysql2::Error: Duplicate entry '1' for key 'pages.index_pages_on_pageable_and_root_marker'")
+      allow_any_instance_of(Page).to receive(:save).and_raise(error)
+
+      expect do
+        post :create, params: { format: :json, access_token: @token.token, title: "FAQ" }
+      end.to raise_error(error).and not_change(@user.pages, :count)
+    end
+
     it "creates a page with an SEO title and description" do
       post :create, params: { format: :json, access_token: @token.token, title: "FAQ", seo_title: "Questions about Jane's prints", seo_description: "Shipping, sizes and returns." }
 

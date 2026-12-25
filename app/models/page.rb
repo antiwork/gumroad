@@ -27,6 +27,7 @@ class Page < ApplicationRecord
   MAX_CONTENT_LENGTH = 500_000
   MAX_TITLE_LENGTH = 255
   MAX_SLUG_LENGTH = 100
+  MAX_SLUG_RETRIES = 3
   # Roughly what a search result shows before it cuts the text off.
   MAX_SEO_TITLE_LENGTH = 70
   MAX_SEO_DESCRIPTION_LENGTH = 320
@@ -133,6 +134,33 @@ class Page < ApplicationRecord
 
   def self.slug_taken_for?(owner, slug)
     RESERVED_SLUGS.include?(slug) || owner.pages.exists?(slug:)
+  end
+
+  # Saves a new slugged page, recovering when the INSERT loses a slug race.
+  #
+  # The uniqueness validation is a SELECT, so two creates for the same slug
+  # (the same explicit slug posted twice, or two tabs) can both pass it and
+  # then collide on index_pages_on_pageable_and_slug; the validation read can
+  # also be served by a replica that has not caught up yet. A slug derived
+  # from the title is re-derived against the primary and tried again; an
+  # explicit slug the caller asked for is reported as the ordinary "has
+  # already been taken" validation error so the caller answers the way it does
+  # for any other invalid page. Any other unique index re-raises.
+  def save_with_unique_slug(explicit_slug: false)
+    retries = 0
+    begin
+      save
+    rescue ActiveRecord::RecordNotUnique => e
+      raise unless e.message.include?("index_pages_on_pageable_and_slug")
+
+      if explicit_slug || (retries += 1) > MAX_SLUG_RETRIES
+        errors.add(:slug, :taken)
+        false
+      else
+        self.slug = ApplicationRecord.connected_to(role: :writing) { self.class.generate_slug_for(pageable, title) }
+        retry
+      end
+    end
   end
 
   # Cuts a slug down to `max` characters without leaving a trailing hyphen
