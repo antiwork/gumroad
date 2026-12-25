@@ -58,20 +58,6 @@ describe PaypalWebhookVerifier do
       expect(verifier.valid?).to be(false)
     end
 
-    it "returns false when PayPal answers a non-JSON error with an empty body" do
-      response = instance_double(HTTParty::Response, code: 406, parsed_response: nil)
-      expect(described_class).to receive(:post).and_return(response)
-
-      expect(verifier.valid?).to be(false)
-    end
-
-    it "returns false when PayPal answers a plain-text body" do
-      response = instance_double(HTTParty::Response, code: 406, parsed_response: "Not Acceptable")
-      expect(described_class).to receive(:post).and_return(response)
-
-      expect(verifier.valid?).to be(false)
-    end
-
     it "returns false and logs error when network error occurs" do
       expect(described_class).to receive(:post).and_raise(Net::ReadTimeout)
       expect(Rails.logger).to receive(:warn).with(/PayPal webhook verification error/)

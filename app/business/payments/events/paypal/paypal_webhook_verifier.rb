@@ -39,7 +39,7 @@ class PaypalWebhookVerifier
       timeout: 30
     )
 
-    verification_status = response.parsed_response.is_a?(Hash) ? response.parsed_response["verification_status"] : nil
+    verification_status = response.parsed_response["verification_status"]
     Rails.logger.info("PayPal webhook verification response: status=#{response.code}, verification_status=#{verification_status}")
 
     if response.code != 200 || verification_status != "SUCCESS"
