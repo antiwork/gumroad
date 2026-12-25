@@ -108,8 +108,10 @@ export const DateRangePicker = ({
       <PopoverAnchor>
         <PopoverTrigger>
           <InputGroup aria-label="Date range selector" className="whitespace-nowrap">
-            <span suppressHydrationWarning>{Intl.DateTimeFormat(locale).formatRange(from, to)}</span>
-            <ChevronDown className="ml-auto size-5" />
+            <span className="truncate" suppressHydrationWarning>
+              {Intl.DateTimeFormat(locale).formatRange(from, to)}
+            </span>
+            <ChevronDown className="ml-auto size-5 shrink-0" />
           </InputGroup>
         </PopoverTrigger>
       </PopoverAnchor>
