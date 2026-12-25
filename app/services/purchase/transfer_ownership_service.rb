@@ -99,7 +99,7 @@ class Purchase::TransferOwnershipService
     end
 
     def subscription_refusal_reason(subscription)
-      return "This subscription is billed to a different account, so it can't be transferred from here." unless owns_subscription?(subscription)
+      return "This product is billed to a different account, so it can't be transferred." unless owns_subscription?(subscription)
       return if subscription.deactivated_at.present?
       return "This product can be transferred after its installments are paid." if subscription.is_installment_plan? && !subscription.charges_completed?
       return "A payment for this membership is in progress. Please try again in a few minutes." if subscription.has_a_charge_in_progress?

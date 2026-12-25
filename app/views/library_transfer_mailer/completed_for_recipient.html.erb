@@ -2,7 +2,7 @@
 <div>
   <p><%= @product_name || "The products" %> from <%= @sender_email %> <%= @product_name ? "is" : "are" %> now in your Library.</p>
   <% if @includes_membership %>
-    <p>Memberships renew on the card saved to your Gumroad account. To add or change a card, open the membership from Subscriptions in your Library.</p>
+    <p>Memberships renew on the card saved to your Gumroad account. Without a saved card, a membership ends instead of renewing. Add or change your card from Subscriptions in your Library.</p>
   <% end %>
   <p><%= link_to "Go to Library", library_url, class: "button primary" %></p>
 </div>

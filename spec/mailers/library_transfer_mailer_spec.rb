@@ -64,6 +64,6 @@ describe LibraryTransferMailer do
 
     expect(mail.to).to eq([recipient.email])
     expect(mail.subject).to eq("Your product is in your Library")
-    expect(mail.body.encoded).to include("Art Pack from #{sender.email} is now in your Library", "Memberships renew on the card")
+    expect(mail.body.encoded).to include("Art Pack from #{sender.email} is now in your Library", "Memberships renew on the card", "Without a saved card, a membership ends")
   end
 end
