@@ -123,6 +123,8 @@ class PartnerMigration < ApplicationRecord
 
         if migration
           same_catalog = catalog_identity(migration.products) == catalog_identity(products)
+          # Older catalogs lack license_keys. Let them gain it, so failed products can retry.
+          same_catalog ||= confirmed && catalog_identity(migration.products) == catalog_identity(without_license_keys(products))
           if confirmed && !same_catalog
             raise CatalogConflict, "This seller already has an export. Keep the same products and file order when refreshing download URLs."
           end
@@ -258,6 +260,13 @@ class PartnerMigration < ApplicationRecord
     end
   end
 
+  def self.without_license_keys(products)
+    products.map do |product|
+      variant_categories = product["variant_categories"].map { |category| category.merge("variants" => category["variants"].map { _1.except("license_keys") }) }
+      product.except("license_keys").merge("variant_categories" => variant_categories)
+    end
+  end
+
   def self.record_first_publication(product)
     where(user_id: product.user_id).find_each do |migration|
       next unless migration.results.to_h.values.any? { _1["product_id"] == product.external_id }
@@ -333,6 +342,7 @@ class PartnerMigration < ApplicationRecord
     end
     return [nil, "is_adult must be true or false."] unless [nil, true, false].include?(raw[:is_adult])
     return [nil, "customizable_price must be true or false."] unless [nil, true, false].include?(raw[:customizable_price])
+    return [nil, "license_keys must be true or false."] unless [nil, true, false].include?(raw[:license_keys])
     return [nil, "name must be a string with 1 to #{MAX_NAME_LENGTH} characters."] unless string?(raw[:name]) && raw[:name].strip.length.between?(1, MAX_NAME_LENGTH)
     return [nil, "description must be a string."] unless raw[:description].nil? || string?(raw[:description])
     return [nil, "price must be a whole number of cents, 0 or more."] unless raw[:price].is_a?(Integer) && raw[:price] >= 0
@@ -364,6 +374,8 @@ class PartnerMigration < ApplicationRecord
     if variant_categories.any? { _1["variants"].any? { |variant| raw[:price] + variant["price_difference_cents"] > BasePrice::Shared::MAX_PRICE_CENTS } }
       return [nil, "the product price plus each variant price difference must be at most #{BasePrice::Shared::MAX_PRICE_CENTS} cents."]
     end
+    return [nil, "license_keys goes on each variant when the product has variants."] if raw[:license_keys] && variant_categories.any?
+
     file_count = (files + variant_categories.flat_map { _1["variants"] }.flat_map { _1["files"].to_a }).map { _1["url"] }.uniq.size
     return [nil, "a product can have up to #{MAX_FILES_PER_PRODUCT} different file URLs, counting its variants."] if file_count > MAX_FILES_PER_PRODUCT
 
@@ -382,6 +394,7 @@ class PartnerMigration < ApplicationRecord
       "variant_categories" => variant_categories,
       # Only when set, so a catalog stored before this key existed still compares equal to the same export.
       **(raw[:customizable_price] ? { "customizable_price" => true } : {}),
+      **(raw[:license_keys] ? { "license_keys" => true } : {}),
     }, nil]
   end
 
@@ -411,13 +424,15 @@ class PartnerMigration < ApplicationRecord
           return [nil, "variant description must be a string with at most #{MAX_VARIANT_DESCRIPTION_LENGTH} characters."]
         end
 
+        return [nil, "variant license_keys must be true or false."] unless [nil, true, false].include?(variant[:license_keys])
+
         files = nil
         unless variant[:files].nil?
           files, error = normalize_files(variant[:files], "variant files")
           return [nil, error] if error
         end
 
-        { "name" => variant[:name].strip, "description" => variant[:description].presence, "price_difference_cents" => variant[:price_difference_cents] || 0, "files" => files }.compact
+        { "name" => variant[:name].strip, "description" => variant[:description].presence, "price_difference_cents" => variant[:price_difference_cents] || 0, "files" => files, "license_keys" => variant[:license_keys].presence }.compact
       end
 
       { "title" => category[:title].strip, "variants" => variants }
@@ -456,7 +471,7 @@ class PartnerMigration < ApplicationRecord
   rescue URI::InvalidURIError
     false
   end
-  private_class_method :skip_products_in_other_batches, :external_product_ids, :catalog_identity, :normalize_files, :normalize_variant_categories, :string?, :unique_tag_names, :tag_error
+  private_class_method :skip_products_in_other_batches, :external_product_ids, :catalog_identity, :without_license_keys, :normalize_files, :normalize_variant_categories, :string?, :unique_tag_names, :tag_error
 
   def pending? = status == STATUS_PENDING
   def expired?(at = Time.current) = expires_at <= at
@@ -468,6 +483,9 @@ class PartnerMigration < ApplicationRecord
 
   # The number of products across the parts, without loading their catalogs.
   def catalog_size = parts.sum("JSON_LENGTH(products)").to_i
+
+  # Stored only when true.
+  def license_keys? = parts.where("JSON_CONTAINS_PATH(products, 'one', '$**.license_keys')").exists?
 
   # The products that the seller's page lists as not imported, across the parts.
   def skipped_in_catalog

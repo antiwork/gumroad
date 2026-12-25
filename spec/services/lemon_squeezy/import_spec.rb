@@ -67,6 +67,18 @@ describe LemonSqueezy::Import do
     expect(PartnerMigration.find_by_code(first_code)).to be_nil
   end
 
+  it "retries a product that failed before the catalog recorded its license keys" do
+    migration, _code = described_class.start!(api_key: "ls-key")
+    migration.claim!(create(:user), expected_code_digest: migration.code_digest)
+    migration.update!(status: "failed", results: { "0" => { "error" => "Download failed." }, "1" => { "product_id" => "imported" } })
+    stub_lemon_squeezy_account(products:, variants: [variants.first.merge(has_license_keys: true), *variants.drop(1)])
+
+    described_class.start!(api_key: "ls-key")
+
+    expect(migration.reload).to have_attributes(status: "claimed", results: { "1" => { "product_id" => "imported" } })
+    expect(migration.products.first["license_keys"]).to be(true)
+  end
+
   it "refuses a catalog that changed after it was imported" do
     migration, _code = described_class.start!(api_key: "ls-key")
     migration.claim!(create(:user), expected_code_digest: migration.code_digest)

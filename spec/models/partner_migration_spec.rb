@@ -1073,5 +1073,45 @@ describe PartnerMigration do
       expect(explicit).to eq(fixed)
       expect(pwyw.first["customizable_price"]).to be(true)
     end
+
+    describe "license_keys" do
+      let(:partner) { create(:oauth_application, owner: create(:user), is_partner: true, confidential: true, scopes: "partner_api") }
+
+      def normalize(license_keys: nil, variants: nil)
+        described_class.normalize_products([{ external_product_id: "a", name: "A", price: 500, license_keys:, variant_categories: variants && [{ title: "Version", variants: }] }])
+      end
+
+      def export(license_keys)
+        described_class.create_for!(oauth_application: partner, external_user_id: "ext-9", products: normalize(license_keys:).first)
+      end
+
+      it "stores it only when it is true" do
+        expect(normalize(license_keys: true).first.sole["license_keys"]).to be(true)
+        expect(normalize(license_keys: false).first.sole).not_to have_key("license_keys")
+        variants = normalize(variants: [{ name: "Trial", license_keys: false }, { name: "Pro", license_keys: true }]).first.sole["variant_categories"].sole["variants"]
+        expect(variants).to match([hash_excluding("license_keys"), hash_including("license_keys" => true)])
+      end
+
+      it "rejects a value that is not a boolean, and a product value when the product has variants" do
+        expect(normalize(license_keys: "yes").last).to eq("products[0]: license_keys must be true or false.")
+        expect(normalize(variants: [{ name: "Pro", license_keys: "yes" }]).last).to eq("products[0]: variant license_keys must be true or false.")
+        expect(normalize(license_keys: true, variants: [{ name: "Pro" }]).last).to eq("products[0]: license_keys goes on each variant when the product has variants.")
+      end
+
+      it "replaces the seller's link when it changes before the seller confirms" do
+        export(false)
+        _migration, code = export(true)
+
+        expect(code).to be_present
+      end
+
+      it "can be added to a confirmed catalog, but not removed from it" do
+        migration, = export(false)
+        migration.update!(status: "claimed", user: create(:user))
+
+        expect(export(true).first.products.sole["license_keys"]).to be(true)
+        expect { export(false) }.to raise_error(described_class::CatalogConflict)
+      end
+    end
   end
 end
