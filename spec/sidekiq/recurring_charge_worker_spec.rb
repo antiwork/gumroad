@@ -469,9 +469,20 @@ describe RecurringChargeWorker, :vcr do
       expect(CustomerLowPriorityMailer).to have_received(:subscription_indian_card_mandate_invalid).with(subscription.id).once
     end
 
-    it "keeps the hold, without charging, while its price fixing's currency is briefly unavailable" do
+    it "charges a stored listed price during a settlement mismatch, which only blocks quoted charges" do
       fixing = create(:later_charge_presentment, owner: subscription, presentment_currency: Currency::INR, presentment_price_cents: 80_000, effective_from: 1.day.ago)
       allow_any_instance_of(MerchantAccount).to receive(:settlement_currency_mismatch_active?).and_return(true)
+      expect_any_instance_of(Subscription).to receive(:charge!).once
+
+      perform_after_period
+
+      expect(subscription.reload).not_to be_renewal_disabled_due_to_indian_card_mandate
+      expect(subscription.later_charge_presentments.to_a).to eq([fixing])
+    end
+
+    it "keeps the hold, without charging, while the merchant account cannot bill its price fixing" do
+      fixing = create(:later_charge_presentment, owner: subscription, presentment_currency: Currency::INR, presentment_price_cents: 80_000, effective_from: 1.day.ago)
+      allow(Checkout::BuyerCurrencyEligibility).to receive(:supported_forced_currency_charge_model?).and_return(false)
       expect_any_instance_of(Subscription).not_to receive(:charge!)
 
       perform_after_period
