@@ -429,24 +429,15 @@ class Payment < ApplicationRecord
   end
 
   def successful_sales
-    Purchase.where(purchase_success_balance_id: balance_ids)
-            .includes(:link)
-            .distinct
-            .order(created_at: :desc, id: :desc)
+    sales_for_balance_column(:purchase_success_balance_id)
   end
 
   def refunded_sales
-    Purchase.where(purchase_refund_balance_id: balance_ids)
-            .includes(:link)
-            .distinct
-            .order(created_at: :desc, id: :desc)
+    sales_for_balance_column(:purchase_refund_balance_id)
   end
 
   def disputed_sales
-    Purchase.where(purchase_chargeback_balance_id: balance_ids)
-            .includes(:link)
-            .distinct
-            .order(created_at: :desc, id: :desc)
+    sales_for_balance_column(:purchase_chargeback_balance_id)
   end
 
   # The failed or returned payouts to this payment's destination that count toward the repeated-failure
@@ -507,8 +498,14 @@ class Payment < ApplicationRecord
       amount_cents * money_subunit_to_unit / stored_subunit_to_unit
     end
 
-    def balance_ids
-      @balance_ids ||= balances.pluck(:id)
+    # The balance ids stay a subquery on payments_balances instead of a literal IN list.
+    # With a seller's long payout history (hundreds of balances) MySQL stops using the
+    # purchase_<...>_balance_id index on a long literal IN list plus the sort and scans the
+    # whole purchases table, so the v2 payout endpoint timed out at the 120 s ceiling.
+    def sales_for_balance_column(column)
+      Purchase.where(column => balances.select(:id))
+              .includes(:link)
+              .order(created_at: :desc, id: :desc)
     end
 
     def mark_balances_as_paid
