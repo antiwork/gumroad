@@ -10,6 +10,20 @@ describe OneOffMailer do
     let(:subject) { "Email subject" }
     let(:body) { "Email body" }
 
+    it "adds one-click unsubscribe headers and a footer link when given an unsubscribe URL" do
+      mail = described_class.email(email:, subject:, body:, unsubscribe_url: "https://example.com/unsubscribe/abc")
+
+      expect(mail["List-Unsubscribe"].value).to eq("<https://example.com/unsubscribe/abc>")
+      expect(mail["List-Unsubscribe-Post"].value).to eq("List-Unsubscribe=One-Click")
+      expect(mail.body.encoded).to include("https://example.com/unsubscribe/abc")
+    end
+
+    it "adds no unsubscribe headers by default" do
+      mail = described_class.email(email:, subject:, body:)
+
+      expect(mail["List-Unsubscribe"]).to be_nil
+    end
+
     it "doesn't send attempt to email if both email and id are not provided" do
       mail = described_class.email(subject:, body:)
       expect(mail.message).to be_a(ActionMailer::Base::NullMail)
