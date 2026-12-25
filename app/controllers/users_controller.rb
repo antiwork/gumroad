@@ -125,7 +125,7 @@ class UsersController < ApplicationController
     # send the buyer back to the button they just clicked. ?native=true is the same
     # standard-page escape /l/:permalink offers.
     if product_custom_html_visible?(product) && params[:wanted] != "true" && params[:native] != "true"
-      coffee_url = custom_domain_coffee_url(host: custom_domain_host_for_meta(product) || @user.subdomain_with_protocol)
+      coffee_url = custom_domain_coffee_url(protocol: PROTOCOL, host: custom_domain_host_for_meta(product) || @user.subdomain_with_protocol)
       nonce = SecureHeaders.content_security_policy_script_nonce(request)
       # /coffee is the product's canonical URL, so a ?code= on it means the same thing here as on
       # /l/:permalink: the wrapper carries it into checkout and the frame prices the page with it.

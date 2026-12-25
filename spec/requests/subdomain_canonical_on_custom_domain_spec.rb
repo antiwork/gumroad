@@ -63,6 +63,40 @@ describe "Canonical URL of subdomain pages for a seller with a custom domain", t
     expect(og_url).to eq("#{domain_url}/about")
   end
 
+  it "points a custom HTML product page at the custom domain" do
+    Feature.activate_user(:custom_html_pages, seller)
+    product.update!(custom_html: "<h1>Landing</h1>")
+
+    get "#{subdomain_url}/l/#{product.unique_permalink}"
+
+    expected = "#{domain_url}/l/#{product.unique_permalink}"
+    expect(response.body).to include('id="gumroad-landing-frame"')
+    expect(canonical_href).to eq(expected)
+    expect(og_url).to eq(expected)
+    expect(document.at_css('script[type="application/ld+json"]').text).to include(expected)
+  end
+
+  it "points a coffee landing page at the custom domain" do
+    seller.update!(created_at: 2.months.ago)
+    Feature.activate_user(:custom_html_pages, seller)
+    create(:product, user: seller, native_type: Link::NATIVE_TYPE_COFFEE, custom_html: "<h1>Coffee</h1>")
+
+    get "http://#{URI(subdomain_url).host}/coffee"
+
+    expect(response.body).to include('id="gumroad-landing-frame"')
+    expect(canonical_href).to eq("#{domain_url}/coffee")
+  end
+
+  it "points a slugged page's article data at the custom domain" do
+    seller.pages.create!(slug: "about", title: "About", custom_html: "<h1>About</h1>", article_structured_data_enabled: true)
+
+    get "#{subdomain_url}/about"
+
+    article = document.at_css('script[type="application/ld+json"]').text
+    expect(article).to include("#{domain_url}/about")
+    expect(article).not_to include(seller.subdomain)
+  end
+
   it "keeps the subdomain canonical while the flag is off" do
     Feature.deactivate_user(:custom_domain_canonical, seller)
 

@@ -31,10 +31,9 @@ module CustomDomainRouteBuilder
   end
 
   private
-    # The seller's own domain, for the canonical tags of a copy served elsewhere (their
-    # *.gumroad.com subdomain, gumroad.com/l/...). Both hosts answer 200, so without this each
-    # copy declares itself and search engines pick between them. nil on any custom domain:
-    # those requests keep their own rules.
+    # The seller's own domain, for the canonical tags of the copy on their *.gumroad.com
+    # subdomain. Both hosts answer 200, so without this each copy declares itself and search
+    # engines pick between them. nil on any custom domain: those requests keep their own rules.
     def seller_canonical_domain_url(seller)
       return unless Feature.active?(:custom_domain_canonical, seller)
       return if CustomDomain.find_by_host(request.host)
