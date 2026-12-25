@@ -1,4 +1,7 @@
 <%= header_section(@subject) %>
+<% if @image_url.present? %>
+  <p><img src="<%= @image_url %>" alt="<%= @image_alt %>" width="534" style="display: block; width: 100%; max-width: 534px; height: auto;"></p>
+<% end %>
 <div>
   <%= sanitize @body %>
 </div>
