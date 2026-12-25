@@ -19,6 +19,8 @@ class UsersController < ApplicationController
   before_action :set_user_and_custom_domain_config, only: %i[show edit coffee subscribe subscribe_preview landing_iframe_content landing_version landing_products]
   before_action :set_noindex_header_for_unproven_storefront, only: %i[show coffee subscribe subscribe_preview landing_iframe_content]
   before_action :set_page_attributes, only: %i[show]
+  # One-click unsubscribe (RFC 8058) is a POST from the mail provider, with no session or CSRF token.
+  skip_before_action :verify_authenticity_token, only: %i[email_unsubscribe]
   before_action :set_user_for_action, only: %i[email_unsubscribe]
   before_action :check_if_needs_redirect, only: %i[show]
   before_action :set_affiliate_cookie, only: %i[show]
@@ -496,6 +498,9 @@ class UsersController < ApplicationController
     def set_user_for_action
       @user = User.find_by_secure_external_id(params[:id], scope: "email_unsubscribe")
       return if @user.present?
+
+      # A POST carries no CSRF token, so only the signed id may act.
+      e404 if request.post?
 
       if user_signed_in? && logged_in_user.external_id == params[:id]
         @user = logged_in_user

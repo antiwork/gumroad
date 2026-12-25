@@ -8,7 +8,7 @@ class OneOffMailer < ApplicationMailer
   # Mailer used to send one-off emails to user, usually via Rails console
   # `from` email address is not being monitored. If you need to receive replies from users, pass the optional
   # param `reply_to`, e.g. reply_to: ApplicationMailer::NOREPLY_EMAIL_WITH_NAME
-  def email(user_id: nil, email: nil, from: nil, subject:, body:, reply_to: nil, sender_domain: nil)
+  def email(user_id: nil, email: nil, from: nil, subject:, body:, reply_to: nil, sender_domain: nil, unsubscribe_url: nil)
     email ||= User.alive.not_suspended.find_by(id: user_id)&.form_email
     return unless EmailFormatValidator.valid?(email)
 
@@ -17,6 +17,13 @@ class OneOffMailer < ApplicationMailer
 
     @subject = subject
     @body = body
+
+    if unsubscribe_url.present?
+      @unsub_link = unsubscribe_url
+      # RFC 8058: mail providers POST this URL when the reader uses their own unsubscribe button.
+      headers["List-Unsubscribe"] = "<#{unsubscribe_url}>"
+      headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    end
 
     options = {
       to: email,
