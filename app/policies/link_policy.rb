@@ -196,6 +196,7 @@ class LinkPolicy < ApplicationPolicy
       preserved_rich_content_ids: [],
       files: [:id, :display_name, :description, :folder_id, :size, :position, :url, :isbn,
               :extension, :stream_only, :pdf_stamp_enabled, :hide_kindle_and_read_buttons, :modified,
+              :copy_word_limit, :print_limit,
               :file_size, subtitle_files: [:url, :language], thumbnail: [:signed_id]],
       call_limitation_info: [:minimum_notice_in_minutes, :maximum_calls_per_day],
       public_files: [:id, :name, status: [:type]],

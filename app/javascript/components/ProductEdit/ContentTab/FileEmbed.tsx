@@ -40,7 +40,7 @@ import { SubtitleList } from "$app/components/SubtitleList";
 import { SubtitleFile } from "$app/components/SubtitleList/Row";
 import { SubtitleUploadBox } from "$app/components/SubtitleUploadBox";
 import { NodeActionsMenu, NodeActionsWrapper } from "$app/components/TiptapExtensions/NodeActionsMenu";
-import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
+import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Input } from "$app/components/ui/Input";
 import { Label } from "$app/components/ui/Label";
 import { LinkButton } from "$app/components/ui/LinkButton";
@@ -48,6 +48,7 @@ import { Menu, MenuItem } from "$app/components/ui/Menu";
 import { Pill } from "$app/components/ui/Pill";
 import { Placeholder } from "$app/components/ui/Placeholder";
 import { Row, RowActions, RowContent, RowDetails } from "$app/components/ui/Rows";
+import { Select } from "$app/components/ui/Select";
 import { Switch } from "$app/components/ui/Switch";
 import { Textarea } from "$app/components/ui/Textarea";
 import { WithTooltip } from "$app/components/WithTooltip";
@@ -100,7 +101,7 @@ const FileEmbedNodeView = ({
   if (!node.attrs.id) return;
 
   const { ref, visible, lastHeight } = useNodeVisibility(DEFAULT_FILE_ROW_HEIGHT);
-  const { id, updateProduct, filesById } = useProductEditContext();
+  const { id, updateProduct, filesById, pdfReaderControlsEnabled } = useProductEditContext();
   const uid = React.useId();
   const [expanded, setExpanded] = React.useState(false);
   const [isDropZone, setIsDropZone] = React.useState(false);
@@ -894,6 +895,48 @@ const FileEmbedNodeView = ({
                     </>
                   }
                 />
+              ) : null}
+
+              {pdfReaderControlsEnabled && file.is_pdf && file.stream_only ? (
+                <>
+                  <Fieldset>
+                    <FieldsetTitle>
+                      <Label htmlFor={`${uid}copy_word_limit`}>Words buyers can copy at a time</Label>
+                    </FieldsetTitle>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={100000}
+                      step={1}
+                      placeholder="No limit"
+                      id={`${uid}copy_word_limit`}
+                      value={file.copy_word_limit ?? ""}
+                      onChange={(evt) =>
+                        updateFile({ copy_word_limit: evt.target.value === "" ? null : Number(evt.target.value) })
+                      }
+                    />
+                  </Fieldset>
+                  <Fieldset>
+                    <FieldsetTitle>
+                      <Label htmlFor={`${uid}print_limit`}>Printing</Label>
+                    </FieldsetTitle>
+                    <Select
+                      id={`${uid}print_limit`}
+                      value={file.print_limit ?? ""}
+                      onChange={(evt) => {
+                        const { value } = evt.target;
+                        updateFile({ print_limit: value === "current_page" || value === "none" ? value : null });
+                      }}
+                    >
+                      <option value="">No limit</option>
+                      <option value="current_page">One page at a time</option>
+                      <option value="none">Off</option>
+                    </Select>
+                    <FieldsetDescription>
+                      These apply to the browser reader and deter casual copying. They do not stop screenshots.
+                    </FieldsetDescription>
+                  </Fieldset>
+                </>
               ) : null}
 
               {(file.is_pdf || file.extension === "EPUB") && (!file.stream_only || canSendToKindle) ? (
