@@ -268,6 +268,17 @@ describe "Buyer-currency memberships, signup through renewal", :vcr do
       renewal.send(:create_charge_intent, double(get_chargeable_for: double), off_session: false)
     end
 
+    it "charges dollars when the page showed the buyer dollars" do
+      renewal.charge_shown_in = :usd
+
+      expect(ChargeProcessor).to receive(:create_payment_intent_or_charge!) do |*_args, **kwargs|
+        expect(kwargs).not_to include(:processor_currency)
+        double(id: "pi_renewal", succeeded?: true, requires_action?: false, get_charge: nil)
+      end
+
+      renewal.send(:create_charge_intent, double(get_chargeable_for: double))
+    end
+
     it "falls back to canonical dollars for a subscription with no fixing" do
       fixing.destroy!
 

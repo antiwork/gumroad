@@ -683,11 +683,14 @@ class Subscription::UpdaterService
     end
 
     def charge_user!
+      subscription.record_listed_currency_presentment! if params[:charge_shown_in] == :listed_currency
       purchase_params = {
         browser_guid: gumroad_guid,
         perceived_price_cents: amount_owed,
         prorated_discount_price_cents:,
-        is_upgrade_purchase: upgrade?
+        is_upgrade_purchase: upgrade?,
+        # The manage page shows dollars. Checkout can show the buyer's currency.
+        charge_shown_in: params[:charge_shown_in] || :usd
       }
 
       unless use_existing_card?
