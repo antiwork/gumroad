@@ -120,6 +120,30 @@ describe("toWebVtt", () => {
       expect(toWebVtt(srt)).toBe("WEBVTT\n\n00:00:05.000 --> 00:00:06.000 align:center position:50%\nGood cue\n");
     });
 
+    it("splits cues separated by a line that only contains whitespace", () => {
+      const srt =
+        "1\n00:00:01,000 --> 00:00:02,000\nFirst\n \n" +
+        "2\n00:00:03,000 --> 00:00:04,000\nSecond\n\t \n\n" +
+        "3\n00:00:05,000 --> 00:00:06,000\nThird\n";
+
+      expect(toWebVtt(srt)).toBe(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000 align:center position:50%\nFirst\n\n" +
+          "00:00:03.000 --> 00:00:04.000 align:center position:50%\nSecond\n\n" +
+          "00:00:05.000 --> 00:00:06.000 align:center position:50%\nThird\n",
+      );
+    });
+
+    it("keeps the text after a whitespace-only line inside a cue", () => {
+      const srt =
+        "1\n00:00:01,000 --> 00:00:02,000\nLine one\n \nHome --> Settings\n\n" +
+        "2\n00:00:03,000 --> 00:00:04,000\nSecond\n";
+
+      expect(toWebVtt(srt)).toBe(
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000 align:center position:50%\nLine one\n \nHome --> Settings\n\n" +
+          "00:00:03.000 --> 00:00:04.000 align:center position:50%\nSecond\n",
+      );
+    });
+
     it("returns a bare WebVTT header for an empty file", () => {
       expect(toWebVtt("")).toBe("WEBVTT\n");
       expect(toWebVtt("   \n\n  ")).toBe("WEBVTT\n");
@@ -148,6 +172,15 @@ describe("toWebVtt", () => {
 
       expect(toWebVtt(vtt)).toBe(
         "WEBVTT\n\nintro\n00:00:01.000 --> 00:00:04.000 align:center position:50%\nIdentified cue\n",
+      );
+    });
+
+    it("injects cue settings into every cue when separator lines contain whitespace", () => {
+      const vtt = "WEBVTT\n \n00:01.000 --> 00:02.000\nFirst\n\t\noutro\n00:03.000 --> 00:04.000\nSecond\n";
+
+      expect(toWebVtt(vtt)).toBe(
+        "WEBVTT\n\n00:01.000 --> 00:02.000 align:center position:50%\nFirst\n\n" +
+          "outro\n00:03.000 --> 00:04.000 align:center position:50%\nSecond\n",
       );
     });
 
