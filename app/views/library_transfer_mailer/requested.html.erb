@@ -1,0 +1,7 @@
+<%= header_section(@subject) %>
+<div>
+  <p>You asked to transfer <%= @transfer.everything? ? "all the products in your Library" : @transfer.product_name %> to <%= @transfer.to_email %>.</p>
+  <p>Nothing changes until they accept. The link we sent them expires on <%= @transfer.expires_at.to_date.to_fs(:long) %>.</p>
+  <p>If this wasn't you or the email address is wrong, cancel the transfer from your Library.</p>
+  <p><%= link_to "Go to Library", library_url, class: "button primary" %></p>
+</div>

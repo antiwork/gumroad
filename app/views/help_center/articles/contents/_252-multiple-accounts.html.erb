@@ -25,7 +25,19 @@
   <p><b>Unfortunately, the answer is no. </b></p>
   <p>Everything needs to be created from scratch due to technical limitations, sorry.</p>
   <h3 id="Combining-purchases--ckcP">Transferring purchases</h3>
-  <p>While we aren't able to "merge" or "combine" accounts, technically speaking, we can transfer all of your purchases to one email address.</p>
+  <% if Feature.active?(LibraryTransfer::FEATURE) %>
+    <p>You can move your purchases to another Gumroad account yourself, whether it's your own or someone else's:</p>
+    <ol>
+      <li>Log in to the account that has the purchases and open your <%= link_to "Library", library_url %>.</li>
+      <li>Open the three-dots menu on a product and choose "Transfer".</li>
+      <li>Enter the other account's email address, and choose this product or everything in your Library.</li>
+      <li>Open the email we send to that address, log in with it, and accept.</li>
+    </ol>
+    <p>Memberships move too. They renew on the new owner's card, and we stop charging yours.</p>
+    <p>If you can't log in to the account that has the purchases, we can move them for you.</p>
+  <% else %>
+    <p>While we aren't able to "merge" or "combine" accounts, technically speaking, we can transfer all of your purchases to one email address.</p>
+  <% end %>
   <p>Click the "Contact Us" button below and provide: </p>
   <ul>
     <li>All the email addresses associated with your purchases</li>

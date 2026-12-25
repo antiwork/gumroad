@@ -931,6 +931,10 @@ Rails.application.routes.draw do
     patch "/library/purchase/:id/archive", to: "library#archive", as: :library_archive
     patch "/library/purchase/:id/unarchive", to: "library#unarchive", as: :library_unarchive
     patch "/library/purchase/:id/delete", to: "library#delete", as: :library_delete
+    post "/library/transfers", to: "library/transfers#create", as: :library_transfers
+    delete "/library/transfers", to: "library/transfers#destroy"
+    get "/library/transfers/:token", to: "library/transfers#show", as: :library_transfer
+    post "/library/transfers/:token/accept", to: "library/transfers#accept", as: :accept_library_transfer
 
     # customers
     get "/customers/sales", controller: "customers", action: "customers_paged", format: "json", as: :sales_paged

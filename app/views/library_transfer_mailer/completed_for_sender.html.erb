@@ -1,0 +1,11 @@
+<%= header_section(@subject) %>
+<div>
+  <p><%= @recipient_email %> accepted your transfer. <%= @product_name ? "#{@product_name} is" : "Your products are" %> now in their Library and no longer in yours.</p>
+  <% if @includes_membership %>
+    <p>We won't charge your card for transferred memberships again.</p>
+  <% end %>
+  <% if @skipped_names.any? %>
+    <p>We couldn't transfer these, so they're still in your Library:</p>
+    <%= render "library_transfer_mailer/skipped_products" %>
+  <% end %>
+</div>

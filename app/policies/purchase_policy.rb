@@ -18,4 +18,8 @@ class PurchasePolicy < ApplicationPolicy
   def delete?
     index?
   end
+
+  def transfer?
+    index?
+  end
 end
