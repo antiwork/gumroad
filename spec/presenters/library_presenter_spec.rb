@@ -18,6 +18,51 @@ describe LibraryPresenter do
     library_props(**params)[:results]
   end
 
+  describe "#bulk_download_files" do
+    let(:product) { create(:product_with_pdf_file) }
+    let!(:purchase) { create(:purchase, purchaser: buyer, link: product) }
+    let!(:url_redirect) { purchase.create_url_redirect! }
+
+    def download
+      described_class.new(buyer).bulk_download_files([purchase.external_id])
+    end
+
+    it "lists one link per file" do
+      expect(download[:files].size).to eq(product.alive_product_files.count)
+      expect(download[:skipped]).to eq([])
+    end
+
+    it "returns nothing for a purchase that no longer grants access" do
+      purchase.update!(is_access_revoked: true)
+
+      expect(download).to eq(files: [], skipped: [])
+    end
+
+    it "skips an expired rental" do
+      allow_any_instance_of(UrlRedirect).to receive(:rental_expired?).and_return(true)
+
+      expect(download).to eq(files: [], skipped: [product.name])
+    end
+
+    it "skips a membership that no longer grants access" do
+      membership = create(:membership_product, block_access_after_membership_cancellation: true)
+      membership.product_files << create(:product_file)
+      member_purchase = create(:membership_purchase, link: membership, purchaser: buyer)
+      member_purchase.create_url_redirect!
+      member_purchase.subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
+
+      expect(described_class.new(buyer).bulk_download_files([member_purchase.external_id]))
+        .to eq(files: [], skipped: [membership.name])
+    end
+
+    it "asks for a PDF stamp and skips a file that is not stamped yet" do
+      product.product_files.alive.each { _1.update!(pdf_stamp_enabled: true) }
+
+      expect(PdfStampingService).to receive(:enqueue_buyer_download_stamp!).with(purchase.id)
+      expect(download).to eq(files: [], skipped: [product.name])
+    end
+  end
+
   describe "#library_props" do
     let(:product_details) do
       {

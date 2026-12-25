@@ -107,6 +107,33 @@ class LibraryPresenter
     }
   end
 
+  # The per-file links behind the Library's "Download" action for selected cards. Each link is the
+  # one the product's own download page uses, so access checks and download tracking happen there.
+  # The browser follows them in hidden frames where a refusal is invisible, so anything that
+  # would be refused is reported in `skipped` instead.
+  def bulk_download_files(external_ids)
+    purchases = logged_in_user.purchases.visible_in_library
+      .by_external_ids(external_ids)
+      .includes(:url_redirect, :subscription, :link)
+      .to_a
+    replacement_redirects = replacement_redirects_for(purchases)
+
+    files = []
+    skipped = []
+    purchases.each do |purchase|
+      redirect = purchase.stripe_refunded ? replacement_redirects[purchase.id] : purchase.url_redirect
+      downloadable = redirect && bulk_download_allowed?(redirect) ? redirect.alive_product_files.select { redirect.is_file_downloadable?(_1) } : []
+      unstamped, ready = downloadable.partition { _1.must_be_pdf_stamped? && redirect.missing_stamped_pdf?(_1) }
+      PdfStampingService.enqueue_buyer_download_stamp!(redirect.purchase_id) if unstamped.any?
+      skipped << purchase.link.name if ready.empty? || unstamped.any?
+      ready.each do |file|
+        files << { url: url_redirect_download_product_files_path(redirect.token, product_file_ids: [file.external_id]) }
+      end
+    end
+
+    { files:, skipped: }
+  end
+
   # The post-checkout redirect lands on the library with `purchase_id` params that can point at
   # any page (or at a bundle row that renders as its members), so the receipt alert and
   # third-party analytics get their own lookup instead of searching the paged results.
@@ -489,6 +516,15 @@ class LibraryPresenter
 
       product.alive_third_party_analytics.any? { |a| a.location == "receipt" || a.location == "all" } ||
         universal_analytics_user_ids.include?(product.user_id)
+    end
+
+    # The refusals in UrlRedirectsController#check_permissions that the visible_in_library scope
+    # doesn't already rule out.
+    def bulk_download_allowed?(redirect)
+      return false if redirect.rental_expired?
+
+      subscription = redirect.purchase.subscription
+      subscription.blank? || subscription.grant_access_to_product?
     end
 
     def library_download_location(purchase, replacement_redirects)
