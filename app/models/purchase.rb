@@ -3615,6 +3615,13 @@ class Purchase < ApplicationRecord
     # the posts onto them returns the same rows, with the same values, in
     # milliseconds. STRAIGHT_JOIN from `installments` does not help: it pins
     # the same fan-out as the driving table.
+    #
+    # The derived table has to stay unmerged: MySQL 8.4 has `derived_merge=on`
+    # and merges the (purchase, installment) pair subquery back into the outer
+    # query, which puts `installments` as the driving table again and walks
+    # every recipient row of every candidate post. `NO_MERGE(email_infos)`
+    # keeps the buyer's rows materialized as the small side, and the plan then
+    # starts from them.
     # A post mutated between the two queries — unpublished, flipped to
     # profile-only, or deleted — drops out here (its `installments` join
     # matches nothing) rather than reaching the sort with a stale
@@ -3627,6 +3634,7 @@ class Purchase < ApplicationRecord
       Installment.seller_posts_with_sent_emails
                  .where(installments: { id: candidate_emailed_seller_post_ids })
                  .from(emailed_email_info_pairs, :email_infos)
+                 .optimizer_hints("NO_MERGE(email_infos)")
                  .joins("INNER JOIN installments ON installments.id = email_infos.installment_id")
                  .select("installments.*, email_infos.sent_at, email_infos.delivered_at, email_infos.opened_at")
                  .to_a
