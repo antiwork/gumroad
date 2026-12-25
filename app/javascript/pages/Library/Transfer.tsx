@@ -68,7 +68,7 @@ const Notice = ({ status }: { status: Exclude<Props["status"], "ready"> }) => {
       return (
         <TransferLayout
           title="This transfer is no longer available."
-          description="It expired, was cancelled or was already accepted. Ask the sender for a new one."
+          description="It expired, was cancelled or was already accepted. If you don't see the products in your Library, ask the sender for a new transfer."
         >
           <LibraryButton />
         </TransferLayout>
