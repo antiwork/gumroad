@@ -15,6 +15,11 @@ class SaveUpsellService
   def perform
     @upsell = existing_upsell || seller.upsells.build
 
+    unless valid_upsell_variants_shape?
+      upsell.errors.add(:base, "upsell_variants must be an array of variant mappings.")
+      return upsell
+    end
+
     # On a persisted upsell, HABTM assignments and mark_deleted! write
     # immediately — before save runs the validations — so a failed save must
     # roll those writes back too.
@@ -76,6 +81,14 @@ class SaveUpsellService
           upsell.build_offer_code(user: seller, products: [upsell.product], **offer_code)
         end
       end
+    end
+
+    # A JSON object (or any non-list value) for upsell_variants must be rejected,
+    # not iterated: iterating a Hash/Parameters yields [key, value] pairs, so
+    # `upsell_variant[:selected_variant_id]` raises TypeError (500).
+    def valid_upsell_variants_shape?
+      variants = upsell_params[:upsell_variants]
+      variants.blank? || variants.is_a?(Array)
     end
 
     def create_upsell_variants
