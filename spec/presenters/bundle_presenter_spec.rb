@@ -104,6 +104,13 @@ describe BundlePresenter do
       expect(props[:currency_type]).to eq(bundle.price_currency_type)
     end
 
+    it "tells the preview to hide item strikethroughs only when the seller has the flag" do
+      expect(described_class.new(bundle:).edit_product_props[:bundle]).not_to have_key(:hide_bundle_item_strikethrough)
+
+      Feature.activate_user(:hide_bundle_item_strikethrough, bundle.user)
+      expect(described_class.new(bundle:).edit_product_props[:bundle][:hide_bundle_item_strikethrough]).to eq(true)
+    end
+
     it "lists the files the bundle itself still carries, so the editor can remove them" do
       file = create(
         :product_file,

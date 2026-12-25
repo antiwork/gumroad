@@ -712,6 +712,14 @@ describe ProductPresenter::ProductProps do
         )
       end
 
+      it "hides the strikethrough on included items only when the seller has the flag" do
+        props = -> { described_class.new(product: bundle).props(seller_custom_domain_url: nil, request:, pundit_user: nil)[:product] }
+        expect(props.call).not_to have_key(:hide_bundle_item_strikethrough)
+
+        Feature.activate_user(:hide_bundle_item_strikethrough, seller)
+        expect(props.call[:hide_bundle_item_strikethrough]).to eq(true)
+      end
+
       it "shows only the bundle's own reviews in its ratings prop" do
         first_bundled_product = bundle.bundle_products.in_order.first.product
         second_bundled_product = bundle.bundle_products.in_order.second.product
