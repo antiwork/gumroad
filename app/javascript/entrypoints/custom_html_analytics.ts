@@ -43,7 +43,8 @@ type ProfileProps = SharedProps & {
 //
 // For a product landing page, that keeps the same analytics event names:
 //   - "viewed" on load (GA page_view + view_item, Facebook/TikTok ViewContent)
-//   - "iwantthis" on buy click (GA add_to_cart, Facebook InitiateCheckout)
+//   - "iwantthis" on buy click (GA add_to_cart, Facebook InitiateCheckout,
+//     plus AddToCart when enabled for the seller)
 // begin_checkout and purchase are intentionally NOT fired here: the buy button
 // navigates to the standard /checkout (which fires begin_checkout) and then the
 // receipt page (which fires purchase), so firing them here would double-count.

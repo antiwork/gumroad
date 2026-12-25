@@ -15,6 +15,7 @@ type FacebookProductAnalyticsEvent = Exclude<
   BeginCheckoutEvent | BuyerCurrencyDisplayViewedEvent
 >;
 
+// InitiateCheckout fires on the buy click, so begin_checkout is excluded to avoid sending it twice.
 const FacebookEvents: Record<Exclude<GumroadEvents, "begin_checkout" | "buyer_currency_display_viewed">, string> = {
   viewed: "ViewContent",
   iwantthis: "InitiateCheckout",

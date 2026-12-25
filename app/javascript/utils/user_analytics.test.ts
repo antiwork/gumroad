@@ -68,3 +68,25 @@ describe("trackProductEvent begin_checkout routing", () => {
     expect(tiktokTrack).toHaveBeenCalledWith(expect.anything(), event);
   });
 });
+
+describe("startTrackingForSeller Meta AddToCart switch", () => {
+  const event = { action: "iwantthis" as const, permalink: "demo", product_name: "Demo" };
+
+  beforeEach(() => {
+    facebookTrack.mockReset();
+  });
+
+  it("passes the switch to the Facebook pixel when the seller has it on", () => {
+    startTrackingForSeller("seller-add-to-cart-on", { ...analytics, facebook_add_to_cart: true });
+    trackProductEvent("seller-add-to-cart-on", event);
+
+    expect(facebookTrack).toHaveBeenCalledWith(expect.objectContaining({ facebookAddToCart: true }), event);
+  });
+
+  it("leaves the switch off when the server omits it", () => {
+    startTrackingForSeller("seller-add-to-cart-off", analytics);
+    trackProductEvent("seller-add-to-cart-off", event);
+
+    expect(facebookTrack).toHaveBeenCalledWith(expect.objectContaining({ facebookAddToCart: false }), event);
+  });
+});
