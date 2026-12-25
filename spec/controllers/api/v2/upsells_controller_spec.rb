@@ -241,6 +241,18 @@ describe Api::V2::UpsellsController do
         expect(response.parsed_body["message"]).to eq("Calls cannot be offered as upsells.")
       end
 
+      it "returns an error instead of a server error when upsell_variants is an object" do
+        params = @params.merge(upsell_variants: { "0" => { selected_variant_id: @product.alive_variants.first.external_id, offered_variant_id: @product.alive_variants.second.external_id } })
+
+        expect do
+          post @action, params:, as: :json
+        end.not_to change { @user.upsells.count }
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["success"]).to eq(false)
+        expect(response.parsed_body["message"]).to eq("upsell_variants must be an array of variant mappings.")
+      end
+
       it "returns an error when the product does not exist" do
         post @action, params: @params.merge(product_id: "nonexistent", upsell_variants: []), as: :json
         expect(response.parsed_body["success"]).to eq(false)
@@ -390,6 +402,18 @@ describe Api::V2::UpsellsController do
         expect(offer_code.reload.products).to eq([@product])
         expect(offer_code.amount_cents).to eq(100)
         expect(@upsell.reload.product).to eq(@product)
+      end
+
+      it "returns an error instead of a server error when upsell_variants is an object on update" do
+        upsell = create(:upsell, seller: @user, product: @product, name: "Versioned", cross_sell: false)
+        create(:upsell_variant, upsell:, selected_variant: @product.alive_variants.first, offered_variant: @product.alive_variants.second)
+
+        put @action, params: @params.merge(id: upsell.external_id, upsell_variants: { "0" => { selected_variant_id: @product.alive_variants.second.external_id, offered_variant_id: @product.alive_variants.first.external_id } }), as: :json
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["success"]).to eq(false)
+        expect(response.parsed_body["message"]).to eq("upsell_variants must be an array of variant mappings.")
+        expect(upsell.reload.upsell_variants.alive.map(&:selected_variant)).to eq([@product.alive_variants.first])
       end
 
       it "cannot update another seller's upsell" do

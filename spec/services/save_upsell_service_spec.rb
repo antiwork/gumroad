@@ -100,6 +100,19 @@ describe SaveUpsellService do
       expect(upsell).not_to be_persisted
       expect(upsell.errors.full_messages).to include("The offered variant must belong to the offered product.")
     end
+    it "returns an error instead of crashing when upsell_variants is an object" do
+      upsell = described_class.new(
+        seller:,
+        params: params(
+          name: "Upgrade",
+          product_id: product.external_id,
+          upsell_variants: { "0" => { selected_variant_id: product.alive_variants.first.external_id, offered_variant_id: product.alive_variants.second.external_id } },
+        )
+      ).perform
+
+      expect(upsell).not_to be_persisted
+      expect(upsell.errors.full_messages).to include("upsell_variants must be an array of variant mappings.")
+    end
   end
 
   describe "updating an upsell" do
@@ -171,6 +184,24 @@ describe SaveUpsellService do
 
       expect(upsell.errors).to be_present
       expect(upsell.reload.name).to eq("Original")
+    end
+
+    it "returns an error instead of crashing when upsell_variants is an object" do
+      first = product.alive_variants.first
+      second = product.alive_variants.second
+      create(:upsell_variant, upsell:, selected_variant: first, offered_variant: second)
+
+      described_class.new(
+        seller:,
+        params: params(
+          product_id: product.external_id,
+          upsell_variants: { "0" => { selected_variant_id: second.external_id, offered_variant_id: first.external_id } },
+        ),
+        upsell:
+      ).perform
+
+      expect(upsell.errors.full_messages).to include("upsell_variants must be an array of variant mappings.")
+      expect(upsell.reload.upsell_variants.alive.map(&:selected_variant)).to eq([first])
     end
   end
 end
