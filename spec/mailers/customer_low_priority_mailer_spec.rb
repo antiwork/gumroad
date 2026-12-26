@@ -282,6 +282,20 @@ describe CustomerLowPriorityMailer do
       expect(mail.body.encoded).not_to include "plus taxes"
     end
 
+    it "shows what the member pays now, not the first month's discounted price" do
+      offer_code = create(:percentage_offer_code, products: [purchase.link], amount_percentage: 50, duration_in_billing_cycles: 1)
+      purchase.update!(offer_code:, displayed_price_cents: 2_50)
+      purchase.create_purchase_offer_code_discount!(
+        offer_code:, offer_code_amount: 50, offer_code_is_percent: true,
+        pre_discount_minimum_price_cents: 5_00, duration_in_billing_cycles: 1
+      )
+
+      mail = CustomerLowPriorityMailer.subscription_price_change_notification(subscription_id: subscription.id, new_price: 9_99)
+
+      expect(mail.body.encoded).to include "$5 a month"
+      expect(mail.body.encoded).not_to include "$2.50"
+    end
+
     it "shows both prices in the display currency without converting them again" do
       purchase.update!(displayed_price_currency_type: "twd", displayed_price_cents: 297_00, rate_converted_to_usd: "31.555814")
 

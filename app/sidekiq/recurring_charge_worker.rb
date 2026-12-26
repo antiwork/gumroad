@@ -93,24 +93,34 @@ class RecurringChargeWorker
               subscription.link.prices.is_buy.find_by(recurrence: latest_applicable_plan_change.recurrence) # use live price if exists, else deleted price
             tier, quantity, amount = renewal_terms(subscription, latest_applicable_plan_change)
 
-            ActiveRecord::Base.transaction do
-              subscription.update_current_plan!(
-                new_variants: [tier],
-                new_price:,
-                new_quantity: quantity,
-                perceived_price_cents: amount,
-                is_applying_plan_change: true,
-              )
-              latest_applicable_plan_change.update!(applied: true)
-              subscription.reload
+            skip_preparing_for_charge = false
+            begin
+              ActiveRecord::Base.transaction do
+                subscription.update_current_plan!(
+                  new_variants: [tier],
+                  new_price:,
+                  new_quantity: quantity,
+                  perceived_price_cents: amount,
+                  is_applying_plan_change: true,
+                  skip_preparing_for_charge:,
+                )
+                latest_applicable_plan_change.update!(applied: true)
+                subscription.reload
 
-              mandate_reauthorization_required = check_mandate_terms_after_plan_change &&
-                subscription.indian_card_mandate_terms != mandate_terms_before_plan_change &&
-                !subscription.indian_card_setup_intent_terms_match?(stored_mandate_setup_intent)
-              if mandate_reauthorization_required
-                subscription.require_indian_card_mandate_reauthorization!(clear_existing_mandate: true)
+                mandate_reauthorization_required = check_mandate_terms_after_plan_change &&
+                  subscription.indian_card_mandate_terms != mandate_terms_before_plan_change &&
+                  !subscription.indian_card_setup_intent_terms_match?(stored_mandate_setup_intent)
+                if mandate_reauthorization_required
+                  subscription.require_indian_card_mandate_reauthorization!(clear_existing_mandate: true)
+                end
+                plan_changes.map(&:mark_deleted!)
               end
-              plan_changes.map(&:mark_deleted!)
+            rescue Subscription::UpdateFailed
+              subscription.reload
+              raise if skip_preparing_for_charge || !apply_without_card?(subscription, latest_applicable_plan_change)
+              # A missing or unreachable card must not block the plan. The charge below handles the card.
+              skip_preparing_for_charge = true
+              retry
             end
           rescue Subscription::UpdateFailed => e
             Rails.logger.info("RecurringChargeWorker#perform(#{subscription_id}) failed: #{e.class} (#{e.message})")
@@ -193,6 +203,13 @@ class RecurringChargeWorker
 
     def money_returned?(charge)
       charge.try(:refunded) || charge.try(:disputed)
+    end
+
+    # If the charge then fails, a longer period would look paid until it ends, and an Indian card
+    # would have lost its mandate. Try those again on the next run instead.
+    def apply_without_card?(subscription, change)
+      card = subscription.credit_card_to_charge
+      card.nil? || (change.recurrence == subscription.recurrence && !card.requires_mandate?)
     end
 
     def renewal_terms(subscription, change)
