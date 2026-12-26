@@ -153,8 +153,7 @@ const PayPalConnectSection = ({
             {paypalConnect.needs_dispute_permission ? (
               <Alert role="status" variant="info">
                 <strong>Let Gumroad respond to PayPal disputes for you.</strong> Reconnect the same PayPal account and
-                allow Gumroad to update disputes. You don't need to disconnect first. When a buyer opens a dispute,
-                we'll send PayPal the evidence for you. PayPal decides the outcome.{" "}
+                allow Gumroad to update disputes. You don't need to disconnect first.{" "}
                 <a href={Routes.connect_paypal_path({ referer: Routes.checkout_form_path() })}>Reconnect PayPal</a>
               </Alert>
             ) : null}
