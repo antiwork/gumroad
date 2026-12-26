@@ -1044,6 +1044,35 @@ describe Payment do
     end
   end
 
+  describe "sales list queries" do
+    let(:user) { create(:user) }
+    let(:product) { create(:product, user: user) }
+    let(:balance) { create(:balance, user: user) }
+    let(:other_balance) { create(:balance, user: user) }
+    let(:payment) { create(:payment, user: user, balances: [balance, other_balance], payout_period_end_date: 3.days.ago) }
+
+    it "keeps the balance ids as a subquery on payments_balances instead of a literal IN list" do
+      %i[successful_sales refunded_sales disputed_sales].each do |method|
+        sql = payment.public_send(method).to_sql
+
+        expect(sql).to include("SELECT `balances`.`id` FROM `balances` INNER JOIN `payments_balances` ON `balances`.`id` = `payments_balances`.`balance_id` WHERE `payments_balances`.`payment_id` = #{payment.id}")
+        expect(sql).not_to match(/ IN \(\d+/)
+        expect(sql).not_to include("DISTINCT")
+      end
+    end
+
+    it "returns each sale once across several balances of the payment" do
+      sale_on_first = create(:purchase, seller: user, link: product, purchase_success_balance: balance)
+      sale_on_second = create(:purchase, seller: user, link: product, purchase_success_balance: other_balance)
+      sale_outside = create(:purchase, seller: user, link: product)
+
+      sales = payment.successful_sales
+
+      expect(sales).to contain_exactly(sale_on_first, sale_on_second)
+      expect(sales).not_to include(sale_outside)
+    end
+  end
+
   describe "#as_json" do
     before do
       allow(ObfuscateIds).to receive(:encrypt).and_return("mocked_external_id")
