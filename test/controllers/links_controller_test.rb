@@ -674,6 +674,28 @@ class LinksControllerSellerAreaTest < ActionController::TestCase
     assert_equal "Sorry, the price entered is too large.", flash[:alert]
   end
 
+  test "POST create redirects with an error instead of raising when subscription_duration is not a valid duration" do
+    Rails.cache.clear
+
+    assert_no_difference -> { @seller.links.count } do
+      post :create, params: { link: { price_cents: 100, name: "test link", is_recurring_billing: true, subscription_duration: "year" } }
+    end
+
+    assert_redirected_to new_product_path
+    assert_equal "Invalid subscription duration 'year'. Valid values: monthly, yearly, quarterly, biannually, every_two_years.", flash[:alert]
+  end
+
+  test "POST create redirects with an error instead of raising when free_trial_duration_unit is not a valid unit" do
+    Rails.cache.clear
+
+    assert_no_difference -> { @seller.links.count } do
+      post :create, params: { link: { price_cents: 100, name: "test link", is_recurring_billing: true, subscription_duration: "monthly", free_trial_duration_unit: "week/one week" } }
+    end
+
+    assert_redirected_to new_product_path
+    assert_equal "Invalid free trial duration unit 'week/one week'. Valid values: week, month.", flash[:alert]
+  end
+
   test "POST create ignores is_in_preorder_state param" do
     Rails.cache.clear
     post :create, params: { link: { price_cents: 100, name: "preorder", is_in_preorder_state: true, release_at: 1.year.from_now.iso8601 } }
