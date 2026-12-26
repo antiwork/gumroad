@@ -18,6 +18,7 @@ describe Checkout::FormPresenter do
             user: {
               display_offer_code_field: false,
               recommendation_type: User::RecommendationType::OWN_PRODUCTS,
+              recommend_free_products: nil,
               tipping_enabled: false,
               ach_payments_enabled: false,
               gifting_disabled: false,
@@ -60,6 +61,17 @@ describe Checkout::FormPresenter do
 
       it "returns a 0% Gumroad fee with no fee items" do
         expect(presenter.form_props[:connect_account_fee_info]).to eq(summary: "You pay a 0% Gumroad fee on all sales.", items: [])
+      end
+    end
+
+    context "when the seller can rank free products at checkout" do
+      before { Feature.activate_user(:checkout_free_product_ranking, seller) }
+
+      it "returns the saved choice, off by default" do
+        expect(presenter.form_props[:user][:recommend_free_products]).to eq(false)
+
+        seller.update!(recommend_free_products: true)
+        expect(presenter.form_props[:user][:recommend_free_products]).to eq(true)
       end
     end
 

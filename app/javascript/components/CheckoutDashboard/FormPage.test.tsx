@@ -25,7 +25,11 @@ vi.mock("@inertiajs/react", () => ({
 
 vi.mock("$app/components/Checkout/PaymentForm", () => ({ PaymentForm: () => null }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
-vi.mock("$app/utils/user_analytics", () => ({ trackUserProductAction: vi.fn(), startTrackingForSeller: vi.fn() }));
+vi.mock("$app/utils/user_analytics", () => ({
+  trackUserProductAction: vi.fn(),
+  startTrackingForSeller: vi.fn(),
+  trackBuyerCurrencyDisplayView: vi.fn(),
+}));
 vi.mock("$app/components/Product/Thumbnail", () => ({ Thumbnail: () => null }));
 vi.mock("$app/components/useIsAboveBreakpoint", () => ({ useIsAboveBreakpoint: () => true }));
 vi.mock("$app/components/useOriginalLocation", () => ({
@@ -41,6 +45,7 @@ const props = (giftingDisabled: boolean, user: Partial<FormPageProps["user"]> = 
   user: {
     display_offer_code_field: false,
     recommendation_type: "no_recommendations",
+    recommend_free_products: null,
     tipping_enabled: false,
     ach_payments_enabled: false,
     gifting_disabled: giftingDisabled,
@@ -110,6 +115,35 @@ describe("FormPage payment method switches", () => {
 
     expect(switchFor(/offer stripe link at checkout/iu)).toHaveProperty("checked", false);
     expect(switchFor(/show paypal's debit or credit card button/iu)).toHaveProperty("checked", false);
+  });
+});
+
+describe("FormPage free product ranking", () => {
+  afterEach(cleanup);
+
+  const name = /rank my free products alongside paid ones/iu;
+
+  it("shows the saved choice and lets the seller change it", () => {
+    render(<FormPage {...props(false, { recommendation_type: "own_products", recommend_free_products: false })} />);
+
+    expect(screen.getByRole("switch", { name })).toHaveProperty("checked", false);
+    fireEvent.click(screen.getByRole("switch", { name }));
+    expect(screen.getByRole("switch", { name })).toHaveProperty("checked", true);
+  });
+
+  it("hides the switch while recommendations are off and keeps the choice", () => {
+    render(<FormPage {...props(false, { recommendation_type: "own_products", recommend_free_products: true })} />);
+
+    fireEvent.click(screen.getByLabelText("Don't recommend any products"));
+    expect(screen.queryByRole("switch", { name })).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("Recommend my products"));
+    expect(screen.getByRole("switch", { name })).toHaveProperty("checked", true);
+  });
+
+  it("hides the switch when the server does not offer it", () => {
+    render(<FormPage {...props(false, { recommendation_type: "own_products" })} />);
+    expect(screen.queryByRole("switch", { name })).toBeNull();
   });
 });
 

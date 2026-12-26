@@ -18,6 +18,8 @@ class Checkout::FormPresenter
       user: {
         display_offer_code_field: seller.display_offer_code_field?,
         recommendation_type: seller.recommendation_type,
+        # nil hides the switch
+        recommend_free_products: Feature.active?(:checkout_free_product_ranking, seller) ? seller.recommend_free_products : nil,
         tipping_enabled: seller.tipping_enabled?,
         ach_payments_enabled: seller.ach_payments_enabled?,
         gifting_disabled: seller.gifting_disabled?,
