@@ -13,6 +13,14 @@ describe CreatorAnalytics::Pagination do
       expect(Current.analytics_pagination_deadline).to be_nil
     end
 
+    it "lifts the page's search limit for the block only, because this deadline bounds the walk" do
+      WebSearchLimits.start
+
+      described_class.within_budget { expect(WebSearchLimits.active?).to eq(false) }
+
+      expect(WebSearchLimits.active?).to eq(true)
+    end
+
     it "clears the deadline when the block raises" do
       expect { described_class.within_budget { raise "boom" } }.to raise_error("boom")
 

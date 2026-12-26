@@ -843,6 +843,16 @@ describe CheckoutController, type: :controller, inertia: true do
         expect(inertia.props.deep_symbolize_keys[:recommended_products]).to eq([])
       end
 
+      it "returns empty array when search is too slow" do
+        allow(RecommendedProducts::CheckoutService).to receive(:fetch_for_cart).and_raise(WebSearchLimits::BudgetExceeded)
+
+        get :show, params: { cart_product_ids: [cart_product.external_id], on_discover_page: "false", limit: "5" }, session: { recommender_model_name: }
+
+        expect(response).to be_successful
+        expect(inertia.component).to eq("Checkout/Show")
+        expect(inertia.props.deep_symbolize_keys[:recommended_products]).to eq([])
+      end
+
       describe "recommendation experiments" do
         let(:experiment) { RecommendedProducts::CheckoutExperiment }
         let(:fetch_params) { { cart_product_ids: [cart_product.external_id], on_discover_page: "false", limit: "5" } }
