@@ -184,6 +184,21 @@ describe Api::Mobile::UrlRedirectsController do
       end
     end
 
+    it "does not stream a bundle's included product when the bundle's installment plan failed" do
+      bundle_purchase = create(:installment_plan_purchase, link: create(:product, :bundle, :with_installment_plan))
+      bundle_purchase.create_artifacts_and_send_receipt!
+      bundle_purchase.subscription.unsubscribe_and_fail!
+
+      get :stream, params: {
+        token: bundle_purchase.product_purchases.first.url_redirect.token,
+        product_file_id: file_1.external_id,
+        mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN,
+        format: :json
+      }
+
+      expect(response.parsed_body).to eq({ success: false, message: "Could not find url redirect" }.as_json)
+    end
+
     it "does not stream content for an inactive membership" do
       purchase = create(:membership_purchase)
       purchase.link.update!(block_access_after_membership_cancellation: true)

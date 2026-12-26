@@ -19,6 +19,8 @@ class Integrations::DiscordIntegrationService < Integrations::BaseIntegrationSer
           else
             ContactingCreatorMailer.unremovable_discord_member(discord_user_id, integration.server_name, purchase.id).deliver_later(queue: "critical")
           end
+        rescue Discordrb::Errors::UnknownMember
+          purchase.live_purchase_integrations.find_by(integration:).mark_deleted!
         rescue Discordrb::Errors::UnknownServer => e
           Rails.logger.info("DiscordIntegrationService: Purchase id #{purchase.id} is being deactivated for a deleted Discord server. Discord server id #{integration.server_id} and Discord user id #{discord_user_id}. Proceeding to mark the PurchaseIntegration as deleted. Error: #{e.class} => #{e.message}")
           purchase.live_purchase_integrations.find_by(integration:).mark_deleted!

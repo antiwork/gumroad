@@ -1844,6 +1844,59 @@ describe UrlRedirect do
         expect(url_redirect.access_ended?).to eq(true)
       end
 
+      context "for a product included in a bundle" do
+        let(:buyer) { create(:user) }
+        let(:bundle) { create(:product, :bundle, :with_installment_plan) }
+        let(:bundle_purchase) { create(:installment_plan_purchase, link: bundle, purchaser: buyer, email: buyer.email) }
+        let(:plan) { bundle_purchase.subscription }
+
+        before { bundle_purchase.create_artifacts_and_send_receipt! }
+
+        def included_access_ended = Purchase.find(bundle_purchase.id).product_purchases.map { _1.url_redirect.access_ended? }.uniq
+
+        it "follows the bundle's installment plan when it fails and when it restarts" do
+          expect(included_access_ended).to eq([false])
+          plan.unsubscribe_and_fail!
+          expect(included_access_ended).to eq([true])
+          plan.resubscribe!
+          expect(included_access_ended).to eq([false])
+        end
+
+        it "leaves the files out of the mobile JSON only while the plan is failed" do
+          json = -> { Purchase.find(bundle_purchase.id).product_purchases.first.url_redirect.product_json_data }
+          expect(json.call).to have_key(:file_data)
+          plan.unsubscribe_and_fail!
+          expect(json.call).not_to have_key(:file_data)
+          plan.resubscribe!
+          expect(json.call).to have_key(:file_data)
+        end
+
+        it "stays false for good once the plan is paid in full" do
+          create_list(:purchase, plan.remaining_charges_count, link: bundle, subscription: plan, purchaser: buyer)
+          plan.end_subscription!
+          expect(included_access_ended).to eq([false])
+        end
+
+        it "stays false when a plan paid in full is cancelled before it ends" do
+          create_list(:purchase, plan.remaining_charges_count, link: bundle, subscription: plan, purchaser: buyer)
+          plan.cancel_effective_immediately!
+          expect(included_access_ended).to eq([false])
+        end
+
+        it "leaves a separate purchase of the same product open when the plan fails" do
+          separate = create(:purchase, link: bundle.bundle_products.first.product, purchaser: buyer, email: buyer.email)
+          separate.create_url_redirect!
+          plan.unsubscribe_and_fail!
+          expect(separate.url_redirect.access_ended?).to eq(false)
+        end
+
+        it "is false for a bundle bought outright" do
+          outright = create(:purchase, link: bundle)
+          outright.create_artifacts_and_send_receipt!
+          expect(outright.product_purchases.map { _1.url_redirect.access_ended? }).to eq([false, false])
+        end
+      end
+
       it "is false with no purchase" do
         expect(create(:url_redirect, link: product, purchase: nil).access_ended?).to eq(false)
       end

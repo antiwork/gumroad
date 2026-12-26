@@ -50,4 +50,32 @@ describe DeactivateIntegrationsWorker do
 
     described_class.new.perform(purchase.id)
   end
+
+  describe "a product included in a bundle sold in installments" do
+    let(:bundle_purchase) { create(:installment_plan_purchase, link: create(:product, :bundle, :with_installment_plan)) }
+    let(:plan) { bundle_purchase.subscription }
+    let(:included) { bundle_purchase.product_purchases.first }
+    let(:deactivated) { [] }
+
+    before do
+      bundle_purchase.create_artifacts_and_send_receipt!
+      create(:discord_purchase_integration, purchase: included)
+      allow_any_instance_of(Integrations::DiscordIntegrationService).to receive(:deactivate) { |_, purchase| deactivated << purchase }
+    end
+
+    it "is deactivated when the plan fails" do
+      plan.unsubscribe_and_fail!
+      described_class.new.perform(bundle_purchase.id)
+
+      expect(deactivated).to eq([bundle_purchase, included])
+    end
+
+    it "is kept when the plan ends paid in full" do
+      create_list(:purchase, plan.remaining_charges_count, link: bundle_purchase.link, subscription: plan)
+      plan.end_subscription!
+      described_class.new.perform(bundle_purchase.id)
+
+      expect(deactivated).not_to include(included)
+    end
+  end
 end

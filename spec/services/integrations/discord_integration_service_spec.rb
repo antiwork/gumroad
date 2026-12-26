@@ -284,6 +284,16 @@ describe Integrations::DiscordIntegrationService do
         end.to raise_error(Discordrb::Errors::NoPermission)
       end
 
+      it "marks the purchase integration as deleted when the buyer already left the server" do
+        discord_purchase_integration = create(:discord_purchase_integration, integration:, discord_user_id: user_id)
+
+        expect_any_instance_of(DiscordApi).to receive(:remove_member).with(server_id, user_id).and_raise(Discordrb::Errors::UnknownMember, "unknown member")
+
+        Integrations::DiscordIntegrationService.new.deactivate(discord_purchase_integration.purchase)
+
+        expect(discord_purchase_integration.reload.deleted?).to eq(true)
+      end
+
       it "marks the purchase integration as deleted when the Discord server is deleted" do
         discord_purchase_integration = create(:discord_purchase_integration, integration:, discord_user_id: user_id)
 
