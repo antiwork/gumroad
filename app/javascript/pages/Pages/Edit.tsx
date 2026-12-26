@@ -376,15 +376,17 @@ export default function PagesEdit() {
             : previewPath
               ? previewChrome(
                   // The real page document, sized to its content. The endpoint renders
-                  // sanitized rich text — no seller scripts can run (the sandbox has no
-                  // allow-scripts) — and `allow-same-origin` keeps the same-origin
-                  // document readable so the frame can be measured.
+                  // sanitized rich text under a policy that runs no seller scripts;
+                  // `allow-scripts` is for the embedded players, which inherit this sandbox.
+                  // `allow-same-origin` keeps the same-origin document readable so the
+                  // frame can be measured.
+                  // eslint-disable-next-line react/iframe-missing-sandbox -- the preview response blocks seller scripts
                   <iframe
                     ref={richTextFrameRef}
                     title="Page preview"
                     key={previewVersion}
                     src={`${previewPath}?v=${previewVersion}`}
-                    sandbox="allow-same-origin"
+                    sandbox="allow-scripts allow-same-origin"
                     onLoad={sizeRichTextPreview}
                     className="w-full bg-white"
                   />,
