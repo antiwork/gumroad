@@ -395,13 +395,18 @@ module Charge::Disputable
   def create_dispute_evidence_if_needed!
     return dispute.dispute_evidence if dispute.dispute_evidence.present?
     return unless disputed?
-    return unless eligible_for_dispute_evidence?
+    return unless eligible_for_dispute_evidence? || gumroad_responds_to_paypal_dispute?
 
     DisputeEvidence.create_from_dispute!(dispute)
   end
 
   def eligible_for_dispute_evidence?
     charge_processor == StripeChargeProcessor.charge_processor_id
+  end
+
+  # Reads the live case from PayPal, so ask only when about to open the seller's evidence window.
+  def gumroad_responds_to_paypal_dispute?
+    charge_processor == PaypalChargeProcessor.charge_processor_id && PaypalDisputeCase.new(dispute).can_respond?
   end
 
   def fight_chargeback
@@ -437,8 +442,8 @@ module Charge::Disputable
       # All three shapes are reachable on a re-delivery, because losing the claim above does not
       # stop this path: CreateMissingDisputeEvidenceJob may have opened this window hours earlier
       # and backdated it past its own end, or had the evidence answered and submitted before the
-      # re-delivery arrived. A dispute with no evidence surface at all (PayPal) still gets the
-      # plain notice, as it always has.
+      # re-delivery arrived. A dispute with no evidence row (PayPal, when the seller
+      # answers it there) still gets the plain notice, as it always has.
       #
       # Read the columns rather than #reload: claim_seller_contacted_window! writes through
       # update_all and leaves this object stale, and reloading it here would reset the attachment

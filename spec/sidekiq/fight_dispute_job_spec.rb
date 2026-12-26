@@ -362,6 +362,50 @@ describe FightDisputeJob do
       end
     end
 
+    context "when the dispute is in the seller's PayPal account" do
+      before do
+        dispute.purchase.update_columns(charge_processor_id: PaypalChargeProcessor.charge_processor_id)
+        dispute.update_columns(charge_processor_id: PaypalChargeProcessor.charge_processor_id)
+        dispute_evidence.update!(seller_contacted_at: 73.hours.ago)
+      end
+
+      it "sends the response through PayPal, however small the sale" do
+        dispute.purchase.update_columns(total_transaction_cents: 1_00)
+        expect_any_instance_of(PaypalDisputeCase).to receive(:submit!).with(dispute_evidence)
+
+        described_class.new.perform(dispute.id)
+
+        expect(dispute_evidence.reload.resolution).to eq(DisputeEvidence::RESOLUTION_SUBMITTED)
+      end
+
+      it "tells the seller to respond when PayPal does not accept ours" do
+        allow_any_instance_of(PaypalDisputeCase).to receive(:submit!).and_raise(PaypalDisputeCase::NotAcceptedError, "PayPal refused the response (403).")
+
+        expect { described_class.new.perform(dispute.id) }
+          .to have_enqueued_mail(ContactingCreatorMailer, :paypal_dispute_response_not_sent).with(dispute.id)
+
+        expect(dispute_evidence.reload.resolution).to eq(DisputeEvidence::RESOLUTION_REJECTED)
+        expect(dispute_evidence.error_message).to eq("PayPal refused the response (403).")
+      end
+
+      it "sends no email when the seller has nothing left to do" do
+        error = PaypalDisputeCase::NotAcceptedError.new("Closed.", seller_must_respond: false)
+        allow_any_instance_of(PaypalDisputeCase).to receive(:submit!).and_raise(error)
+
+        expect { described_class.new.perform(dispute.id) }.not_to have_enqueued_mail(ContactingCreatorMailer, :paypal_dispute_response_not_sent)
+
+        expect(dispute_evidence.reload).to be_resolved
+      end
+
+      it "leaves the evidence open when PayPal is unavailable" do
+        allow_any_instance_of(PaypalDisputeCase).to receive(:submit!).and_raise(ChargeProcessorUnavailableError)
+
+        expect { described_class.new.perform(dispute.id) }.to raise_error(ChargeProcessorUnavailableError)
+
+        expect(dispute_evidence.reload).not_to be_resolved
+      end
+    end
+
     context "when the processor raises any other invalid request" do
       before do
         dispute_evidence.update_as_not_seller_contacted!

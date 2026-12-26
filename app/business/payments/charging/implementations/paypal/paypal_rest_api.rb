@@ -157,6 +157,18 @@ class PaypalRestApi
     execute_request
   end
 
+  # Answers a dispute that waits for the seller. `files` are open File objects whose names the
+  # evidence entries list under `documents`.
+  def provide_dispute_evidence(dispute_id:, merchant_account:, evidences:, files:)
+    @request = new_request(path: "/v1/customer/disputes/#{dispute_id}/provide-evidence", verb: "POST")
+    @request.headers["Content-Type"] = "multipart/form-data"
+    @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(merchant_account.charge_processor_merchant_id)
+    @request.body = { "input" => PayPalHttp::FormPart.new({ evidences: }, { "Content-Type": "application/json" }) }
+    files.each.with_index(1) { |file, i| @request.body["file#{i}"] = file }
+    # The body carries the buyer's details and the seller's statement, which do not belong in the log.
+    execute_request(log_body: false)
+  end
+
   private
     def purchase_unit(purchase_unit_info)
       currency = purchase_unit_info[:currency]
@@ -238,8 +250,8 @@ class PaypalRestApi
       response
     end
 
-    def execute_request
-      Rails.logger.info "Making PayPal request:: #{LogRedactor.redact(@request)}"
+    def execute_request(log_body: true)
+      Rails.logger.info "Making PayPal request:: #{log_body ? LogRedactor.redact(@request) : "#{@request.verb} #{@request.path}"}"
       @paypal_client.execute(@request)
     rescue PayPalHttp::HttpError => e
       Rails.logger.error "PayPal request failed:: Status code: #{e.status_code}, Result: #{e.result.inspect}"

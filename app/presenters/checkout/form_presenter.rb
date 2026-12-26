@@ -3,8 +3,6 @@
 class Checkout::FormPresenter
   include CheckoutDashboardHelper
 
-  DISPUTE_UPDATE_SCOPE = "https://uri.paypal.com/services/disputes/update-seller"
-
   attr_reader :pundit_user
 
   def initialize(pundit_user:)
@@ -86,14 +84,8 @@ class Checkout::FormPresenter
     # True only when PayPal returns Gumroad's grant and the grant lacks the permission. An answer
     # without a readable grant says nothing about it, so the seller is not asked to reconnect.
     def dispute_update_permission_missing?(details)
-      return false unless details.is_a?(Hash)
-
-      grants = Array.wrap(details["oauth_integrations"]).grep(Hash)
-                    .flat_map { |integration| Array.wrap(integration["oauth_third_party"]).grep(Hash) }
-                    .select { |grant| grant["partner_client_id"] == PAYPAL_PARTNER_CLIENT_ID }
-      scopes = grants.flat_map { |grant| Array.wrap(grant["scopes"]) }
-
-      scopes.any? && scopes.exclude?(DISPUTE_UPDATE_SCOPE)
+      scopes = PaypalDisputeCase.granted_scopes(details)
+      scopes.any? && scopes.exclude?(PaypalDisputeCase::UPDATE_SCOPE)
     end
 
     def connect_account_fee_info

@@ -4,10 +4,11 @@
 # holds and the seller cannot see: when the buyer opened the download page and downloaded
 # each disputed item.
 #
+# This covers disputes the seller answers in PayPal. One that Gumroad answers for the seller has a
+# dispute_evidence row, and PaypalDisputeCase sends the same record inside that response.
+#
 # PayPal decides what we may do on a case. The job reads the live dispute first and only
-# writes when PayPal lists `provide_supporting_info` for our partner credential; on a case
-# waiting for a seller response (`accept_claim`/`make_offer`/`escalate` only) it does nothing,
-# and the seller keeps handling that case in their PayPal account.
+# writes when PayPal lists `provide_supporting_info` for our partner credential.
 #
 # PayPal accepts one note per call and the note cannot be withdrawn, so a Redis claim keeps
 # a re-delivered webhook or a Sidekiq retry from posting the same note twice.
@@ -19,7 +20,7 @@ class SubmitPaypalDisputeEvidenceJob
   # Minutes, not seconds: a PayPal outage or rate-limit window outlasts Sidekiq's default backoff.
   sidekiq_retry_in { |count| 5.minutes.to_i * (count + 1) }
 
-  FEATURE_FLAG = :submit_paypal_dispute_evidence
+  FEATURE_FLAG = PaypalDisputeCase::FEATURE_FLAG
   ACTION_REL = "provide_supporting_info"
   CLAIM_TTL = 120.days.to_i
   IN_FLIGHT_CLAIM_TTL = 15.minutes.to_i
@@ -50,6 +51,7 @@ class SubmitPaypalDisputeEvidenceJob
     return unless dispute.charge_processor_id == PaypalChargeProcessor.charge_processor_id
     return if dispute.charge_processor_dispute_id.blank?
     return if dispute.won_at.present? || dispute.lost_at.present?
+    return if dispute.dispute_evidence.present?
 
     purchases = dispute.purchases.compact
     merchant_account = purchases.first&.merchant_account
@@ -132,7 +134,7 @@ class SubmitPaypalDisputeEvidenceJob
   # Returns nil when no disputed item was ever opened: a note that says "never downloaded"
   # would only help the buyer, so that case is left to the seller. Orders with no recorded
   # access are left out of the note rather than described as unopened.
-  def self.evidence_notes(purchases)
+  def self.evidence_notes(purchases, max_length: MAX_NOTES_LENGTH)
     sections = purchases.filter_map do |purchase|
       access = access_events(access_purchases(purchase))
       next if access.first.empty?
@@ -141,19 +143,19 @@ class SubmitPaypalDisputeEvidenceJob
     end
     return nil if sections.empty?
 
-    fit_to_budget(sections)
+    fit_to_budget(sections, max_length:)
   end
 
-  # Builds the note within MAX_NOTES_LENGTH. Entries are already proof-first per purchase
+  # Builds the note within max_length. Entries are already proof-first per purchase
   # (downloads/reads before page opens), so trimming drops the tail of each purchase's list
   # in turn and says how many entries were left out. Every accessed purchase keeps its first
   # proof entry; returns nil rather than send a note that would carry no proof for one of them.
-  def self.fit_to_budget(sections)
+  def self.fit_to_budget(sections, max_length:)
     keep = sections.map { |_, (accesses, _)| accesses.size }
     floor = Array.new(sections.size, 1)
     loop do
       note = render_note(sections, keep)
-      return note if note.length <= MAX_NOTES_LENGTH
+      return note if note.length <= max_length
 
       trimmable = keep.each_index.select { |i| keep[i] > floor[i] }
       return nil if trimmable.empty?
