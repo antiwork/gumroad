@@ -62,6 +62,16 @@ class FightDisputeJob
     else
       dispute_evidence.update_as_resolved!(resolution: DisputeEvidence::RESOLUTION_SUBMITTED)
     end
+  rescue PaypalDisputeCase::NotAcceptedError => e
+    # We told the seller we would respond, so they hear at once that they have to. Same order as above:
+    # a failed resolution leaves no email for the retry to repeat.
+    DisputeEvidence.transaction do
+      dispute_evidence.update_as_resolved!(
+        resolution: DisputeEvidence::RESOLUTION_REJECTED,
+        error_message: e.message.truncate(255)
+      )
+      ContactingCreatorMailer.paypal_dispute_response_not_sent(dispute.id).deliver_later if e.seller_must_respond?
+    end
   rescue ChargeProcessorInvalidRequestError => e
     if rejected?(e.message)
       dispute_evidence.update_as_resolved!(

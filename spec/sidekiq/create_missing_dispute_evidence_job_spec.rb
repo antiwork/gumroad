@@ -588,8 +588,8 @@ describe CreateMissingDisputeEvidenceJob do
       let!(:dispute) { create(:dispute_formalized, purchase:) }
 
       before do
-        # PayPal disputes have no evidence surface at all, so having no record is the correct
-        # state for them rather than a gap to fill.
+        # The seller has not let us respond to PayPal disputes, so having no record is the correct
+        # state rather than a gap to fill.
         purchase.update!(charge_processor_id: PaypalChargeProcessor.charge_processor_id)
       end
 
@@ -600,6 +600,24 @@ describe CreateMissingDisputeEvidenceJob do
         expect do
           described_class.new.perform
         end.not_to change { DisputeEvidence.count }
+      end
+    end
+
+    context "when the seller let us respond while a PayPal dispute was open" do
+      let!(:purchase) { charged_back_purchase }
+      let!(:dispute) { create(:dispute_formalized, purchase:, charge_processor_id: PaypalChargeProcessor.charge_processor_id) }
+
+      before do
+        purchase.update!(charge_processor_id: PaypalChargeProcessor.charge_processor_id)
+        allow_any_instance_of(PaypalDisputeCase).to receive(:can_respond?).and_return(true)
+      end
+
+      it "opens the seller's window and reports no failure" do
+        expect(ErrorNotifier).not_to receive(:notify)
+
+        expect { described_class.new.perform }.to have_enqueued_mail(ContactingCreatorMailer, :chargeback_notice).with(dispute.id)
+
+        expect(dispute.reload.dispute_evidence.seller_contacted_at).to be_within(1.minute).of(Time.current)
       end
     end
 

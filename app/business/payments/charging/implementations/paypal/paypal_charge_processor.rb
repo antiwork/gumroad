@@ -894,6 +894,11 @@ class PaypalChargeProcessor
     raise ChargeProcessorUnavailableError, e
   end
 
+  def fight_chargeback(_charge_id, dispute_evidence, merchant_account: nil)
+    PaypalDisputeCase.new(dispute_evidence.dispute).submit!(dispute_evidence)
+    []
+  end
+
   def holder_of_funds(_merchant_account)
     HolderOfFunds::GUMROAD
   end

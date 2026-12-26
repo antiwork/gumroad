@@ -48,4 +48,37 @@ describe PaypalRestApi do
       api_object.provide_dispute_supporting_info(dispute_id: "PP-R-HDH-1", merchant_account:, notes: "Downloaded at 19:35:53 UTC")
     end
   end
+
+  describe "#provide_dispute_evidence" do
+    it "sends the evidence and its files, and keeps the body out of the log" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "response.pdf")
+        File.binwrite(path, "%PDF-1.4\n\xFF\xFE".b)
+        file = File.open(path)
+        evidences = [{ evidence_type: "OTHER", notes: "Thanked me – twice", documents: [{ name: "response.pdf" }] }]
+        allow(Rails.logger).to receive(:info)
+
+        expect(http_client).to receive(:execute) do |request|
+          expect(request.verb).to eq("POST")
+          expect(request.path).to eq("/v1/customer/disputes/PP-R-HDH-1/provide-evidence")
+          expect(request.headers["Paypal-Auth-Assertion"]).to eq(assertion)
+
+          encoded_request = OpenStruct.new(verb: request.verb, path: request.path, body: request.body,
+                                           headers: request.headers.transform_keys(&:downcase))
+          encoded = PayPalHttp::Encoder.new.serialize_request(encoded_request).b
+          expect(encoded).to include('name="input"; filename="input.json"'.b)
+          expect(encoded).to include({ evidences: }.to_json.b)
+          expect(encoded).to include("name=\"file1\"; filename=\"response.pdf\"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.4\n\xFF\xFE".b)
+          OpenStruct.new(status_code: 200, result: OpenStruct.new)
+        end
+
+        api_object.provide_dispute_evidence(dispute_id: "PP-R-HDH-1", merchant_account:, evidences:, files: [file])
+
+        expect(Rails.logger).to have_received(:info).with("Making PayPal request:: POST /v1/customer/disputes/PP-R-HDH-1/provide-evidence")
+        expect(Rails.logger).not_to have_received(:info).with(a_string_including("Thanked me"))
+      ensure
+        file&.close
+      end
+    end
+  end
 end

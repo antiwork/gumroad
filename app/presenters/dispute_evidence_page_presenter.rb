@@ -30,7 +30,7 @@ class DisputeEvidencePagePresenter
 
     def dispute_evidence_props
       {
-        dispute_reason: dispute_evidence.dispute.reason,
+        dispute_reason: dispute_evidence.dispute.normalized_reason,
         customer_email: dispute_evidence.customer_email,
         purchased_at: dispute_evidence.purchased_at,
         duration_left_to_submit_evidence_formatted:,

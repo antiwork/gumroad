@@ -5,15 +5,39 @@
       A customer of yours (<%= @disputable.customer_email %>) has disputed their purchase of <%= @disputable.multiple_purchases? ? "the following items" : @disputable.purchase_for_dispute_evidence.link.name %> for <%= @disputable.formatted_disputed_amount %>.
     </p>
     <%= render("disputed_products", disputable: @disputable) %>
-    <p>
-      The dispute is handled in your PayPal account, so please respond to it there.<% if Feature.active?(:submit_paypal_dispute_evidence) %> Where PayPal lets us add information to the case, we'll send PayPal our delivery record for this order (when the customer opened the download page and downloaded each file).<% end %> If PayPal asks you for proof of delivery, reply to this email and we'll send you that record to attach.
-    </p>
-    <p>
-      You can go <%= link_to "here", "https://www.paypal.com/us/webapps/mpp/security/resolve-disputes" %> for more information or reach out to PayPal's support team for further assistance.
-    </p>
-    <p>
-      If you win the dispute, you'll be notified by us and the amount will be released back to your PayPal account by PayPal.
-    </p>
+    <% if @gumroad_responds %>
+      <% if @dispute_reason_copy %>
+        <p>
+          Reason given for the dispute: <%= @dispute_reason_copy %>.
+        </p>
+      <% end %>
+      <% if @dispute_evidence_content %>
+        <%= @dispute_evidence_content %>
+      <% else %>
+        <p>
+          We will respond to this dispute for you.
+        </p>
+      <% end %>
+      <p>
+        We send PayPal the receipt, your refund policy, and the download records, plus any statement or files you add. You do not need to respond in PayPal. If you do, PayPal may not accept our response.
+      </p>
+      <p>
+        If you want to refund the buyer instead, do it in your PayPal account. We never accept a claim, issue a refund or offer money for you.
+      </p>
+      <p>
+        PayPal decides the outcome. If you win, we will email you and PayPal will release the money to your PayPal account.
+      </p>
+    <% else %>
+      <p>
+        The dispute is handled in your PayPal account, so please respond to it there. If PayPal asks you for proof of delivery, reply to this email and we'll send you a record of when the customer opened the download page and downloaded each file.
+      </p>
+      <p>
+        You can go <%= link_to "here", "https://www.paypal.com/us/webapps/mpp/security/resolve-disputes" %> for more information or reach out to PayPal's support team for further assistance.
+      </p>
+      <p>
+        If you win the dispute, you'll be notified by us and the amount will be released back to your PayPal account by PayPal.
+      </p>
+    <% end %>
   <% else %>
     <p>
       A customer of yours (<%= @disputable.customer_email %>) has disputed their purchase of <%= @disputable.multiple_purchases? ? "the following items" : @disputable.purchase_for_dispute_evidence.link.name %><%= @disputed_amounts_copy %>

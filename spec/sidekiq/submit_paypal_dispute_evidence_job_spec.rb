@@ -50,6 +50,13 @@ describe SubmitPaypalDisputeEvidenceJob do
     described_class.new.perform(dispute.id)
   end
 
+  it "leaves a dispute Gumroad answers for the seller to that response" do
+    create(:dispute_evidence, dispute:)
+    expect(api).not_to receive(:fetch_dispute)
+
+    described_class.new.perform(dispute.id)
+  end
+
   it "does nothing when PayPal does not offer the action" do
     allow(api).to receive(:fetch_dispute).and_return(not_offered)
     expect(api).not_to receive(:provide_dispute_supporting_info)
@@ -65,6 +72,17 @@ describe SubmitPaypalDisputeEvidenceJob do
     described_class.new.perform(dispute.id)
     described_class.new.perform(dispute.id)
     expect(api).to have_received(:provide_dispute_supporting_info).twice
+  end
+
+  it "skips without an error report and releases the claim when the seller has not granted dispute updates" do
+    allow(api).to receive(:fetch_dispute).and_return(offered)
+    allow(api).to receive(:provide_dispute_supporting_info).and_return(OpenStruct.new(status_code: 403, result: {}))
+    expect(ErrorNotifier).not_to receive(:notify)
+
+    described_class.new.perform(dispute.id)
+
+    expect(api).to have_received(:provide_dispute_supporting_info).once
+    expect($redis.get(described_class.claim_key(dispute.id))).to be_nil
   end
 
   it "does nothing when the buyer never opened the order" do

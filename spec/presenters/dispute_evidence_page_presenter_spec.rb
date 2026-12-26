@@ -86,6 +86,12 @@ describe DisputeEvidencePagePresenter do
       )
     end
 
+    it "shows a PayPal reason in the words the page knows" do
+      dispute_evidence.dispute.update!(reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED")
+
+      expect(presenter.props[:dispute_evidence][:dispute_reason]).to eq(Dispute::REASON_PRODUCT_NOT_RECEIVED)
+    end
+
     it "does not flag a dispute at the contest minimum as below it" do
       dispute = create(:dispute_formalized, purchase: create(:purchase, link: create(:product, price_cents: FightDisputeJob::MINIMUM_CONTESTED_AMOUNT_CENTS)),
                                             processor_amount_cents: FightDisputeJob::MINIMUM_CONTESTED_AMOUNT_CENTS, processor_currency: Currency::USD)
