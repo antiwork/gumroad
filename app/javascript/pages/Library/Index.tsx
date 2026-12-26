@@ -1,4 +1,12 @@
-import { Archive, DotsHorizontalRounded, FileCode, Image as ImageIcon, Search, Trash } from "@boxicons/react";
+import {
+  Archive,
+  ArrowLeftRight,
+  DotsHorizontalRounded,
+  FileCode,
+  Image as ImageIcon,
+  Search,
+  Trash,
+} from "@boxicons/react";
 import { router, usePage } from "@inertiajs/react";
 import * as React from "react";
 
@@ -19,6 +27,8 @@ import { startZipDownload, ZipDownloadTray } from "$app/components/Download/ZipD
 import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { BulkDownloadBar } from "$app/components/Library/BulkDownload";
 import { Layout } from "$app/components/Library/Layout";
+import { PendingTransferAlert } from "$app/components/Library/PendingTransferAlert";
+import { TransferModal, type PendingTransfer } from "$app/components/Library/TransferModal";
 import { Modal } from "$app/components/Modal";
 import { useRegisterPageSearch } from "$app/components/PageSearch";
 import { Pagination } from "$app/components/Pagination";
@@ -109,19 +119,30 @@ const PreviewGallery = ({ name, images }: { name: string; images: AssetPreview[]
   );
 };
 
+const productNameWithVariants = ({ product, purchase }: Result) =>
+  purchase.variants ? `${product.name} - ${purchase.variants}` : product.name;
+
 export const Card = ({
   result,
+  canTransfer,
   onArchive,
   onDelete,
+  onTransfer,
   selection,
 }: {
   result: Result;
+  canTransfer: boolean;
   onArchive: () => void;
   onDelete: (confirm?: boolean) => void;
+  onTransfer: (returnFocusTo: HTMLElement | null) => void;
   selection?: { selected: boolean; onToggle: () => void } | undefined;
 }) => {
   const { product, purchase } = result;
   const [isPopoverOpen, setIsPopoverOpen] = React.useState(false);
+  const menuTriggerRef = React.useRef<HTMLButtonElement>(null);
+  const openingTransferRef = React.useRef(false);
+  // These ids stand for a subscription with no Library purchase behind it, so there is nothing to move.
+  const isTransferable = canTransfer && !purchase.id.startsWith("subscription:");
 
   const toggleArchived = asyncVoid(async () => {
     const data = { purchase_id: result.purchase.id, is_archived: !result.purchase.is_archived };
@@ -136,7 +157,7 @@ export const Card = ({
     }
   });
 
-  const name = purchase.variants ? `${product.name} - ${purchase.variants}` : product.name;
+  const name = productNameWithVariants(result);
 
   return (
     <ProductCard>
@@ -191,22 +212,49 @@ export const Card = ({
             />
           ) : null}
         </div>
-        {purchase.subscription ? null : (
+        {purchase.subscription && !isTransferable ? null : (
           <div className="p-4">
             <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
-              <PopoverTrigger aria-label="Open product action menu" className="relative">
+              <PopoverTrigger ref={menuTriggerRef} aria-label="Open product action menu" className="relative">
                 <DotsHorizontalRounded className="size-5" />
               </PopoverTrigger>
-              <PopoverContent className="border-0 p-0 shadow-none" usePortal>
+              <PopoverContent
+                className="border-0 p-0 shadow-none"
+                usePortal
+                onCloseAutoFocus={(event) => {
+                  // The menu would pull focus back to its trigger after the transfer modal has taken it.
+                  if (openingTransferRef.current) event.preventDefault();
+                  openingTransferRef.current = false;
+                }}
+              >
                 <Menu>
-                  <MenuItem onClick={toggleArchived}>
-                    <Archive className="size-5" />
-                    {purchase.is_archived ? "Unarchive" : "Archive"}
-                  </MenuItem>
-                  <MenuItem variant="danger" onClick={() => onDelete()}>
-                    <Trash className="size-5" />
-                    Remove from library
-                  </MenuItem>
+                  {purchase.subscription ? null : (
+                    <MenuItem onClick={toggleArchived}>
+                      <Archive className="size-5" />
+                      {purchase.is_archived ? "Unarchive" : "Archive"}
+                    </MenuItem>
+                  )}
+                  {isTransferable ? (
+                    <MenuItem
+                      asChild
+                      onClick={() => {
+                        openingTransferRef.current = true;
+                        setIsPopoverOpen(false);
+                        onTransfer(menuTriggerRef.current);
+                      }}
+                    >
+                      <button type="button" className="w-full [font:inherit]">
+                        <ArrowLeftRight className="size-5" />
+                        Transfer
+                      </button>
+                    </MenuItem>
+                  ) : null}
+                  {purchase.subscription ? null : (
+                    <MenuItem variant="danger" onClick={() => onDelete()}>
+                      <Trash className="size-5" />
+                      Remove from library
+                    </MenuItem>
+                  )}
                 </Menu>
               </PopoverContent>
             </Popover>
@@ -286,6 +334,8 @@ type Props = {
   archived_count: number;
   unarchived_count: number;
   search: SearchParams;
+  can_transfer: boolean;
+  pending_transfer: PendingTransfer | null;
   purchase_analytics: Record<string, SellerAnalyticsProps>;
   receipt_purchases: {
     id: string;
@@ -309,6 +359,8 @@ export default function LibraryPage() {
     archived_count: archivedCount,
     unarchived_count: unarchivedCount,
     search,
+    can_transfer: canTransfer,
+    pending_transfer: pendingTransfer,
     purchase_analytics,
     receipt_purchases,
     bulk_download,
@@ -382,6 +434,10 @@ export default function LibraryPage() {
     activeSearch.creators.length > 0 ||
     activeSearch.bundles.length > 0;
   const [deleting, setDeleting] = React.useState<Result | null>(null);
+  const [transferring, setTransferring] = React.useState<{
+    result: Result;
+    returnFocusTo: HTMLElement | null;
+  } | null>(null);
 
   // Kept across pages and filters, so a buyer can collect products from several of them.
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(() => new Set());
@@ -480,6 +536,7 @@ export default function LibraryPage() {
   return (
     <Layout selectedTab={activeSearch.subscriptions_only ? "subscriptions" : "purchases"}>
       <section className="space-y-4 p-4 md:p-8">
+        {pendingTransfer ? <PendingTransferAlert transfer={pendingTransfer} /> : null}
         {isLibraryEmpty || showArchivedNotice ? (
           <Placeholder>
             {isLibraryEmpty ? (
@@ -726,6 +783,8 @@ export default function LibraryPage() {
                       : undefined
                   }
                   result={result}
+                  canTransfer={canTransfer}
+                  onTransfer={(returnFocusTo) => setTransferring({ result, returnFocusTo })}
                   onArchive={refreshAfterArchiveChange}
                   onDelete={(confirm = true) => (confirm ? setDeleting(result) : deletePurchase(result))}
                 />
@@ -741,6 +800,19 @@ export default function LibraryPage() {
             </ProductCardGrid>
           </div>
         </div>
+        {transferring ? (
+          <TransferModal
+            purchaseId={transferring.result.purchase.id}
+            productName={productNameWithVariants(transferring.result)}
+            pendingTransfer={pendingTransfer}
+            returnFocusTo={transferring.returnFocusTo}
+            onClose={() => setTransferring(null)}
+            onSent={() => {
+              setTransferring(null);
+              router.reload();
+            }}
+          />
+        ) : null}
         <DeleteProductModal
           deleting={deleting}
           onCancel={() => setDeleting(null)}

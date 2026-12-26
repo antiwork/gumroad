@@ -66,6 +66,23 @@ describe LibraryController, :vcr, type: :controller, inertia: true do
       let(:record) { Purchase }
     end
 
+    describe "transfers" do
+      it "hides transfers while the feature is off" do
+        get :index
+        expect(inertia.props).to include(can_transfer: false, pending_transfer: nil)
+      end
+
+      it "shows the transfer that is waiting to be accepted" do
+        Feature.activate_user(LibraryTransfer::FEATURE, user)
+        purchase = create(:purchase, purchaser: user)
+        LibraryTransfer.create!(sender: user, to_email: "new@example.com", purchase:)
+
+        get :index
+
+        expect(inertia.props).to include(can_transfer: true, pending_transfer: { to_email: "new@example.com", product_name: purchase.link.name })
+      end
+    end
+
     describe "normal products" do
       let!(:visible_purchase) { create(:purchase, purchaser: user, link: create(:product, name: "Visible Product")) }
 

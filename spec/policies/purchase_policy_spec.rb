@@ -18,7 +18,7 @@ describe PurchasePolicy do
     create(:team_membership, user: support_for_seller, seller:, role: TeamMembership::ROLE_SUPPORT)
   end
 
-  permissions :index?, :archive?, :unarchive?, :delete? do
+  permissions :index?, :archive?, :unarchive?, :delete?, :transfer? do
     it "grants access to owner" do
       seller_context = SellerContext.new(user: seller, seller:)
       expect(subject).to permit(seller_context, Purchase)

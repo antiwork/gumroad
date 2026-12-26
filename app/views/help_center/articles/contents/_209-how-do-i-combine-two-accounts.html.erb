@@ -1,6 +1,9 @@
 <div>
   <p>Oftentimes Gumroad customers get so caught up buying all the cool stuff we have on offer that they use multiple email addresses.</p>
   <p>While we aren't able to "merge" or "combine" accounts, technically speaking, we can consolidate your purchases under one email address.</p>
+  <% if Feature.active?(LibraryTransfer::FEATURE) %>
+    <p>If you can log in to each account, <a href="252-multiple-accounts#Combining-purchases--ckcP">move the purchases yourself from your Library</a>. If you can't, we can help.</p>
+  <% end %>
   <p>Just <a href="mailto:support@gumroad.com">tell us</a> all the email addresses associated with your purchases, and the one you'd like to keep as your primary Gumroad account.</p>
   <p><b>Note:</b> For security verification, you need to write to us from the email address from which you want to transfer the purchases. If you do not have access to this email or are consolidating purchases from several emails, you must provide the following details for at least three purchases from the account(s):</p>
   <ul>

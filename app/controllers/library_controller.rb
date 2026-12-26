@@ -34,6 +34,7 @@ class LibraryController < Sellers::BaseController
       purchase_analytics: purchase_analytics_props,
       receipt_purchases: presenter.receipt_purchases(tracked_purchase_external_ids),
       bulk_download: bulk_download_enabled? ? { max_purchases: MAX_BULK_DOWNLOAD_PURCHASES } : nil,
+      **transfer_props,
     )
   end
 
@@ -86,6 +87,15 @@ class LibraryController < Sellers::BaseController
       (raw_ids.is_a?(Array) ? raw_ids : Array(raw_ids))
         .select { |id| id.is_a?(String) }
         .first(MAX_TRACKED_PURCHASE_ANALYTICS)
+    end
+
+    def transfer_props
+      enabled = LibraryTransfer.enabled_for?(logged_in_user)
+      pending = LibraryTransfer.pending_for(logged_in_user) if enabled
+      {
+        can_transfer: enabled,
+        pending_transfer: pending && { to_email: pending.to_email, product_name: pending.product_name },
+      }
     end
 
     def purchase_analytics_props

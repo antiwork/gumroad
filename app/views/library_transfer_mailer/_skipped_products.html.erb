@@ -1,0 +1,7 @@
+<ul>
+  <% @skipped_names.each do |name| %>
+    <li><%= name %></li>
+  <% end %>
+</ul>
+<p>To see why, try to transfer each one on its own from your Library.</p>
+<p><%= link_to "Go to Library", library_url, class: "button primary" %></p>
