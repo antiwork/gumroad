@@ -35,7 +35,7 @@ import { PurchasePaymentMethod } from "$app/data/purchase";
 import { assert, assertDefined } from "$app/utils/assert";
 import { classNames } from "$app/utils/classNames";
 import { checkEmailForTypos as checkEmailForTyposUtil } from "$app/utils/email";
-import { IN_APP_BROWSER_NOTICE, isInAppBrowser } from "$app/utils/inAppBrowser";
+import { isInAppBrowser } from "$app/utils/inAppBrowser";
 import { asyncVoid } from "$app/utils/promise";
 
 import { Button } from "$app/components/Button";
@@ -45,6 +45,7 @@ import { useShouldInvertNativePayPalButton } from "$app/components/Checkout/chec
 import { CreditCardInput, StripeElementsProvider } from "$app/components/Checkout/CreditCardInput";
 import { CustomFields } from "$app/components/Checkout/CustomFields";
 import { resolveHeldWalletPayment, type HeldWalletPayment } from "$app/components/Checkout/heldWalletPayment";
+import { InAppBrowserNotice } from "$app/components/Checkout/InAppBrowserNotice";
 import {
   addressFields,
   canUsePaypalOneTimeOrder,
@@ -550,11 +551,8 @@ const PaymentMethodRadioRow = ({
 const useFail = () => {
   const [_, dispatch] = useState();
   return () => {
-    showAlert(
-      `Sorry, something went wrong. You were not charged.${isInAppBrowser() ? ` ${IN_APP_BROWSER_NOTICE}` : ""}`,
-      "error",
-    );
-    dispatch({ type: "cancel" });
+    showAlert("Sorry, something went wrong. You were not charged.", "error");
+    dispatch({ type: "cancel", paymentFailed: true });
   };
 };
 
@@ -964,6 +962,7 @@ const CreditCardContent = ({
           // Stripe handles inline validation and wallet-dismissal errors itself.
           if (tokenResult.stripe_error.type !== "validation_error" && tokenResult.stripe_error.message) {
             showAlert(tokenResult.stripe_error.message, "error");
+            return dispatch({ type: "cancel", paymentFailed: true });
           }
           return dispatch({ type: "cancel" });
         }
@@ -2168,10 +2167,12 @@ export const PaymentForm = ({
   notice,
   showCustomFields = true,
   borderless = false,
+  shareUrl = null,
 }: React.HTMLAttributes<HTMLDivElement> & {
   notice?: string | null;
   showCustomFields?: boolean;
   borderless?: boolean;
+  shareUrl?: string | null;
 }) => {
   const [state, dispatch] = useState();
   const loggedInUser = useLoggedInUser();
@@ -2216,6 +2217,12 @@ export const PaymentForm = ({
     invalidInput.scrollIntoView({ behavior: "smooth", block: "center" });
     invalidInput.focus({ preventScroll: true });
   }, [state.status.type, state.validationFailedCount]);
+
+  // The notice sits above the payment methods, which can be off screen from the pay button on a phone.
+  const inAppBrowserNoticeRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (state.paymentFailedCount > 0) inAppBrowserNoticeRef.current?.scrollIntoView({ block: "center" });
+  }, [state.paymentFailedCount]);
 
   React.useEffect(() => {
     if (state.status.type === "starting" && isFreePurchase) {
@@ -2264,6 +2271,11 @@ export const PaymentForm = ({
             <div className="flex grow flex-col gap-4">
               <SharedInputs />
               <h4 className="text-base sm:text-lg">Pay with</h4>
+              {state.paymentFailedCount > 0 && isInAppBrowser() ? (
+                <div ref={inAppBrowserNoticeRef}>
+                  <InAppBrowserNotice url={shareUrl} />
+                </div>
+              ) : null}
               <StripeElementsProvider>
                 <PaymentMethodsSection isTestPurchase={!!isTestPurchase} />
               </StripeElementsProvider>

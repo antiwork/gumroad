@@ -154,6 +154,8 @@ class CheckoutController < ApplicationController
         # browser the buyer pastes it into. A `cart_id` link carries the cart there (see
         # process_cart_id_param). Depends on the cart, so the cart save re-requests it.
         cart_share_url: -> { cart_share_url(cart_presenter.cart) },
+        # Set by Checkout::ReturnsController, so a failed bank redirect shows the in-app browser notice.
+        payment_failed: -> { flash[:payment_failed].present? },
         checkout: -> { checkout_presenter.checkout_props(params: checkout_params, browser_guid: cookies[:_gumroad_guid], cart: cart_presenter.cart, arrival_props: load_arrival_props.call) },
         # Depends on the cart's contents, so the page re-requests just this prop after every cart
         # edit (see the debounced cart save in pages/Checkout/Show.tsx). Kept out of `checkout` so
