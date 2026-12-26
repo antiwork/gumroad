@@ -104,6 +104,7 @@ class UrlRedirectPresenter
       call = purchase&.call
 
       receipt_purchase = purchase&.receipt_purchase
+      subscription = purchase&.access_subscription
 
       {
         terms_page_url: HomePageLinkService.terms,
@@ -139,15 +140,15 @@ class UrlRedirectPresenter
           disable_reviews_after_year: purchase.seller.disable_reviews_after_year?,
           review: review.present? ? ProductReviewPresenter.new(review).review_form_props : nil,
           review_account_name: purchase.rater_account_name,
-          membership: purchase.subscription.present? ? {
+          membership: subscription.present? ? {
             has_active_subscription: purchase.has_active_subscription?,
-            subscription_id: purchase.subscription.external_id,
-            is_subscription_ended: purchase.subscription.ended?,
-            is_installment_plan_completed: purchase.subscription.is_installment_plan? && purchase.subscription.charges_completed?,
-            is_subscription_cancelled_or_failed: purchase.subscription.cancelled_or_failed?,
-            is_alive_or_restartable: purchase.subscription.alive_or_restartable?,
-            in_free_trial: purchase.subscription.in_free_trial?,
-            is_installment_plan: purchase.subscription.is_installment_plan,
+            subscription_id: subscription.external_id,
+            is_subscription_ended: subscription.ended?,
+            is_installment_plan_completed: subscription.is_installment_plan? && subscription.charges_completed?,
+            is_subscription_cancelled_or_failed: subscription.cancelled_or_failed?,
+            is_alive_or_restartable: subscription.alive_or_restartable?,
+            in_free_trial: subscription.in_free_trial?,
+            is_installment_plan: subscription.is_installment_plan,
           } : nil,
           purchase_custom_fields: purchase.purchase_custom_fields.is_post_purchase.with_attached_files.where.not(custom_field_id: nil).map do |purchase_custom_field|
             field_data = {

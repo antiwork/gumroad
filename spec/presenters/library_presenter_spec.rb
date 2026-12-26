@@ -62,6 +62,17 @@ describe LibraryPresenter do
         .to eq(files: [], skipped: [membership.name])
     end
 
+    it "skips a bundle's included product when the bundle's installment plan failed" do
+      bundle_purchase = create(:installment_plan_purchase, link: create(:product, :bundle, :with_installment_plan), purchaser: buyer)
+      bundle_purchase.create_artifacts_and_send_receipt!
+      included = bundle_purchase.product_purchases.first
+      included.link.product_files << create(:product_file)
+      bundle_purchase.subscription.unsubscribe_and_fail!
+
+      expect(described_class.new(buyer).bulk_download_files([included.external_id]))
+        .to eq(files: [], skipped: [included.link.name])
+    end
+
     it "asks for a PDF stamp and skips a file that is not stamped yet" do
       product.product_files.alive.each { _1.update!(pdf_stamp_enabled: true) }
 

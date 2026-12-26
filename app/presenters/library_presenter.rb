@@ -114,7 +114,7 @@ class LibraryPresenter
   def bulk_download_files(external_ids)
     purchases = logged_in_user.purchases.visible_in_library
       .by_external_ids(external_ids)
-      .includes(:url_redirect, :subscription, :link)
+      .includes(:url_redirect, :subscription, :link, bundle_purchase: :subscription)
       .to_a
     replacement_redirects = replacement_redirects_for(purchases)
 
@@ -522,10 +522,7 @@ class LibraryPresenter
     # The refusals in UrlRedirectsController#check_permissions that the visible_in_library scope
     # doesn't already rule out.
     def bulk_download_allowed?(redirect)
-      return false if redirect.rental_expired?
-
-      subscription = redirect.purchase.subscription
-      subscription.blank? || subscription.grant_access_to_product?
+      !redirect.rental_expired? && redirect.purchase.subscription_grants_access?
     end
 
     def library_download_location(purchase, replacement_redirects)

@@ -20,9 +20,18 @@ class DeactivateIntegrationsWorker
                   .joins(:live_purchase_integrations)
                   .distinct
         purchases.concat(subscription_purchases)
+        purchases.concat(lapsed_bundle_product_purchases(purchase.subscription))
       end
 
       purchases.uniq(&:id)
+    end
+
+    # A plan paid in full deactivates too, and its included products stay open.
+    def lapsed_bundle_product_purchases(subscription)
+      Purchase.joins(:bundle_purchase_record, :live_purchase_integrations)
+              .where(bundle_product_purchases: { bundle_purchase_id: subscription.purchases.select(:id) })
+              .distinct
+              .reject(&:subscription_grants_access?)
     end
 
     def deactivate_integrations(purchase)

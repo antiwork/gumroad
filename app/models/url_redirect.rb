@@ -512,7 +512,7 @@ class UrlRedirect < ApplicationRecord
     purchase.stripe_refunded ||
       (purchase.chargeback_date.present? && !purchase.chargeback_reversed) ||
       purchase.is_access_revoked ||
-      (purchase.subscription.present? && !purchase.subscription.grant_access_to_product?)
+      !purchase.subscription_grants_access?
   end
 
   def signed_video_url(s3_retrievable)
@@ -522,8 +522,9 @@ class UrlRedirect < ApplicationRecord
   def product_json_data(include_product_updates: true)
     link_data = referenced_link&.as_json(mobile: true) || {}
     result = link_data.merge(url_redirect_external_id: external_id, url_redirect_token: token)
-    result[:file_data] = product_file_json_data_for_mobile unless purchase.present? && purchase.subscription.present? && !purchase.subscription.alive?
     purchase = self.purchase
+    access_lapsed = purchase && (!purchase.subscription_grants_access? || (purchase.subscription.present? && !purchase.subscription.alive?))
+    result[:file_data] = product_file_json_data_for_mobile unless access_lapsed
     if purchase
       result[:purchase_id] = purchase.external_id
       result[:purchased_at] = purchase.created_at
