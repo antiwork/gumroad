@@ -73,6 +73,18 @@ describe Checkout::FormController do
       expect(flash[:notice]).to eq("Changes saved!")
     end
 
+    it "saves the free product ranking choice only while the feature is on" do
+      put :update, params: { user: { recommend_free_products: true } }
+      expect(seller.reload.recommend_free_products).to eq(false)
+
+      Feature.activate_user(:checkout_free_product_ranking, seller)
+      put :update, params: { user: { recommend_free_products: true } }
+      expect(seller.reload.recommend_free_products).to eq(true)
+
+      put :update, params: { user: { recommend_free_products: false } }
+      expect(seller.reload.recommend_free_products).to eq(false)
+    end
+
     it "updates custom fields and deletes ones that aren't included" do
       field = create(:custom_field, seller:)
       create(:custom_field, seller:)

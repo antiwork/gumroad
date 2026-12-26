@@ -40,7 +40,7 @@ class RecommendedProducts::CheckoutService < RecommendedProducts::BaseService
   # Only the checkout row asks for paid-first ordering: it sits directly under the cart, so a free
   # product there advertises a $0 alternative at the moment of payment. Receipt emails and the
   # post-purchase "More like this" block keep the raw co-purchase ranking, where a free lead magnet
-  # is a legitimate next step.
+  # is a legitimate next step. A seller can opt their own free products out of being held back.
   def result(prefer_paid_products: false)
     recommended_products = fetch_recommended_products(for_seller_ids: affiliated_users.present? ? nil : cart_seller_ids)
     recommended_products = recommended_products.includes(:direct_affiliates) if affiliated_users.present?
@@ -73,8 +73,9 @@ class RecommendedProducts::CheckoutService < RecommendedProducts::BaseService
     end
 
     # Paid products take every slot they can, searching paid-only before free ones fill the rest.
+    # Free products of a seller who opted in rank as if they were paid.
     def fill_paid_first(product_infos)
-      paid, free = product_infos.partition { !free_product?(_1.product) }
+      paid, free = product_infos.partition { !held_back?(_1.product) }
       selected = paid.take(limit)
       considered_ids = product_infos.map { _1.product.id }
 
@@ -86,14 +87,14 @@ class RecommendedProducts::CheckoutService < RecommendedProducts::BaseService
         found = search_creator_featured(
           size:,
           exclude_ids: considered_ids,
-          min_price: PAID_MIN_PRICE
+          min_price: paid_search_min_price
         )
 
-        found_paid, found_free = found.partition { !free_product?(_1.product) }
+        found_paid, found_free = found.partition { !held_back?(_1.product) }
         selected += found_paid.take(limit - selected.length)
         free += found_free
         considered_ids += found.map { _1.product.id }
-        # A short window means nothing priced is left further down.
+        # A short window means nothing eligible is left further down.
         break if found.length < size
       end
 
@@ -118,6 +119,20 @@ class RecommendedProducts::CheckoutService < RecommendedProducts::BaseService
       options[:min_price] = min_price if min_price
       products = search_products(options)[:products].includes(ProductPresenter::ASSOCIATIONS_FOR_CARD)
       products.map { RecommendedProducts::ProductInfo.new(_1, source: RecommendedProducts::ProductInfo::CREATOR_FEATURED) }
+    end
+
+    # One search covers every seller in the cart. Dropping the price floor while any of them has not
+    # opted in would let that seller's free products crowd out paid ones.
+    def paid_search_min_price
+      PAID_MIN_PRICE unless (cart_seller_ids - free_ranking_seller_ids).empty?
+    end
+
+    def held_back?(product)
+      free_ranking_seller_ids.exclude?(product.user_id) && free_product?(product)
+    end
+
+    def free_ranking_seller_ids
+      @_free_ranking_seller_ids ||= User.where(id: cart_seller_ids).filter_map { _1.id if _1.ranks_free_products_at_checkout? }
     end
 
     # Free means the price the buyer sees on the card, discount included.

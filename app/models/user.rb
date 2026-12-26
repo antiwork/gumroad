@@ -279,6 +279,9 @@ class User < ApplicationRecord
   # Per-seller override of CreatePublicMediaService::MAX_ALIVE_MEDIA_FILES_PER_SELLER; nil = the default.
   attr_json_data_accessor :media_library_file_limit
   attr_json_data_accessor :tiktok_pixel_id
+  # Seller opt-in (checkout settings page): the seller's own free products rank alongside paid ones in
+  # the checkout recommendation row. Read it through `ranks_free_products_at_checkout?`.
+  attr_json_data_reader :recommend_free_products, default: false
   # Google Search Console's HTML-tag verification lives in json_data, not a `users` column:
   # docs/migrations.md freezes `users` against ALTER.
   attr_json_data_accessor :google_meta_tag
@@ -1775,6 +1778,14 @@ class User < ApplicationRecord
 
   def account_level_refund_policy_delayed?
     Feature.active?(:account_level_refund_policy_delayed_for_sellers, self) && Time.current <= LAST_ALLOWED_TIME_FOR_PRODUCT_LEVEL_REFUND_POLICY
+  end
+
+  def recommend_free_products=(value)
+    set_json_data_for_attr("recommend_free_products", ActiveModel::Type::Boolean.new.cast(value) || false)
+  end
+
+  def ranks_free_products_at_checkout?
+    recommend_free_products && Feature.active?(:checkout_free_product_ranking, self)
   end
 
   def account_level_refund_policy_enabled?

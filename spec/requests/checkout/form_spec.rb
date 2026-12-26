@@ -164,6 +164,24 @@ describe("Checkout form page", type: :system, js: true) do
       expect(page).to have_alert(text: "Changes saved!")
       expect(seller.reload.recommendation_type).to eq(User::RecommendationType::DIRECTLY_AFFILIATED_PRODUCTS)
     end
+
+    it "allows ranking free products alongside paid ones once the feature is on" do
+      visit checkout_form_path
+      expect(page).to have_field("Recommend my products", checked: true)
+      expect(page).to_not have_field("Rank my free products alongside paid ones")
+
+      Feature.activate_user(:checkout_free_product_ranking, seller)
+      visit checkout_form_path
+      find_field("Rank my free products alongside paid ones", checked: false).check
+      click_on "Save changes"
+      expect(page).to have_alert(text: "Changes saved!")
+      expect(seller.reload.recommend_free_products).to eq(true)
+
+      visit checkout_form_path
+      expect(page).to have_field("Rank my free products alongside paid ones", checked: true)
+      choose "Don't recommend any products"
+      expect(page).to_not have_field("Rank my free products alongside paid ones")
+    end
   end
 
   describe "tipping" do

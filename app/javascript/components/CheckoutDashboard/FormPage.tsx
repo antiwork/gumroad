@@ -44,6 +44,7 @@ type FormData = {
   user: {
     display_offer_code_field: boolean;
     recommendation_type: RecommendationType;
+    recommend_free_products: boolean | null;
     tipping_enabled: boolean;
     ach_payments_enabled: boolean;
     gifting_disabled: boolean;
@@ -60,6 +61,7 @@ export type FormPageProps = {
   user: {
     display_offer_code_field: boolean;
     recommendation_type: RecommendationType;
+    recommend_free_products: boolean | null;
     tipping_enabled: boolean;
     ach_payments_enabled: boolean;
     gifting_disabled: boolean;
@@ -79,6 +81,7 @@ const FormPage = ({
   user: {
     display_offer_code_field,
     recommendation_type,
+    recommend_free_products,
     tipping_enabled,
     ach_payments_enabled,
     gifting_disabled,
@@ -106,6 +109,7 @@ const FormPage = ({
     user: {
       display_offer_code_field,
       recommendation_type,
+      recommend_free_products,
       tipping_enabled,
       ach_payments_enabled,
       gifting_disabled,
@@ -180,6 +184,7 @@ const FormPage = ({
 
   const displayOfferCodeField = form.data.user.display_offer_code_field;
   const recommendationType = form.data.user.recommendation_type;
+  const recommendFreeProducts = form.data.user.recommend_free_products;
   const tippingEnabled = form.data.user.tipping_enabled;
   const achPaymentsEnabled = form.data.user.ach_payments_enabled;
   const giftingDisabled = form.data.user.gifting_disabled;
@@ -422,6 +427,19 @@ const FormPage = ({
                 </span>
               </Label>
             </Fieldset>
+            {recommendFreeProducts !== null && recommendationType !== "no_recommendations" ? (
+              <div className="space-y-2">
+                <Switch
+                  checked={recommendFreeProducts}
+                  onChange={(e) => updateUserData({ recommend_free_products: e.target.checked })}
+                  label="Rank my free products alongside paid ones"
+                />
+                <p className="text-muted">
+                  When off, your free products, including those discounted to $0, only fill spots that paid products
+                  leave empty.
+                </p>
+              </div>
+            ) : null}
           </section>
           <section className="space-y-4 border-b border-border p-4 md:p-8">
             <header className="flex items-center justify-between">
