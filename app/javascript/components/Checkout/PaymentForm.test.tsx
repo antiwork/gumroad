@@ -197,6 +197,7 @@ const state = (overrides: Partial<State> = {}): State => ({
   resumeSubmitAfterCheckoutPayment: false,
   validationFailedCount: 0,
   awaitingBuyerConfirmation: false,
+  paymentFailedCount: 0,
   status: { type: "input", errors: new Set() },
   recaptchaKey: null,
   recaptchaScoreBased: false,
@@ -741,7 +742,7 @@ describe("PaymentForm validation-failure feedback", () => {
     it("displays the SDK message after token creation fails and permits a fresh retry", async () => {
       const { submit, createConfirmationToken, harness, pay } = renderClientConfirm();
       pay();
-      await waitFor(() => expect(harness.actions).toContainEqual({ type: "cancel" }));
+      await waitFor(() => expect(harness.actions).toContainEqual({ type: "cancel", paymentFailed: true }));
       expect(createConfirmationToken).toHaveBeenCalledTimes(1);
       expect(showAlert).toHaveBeenCalledExactlyOnceWith(message, "error");
       expect(screen.getByRole("button", { name: "Pay" })).toHaveProperty("disabled", false);
@@ -759,6 +760,45 @@ describe("PaymentForm validation-failure feedback", () => {
       expect(submit).toHaveBeenCalledTimes(2);
       expect(createConfirmationToken).toHaveBeenCalledTimes(2);
       expect(showAlert).toHaveBeenCalledTimes(1);
+    });
+
+    describe("in-app browser notice", () => {
+      const notice = /This can happen when this page is open inside another app/u;
+      const inApp = "Mozilla/5.0 (iPhone) Instagram 300.0";
+
+      it("shows only after the payment fails, and scrolls into view on every failure", async () => {
+        vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(inApp);
+        const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+        const { pay } = renderClientConfirm();
+        expect(screen.queryByText(notice)).toBeNull();
+
+        pay();
+        expect(await screen.findByText(notice)).toBeTruthy();
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+        pay();
+        await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
+        expect(screen.getAllByText(notice)).toHaveLength(1);
+      });
+
+      it("stays hidden when Stripe refuses an incomplete form", async () => {
+        vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(inApp);
+        const { submit, harness, pay } = renderClientConfirm();
+        submit.mockResolvedValueOnce({
+          error: { type: "validation_error", code: "incomplete_number", message: "Your card number is incomplete." },
+        });
+        pay();
+        await waitFor(() => expect(harness.actions).toContainEqual({ type: "cancel" }));
+        expect(screen.queryByText(notice)).toBeNull();
+      });
+
+      it("stays hidden in a normal browser after the payment fails", async () => {
+        vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone) Safari/604.1");
+        const { harness, pay } = renderClientConfirm();
+        pay();
+        await waitFor(() => expect(harness.actions).toContainEqual({ type: "cancel", paymentFailed: true }));
+        expect(screen.queryByText(notice)).toBeNull();
+      });
     });
 
     it("requests a new quote instead of opening the wallet sheet when Pay is pressed after a failed quote", () => {

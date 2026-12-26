@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ErrorLineItemResult, SuccessfulLineItemResult } from "$app/data/purchase";
+import type { ErrorLineItemResult, LineItemResult, SuccessfulLineItemResult } from "$app/data/purchase";
 import { cast } from "$app/utils/cast";
 
 import type { CartItem } from "$app/components/Checkout/cartState";
@@ -188,7 +188,7 @@ describe("Receipt header", () => {
       enabled_integrations: {},
       ...overrides,
     });
-  const renderReceipt = (results: { item: CartItem; result: SuccessfulLineItemResult }[]) =>
+  const renderReceipt = (results: { item: CartItem; result: LineItemResult }[]) =>
     render(
       <DomainSettingsProvider value={domains}>
         <Receipt results={results} discoverUrl="https://discover.example.com" canBuyerSignUp={false} />
@@ -238,5 +238,57 @@ describe("Receipt header", () => {
     renderReceipt([{ item: item("Starter Pack"), result: succeeded({}) }]);
 
     expect(screen.getByRole("link", { name: "Generate invoice" }).getAttribute("href")).toBe("/invoice");
+  });
+
+  describe("in-app browser notice", () => {
+    const notice = /This can happen when this page is open inside another app/u;
+    const declined = failedResult({ error_message: "Your card was declined.", error_code: null });
+
+    beforeEach(() => {
+      vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone) Instagram 300.0");
+    });
+
+    it("shows once when the payment failed, however many lines failed", () => {
+      renderReceipt([
+        { item: item("Starter Pack"), result: declined },
+        { item: item("Pro Course"), result: declined },
+      ]);
+
+      expect(screen.getAllByText(notice)).toHaveLength(1);
+    });
+
+    it.each(["card_declined_insufficient_funds", "requires_authentication", "2046"])(
+      "shows for the %s failure",
+      (error_code) => {
+        renderReceipt([{ item: item("Starter Pack"), result: failedResult({ error_code }) }]);
+
+        expect(screen.getByText(notice)).toBeTruthy();
+      },
+    );
+
+    it.each(["product_sold_out", "offer_code_invalid", "blocked_ip_address"])(
+      "stays hidden for %s, which no other browser can fix",
+      (error_code) => {
+        renderReceipt([{ item: item("Starter Pack"), result: failedResult({ error_code }) }]);
+
+        expect(screen.queryByText(notice)).toBeNull();
+      },
+    );
+
+    it("stays hidden when another line was paid", () => {
+      renderReceipt([
+        { item: item("Starter Pack"), result: succeeded({}) },
+        { item: item("Pro Course"), result: declined },
+      ]);
+
+      expect(screen.queryByText(notice)).toBeNull();
+    });
+
+    it("stays hidden in a normal browser", () => {
+      vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone) Version/17.0 Safari/604.1");
+      renderReceipt([{ item: item("Starter Pack"), result: declined }]);
+
+      expect(screen.queryByText(notice)).toBeNull();
+    });
   });
 });

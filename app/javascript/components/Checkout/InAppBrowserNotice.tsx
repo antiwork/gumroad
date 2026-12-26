@@ -1,7 +1,7 @@
 import ClipboardJS from "clipboard";
 import * as React from "react";
 
-import { IN_APP_BROWSER_NOTICE_WITH_COPY } from "$app/utils/inAppBrowser";
+import { IN_APP_BROWSER_NOTICE } from "$app/utils/inAppBrowser";
 
 import { Button } from "$app/components/Button";
 import { Alert } from "$app/components/ui/Alert";
@@ -65,7 +65,7 @@ export const InAppBrowserNotice = ({ url = null }: { url?: string | null }) => {
       <Alert variant="warning">
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="grid gap-1">
-            <p>{IN_APP_BROWSER_NOTICE_WITH_COPY}</p>
+            <p>{IN_APP_BROWSER_NOTICE}</p>
             {status === "failed" ? <p className="text-sm">Couldn't copy. Use the app's menu instead.</p> : null}
           </div>
           {/* min-w keeps the button from changing width when the label changes. */}

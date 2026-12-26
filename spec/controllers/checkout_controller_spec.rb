@@ -53,6 +53,18 @@ describe CheckoutController, type: :controller, inertia: true do
       end
     end
 
+    describe "payment_failed" do
+      it "is true on the visit after a payment return failed" do
+        get :show, flash: { payment_failed: true }
+        expect(inertia.props[:payment_failed]).to be(true)
+      end
+
+      it "is false on any other visit" do
+        get :show
+        expect(inertia.props[:payment_failed]).to be(false)
+      end
+    end
+
     describe "cart_share_url" do
       let(:browser_guid) { SecureRandom.uuid }
 
