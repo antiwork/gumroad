@@ -15,9 +15,10 @@ module CreatorAnalytics::Pagination
   # from a complete one, so a truncated walk would silently misreport the seller's analytics.
   class BudgetExceeded < StandardError; end
 
-  def self.within_budget
+  def self.within_budget(&)
     Current.analytics_pagination_deadline = monotonic_now + BUDGET_SECONDS
-    yield
+    # These walks are slow on a healthy cluster too, and this deadline already bounds them.
+    WebSearchLimits.without_limits(&)
   ensure
     Current.analytics_pagination_deadline = nil
   end

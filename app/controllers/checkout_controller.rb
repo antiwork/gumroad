@@ -336,8 +336,8 @@ class CheckoutController < ApplicationController
           ).merge(co_purchase: product_info.co_purchase?)
         end
       end
-    rescue Timeout::Error
-      Rails.logger.warn("[CheckoutController] Recommended products timed out after #{RECOMMENDED_PRODUCTS_TIMEOUT_SECONDS}s")
+    rescue Timeout::Error, Faraday::TimeoutError => e
+      Rails.logger.warn("[CheckoutController] Recommended products timed out: #{e.class}")
       []
     end
 
