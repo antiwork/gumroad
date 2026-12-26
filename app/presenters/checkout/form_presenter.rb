@@ -3,6 +3,8 @@
 class Checkout::FormPresenter
   include CheckoutDashboardHelper
 
+  DISPUTE_UPDATE_SCOPE = "https://uri.paypal.com/services/disputes/update-seller"
+
   attr_reader :pundit_user
 
   def initialize(pundit_user:)
@@ -48,6 +50,10 @@ class Checkout::FormPresenter
           payment_integration_api = PaypalIntegrationRestApi.new(seller, authorization_header: PaypalPartnerRestCredentials.new.auth_token)
           merchant_account_response = payment_integration_api.get_merchant_account_by_merchant_id(paypal_merchant_account.charge_processor_merchant_id)
           paypal_merchant_account_email = merchant_account_response.parsed_response.try(:[], "primary_email")
+          needs_dispute_permission = seller.paypal_connect_allowed? &&
+            paypal_merchant_account.charge_processor_verified? &&
+            Feature.active?(SubmitPaypalDisputeEvidenceJob::FEATURE_FLAG) &&
+            dispute_update_permission_missing?(merchant_account_response.parsed_response)
         rescue => e
           Rails.logger.error("Checkout::FormPresenter PayPal merchant account fetch failed for seller #{seller.id}: #{e.class}: #{e.message}")
           ErrorNotifier.notify(e)
@@ -73,7 +79,21 @@ class Checkout::FormPresenter
         # PayPal available while it is connected, and this copy is read before a disconnect.
         payout_setup_method: seller.can_setup_bank_payouts? && !seller.can_setup_paypal_payouts_without_paypal_connect? ? "bank_account" : "paypal_email",
         adult_content_paypal_block: seller.store_adult_paypal_block,
+        needs_dispute_permission: needs_dispute_permission || false,
       }
+    end
+
+    # True only when PayPal returns Gumroad's grant and the grant lacks the permission. An answer
+    # without a readable grant says nothing about it, so the seller is not asked to reconnect.
+    def dispute_update_permission_missing?(details)
+      return false unless details.is_a?(Hash)
+
+      grants = Array.wrap(details["oauth_integrations"]).grep(Hash)
+                    .flat_map { |integration| Array.wrap(integration["oauth_third_party"]).grep(Hash) }
+                    .select { |grant| grant["partner_client_id"] == PAYPAL_PARTNER_CLIENT_ID }
+      scopes = grants.flat_map { |grant| Array.wrap(grant["scopes"]) }
+
+      scopes.any? && scopes.exclude?(DISPUTE_UPDATE_SCOPE)
     end
 
     def connect_account_fee_info
