@@ -275,6 +275,15 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
           expect(response).to be_successful
           expect(customer_ids[response]).to match_array([purchases.first.external_id])
         end
+
+        it "keeps sales without a license when the minimum is zero" do
+          purchases.third.license.destroy!
+          index_model_records(Purchase)
+
+          get :paged, params: { page: 1, minimum_license_uses: 0 }
+          expect(response).to be_successful
+          expect(response.parsed_body["count"]).to eq(purchases.size)
+        end
       end
 
       context "when the :license_uses_sales_filter feature is inactive for the seller" do
