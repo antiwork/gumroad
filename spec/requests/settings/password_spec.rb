@@ -54,6 +54,44 @@ describe("Password Settings Scenario", type: :system, js: true) do
         end
       end
     end
+
+    it "asks for the old password once the first password is saved" do
+      visit settings_password_path
+
+      expect(page).to_not have_field("Old password")
+      fill_in("Add password", with: not_compromised_password)
+      click_on("Change password")
+
+      expect(page).to have_alert(text: "You have successfully changed your password.")
+      expect(page).to have_field("Old password", with: "")
+      expect(page).to have_field("New password", with: "")
+      expect(page).to_not have_field("Add password")
+
+      new_password = SecureRandom.hex(24)
+      fill_in("Old password", with: not_compromised_password)
+      fill_in("New password", with: new_password)
+      expect do
+        click_on("Change password")
+        expect(page).to have_field("Old password", with: "")
+      end.to change { user.reload.valid_password?(new_password) }.from(false).to(true)
+    end
+
+    it "keeps the Add password form when the first password is rejected" do
+      visit settings_password_path
+
+      fill_in("Add password", with: compromised_password)
+      vcr_turned_on do
+        VCR.use_cassette("Add Password-with a compromised password") do
+          with_real_pwned_password_check do
+            click_on("Change password")
+            expect(page).to have_alert(text: "New password has previously appeared in a data breach")
+          end
+        end
+      end
+
+      expect(page).to have_field("Add password")
+      expect(page).to_not have_field("Old password")
+    end
   end
 
   context "when not logged in using social provider" do
