@@ -62,6 +62,16 @@ describe GdprDataErasureService do
       expect(MetaConversionsSetting.where(user_id: user.id)).not_to exist
     end
 
+    it "deletes the account's former usernames" do
+      create(:product, user:)
+      user.update!(username: "johndoe")
+      user.update!(username: "johnqdoe")
+
+      described_class.new(user, performed_by: admin).perform!
+
+      expect(UsernameRedirect.count).to eq(0)
+    end
+
     it "closes a piracy report that never went out, and keeps the row" do
       report = create(:piracy_report, :awaiting_signature, seller: user)
 

@@ -195,7 +195,8 @@ export default function MainPage() {
               }
             />
             <FieldsetDescription>
-              View your profile at: <a href={`${scheme}://${subdomain}`}>{subdomain}</a>
+              View your profile at: <a href={`${scheme}://${subdomain}`}>{subdomain}</a>. If you change your username,
+              links to your old address will redirect to the new one.
             </FieldsetDescription>
           </Fieldset>
         </FormSection>
