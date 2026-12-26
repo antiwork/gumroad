@@ -154,8 +154,8 @@ const PayPalConnectSection = ({
               <Alert role="status" variant="info">
                 <strong>Optional: add download records to PayPal disputes.</strong> If a buyer disputes a sale, we can
                 show PayPal when they opened the download page and downloaded the files. To turn this on, reconnect the
-                same PayPal account without disconnecting first, and allow Gumroad to update disputes. We use that
-                permission only for this. You still handle the dispute in PayPal.{" "}
+                same PayPal account and allow Gumroad to update disputes. You don't need to disconnect first. We'll only
+                add download records. You still handle the dispute in PayPal.{" "}
                 <a href={Routes.connect_paypal_path({ referer: Routes.checkout_form_path() })}>Reconnect PayPal</a>
               </Alert>
             ) : null}
