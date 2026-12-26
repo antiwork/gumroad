@@ -307,7 +307,7 @@ class Settings::PaymentsController < Settings::BaseController
     if !current_seller.paypal_disconnect_allowed? &&
         current_seller.merchant_accounts.alive.paypal.charge_processor_verified
                       .where.not(charge_processor_merchant_id: params[:merchantIdInPayPal]).exists?
-      return redirect_to checkout_form_path, alert: "Please reconnect the same PayPal account. Your current one is being used for active subscription or preorder payments."
+      return redirect_to checkout_form_path, alert: "Your PayPal account was not changed. Active subscriptions or preorders still use it, so you can't switch to a different one. To update its permissions, reconnect the same account."
     end
 
     meta = params.slice(:merchantId, :permissionsGranted, :accountStatus, :consentStatus, :productIntentID, :isEmailConfirmed)

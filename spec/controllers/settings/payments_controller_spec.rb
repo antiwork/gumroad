@@ -3236,7 +3236,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           get :paypal_connect, params: paypal_params(paypal_merchant_reference: "A8RLJ7R5E389A")
 
           expect(response).to redirect_to(checkout_form_path)
-          expect(flash[:alert]).to include("Please reconnect the same PayPal account.")
+          expect(flash[:alert]).to include("Your PayPal account was not changed.")
           expect(seller.merchant_accounts.alive.paypal).to eq([connected])
         end
 
