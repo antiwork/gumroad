@@ -3225,6 +3225,29 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         end
       end
 
+      context "when active subscriptions use the connected PayPal account" do
+        let!(:connected) { create(:merchant_account_paypal, user: seller, charge_processor_merchant_id: "B66YJBBNCRW6L", charge_processor_verified_at: Time.current) }
+
+        before { allow_any_instance_of(User).to receive(:paypal_disconnect_allowed?).and_return(false) }
+
+        it "refuses to replace it with a different PayPal account" do
+          expect_any_instance_of(PaypalMerchantAccountManager).not_to receive(:update_merchant_account)
+
+          get :paypal_connect, params: paypal_params(paypal_merchant_reference: "A8RLJ7R5E389A")
+
+          expect(response).to redirect_to(checkout_form_path)
+          expect(flash[:alert]).to include("Please reconnect the same PayPal account.")
+          expect(seller.merchant_accounts.alive.paypal).to eq([connected])
+        end
+
+        it "lets the seller reconnect the same PayPal account" do
+          get :paypal_connect, params: paypal_params(paypal_merchant_reference: "B66YJBBNCRW6L")
+
+          expect(flash[:notice]).to eq("You have successfully connected your PayPal account with Gumroad.")
+          expect(seller.merchant_accounts.alive.paypal).to eq([connected])
+        end
+      end
+
       context "when PayPal account connection is not successful" do
         it "redirects user to payments settings path" do
           get :paypal_connect, params: paypal_params(paypal_merchant_reference: nil)
