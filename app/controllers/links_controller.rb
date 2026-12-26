@@ -95,6 +95,14 @@ class LinksController < ApplicationController
       params[:link][:quantity_enabled] = true
     end
 
+    # Assigning a value that is not in the enum's mapping raises ArgumentError
+    # from the attribute setter (inside `build` below), which nothing rescues and
+    # becomes a 500. Check the two duration enum params first and show the same
+    # error the API v2 create endpoint returns.
+    if (duration_error = invalid_duration_param_error)
+      return redirect_to new_product_path, alert: duration_error, inertia: { errors: { "link.base" => duration_error } }
+    end
+
     begin
       # Building the product and setting the price range both assign price_cents,
       # which raises Link::LinkInvalid when the price exceeds the maximum allowed.
@@ -1052,6 +1060,31 @@ class LinksController < ApplicationController
   end
 
   private
+    # subscription_duration and free_trial_duration_unit are Rails enums: their
+    # setters raise ArgumentError for a value outside the mapping, and nothing
+    # rescues that while building the Link in #create, so a crafted request 500s.
+    # Return the same message the API v2 create endpoint does instead.
+    def invalid_duration_param_error
+      link = params[:link]
+      return unless link.respond_to?(:key?)
+
+      {
+        subscription_duration: [Link.subscription_durations, "subscription duration"],
+        free_trial_duration_unit: [Link.free_trial_duration_units, "free trial duration unit"],
+      }.each do |attribute, (valid_keys, label)|
+        next unless link.key?(attribute)
+
+        value = link[attribute]
+        # Blank clears the enum column (the setter accepts it), and an enum's
+        # own key or integer value is valid too.
+        next if value.blank? || valid_keys.key?(value.to_s) || valid_keys.has_value?(value)
+
+        return "Invalid #{label} '#{value}'. Valid values: #{valid_keys.keys.join(', ')}."
+      end
+
+      nil
+    end
+
     # Publishing flips `Link#alive?`, which is one of the Discover gates, so the page-load snapshot
     # the Share tab renders goes stale the moment a publish lands: a just-published listing kept
     # saying "This product is deleted" until a reload. Send the gates the publish changed.
