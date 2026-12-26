@@ -722,7 +722,7 @@ describe ContactingCreatorMailer do
           expect(mail.body.encoded).to include "A customer of yours (#{purchase.email}) has disputed their purchase of #{purchase.link.name} for #{purchase.formatted_disputed_amount}."
           expect(mail.body.encoded).not_to include "deducted"
           expect(mail.body.encoded).not_to include "add what we deducted back"
-          expect(mail.body.encoded).to include "reply to this email and we'll send you that record to attach"
+          expect(mail.body.encoded).to include "reply to this email and we'll send you a record of when the customer opened the download page and downloaded each file"
           Feature.activate(:submit_paypal_dispute_evidence)
           expect(ContactingCreatorMailer.chargeback_notice(dispute.id).body.encoded).to_not include "send PayPal our delivery record for this order"
           expect(mail.body.encoded).not_to include "we don’t have access to your PayPal account"
@@ -998,7 +998,7 @@ describe ContactingCreatorMailer do
           charge.disputed_purchases.each do |purchase|
             expect(mail.body.encoded).to include purchase.link.name
           end
-          expect(mail.body.encoded).to include "reply to this email and we'll send you that record to attach"
+          expect(mail.body.encoded).to include "reply to this email and we'll send you a record of when the customer opened the download page and downloaded each file"
           Feature.activate(:submit_paypal_dispute_evidence)
           expect(ContactingCreatorMailer.chargeback_notice(dispute.id).body.encoded).to_not include "send PayPal our delivery record for this order"
           expect(mail.body.encoded).not_to include "we don’t have access to your PayPal account"
