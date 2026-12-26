@@ -1528,6 +1528,44 @@ describe PaypalChargeProcessor, :vcr do
       end.to raise_error(ChargeProcessorError, /platform fee does not match/)
     end
 
+    context "when PayPal's own fee leaves less than the platform fee" do
+      let(:low_price_unit_info) { { currency: "usd", total: BigDecimal("1.00"), fee: BigDecimal("0.60") } }
+
+      def low_price_capture(received: "0.46", paypal_fee: "0.54", net: "0.00", currency: "USD", payee: "PLATFORM")
+        paypal_capture_response(total: "1.00", platform_fee: received).tap do |response|
+          breakdown = response.purchase_units[0].payments.captures[0].seller_receivable_breakdown
+          breakdown.platform_fees[0].payee.merchant_id = payee
+          breakdown.platform_fees[0].amount.currency_code = currency
+          breakdown.paypal_fee = OpenStruct.new(currency_code: currency, value: paypal_fee)
+          breakdown.net_amount = OpenStruct.new(currency_code: currency, value: net)
+        end
+      end
+
+      it "accepts the capture when PayPal pays us everything that remains" do
+        allow(PaypalChargeProcessor).to receive(:capture).and_return(low_price_capture)
+        allow(PaypalCharge).to receive(:new).and_return(OpenStruct.new(processor_transaction_id: "79740133TG6557546"))
+        expect(subject).not_to receive(:refund!)
+
+        expect(subject.capture_order(order_id: "ORDER", expected_purchase_unit_info: low_price_unit_info)).to be_a(PaypalChargeIntent)
+      end
+
+      {
+        "the seller keeps money that belongs to the platform fee" => { received: "0.40", net: "0.06" },
+        "the amounts do not add up to the sale" => { received: "0.40" },
+        "the platform fee is higher than expected" => { received: "0.65", paypal_fee: "0.35" },
+        "the platform fee goes to another account" => { payee: "SOMEONEELSE" },
+        "the settlement is in another currency" => { currency: "EUR" },
+      }.each do |reason, overrides|
+        it "refunds and rejects the capture when #{reason}" do
+          allow(PaypalChargeProcessor).to receive(:capture).and_return(low_price_capture(**overrides))
+          expect(subject).to receive(:refund!)
+
+          expect { subject.capture_order(order_id: "ORDER", expected_purchase_unit_info: low_price_unit_info) }
+            .to raise_error(ChargeProcessorError, /platform fee does not match/)
+        end
+      end
+    end
+
     it "rejects a completed capture without the expected settlement fee" do
       allow(PaypalChargeProcessor).to receive(:capture).and_return(paypal_capture_response)
       expect(subject).to receive(:refund!)
