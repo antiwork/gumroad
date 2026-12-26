@@ -582,14 +582,21 @@ class Checkout::StripePaymentPresenter
         listed_lane_rates_uniform?(items)
     end
 
-    # A membership (or a cart with one) priced in the currency the buyer's IP resolves to, in the
-    # subscription ramp. Same lane gates as the direct-listed card shape, plus what the charge-time
-    # decision refuses for a listed signup: a free trial, installments, a preorder, a commission,
-    # shipping. Those carts never get here (fallback_reason_for) or keep the USD element.
+    # Only memberships, priced in the currency the buyer's IP resolves to, in the subscription ramp.
+    # A one-time product in the cart makes the charge fall back to dollars. Same lane gates as the
+    # direct-listed card shape, plus what the charge-time decision refuses for a listed signup: a
+    # free trial, installments, a preorder, a commission, shipping. Those carts never get here
+    # (fallback_reason_for) or keep the USD element.
     def direct_listed_membership_shape?(items)
-      return false unless items.any? { _1[:recurrence].present? }
+      return false unless items.all? { _1[:recurrence].present? }
       return false unless direct_listed_card_shape?(items)
       return false unless items.all? { Checkout::BuyerCurrencyEligibility.subscriptions_enabled?(_1[:seller]) }
+      seller = items.first[:seller]
+      return false unless Checkout::BuyerCurrencyEligibility.indian_card_mandate_presentment_supported?(
+        seller:,
+        merchant_account: Checkout::BuyerCurrencyEligibility.charging_merchant_account(seller),
+        currency: items.first[:product_currency]
+      )
       return false if items.any? do |item|
         item[:pay_in_installments] || item[:offers_installment_plan] ||
           item[:is_preorder] || item[:has_free_trial] || item[:is_physical] ||

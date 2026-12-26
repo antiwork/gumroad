@@ -712,7 +712,7 @@ class Purchase < ApplicationRecord
                 :discount_code, :purchaser_plugins, :is_automatic_charge, :sales_tax_country_code_election, :business_vat_id,
                 :save_shipping_address, :flow_of_funds, :prorated_discount_price_cents,
                 :original_variant_attributes, :original_price, :is_updated_original_subscription_purchase,
-                :is_applying_plan_change, :setup_intent, :charge_intent, :setup_future_charges, :skip_preparing_for_charge,
+                :is_applying_plan_change, :charge_shown_in, :setup_intent, :charge_intent, :setup_future_charges, :skip_preparing_for_charge,
                 :installment_plan, :authenticated_offer_code_buyer, :ip_location_inherited,
                 :submitted_pre_discount_price_cents, :once_per_cart_discount_allocation, :offer_code_cart_quantity,
                 :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase,
@@ -5542,7 +5542,7 @@ class Purchase < ApplicationRecord
     # Processor args for an off-session purchase whose buyer-currency price was fixed earlier.
     # UPI renewals require their stored INR terms; other rails retain the canonical-USD fallback.
     def later_charge_presentment_processor_args(off_session:)
-      return {} unless off_session
+      return {} unless off_session || charge_shown_in == :listed_currency
 
       upi_autopay = credit_card&.recurring_upi?
       indian_card_mandate_currency = if !upi_autopay && subscription&.india_card_mandate_reliability_enabled? &&
@@ -5556,6 +5556,8 @@ class Purchase < ApplicationRecord
       elsif indian_card_mandate_currency.present?
         indian_card_mandate_currency
       end
+      return {} if charge_shown_in == :usd && required_currency.blank?
+
       if upi_autopay
         if Feature.inactive?(Checkout::PaymentMethodResolver::UPI_RECURRING_SERVICING_FEATURE)
           defer_upi_recurring_renewal!("servicing flag inactive")

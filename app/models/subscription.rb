@@ -1093,6 +1093,15 @@ class Subscription < ApplicationRecord
     nil
   end
 
+  # A restart at checkout can show the listed currency on a membership that was billed in dollars.
+  def record_listed_currency_presentment!
+    currency = link.price_currency_type.to_s.downcase
+    return if current_later_charge_presentment&.presentment_currency == currency
+
+    attributes = indian_card_recovery_presentment_attributes(currency)
+    later_charge_presentments.create!(**attributes, effective_from: Time.current) if attributes.present?
+  end
+
   # The listed-currency fixing a recovery would record, or nil when there is none to record. May fetch a rate.
   def indian_card_recovery_presentment_attributes(currency)
     # Record the price the renewal will actually bill — the currently authorized renewal
@@ -1125,13 +1134,27 @@ class Subscription < ApplicationRecord
 
   def indian_card_renewal_presentment_supported?(currency)
     merchant_account = renewal_merchant_account
-    StripeChargeProcessor.indian_card_mandate_currency_supported?(currency) &&
-      StripeChargeProcessor.charge_minor_units_compatible?(currency) &&
-      Checkout::BuyerCurrencyEligibility.supported_merchant_account?(merchant_account) &&
+    return false unless StripeChargeProcessor.indian_card_mandate_currency_supported?(currency) &&
+      StripeChargeProcessor.charge_minor_units_compatible?(currency)
+
+    # The renewal charges a stored listed price without an FX quote, so only the quoted path needs dollar settlement.
+    if renews_at_stored_listed_price?(currency)
+      return Checkout::BuyerCurrencyEligibility.supported_forced_currency_charge_model?(merchant_account)
+    end
+
+    Checkout::BuyerCurrencyEligibility.supported_merchant_account?(merchant_account) &&
       Checkout::BuyerCurrencyEligibility.usd_settling_merchant_account?(
         merchant_account,
         presentment_currency: currency
       )
+  end
+
+  # Matches the listed-price test in Purchase::LaterChargePresentmentService. The stored row proves checkout charged this currency.
+  def renews_at_stored_listed_price?(currency)
+    StripeChargeProcessor.listed_amount_matches_charge_units?(currency) &&
+      link.price_currency_type.to_s.downcase == currency &&
+      original_purchase&.displayed_price_currency_type.to_s.downcase == currency &&
+      current_later_charge_presentment&.presentment_currency == currency
   end
 
   def renewal_merchant_account
