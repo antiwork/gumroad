@@ -1223,6 +1223,24 @@ describe UrlRedirectPresenter do
       )
     end
 
+    it "adds the reader controls only when the seller has the feature, and limits only while downloads are off" do
+      product = create(:product)
+      product_file = create(:readable_document, link: product, stream_only: true, copy_word_limit: 200, print_limit: "none")
+      purchase = create(:free_purchase, link: product, purchaser: create(:user))
+      url_redirect = create(:url_redirect, purchase:)
+      presenter = described_class.new(url_redirect:, logged_in_user: purchase.purchaser)
+      props = -> { presenter.read_page_props(product_file:, read_url: "https://example.com/read/test.pdf", title: "Title") }
+
+      expect(props.call.keys).not_to include(:continuous_scroll_enabled, :copy_word_limit, :print_limit)
+
+      Feature.activate_user(:pdf_reader_controls, product.user)
+      expect(props.call).to include(continuous_scroll_enabled: true, copy_word_limit: 200, print_limit: "none")
+
+      product_file.stream_only = false
+      expect(props.call).to include(continuous_scroll_enabled: true)
+      expect(props.call.keys).not_to include(:copy_word_limit, :print_limit)
+    end
+
     it "returns file_type epub for an EPUB file" do
       product = create(:product)
       product_file = create(:epub_product_file, link: product)

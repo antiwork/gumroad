@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight, SearchMinus, SearchPlus, X } from "@boxicons/rea
 import { usePage } from "@inertiajs/react";
 import type { Book, Contents, Rendition, Location as EpubLocation } from "epubjs";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import type { PDFSinglePageViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
+import type { PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import * as React from "react";
 
 import { trackMediaLocationChanged } from "$app/data/media_location";
@@ -16,6 +16,7 @@ import {
   sanitizeSerializedEpubSection,
 } from "$app/pages/UrlRedirects/epub";
 import { createEpubReadAloud } from "$app/pages/UrlRedirects/epubReadAloud";
+import { limitCopying, type PrintLimit, printLimitCss } from "$app/pages/UrlRedirects/readerLimits";
 import { cast } from "$app/utils/cast";
 import { isBoolean, isNumber, isOneOf, isRecord, isString } from "$app/utils/guards";
 import { selectAdjacentRadio } from "$app/utils/radioGroupKeyboard";
@@ -24,6 +25,7 @@ import { Button } from "$app/components/Button";
 import { Popover, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Range } from "$app/components/ui/Range";
+import { Switch } from "$app/components/ui/Switch";
 import { useReactNativeMessage } from "$app/components/useReactNativeMessage";
 import { WithTooltip } from "$app/components/WithTooltip";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
@@ -45,6 +47,20 @@ type Props = {
   } | null;
   title: string;
   file_type: "pdf" | "epub";
+  continuous_scroll_enabled?: boolean;
+  copy_word_limit?: number | null;
+  print_limit?: PrintLimit | null;
+};
+
+const CONTINUOUS_SCROLL_STORAGE_KEY = "pdf_reader_continuous_scroll";
+
+// Storage throws in some private windows and embedded web views; the choice then lasts one visit.
+const readContinuousPreference = () => {
+  try {
+    return window.localStorage.getItem(CONTINUOUS_SCROLL_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
 };
 
 // A reader opened in a tab of its own (the seller's View in the product editor) has nothing to go back
@@ -227,6 +243,9 @@ const PdfReader = ({
   latest_media_location,
   title,
   file_type,
+  continuous_scroll_enabled,
+  copy_word_limit,
+  print_limit,
 }: Props) => {
   const [pageNumber, setPageNumber] = React.useState(1);
   const [pageCount, setPageCount] = React.useState(0);
@@ -234,7 +253,27 @@ const PdfReader = ({
   const [readerError, setReaderError] = React.useState(false);
   const [pageTooltip, setPageTooltip] = React.useState<{ left: number; pageNumber: number } | null>(null);
   const contentRef = React.useRef<HTMLDivElement>(null);
-  const pdfViewerRef = React.useRef<PDFSinglePageViewer | null>(null);
+  const pdfViewerRef = React.useRef<PDFViewer | null>(null);
+  const [isContinuous, setIsContinuous] = React.useState(
+    () => !!continuous_scroll_enabled && readContinuousPreference(),
+  );
+  const isContinuousRef = React.useRef(isContinuous);
+  const applyScrollModeRef = React.useRef<() => void>(() => undefined);
+
+  const toggleContinuous = (value: boolean) => {
+    setIsContinuous(value);
+    isContinuousRef.current = value;
+    try {
+      window.localStorage.setItem(CONTINUOUS_SCROLL_STORAGE_KEY, String(value));
+    } catch {
+      // Not remembered; the toggle still applies to this visit.
+    }
+  };
+
+  // After the render that makes the container scrollable, so pdf.js measures the new layout.
+  React.useEffect(() => applyScrollModeRef.current(), [isContinuous]);
+
+  React.useEffect(() => (copy_word_limit ? limitCopying(copy_word_limit) : undefined), [copy_word_limit]);
 
   const updatePage = React.useCallback((val: "previous" | "next" | number) => {
     const viewer = pdfViewerRef.current;
@@ -321,9 +360,8 @@ const PdfReader = ({
         await import("pdfjs-dist/legacy/build/pdf.worker.mjs?url"),
       ).default;
 
-      const { EventBus, LinkTarget, PDFLinkService, PDFSinglePageViewer } = await import(
-        "pdfjs-dist/legacy/web/pdf_viewer.mjs"
-      );
+      const viewerModule = await import("pdfjs-dist/legacy/web/pdf_viewer.mjs");
+      const { EventBus, LinkTarget, PDFLinkService } = viewerModule;
       // The three dynamic imports above are a real network window on a first visit (the pdf_viewer
       // chunk is not small). Bail before constructing anything if the reader closed during them,
       // or we build a viewer against a detached container, overwrite the ref the cleanup just
@@ -334,9 +372,16 @@ const PdfReader = ({
       // pdf.js leaves externalLinkTarget null by default, so an in-PDF link would navigate the
       // current tab away from the reader.
       const pdfLinkService = new PDFLinkService({ eventBus, externalLinkTarget: LinkTarget.BLANK });
-      const pdfSinglePageViewer = new PDFSinglePageViewer({ container, eventBus, linkService: pdfLinkService });
-      pdfLinkService.setViewer(pdfSinglePageViewer);
-      pdfViewerRef.current = pdfSinglePageViewer;
+      // Only the multi-page viewer can change scroll mode; the single-page one ignores it.
+      const Viewer = continuous_scroll_enabled ? viewerModule.PDFViewer : viewerModule.PDFSinglePageViewer;
+      const pdfViewer = new Viewer({ container, eventBus, linkService: pdfLinkService });
+      pdfLinkService.setViewer(pdfViewer);
+      pdfViewerRef.current = pdfViewer;
+      const applyScrollMode = () => {
+        if (!continuous_scroll_enabled || !pdfViewer.pdfDocument) return;
+        const { ScrollMode } = viewerModule;
+        pdfViewer.scrollMode = isContinuousRef.current ? ScrollMode.VERTICAL : ScrollMode.PAGE;
+      };
 
       const onPageChange = ({ pageNumber }: { pageNumber: number }) => {
         setPageNumber(pageNumber);
@@ -354,19 +399,19 @@ const PdfReader = ({
       };
       const onPagesInit = () => {
         window.clearTimeout(stallTimer);
-        pdfSinglePageViewer.currentScaleValue = "page-fit";
+        // setDocument resets the scroll mode, so it can only be chosen once the pages exist.
+        applyScrollMode();
+        applyScrollModeRef.current = applyScrollMode;
+        pdfViewer.currentScaleValue = "page-fit";
         setIsLoading(false);
         setReaderError(false);
-        const previousPage = pdfSinglePageViewer.currentPageNumber;
+        const previousPage = pdfViewer.currentPageNumber;
         resumeFromLastLocation(pdfViewerRef.current?.pdfDocument?.numPages ?? 1);
         // Setting the current page to itself does not emit pagechanging.
-        if (pdfSinglePageViewer.currentPageNumber === previousPage) onPageChange({ pageNumber: previousPage });
+        if (pdfViewer.currentPageNumber === previousPage) onPageChange({ pageNumber: previousPage });
       };
       const onPageRender = () => {
-        const page = container.querySelector(".page");
-        if (page instanceof HTMLElement) {
-          page.style.border = "revert";
-        }
+        for (const page of container.querySelectorAll<HTMLElement>(".page")) page.style.border = "revert";
       };
 
       eventBus.on("pagesinit", onPagesInit);
@@ -379,7 +424,7 @@ const PdfReader = ({
         eventBus.off("pagesinit", onPagesInit);
         eventBus.off("pagerender", onPageRender);
         eventBus.off("pagechanging", onPageChange);
-        pdfSinglePageViewer.cleanup();
+        pdfViewer.cleanup();
       };
 
       const pdf = await pdfjs.getDocument(url).promise;
@@ -404,13 +449,13 @@ const PdfReader = ({
         // so null is its detach path — but the .d.ts types the parameter as a required
         // PDFDocumentProxy, so this needs the cast.
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        pdfSinglePageViewer.setDocument(null as unknown as PDFDocumentProxy);
+        pdfViewer.setDocument(null as unknown as PDFDocumentProxy);
         previousTeardown();
         void pdf.destroy();
       };
 
       setPageCount(pdf.numPages);
-      pdfSinglePageViewer.setDocument(pdf);
+      pdfViewer.setDocument(pdf);
       pdfLinkService.setDocument(pdf, null);
     };
     void showDocument().catch(handleLoadError);
@@ -421,6 +466,7 @@ const PdfReader = ({
       releaseHeightSync?.();
       teardown?.();
       pdfViewerRef.current = null;
+      applyScrollModeRef.current = () => undefined;
     };
   }, []);
 
@@ -442,6 +488,7 @@ const PdfReader = ({
   return (
     <div style={{ display: "contents" }}>
       {readerError ? <ReaderErrorOverlay fileType={file_type} /> : isLoading ? <ReaderLoadingOverlay /> : null}
+      {print_limit ? <style media="print">{printLimitCss(print_limit, pageNumber)}</style> : null}
       <div role="application" className="scoped-tailwind-preflight flex h-dvh flex-col">
         <div role="menubar" className="flex text-sm md:text-base">
           <div className="border-r">
@@ -468,6 +515,13 @@ const PdfReader = ({
                   </Button>
                 </div>
               </Fieldset>
+              {continuous_scroll_enabled ? (
+                <Switch
+                  checked={isContinuous}
+                  onChange={(e) => toggleContinuous(e.target.checked)}
+                  label="Continuous scroll"
+                />
+              ) : null}
             </PopoverContent>
           </Popover>
           <div className="flex items-center gap-1 p-4 whitespace-nowrap tabular-nums">
@@ -516,7 +570,16 @@ const PdfReader = ({
 
         <div className="main relative min-h-0 flex-1 overflow-auto bg-background" role="document">
           <div className="pdf-reader-container">
-            <div ref={contentRef} style={{ position: "absolute", height: "100%", width: "100%" }}>
+            <div
+              ref={contentRef}
+              // pdf.js follows the scroll position of this element to render pages and track the current one.
+              style={{
+                position: "absolute",
+                height: "100%",
+                width: "100%",
+                overflow: isContinuous ? "auto" : undefined,
+              }}
+            >
               <div className="pdfViewer"></div>
             </div>
           </div>

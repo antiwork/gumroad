@@ -103,6 +103,12 @@ class ProductFile < ApplicationRecord
   after_commit :check_pdf_stampability, on: :update, if: -> { link.present? && pdf_stamp_enabled? && !saved_change_to_pdf_stamp_enabled? && saved_change_to_filetype?(to: "pdf") }
 
   attr_json_data_accessor :epub_section_info
+  # Limits on the in-browser PDF reader, applied only while downloads are off. Nil means no limit.
+  attr_json_data_accessor :copy_word_limit
+  attr_json_data_accessor :print_limit
+  PRINT_LIMITS = %w[current_page none].freeze
+  validate :copy_word_limit_is_in_range
+  validates :print_limit, inclusion: { in: PRINT_LIMITS }, allow_nil: true
   has_s3_fields :url
 
   scope :in_order, -> { order(position: :asc) }
@@ -188,6 +194,8 @@ class ProductFile < ApplicationRecord
       end,
       url:,
       isbn:,
+      # Left out when unset, so a file with no limit serializes as before.
+      **{ copy_word_limit:, print_limit: }.compact,
       thumbnail: url_for_thumbnail.present? ? { url: url_for_thumbnail, signed_id: thumbnail.signed_id, status: { type: "saved" } } : nil,
       status: { type: "saved" },
     }
@@ -627,6 +635,13 @@ class ProductFile < ApplicationRecord
       return if (link.present? && installment.nil?) || (link.nil? && installment.present?)
 
       errors.add(:base, "A file needs to either belong to a product or an installment")
+    end
+
+    def copy_word_limit_is_in_range
+      return if copy_word_limit.nil?
+      return if copy_word_limit.to_s.match?(/\A\d+\z/) && copy_word_limit.to_i.between?(1, 100_000)
+
+      errors.add(:base, "Enter a whole number from 1 to 100,000 for words buyers can copy at a time.")
     end
 
     def set_filegroup
