@@ -16,7 +16,11 @@ class Call < ApplicationRecord
   validate :purchase_product_is_call
   validate :selected_time_is_available, on: :create, unless: :selected_time_availability_already_validated?
 
-  scope :occupies_availability, -> { joins(:purchase).merge(Purchase.counts_towards_inventory.not_fully_refunded) }
+  scope :occupies_availability, -> {
+    # Paying off an installment plan ends its subscription, but the buyer still has the slot.
+    paid_off = Purchase.successful.left_joins(:subscription).where.not(subscription: { ended_at: nil })
+    joins(:purchase).merge(Purchase.counts_towards_inventory.or(paid_off).not_fully_refunded)
+  }
   scope :upcoming, -> { where(end_time: Time.current..) }
   scope :ordered_chronologically, -> { order(start_time: :asc, end_time: :asc) }
   scope :starts_on_date, ->(start_time, timezone) { where(start_time: start_time.in_time_zone(timezone).all_day) }
@@ -48,6 +52,11 @@ class Call < ApplicationRecord
     return true if purchase.in_progress?
 
     purchase.successful_and_not_reversed?(include_gift: true)
+  end
+
+  # A failed installment plan gives up its slot. A call that already happened can still be paid off.
+  def resold?
+    end_time.future? && seller_occupied_calls.where.not(id:).overlaps_with(start_time, end_time).exists?
   end
 
   private
