@@ -90,6 +90,10 @@ class SubmitPaypalDisputeEvidenceJob
         # The claim is released below either way; a transient status also retries through Sidekiq.
         raise "SubmitPaypalDisputeEvidenceJob: PayPal returned #{response.status_code} sending supporting info for dispute #{dispute.id}" if self.class.transient_status?(response.status_code.to_i)
 
+        # Sellers who connected PayPal before we asked for UPDATE_SELLER_DISPUTE never granted it, and
+        # PayPal lists the action on their cases anyway. That is expected, so it is not an error.
+        return Rails.logger.info("SubmitPaypalDisputeEvidenceJob: seller has not granted dispute updates, dispute #{dispute.id}") if response.status_code.to_i == 403
+
         ErrorNotifier.notify("SubmitPaypalDisputeEvidenceJob: PayPal rejected supporting info for dispute #{dispute.id} (#{response.status_code})")
       end
     ensure
