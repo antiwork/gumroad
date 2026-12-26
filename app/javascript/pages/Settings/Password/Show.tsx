@@ -31,7 +31,6 @@ type PasswordPageProps = {
 export default function PasswordPage() {
   const props = cast<PasswordPageProps>(usePage().props);
   const uid = React.useId();
-  const [requireOldPassword, setRequireOldPassword] = React.useState(props.require_old_password);
   const [settingUp, setSettingUp] = React.useState(false);
   const [removingAuthenticatorApp, setRemovingAuthenticatorApp] = React.useState(false);
   const [regeneratedCodes, setRegeneratedCodes] = React.useState<string[] | null>(null);
@@ -59,10 +58,7 @@ export default function PasswordPage() {
 
     form.put(Routes.settings_password_path(), {
       preserveScroll: true,
-      onSuccess: (response) => {
-        if (response.props.new_password) setRequireOldPassword(true);
-        form.reset();
-      },
+      onSuccess: () => form.reset(),
     });
   };
 
@@ -123,7 +119,7 @@ export default function PasswordPage() {
     <SettingsLayout currentPage="password" pages={props.settings_pages}>
       <form onSubmit={handleSubmit}>
         <FormSection header={<h2>Change password</h2>}>
-          {requireOldPassword ? (
+          {props.require_old_password ? (
             <Fieldset>
               <FieldsetTitle>
                 <Label htmlFor={`${uid}-old-password`}>Old password</Label>
@@ -139,7 +135,9 @@ export default function PasswordPage() {
           ) : null}
           <Fieldset>
             <FieldsetTitle>
-              <Label htmlFor={`${uid}-new-password`}>{requireOldPassword ? "New password" : "Add password"}</Label>
+              <Label htmlFor={`${uid}-new-password`}>
+                {props.require_old_password ? "New password" : "Add password"}
+              </Label>
             </FieldsetTitle>
             <PasswordInput
               id={`${uid}-new-password`}
