@@ -13,6 +13,7 @@ import Read, {
   leaveReader,
   syncPinnedReaderHeight,
 } from "./Read";
+import { truncateToWords } from "./readerLimits";
 
 const mocks = vi.hoisted(() => {
   const linkServiceOptions: Record<string, unknown>[] = [];
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => {
     on: vi.fn<(type: string, listener: (event: { pageNumber: number }) => void) => void>(),
     off: vi.fn<(type: string, listener: (event: { pageNumber: number }) => void) => void>(),
     navigatePdf: vi.fn<(pageNumber: number) => void>(),
+    setScrollMode: vi.fn<(mode: number) => void>(),
     emitPdf: vi.fn<(type: string, event?: { pageNumber: number }) => void>(),
     viewer: {
       cleanup: vi.fn(),
@@ -53,61 +55,72 @@ vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
   GlobalWorkerOptions: { workerSrc: "" },
 }));
 vi.mock("pdfjs-dist/legacy/build/pdf.worker.mjs?url", () => ({ default: "worker.js" }));
-vi.mock("pdfjs-dist/legacy/web/pdf_viewer.mjs", () => ({
-  EventBus: class {
-    listeners = new Map<string, Set<(event: { pageNumber: number }) => void>>();
-    constructor() {
-      mocks.emitPdf.mockImplementation((type, event = { pageNumber: 1 }) => this.dispatch(type, event));
-    }
-    on(type: string, listener: (event: { pageNumber: number }) => void) {
-      mocks.on(type, listener);
-      const listeners = this.listeners.get(type) ?? new Set();
-      listeners.add(listener);
-      this.listeners.set(type, listeners);
-    }
-    off(type: string, listener: (event: { pageNumber: number }) => void) {
-      mocks.off(type, listener);
-      this.listeners.get(type)?.delete(listener);
-    }
-    dispatch(type: string, event: { pageNumber: number }) {
-      this.listeners.get(type)?.forEach((listener) => listener(event));
-    }
-  },
-  LinkTarget: mocks.LinkTarget,
-  PDFLinkService: class {
-    constructor(options: Record<string, unknown>) {
-      mocks.linkServiceOptions.push(options);
-    }
-    setViewer = vi.fn();
-    setDocument = vi.fn();
-  },
-  PDFSinglePageViewer: class {
-    eventBus: { dispatch: (type: string, event: { pageNumber: number }) => void };
-    pageNumber = 1;
-    constructor({ eventBus }: { eventBus: { dispatch: (type: string, event: { pageNumber: number }) => void } }) {
-      this.eventBus = eventBus;
-      mocks.navigatePdf.mockImplementation((pageNumber) => {
-        this.currentPageNumber = pageNumber;
-      });
-    }
-    cleanup = mocks.viewer.cleanup;
-    setDocument(document: { numPages: number } | null) {
-      mocks.viewer.setDocument(document);
-      this.pdfDocument = document;
-    }
-    currentScaleValue = "";
-    currentScale = 1;
-    pdfDocument: { numPages: number } | null = null;
-    get currentPageNumber() {
-      return this.pageNumber;
-    }
-    set currentPageNumber(pageNumber: number) {
-      if (!this.pdfDocument || pageNumber === this.pageNumber) return;
-      this.pageNumber = pageNumber;
-      this.eventBus.dispatch("pagechanging", { pageNumber });
-    }
-  },
-}));
+vi.mock("pdfjs-dist/legacy/web/pdf_viewer.mjs", () => {
+  const viewer = {
+    EventBus: class {
+      listeners = new Map<string, Set<(event: { pageNumber: number }) => void>>();
+      constructor() {
+        mocks.emitPdf.mockImplementation((type, event = { pageNumber: 1 }) => this.dispatch(type, event));
+      }
+      on(type: string, listener: (event: { pageNumber: number }) => void) {
+        mocks.on(type, listener);
+        const listeners = this.listeners.get(type) ?? new Set();
+        listeners.add(listener);
+        this.listeners.set(type, listeners);
+      }
+      off(type: string, listener: (event: { pageNumber: number }) => void) {
+        mocks.off(type, listener);
+        this.listeners.get(type)?.delete(listener);
+      }
+      dispatch(type: string, event: { pageNumber: number }) {
+        this.listeners.get(type)?.forEach((listener) => listener(event));
+      }
+    },
+    LinkTarget: mocks.LinkTarget,
+    PDFLinkService: class {
+      constructor(options: Record<string, unknown>) {
+        mocks.linkServiceOptions.push(options);
+      }
+      setViewer = vi.fn();
+      setDocument = vi.fn();
+    },
+    ScrollMode: { VERTICAL: 0, PAGE: 3 },
+    PDFSinglePageViewer: class {
+      eventBus: { dispatch: (type: string, event: { pageNumber: number }) => void };
+      pageNumber = 1;
+      constructor({ eventBus }: { eventBus: { dispatch: (type: string, event: { pageNumber: number }) => void } }) {
+        this.eventBus = eventBus;
+        mocks.navigatePdf.mockImplementation((pageNumber) => {
+          this.currentPageNumber = pageNumber;
+        });
+      }
+      cleanup = mocks.viewer.cleanup;
+      setDocument(document: { numPages: number } | null) {
+        mocks.viewer.setDocument(document);
+        this.pdfDocument = document;
+      }
+      currentScaleValue = "";
+      currentScale = 1;
+      pdfDocument: { numPages: number } | null = null;
+      get currentPageNumber() {
+        return this.pageNumber;
+      }
+      set currentPageNumber(pageNumber: number) {
+        if (!this.pdfDocument || pageNumber === this.pageNumber) return;
+        this.pageNumber = pageNumber;
+        this.eventBus.dispatch("pagechanging", { pageNumber });
+      }
+    },
+  };
+  return {
+    ...viewer,
+    PDFViewer: class extends viewer.PDFSinglePageViewer {
+      set scrollMode(mode: number) {
+        mocks.setScrollMode(mode);
+      }
+    },
+  };
+});
 
 type Listener = (...args: unknown[]) => void;
 
@@ -523,6 +536,95 @@ describe("PDF reader failure state", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("PDF reader controls", () => {
+    beforeEach(() => {
+      window.localStorage.clear();
+    });
+
+    afterEach(() => {
+      cleanup();
+      vi.clearAllMocks();
+      vi.restoreAllMocks();
+    });
+
+    const openReader = async (overrides: Record<string, unknown>) => {
+      mocks.usePage.mockReturnValue({
+        props: readerProps({ file_type: "pdf", latest_media_location: null, ...overrides }),
+      });
+      const view = render(<Read />);
+      await waitFor(() => expect(mocks.getDocument).toHaveBeenCalled());
+      await act(async () => {
+        pdf.resolve();
+        await Promise.resolve();
+      });
+      act(() => mocks.emitPdf("pagesinit"));
+      return view;
+    };
+
+    const copy = (selection: string) => {
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the handler only calls toString()
+      vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => selection } as Selection);
+      const setData = vi.fn();
+      const event = new Event("copy", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: { setData } });
+      document.body.dispatchEvent(event);
+      return { event, setData };
+    };
+
+    it("keeps the single-page viewer and offers no toggle when the feature is off", async () => {
+      await openReader({});
+      fireEvent.click(screen.getByLabelText("Appearance"));
+
+      expect(screen.queryByText("Continuous scroll")).toBeNull();
+      expect(mocks.setScrollMode).not.toHaveBeenCalled();
+      expect(document.querySelector("style[media='print']")).toBeNull();
+      expect(copy("one two three").event.defaultPrevented).toBe(false);
+    });
+
+    it("starts on a single page, switches to continuous scroll and remembers it", async () => {
+      await openReader({ continuous_scroll_enabled: true });
+      expect(mocks.setScrollMode).toHaveBeenLastCalledWith(3);
+
+      fireEvent.click(screen.getByLabelText("Appearance"));
+      fireEvent.click(screen.getByLabelText("Continuous scroll"));
+
+      expect(mocks.setScrollMode).toHaveBeenLastCalledWith(0);
+      cleanup();
+      pdf = buildPdfDocument();
+      mocks.getDocument.mockReset().mockImplementation(pdf.getDocument);
+      mocks.setScrollMode.mockClear();
+      await openReader({ continuous_scroll_enabled: true });
+      expect(mocks.setScrollMode).toHaveBeenLastCalledWith(0);
+    });
+
+    it("cuts a copy to the seller's word limit and releases the listener on close", async () => {
+      const view = await openReader({ copy_word_limit: 2 });
+
+      const { event, setData } = copy("one, two three four");
+      expect(event.defaultPrevented).toBe(true);
+      expect(setData).toHaveBeenCalledWith("text/plain", "one, two");
+
+      view.unmount();
+      expect(copy("one two three").event.defaultPrevented).toBe(false);
+    });
+
+    it("prints only the current page, or nothing, as the seller chose", async () => {
+      const view = await openReader({ print_limit: "current_page" });
+      const printCss = () => document.querySelector("style[media='print']")?.textContent;
+      expect(printCss()).toContain('.page[data-page-number="1"] * { visibility: visible');
+      act(() => mocks.emitPdf("pagechanging", { pageNumber: 2 }));
+      expect(printCss()).toContain('.page[data-page-number="2"] * { visibility: visible');
+      // Taking the other pages out of the layout would scroll the reader back to page 1.
+      expect(printCss()).not.toContain("display: none");
+      view.unmount();
+
+      pdf = buildPdfDocument();
+      mocks.getDocument.mockReset().mockImplementation(pdf.getDocument);
+      await openReader({ print_limit: "none" });
+      expect(printCss()).toBe("body { display: none !important; }");
+    });
   });
 });
 
@@ -1052,5 +1154,13 @@ describe("leaving the reader", () => {
 
     expect(close).toHaveBeenCalledOnce();
     expect(back).not.toHaveBeenCalled();
+  });
+});
+
+describe("truncateToWords", () => {
+  it("counts words, including in text written without spaces", () => {
+    expect(truncateToWords("one\ntwo  three", 5)).toBe("one\ntwo  three");
+    expect(truncateToWords("one\ntwo  three", 2)).toBe("one\ntwo");
+    expect(truncateToWords("我喜欢读书", 1).length).toBeLessThan(5);
   });
 });

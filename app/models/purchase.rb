@@ -405,7 +405,7 @@ class Purchase < ApplicationRecord
     validates f.to_sym, presence: true, on: :update,
                         if: -> { !is_applying_plan_change && is_updated_original_subscription_purchase && (link.is_physical || link.require_shipping?) && !is_recurring_subscription_charge && !is_preorder_charge? }
   end
-  validates :call, presence: true, if: -> { link.native_type == Link::NATIVE_TYPE_CALL }
+  validates :call, presence: true, if: -> { link.native_type == Link::NATIVE_TYPE_CALL && !is_recurring_subscription_charge }
   validates_inclusion_of :recommender_model_name, in: RecommendedProductsService::MODELS, allow_nil: true
   validates :purchaser, presence: true, if: -> { is_gift_receiver_purchase && gift&.is_recipient_hidden? }
   validates :custom_fee_per_thousand, allow_nil: true, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 1000 }

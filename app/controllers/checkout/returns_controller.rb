@@ -36,6 +36,7 @@ class Checkout::ReturnsController < ApplicationController
     else
       restore_cart(order)
       flash[:alert] = failure_message(responses)
+      flash[:payment_failed] = true
       redirect_to checkout_path
     end
   end

@@ -394,6 +394,7 @@ export const ProductEditContext = React.createContext<{
   // shown in the Receipt tab's email-style preview chrome.
   receiptEmailFrom: string;
   priceCheckerEnabled: boolean;
+  pdfReaderControlsEnabled?: boolean;
   webBuildPlayerEnabled: boolean;
   hasWebBuilds: boolean;
   customHtmlPagesEnabled: boolean;
@@ -472,6 +473,8 @@ export type FileEntry = {
   pdf_stamp_enabled: boolean;
   pdf_stamp_changed?: boolean;
   hide_kindle_and_read_buttons: boolean;
+  copy_word_limit?: number | null;
+  print_limit?: "current_page" | "none" | null;
   is_streamable: boolean;
   // Downloads-off eligibility from the server; absent on a file the editor just built, which judges
   // itself until it is saved. See ProductFile#can_disable_downloads?.

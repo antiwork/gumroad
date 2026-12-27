@@ -41,7 +41,20 @@ class ProductPublishSchedule < ApplicationRecord
 
     # A schedule the job has already claimed is left alone: the job re-checks the product itself.
     def cancel_pending!(product_id)
-      scheduled.where(product_id:).delete_all
+      delete_ids(scheduled.where(product_id:).pluck(:id))
+    end
+
+    # Deleting by a status or a missing row makes InnoDB take a next-key lock across the
+    # product_id index gap, so two sellers scheduling (or cancelling) unrelated products
+    # at the same moment deadlock. Read the primary keys first, then delete only those.
+    def delete_failed_for(product_id)
+      delete_ids(where(product_id:, status: "failed").pluck(:id))
+    end
+
+    def delete_ids(ids)
+      return if ids.empty?
+
+      where(id: ids).delete_all
     end
 
     # `local_time` is wall-clock time in the seller's zone, e.g. "2026-12-01T09:30".
@@ -62,7 +75,7 @@ class ProductPublishSchedule < ApplicationRecord
         reason = schedule_restriction(product) || product.publish_precheck_error(check_deliverable: false)
         raise Invalid, reason if reason
 
-        where(product_id: product.id, status: "failed").delete_all
+        delete_failed_for(product.id)
         raise Invalid, "This product already has a schedule. Cancel it first." if exists?(product_id: product.id)
 
         create!(product:, scheduled_by:, publish_at:)

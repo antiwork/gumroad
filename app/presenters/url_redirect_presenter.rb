@@ -87,10 +87,18 @@ class UrlRedirectPresenter
       # Tells the Read page which in-browser reader to mount: pdf.js for PDFs,
       # epub.js for EPUBs. `browser_readable?` guarantees one of the two.
       file_type: product_file.epub? ? "epub" : "pdf",
-    }
+    }.merge(pdf_reader_control_props(product_file))
   end
 
   private
+    def pdf_reader_control_props(product_file)
+      return {} unless product_file.pdf? && Feature.active?(:pdf_reader_controls, product_file.user)
+
+      # A buyer who can download the file is not bound by limits on the reader.
+      limits = product_file.stream_only? ? { copy_word_limit: product_file.copy_word_limit, print_limit: product_file.print_limit } : {}
+      { continuous_scroll_enabled: true, **limits.compact }
+    end
+
     def seller_analytics_props
       PurchaseSellerAnalyticsPresenter.new(purchase).props
     end

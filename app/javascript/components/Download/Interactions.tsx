@@ -65,6 +65,9 @@ export const NativeAppLink = <Element extends HTMLElement>({
   React.cloneElement(children, {
     onClick: (e: React.MouseEvent<Element>) => {
       const resourceId = file?.id ?? post?.id;
+      // The app has no EPUB viewer of its own, so Read follows the link to the web reader, which is
+      // also where read aloud works. Handed the tap, the app downloads the file and shares it.
+      const opensReaderPage = !eventName && file?.extension === "EPUB";
       const openInApp = resourceId && (!eventName || !alwaysOpenOnWebEvents.includes(eventName));
       const appPayload = openInApp
         ? ({
@@ -94,7 +97,7 @@ export const NativeAppLink = <Element extends HTMLElement>({
         } else {
           window.CustomJavaScriptInterface.onFileClickedEvent(appPayload.resourceId, appPayload.isDownload);
         }
-      } else if (window.ReactNativeWebView && appPayload) {
+      } else if (window.ReactNativeWebView && appPayload && !opensReaderPage) {
         e.stopPropagation();
         e.preventDefault();
         // Open in the React Native app

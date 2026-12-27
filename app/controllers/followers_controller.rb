@@ -26,7 +26,7 @@ class FollowersController < ApplicationController
     set_meta_tag(title: "Subscribers")
     set_meta_tag(property: "og:title", content: "Posts")
 
-    email = params[:email].to_s.strip
+    email = string_param(:email).strip
 
     all_followers = current_seller.followers.active.order(confirmed_at: :desc, id: :desc)
     searched_followers = all_followers
@@ -199,6 +199,16 @@ class FollowersController < ApplicationController
       value.is_a?(String) ? value : ""
     end
 
+    # A request param read as a plain String, or nil. A forged nested param
+    # (`seller_id[$eq]=x`, or a JSON object) parses to ActionController::Parameters
+    # or an Array, and handing that to ActiveRecord's find_by reaches the query
+    # builder and raises TypeError: can't quote ActionController::Parameters (500).
+    # Anything that is not a String reads as absent, the same as an omitted param.
+    def scalar_string_param(name)
+      value = params[name]
+      value if value.is_a?(String)
+    end
+
     # True when this follow submission had to pass a CAPTCHA and didn't.
     #
     # Both public entry points check it, because a challenge on only one of them
@@ -218,7 +228,13 @@ class FollowersController < ApplicationController
     end
 
     def followed_user_from_params
-      @followed_user_from_params ||= User.find_by_external_id(params[:seller_id])
+      return @followed_user_from_params if defined?(@followed_user_from_params)
+
+      seller_id = scalar_string_param(:seller_id)
+      # Blank seller_id must not reach the lookup: `User.find_by_external_id` is the
+      # dynamic finder on the external_id column, so a nil would match a user with a
+      # null external_id instead of reading as an unknown seller.
+      @followed_user_from_params = seller_id.present? ? User.find_by_external_id(seller_id) : nil
     end
 
     # One home for the visitor-facing outcome copy, shared by #create and
@@ -254,8 +270,8 @@ class FollowersController < ApplicationController
       followed_user = followed_user_from_params
       return if followed_user.nil? || !followed_user.account_active?
 
-      follower_email = params[:email]
-      follower_user_id = User.find_by(email: follower_email)&.id
+      follower_email = scalar_string_param(:email)
+      follower_user_id = follower_email.present? ? User.find_by(email: follower_email)&.id : nil
 
       followed_user.add_follower(
         follower_email,
@@ -271,7 +287,7 @@ class FollowersController < ApplicationController
     # whose page shows the waitlist takes entries; any other id is ignored, and the follow itself is
     # still valid.
     def waitlist_product_from_params(followed_user)
-      product_id = params[:product_id]
+      product_id = scalar_string_param(:product_id)
       return if product_id.blank?
 
       product = followed_user.products.find_by_external_id(product_id)
@@ -279,7 +295,7 @@ class FollowersController < ApplicationController
     end
 
     def fetch_follower
-      @follower = Follower.find_by_external_id(params[:id])
+      @follower = Follower.find_by_external_id(scalar_string_param(:id))
       return if @follower
 
       respond_to do |format|

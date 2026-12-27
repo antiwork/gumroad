@@ -27,6 +27,32 @@ describe "Public serving of seller pages", type: :request do
       expect(response.body).to include("<title>About — Jane Doe</title>")
     end
 
+    it "serves an inserted X post, and a script the page's policy accepts to size it" do
+      page.update!(content: %(<div class="tiptap__raw"><div style="height: 600px;"><iframe src="https://platform.twitter.com/embed/Tweet.html?id=1"></iframe></div></div>))
+
+      get "http://#{seller.subdomain}/about"
+
+      document = Nokogiri::HTML5(response.body)
+      expect(document.at_css("article .tiptap__raw iframe")["src"]).to eq("https://platform.twitter.com/embed/Tweet.html?id=1")
+      nonce = document.at_css("script[nonce]")["nonce"]
+      expect(response.headers["Content-Security-Policy"][/script-src [^;]*/]).to include("'nonce-#{nonce}'")
+    end
+
+    it "previews an inserted player in the dashboard under a policy that runs only the script that sizes X posts" do
+      page.update!(content: %(<iframe src="https://platform.twitter.com/embed/Tweet.html?id=1"></iframe>))
+      host! DOMAIN
+      sign_in seller
+
+      get preview_page_path(page.slug)
+
+      expect(response).to be_successful
+      document = Nokogiri::HTML5(response.body)
+      expect(document.at_css("article iframe")["src"]).to eq("https://platform.twitter.com/embed/Tweet.html?id=1")
+      policy = response.headers["Content-Security-Policy"]
+      expect(policy[/script-src [^;]*/].strip).to eq("script-src 'nonce-#{document.at_css("script")["nonce"]}'")
+      expect(policy).to match(/frame-src [^;]*\*/)
+    end
+
     it "renders the page at its slug on the custom domain" do
       get "http://seller.example.com/about"
 
