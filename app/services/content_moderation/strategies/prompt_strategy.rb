@@ -44,8 +44,17 @@ class ContentModeration::Strategies::PromptStrategy
     - FLAG sexual or fetish-driven nude images, overtly sexual images with exaggerated body parts
     - FLAG content that is primarily pornographic in nature
     - FLAG content depicting or promoting sexual exploitation
+    - FLAG when someone presented as a child, teen or school student (by the text or by the image, in a
+      photo, drawing, anime, 3D or AI-generated art, whatever age is claimed) is shown with cleavage,
+      emphasized breasts or buttocks, underwear, lingerie, a bikini or swimwear worn for display, or
+      in a sexual pose. No nudity is needed. When you see this, say what is visible and do not hedge.
+    - A face or head sketch, a portrait, ordinary clothing, a school uniform that covers the body,
+      a punk or fantasy costume that covers the body, sports and swimming lessons, family photos and
+      children's books are NOT covered by the rule above, whatever the age. Judge only what is
+      visible; a title saying "teen" or "school girl" is not enough on its own.
 
-    Be permissive for borderline cases. Only flag content that clearly violates the policy.
+    Be permissive for borderline cases between adults. Only flag content that clearly violates the
+    policy.
   RULES
 
   SPAM_RULES = <<~RULES
@@ -371,14 +380,15 @@ class ContentModeration::Strategies::PromptStrategy
     rescue Faraday::BadRequestError => e
       # OpenAI regularly fails to download some of our image URLs (signed
       # attachment URLs on files.gumroad.com are the usual culprit) and
-      # responds 400 with code "invalid_image_url". When that happens, retry
+      # responds 400 with code "invalid_image_url". It answers "invalid_image"
+      # for an empty or oversized file. In both cases, retry
       # the same preset once without any images so the text still gets
       # moderated — giving up entirely (the old behavior) meant the content
       # passed with no evaluation at all. This is an expected, recurring
       # condition, so it logs a warning instead of paging Sentry.
-      if openai_error_code(e) == "invalid_image_url" && !skip_images
+      if unusable_image_error?(e) && !skip_images
         Rails.logger.warn(
-          "ContentModeration::PromptStrategy OpenAI could not fetch an image on preset:#{preset[:name]}; " \
+          "ContentModeration::PromptStrategy OpenAI could not use an image on preset:#{preset[:name]}; " \
           "retrying text-only (#{openai_error_message(e)[0, 500]})"
         )
         return evaluate_preset(preset, skip_images: true)
@@ -426,6 +436,10 @@ class ContentModeration::Strategies::PromptStrategy
     rescue StandardError => e
       Rails.logger.error("ContentModeration::PromptStrategy uncertainty check error: #{e.message}")
       raise
+    end
+
+    def unusable_image_error?(error)
+      openai_error_code(error).to_s.start_with?("invalid_image")
     end
 
     # Digs the machine-readable error code (e.g. "invalid_image_url") out of

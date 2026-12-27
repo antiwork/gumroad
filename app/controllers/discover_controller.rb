@@ -80,6 +80,8 @@ class DiscoverController < ApplicationController
       is_black_friday_page: params[:offer_code] == SearchProducts::BLACK_FRIDAY_CODE,
       black_friday_offer_code: SearchProducts::BLACK_FRIDAY_CODE,
       black_friday_stats: -> { black_friday_feature_active? ? BlackFridayStatsService.fetch_stats : nil },
+      # Sent on every page, not only /3d: the category can change without a full page load.
+      sell_3d_url: Feature.active?(:sell_3d_page, logged_in_user) ? sell_3d_url(host: UrlService.root_domain_with_protocol) : nil,
       **deferred_props,
     }
   end

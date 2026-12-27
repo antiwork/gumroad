@@ -10,7 +10,6 @@ import { isOpenTuple } from "$app/utils/array";
 import { classNames } from "$app/utils/classNames";
 import { findCurrencyByCode, isCurrencyCode } from "$app/utils/currency";
 import { formatCallDate } from "$app/utils/date";
-import { isInAppBrowser } from "$app/utils/inAppBrowser";
 import { variantLabel } from "$app/utils/labels";
 import {
   formatAmountPerRecurrence,
@@ -33,7 +32,6 @@ import {
   CartItemActions,
 } from "$app/components/CartItemList";
 import { GiftForm } from "$app/components/Checkout/GiftForm";
-import { InAppBrowserNotice } from "$app/components/Checkout/InAppBrowserNotice";
 import { PaymentForm } from "$app/components/Checkout/PaymentForm";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { PriceInput } from "$app/components/PriceInput";
@@ -781,11 +779,6 @@ export const Checkout = ({
           </Alert>
         </div>
       ) : null}
-      {isInAppBrowser() ? (
-        <div className="px-4 pt-4 md:px-16 md:pt-8">
-          <InAppBrowserNotice url={shareUrl} />
-        </div>
-      ) : null}
       {ownedNames.length > 0 ? (
         <div className="px-4 pt-4 md:px-16 md:pt-8">
           <Alert variant="warning">
@@ -1057,6 +1050,7 @@ export const Checkout = ({
             </div>
             <PayRecapContext.Provider value={payRecap}>
               <PaymentForm
+                shareUrl={shareUrl}
                 className={classNames(
                   recommendations && "@[64rem]:row-span-2",
                   recommendationsAbovePaymentForm && "order-3 @[64rem]:order-none",

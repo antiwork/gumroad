@@ -15,5 +15,7 @@ class Current < ActiveSupport::CurrentAttributes
   # request_lookups memoizes pure per-request lookups (buyer IP => currency, currency => USD rate,
   # seller feature flags) that a storefront page would otherwise repeat for each of its hundreds
   # of product cards (gp#4844). See CurrencyHelper#request_lookup.
-  attribute :request_lookups, :admin_actor, :admin_token, :buyer_currency_merchant_accounts, :default_offer_code_uses_left, :auto_apply_offer_codes, :analytics_pagination_deadline
+  # web_search_seconds_left is how much longer this page load may wait for slow Elasticsearch
+  # searches. Nil means no limit (Sidekiq, consoles, requests that write). See WebSearchLimits.
+  attribute :request_lookups, :admin_actor, :admin_token, :buyer_currency_merchant_accounts, :default_offer_code_uses_left, :auto_apply_offer_codes, :analytics_pagination_deadline, :web_search_seconds_left
 end

@@ -191,7 +191,12 @@ class PagesController < Sellers::BaseController
       # there is nothing for this endpoint to render for it.
       return head :not_found if @profile_page
 
-      return render html: Pages::RichTextDocument.render(page: @page, seller_name: current_seller.name_or_username, profile_href: current_seller.profile_url),
+      # The editor's frame allows scripts so embedded players run in it. This
+      # policy limits the document itself, which is on the dashboard's origin, to
+      # the one script that sizes X posts.
+      nonce = SecureRandom.base64
+      override_content_security_policy_directives(script_src: ["'nonce-#{nonce}'"])
+      return render html: Pages::RichTextDocument.render(page: @page, seller_name: current_seller.name_or_username, profile_href: current_seller.profile_url, nonce:),
                     layout: false
     end
 

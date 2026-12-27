@@ -13,6 +13,7 @@ import { CurrencyCode, formatPriceCentsWithCurrencySymbol } from "$app/utils/cur
 import { discoverTitleGenerator, Taxonomy } from "$app/utils/discover";
 import { isString } from "$app/utils/guards";
 
+import { useCurrentSeller } from "$app/components/CurrentSeller";
 import { Layout } from "$app/components/Discover/Layout";
 import { RecentlyViewed, RecentlyViewedProps } from "$app/components/Discover/RecentlyViewed";
 import { RecommendedWishlists } from "$app/components/Discover/RecommendedWishlists";
@@ -49,6 +50,7 @@ type Props = {
     revenue_cents: number;
     average_discount_percentage: number;
   } | null;
+  sell_3d_url: string | null;
 };
 
 // Keep equal to the noscript heading DiscoverController renders for the Discover root.
@@ -249,6 +251,23 @@ const parseUrlParams = (href: string, curatedProductIds: string[], defaultSortOr
   return { params: parsedParams, sortWasExplicit };
 };
 
+export const Sell3dLink = ({ url, taxonomyPath }: { url: string | null; taxonomyPath: string | undefined }) => {
+  const currentSeller = useCurrentSeller();
+
+  if (!url || taxonomyPath?.split("/")[0] !== "3d" || currentSeller?.has_published_products) return null;
+
+  // The negative margin equals the height of one line plus its top padding, so the link sits in
+  // the top padding of the product sections and does not push them down.
+  return (
+    <p className="relative -mb-10 px-4 pt-4 text-base text-muted lg:px-16">
+      Make 3D work?{" "}
+      <a href={url} className="text-foreground">
+        Sell 3D models and assets
+      </a>
+    </p>
+  );
+};
+
 function DiscoverIndex() {
   const props = cast<Props>(usePage().props);
   const defaultSortOrder = props.curated_product_ids.length > 0 ? "curated" : undefined;
@@ -442,6 +461,7 @@ function DiscoverIndex() {
             </div>
           </header>
         ) : null}
+        {showRecommendationSections ? <Sell3dLink url={props.sell_3d_url} taxonomyPath={taxonomyPath} /> : null}
         <div className="grid gap-16! px-4 py-16 lg:ps-16 lg:pe-16">
           {showRecommendationSections ? (
             <Deferred data={["recommended_products"]} fallback={<ProductsCarouselSkeleton />}>

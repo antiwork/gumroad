@@ -8,6 +8,7 @@ class ApplicationController < ActionController::Base
   # such a request as the malformed one it is instead of letting the raise become a 500.
   rescue_from ActionController::Redirecting::OpenRedirectError, with: :render_bad_request
 
+  include LimitsSearchTime
   include LoggedInUser
   include PunditAuthorization
   include AffiliateQueryParams

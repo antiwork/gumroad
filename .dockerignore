@@ -14,3 +14,5 @@ node_modules/
 # Rails specs compare the Go callback queue with the Sidekiq capsule queue.
 resend_callbacks/*
 !resend_callbacks/sidekiq.go
+# The mobile app builds on its own and is not part of the web image.
+mobile/
