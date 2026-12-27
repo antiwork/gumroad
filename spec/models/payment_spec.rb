@@ -1051,10 +1051,15 @@ describe Payment do
     let(:other_balance) { create(:balance, user: user) }
     let(:payment) { create(:payment, user: user, balances: [balance, other_balance], payout_period_end_date: 3.days.ago) }
 
-    it "keeps the balance ids as a subquery on payments_balances instead of a literal IN list" do
-      %i[successful_sales refunded_sales disputed_sales].each do |method|
+    it "reads the sales by the balance index, with the balance ids as a subquery" do
+      {
+        successful_sales: "index_purchase_success_balance_id",
+        refunded_sales: "index_purchase_refund_balance_id",
+        disputed_sales: "index_purchase_chargeback_balance_id",
+      }.each do |method, index|
         sql = payment.public_send(method).to_sql
 
+        expect(sql).to include("FROM `purchases` FORCE INDEX (`#{index}`)")
         expect(sql).to include("SELECT `balances`.`id` FROM `balances` INNER JOIN `payments_balances` ON `balances`.`id` = `payments_balances`.`balance_id` WHERE `payments_balances`.`payment_id` = #{payment.id}")
         expect(sql).not_to match(/ IN \(\d+/)
         expect(sql).not_to include("DISTINCT")

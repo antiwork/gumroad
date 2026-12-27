@@ -498,12 +498,13 @@ class Payment < ApplicationRecord
       amount_cents * money_subunit_to_unit / stored_subunit_to_unit
     end
 
-    # The balance ids stay a subquery on payments_balances instead of a literal IN list.
-    # With a seller's long payout history (hundreds of balances) MySQL stops using the
-    # purchase_<...>_balance_id index on a long literal IN list plus the sort and scans the
-    # whole purchases table, so the v2 payout endpoint timed out at the 120 s ceiling.
+    # Reads the payout's sales through the index on the balance column, whatever MySQL estimates.
+    # Few purchases have a refund or chargeback balance, so the index statistics expect far too many
+    # rows for each balance, and MySQL scans the whole purchases table once a payout has enough of
+    # them (seen in production: 210 balances as a list of ids, 904 balances as this subquery).
     def sales_for_balance_column(column)
-      Purchase.where(column => balances.select(:id))
+      Purchase.from("`purchases` FORCE INDEX (`index_#{column}`)")
+              .where(column => balances.select(:id))
               .includes(:link)
               .order(created_at: :desc, id: :desc)
     end
