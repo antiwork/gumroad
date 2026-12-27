@@ -110,6 +110,13 @@ const FileSummaryNote = ({ product, optionId }: { product: Product; optionId: st
   );
 };
 
+// product.streamable covers every version. A null summary is a version without files, and physical
+// products and bundles have no summaries at all.
+const includesVideo = (product: Product, optionId: string | null) => {
+  const summary = optionId ? product.file_summaries?.options[optionId] : undefined;
+  return summary === undefined ? product.streamable : (summary?.has_video ?? false);
+};
+
 export type Seller = { id: string; name: string; avatar_url: string; profile_url: string; is_verified: boolean };
 
 type RefundPolicy = {
@@ -118,8 +125,8 @@ type RefundPolicy = {
   updated_at: string;
 };
 
-export type FileSummary = { formats: string[]; total_size: number | null; count: number };
-export type FileSummaries = { product: FileSummary | null; options: Record<string, FileSummary> };
+export type FileSummary = { formats: string[]; total_size: number | null; count: number; has_video: boolean };
+export type FileSummaries = { product: FileSummary | null; options: Record<string, FileSummary | null> };
 
 export type PublicFile = {
   id: string;
@@ -943,7 +950,7 @@ export const Product = ({
                   Available on {formatDate(parseISO(product.preorder.release_date))}
                 </Alert>
               ) : null}
-              {product.streamable ? (
+              {includesVideo(product, selection.optionId) ? (
                 <Alert role="status" variant="info">
                   Video link provided after purchase
                 </Alert>

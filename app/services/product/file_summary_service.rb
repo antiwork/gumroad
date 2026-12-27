@@ -18,7 +18,7 @@ class Product::FileSummaryService
     options = records.index_with { |record| shared ? product_summary : summarize(record) }
     {
       product: product_summary,
-      options: options.transform_keys(&:external_id).compact,
+      options: options.transform_keys(&:external_id),
     }
   end
 
@@ -43,6 +43,7 @@ class Product::FileSummaryService
         formats: files.map { _1.filetype.to_s.upcase.presence }.compact.uniq.sort,
         total_size: sizes.any?(&:nil?) ? nil : sizes.sum,
         count: files.size,
+        has_video: files.any?(&:streamable?),
       }
     end
 

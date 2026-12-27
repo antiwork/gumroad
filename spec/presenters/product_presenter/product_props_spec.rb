@@ -142,7 +142,7 @@ describe ProductPresenter::ProductProps do
               },
               bundle_products: [],
               public_files: [],
-              file_summaries: { product: nil, options: {} },
+              file_summaries: { product: nil, options: { product.variant_categories[0].variants[0].external_id => nil } },
             },
             discount_code: {
               valid: true,
@@ -474,7 +474,7 @@ describe ProductPresenter::ProductProps do
               },
               bundle_products: [],
               public_files: [],
-              file_summaries: { product: nil, options: {} },
+              file_summaries: { product: nil, options: product.variant_categories[0].variants.to_h { [_1.external_id, nil] } },
             },
             sale_label: nil,
             discount_code: nil,
