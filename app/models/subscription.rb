@@ -479,12 +479,14 @@ class Subscription < ApplicationRecord
 
   def handle_purchase_success(purchase, succeeded_at: nil)
     purchase.succeeded_at = succeeded_at if succeeded_at.present?
-    purchase.update_balance_and_mark_successful!
+    finished_elsewhere = purchase.update_balance_and_mark_successful! == false
     original_purchase.update!(should_exclude_product_review: false) if original_purchase.should_exclude_product_review?
     self.stripe_mandate_id = nil if credit_card_id != purchase.credit_card_id
     self.credit_card_id = purchase.credit_card_id
     self.renewal_disabled_due_to_indian_card_mandate = false unless indian_card_mandate_requires_reauthorization?
     save!
+    return if finished_elsewhere && Event.exists?(purchase_id: purchase.id, purchase_state: purchase.purchase_state)
+
     create_purchase_event(purchase)
     if purchase.was_product_recommended
       recommendation_type = original_purchase.recommended_purchase_info.try(:recommendation_type)

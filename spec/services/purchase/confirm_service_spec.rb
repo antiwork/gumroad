@@ -102,6 +102,24 @@ describe Purchase::ConfirmService, :vcr do
     end
   end
 
+  context "when a webhook finishes the purchase during the Stripe call" do
+    it "keeps that result, even when this confirm got an error" do
+      purchase = create(:purchase_in_progress)
+      allow(purchase).to receive(:confirm_charge_intent!) do
+        Purchase.where(id: purchase.id).update_all(purchase_state: "successful")
+        purchase.errors.add(:base, "Sorry, something went wrong.")
+      end
+      service = Purchase::ConfirmService.new(purchase:, params: {})
+      expect(service).not_to receive(:handle_purchase_success)
+      expect(service).not_to receive(:handle_purchase_failure)
+
+      expect(service.perform).to be_nil
+
+      expect(service).to be_already_completed
+      expect(purchase.reload).to be_successful
+    end
+  end
+
   context "when purchase has been marked as failed" do
     # Sometimes we mark a purchase failed before the confirmation request comes from the UI,
     # if time to complete SCA expired or a parallel purchase has been made.

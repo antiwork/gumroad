@@ -50,12 +50,13 @@ class PurchasesController < ApplicationController
     @purchase = Purchase.find_by_secure_external_id(params[:id], scope: "confirm")
     e404 unless @purchase
 
-    error = Purchase::ConfirmService.new(purchase: @purchase, params:).perform
+    service = Purchase::ConfirmService.new(purchase: @purchase, params:)
+    error = service.perform
 
     if error
       render_error(error, purchase: @purchase)
     else
-      create_purchase_event(@purchase)
+      create_purchase_event(@purchase) unless service.already_completed? && purchase_event_recorded?(@purchase)
       handle_recommended_purchase(@purchase) if @purchase.was_product_recommended
 
       render_create_success(@purchase)

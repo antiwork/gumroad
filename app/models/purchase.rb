@@ -2152,20 +2152,26 @@ class Purchase < ApplicationRecord
     return if (direct ? direct_affiliate_credit : affiliate_credit).present?
 
     affiliate_user = affiliate_record.affiliate_user
-    affiliate_balance = balance_transactions.where(user: affiliate_user).where.not(balance_id: nil).last&.balance ||
-      create_affiliate_balance_transaction!(affiliate_user, amount_cents).balance
+    affiliate_balance = create_affiliate_balance_transaction!(affiliate_user, amount_cents).balance
 
-    credit = AffiliateCredit.create!(
-      purchase: self,
-      affiliate: affiliate_record,
-      affiliate_balance:,
-      affiliate_amount_cents: amount_cents,
-      affiliate_fee_cents: fee_cents.ceil,
-      is_direct_affiliate_credit: direct,
-      basis_points: direct ? direct_affiliate_basis_points : collaborator_basis_points,
-    )
+    posted_here = false
+    credit = with_purchase_row_locked do
+      AffiliateCredit.find_by(purchase_id: id, is_direct_affiliate_credit: direct) || begin
+        posted_here = true
+        AffiliateCredit.create!(
+          purchase: self,
+          affiliate: affiliate_record,
+          affiliate_balance:,
+          affiliate_amount_cents: amount_cents,
+          affiliate_fee_cents: fee_cents.ceil,
+          is_direct_affiliate_credit: direct,
+          basis_points: direct ? direct_affiliate_basis_points : collaborator_basis_points,
+        )
+      end
+    end
     direct ? (self.direct_affiliate_credit = credit) : (self.affiliate_credit = credit)
 
+    return unless posted_here
     return if using_gumroad_merchant_account_for_affiliate_user?
 
     if (transfer_account = merchant_account_for_affiliate_user(affiliate_record))&.charge_processor_merchant_id
@@ -2190,10 +2196,9 @@ class Purchase < ApplicationRecord
     affiliate_issued_amount = BalanceTransaction::Amount.create_issued_amount_for_affiliate(issued_affiliate_cents: amount_cents)
     affiliate_holding_amount = BalanceTransaction::Amount.create_holding_amount_for_affiliate(issued_affiliate_cents: amount_cents)
 
-    BalanceTransaction.create!(
+    find_or_create_balance_transaction!(
       user: affiliate_user,
       merchant_account: affiliate_merchant_account,
-      purchase: self,
       issued_amount: affiliate_issued_amount,
       holding_amount: affiliate_holding_amount,
       update_user_balance: update_user_balance_in_transaction_for_affiliate
@@ -2255,6 +2260,7 @@ class Purchase < ApplicationRecord
 
     return unless charged_using_gumroad_merchant_account?
 
+    # A retry has no flow of funds to rebuild the amounts from, so use the posted credit when there is one.
     if (seller_balance_transaction = balance_transactions.where(user: seller).where.not(balance_id: nil).last)
       self.purchase_success_balance = seller_balance_transaction.balance
       save! if purchase_success_balance_id != seller_balance_transaction.balance_id
@@ -2274,10 +2280,9 @@ class Purchase < ApplicationRecord
       merchant_account:
     )
 
-    seller_balance_transaction = BalanceTransaction.create!(
+    seller_balance_transaction = find_or_create_balance_transaction!(
       user: seller,
       merchant_account:,
-      purchase: self,
       issued_amount: seller_issued_amount,
       holding_amount: seller_holding_amount,
       update_user_balance: charged_using_gumroad_merchant_account?
@@ -2285,6 +2290,30 @@ class Purchase < ApplicationRecord
 
     self.purchase_success_balance = seller_balance_transaction.balance
     save!
+  end
+
+  # Returns the one credit `user` gets for this purchase, and adds it to their balance.
+  #
+  # Two processes can finish the same purchase at the same time, so the check and the insert happen
+  # under the purchase row lock. The balance is updated after that lock is released: many sales share
+  # one Balance row, and BalanceTransaction#update_balance! already applies a transaction only once.
+  # That also means a credit left without a balance by a crash is completed here, not written again.
+  def find_or_create_balance_transaction!(user:, merchant_account:, issued_amount:, holding_amount:, update_user_balance:)
+    balance_transaction = with_purchase_row_locked do
+      BalanceTransaction.where(purchase_id: id, user:).last ||
+        BalanceTransaction.create!(user:, merchant_account:, purchase: self, issued_amount:, holding_amount:, update_user_balance: false)
+    end
+    balance_transaction.update_balance! if update_user_balance
+    balance_transaction
+  end
+
+  # Unlike `with_lock`, this keeps unsaved changes: the charge data is not always saved at this point.
+  def with_purchase_row_locked
+    ApplicationRecord.connected_to(role: :writing) do
+      self.class.transaction do
+        yield self.class.lock.where(id:).pick(:purchase_state)
+      end
+    end
   end
 
   def notify_seller!
@@ -2864,6 +2893,7 @@ class Purchase < ApplicationRecord
     self.chargeable = process_without_charging!(reservable_offer_code:, locked_rate:)
   end
 
+  # Returns false when another process marked the purchase successful first.
   def update_balance_and_mark_successful!
     if is_test_purchase?
       set_succeeded_at
@@ -2875,7 +2905,17 @@ class Purchase < ApplicationRecord
     else
       set_succeeded_at
       increment_sellers_balance!
-      mark_successful!
+      mark_successful_once!
+    end
+  end
+
+  # The transition sends the receipt, the seller's email and the webhooks, so only one process may run it.
+  def mark_successful_once!
+    with_purchase_row_locked do |current_state|
+      next mark_successful! unless in_progress? && current_state == "successful"
+
+      reload
+      false
     end
   end
 

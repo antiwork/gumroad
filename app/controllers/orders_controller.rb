@@ -44,13 +44,18 @@ class OrdersController < ApplicationController
     order = Order.find_by_secure_external_id(params[:id], scope: "confirm")
     e404 unless order
 
-    confirm_responses, offer_codes = Order::ConfirmService.new(order:, params:).perform
+    service = Order::ConfirmService.new(order:, params:)
+    confirm_responses, offer_codes = service.perform
 
     confirm_responses.each do |purchase_id, response|
       next unless response[:success]
 
       purchase = Purchase.find(purchase_id)
-      create_purchase_event_and_recommendation_info(purchase)
+      if service.already_completed_purchase_ids.include?(purchase_id) && purchase_event_recorded?(purchase)
+        purchase.handle_recommended_purchase if purchase.was_product_recommended
+      else
+        create_purchase_event_and_recommendation_info(purchase)
+      end
     end
     order.send_charge_receipts
 
