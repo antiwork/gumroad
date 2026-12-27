@@ -256,15 +256,29 @@ module Charge::Disputable
     end
 
     dispute = find_or_build_dispute(event)
-    dispute.mark_won!
-    mark_as_dispute_reversed!(dispute_reversed_at: event.created_at)
 
+    # One transaction for the dispute state, the flags and the seller's credit: by now the processor
+    # has already paid the seller, and a raise after mark_won! had committed would make every
+    # redelivery die on InvalidTransition, so the credit would never be booked.
+    ActiveRecord::Base.transaction do
+      dispute.mark_won!
+      mark_as_dispute_reversed!(dispute_reversed_at: event.created_at)
+
+      disputed_purchases.each do |purchase|
+        purchase.update!(chargeback_reversed: true)
+        purchase.mark_giftee_purchase_as_chargeback_reversed if purchase.is_gift_sender_purchase
+
+        purchase.mark_product_purchases_as_chargeback_reversed!
+
+        next if purchase.refunded?
+
+        flow_of_funds = build_flow_of_funds(event.flow_of_funds, purchase)
+        purchase.create_credit_for_dispute_won!(flow_of_funds)
+      end
+    end
+
+    # Runs after the commit: a failure to restart a membership must not undo the seller's credit.
     disputed_purchases.each do |purchase|
-      purchase.update!(chargeback_reversed: true)
-      purchase.mark_giftee_purchase_as_chargeback_reversed if purchase.is_gift_sender_purchase
-
-      purchase.mark_product_purchases_as_chargeback_reversed!
-
       # Read the purchase's own subscription: a seller converting a membership to a one-off flips
       # link.is_recurring_billing for every past sale, live ones included.
       #
@@ -280,8 +294,6 @@ module Charge::Disputable
 
       unless purchase.refunded?
         purchase.enqueue_update_sales_related_products_infos_job
-        flow_of_funds = build_flow_of_funds(event.flow_of_funds, purchase)
-        purchase.create_credit_for_dispute_won!(flow_of_funds)
         PostToPingEndpointsWorker.perform_in(5.seconds, purchase.id, purchase.url_parameters, ResourceSubscription::DISPUTE_WON_RESOURCE_NAME)
       end
     end

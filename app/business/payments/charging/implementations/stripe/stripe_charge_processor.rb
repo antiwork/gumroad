@@ -1802,7 +1802,10 @@ class StripeChargeProcessor
       presentment_gumroad_amount_for(chargeable, stripe_charge, amount_cents)
     end
 
-    stripe_transfer = StripeTransferInternallyToCreator.transfer_funds_to_account(
+    # The idempotency key below only holds while Stripe remembers it (it may drop keys after 24 hours),
+    # but this event can run again days later. Look for the transfer itself before sending.
+    stripe_transfer = existing_dispute_won_transfer(stripe_dispute, stripe_charge, sent_after: chargeback_reversal_balance_transaction.try(:created))
+    stripe_transfer ||= StripeTransferInternallyToCreator.transfer_funds_to_account(
       message_why: "Dispute #{stripe_dispute.id} won",
       stripe_account_id: stripe_charge.destination,
       currency: Currency::USD,
@@ -1846,6 +1849,23 @@ class StripeChargeProcessor
       merchant_account_net_amount:
     )
   end
+
+  # Returns the transfer an earlier run already sent for this won dispute, matched on the description
+  # StripeTransferInternallyToCreator writes. Raises when that transfer was reversed since: neither
+  # booking it nor sending it again would match what the creator's Stripe account holds.
+  def self.existing_dispute_won_transfer(stripe_dispute, stripe_charge, sent_after:)
+    params = { destination: stripe_charge.destination, limit: 100 }
+    params[:created] = { gte: sent_after } if sent_after.present?
+    transfer = Stripe::Transfer.list(params).auto_paging_each.find do |candidate|
+      candidate.description.to_s.start_with?("Dispute #{stripe_dispute.id} won")
+    end
+    return if transfer.nil?
+    return transfer unless transfer.amount_reversed.to_i.positive?
+
+    raise "Dispute #{stripe_dispute.id}: transfer #{transfer.id} to #{stripe_charge.destination} was already sent and " \
+          "then reversed (#{transfer.amount_reversed} of #{transfer.amount} cents), so it was neither booked nor sent again"
+  end
+  private_class_method :existing_dispute_won_transfer
 
   def self.dispute_reinstatement_fee_refund(stripe_dispute)
     return unless stripe_dispute.status == "lost"

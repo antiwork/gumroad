@@ -858,6 +858,27 @@ describe Charge::Disputable, :vcr do
           expect(seller.reload.unpaid_balance_cents).to eq initial_balance
         end
 
+        it "books the re-credit when the win is delivered again after a failed first run" do
+          Purchase.handle_charge_event(event)
+          attempts = 0
+          allow_any_instance_of(Purchase).to receive(:create_credit_for_dispute_won!).and_wrap_original do |original, *args|
+            attempts += 1
+            raise "database went away" if attempts == 1
+            original.call(*args)
+          end
+
+          expect { Purchase.handle_charge_event(won_event) }.to raise_error("database went away")
+          expect(purchase.reload.dispute).to be_formalized
+          expect(purchase.chargeback_reversed).to be(false)
+          expect(seller.reload.unpaid_balance_cents).to eq initial_balance - purchase.payment_cents
+
+          Purchase.handle_charge_event(won_event)
+          expect(purchase.reload.dispute).to be_won
+          expect(purchase.chargeback_reversed).to be(true)
+          expect(seller.reload.unpaid_balance_cents).to eq initial_balance
+          expect(Credit.where(chargebacked_purchase_id: purchase.id).count).to eq 1
+        end
+
         context "when the sale was refunded in full before the dispute" do
           before { refund_before_dispute(purchase, purchase.total_transaction_cents) }
 
