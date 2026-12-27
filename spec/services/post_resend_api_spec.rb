@@ -124,7 +124,9 @@ describe PostResendApi, :freeze_time do
   describe "text direction" do
     it "renders the message container with dir=auto so RTL-language content reads right-to-left" do
       send_default_email
-      expect(html_doc(sent_email_content).at_css("div.rich-text")["dir"]).to eq("auto")
+      container = html_doc(sent_email_content).at_css("div.rich-text")
+      expect(container["dir"]).to eq("auto")
+      expect(container["style"]).to include("text-align: start")
     end
 
     it "marks each top-level text block with dir=auto so mixed-language posts resolve direction per paragraph" do

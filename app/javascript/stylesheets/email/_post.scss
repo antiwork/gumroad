@@ -112,6 +112,9 @@
 // Seller-authored content. The markup comes from the editor and from years of stored posts, so
 // these rules follow what is there instead of prescribing it.
 .email .rich-text {
+  // Not `left`: each block carries dir="auto", so Hebrew and Arabic start at the right.
+  text-align: start;
+
   > * {
     margin-top: 0;
     margin-bottom: $gap-block;
@@ -180,7 +183,9 @@
     border-radius: $radius-control;
   }
 
-  figcaption {
+  // The editor saves a caption as a paragraph with this class.
+  figcaption,
+  .figcaption {
     margin-top: 8px;
     font-size: 14px;
     line-height: 20px;
