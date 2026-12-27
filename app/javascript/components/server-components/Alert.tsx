@@ -90,7 +90,7 @@ const ToastAlert = ({
       key={alert?.position ?? "top"}
       data-testid="toast-alert"
       className={classNames(
-        "fixed left-1/2 z-100 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded bg-background shadow md:max-w-md starting:translate-y-(--toast-offset)",
+        "fixed inset-x-0 z-100 mx-auto w-fit max-w-[calc(100%-2rem)] rounded bg-background shadow md:max-w-md starting:translate-y-(--toast-offset)",
         isBottom
           ? "bottom-[calc(var(--toast-bottom,1rem)+env(safe-area-inset-bottom))] [--toast-offset:calc(100%+var(--toast-bottom,1rem)+env(safe-area-inset-bottom))]"
           : "top-4 [--toast-offset:calc(-100%-var(--spacer-4))]",
