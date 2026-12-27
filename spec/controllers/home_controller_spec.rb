@@ -203,11 +203,12 @@ describe HomeController do
   end
 
   describe "marketing footer" do
-    it "links to the comparison pages" do
+    it "links to the 3D creator page and the comparison pages" do
       get :pricing
 
       links = Nokogiri::HTML(response.body).css("a").to_h { [_1.text.squish, _1["href"]] }
       expect(links).to include(
+        "Sell 3D models" => "/sell/3d",
         "Patreon alternative" => "/patreon-alternative",
         "Lemon Squeezy alternative" => "/lemon-squeezy-alternative"
       )
