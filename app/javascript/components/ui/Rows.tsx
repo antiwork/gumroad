@@ -38,7 +38,7 @@ export const RowContent = ({
   ...props
 }: React.HTMLProps<HTMLDivElement> & { asChild?: boolean }) => {
   const Component = asChild ? Slot : "div";
-  return <Component className={classNames("flex items-center gap-2", className)} {...props} />;
+  return <Component className={classNames("flex items-center gap-2 max-sm:[&>svg]:shrink-0", className)} {...props} />;
 };
 
 export const RowActions = ({ className, ...props }: React.HTMLProps<HTMLDivElement>) => (
@@ -56,7 +56,11 @@ export const RowDetails = ({
 
 export const RowDragHandle = React.forwardRef<HTMLDivElement, React.HTMLProps<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
-    <div ref={ref} className={classNames("order-first -ml-4 cursor-move text-muted", className)} {...props}>
+    <div
+      ref={ref}
+      className={classNames("order-first -ml-4 cursor-move text-muted max-sm:shrink-0", className)}
+      {...props}
+    >
       <DotsVerticalRounded pack="filled" className="size-5" />
     </div>
   ),

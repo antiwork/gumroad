@@ -39,6 +39,8 @@ describe "Download Page – content page file layout", type: :system, js: true d
     visit "#{edit_link_path(product.unique_permalink)}/content"
     expect(page).to have_button("Files: Grid")
 
+    # login_as signs in whichever request comes next, and the editor can still be sending some.
+    visit "about:blank"
     login_as buyer
     visit "/d/#{url_redirect.token}"
     within grid do

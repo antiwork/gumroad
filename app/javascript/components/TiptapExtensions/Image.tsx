@@ -36,9 +36,12 @@ const forEachImage = (
     if (descendant.type.name === "image" && descendant.attrs.src === src) cb(descendant, nodePos);
   });
 
+// Keeps the other attributes: a link can be added while the upload is still running.
 const setImageSrcInView = (view: EditorView, src: string, newSrc: string) =>
-  forEachImage(view, src, (_, nodePos) => {
-    view.dispatch(view.state.tr.setNodeMarkup(nodePos, undefined, { src: newSrc }));
+  forEachImage(view, src, (descendant, nodePos) => {
+    view.dispatch(
+      view.state.tr.setNodeMarkup(nodePos, undefined, { ...descendant.attrs, src: newSrc, uploading: undefined }),
+    );
   });
 
 const deleteImageInView = (view: EditorView, src: string) =>
@@ -95,16 +98,44 @@ const trackMappedPos = (view: EditorView, start: number) => {
   };
 };
 
+export const IMAGE_GALLERY_NAME = "imageGallery";
+export const MAX_GALLERY_IMAGES = 9;
+
+// The gallery around `pos`, with the nearest position between two of its images.
+const findGalleryAt = (doc: ProseMirrorNode, pos: number) => {
+  const $pos = doc.resolve(pos);
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const node = $pos.node(depth);
+    if (node.type.name !== IMAGE_GALLERY_NAME) continue;
+    return {
+      insertAt: $pos.depth > depth ? $pos.after(depth + 1) : pos,
+      end: $pos.end(depth),
+      room: MAX_GALLERY_IMAGES - node.childCount,
+    };
+  }
+  return null;
+};
+
+export const imageInputAccept = (imageSettings: ImageUploadSettings) =>
+  [
+    ...imageSettings.allowedExtensions.map((ext) => `.${ext}`),
+    "image/avif",
+    ...(heicDecodingLikely() ? [".heic", ".heif"] : []),
+  ].join(",");
+
 export const uploadImages = ({
   view,
   files,
   imageSettings,
   insertAt = getInsertAtFromSelection(view.state.selection),
+  asGallery = false,
 }: {
   view: EditorView;
   files: File[];
   insertAt?: number | undefined;
   imageSettings: ImageUploadSettings | null;
+  // Adds the images to the gallery at `insertAt`, or wraps them in a new one.
+  asGallery?: boolean;
 }) => {
   if (!imageSettings || !files.length) return Promise.resolve();
 
@@ -137,16 +168,28 @@ export const uploadImages = ({
       if (!prepared.length) return;
 
       const imageSchema = assertDefined(view.state.schema.nodes.image, "Image node type missing");
-      const pos = mapped.get();
+      const gallery = findGalleryAt(view.state.doc, mapped.get());
+      const pos = gallery ? (asGallery ? gallery.end : gallery.insertAt) : mapped.get();
+      const room = gallery ? gallery.room : asGallery ? MAX_GALLERY_IMAGES : Infinity;
+      if (prepared.length > room) {
+        showAlert(`A gallery can hold up to ${MAX_GALLERY_IMAGES} images.`, "error");
+        prepared.length = room;
+        if (!room) return;
+      }
 
       // We reverse the files so their order in the editor is the same as the order they were selected
       const filesWithUrls = [...prepared].reverse().map((file) => {
         const src = URL.createObjectURL(file);
         pendingUploadUrls.add(src);
-        const node = imageSchema.create({ src, uploading: true });
-        view.dispatch(view.state.tr.insert(pos, node));
-        return { file, src };
+        return { file, src, node: imageSchema.create({ src, uploading: true }) };
       });
+      if (asGallery && !gallery) {
+        const gallerySchema = assertDefined(view.state.schema.nodes[IMAGE_GALLERY_NAME], "Gallery node type missing");
+        const images = filesWithUrls.map(({ node }) => node).reverse();
+        view.dispatch(view.state.tr.insert(pos, gallerySchema.create(null, images)));
+      } else {
+        for (const { node } of filesWithUrls) view.dispatch(view.state.tr.insert(pos, node));
+      }
 
       await Promise.all(
         filesWithUrls.map(
@@ -212,7 +255,11 @@ const ImageNodeView = ({ node, editor, getPos }: NodeViewProps) => {
           imageMarkup
         )}
         {hasFocus || node.content.size > 0 ? (
-          <NodeViewContent as="p" className="figcaption" data-placeholder="Add a caption" />
+          <NodeViewContent
+            as="p"
+            className={classNames("figcaption", !node.content.size && "is-empty")}
+            data-placeholder="Add a caption"
+          />
         ) : null}
 
         {isUploading ? (
@@ -326,11 +373,7 @@ export const Image = TiptapNode.create({
           ref={inputRef}
           multiple
           type="file"
-          accept={[
-            ...imageSettings.allowedExtensions.map((ext) => `.${ext}`),
-            "image/avif",
-            ...(heicDecodingLikely() ? [".heic", ".heif"] : []),
-          ].join(",")}
+          accept={imageInputAccept(imageSettings)}
           onChange={(e) => {
             const input = e.target;
             if (snapshotInFlight.current || !input.files) return;

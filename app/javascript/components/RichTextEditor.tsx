@@ -34,6 +34,7 @@ import * as React from "react";
 import { assertDefined } from "$app/utils/assert";
 import { classNames } from "$app/utils/classNames";
 import { isLikelyImageFile } from "$app/utils/prepareImageForUpload";
+import { getCssVariable } from "$app/utils/styles";
 
 import { InputtedDiscount } from "$app/components/CheckoutDashboard/DiscountInput";
 import { Modal } from "$app/components/Modal";
@@ -551,6 +552,37 @@ export const RichTextEditorToolbar = ({
     return () => void editor.off("transaction", handleTransaction);
   }, [editor]);
 
+  const toolbarRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    // On phones the page header and this toolbar stick over the text, but ProseMirror scrolls the caret to 5px from
+    // the edge of the scroll region, which is under both. A selected node keeps that default: it can be taller than
+    // the room below the bars.
+    const stickyBarsHeight = () => {
+      const toolbar = toolbarRef.current;
+      if (!toolbar || editor.state.selection instanceof NodeSelection) return 0;
+      if (window.innerWidth >= parseInt(getCssVariable("breakpoint-sm"), 10)) return 0;
+      return (parseFloat(getComputedStyle(toolbar).top) || 0) + toolbar.offsetHeight;
+    };
+    editor.view.setProps({
+      scrollThreshold: {
+        get top() {
+          return stickyBarsHeight();
+        },
+        right: 0,
+        bottom: 0,
+        left: 0,
+      },
+      scrollMargin: {
+        get top() {
+          return stickyBarsHeight() + 5;
+        },
+        right: 5,
+        bottom: 5,
+        left: 5,
+      },
+    });
+  }, [editor]);
+
   const textFormatOptions: { name: string; icon: React.ReactNode; type: string; attrs?: object }[] = [
     { name: "Text", icon: <FontFamily className="size-5" />, type: "paragraph" },
     { name: "Header", icon: <Heading1 className="size-5" />, type: "heading", attrs: { level: 1 } },
@@ -589,9 +621,10 @@ export const RichTextEditorToolbar = ({
   return (
     <ToolbarTooltipContext.Provider value={showTooltipState}>
       <div
+        ref={toolbarRef}
         role="toolbar"
         className={classNames(
-          "sticky z-1 flex flex-wrap gap-1 px-2 py-1 text-foreground",
+          "sticky z-1 flex flex-wrap gap-1 px-2 py-1 text-foreground max-sm:z-2",
           // In light mode the toolbar is an inverted (black) bar. Inverting in dark mode would
           // make it near-white — a glaring light strip on a dark page — so there it uses the
           // page background instead, which sits slightly lighter than the black text field

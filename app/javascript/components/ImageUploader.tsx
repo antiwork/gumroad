@@ -151,7 +151,7 @@ export const ImageUploader = ({
           </Popover>
         </figure>
       )}
-      <div>{helpText}</div>
+      <div className="max-sm:col-span-full">{helpText}</div>
     </div>
   );
 };

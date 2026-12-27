@@ -52,8 +52,14 @@ export const Card = ({
         ) : null}
         {product.ratings?.count ? <Rating ratings={product.ratings} /> : null}
       </ProductCardHeader>
-      <ProductCardFooter>
-        <div className={classNames("flex-1 p-4", product.sale_label && "flex flex-wrap items-center gap-2")}>
+      {/* On phones the price has the whole width and the footer action goes below it. */}
+      <ProductCardFooter className="max-sm:flex-wrap">
+        <div
+          className={classNames(
+            "flex-1 p-4 max-sm:basis-full max-sm:border-r-0",
+            product.sale_label && "flex flex-wrap items-center gap-2",
+          )}
+        >
           <PriceTag
             url={product.url}
             currencyCode={product.currency_code}

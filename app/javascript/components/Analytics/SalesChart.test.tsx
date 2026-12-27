@@ -23,6 +23,18 @@ vi.mock("recharts", async (importOriginal) => {
   return { ...recharts, ResponsiveContainer };
 });
 
+// The breakpoints are CSS variables, which a headless test environment does not have.
+let screenWidth: number | null = null;
+vi.mock("$app/components/useIsAboveBreakpoint", async (importOriginal) => {
+  const original = await importOriginal<typeof import("$app/components/useIsAboveBreakpoint")>();
+  return {
+    useIsAboveBreakpoint: (breakpoint: "sm" | "lg") => {
+      const isAbove = original.useIsAboveBreakpoint(breakpoint);
+      return screenWidth === null ? isAbove : screenWidth >= { sm: 640, lg: 1024 }[breakpoint];
+    },
+  };
+});
+
 const dailyTotal = (date: string, totals: number): AnalyticsDailyTotal => ({
   date,
   month: "July 2026",
@@ -191,5 +203,49 @@ describe("SalesChart projection overlay", () => {
 
     expect(container.querySelectorAll("[data-testid='chart-projected-dot']").length).toBe(1);
     expectNoNaNAttributes(container);
+  });
+});
+
+describe("SalesChart hourly labels", () => {
+  afterEach(() => {
+    cleanup();
+    screenWidth = null;
+  });
+
+  const hours = ["AM", "PM"].flatMap((half) =>
+    [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((hour) => `${hour} ${half}`),
+  );
+  const labels = (days: string[]) => {
+    const { container } = renderChart({
+      data: days.flatMap((day) => hours.map((hour) => dailyTotal(`${day}, ${hour}`, 0))),
+      endDate: "Jul 16",
+      aggregateBy: "hourly",
+    });
+    return [...container.querySelectorAll(".recharts-xAxis text")].flatMap((label) => label.textContent || []);
+  };
+  const week = [
+    "Friday, July 10th",
+    "Saturday, July 11th",
+    "Sunday, July 12th",
+    "Monday, July 13th",
+    "Tuesday, July 14th",
+    "Wednesday, July 15th",
+    "Thursday, July 16th",
+  ];
+
+  it("shows only two on a phone, where more would be printed over each other", () => {
+    screenWidth = 390;
+
+    expect(labels(["Thursday, July 16th"])).toEqual(["12 AM", "12 PM"]);
+    cleanup();
+    expect(labels(week)).toEqual(["Jul 10", "Jul 14"]);
+  });
+
+  it("shows more on a tablet", () => {
+    screenWidth = 768;
+
+    expect(labels(["Thursday, July 16th"])).toEqual(["12 AM", "6 AM", "12 PM", "6 PM"]);
+    cleanup();
+    expect(labels(week)).toEqual(["Jul 10", "Jul 11", "Jul 12", "Jul 13", "Jul 14", "Jul 15", "Jul 16"]);
   });
 });

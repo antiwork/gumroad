@@ -152,9 +152,11 @@ export const SalesChart = ({
   expectedSalesFraction?: number | null;
 }) => {
   const isDesktop = useIsAboveBreakpoint("lg");
+  const isAboveSm = useIsAboveBreakpoint("sm");
   // Roughly how many x-axis labels fit without crowding; hourly labels are short
-  // ("6 AM", "Jul 17") so mobile can still take a handful.
-  const maxHourlyTicks = isDesktop ? 28 : 8;
+  // ("6 AM", "Jul 17") so a tablet can still take a handful. On a phone the two
+  // y-axes leave room for only two.
+  const maxHourlyTicks = isDesktop ? 28 : isAboveSm ? 8 : 2;
   const dataPoints = React.useMemo(() => {
     const dataPoints: DataPoint[] = [];
 
@@ -241,6 +243,7 @@ export const SalesChart = ({
                     payload.index === 0 ? "start" : payload.index === dataPoints.length - 1 ? "end" : "middle"
                   }
                   fill="currentColor"
+                  className="max-sm:[text-anchor:middle]"
                 >
                   {payload.value}
                 </text>

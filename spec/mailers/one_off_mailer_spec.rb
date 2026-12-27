@@ -34,6 +34,12 @@ describe OneOffMailer do
       expect(Nokogiri::HTML(mail.body.decoded).at_css(".main img")).to be_nil
     end
 
+    it "starts with the first words of the body, which the inbox shows next to the subject" do
+      mail = described_class.email(email:, subject:, body: "<p>Hi there,</p><p>Fees &amp; limits changed.</p>")
+
+      expect(Nokogiri::HTML(mail.body.decoded).at_css("body").text.squish).to start_with("Hi there, Fees & limits changed.")
+    end
+
     it "adds no unsubscribe headers by default" do
       mail = described_class.email(email:, subject:, body:)
 

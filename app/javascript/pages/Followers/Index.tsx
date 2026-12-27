@@ -94,7 +94,7 @@ export default function FollowersPage() {
       selectedTab="subscribers"
       empty={!hasSearchableContent}
       actions={
-        <div className="flex flex-wrap gap-2">
+        <>
           {isSearchVisible.current ? (
             <Search onSearch={setSearchQuery} value={searchQuery} placeholder="Search followers" />
           ) : null}
@@ -123,7 +123,7 @@ export default function FollowersPage() {
               </Button>
             </CopyToClipboard>
           ) : null}
-        </div>
+        </>
       }
     >
       <div className="space-y-4 p-4 md:p-8">

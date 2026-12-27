@@ -20,6 +20,25 @@ CREDENTIALS_PATHS=(
   "nomad"
 )
 
+# One attempt, from an empty folder and in a limited time. A connection to GitHub can drop to
+# 0.3 MB/s and stay there while a new one from the same agent is fast, and a clone without a
+# limit then holds every deploy behind it.
+fetch_credentials() {
+  local limit=(timeout -k 10 "${CREDENTIALS_FETCH_TIMEOUT:-180}")
+  rm -rf "$CREDENTIALS_TMP_DIR"
+
+  copy_secrets_logger "Cloning credentials repo"
+  # Sparse and without blobs, so the monorepo's unrelated trees are never downloaded or
+  # written to the agent's disk. The patterns cover both layouts that copy_secrets accepts;
+  # the one that does not match is simply absent.
+  "${limit[@]}" git clone --depth 1 --sparse --filter=blob:none $CREDENTIALS_REPO "$CREDENTIALS_TMP_DIR" || return 1
+  "${limit[@]}" git -C "$CREDENTIALS_TMP_DIR" sparse-checkout set deployment config lib nomad || return 1
+
+  copy_secrets_logger "Fetching Git LFS objects"
+  git -C "$CREDENTIALS_TMP_DIR" lfs install --local || return 1
+  "${limit[@]}" git -C "$CREDENTIALS_TMP_DIR" lfs pull || return 1
+}
+
 copy_secrets() {
   if [ -z "$CREDENTIALS_REPO" ]; then
     copy_secrets_logger "Error: CREDENTIALS_REPO environment variable is not set"
@@ -31,17 +50,16 @@ copy_secrets() {
     return 1
   fi
 
-  copy_secrets_logger "Cloning credentials repo"
   CREDENTIALS_TMP_DIR="/tmp/gumroad-credentials"
-  rm -rf "$CREDENTIALS_TMP_DIR"
-  # Sparse so the monorepo's unrelated trees are never written to the agent's disk. The
-  # patterns cover both layouts below; the one that does not match is simply absent.
-  git clone --depth 1 --sparse $CREDENTIALS_REPO "$CREDENTIALS_TMP_DIR"
-  git -C "$CREDENTIALS_TMP_DIR" sparse-checkout set deployment config lib nomad
-
-  copy_secrets_logger "Fetching Git LFS objects"
-  git -C "$CREDENTIALS_TMP_DIR" lfs install --local
-  git -C "$CREDENTIALS_TMP_DIR" lfs pull
+  local attempt=1
+  until fetch_credentials; do
+    if [ "$attempt" -eq 3 ]; then
+      copy_secrets_logger "Error: could not fetch the credentials repo in 3 attempts."
+      return 1
+    fi
+    copy_secrets_logger "Attempt $attempt failed or took too long. Trying again on a new connection."
+    attempt=$((attempt + 1))
+  done
 
   local app_dir=$(pwd)
 

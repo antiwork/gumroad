@@ -84,6 +84,86 @@ describe("Tabs", () => {
 
     expect(screen.getByRole("tablist").scrollLeft).toBe(0);
   });
+
+  it("stops the selected tab clear of the edge fade", () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.getAttribute("role") === "tablist") return rect(0, 300);
+      if (this.getAttribute("aria-selected") === "true") return rect(180, 280);
+      return rect(0, 100);
+    });
+
+    render(
+      <Tabs style={{ scrollPaddingInlineStart: 64 }}>
+        <Tab isSelected={false}>All products</Tab>
+        <Tab isSelected>Piracy reports</Tab>
+      </Tabs>,
+    );
+
+    expect(screen.getByRole("tablist").scrollLeft).toBe(44);
+  });
+
+  it("centers a selected tab that is too wide to stop clear of both fades", () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.getAttribute("role") === "tablist") return rect(0, 300);
+      if (this.getAttribute("aria-selected") === "true") return rect(100, 300);
+      return rect(0, 100);
+    });
+
+    render(
+      <Tabs style={{ scrollPaddingInlineStart: 64 }}>
+        <Tab isSelected={false}>All products</Tab>
+        <Tab isSelected>Third-party analytics</Tab>
+      </Tabs>,
+    );
+
+    expect(screen.getByRole("tablist").scrollLeft).toBe(50);
+  });
+});
+
+describe("Tabs edge fade", () => {
+  // happy-dom has no layout, so every element reports these widths.
+  const layOut = ({ scrollWidth, clientWidth }: { scrollWidth: number; clientWidth: number }) => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(scrollWidth);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(clientWidth);
+  };
+  const renderRow = (props?: Partial<React.ComponentProps<typeof Tabs>>) => {
+    render(
+      <Tabs {...props}>
+        <Tab isSelected>All products</Tab>
+        <Tab isSelected={false}>Piracy reports</Tab>
+      </Tabs>,
+    );
+    return screen.getByRole("tablist");
+  };
+
+  it("fades each side of the row that has more tabs past it", () => {
+    layOut({ scrollWidth: 500, clientWidth: 300 });
+    const row = renderRow();
+
+    expect(row.className).toContain("linear-gradient(to_left,transparent,black_4rem)");
+
+    row.scrollLeft = 100;
+    fireEvent.scroll(row);
+    expect(row.className).toContain(
+      "linear-gradient(to_right,transparent,black_4rem,black_calc(100%_-_4rem),transparent)",
+    );
+
+    row.scrollLeft = 200;
+    fireEvent.scroll(row);
+    expect(row.className).toContain("linear-gradient(to_right,transparent,black_4rem)");
+  });
+
+  it("leaves a row that fits as it is", () => {
+    layOut({ scrollWidth: 300, clientWidth: 300 });
+
+    expect(renderRow().className).not.toContain("mask-image");
+  });
+
+  it("leaves the buttons variant as it is", () => {
+    layOut({ scrollWidth: 500, clientWidth: 300 });
+
+    expect(renderRow({ variant: "buttons" }).className).not.toContain("mask-image");
+  });
 });
 
 describe("Tabs radiogroup", () => {

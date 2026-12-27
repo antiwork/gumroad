@@ -332,6 +332,7 @@ const FileEmbedNodeView = ({
     );
 
   const isFailedUpload = file.status.type === "unsaved" && file.status.uploadStatus.type === "failed";
+  const hasPreview = file.is_streamable && !node.attrs.collapsed && !isFailedUpload;
   // Product state outlives this node view, so a remount mid-upload still shows the spinner.
   const isThumbnailLoading = loadingVideo || file.thumbnail?.status.type === "uploading";
   const imageThumbnailUrl =
@@ -557,7 +558,7 @@ const FileEmbedNodeView = ({
           className={cx("embed", { [connectedFileRowClassName(isLastInGroup)]: isConnectedRow })}
           role={isInGroup ? "treeitem" : undefined}
         >
-          {file.is_streamable && !node.attrs.collapsed && !isFailedUpload ? (
+          {hasPreview ? (
             <RowDetails asChild>
               {isThumbnailLoading ? (
                 <figure className="preview" style={frameStyle}>
@@ -637,6 +638,8 @@ const FileEmbedNodeView = ({
             editor={editor}
             getPos={getPos}
             actions={!isInGroup || fileEmbedGroups.length > 0 || parentNode.childCount > 1 ? [folderAction] : []}
+            // On phones, stays on the line of the file's buttons: at the end of the row it covers the open drawer.
+            className={hasPreview ? "max-sm:bottom-0 max-sm:row-[3/4]" : "max-sm:bottom-0 max-sm:row-[2/3]"}
           />
           <RowContent className="content">
             {!isFailedUpload && file.is_streamable && node.attrs.collapsed ? (
@@ -703,7 +706,8 @@ const FileEmbedNodeView = ({
             />
           </RowContent>
 
-          <RowActions>
+          {/* Leaves room for the mobile actions button, which NodeActionsMenu pins to the left of this line. */}
+          <RowActions className="max-sm:pl-12">
             {file.web_build?.version_history ? <VersionHistoryButton /> : null}
             {viewUrl && !isFailedUpload ? (
               <NavigationButton href={viewUrl} target="_blank" rel="noopener noreferrer">

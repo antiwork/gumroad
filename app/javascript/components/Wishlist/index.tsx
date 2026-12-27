@@ -121,7 +121,10 @@ const WishlistItemCard = ({
       footerAction={
         <>
           {canEdit ? (
-            <div style={{ padding: 0, display: "grid", placeItems: "center" }}>
+            <div
+              className="border-border max-sm:grow max-sm:border-t"
+              style={{ padding: 0, display: "grid", placeItems: "center" }}
+            >
               <WithTooltip position="top" tip="Remove this product">
                 <button
                   disabled={isDeleting}
@@ -135,7 +138,10 @@ const WishlistItemCard = ({
             </div>
           ) : null}
           {item.purchasable && item.giftable ? (
-            <div style={{ padding: 0, display: "grid", placeItems: "center" }}>
+            <div
+              className="border-border max-sm:grow max-sm:border-t"
+              style={{ padding: 0, display: "grid", placeItems: "center" }}
+            >
               <WithTooltip position="top" tip="Gift this product">
                 <a
                   aria-label="Gift this product"
@@ -272,7 +278,7 @@ export const Wishlist = ({
           </div>
         </header>
       ) : (
-        <PageHeader title={name} actions={headerActions}>
+        <PageHeader title={name} actions={headerActions} showTitleOnMobile>
           {user ? (
             <a className="flex items-center gap-2" href={user.profile_url}>
               <Avatar className="w-6" src={user.avatar_url} />

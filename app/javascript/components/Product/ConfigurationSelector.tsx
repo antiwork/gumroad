@@ -371,7 +371,7 @@ export const OptionRadioButton = ({
   const descriptionId = description ? `${uid}-description` : undefined;
   const describedBy = [priceId, quantityLeftId, descriptionId].filter(Boolean).join(" ") || undefined;
   return (
-    <Tab isSelected={selected} asChild className={recurrence ? "flex-col" : undefined}>
+    <Tab isSelected={selected} asChild className={recurrence ? "flex-col" : "max-sm:flex-wrap"}>
       <Button
         role="radio"
         aria-checked={selected}
@@ -413,7 +413,8 @@ export const OptionRadioButton = ({
             ) : null}
           </Pill>
         )}
-        <div>
+        {/* On phones the price keeps its line to itself when it would leave the name less than half of the row. */}
+        <div className="max-sm:grow max-sm:basis-1/2">
           <h4>{name}</h4>
           {quantityLeft != null ? <small id={quantityLeftId} className="block">{`${quantityLeft} left`}</small> : null}
           {description ? (

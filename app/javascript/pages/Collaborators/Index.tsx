@@ -98,11 +98,11 @@ const CollaboratorsPage = () => {
                           alt={`Avatar of ${collaborator.name || "Collaborator"}`}
                         />
                         <div>
-                          <span className="whitespace-nowrap">{collaborator.name || "Collaborator"}</span>
+                          <span className="sm:whitespace-nowrap">{collaborator.name || "Collaborator"}</span>
                           <small className="line-clamp-1 block">{collaborator.email}</small>
                         </div>
                         {collaborator.setup_incomplete ? (
-                          <WithTooltip tip="Not receiving payouts" position="top">
+                          <WithTooltip tip="Not receiving payouts" position="top" className="max-sm:shrink-0">
                             <AlertShield
                               pack="filled"
                               style={{ color: "rgb(var(--warning))" }}

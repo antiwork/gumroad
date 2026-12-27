@@ -118,3 +118,32 @@ describe("Table rows as cards on a phone", () => {
     expect(cell("Refund")?.className).toContain("basis-full");
   });
 });
+
+describe("labels on a phone's row card", () => {
+  it("keeps each label with its value when a column is left out", () => {
+    const showName = false;
+    render(
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Email</TableHead>
+            {showName ? <TableHead>Name</TableHead> : null}
+            <TableHead>Product</TableHead>
+            <TableHead>Price</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell>buyer@example.com</TableCell>
+            {showName ? <TableCell>Sam</TableCell> : null}
+            <TableCell>Icon set</TableCell>
+            <TableCell>$5</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>,
+    );
+
+    expect(within(screen.getByRole("cell", { name: /Icon set/u })).getByText("Product")).toBeTruthy();
+    expect(within(screen.getByRole("cell", { name: /\$5/u })).getByText("Price")).toBeTruthy();
+  });
+});

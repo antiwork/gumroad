@@ -303,9 +303,15 @@
 
 /* Tiptap placeholder plugin */
 .ProseMirror p.is-editor-empty:first-child::before,
-.ProseMirror .node-image.is-empty .figcaption::before {
+.ProseMirror .node-image.is-empty .figcaption::before,
+.ProseMirror .image-gallery .figcaption.is-empty::before {
   content: attr(data-placeholder);
   @apply pointer-events-none float-left h-0 text-muted;
+}
+
+/* One line only: a wrapped hint would run under the next row of images */
+.ProseMirror .image-gallery .figcaption.is-empty::before {
+  white-space: nowrap;
 }
 
 /* Unset max-width for Rack::MiniProfiler results to (expectedly) expand beyond the narrow parent container */

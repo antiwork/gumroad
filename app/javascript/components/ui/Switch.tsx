@@ -10,7 +10,13 @@ export const Switch = React.forwardRef<
   HTMLInputElement,
   { label?: React.ReactNode } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "role">
 >(({ className, label, disabled, ...props }, ref) => (
-  <label className={classNames("inline-flex cursor-pointer gap-2", disabled && "cursor-not-allowed opacity-30")}>
+  <label
+    className={classNames(
+      "inline-flex cursor-pointer gap-2",
+      !label && "max-sm:shrink-0",
+      disabled && "cursor-not-allowed opacity-30",
+    )}
+  >
     <input
       ref={ref}
       type="checkbox"

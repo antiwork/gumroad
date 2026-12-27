@@ -120,8 +120,29 @@ describe("PageHeader", () => {
       </PageSlotsProvider>,
     );
 
-    expect(screen.getByRole("button", { name: "Save changes" }).closest("footer")).toBeTruthy();
+    const save = screen.getByRole("button", { name: "Save changes" });
+    expect(save.closest("footer")).toBeTruthy();
+    // Buttons that do not fit on one line of a phone take the next one here too.
+    expect(save.parentElement?.className.split(" ")).toContain("flex-wrap");
     expect(screen.getByRole("heading", { name: "Figma UI kit" }).className).not.toContain("hidden!");
+  });
+
+  it("moves the actions under the title on a phone when they do not fit beside it, and only there", () => {
+    renderHeader(false);
+
+    const actions = screen.getByRole("button", { name: "Export" }).parentElement;
+    expect(actions?.className.split(" ")).toEqual(expect.arrayContaining(["flex-auto", "flex-wrap", "sm:flex-none"]));
+    const row = actions?.parentElement;
+    expect(row?.contains(screen.getByRole("heading", { name: "Products" }))).toBe(true);
+    expect(row?.className.split(" ")).toEqual(expect.arrayContaining(["flex-wrap", "sm:flex-nowrap"]));
+  });
+
+  it("leaves no empty line under the title on a phone when a page has no actions", () => {
+    render(<PageHeader title="Products" actions={null} />);
+
+    const actions = screen.getByRole("heading", { name: "Products" }).nextElementSibling;
+    expect(actions?.childNodes).toHaveLength(0);
+    expect(actions?.className.split(" ")).toContain("max-sm:empty:hidden");
   });
 
   it("moves the tabs into the phone's menu below the wide breakpoint", () => {

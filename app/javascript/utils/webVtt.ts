@@ -13,7 +13,8 @@ const TIMING_LINE = new RegExp(String.raw`^\s*(?<from>${TIMESTAMP})\s*-->\s*(?<t
 
 // The gap between two cues when a line in it looks blank but holds spaces or tabs. Only when a
 // timing line follows, so a whitespace-only line inside a cue's text does not cut that cue short.
-const CUE_SEPARATOR = /(?<=\S)[\p{Zs}\t]*\n(?:[\p{Zs}\t]*\n)+(?=(?:.*\n)?[\p{Zs}\t]*[\d:.,]+[\p{Zs}\t]*-->)/gu;
+// The match starts at the last character of the text before the gap, so the replacement puts it back.
+const CUE_SEPARATOR = /(\S)[\p{Zs}\t]*\n(?:[\p{Zs}\t]*\n)+(?=(?:.*\n)?[\p{Zs}\t]*[\d:.,]+[\p{Zs}\t]*-->)/gu;
 
 const vttTimestamp = (timestamp: string) => {
   const [time = "", fraction = ""] = timestamp.trim().split(/[.,]/u);
@@ -43,7 +44,7 @@ export const toWebVtt = (content: string): string => {
   const text = content
     .replace(/^\uFEFF/u, "")
     .replace(/\r\n?/gu, "\n")
-    .replace(CUE_SEPARATOR, "\n\n");
+    .replace(CUE_SEPARATOR, "$1\n\n");
   const blocks = text
     .split(/\n{2,}/u)
     .map((block) => block.trimEnd())

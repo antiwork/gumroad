@@ -419,7 +419,7 @@ const Analytics = ({
       selectedTab="sales"
       actions={
         hasContent ? (
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          <>
             <Select
               aria-label="Aggregate by"
               value={aggregateBy}
@@ -435,7 +435,7 @@ const Analytics = ({
               <option value="monthly">Monthly</option>
             </Select>
             <ProductsPopover products={products} setProducts={setProducts} />
-            <div className="col-span-2">
+            <div className="max-sm:basis-full!">
               <DateRangePicker {...dateRange} minDate={minDate} timeZone={seller_time_zone} />
             </div>
             <ExportAnalyticsCsvPopover
@@ -456,7 +456,7 @@ const Analytics = ({
               }
             />
             <ExportSalesPopover />
-          </div>
+          </>
         ) : null
       }
     >
