@@ -12,7 +12,8 @@ class Products::PublishSchedulesController < Sellers::BaseController
 
   # Cancels a pending schedule, or dismisses the saved failure banner.
   def destroy
-    removed = ProductPublishSchedule.where(product_id: @product.id, status: %w[scheduled failed]).delete_all
+    ids = ProductPublishSchedule.where(product_id: @product.id, status: %w[scheduled failed]).pluck(:id)
+    removed = ids.empty? ? 0 : ProductPublishSchedule.where(id: ids).delete_all
     return render json: { success: false, error_message: "There is no schedule to cancel." }, status: :unprocessable_entity if removed.zero?
 
     render json: { success: true }
