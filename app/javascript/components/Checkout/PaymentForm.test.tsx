@@ -336,6 +336,26 @@ describe("PaymentForm validation-failure feedback", () => {
     expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "set-recaptcha-response" }));
   });
 
+  it("does not ask for a second CAPTCHA when the card setup already earned a pass", async () => {
+    executeRecaptcha.mockClear();
+    const dispatch = vi.fn();
+    const initial = state({
+      recaptchaKey: "test-key",
+      recaptchaBeforeCardSetup: true,
+      status: { type: "captcha", paymentMethod: { type: "saved" }, recaptchaPass: "pass" },
+    });
+    render(
+      <LoggedInUserProvider value={null}>
+        <StateContext.Provider value={[initial, dispatch]}>
+          <PaymentForm />
+        </StateContext.Provider>
+      </LoggedInUserProvider>,
+    );
+
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ type: "set-recaptcha-response" }));
+    expect(executeRecaptcha).not.toHaveBeenCalled();
+  });
+
   it("offers a working retry after price refresh fails without enabling payment", () => {
     const s = state();
     if (s.surcharges.type !== "loaded") throw new Error("Expected loaded surcharges");

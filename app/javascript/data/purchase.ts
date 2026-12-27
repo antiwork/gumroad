@@ -138,6 +138,8 @@ export type StartCartPurchaseRequestPayload = {
   // True when recaptchaResponse came from the challenge key because the score key refused this
   // order, which tells the server to verify it against that key instead (gumroad-private#1590).
   recaptchaChallengeFallback?: boolean;
+  // Set instead of recaptchaResponse when the CAPTCHA already ran while saving the card.
+  recaptchaPass?: string | null;
   usedStripePaymentElement: boolean;
   buyerCurrencyQuote: string | null;
   directListedAmountToken: string | null;
@@ -177,6 +179,8 @@ export type CartPurchaseResult = {
   // themselves against the challenge key. Set on the whole result rather than per line item
   // because the refusal happens before any line item is looked at.
   recaptchaChallengeAvailable?: boolean;
+  // The pass from the card setup expired before the order, so the page has to run a CAPTCHA after all.
+  recaptchaRequired?: boolean;
 };
 
 export type PurchaseErrorResponse = {
@@ -287,6 +291,7 @@ export const createPurchasesRequestData = (
     vat_id: payload.vatId || "",
     "g-recaptcha-response": payload.recaptchaResponse || "",
     recaptcha_challenge_fallback: payload.recaptchaChallengeFallback ?? false,
+    ...(payload.recaptchaPass ? { checkout_recaptcha_pass: payload.recaptchaPass } : {}),
     buyer_currency_quote: payload.buyerCurrencyQuote || "",
     direct_listed_amount_token: payload.directListedAmountToken,
     purchase,

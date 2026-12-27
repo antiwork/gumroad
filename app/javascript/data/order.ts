@@ -62,7 +62,12 @@ type ConfirmOrderResponse = {
   can_buyer_sign_up: boolean;
   offer_codes: OfferCodes;
 };
-type OrderErrorResponse = { success: false; error_message: string; recaptcha_challenge_available?: boolean };
+type OrderErrorResponse = {
+  success: false;
+  error_message: string;
+  recaptcha_challenge_available?: boolean;
+  recaptcha_required?: boolean;
+};
 
 export const mergeOfferCodes = (...groups: OfferCodes[]): OfferCodes =>
   Array.from(
@@ -546,6 +551,7 @@ const translateOrderFailureResponseIntoLineItemFailures = (
   canBuyerSignUp: false,
   offerCodes,
   recaptchaChallengeAvailable: cartResponse.recaptcha_challenge_available === true,
+  recaptchaRequired: cartResponse.recaptcha_required === true,
 });
 
 // Initiates order creation, which may or may not require further action

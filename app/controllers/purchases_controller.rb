@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class PurchasesController < ApplicationController
-  include CurrencyHelper, PreorderHelper, RecommendationType, ValidateRecaptcha, ProcessRefund, TransferredPurchaseAccess
+  include CurrencyHelper, PreorderHelper, RecommendationType, VerifyCheckoutRecaptcha, ProcessRefund, TransferredPurchaseAccess
   include Order::ResponseHelpers
   include OptOutRetry
   SEARCH_RESULTS_PER_PAGE = 100
@@ -469,9 +469,10 @@ class PurchasesController < ApplicationController
       return render_error("Cookies are not enabled on your browser. Please enable cookies and refresh this page before continuing.") if contains_paid_purchase && browser_guid.blank?
 
       # Verify reCAPTCHA response
-      unless skip_recaptcha?
-        render_error(recaptcha_failure_message) unless valid_recaptcha_response_and_hostname?(site_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"))
-      end
+      return if skip_recaptcha? || redeem_checkout_recaptcha_pass?(purpose: CheckoutRecaptchaPass::SUBSCRIPTION)
+      return render_recaptcha_required if spent_checkout_recaptcha_pass?
+
+      render_error(recaptcha_failure_message) unless valid_recaptcha_response_and_hostname?(site_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"))
     end
 
     def render_create_success(purchase)
@@ -559,16 +560,6 @@ class PurchasesController < ApplicationController
       return true if valid_wallet_payment?
 
       false
-    end
-
-    def valid_wallet_payment?
-      return false if [params[:wallet_type], params[:stripe_payment_method_id]].any?(&:blank?)
-      payment_method = Stripe::PaymentMethod.retrieve(
-        params[:stripe_payment_method_id]
-      )
-      payment_method&.card&.wallet&.type == params[:wallet_type]
-    rescue Stripe::StripeError
-      render_error("Sorry, something went wrong.")
     end
 
     def set_purchase_analytics_meta_tags

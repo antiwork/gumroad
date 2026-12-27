@@ -9,6 +9,7 @@ import { request } from "$app/utils/request";
 export type UpdateSubscriptionPayload = {
   cardParams: AnyPaymentMethodParams | StripeErrorParams | null;
   recaptchaResponse: string | null;
+  recaptchaPass?: string | null;
   subscription_id: string;
   price_id?: string | undefined;
   variants: string[];
@@ -33,6 +34,7 @@ export const updateSubscription = async (
   data: UpdateSubscriptionPayload,
 ): Promise<
   | { type: "done"; message: string; next: string | null }
+  | { type: "recaptcha-required" }
   | { type: "error"; message: string; restartAtCheckoutUrl?: string }
   | {
       type: "requires_card_action";
@@ -40,12 +42,13 @@ export const updateSubscription = async (
       purchase: { id: string; stripe_connect_account_id: string | null };
     }
 > => {
-  const { subscription_id, cardParams, recaptchaResponse, ...rest } = data;
+  const { subscription_id, cardParams, recaptchaResponse, recaptchaPass, ...rest } = data;
 
   const jsonData = {
     ...rest,
     ...(cardParams ? serializeCardParamsIntoQueryParamsObject(cardParams) : { use_existing_card: true }),
     "g-recaptcha-response": recaptchaResponse,
+    ...(recaptchaPass ? { checkout_recaptcha_pass: recaptchaPass } : {}),
   };
 
   const response = await request({
@@ -66,6 +69,7 @@ export const updateSubscription = async (
         purchase: responseData.purchase,
       };
     }
+    if ("recaptcha_required" in responseData && responseData.recaptcha_required) return { type: "recaptcha-required" };
     return {
       type: "error",
       message: responseData.error_message,
@@ -77,7 +81,7 @@ export const updateSubscription = async (
   return { type: "error", message: "Sorry, something went wrong." };
 };
 type UpdateSubscriptionResponse =
-  | { success: false; error_message: string; restart_at_checkout_url?: string }
+  | { success: false; error_message: string; restart_at_checkout_url?: string; recaptcha_required?: boolean }
   | { success: true; success_message: string; next?: string | null }
   | {
       success: true;

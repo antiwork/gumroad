@@ -122,6 +122,7 @@ type Props = {
   // `usable` is false when the seller can no longer charge this account for the subscription.
   used_paypal: { visual: string; usable: boolean } | null;
   recaptcha_key: string | null;
+  recaptcha_before_card_setup: boolean;
   paypal_client_id: string;
   request_apple_pay_merchant_tokens: boolean;
 };
@@ -131,6 +132,7 @@ export default function SubscriptionsManage() {
     product,
     subscription,
     recaptcha_key,
+    recaptcha_before_card_setup,
     paypal_client_id,
     contact_info,
     countries,
@@ -368,6 +370,7 @@ export default function SubscriptionsManage() {
     products: [paymentProduct],
     payLabel,
     recaptchaKey: recaptcha_key,
+    recaptchaBeforeCardSetup: recaptcha_before_card_setup,
     paypalClientId: paypal_client_id,
     gift: null,
     // Always on since the require_email_typo_acknowledgment rollout flag was removed
@@ -427,6 +430,7 @@ export default function SubscriptionsManage() {
           ? null
           : state.status.paymentMethod.cardParamsResult.cardParams,
       recaptchaResponse: state.status.recaptchaResponse ?? null,
+      recaptchaPass: state.status.recaptchaPass ?? null,
       declined: url.searchParams.get("declined") === "true",
       subscription_id: subscription.id,
       ...subscriptionPlan,
@@ -441,7 +445,9 @@ export default function SubscriptionsManage() {
         city: state.city,
       },
     });
-    if (result.type === "done") {
+    if (result.type === "recaptcha-required") {
+      dispatchAction({ type: "remint-recaptcha" });
+    } else if (result.type === "done") {
       showAlert(result.message, "success");
       if (result.next != null) {
         router.get(result.next);

@@ -23,6 +23,7 @@ import {
   paymentElementRequiresFullName,
   preparePaymentRequestPaymentMethodData,
 } from "$app/data/card_payment_method_data";
+import { CardSetupRecaptcha, type RunCardSetupRecaptcha } from "$app/data/card_setup_recaptcha";
 import {
   getPaymentMethodResult,
   getPaymentRequestPaymentMethodResult,
@@ -556,6 +557,26 @@ const useFail = () => {
   };
 };
 
+// Holds null when the CAPTCHA runs at the order step only. A ref, so a new callback does not re-render the payment methods.
+const RunCardSetupRecaptchaContext = React.createContext<React.RefObject<RunCardSetupRecaptcha>>({ current: null });
+
+const showRecaptchaError = (error: unknown) => {
+  // The security check being unloadable (ad blocker / privacy extension / restricted
+  // network) is fixable by the buyer, but only if we say so — a silent reset here
+  // strands them with no way to complete checkout (see gumroad-private#927).
+  if (error instanceof RecaptchaUnavailableError) {
+    showAlert(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
+  } else if (error instanceof RecaptchaCancelledError) {
+    // The buyer closed the image challenge. By now a new card may already be saved
+    // (the setup step can run before the check), so a silent reset looks like the payment
+    // went through or was declined, when nothing was sent (gumroad-private#5742).
+    showAlert(RECAPTCHA_CANCELLED_MESSAGE, "warning");
+  } else {
+    // A provider exception must not strand checkout after the wallet sheet closes.
+    showAlert("We couldn't complete the security check. Please try again to finish your purchase.", "error");
+  }
+};
+
 const CustomerDetails = ({ className }: { className?: string }) => {
   const isLoggedIn = !!useLoggedInUser();
   const [state, dispatch] = useState();
@@ -768,6 +789,21 @@ const CreditCardContent = ({
   // submit effect and consumed by the resolution effect — it never drives rendering itself (the
   // resolution effect re-runs on the surcharges/status changes that decide its fate).
   const heldWalletPaymentRef = React.useRef<HeldWalletPayment<PurchasePaymentMethod> | null>(null);
+  const runCardSetupRecaptcha = React.useContext(RunCardSetupRecaptchaContext);
+  // Outlives a declined card, so the buyer can try another without a second CAPTCHA.
+  const cardSetupRecaptchaRef = React.useRef<CardSetupRecaptcha | null>(null);
+  // The order spends the pass, except when it only records that the card setup failed. A one-time
+  // card never went through the setup, so a pass left over from another card does not cover it.
+  const takeRecaptchaPass = (paymentMethod: PurchasePaymentMethod) => {
+    const recaptcha = cardSetupRecaptchaRef.current;
+    if (!recaptcha?.pass || paymentMethod.type !== "new") return undefined;
+    const { token } = recaptcha.pass;
+    const { cardParams } = paymentMethod.cardParamsResult;
+    if (cardParams.status === "error") return token;
+    if (!cardParams.reusable) return undefined;
+    recaptcha.pass = null;
+    return token;
+  };
   const useStripePaymentElement = canUseStripePaymentElement(state);
   const useStripePaymentElementClientConfirm = canUseStripePaymentElementClientConfirm(state);
   const usesPaymentElement = useStripePaymentElement || useStripePaymentElementClientConfirm;
@@ -1080,6 +1116,11 @@ const CreditCardContent = ({
         !!state.checkoutPayment.india_card_mandate_reliability &&
         !requiresReusablePaymentMethod(state) &&
         requiresPaymentElementReusablePaymentMethod(state);
+      const cardSetupRecaptcha = runCardSetupRecaptcha.current
+        ? (cardSetupRecaptchaRef.current ??= new CardSetupRecaptcha(
+            (options) => runCardSetupRecaptcha.current?.(options) ?? Promise.reject(new RecaptchaUnavailableError()),
+          ))
+        : null;
       const paymentMethod = await (useReusablePaymentMethod
         ? getReusablePaymentMethodResult(selectedPaymentMethod, {
             products: state.products,
@@ -1089,6 +1130,7 @@ const CreditCardContent = ({
               postal_code: state.zipCode,
             },
             ...(mandateReliabilitySetup ? { mandateReliabilitySetup: true } : {}),
+            recaptcha: cardSetupRecaptcha,
           })
         : getPaymentMethodResult(selectedPaymentMethod));
 
@@ -1160,8 +1202,12 @@ const CreditCardContent = ({
           return;
         }
       }
-      dispatch({ type: "set-payment-method", paymentMethod });
-    })().catch(fail);
+      dispatch({ type: "set-payment-method", paymentMethod, recaptchaPass: takeRecaptchaPass(paymentMethod) });
+    })().catch((error: unknown) => {
+      if (!(error instanceof RecaptchaUnavailableError || error instanceof RecaptchaCancelledError)) return fail();
+      showRecaptchaError(error);
+      dispatch({ type: "cancel" });
+    });
   }, [paymentElementReady, state.status.type, usesPaymentElement]);
 
   // Resolves a held wallet payment as checkout state settles (see the submit effect above for
@@ -1179,7 +1225,11 @@ const CreditCardContent = ({
     if (resolution.type === "wait") return;
     heldWalletPaymentRef.current = null;
     if (resolution.type === "continue") {
-      dispatch({ type: "set-payment-method", paymentMethod: resolution.paymentMethod });
+      dispatch({
+        type: "set-payment-method",
+        paymentMethod: resolution.paymentMethod,
+        recaptchaPass: takeRecaptchaPass(resolution.paymentMethod),
+      });
     } else if (resolution.type === "confirm-delivery") {
       dispatch({ type: "cancel" });
       dispatch({ type: "validate" });
@@ -2196,6 +2246,13 @@ export const PaymentForm = ({
     action: "checkout",
   });
 
+  const isLocalEnvironment = process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+  const runCardSetupRecaptcha = useRefToLatest<RunCardSetupRecaptcha | null>(
+    state.recaptchaBeforeCardSetup && state.recaptchaKey !== null
+      ? ({ challenge }) => (challenge ? challengeRecaptcha : recaptcha).execute()
+      : null,
+  );
+
   const paymentFormRef = React.useRef<HTMLDivElement | null>(null);
 
   // Keyed on validationFailedCount because a refused submit goes "input" → "input" (see the
@@ -2230,27 +2287,14 @@ export const PaymentForm = ({
     }
 
     if (state.status.type === "captcha") {
-      if ((process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test") && state.recaptchaKey === null) {
+      if (state.status.recaptchaPass || (isLocalEnvironment && state.recaptchaKey === null)) {
         dispatch({ type: "set-recaptcha-response" });
       } else {
         (state.status.challengeFallback ? challengeRecaptcha : recaptcha)
           .execute()
           .then((recaptchaResponse) => dispatch({ type: "set-recaptcha-response", recaptchaResponse }))
           .catch((e: unknown) => {
-            // The security check being unloadable (ad blocker / privacy extension / restricted
-            // network) is fixable by the buyer, but only if we say so — a silent reset here
-            // strands them with no way to complete checkout (see gumroad-private#927).
-            if (e instanceof RecaptchaUnavailableError) {
-              showAlert(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
-            } else if (e instanceof RecaptchaCancelledError) {
-              // The buyer closed the image challenge. By now a new card may already be saved
-              // (the setup step runs before the check), so a silent reset looks like the payment
-              // went through or was declined, when nothing was sent (gumroad-private#5742).
-              showAlert(RECAPTCHA_CANCELLED_MESSAGE, "warning");
-            } else {
-              // A provider exception must not strand checkout after the wallet sheet closes.
-              showAlert("We couldn't complete the security check. Please try again to finish your purchase.", "error");
-            }
+            showRecaptchaError(e);
             dispatch({ type: "cancel" });
           });
       }
@@ -2276,9 +2320,11 @@ export const PaymentForm = ({
                   <InAppBrowserNotice url={shareUrl} />
                 </div>
               ) : null}
-              <StripeElementsProvider>
-                <PaymentMethodsSection isTestPurchase={!!isTestPurchase} />
-              </StripeElementsProvider>
+              <RunCardSetupRecaptchaContext.Provider value={runCardSetupRecaptcha}>
+                <StripeElementsProvider>
+                  <PaymentMethodsSection isTestPurchase={!!isTestPurchase} />
+                </StripeElementsProvider>
+              </RunCardSetupRecaptchaContext.Provider>
             </div>
           </CardContent>
           {notice ? (

@@ -1816,6 +1816,7 @@ describe("startOrderCreation", () => {
     const result = await startOrderCreation(requestData);
 
     expect(result.recaptchaChallengeAvailable).toBe(false);
+    expect(result.recaptchaRequired).toBe(false);
   });
 
   it("resumes confirm_order before pending when setup succeeded but a later browser error aborts", async () => {
