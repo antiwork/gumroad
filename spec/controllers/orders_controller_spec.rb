@@ -13,6 +13,27 @@ describe OrdersController, :vcr do
     end
   end
 
+  describe "permitted order params" do
+    # The reCAPTCHA check reads its two fields from the request, and only #prepare uses the amount token.
+    # `cc_zipcode_required` was already dropped before this spec.
+    let(:known_unpermitted_fields) { %w[g-recaptcha-response recaptcha_challenge_fallback direct_listed_amount_token cc_zipcode_required] }
+
+    it "keeps every field the checkout page sends" do
+      page = Rails.root.join("app/javascript/data/purchase.ts").read[/^export const createPurchasesRequestData = .*?^};$/m]
+      sent = page.scan(/^    "?([\w-]+)"?[:,]|\bdata\.(\w+) = /).flatten.compact.uniq
+      sent_line_item = page.scan(/^      (\w+): /).flatten
+
+      allow(controller.params).to receive(:permit) { |*filters| filters }
+      *fields, nested = controller.send(:permitted_order_params)
+      *line_item_fields, nested_line_item = nested[:line_items]
+
+      expect(sent).to include("email", "line_items", "payment_element_mount_currency", "payment_method_list_token")
+      expect(sent - known_unpermitted_fields - (fields + nested.keys).map(&:to_s)).to eq([])
+      expect(sent_line_item).to include("permalink", "price_id")
+      expect(sent_line_item - (line_item_fields + nested_line_item.keys).map(&:to_s)).to eq([])
+    end
+  end
+
   describe "POST create" do
     let(:seller_1) { create(:user) }
     let(:seller_2) { create(:user) }
@@ -144,6 +165,100 @@ describe OrdersController, :vcr do
         expect(purchase.charge.amount_cents).to eq(purchase.total_transaction_cents)
         expect(purchase.charge.gumroad_amount_cents).to eq(purchase.fee_cents)
         expect(SendChargeReceiptJob).to have_enqueued_sidekiq_job(charge.id)
+      end
+
+      context "when a membership is listed in the buyer's own currency" do
+        let(:membership) { create(:membership_product, user: seller_1, price_currency_type: Currency::EUR, price_cents: 20_00) }
+        let(:other_membership) { create(:membership_product, user: seller_1, price_currency_type: Currency::EUR, price_cents: 30_00) }
+        let(:one_time_product) { create(:product, user: seller_1, price_currency_type: Currency::EUR, price_cents: 10_00) }
+        let(:stripe_charges) { [] }
+
+        before do
+          [Checkout::BuyerCurrencyEligibility::FEATURE_NAME, :buyer_local_currency,
+           Checkout::BuyerCurrencyEligibility::SUBSCRIPTION_FEATURE_NAME,
+           Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME,
+           Checkout::StripePaymentPresenter::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME].each { Feature.activate_user(_1, seller_1) }
+          create(:zip_tax_rate, country: "DE", state: nil, zip_code: nil, combined_rate: 0.19, is_seller_responsible: false)
+          allow(GeoIp).to receive(:lookup).and_return(
+            GeoIp::Result.new(country_name: "Germany", country_code: "DE", region_name: "BE", city_name: "Berlin", postal_code: "10115", latitude: nil, longitude: nil)
+          )
+
+          card = { brand: "visa", last4: "4242", fingerprint: "fp_123", country: "DE", exp_month: 12, exp_year: 2040, checks: { address_postal_code_check: nil } }
+          stripe = "https://api.stripe.com/v1"
+          stub_request(:get, "#{stripe}/payment_methods/pm_123").to_return(body: { id: "pm_123", object: "payment_method", type: "card", customer: nil, billing_details: { address: {} }, card: }.to_json)
+          stub_request(:post, "#{stripe}/customers").to_return(body: { id: "cus_123", object: "customer" }.to_json)
+          # Stripe refuses a euro quote on an account that settles euros.
+          stub_request(:post, "#{stripe}/fx_quotes").to_return(status: 400, body: { error: { type: "invalid_request_error", message: "Refused" } }.to_json)
+          stub_request(:post, "#{stripe}/payment_intents").to_return do |request|
+            stripe_charges << Rack::Utils.parse_nested_query(request.body).slice("amount", "currency", "off_session", "payment_method")
+            { body: { id: "pi_#{stripe_charges.size}", object: "payment_intent", status: "succeeded", latest_charge: "ch_#{stripe_charges.size}" }.to_json }
+          end
+          stub_request(:get, %r{\A#{stripe}/charges/ch_\d}).to_return do |request|
+            id = request.uri.path[/ch_\d+/]
+            amount, currency = stripe_charges[id.delete("ch_").to_i - 1].values_at("amount", "currency")
+            { body: { id:, object: "charge", status: "succeeded", amount: amount.to_i, currency:, refunded: false, application_fee: nil, destination: nil, payment_method: "pm_123", outcome: { risk_level: "normal" },
+                      billing_details: { address: {} }, payment_method_details: { type: "card", card: },
+                      balance_transaction: { id: "txn_1", object: "balance_transaction", amount: amount.to_i, net: amount.to_i, currency:, fee_details: [] } }.to_json }
+          end
+        end
+
+        # Opens checkout with the products, then posts what that page would post.
+        def check_out(prices, line_item_params = {})
+          cart = create(:cart, :guest)
+          prices.each { |product, price| create(:cart_product, cart:, product:, price:, recurrence: product.is_recurring_billing? ? "monthly" : nil) }
+          page = Checkout::StripePaymentPresenter.new(cart:, add_products: [], clear_cart: false, saved_credit_card: nil, ip: request.remote_ip).props[:elements_options]
+          line_items = prices.map.with_index do |(product, price), index|
+            { uid: "unique-id-#{index}", permalink: product.unique_permalink, perceived_price_cents: price, quantity: 1,
+              price_id: (product.prices.alive.first.external_id if product.is_recurring_billing?), **line_item_params }.compact
+          end
+          mount = { payment_element_mount_currency: page[:currency], payment_method_list_token: page[:payment_method_list_token] } if page[:direct_listed_membership]
+
+          post :create, params: { line_items:, email: "buyer@example.com", tax_country_election: "DE", stripe_payment_method_id: "pm_123",
+                                  payment_details_source: PurchasePaymentFlow::PAYMENT_ELEMENT, **mount.to_h }
+          page[:currency]
+        end
+
+        it "charges the total the checkout showed, at signup and again at renewal" do
+          expect(check_out(membership => 20_00)).to eq(Currency::EUR)
+
+          expect(response.parsed_body.dig("line_items", "unique-id-0", "success")).to be(true)
+          expect(stripe_charges).to match([hash_including("amount" => "2380", "currency" => Currency::EUR)])
+
+          subscription = Subscription.last
+          travel_to(subscription.end_time_of_subscription + 1.hour) { RecurringChargeWorker.new.perform(subscription.id) }
+
+          expect(subscription.purchases.successful.count).to eq(2)
+          expect(stripe_charges.last).to include("amount" => "2380", "currency" => Currency::EUR, "off_session" => "true")
+        end
+
+        it "charges the currency the checkout showed when a member billed in dollars restarts there" do
+          buyer = create(:user)
+          sign_in buyer
+          check_out(membership => 20_00)
+          subscription = Subscription.last
+          subscription.later_charge_presentments.destroy_all
+          subscription.update!(cancelled_at: 1.day.ago, deactivated_at: 1.day.ago, cancelled_by_buyer: true)
+
+          travel_to(subscription.end_time_of_subscription + 1.day) do
+            restart_intent = Checkout::RestartIntentToken.issue(product: membership, buyer:)
+            expect(check_out({ membership => 20_00 }, { restart_intent: })).to eq(Currency::EUR)
+          end
+
+          expect(subscription.reload).to be_alive
+          expect(stripe_charges.map { _1.slice("amount", "currency") }).to eq([{ "amount" => "2380", "currency" => Currency::EUR }] * 2)
+        end
+
+        it "charges two memberships in the currency the checkout showed" do
+          expect(check_out(membership => 20_00, other_membership => 30_00)).to eq(Currency::EUR)
+
+          expect(stripe_charges).to match([hash_including("amount" => "5950", "currency" => Currency::EUR)])
+        end
+
+        it "shows and charges dollars when the cart also has a one-time product" do
+          expect(check_out(membership => 20_00, one_time_product => 10_00)).to eq(Currency::USD)
+
+          expect(stripe_charges).to match([hash_including("currency" => Currency::USD)])
+        end
       end
 
       context "when the seller has the Meta conversion sender on" do

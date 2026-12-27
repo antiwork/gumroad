@@ -163,6 +163,8 @@ describe "Indian card mandate reliability" do
       )
     ).and_return(presentment_service)
 
+    # The bank refuses dollars on a rupee mandate, whatever the page showed.
+    renewal.charge_shown_in = :usd
     expect(renewal.send(:later_charge_presentment_processor_args, off_session: true)).to include(
       processor_currency: Currency::INR,
       stripe_fx_quote_id: "fxq_renewal"
@@ -579,6 +581,24 @@ describe "Indian card mandate reliability" do
       amount: 12_50,
       currency: Currency::USD
     )
+  end
+
+  it "keeps a destination renewal mandate in the listed currency checkout charged" do
+    registration = create_registration
+    product.update_column(:price_currency_type, Currency::INR)
+    registration.update_columns(displayed_price_currency_type: Currency::INR, displayed_price_cents: 850_00, rate_converted_to_usd: "85")
+    subscription = Subscription.find(registration.subscription_id)
+    allow(subscription).to receive(:renewal_merchant_account).and_return(create(:merchant_account, user: seller))
+    expect(subscription.indian_card_mandate_terms).to include(currency: Currency::USD)
+
+    create(:later_charge_presentment, owner: subscription, presentment_currency: Currency::INR, presentment_price_cents: 850_00,
+                                      canonical_price_cents: LaterChargePresentment.canonical_price_cents_for(registration))
+
+    expect(subscription.indian_card_mandate_terms).to include(currency: Currency::INR)
+
+    # The listed renewal needs no FX quote, so a settlement mismatch must not move the mandate to dollars.
+    allow(Checkout::BuyerCurrencyEligibility).to receive(:usd_settling_merchant_account?).and_return(false)
+    expect(subscription.indian_card_mandate_terms).to include(currency: Currency::INR)
   end
 
   it "uses the future renewal amount when the signup transaction was free" do

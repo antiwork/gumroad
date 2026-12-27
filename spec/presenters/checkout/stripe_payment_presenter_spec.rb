@@ -2787,6 +2787,20 @@ describe Checkout::StripePaymentPresenter do
         cleanup_listed_membership(seller)
       end
 
+      it "keeps the USD element for a currency the charge refuses while India mandates are enforced" do
+        seller, = listed_membership_seller
+        product = create(:membership_product, user: seller, price_currency_type: Currency::NZD, price_cents: 1500)
+        stub_geoip_country("203.0.113.52", "New Zealand")
+        add_products = [checkout_product_for(product, price: 1500, recurrence: "monthly")]
+        expect(stripe_payment_props(add_products:, ip: "203.0.113.52")[:elements_options][:currency]).to eq(Currency::NZD)
+
+        Feature.activate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, seller)
+
+        expect(stripe_payment_props(add_products:, ip: "203.0.113.52")[:elements_options][:currency]).to eq(Currency::USD)
+      ensure
+        cleanup_listed_membership(seller)
+      end
+
       it "keeps the USD element for a membership with a free trial" do
         seller, product = listed_membership_seller
         props = stripe_payment_props(add_products: [checkout_product_for(product, price: 1500, recurrence: "monthly", free_trial: true)], ip: "203.0.113.50")
