@@ -41,7 +41,7 @@ module Charge::Chargeable
       raise ArgumentError, "Only one of purchase or charge must be present" if purchase.present? && charge.present?
       return charge if charge.present?
 
-      if purchase.uses_charge_receipt?
+      if purchase.uses_charge_receipt? && !purchase.charge.split_by_transfer?
         # We always want to (re)send the charge receipt, if that's how it was originally sent.
         purchase.charge
       else

@@ -2226,6 +2226,39 @@ describe PurchasesController, :vcr do
         end
       end
 
+      context "when the purchase was transferred to another account" do
+        let(:new_owner) { create(:user) }
+        let(:purchase) { create(:purchase, email: new_owner.email, purchaser: new_owner, library_transferred_at: Time.current.iso8601) }
+
+        it "asks for a login even with the right email" do
+          get :receipt, params: { id: purchase.external_id, email: new_owner.email }
+
+          expect(response).to redirect_to(login_url(next: receipt_purchase_path(purchase.external_id, email: new_owner.email), host: DOMAIN, protocol: PROTOCOL))
+        end
+
+        it "refuses the previous owner's account" do
+          sign_in create(:user)
+          get :receipt, params: { id: purchase.external_id, email: new_owner.email }
+
+          expect(response).to redirect_to(confirm_receipt_email_purchase_path(purchase.external_id))
+          expect(flash[:alert]).to eq("This product was transferred to another account. Please log in to that account to use it.")
+        end
+
+        it "opens for the new owner" do
+          sign_in new_owner
+          get :receipt, params: { id: purchase.external_id, email: new_owner.email }
+
+          expect(response).to be_successful
+        end
+
+        it "opens for the seller" do
+          sign_in purchase.seller
+          get :receipt, params: { id: purchase.external_id, email: new_owner.email }
+
+          expect(response).to be_successful
+        end
+      end
+
       context "when the purchase's charge has no successful items but the order has another seller's" do
         let(:purchase) { create(:failed_purchase, link: create(:product, name: "Declined edition"), email: "test@example.com") }
 

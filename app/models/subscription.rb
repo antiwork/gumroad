@@ -60,6 +60,7 @@ class Subscription < ApplicationRecord
             9 => :indian_card_mandate_requires_reauthorization,
             10 => :vat_exempt_territory,
             11 => :indian_card_mandate_hold_pending,
+            12 => :is_transferred,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -2029,8 +2030,10 @@ class Subscription < ApplicationRecord
     discount_start ? scope.where(id: discount_start.id..).count : scope.count
   end
 
+  # A Library transfer changes the key, so the manage cookie in the previous owner's browser stops working.
   def cookie_key
-    "subscription_#{external_id_numeric}"
+    key = "subscription_#{external_id_numeric}"
+    is_transferred? ? "#{key}_#{user&.external_id}" : key
   end
 
   def refresh_token

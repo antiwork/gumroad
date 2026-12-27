@@ -1,0 +1,12 @@
+<% accept_url = library_transfer_url(@transfer.token) %>
+<%= header_section(@subject) %>
+<div>
+  <p><%= @sender_email %> wants to transfer <%= @transfer.everything? ? "all the products in their Gumroad Library" : "a product in their Gumroad Library" %> to you.</p>
+  <p>Log in with this email address, or sign up with it, to see what's included and accept.</p>
+  <p>The link expires on <%= @transfer.expires_at.to_date.to_fs(:long) %>. If you don't know this person, you can ignore this email.</p>
+  <p><%= link_to "View transfer", accept_url, class: "button primary" %></p>
+</div>
+<div class="small muted">
+  <p><strong>Button not working?</strong></p>
+  <p class="break-word">Copy and paste this link into your browser: <%= link_to accept_url, accept_url, target: "_blank" %></p>
+</div>

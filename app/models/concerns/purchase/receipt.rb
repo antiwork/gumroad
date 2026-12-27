@@ -88,9 +88,10 @@ module Purchase::Receipt
   # original $0 gift forever.
   #
   # Resolving away from `self` requires the two rows to agree on the email exactly, because the
-  # email is the only thing the receipt and invoice endpoints check. A membership reassigned by
-  # editing the sign-up's email leaves earlier charges on the previous holder's address, so
-  # without this guard the new holder would be handed a working link to someone else's receipt.
+  # email is the only thing the receipt and invoice endpoints check (after a Library transfer they
+  # also ask for the new owner's session). A membership reassigned by editing the sign-up's email
+  # leaves earlier charges on the previous holder's address, so without this guard the new holder
+  # would be handed a working link to someone else's receipt.
   # Exact match, not case-insensitive: the invoice endpoint compares byte-for-byte.
   def receipt_purchase
     candidate =
