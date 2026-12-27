@@ -114,6 +114,15 @@ describe User::PasswordsController, type: :controller, inertia: true do
       expect(third_party_access_token.reload.revoked_at).to be_nil
     end
 
+    it "resets a suspended user's password and keeps the suspension" do
+      @user.update!(user_risk_state: "suspended_for_tos_violation")
+
+      post :update, params: { user: { password: "password_new", password_confirmation: "password_new", reset_password_token: @user.send_reset_password_instructions } }
+
+      expect(@user.reload.valid_password?("password_new")).to be(true)
+      expect(@user).to be_suspended
+    end
+
     context "when the user has email two-factor authentication enabled" do
       before do
         @user = create(:user, skip_enabling_two_factor_authentication: false)

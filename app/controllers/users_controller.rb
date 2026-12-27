@@ -125,7 +125,7 @@ class UsersController < ApplicationController
     # send the buyer back to the button they just clicked. ?native=true is the same
     # standard-page escape /l/:permalink offers.
     if product_custom_html_visible?(product) && params[:wanted] != "true" && params[:native] != "true"
-      coffee_url = custom_domain_coffee_url(host: custom_domain_host_for_meta(product) || @user.subdomain_with_protocol)
+      coffee_url = custom_domain_coffee_url(protocol: PROTOCOL, host: custom_domain_host_for_meta(product) || @user.subdomain_with_protocol)
       nonce = SecureHeaders.content_security_policy_script_nonce(request)
       # /coffee is the product's canonical URL, so a ?code= on it means the same thing here as on
       # /l/:permalink: the wrapper carries it into checkout and the frame prices the page with it.
@@ -347,7 +347,7 @@ class UsersController < ApplicationController
       iframe_src += "#gumroad-storage=#{storage_token}" if storage_token
       title = ERB::Util.h(user.name_or_username.to_s)
       document_title = ERB::Util.h(profile_home_title(user))
-      canonical = ERB::Util.h(user.profile_url(custom_domain_url: seller_custom_domain_url).to_s)
+      canonical = ERB::Util.h(user.profile_url(custom_domain_url: seller_canonical_domain_url(user) || seller_custom_domain_url).to_s)
       description = ERB::Util.h(profile_home_meta_description(user))
       store_hostnames_json = ERB::Util.json_escape(profile_store_hostnames(user).to_json)
       nonce = SecureHeaders.content_security_policy_script_nonce(request)
