@@ -20,6 +20,90 @@ describe ProductPublishSchedule, "across connections" do
     User.where(id: seller.id).delete_all
   end
 
+  describe "two sellers scheduling different products at the same time" do
+    let!(:first_seller) { create(:user, timezone: "Pacific Time (US & Canada)") }
+    let!(:first_product) { create(:product, user: first_seller, draft: true) }
+    let!(:second_seller) { create(:user, timezone: "Pacific Time (US & Canada)") }
+    let!(:second_product) { create(:product, user: second_seller, draft: true) }
+
+    after do
+      other_seller_ids = [first_seller.id, second_seller.id] - [seller.id]
+      other_product_ids = Link.where(user_id: other_seller_ids).ids
+      ProductPublishSchedule.where(product_id: other_product_ids).delete_all
+      Price.where(link_id: other_product_ids).delete_all
+      Link.where(id: other_product_ids).delete_all
+      RefundPolicy.where(seller_id: other_seller_ids).delete_all
+      UserComplianceInfo.where(user_id: other_seller_ids).delete_all
+      GlobalAffiliate.where(affiliate_user_id: other_seller_ids).delete_all
+      User.where(id: other_seller_ids).delete_all
+    end
+
+    # Both transactions delete before either inserts, the order that turns the DELETE's
+    # gap lock on product_publish_schedules into a deadlock on the two INSERTs.
+    def schedule_concurrently(pairs)
+      barrier = Concurrent::CyclicBarrier.new(pairs.size)
+      allow(described_class).to receive(:exists?).and_wrap_original do |original, *args, **kwargs|
+        barrier.wait(10) || raise("the other schedule never reached its insert")
+        original.call(*args, **kwargs)
+      end
+
+      threads = pairs.map do |target, by|
+        Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection do
+            described_class.schedule!(product: target, scheduled_by: by, local_time: "2026-12-02T09:30", now: Time.utc(2026, 12, 1, 12, 0))
+          end
+        rescue StandardError => e
+          e
+        end
+      end
+      threads.map { _1.join(20)&.value }
+    end
+
+    it "does not deadlock when neither product has a schedule yet" do
+      [first_seller, second_seller].each { Feature.activate_user(:scheduled_product_publishing, _1) }
+
+      results = schedule_concurrently([[first_product, first_seller], [second_product, second_seller]])
+
+      expect(results).to all(be_a(described_class))
+      expect(described_class.where(product: [first_product, second_product]).count).to eq(2)
+    end
+
+    it "does not deadlock when both products had a failed schedule" do
+      [first_seller, second_seller].each { Feature.activate_user(:scheduled_product_publishing, _1) }
+      create(:product_publish_schedule, product: first_product, scheduled_by: first_seller, status: "failed", failure_message: "x", notice_sent_at: Time.current)
+      create(:product_publish_schedule, product: second_product, scheduled_by: second_seller, status: "failed", failure_message: "x", notice_sent_at: Time.current)
+
+      results = schedule_concurrently([[first_product, first_seller], [second_product, second_seller]])
+
+      expect(results).to all(be_a(described_class))
+      expect(described_class.where(product: [first_product, second_product]).pluck(:status)).to eq(%w[scheduled scheduled])
+    end
+
+    # Cancel is the other DELETE a seller's request runs: publishing, deleting or taking a
+    # product down while its schedule is pending goes through cancel_pending!.
+    it "does not deadlock when two products cancel their schedules at the same time" do
+      first_schedule = create(:product_publish_schedule, product: first_product, scheduled_by: first_seller)
+      second_schedule = create(:product_publish_schedule, product: second_product, scheduled_by: second_seller)
+      barrier = Concurrent::CyclicBarrier.new(2)
+      allow(described_class).to receive(:cancel_pending!).and_wrap_original do |original, *args|
+        barrier.wait(10) || raise("the other cancel never started")
+        original.call(*args)
+      end
+
+      results = [first_product, second_product].map do |target|
+        Thread.new do
+          ActiveRecord::Base.connection_pool.with_connection { described_class.cancel_pending!(target.id) }
+        rescue StandardError => e
+          e
+        end
+      end.map { _1.join(20)&.value }
+
+      expect(results).to all(be_a(Integer))
+      expect(described_class.exists?(first_schedule.id)).to eq(false)
+      expect(described_class.exists?(second_schedule.id)).to eq(false)
+    end
+  end
+
   # The tagged thread stops at `hit` until the test calls `open`.
   let(:gate_class) do
     Class.new do

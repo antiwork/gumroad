@@ -425,9 +425,9 @@ class LinksController < ApplicationController
     unless skip
       create_product_page_view(
         user_id: logged_in_user&.id,
-        referrer: external_analytics_source_url || Array.wrap(params[:referrer]).compact_blank.last || request.referrer,
+        referrer: external_analytics_source_url || scalar_referrer_param || request.referrer,
         was_product_recommended: ActiveModel::Type::Boolean.new.cast(params[:was_product_recommended]),
-        view_url: external_analytics_source_url || params[:view_url] || request.env["PATH_INFO"],
+        view_url: external_analytics_source_url || scalar_string_param(:view_url) || request.env["PATH_INFO"],
         id: request.get? ? external_analytics_view_id(analytics_view_payload:) : SecureRandom.uuid
       )
     end
