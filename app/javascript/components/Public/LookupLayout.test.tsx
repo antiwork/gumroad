@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import * as React from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -13,7 +13,10 @@ vi.mock("$app/data/charge", () => ({
   lookupPaypalCharges: vi.fn(() => new Promise((resolve) => setTimeout(() => resolve({ success: true }), 20))),
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 describe("LookupLayout", () => {
   it("offers receipt recovery without requiring a license key", () => {
@@ -49,5 +52,44 @@ describe("LookupLayout", () => {
 
     expect(lookupCharges).toHaveBeenCalledTimes(1)
     expect(lookupPaypalCharges).toHaveBeenCalledTimes(0)
+  })
+
+  it("scrolls to the answer of every lookup, even when it is the same as the last one", async () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {})
+
+    render(<LookupLayout title="Find your download or license key" type="licenseKey" />)
+
+    fireEvent.change(screen.getByLabelText(/what email address did you use/iu), { target: { value: "buyer@example.com" } })
+    const [lookupButton] = screen.getAllByRole("button", { name: /search/iu })
+
+    fireEvent.click(assertDefined(lookupButton))
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
+
+    fireEvent.click(assertDefined(lookupButton))
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2))
+    expect(scrollIntoView.mock.contexts[1]).toBe(screen.getByRole("status").parentElement)
+  })
+
+  it("focuses the first card field in error when the form is submitted incomplete", () => {
+    render(<LookupLayout title="Look up your charge" type="charge" />)
+
+    const emailField = screen.getByLabelText(/what email address did you use/iu)
+    const [cardButton] = screen.getAllByRole("button", { name: /search/iu })
+
+    fireEvent.click(assertDefined(cardButton))
+    expect(document.activeElement).toBe(emailField)
+
+    fireEvent.change(emailField, { target: { value: "buyer@example.com" } })
+    fireEvent.click(assertDefined(cardButton))
+    expect(document.activeElement).toBe(screen.getByLabelText(/last 4 digits/iu))
+  })
+
+  it("focuses the invoice ID when the PayPal form is submitted empty", () => {
+    render(<LookupLayout title="Look up your charge" type="charge" />)
+
+    const [, paypalButton] = screen.getAllByRole("button", { name: /search/iu })
+
+    fireEvent.click(assertDefined(paypalButton))
+    expect(document.activeElement).toBe(screen.getByLabelText(/paypal invoice id/iu))
   })
 })

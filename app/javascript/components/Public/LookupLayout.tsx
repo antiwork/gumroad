@@ -35,8 +35,12 @@ const LookupLayout = ({ children, title, type }: {
   const [invoiceId, setInvoiceId] = React.useState<{ value: string; error?: boolean }>({ value: "" })
   const [isCardLoading, setIsCardLoading] = React.useState(false)
   const [isPaypalLoading, setIsPaypalLoading] = React.useState(false)
-  const [success, setSuccess] = React.useState<boolean | null>(null)
+  // An object, so that a lookup with the same outcome as the last one still scrolls to its answer.
+  const [answer, setAnswer] = React.useState<{ success: boolean } | null>(null)
   const messageRef = useRef<HTMLDivElement>(null)
+  const emailRef = useRef<HTMLInputElement>(null)
+  const last4Ref = useRef<HTMLInputElement>(null)
+  const invoiceIdRef = useRef<HTMLInputElement>(null)
 
   // Only one of the two lookup forms can be in flight — every successful lookup sends a
   // real email, so a double submission means a double send. A ref (not state) gates entry
@@ -65,6 +69,8 @@ const LookupLayout = ({ children, title, type }: {
     }
 
     if (hasError) {
+      const firstErrorRef = email.value.length ? last4Ref : emailRef
+      firstErrorRef.current?.focus()
       return;
     }
 
@@ -85,7 +91,7 @@ const LookupLayout = ({ children, title, type }: {
               year: year || null,
               month: year && month ? month : null,
             })
-      setSuccess(result.success)
+      setAnswer({ success: result.success })
     } catch (error) {
       assertResponseError(error);
       showAlert(error.message, "error")
@@ -99,6 +105,7 @@ const LookupLayout = ({ children, title, type }: {
     if (lookupInFlightRef.current) return
     if (!invoiceId.value.length) {
       setInvoiceId((prevInvoiceId) => ({ ...prevInvoiceId, error: true }))
+      invoiceIdRef.current?.focus()
       return
     }
 
@@ -106,7 +113,7 @@ const LookupLayout = ({ children, title, type }: {
     setIsPaypalLoading(true)
     try {
       const result = await lookupPaypalCharges({ invoiceId: invoiceId.value })
-      setSuccess(result.success)
+      setAnswer({ success: result.success })
     } catch (error) {
       assertResponseError(error);
       showAlert(error.message, "error")
@@ -117,21 +124,21 @@ const LookupLayout = ({ children, title, type }: {
   }
 
   useEffect(() => {
-    if (success !== null && messageRef.current) {
+    if (answer && messageRef.current) {
       messageRef.current.scrollIntoView({
         behavior: 'smooth',
         block: 'start'
       });
     }
-  }, [success]);
+  }, [answer]);
 
   return (
     <div>
       <PageHeader title={title} className="border-b-0 sm:border-b" />
       <div>
-        {success !== null && (
+        {answer !== null && (
           <div ref={messageRef} className="p-4! md:p-8!">
-            {success ? (
+            {answer.success ? (
               <Alert role="status" variant="success">
                 We were able to find a match! It has been emailed to you. Sorry about the inconvenience.
               </Alert>
@@ -169,6 +176,7 @@ const LookupLayout = ({ children, title, type }: {
             <Fieldset state={email.error ? "danger" : undefined}>
               <Label htmlFor="email">What email address did you use?</Label>
               <Input
+                ref={emailRef}
                 id="email"
                 type="text"
                 value={email.value}
@@ -191,6 +199,7 @@ const LookupLayout = ({ children, title, type }: {
               <Fieldset state={last4.error ? "danger" : undefined}>
                 <Label htmlFor="cc_last_four">Last 4 digits of your card</Label>
                 <Input
+                  ref={last4Ref}
                   id="cc_last_four"
                   maxLength={4}
                   placeholder="4242"
@@ -243,6 +252,7 @@ const LookupLayout = ({ children, title, type }: {
             <Fieldset state={invoiceId.error ? "danger" : undefined}>
               <Label htmlFor="invoice_id">PayPal Invoice ID</Label>
               <Input
+                ref={invoiceIdRef}
                 id="invoice_id"
                 className="required"
                 placeholder="XXXXXXXXXXXX"

@@ -53,7 +53,8 @@
 
 <section id="earnings" class="flex flex-col overflow-hidden border-b border-black dark:border-white/35 lg:flex-row">
   <div class="flex flex-col items-center justify-center border-b border-black bg-yellow p-8 py-16 text-center text-black sm:p-12 md:p-16 lg:w-1/2 lg:border-b-0 lg:border-r xl:p-24">
-    <div class="text-6xl font-bold leading-[0.9] tracking-tight tabular-nums md:text-7xl xl:text-8xl"><%= number_to_currency(@earnings[:amount_usd], precision: 0) %></div>
+    <%# 5.4em holds any 7-digit amount, so it stays on one line on a phone. %>
+    <div class="text-[min(3.75rem,(100vw-4rem)/5.4)] font-bold leading-[0.9] tracking-tight tabular-nums md:text-7xl xl:text-8xl"><%= number_to_currency(@earnings[:amount_usd], precision: 0) %></div>
     <p class="mt-5 max-w-sm text-pretty text-lg font-medium md:text-xl">earned by 3D creators on Gumroad in the 30 days to <%= earnings_period_end %></p>
   </div>
   <div class="flex items-center justify-center bg-black p-8 py-16 text-white sm:p-12 md:p-16 lg:w-1/2 xl:p-24">

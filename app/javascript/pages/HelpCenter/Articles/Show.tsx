@@ -21,6 +21,14 @@ interface Props {
   sidebar_categories: SidebarCategory[];
 }
 
+// A table too wide for the screen scrolls inside a box as wide as the card, so its words stay whole.
+// The box takes over the table's margin because margins do not collapse through a scroll box.
+const TABLE_BOX =
+  "-mx-8 my-7 max-w-none overflow-x-auto px-8 wrap-break-word lg:wrap-anywhere max-lg:[&_th+th]:pl-2 [&>table]:my-0";
+
+const wrapTables = (html: string) =>
+  html.replaceAll("<table", `<div class="${TABLE_BOX}"><table`).replaceAll("</table>", "</table></div>");
+
 // A URL fragment does not have to be an element id. It can also be a browser "text directive",
 // written "#:~:text=[prefix-,]start[,end][,-suffix]", which asks the browser to find and scroll to
 // a passage by its wording instead — one help article uses this to point at a paragraph of
@@ -288,7 +296,7 @@ export default function HelpCenterArticle() {
           <div
             ref={contentRef}
             className="scoped-tailwind-preflight prose dark:prose-invert"
-            dangerouslySetInnerHTML={{ __html: article.content }}
+            dangerouslySetInnerHTML={{ __html: wrapTables(article.content) }}
           />
         </div>
       </div>

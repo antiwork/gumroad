@@ -27,7 +27,9 @@ export const ApiEndpoint = ({
     <CardContent details id={methodId}>
       <div className="flex flex-col gap-4">
         <div role="heading" aria-level={3} className="flex items-center gap-2">
-          <Pill color="primary">{method.toUpperCase()}</Pill>
+          <Pill color="primary" className="shrink-0">
+            {method.toUpperCase()}
+          </Pill>
           <span>{path}</span>
         </div>
         <div>{description}</div>
