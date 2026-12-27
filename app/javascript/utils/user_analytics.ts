@@ -106,7 +106,7 @@ export function trackProductEvent(id: string | undefined, data: ProductAnalytics
   if (!config) return;
 
   GoogleAnalytics.trackProductEvent(config, data);
-  if (data.action !== "begin_checkout") FacebookPixel.trackProductEvent(config, data);
+  FacebookPixel.trackProductEvent(config, data);
   TikTokPixel.trackProductEvent(config, data);
 }
 

@@ -2,7 +2,6 @@ import loadFacebookPixelScript from "$vendor/facebook_pixel";
 
 import {
   AnalyticsConfig,
-  BeginCheckoutEvent,
   BuyerCurrencyDisplayViewedEvent,
   GumroadEvents,
   ProductAnalyticsEvent,
@@ -10,15 +9,12 @@ import {
 
 export type FacebookPixelConfig = { facebookPixelId: string | null; facebookAddToCart?: boolean };
 
-type FacebookProductAnalyticsEvent = Exclude<
-  ProductAnalyticsEvent,
-  BeginCheckoutEvent | BuyerCurrencyDisplayViewedEvent
->;
+type FacebookProductAnalyticsEvent = Exclude<ProductAnalyticsEvent, BuyerCurrencyDisplayViewedEvent>;
 
-// InitiateCheckout fires on the buy click, so begin_checkout is excluded to avoid sending it twice.
-const FacebookEvents: Record<Exclude<GumroadEvents, "begin_checkout" | "buyer_currency_display_viewed">, string> = {
+const FacebookEvents: Record<Exclude<GumroadEvents, "buyer_currency_display_viewed">, string> = {
   viewed: "ViewContent",
-  iwantthis: "InitiateCheckout",
+  iwantthis: "AddToCart",
+  begin_checkout: "InitiateCheckout",
   purchased: "Purchase",
 };
 
@@ -46,7 +42,20 @@ export function trackProductEvent(config: AnalyticsConfig, data: FacebookProduct
         { eventID: data.purchase_external_id },
       );
     }
+  } else if (data.action === "begin_checkout") {
+    // Without facebookAddToCart, the buy click already sent InitiateCheckout.
+    if (!config.facebookAddToCart) return;
+    fbq("trackSingle", config.facebookPixelId, FacebookEvents[data.action], {
+      content_ids: data.products.map((product) => product.permalink),
+      content_type: "product",
+      contents: data.products.map((product) => ({ id: product.permalink, quantity: product.quantity })),
+      num_items: data.products.reduce((sum, product) => sum + product.quantity, 0),
+      value: data.price,
+      currency: "USD",
+    });
   } else {
+    const event =
+      data.action === "iwantthis" && !config.facebookAddToCart ? "InitiateCheckout" : FacebookEvents[data.action];
     const payload = {
       content_ids: [data.permalink],
       content_type: "product",
@@ -54,10 +63,7 @@ export function trackProductEvent(config: AnalyticsConfig, data: FacebookProduct
         ? { value: data.value, currency: data.currency }
         : {}),
     };
-    fbq("trackSingle", config.facebookPixelId, FacebookEvents[data.action], payload);
-    // Meta catalog ads need AddToCart. InitiateCheckout stays for ad sets that optimize on it.
-    if (data.action === "iwantthis" && config.facebookAddToCart)
-      fbq("trackSingle", config.facebookPixelId, "AddToCart", payload);
+    fbq("trackSingle", config.facebookPixelId, event, payload);
   }
 }
 

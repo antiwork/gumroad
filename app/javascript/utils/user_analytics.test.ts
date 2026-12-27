@@ -52,12 +52,12 @@ describe("trackProductEvent begin_checkout routing", () => {
     startTrackingForSeller("seller-1", analytics);
   });
 
-  it("forwards begin_checkout to TikTok and Google, not Facebook", () => {
+  it("forwards begin_checkout to Google, Facebook and TikTok", () => {
     trackProductEvent("seller-1", beginCheckout);
 
     expect(googleTrack).toHaveBeenCalledWith(expect.anything(), beginCheckout);
     expect(tiktokTrack).toHaveBeenCalledWith(expect.anything(), beginCheckout);
-    expect(facebookTrack).not.toHaveBeenCalled();
+    expect(facebookTrack).toHaveBeenCalledWith(expect.anything(), beginCheckout);
   });
 
   it("still forwards iwantthis to Facebook and TikTok", () => {
