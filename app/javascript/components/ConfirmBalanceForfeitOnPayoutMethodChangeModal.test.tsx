@@ -9,14 +9,20 @@ const onClose = vi.fn();
 const onConfirm = vi.fn();
 
 const renderModal = (
-  props: { balance?: string | null; losesBankRail?: boolean; bankAccountNumberVisual?: string | null } = {},
+  props: {
+    balance?: string | null;
+    losesBankRail?: boolean;
+    bankAccountNumberVisual?: string | null;
+    savedPayoutMethod?: "bank" | "card";
+  } = {},
 ) => {
-  const { balance = null, losesBankRail = false, bankAccountNumberVisual = null } = props;
+  const { balance = null, losesBankRail = false, bankAccountNumberVisual = null, savedPayoutMethod = "bank" } = props;
   render(
     <ConfirmBalanceForfeitOnPayoutMethodChangeModal
       balance={balance}
       losesBankRail={losesBankRail}
       bankAccountNumberVisual={bankAccountNumberVisual}
+      savedPayoutMethod={savedPayoutMethod}
       open
       onClose={onClose}
       onConfirm={onConfirm}
@@ -109,6 +115,24 @@ describe("balance-only confirmation", () => {
     expect(railLossWarning()).toBeTruthy();
     expect(balanceRemovalNotice()).toBeNull();
     expect(screen.getAllByText("******6789")).toHaveLength(1);
+  });
+
+  it("names a saved debit card instead of a bank account when the saved method is a card", () => {
+    renderModal({ balance: "$331.00", savedPayoutMethod: "card" });
+
+    expect(screen.getByText(/forfeit your existing balance of/u)).toBeTruthy();
+    expect(screen.getByText("$331.00")).toBeTruthy();
+    expect(document.body.textContent).toContain("changing payout method from debit card to PayPal");
+    expect(document.body.textContent).not.toMatch(/bank account|Bank account/u);
+    expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.change(screen.getByLabelText('Type "I understand" to confirm'), { target: { value: "I understand" } });
+    expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("names a bank account by default", () => {
+    renderModal({ balance: "$123.45" });
+
+    expect(document.body.textContent).toContain("changing payout method from bank account to PayPal");
   });
 
   it("requires the typed acknowledgment before confirming", () => {

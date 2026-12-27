@@ -1406,7 +1406,7 @@ export default function PaymentsPage() {
       }
     } else if (
       selectedPayoutMethod === "paypal" &&
-      props.bank_account_details.account_number_visual !== null &&
+      (props.bank_account_details.account_number_visual !== null || props.bank_account_details.is_a_card) &&
       (props.formatted_balance_to_forfeit_on_payout_method_change !== null || props.paypal_switch_loses_bank_rail) &&
       !isPayoutMethodChangeConfirmed
     ) {
@@ -1440,6 +1440,10 @@ export default function PaymentsPage() {
         if (data.payment_address !== null) transformed.payment_address = data.payment_address;
         // The server refuses a rail-losing switch without this (UpdatePayoutMethod).
         if (props.paypal_switch_loses_bank_rail) transformed.confirm_bank_rail_loss = isPayoutMethodChangeConfirmed;
+        // The server refuses a switch that forfeits an unpaid balance without the seller's confirmation.
+        if (props.formatted_balance_to_forfeit_on_payout_method_change !== null) {
+          transformed.confirm_balance_forfeit = isPayoutMethodChangeConfirmed;
+        }
       }
 
       return transformed;
@@ -1538,6 +1542,7 @@ export default function PaymentsPage() {
           balance={props.formatted_balance_to_forfeit_on_payout_method_change}
           losesBankRail={props.paypal_switch_loses_bank_rail}
           bankAccountNumberVisual={props.bank_account_details.account_number_visual}
+          savedPayoutMethod={props.bank_account_details.is_a_card ? "card" : "bank"}
           open={showPayoutMethodChangeConfirmationModal}
           onConfirm={confirmPayoutMethodChange}
           onClose={cancelPayoutMethodChange}

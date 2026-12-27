@@ -7,6 +7,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import PaymentsPage from "$app/pages/Settings/Payments/Show";
 import type { ComplianceInfo, User } from "$app/types/payments";
 
+import { DesignContextProvider } from "$app/components/DesignSettings";
+
 const mocks = vi.hoisted(() => ({
   usePage: vi.fn(),
   put: vi.fn(),
@@ -1420,6 +1422,77 @@ describe("switching to PayPal where the bank rail cannot be re-created", () => {
       expect.objectContaining({ payment_address: "paypal@example.com" }),
     );
     expect(JSON.stringify(mocks.put.mock.calls[0])).not.toContain("confirm_bank_rail_loss");
+  });
+});
+
+describe("switching from a saved debit card to PayPal", () => {
+  // The saved payout method is a CardBankAccount: is_a_card true, account_number_visual nil.
+  // Switching to PayPal forbids an unpaid balance on the connected account, so the same typed
+  // confirmation must fire as for a bank account (gumroad-private#6838).
+  const renderCardSeller = (balance: string | null) => {
+    mocks.usePage.mockReturnValue({
+      props: {
+        ...pageProps(),
+        saved_card: null,
+        paypal_address: null,
+        formatted_balance_to_forfeit_on_payout_method_change: balance,
+        paypal_switch_loses_bank_rail: false,
+        bank_account_details: {
+          show_bank_account: true,
+          show_paypal: true,
+          is_a_card: true,
+          routing_number: null,
+          account_number_visual: null,
+          card: { type: "visa", number: "**** **** **** 4431", expiration_date: "11/26", requires_mandate: false },
+          card_data_handling_mode: null,
+          bank_account: null,
+        },
+      },
+    });
+    // The card tab renders CreditCardInput, which reads the design font from this context.
+    render(
+      <DesignContextProvider value={{ font: { name: "Mabry Pro", url: "" } }}>
+        <PaymentsPage />
+      </DesignContextProvider>,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "PayPal" }));
+    fireEvent.change(screen.getByLabelText("PayPal Email"), { target: { value: "paypal@example.com" } });
+  };
+
+  it("names the card and the amount, waits for the typed confirmation, then sends the confirmation flag", () => {
+    renderCardSeller("$331.00");
+    save();
+
+    expect(mocks.put).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("changing payout method from debit card to PayPal");
+    expect(dialog.textContent).toContain("forfeit your existing balance of $331.00");
+    // The card has no bank account to name, so the modal must not mention one.
+    expect(dialog.textContent).not.toMatch(/bank account/iu);
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('Type "I understand" to confirm'), { target: { value: "I understand" } });
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(confirm);
+
+    expect(mocks.put).toHaveBeenCalledWith(
+      "/settings_payments",
+      expect.objectContaining({ payment_address: "paypal@example.com", confirm_balance_forfeit: true }),
+    );
+  });
+
+  it("saves straight away without the flag when no balance would be forfeited", () => {
+    renderCardSeller(null);
+    save();
+
+    expect(screen.queryByText("Confirm payout method change")).toBeNull();
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(mocks.put).toHaveBeenCalledWith(
+      "/settings_payments",
+      expect.objectContaining({ payment_address: "paypal@example.com" }),
+    );
+    expect(JSON.stringify(mocks.put.mock.calls[0])).not.toContain("confirm_balance_forfeit");
   });
 });
 

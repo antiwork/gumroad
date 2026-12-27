@@ -2324,6 +2324,22 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         end
       end
 
+      describe "switching to PayPal would forfeit the existing balance" do
+        let(:params) { { payment_address: "paypal@example.com" } }
+        let(:service) { instance_double(UpdatePayoutMethod, process: { error: :confirm_balance_forfeit }) }
+
+        before do
+          allow(UpdatePayoutMethod).to receive(:new).and_return(service)
+        end
+
+        it "asks the seller to confirm the forfeit" do
+          put :update, params: params
+
+          expect(response).to redirect_to(settings_payments_path)
+          expect(session[:inertia_errors][:base]).to include("Switching to PayPal forfeits your existing balance. Please confirm the change to continue.")
+        end
+      end
+
       describe "concurrent payout method change" do
         let(:params) { { card: { token: "tok_123" } } }
         let(:service) { instance_double(UpdatePayoutMethod, process: { error: :concurrent_payout_method_change }) }

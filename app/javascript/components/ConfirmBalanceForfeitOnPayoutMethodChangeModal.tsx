@@ -11,6 +11,9 @@ type Props = {
   losesBankRail?: boolean;
   // The server's own masked string (BankAccount#account_number_visual); never a raw account number.
   bankAccountNumberVisual?: string | null;
+  // Which saved payout method the change replaces; a saved debit card is a CardBankAccount and has
+  // no account_number_visual, so the copy must name the card instead of a bank account.
+  savedPayoutMethod?: "bank" | "card";
   open: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -20,11 +23,13 @@ export const ConfirmBalanceForfeitOnPayoutMethodChangeModal = ({
   balance,
   losesBankRail = false,
   bankAccountNumberVisual = null,
+  savedPayoutMethod = "bank",
   open,
   onClose,
   onConfirm,
 }: Props) => {
   const [confirmText, setConfirmText] = React.useState("");
+  const savedPayoutMethodLabel = savedPayoutMethod === "card" ? "debit card" : "bank account";
   const requiresTypedConfirmation = Boolean(balance) || losesBankRail;
   const isConfirmEnabled = !requiresTypedConfirmation || confirmText.trim().toLowerCase() === "i understand";
 
@@ -52,8 +57,8 @@ export const ConfirmBalanceForfeitOnPayoutMethodChangeModal = ({
             <>
               {balance ? (
                 <>
-                  Due to limitations with our payments provider, changing payout method from bank account to PayPal
-                  means that you will have to forfeit your existing balance of <b>{balance}</b>.
+                  Due to limitations with our payments provider, changing payout method from {savedPayoutMethodLabel} to
+                  PayPal means that you will have to forfeit your existing balance of <b>{balance}</b>.
                   <br />
                   <br />
                 </>
@@ -101,7 +106,7 @@ export const ConfirmBalanceForfeitOnPayoutMethodChangeModal = ({
               </div>
             </>
           ) : (
-            'You are about to change your payout method from bank to PayPal. Please click "Confirm" to continue.'
+            `You are about to change your payout method from ${savedPayoutMethod === "card" ? "debit card" : "bank"} to PayPal. Please click "Confirm" to continue.`
           )}
         </h4>
       </Modal>
