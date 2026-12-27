@@ -25,6 +25,11 @@ class Order::ConfirmService
     @mandate_pending_purchases ||= []
   end
 
+  # Purchases that were complete before this confirm, so their success was already recorded.
+  def already_completed_purchase_ids
+    @already_completed_purchase_ids ||= []
+  end
+
   # Used by RetryPendingMandateChargeJob to charge the held groups once the mandate is active.
   def charge_pending_setup_groups!
     @retrying_held_groups = true
@@ -64,7 +69,8 @@ class Order::ConfirmService
           end
           result
         else
-          Purchase::ConfirmService.new(purchase:, params:).perform
+          service = Purchase::ConfirmService.new(purchase:, params:)
+          service.perform.tap { already_completed_purchase_ids << purchase.id if service.already_completed? }
         end
 
       if error

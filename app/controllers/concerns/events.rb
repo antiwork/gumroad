@@ -44,6 +44,11 @@ module Events
     )
   end
 
+  # A repeated confirm finds the success already recorded. Events of an earlier state do not count.
+  def purchase_event_recorded?(purchase)
+    Event.purchase.exists?(purchase_id: purchase.id, purchase_state: purchase.purchase_state)
+  end
+
   def create_service_charge_event(service_charge)
     create_event(
       billing_zip: service_charge.card_zip_code,

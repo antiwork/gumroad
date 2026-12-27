@@ -1585,6 +1585,13 @@ describe PurchasesController, :vcr do
           end.to change { Event.count }.by(1)
         end
 
+        it "records one purchase event when the browser confirms twice" do
+          expect do
+            2.times { post :confirm, params: { id: secure_confirm_id } }
+          end.to change { Event.purchase.where(purchase_id: purchase.id).count }.by(1)
+          expect(response.parsed_body["success"]).to eq(true)
+        end
+
         it "creates recommended purchase info" do
           expect do
             post :confirm, params: { id: secure_confirm_id }
