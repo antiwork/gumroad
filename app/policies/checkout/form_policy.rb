@@ -15,8 +15,15 @@ class Checkout::FormPolicy < ApplicationPolicy
 
   def permitted_attributes
     {
-      user: [:display_offer_code_field, :recommendation_type, :tipping_enabled, :ach_payments_enabled, :gifting_disabled, :link_disabled, :paypal_card_funding_disabled],
+      user: user_attributes,
       custom_fields: [[:id, :type, :name, :required, :global, :collect_per_product, { products: [] }]]
     }
   end
+
+  private
+    def user_attributes
+      attributes = [:display_offer_code_field, :recommendation_type, :tipping_enabled, :ach_payments_enabled, :gifting_disabled, :link_disabled, :paypal_card_funding_disabled]
+      attributes << :recommend_free_products if Feature.active?(:checkout_free_product_ranking, seller)
+      attributes
+    end
 end

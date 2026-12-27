@@ -1,5 +1,4 @@
 - [Deploying](#deploying)
-  - [⛔ Blockers](#-blockers)
   - [Prerequisites](#prerequisites)
   - [Automatic way](#automatic-way)
   - [Manual way](#manual-way)
@@ -13,7 +12,6 @@
 - [Deploying to a preview app](#deploying-to-a-preview-app)
   - [Rails console on a preview app](#rails-console-on-a-preview-app)
   - [Seeding QA state with `preview_qa` rake tasks](#seeding-qa-state-with-preview_qa-rake-tasks)
-- [Deploying to staging](#deploying-to-staging)
 
 ---
 

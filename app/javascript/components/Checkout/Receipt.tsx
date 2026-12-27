@@ -5,11 +5,13 @@ import { createAccount, CreateAccountPayload } from "$app/data/account";
 import type { ErrorLineItemResult, LineItemResult, SuccessfulLineItemResult } from "$app/data/purchase";
 import { trackUserProductAction } from "$app/data/user_action_event";
 import { classNames } from "$app/utils/classNames";
+import { isInAppBrowser } from "$app/utils/inAppBrowser";
 import { freeSignupSummary } from "$app/utils/purchaseConfirmation";
 import { assertResponseError } from "$app/utils/request";
 
 import { Button, NavigationButton } from "$app/components/Button";
 import { CartItem, usesFreeTrial } from "$app/components/Checkout/cartState";
+import { InAppBrowserNotice } from "$app/components/Checkout/InAppBrowserNotice";
 import { useState } from "$app/components/Checkout/payment";
 import { DiscordButton } from "$app/components/DiscordButton";
 import { useDomains } from "$app/components/DomainSettings";
@@ -302,21 +304,51 @@ export const CreateAccountForm = ({
   );
 };
 
+// The codes a failed charge can carry. Every other code is a refusal that no browser can change (sold
+// out, bad discount code, blocked buyer).
+const PAYMENT_FAILURE_ERROR_CODES = new Set([
+  "card_declined_fraudulent",
+  "card_declined_insufficient_funds",
+  "credit_card_not_provided",
+  "invalid_number",
+  "paypal_payer_account_declined_payment",
+  "paypal_payer_cancelled_billing_agreement",
+  "paypal_unavailable",
+  "processing_error",
+  "processor_invalid_request",
+  "requires_authentication",
+  "stripe_unavailable",
+]);
+
+// Most card declines carry no code, and PayPal's own decline codes are numbers.
+const isPaymentFailure = (result: LineItemResult) => {
+  if (result.success) return false;
+  const code = "error_code" in result ? result.error_code : null;
+  return !code || PAYMENT_FAILURE_ERROR_CODES.has(code) || /^\d+$/u.test(code);
+};
+
 type PurchaseResults = { item: CartItem; result: LineItemResult }[];
 
 export const Receipt = ({
   results,
   discoverUrl,
   canBuyerSignUp,
+  shareUrl = null,
 }: {
   results: PurchaseResults;
   discoverUrl: string;
   canBuyerSignUp: boolean;
+  shareUrl?: string | null;
 }) => {
   const user = useLoggedInUser();
   const [state] = useState();
   if (state.status.type !== "finished") return null;
   const freeSignup = freeSignupSummary(results);
+  // When one line went through, payments work in this browser and another one would not help.
+  const showInAppBrowserNotice =
+    isInAppBrowser() &&
+    !results.some(({ result }) => result.success) &&
+    results.some(({ result }) => isPaymentFailure(result));
   return (
     <Card className="mx-auto my-8 max-w-2xl">
       <CardContent asChild>
@@ -353,6 +385,13 @@ export const Receipt = ({
           ) : null}
         </header>
       </CardContent>
+      {showInAppBrowserNotice ? (
+        <CardContent details>
+          <div className="w-full">
+            <InAppBrowserNotice url={shareUrl} />
+          </div>
+        </CardContent>
+      ) : null}
       {results.map(({ result, item }, key) => (
         <LineItemResultEntry key={key} result={result} name={item.product.name} />
       ))}
