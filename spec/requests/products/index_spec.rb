@@ -419,6 +419,31 @@ describe "Products Page Scenario", type: :system, js: true do
     end
   end
 
+  describe "status filter" do
+    before { Feature.activate_user(:products_status_filter, seller) }
+
+    it "narrows the list to the chosen status and clears from the empty state" do
+      published = create(:product, user: seller, name: "Live listing")
+      unpublished = create(:product, user: seller, name: "Hidden listing", purchase_disabled_at: Time.current)
+
+      visit products_path
+      select "Unpublished", from: "Filter by status"
+      wait_for_ajax
+
+      expect(page).to have_text(unpublished.name)
+      expect(page).not_to have_text(published.name)
+      expect(page).to have_current_path(products_path(status: "unpublished"))
+
+      visit products_path(status: "unpublished", query: "Live")
+      expect(page).to have_text("No unpublished products match “Live”")
+      click_on "Clear search and filter"
+      wait_for_ajax
+
+      expect(page).to have_text(published.name)
+      expect(page).to have_text(unpublished.name)
+    end
+  end
+
   describe "pagination" do
     before do
       stub_const("DashboardProductsPagePresenter::PER_PAGE", 1)

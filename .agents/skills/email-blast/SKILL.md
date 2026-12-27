@@ -23,6 +23,7 @@ All production Ruby execution in this skill goes through `.claude/skills/gumroad
 ### 1. Clarify the request
 
 From the human's request, extract:
+
 - **Who** — recipient criteria (e.g. "all active creators", "creators who earned > $1000")
 - **What** — the message to send (subject + body)
 - **Reply-to** — default `support@gumroad.com`
@@ -30,18 +31,23 @@ From the human's request, extract:
 ### 2. Draft the email
 
 Write a `subject` and HTML `body`:
+
 - Simple HTML only: `<p>` tags, `<a>` links
 - Sign off: `<p>— The Gumroad Team</p>`
 - No `<ul>`/`<li>` (renders poorly). Use `<p>• Item</p>` for bullets.
 - Keep it short and direct
 - **Always use** `from: "Gumroad <gumroad@creators.gumroad.com>"` and `sender_domain: :creators`
 - The OneOffMailer template renders the subject as an `<h2>` heading at the top automatically
+- The subject names the change ("Lower payout minimums for creators in Türkiye") and holds no money amount. Put the figure in the body. A subject such as "ebru, tiles, and payouts at ₺2.500" can read as a sale: "ebru" is a craft and also a common first name
+- The subject must not resemble a sale or payout notice ("New sale of ...", "You made a sale!", "You got paid")
+- For an email aimed at one country or language, have someone who knows it read the subject and first lines of every variant before the test send, looking for words that are also names, places or slang. If nobody could, say so when presenting the draft
 
 **Present the draft for human approval before proceeding.**
 
 ### 3. Count recipients via Metabase
 
 Build a SQL query and validate the count:
+
 ```bash
 METABASE_KEY=$(op item get "Metabase (Gumroad)" --vault Gumclaw --fields "API Key" --reveal)
 curl -s -X POST "https://gumroad.metabaseapp.com/api/dataset" \
@@ -61,6 +67,7 @@ Show the count to the human before executing.
 ### 4. Dry run (preview)
 
 Generate a script that sends to just 1-2 test recipients first. Run via `prod_query.sh`:
+
 ```bash
 cat << 'RUBY' | .claude/skills/gumroad-prod-console/scripts/prod_query.sh
 test_user = User.find_by(email: "sahil@gumroad.com")
@@ -125,7 +132,7 @@ RUBY
 
 ## Safety Rules
 
-1. **Always get human approval** on subject, body, and recipient count before executing
+1. **Always get human approval** on subject, body, and recipient count before executing. A subject with a money amount needs approval of that exact subject
 2. **Always send a dry-run** to a test recipient first (sahil@gumroad.com or the requester)
 3. **Always use Redis checkpointing** — blasts can be interrupted and resumed
 4. **Always use `deliver_later(queue: "low")`** — never `deliver_now` (would block the runner)

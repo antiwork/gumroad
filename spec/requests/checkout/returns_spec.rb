@@ -359,6 +359,7 @@ describe "Checkout return page", :vcr, type: :request do
       expect(purchase.reload).to be_failed
       expect(response).to redirect_to(checkout_path)
       expect(flash[:alert]).to be_present
+      expect(flash[:payment_failed]).to be(true)
     end
 
     it "restores the cart that was deleted when the order was created" do

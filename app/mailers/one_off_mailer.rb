@@ -8,7 +8,9 @@ class OneOffMailer < ApplicationMailer
   # Mailer used to send one-off emails to user, usually via Rails console
   # `from` email address is not being monitored. If you need to receive replies from users, pass the optional
   # param `reply_to`, e.g. reply_to: ApplicationMailer::NOREPLY_EMAIL_WITH_NAME
-  def email(user_id: nil, email: nil, from: nil, subject:, body:, reply_to: nil, sender_domain: nil, unsubscribe_url: nil)
+  # The body is sanitized down to links and basic text, so a picture or GIF goes in `image_url` (host it on
+  # public-files.gumroad.com) and shows full width above the body.
+  def email(user_id: nil, email: nil, from: nil, subject:, body:, reply_to: nil, sender_domain: nil, unsubscribe_url: nil, image_url: nil, image_alt: "")
     email ||= User.alive.not_suspended.find_by(id: user_id)&.form_email
     return unless EmailFormatValidator.valid?(email)
 
@@ -17,6 +19,8 @@ class OneOffMailer < ApplicationMailer
 
     @subject = subject
     @body = body
+    @image_url = image_url
+    @image_alt = image_alt
 
     if unsubscribe_url.present?
       @unsub_link = unsubscribe_url

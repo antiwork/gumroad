@@ -13,7 +13,9 @@ export const ExportAnalyticsCsvPopover = ({ input }: { input: AnalyticsCsvInput 
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor>
         <PopoverTrigger asChild>
-          <Button disabled={!input}>Export analytics</Button>
+          <Button color="filled" disabled={!input}>
+            Export analytics
+          </Button>
         </PopoverTrigger>
       </PopoverAnchor>
       <PopoverContent align="end">

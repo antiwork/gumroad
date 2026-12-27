@@ -95,6 +95,27 @@ describe ProductFile do
     end
   end
 
+  describe "PDF reader limits" do
+    let(:product_file) { create(:readable_document) }
+
+    it "accepts no limit, a positive word count and a known print setting" do
+      expect(product_file.update(copy_word_limit: nil, print_limit: nil)).to be(true)
+      expect(product_file.update(copy_word_limit: 200, print_limit: "current_page")).to be(true)
+      expect(product_file.reload.as_json).to include(copy_word_limit: 200, print_limit: "current_page")
+    end
+
+    it "rejects other values" do
+      [0, -1, 1.5, 100_001, "many"].each do |value|
+        product_file.copy_word_limit = value
+        expect(product_file).not_to be_valid
+        expect(product_file.errors.full_messages).to eq(["Enter a whole number from 1 to 100,000 for words buyers can copy at a time."])
+      end
+      product_file.copy_word_limit = nil
+      product_file.print_limit = "twice"
+      expect(product_file).not_to be_valid
+    end
+  end
+
   describe "#can_send_to_kindle?" do
     context "when file size is above the limit" do
       it "returns false" do

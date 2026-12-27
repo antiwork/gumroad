@@ -10,7 +10,7 @@ export const ExportSalesPopover = () => {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor>
         <PopoverTrigger asChild>
-          <Button>Export all sales</Button>
+          <Button color="filled">Export all sales</Button>
         </PopoverTrigger>
       </PopoverAnchor>
       <PopoverContent>

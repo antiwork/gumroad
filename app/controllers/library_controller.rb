@@ -14,6 +14,8 @@ class LibraryController < Sellers::BaseController
   MAX_TRACKED_PURCHASE_ANALYTICS = 50
   private_constant :MAX_TRACKED_PURCHASE_ANALYTICS
 
+  MAX_BULK_DOWNLOAD_PURCHASES = 100
+
   def index
     authorize Purchase
 
@@ -31,7 +33,16 @@ class LibraryController < Sellers::BaseController
     ).merge(
       purchase_analytics: purchase_analytics_props,
       receipt_purchases: presenter.receipt_purchases(tracked_purchase_external_ids),
+      bulk_download: bulk_download_enabled? ? { max_purchases: MAX_BULK_DOWNLOAD_PURCHASES } : nil,
     )
+  end
+
+  def download_files
+    authorize Purchase, :index?
+    return e404 unless bulk_download_enabled?
+
+    external_ids = string_param(:purchase_ids).split(",").first(MAX_BULK_DOWNLOAD_PURCHASES)
+    render json: LibraryPresenter.new(logged_in_user).bulk_download_files(external_ids)
   end
 
   def archive
@@ -64,6 +75,10 @@ class LibraryController < Sellers::BaseController
     def string_param(name)
       value = params[name]
       value.is_a?(String) ? value : ""
+    end
+
+    def bulk_download_enabled?
+      Feature.active?(:library_bulk_download, logged_in_user)
     end
 
     def tracked_purchase_external_ids

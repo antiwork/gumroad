@@ -52,10 +52,14 @@ module Product::Sorting
         return { page: 1, pages: 1 }, self
       end
 
+      # Search drops an empty `ids` filter and would return the seller's whole catalogue.
+      ids = pluck(:id)
+      return { page: 1, pages: 1 }, none if ids.empty?
+
       response = Link.search(Link.search_options(
         {
           user_id:,
-          ids: self.pluck(:id),
+          ids:,
           sort:,
           size: per_page,
           from: per_page * (page.to_i - 1) + 1

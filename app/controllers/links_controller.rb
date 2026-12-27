@@ -95,6 +95,14 @@ class LinksController < ApplicationController
       params[:link][:quantity_enabled] = true
     end
 
+    # Assigning a value that is not in the enum's mapping raises ArgumentError
+    # from the attribute setter (inside `build` below), which nothing rescues and
+    # becomes a 500. Check the two duration enum params first and show the same
+    # error the API v2 create endpoint returns.
+    if (duration_error = invalid_duration_param_error)
+      return redirect_to new_product_path, alert: duration_error, inertia: { errors: { "link.base" => duration_error } }
+    end
+
     begin
       # Building the product and setting the price range both assign price_cents,
       # which raises Link::LinkInvalid when the price exceeds the maximum allowed.
@@ -417,9 +425,9 @@ class LinksController < ApplicationController
     unless skip
       create_product_page_view(
         user_id: logged_in_user&.id,
-        referrer: external_analytics_source_url || Array.wrap(params[:referrer]).compact_blank.last || request.referrer,
+        referrer: external_analytics_source_url || scalar_referrer_param || request.referrer,
         was_product_recommended: ActiveModel::Type::Boolean.new.cast(params[:was_product_recommended]),
-        view_url: external_analytics_source_url || params[:view_url] || request.env["PATH_INFO"],
+        view_url: external_analytics_source_url || scalar_string_param(:view_url) || request.env["PATH_INFO"],
         id: request.get? ? external_analytics_view_id(analytics_view_payload:) : SecureRandom.uuid
       )
     end
@@ -1052,6 +1060,31 @@ class LinksController < ApplicationController
   end
 
   private
+    # subscription_duration and free_trial_duration_unit are Rails enums: their
+    # setters raise ArgumentError for a value outside the mapping, and nothing
+    # rescues that while building the Link in #create, so a crafted request 500s.
+    # Return the same message the API v2 create endpoint does instead.
+    def invalid_duration_param_error
+      link = params[:link]
+      return unless link.respond_to?(:key?)
+
+      {
+        subscription_duration: [Link.subscription_durations, "subscription duration"],
+        free_trial_duration_unit: [Link.free_trial_duration_units, "free trial duration unit"],
+      }.each do |attribute, (valid_keys, label)|
+        next unless link.key?(attribute)
+
+        value = link[attribute]
+        # Blank clears the enum column (the setter accepts it), and an enum's
+        # own key or integer value is valid too.
+        next if value.blank? || valid_keys.key?(value.to_s) || valid_keys.has_value?(value)
+
+        return "Invalid #{label} '#{value}'. Valid values: #{valid_keys.keys.join(', ')}."
+      end
+
+      nil
+    end
+
     # Publishing flips `Link#alive?`, which is one of the Discover gates, so the page-load snapshot
     # the Share tab renders goes stale the moment a publish lands: a just-published listing kept
     # saying "This product is deleted" until a reload. Send the gates the publish changed.
@@ -1946,6 +1979,7 @@ class LinksController < ApplicationController
       @products_page_presenter ||= DashboardProductsPagePresenter.new(
         pundit_user:,
         query: index_params[:query],
+        status: index_params[:status],
         products_page: index_params[:products_page],
         products_sort: index_params[:products_sort],
         memberships_page: index_params[:memberships_page],
@@ -1956,13 +1990,14 @@ class LinksController < ApplicationController
     def index_params
       @index_params ||= begin
         permitted = params.permit(
-          :query, :products_page, :memberships_page,
+          :query, :status, :products_page, :memberships_page,
           :products_sort_key, :products_sort_direction,
           :memberships_sort_key, :memberships_sort_direction
         )
 
         {
           query: permitted[:query],
+          status: permitted[:status],
           products_page: permitted[:products_page],
           products_sort: extract_sort_params(:products, permitted),
           memberships_page: permitted[:memberships_page],
