@@ -11,9 +11,9 @@ type Props = {
   losesBankRail?: boolean;
   // The server's own masked string (BankAccount#account_number_visual); never a raw account number.
   bankAccountNumberVisual?: string | null;
-  // Which saved payout method the change replaces; a saved debit card is a CardBankAccount and has
-  // no account_number_visual, so the copy must name the card instead of a bank account.
-  savedPayoutMethod?: "bank" | "card";
+  // Which saved payout method the change replaces, null when the seller has none saved. A saved debit
+  // card is a CardBankAccount and has no account_number_visual, so the copy must name the card.
+  savedPayoutMethod: "bank" | "card" | null;
   open: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -23,13 +23,16 @@ export const ConfirmBalanceForfeitOnPayoutMethodChangeModal = ({
   balance,
   losesBankRail = false,
   bankAccountNumberVisual = null,
-  savedPayoutMethod = "bank",
+  savedPayoutMethod,
   open,
   onClose,
   onConfirm,
 }: Props) => {
   const [confirmText, setConfirmText] = React.useState("");
-  const savedPayoutMethodLabel = savedPayoutMethod === "card" ? "debit card" : "bank account";
+  const payoutMethodChange =
+    savedPayoutMethod === null
+      ? "save PayPal as your payout method"
+      : `change your payout method from ${savedPayoutMethod === "card" ? "debit card" : "bank account"} to PayPal`;
   const requiresTypedConfirmation = Boolean(balance) || losesBankRail;
   const isConfirmEnabled = !requiresTypedConfirmation || confirmText.trim().toLowerCase() === "i understand";
 
@@ -57,8 +60,7 @@ export const ConfirmBalanceForfeitOnPayoutMethodChangeModal = ({
             <>
               {balance ? (
                 <>
-                  You will forfeit your existing balance of <b>{balance}</b> if you change your payout method from{" "}
-                  {savedPayoutMethodLabel} to PayPal.
+                  You will forfeit your existing balance of <b>{balance}</b> if you {payoutMethodChange}.
                   <br />
                   <br />
                 </>
@@ -106,7 +108,7 @@ export const ConfirmBalanceForfeitOnPayoutMethodChangeModal = ({
               </div>
             </>
           ) : (
-            `You are about to change your payout method from ${savedPayoutMethod === "card" ? "debit card" : "bank"} to PayPal. Please click "Confirm" to continue.`
+            `You are about to ${payoutMethodChange}. Please click "Confirm" to continue.`
           )}
         </h4>
       </Modal>

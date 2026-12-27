@@ -824,11 +824,20 @@ describe UpdatePayoutMethod do
         expect(user.reload.payment_address).to eq("paypal@example.com")
       end
 
-      it "needs no confirmation when the seller has no saved payout method yet" do
+      # The balance is forfeited in this case too, so the amount has to be confirmed all the same.
+      it "needs the confirmation when the seller has no saved payout method" do
         card_bank_account.mark_deleted!
 
-        expect(described_class.new(user_params: params, seller: user.reload).process).to eq(success: true)
+        result = described_class.new(user_params: params, seller: user.reload).process
+
+        expect(result).to eq(error: :confirm_balance_forfeit)
+        expect(user.reload.payment_address).to be_blank
+        expect(balance.reload).to be_unpaid
+
+        confirmed = ActionController::Parameters.new(payment_address: "paypal@example.com", confirm_balance_forfeit: "true")
+        expect(described_class.new(user_params: confirmed, seller: user).process).to eq(success: true)
         expect(user.reload.payment_address).to eq("paypal@example.com")
+        expect(balance.reload).to be_forfeited
       end
     end
 

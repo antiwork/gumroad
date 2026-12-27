@@ -1406,7 +1406,8 @@ export default function PaymentsPage() {
       }
     } else if (
       selectedPayoutMethod === "paypal" &&
-      (props.bank_account_details.account_number_visual !== null || props.bank_account_details.is_a_card) &&
+      // With no address in the form (a connected PayPal account), the save changes no payout method.
+      form.data.payment_address !== null &&
       (props.formatted_balance_to_forfeit_on_payout_method_change !== null || props.paypal_switch_loses_bank_rail) &&
       !isPayoutMethodChangeConfirmed
     ) {
@@ -1486,6 +1487,11 @@ export default function PaymentsPage() {
     setShowPayoutMethodChangeConfirmationModal(false);
     setIsPayoutMethodChangeConfirmed(true);
   };
+  const savedPayoutMethod = props.bank_account_details.is_a_card
+    ? "card"
+    : props.bank_account_details.account_number_visual !== null
+      ? "bank"
+      : null;
   React.useEffect(() => {
     if (isPayoutMethodChangeConfirmed) {
       handleSave();
@@ -1542,7 +1548,7 @@ export default function PaymentsPage() {
           balance={props.formatted_balance_to_forfeit_on_payout_method_change}
           losesBankRail={props.paypal_switch_loses_bank_rail}
           bankAccountNumberVisual={props.bank_account_details.account_number_visual}
-          savedPayoutMethod={props.bank_account_details.is_a_card ? "card" : "bank"}
+          savedPayoutMethod={savedPayoutMethod}
           open={showPayoutMethodChangeConfirmationModal}
           onConfirm={confirmPayoutMethodChange}
           onClose={cancelPayoutMethodChange}

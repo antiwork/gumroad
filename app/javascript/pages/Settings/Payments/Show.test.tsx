@@ -1496,6 +1496,75 @@ describe("switching from a saved debit card to PayPal", () => {
   });
 });
 
+describe("saving PayPal with no payout method saved", () => {
+  // The save forfeits the balance on the seller's own merchant account here too, so it needs the same
+  // confirmation as a switch from a saved bank account or card.
+  const renderSellerWithoutPayoutMethod = (balance: string | null, paypalConnectEmail: string | null = null) => {
+    mocks.usePage.mockReturnValue({
+      props: {
+        ...pageProps(),
+        saved_card: null,
+        paypal_address: null,
+        paypal_connect_email: paypalConnectEmail,
+        formatted_balance_to_forfeit_on_payout_method_change: balance,
+        paypal_switch_loses_bank_rail: false,
+        bank_account_details: {
+          show_bank_account: true,
+          show_paypal: true,
+          is_a_card: false,
+          routing_number: null,
+          account_number_visual: null,
+          card: null,
+          card_data_handling_mode: null,
+          bank_account: null,
+        },
+      },
+    });
+    render(<PaymentsPage />);
+    fireEvent.click(screen.getByRole("radio", { name: "PayPal" }));
+  };
+  const enterPaypalEmail = () =>
+    fireEvent.change(screen.getByLabelText("PayPal Email"), { target: { value: "paypal@example.com" } });
+
+  it("shows the amount and waits for the typed confirmation, then sends the confirmation flag", () => {
+    renderSellerWithoutPayoutMethod("$331.00");
+    enterPaypalEmail();
+    save();
+
+    expect(mocks.put).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "You will forfeit your existing balance of $331.00 if you save PayPal as your payout method.",
+    );
+
+    fireEvent.change(screen.getByLabelText('Type "I understand" to confirm'), { target: { value: "I understand" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(mocks.put).toHaveBeenCalledWith(
+      "/settings_payments",
+      expect.objectContaining({ payment_address: "paypal@example.com", confirm_balance_forfeit: true }),
+    );
+  });
+
+  it("saves straight away when no balance would be forfeited", () => {
+    renderSellerWithoutPayoutMethod(null);
+    enterPaypalEmail();
+    save();
+
+    expect(screen.queryByText("Confirm payout method change")).toBeNull();
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mocks.put.mock.calls[0])).not.toContain("confirm_balance_forfeit");
+  });
+
+  it("saves straight away when the page sends no PayPal address, because nothing is forfeited then", () => {
+    renderSellerWithoutPayoutMethod("$331.00", "connected@example.com");
+    save();
+
+    expect(screen.queryByText("Confirm payout method change")).toBeNull();
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mocks.put.mock.calls[0])).not.toContain("payment_address");
+  });
+});
+
 describe("bank payout switch option on the payments page", () => {
   const renderSeller = (country_code: string, show_bank_account: boolean, is_form_disabled = false) => {
     mocks.usePage.mockReturnValue({

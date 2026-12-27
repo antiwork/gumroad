@@ -13,7 +13,7 @@ const renderModal = (
     balance?: string | null;
     losesBankRail?: boolean;
     bankAccountNumberVisual?: string | null;
-    savedPayoutMethod?: "bank" | "card";
+    savedPayoutMethod?: "bank" | "card" | null;
   } = {},
 ) => {
   const { balance = null, losesBankRail = false, bankAccountNumberVisual = null, savedPayoutMethod = "bank" } = props;
@@ -129,10 +129,20 @@ describe("balance-only confirmation", () => {
     expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(false);
   });
 
-  it("names a bank account by default", () => {
-    renderModal({ balance: "$123.45" });
+  it("names a saved bank account", () => {
+    renderModal({ balance: "$123.45", savedPayoutMethod: "bank" });
 
     expect(document.body.textContent).toContain("change your payout method from bank account to PayPal");
+  });
+
+  it("names no earlier payout method when the seller has none saved", () => {
+    renderModal({ balance: "$123.45", savedPayoutMethod: null });
+
+    expect(document.body.textContent).toContain(
+      "You will forfeit your existing balance of $123.45 if you save PayPal as your payout method.",
+    );
+    expect(document.body.textContent).not.toMatch(/bank account|debit card|null/iu);
+    expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("requires the typed acknowledgment before confirming", () => {

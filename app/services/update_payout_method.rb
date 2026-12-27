@@ -329,10 +329,10 @@ class UpdatePayoutMethod
       if user.paypal_switch_loses_bank_rail? && !bank_rail_loss_confirmed?
         return { error: :paypal_switch_loses_bank_rail }
       end
-      # The switch forfeits the unpaid balance held on the connected account. Terms §11.4: Gumroad
-      # tells the seller the amount and does not process the change until they confirm. The modal
-      # only appears when a saved payout method is being replaced, so the gate applies then too.
-      if user.active_bank_account.present? && forfeitable_balance_cents.positive? && !balance_forfeit_confirmed?
+      # This save forfeits the unpaid balance held on the seller's own merchant account, also when they
+      # have no payout method saved. Terms §11.4: Gumroad tells the seller the amount and does not
+      # process the change until they confirm.
+      if forfeitable_balance_cents.positive? && !balance_forfeit_confirmed?
         return { error: :confirm_balance_forfeit }
       end
 
