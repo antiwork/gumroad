@@ -303,6 +303,13 @@ class Settings::PaymentsController < Settings::BaseController
       return
     end
 
+    # Connecting another PayPal account replaces the current one, so the disconnect rule applies here too.
+    if !current_seller.paypal_disconnect_allowed? &&
+        current_seller.merchant_accounts.alive.paypal.charge_processor_verified
+                      .where.not(charge_processor_merchant_id: params[:merchantIdInPayPal]).exists?
+      return redirect_to checkout_form_path, alert: "Your PayPal account was not changed. Active subscriptions or preorders still use it, so you can't switch to a different one. To update its permissions, reconnect the same account."
+    end
+
     meta = params.slice(:merchantId, :permissionsGranted, :accountStatus, :consentStatus, :productIntentID, :isEmailConfirmed)
 
     message = PaypalMerchantAccountManager.new.update_merchant_account(

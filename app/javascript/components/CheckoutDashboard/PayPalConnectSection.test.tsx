@@ -11,7 +11,7 @@ import PayPalConnectSection, {
 vi.stubGlobal("Routes", new Proxy({}, { get: (_target, name) => () => `/${String(name)}` }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 
-const paypalConnect = (block: AdultContentPayPalBlock | null): PayPalConnect => ({
+const paypalConnect = (block: AdultContentPayPalBlock | null, needsDisputePermission = false): PayPalConnect => ({
   email: null,
   charge_processor_merchant_id: "B66YJBBNCRW6L",
   charge_processor_verified: true,
@@ -24,6 +24,7 @@ const paypalConnect = (block: AdultContentPayPalBlock | null): PayPalConnect => 
   paypal_disconnect_blocks_publishing: false,
   payout_setup_method: "paypal_email",
   adult_content_paypal_block: block,
+  needs_dispute_permission: needsDisputePermission,
 });
 
 const renderSection = (block: AdultContentPayPalBlock | null) =>
@@ -61,5 +62,27 @@ describe("PayPalConnectSection adult content notice", () => {
     renderSection(null);
 
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("PayPalConnectSection dispute permission notice", () => {
+  afterEach(cleanup);
+
+  it("offers a reconnect when the seller has not granted dispute updates", () => {
+    render(
+      <PayPalConnectSection
+        paypalConnect={paypalConnect(null, true)}
+        connectAccountFeeInfo={{ summary: "", items: [] }}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain("Optional: add download records to PayPal disputes.");
+    expect(screen.getByRole("link", { name: "Reconnect PayPal" }).getAttribute("href")).toBe("/connect_paypal_path");
+  });
+
+  it("shows no notice when the permission is granted", () => {
+    renderSection(null);
+
+    expect(screen.queryByRole("link", { name: "Reconnect PayPal" })).toBeNull();
   });
 });
