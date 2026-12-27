@@ -33,6 +33,11 @@ import "pdfjs-dist/legacy/web/pdf_viewer.css";
 const zoomLevelMin = 0.1;
 const zoomLevelMax = 5.0;
 
+// The whole height of the bar turns the page, and on a phone each arrow is 44px wide. From `sm` up
+// the arrows stay close to the page number.
+const previousPageClassName = "cursor-pointer px-3 py-4 all-unset sm:pr-0.5 sm:pl-1";
+const nextPageClassName = "cursor-pointer px-3 py-4 all-unset sm:pr-4 sm:pl-0.5";
+
 type Props = {
   read_id: string;
   url: string;
@@ -489,7 +494,10 @@ const PdfReader = ({
     <div style={{ display: "contents" }}>
       {readerError ? <ReaderErrorOverlay fileType={file_type} /> : isLoading ? <ReaderLoadingOverlay /> : null}
       {print_limit ? <style media="print">{printLimitCss(print_limit, pageNumber)}</style> : null}
-      <div role="application" className="scoped-tailwind-preflight flex h-dvh flex-col">
+      <div
+        role="application"
+        className="scoped-tailwind-preflight flex h-screen flex-col supports-[height:100dvh]:h-dvh"
+      >
         <div role="menubar" className="flex text-sm md:text-base">
           <div className="border-r">
             <button aria-label="Back" onClick={leaveReader} className="cursor-pointer p-4 all-unset">
@@ -524,12 +532,12 @@ const PdfReader = ({
               ) : null}
             </PopoverContent>
           </Popover>
-          <div className="flex items-center gap-1 p-4 whitespace-nowrap tabular-nums">
+          <div className="flex items-center pl-4 whitespace-nowrap tabular-nums">
             <div className="pagination">
               {pageNumber} of {pageCount}
             </div>
             <button
-              className="cursor-pointer all-unset"
+              className={previousPageClassName}
               aria-label="Previous"
               onClick={() => updatePage("previous")}
               disabled={pageNumber === 1 || pageCount === 1}
@@ -537,7 +545,7 @@ const PdfReader = ({
               <ArrowLeft className="size-5" />
             </button>
             <button
-              className="cursor-pointer all-unset"
+              className={nextPageClassName}
               aria-label="Next"
               onClick={() => updatePage("next")}
               disabled={pageNumber === pageCount || pageCount === 1}
@@ -934,7 +942,10 @@ const EpubReader = ({
   return (
     <div style={{ display: "contents" }}>
       {readerError ? <ReaderErrorOverlay fileType={file_type} /> : isLoading ? <ReaderLoadingOverlay /> : null}
-      <div role="application" className="scoped-tailwind-preflight flex h-dvh flex-col">
+      <div
+        role="application"
+        className="scoped-tailwind-preflight flex h-screen flex-col supports-[height:100dvh]:h-dvh"
+      >
         <div role="menubar" className="flex text-sm md:text-base">
           <div className="border-r">
             <button aria-label="Back" onClick={leaveReader} className="cursor-pointer p-4 all-unset">
@@ -996,12 +1007,12 @@ const EpubReader = ({
               </Fieldset>
             </PopoverContent>
           </Popover>
-          <div className="flex items-center gap-1 p-4 whitespace-nowrap tabular-nums">
+          <div className="flex items-center pl-4 whitespace-nowrap tabular-nums">
             <div className="pagination">
               {sectionNumber} of {sectionCount}
             </div>
             <button
-              className="cursor-pointer all-unset"
+              className={previousPageClassName}
               aria-label="Previous"
               onClick={() => turnPage("previous")}
               disabled={sectionCount === 0}
@@ -1009,7 +1020,7 @@ const EpubReader = ({
               <ArrowLeft className="size-5" />
             </button>
             <button
-              className="cursor-pointer all-unset"
+              className={nextPageClassName}
               aria-label="Next"
               onClick={() => turnPage("next")}
               disabled={sectionCount === 0}

@@ -54,7 +54,7 @@ const COMMISSION_DOWNLOADS_PAGE_ID = "";
 
 const PageIcon = ({ iconKey }: { iconKey: PageIconType }) => {
   const Component = PAGE_ICON_COMPONENTS[iconKey];
-  return <Component className="size-5" aria-label={PAGE_ICON_LABELS[iconKey]} />;
+  return <Component className="size-5 max-sm:shrink-0" aria-label={PAGE_ICON_LABELS[iconKey]} />;
 };
 
 const ContentFilesContext = React.createContext<FileItem[] | null>(null);
@@ -406,7 +406,10 @@ export const WithContent = ({
 
       {showPageList &&
       (!props.is_mobile_app_web_view || (typeof window !== "undefined" && !window.ReactNativeWebView)) ? (
-        <div role="navigation" className="mt-auto flex gap-4 border-t border-border pt-4 lg:justify-end lg:pb-4">
+        <div
+          role="navigation"
+          className="mt-auto flex gap-2 border-t border-border pt-4 sm:gap-4 lg:justify-end lg:pb-4"
+        >
           {isDesktop ? null : (
             <Popover onOpenChange={(open) => open && window.requestAnimationFrame(scrollActivePageIntoView)}>
               <PopoverAnchor>
@@ -439,24 +442,24 @@ export const WithContent = ({
               </PopoverContent>
             </Popover>
           )}
-          <WithTooltip position="top" tip={hasPreviousPage ? null : "No more pages"}>
-            <Button
-              disabled={!hasPreviousPage}
-              onClick={() => handlePageChange(activePageIndex - 1)}
-              className="flex-1 lg:flex-none"
-            >
-              <ArrowLeft className="size-5" />
+          <WithTooltip
+            position="top"
+            tip={hasPreviousPage ? null : "No more pages"}
+            className="min-w-auto flex-auto sm:flex-none"
+          >
+            <Button disabled={!hasPreviousPage} onClick={() => handlePageChange(activePageIndex - 1)}>
+              <ArrowLeft className="size-5 shrink-0" />
               Previous
             </Button>
           </WithTooltip>
-          <WithTooltip position="top" tip={hasNextPage ? null : "No more pages"}>
-            <Button
-              disabled={!hasNextPage}
-              onClick={() => handlePageChange(activePageIndex + 1)}
-              className="flex-1 lg:flex-none"
-            >
+          <WithTooltip
+            position="top"
+            tip={hasNextPage ? null : "No more pages"}
+            className="min-w-auto flex-auto sm:flex-none"
+          >
+            <Button disabled={!hasNextPage} onClick={() => handlePageChange(activePageIndex + 1)}>
               Next
-              <ArrowRight className="size-5" />
+              <ArrowRight className="size-5 shrink-0" />
             </Button>
           </WithTooltip>
         </div>

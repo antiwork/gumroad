@@ -3,6 +3,7 @@ import { isEqual } from "lodash-es";
 import * as React from "react";
 
 import { cast } from "$app/utils/cast";
+import { classNames } from "$app/utils/classNames";
 import { countryRequiresPostalCode } from "$app/utils/postalCodes";
 
 import { Button } from "$app/components/Button";
@@ -66,9 +67,6 @@ const PurchaseNewInvoicePage = () => {
   const initialCountryCode = form_data.address_fields.country_code;
   const showStateField = !form.data.address_fields.country_code || form.data.address_fields.country_code === "US";
   const showPostalCodeField = countryRequiresPostalCode(form.data.address_fields.country_code);
-  let addressColumns = "1fr";
-  if (showStateField) addressColumns = "2fr 1fr 1fr";
-  else if (showPostalCodeField) addressColumns = "1fr 1fr";
   const showBusinessIdField =
     form_metadata.display_vat_id ||
     form_metadata.business_id_country_codes.includes(form.data.address_fields.country_code);
@@ -192,13 +190,16 @@ const PurchaseNewInvoicePage = () => {
                 />
               </Fieldset>
               <div
-                style={{
-                  display: "grid",
-                  gap: "var(--spacer-2)",
-                  gridTemplateColumns: addressColumns,
-                }}
+                className={classNames(
+                  "grid gap-2",
+                  (showStateField || showPostalCodeField) && "grid-cols-2",
+                  showStateField && "max-sm:gap-y-4 sm:grid-cols-[2fr_1fr_1fr]",
+                )}
               >
-                <Fieldset state={form.errors["address_fields.city"] ? "danger" : undefined}>
+                <Fieldset
+                  state={form.errors["address_fields.city"] ? "danger" : undefined}
+                  className={classNames(showStateField && "max-sm:col-span-2")}
+                >
                   <Label htmlFor="city">City</Label>
                   <Input
                     id="city"
