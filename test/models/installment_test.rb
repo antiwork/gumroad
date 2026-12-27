@@ -465,9 +465,9 @@ const b = 2;</code></pre>
       </td>
     <td class="product-info">
       <h4 class="product-name"><a target="_blank" href="http://app.test.gumroad.com:31337/checkout?accepted_offer_id=#{CGI.escape(upsell.external_id)}&amp;product=#{product.unique_permalink}">The Works of Edgar Gumstein</a></h4>
+        <div class="product-byline">
+<s>$10</s> $8</div>
     </td>
-      <td class="product-price">
-<s>$10</s> $8</td>
   </tr>
 </table>
 
