@@ -3106,7 +3106,7 @@ describe ContactingCreatorMailer do
       expect(body).to include "We will respond to this dispute for you. If you have anything to add, submit it by"
       expect(body).to include "Submit additional information"
       expect(body).to include "plus any statement or files you add. You do not need to respond in PayPal."
-      expect(body).to include "We respond once, after your deadline. PayPal may take a few days to ask for our response. If PayPal asks for more after we respond, answer in your PayPal account."
+      expect(body).to include "We respond once, after your deadline. PayPal may email you to ask for a response. Leave that first request to us. If PayPal asks for more later, answer in your PayPal account."
       expect(body).not_to include "please respond to it there"
     end
 
@@ -3116,7 +3116,7 @@ describe ContactingCreatorMailer do
 
       expect(body).to include "We will respond to this dispute for you."
       expect(body).to include "and the download records. You do not need to respond in PayPal."
-      expect(body).to include "We respond once. PayPal may take a few days to ask for our response."
+      expect(body).to include "We respond once. PayPal may email you to ask for a response. Leave that first request to us."
       expect(body).not_to include "Submit additional information"
     end
 
