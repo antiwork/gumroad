@@ -8,11 +8,12 @@ import { usePageSlots } from "$app/components/PageSlots";
 
 /**
  * Wraps a page action the header nav already offers on every page ("New product"), so wide
- * screens do not show it twice. A phone's bar has no create button, so there the page keeps it.
+ * screens do not show it twice. A phone's bar has no create button, so there the page keeps it,
+ * in a box of its own because `PageHeader` sizes the direct children of its actions.
  */
 export const InHeaderNav = ({ children }: { children: React.ReactNode }) =>
   React.useContext(HeaderNavContext) ? (
-    <div data-in-header-nav className="contents lg:hidden">
+    <div data-in-header-nav className="contents max-sm:grid lg:hidden">
       {children}
     </div>
   ) : (
@@ -22,6 +23,16 @@ export const InHeaderNav = ({ children }: { children: React.ReactNode }) =>
 // A wide screen does not show what InHeaderNav wraps, so there it does not count as a control.
 const EMPTY_ON_WIDE =
   "lg:[&:not(:has(:is(a,button,input,select,[role=tab]):not([data-in-header-nav],[data-in-header-nav]_*)))]:hidden";
+
+// Actions that do not fit on one line take the next one, so no label is squeezed. On a phone every
+// line is also filled, with equal widths where the labels allow it. Icon buttons stay square there,
+// and one at the end comes first so that it is not left alone on the last line. The widths grow from
+// 3rem, as from 0 a button's padding would make it wider than one in a wrapper.
+const ACTIONS = classNames(
+  "flex flex-wrap gap-2 max-sm:items-center max-sm:[&>*]:min-w-fit",
+  "max-sm:[&>*:not(.size-12,:has(.size-12))]:flex-[1_1_3rem]",
+  "max-sm:[&>*:last-child:is(.size-12,:has(.size-12))]:order-first",
+);
 
 /**
  * For an empty page's placeholder: an action its page header would have carried, shown only where
@@ -69,11 +80,18 @@ export const PageHeader = React.forwardRef<
       )}
       ref={ref}
     >
-      <div className={classNames("flex items-center justify-between gap-2 sm:min-h-8", titleInHeader && "lg:ml-auto")}>
+      <div
+        className={classNames(
+          // On a phone the actions go under the title when the two do not fit side by side.
+          "flex flex-wrap items-center justify-between gap-x-2 gap-y-3 sm:min-h-8 sm:flex-nowrap",
+          titleInHeader && "lg:ml-auto",
+        )}
+      >
         <h1
           title={typeof title === "string" ? title : undefined}
           className={classNames(
-            "line-clamp-2 text-2xl",
+            // Takes nearly all the free space beside the actions, so they fill a line only when it is theirs.
+            "line-clamp-2 grow-999 text-2xl sm:grow-0",
             // Under the header nav a phone's bar carries no title, so the page shows its own.
             !showTitleOnMobile && !headerNav && !titleOnPhone && "max-sm:hidden!",
             titleInHeader && "lg:sr-only!",
@@ -83,7 +101,8 @@ export const PageHeader = React.forwardRef<
         </h1>
         <div
           className={classNames(
-            "grid flex-1 grid-cols-2 gap-2 has-[>*:only-child]:grid-cols-1 sm:flex sm:flex-none md:-my-2",
+            ACTIONS,
+            "flex-auto max-sm:empty:hidden sm:flex-none md:-my-2",
             // The row's own padding is the spacing here, and it holds when the tabs wrap under.
             titleInHeader && "lg:my-0 lg:items-center",
           )}
@@ -97,7 +116,8 @@ export const PageHeader = React.forwardRef<
               role="group"
               aria-label="Page actions"
               className={classNames(
-                "grid grid-cols-2 gap-2 border-t border-border bg-body px-4 py-3 has-[>*:only-child]:grid-cols-1 sm:flex sm:justify-end md:px-8",
+                ACTIONS,
+                "border-t border-border bg-body px-4 py-3 sm:justify-end md:px-8",
                 hiddenWhileEmpty,
               )}
             >

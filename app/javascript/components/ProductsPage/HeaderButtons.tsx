@@ -26,7 +26,7 @@ export const HeaderButtons = ({ query, setQuery, showPdfStamping = false, status
   const { can_create_product: canCreateProduct, has_products: hasProducts } = cast<PageProps>(usePage().props);
 
   return (
-    <div className="col-span-full flex flex-wrap items-center gap-2 sm:contents">
+    <>
       {hasProducts ? <Search value={query} onSearch={setQuery} placeholder="Search products" /> : null}
       {hasProducts && statusFilter ? (
         <Select
@@ -51,6 +51,6 @@ export const HeaderButtons = ({ query, setQuery, showPdfStamping = false, status
           New product
         </NavigationButtonInertia>
       </InHeaderNav>
-    </div>
+    </>
   );
 };
