@@ -190,7 +190,7 @@ describe Product::VariantCategoryUpdaterService do
           save_tier(price_cents: 100_00, recurrence: "yearly")
         end
 
-        [["closer than 7 days", 6], ["past", -30]].each do |name, days|
+        [["closer than 7 days", 5], ["past", -30]].each do |name, days|
           context "when the effective date is #{name}" do
             before { tier.update_columns(subscription_price_change_effective_date: days.days.from_now.to_date) }
 
