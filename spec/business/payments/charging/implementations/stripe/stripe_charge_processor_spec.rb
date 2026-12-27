@@ -4766,6 +4766,32 @@ describe StripeChargeProcessor, :vcr do
           expect_seller_credited_once
         end
 
+        %w[charge.dispute.funds_withdrawn charge.dispute.closed].each do |later_event_type|
+          it "alerts on #{later_event_type} when Stripe took the money back after the seller was credited" do
+            StripeChargeProcessor.handle_stripe_event(stripe_event)
+            expect_seller_credited_once
+
+            withdrawn_again = withdrawal.merge(id: "txn_again", amount: -9_60, description: "Adjustment for incorrect credit")
+            allow(Stripe::Dispute).to receive(:retrieve).and_return(
+              Stripe::Dispute.construct_from(stripe_event_object.to_hash.merge(balance_transactions: [withdrawal, reversal, withdrawn_again]))
+            )
+            expect(ErrorNotifier).to receive(:notify).once.with(/Dispute du_returned .*credit was not taken back/, anything)
+
+            expect { StripeChargeProcessor.handle_stripe_event(stripe_event.merge("id" => "evt_later", "type" => later_event_type)) }
+              .not_to change { Credit.count }
+          end
+        end
+
+        it "stays quiet on the first withdrawal" do
+          allow(Stripe::Dispute).to receive(:retrieve).and_return(
+            Stripe::Dispute.construct_from(stripe_event_object.to_hash.merge(balance_transactions: [withdrawal]))
+          )
+          expect(ErrorNotifier).not_to receive(:notify)
+
+          StripeChargeProcessor.handle_stripe_event(stripe_event.merge("type" => "charge.dispute.funds_withdrawn"))
+          expect(dispute.reload.state).to eq("formalized")
+        end
+
         it "does not credit a lost dispute that already has a credit" do
           StripeChargeProcessor.handle_stripe_event(stripe_event)
           dispute.reload.mark_lost!

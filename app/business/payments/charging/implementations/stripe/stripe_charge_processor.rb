@@ -1556,6 +1556,10 @@ class StripeChargeProcessor
           event.type = ChargeEvent::TYPE_INFORMATIONAL
           # charge.dispute.closed books a dispute that Stripe decided in the seller's favour.
           book_returned_money_of_lost_dispute(stripe_dispute, stripe_charge, event) if stripe_dispute.status == "lost"
+        when "charge.dispute.funds_withdrawn"
+          event.type = ChargeEvent::TYPE_INFORMATIONAL
+          disputes = Dispute.where(charge_processor_id:, charge_processor_dispute_id: stripe_dispute.id)
+          notify_credited_dispute_money_withdrawn(stripe_dispute, stripe_charge, event) if credited_without_returned_money?(stripe_dispute, disputes)
         else
           event.type = ChargeEvent::TYPE_INFORMATIONAL
         end
@@ -1916,6 +1920,11 @@ class StripeChargeProcessor
 
     returned_share = returned_share_of_dispute(stripe_dispute)
     if returned_share.nil? || returned_share < MIN_RETURNED_SHARE_TO_CREDIT_LOST_DISPUTE
+      if credited_without_returned_money?(stripe_dispute, disputes)
+        notify_credited_dispute_money_withdrawn(stripe_dispute, stripe_charge, event)
+        return
+      end
+
       # Nothing for us to follow up on a connected account's own charge: Gumroad does not hold that money.
       return if event.comment != "charge.dispute.funds_reinstated" || event.extras[:stripe_connect_account_id].present?
 
@@ -1934,6 +1943,16 @@ class StripeChargeProcessor
     event.flow_of_funds = FlowOfFunds.build_simple_flow_of_funds(stripe_dispute.currency, stripe_dispute.amount)
   end
   private_class_method :book_returned_money_of_lost_dispute
+
+  # Stripe can take returned money back after the seller was credited for it. The credit stays until a person
+  # decides, because the seller may already have been paid.
+  def self.credited_without_returned_money?(stripe_dispute, disputes)
+    returned_share = returned_share_of_dispute(stripe_dispute)
+    return false if returned_share.present? && returned_share >= MIN_RETURNED_SHARE_TO_CREDIT_LOST_DISPUTE
+
+    Credit.exists?(dispute_id: disputes.select(:id))
+  end
+  private_class_method :credited_without_returned_money?
 
   # How much of the withdrawn money Stripe has given back, from 0 (nothing) to 1 (all of it). Adds up every
   # movement, because Stripe can withdraw returned money again. Returns nil when the amounts cannot be read.
@@ -1983,6 +2002,13 @@ class StripeChargeProcessor
     notify_dispute_reinstatement(message, stripe_dispute, event)
   end
   private_class_method :notify_uncredited_dispute_reinstatement
+
+  def self.notify_credited_dispute_money_withdrawn(stripe_dispute, stripe_charge, event)
+    message = "Dispute #{stripe_dispute.id} (#{stripe_dispute.status}) on charge #{stripe_charge.id}: the seller was credited, " \
+              "but Stripe does not show the money as returned any more; the credit was not taken back."
+    notify_dispute_reinstatement(message, stripe_dispute, event)
+  end
+  private_class_method :notify_credited_dispute_money_withdrawn
 
   def self.notify_dispute_reinstatement(message, stripe_dispute, event)
     balance_transactions = Array(stripe_dispute.balance_transactions).map do |balance_transaction|
