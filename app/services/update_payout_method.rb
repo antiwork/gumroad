@@ -331,8 +331,10 @@ class UpdatePayoutMethod
       end
       # This save forfeits the unpaid balance held on the seller's own merchant account, also when they
       # have no payout method saved. Terms §11.4: Gumroad tells the seller the amount and does not
-      # process the change until they confirm.
-      if forfeitable_balance_cents.positive? && !balance_forfeit_confirmed?
+      # process the change until they confirm. The page sends back the amount the seller confirmed, so a
+      # balance that changed after the page loaded is refused and shown again.
+      balance_to_forfeit = user.formatted_balance_to_forfeit(:payout_method_change)
+      if balance_to_forfeit.present? && params[:confirm_balance_forfeit] != balance_to_forfeit
         return { error: :confirm_balance_forfeit }
       end
 
@@ -415,14 +417,6 @@ class UpdatePayoutMethod
 
     def bank_rail_loss_confirmed?
       ActiveModel::Type::Boolean.new.cast(params[:confirm_bank_rail_loss]) == true
-    end
-
-    def balance_forfeit_confirmed?
-      ActiveModel::Type::Boolean.new.cast(params[:confirm_balance_forfeit]) == true
-    end
-
-    def forfeitable_balance_cents
-      @_forfeitable_balance_cents ||= ForfeitBalanceService.new(user:, reason: :payout_method_change).balance_amount_cents_to_forfeit
     end
 
     def switching_to_uae_individual_account?

@@ -804,8 +804,30 @@ describe UpdatePayoutMethod do
         expect(balance.reload).to be_unpaid
       end
 
-      it "goes through once the seller confirms, and forfeits the balance" do
+      # The page showed $331, then another sale arrived before the seller confirmed.
+      it "is refused when the balance is no longer the amount the seller confirmed" do
+        new_balance = create(:balance, user:, merchant_account:, date: balance.date - 1, amount_cents: 200_00, holding_amount_cents: 200_00)
+        confirmed = ActionController::Parameters.new(payment_address: "paypal@example.com", confirm_balance_forfeit: "$331")
+
+        expect(described_class.new(user_params: confirmed, seller: user).process).to eq(error: :confirm_balance_forfeit)
+        expect(user.reload.payment_address).to be_blank
+        expect(user.active_bank_account).to eq(card_bank_account)
+        expect([balance.reload, new_balance.reload]).to all(be_unpaid)
+
+        confirmed[:confirm_balance_forfeit] = "$531"
+        expect(described_class.new(user_params: confirmed, seller: user).process).to eq(success: true)
+        expect([balance.reload, new_balance.reload]).to all(be_forfeited)
+      end
+
+      it "is refused when the confirmation carries no amount" do
         confirmed = ActionController::Parameters.new(payment_address: "paypal@example.com", confirm_balance_forfeit: "true")
+
+        expect(described_class.new(user_params: confirmed, seller: user).process).to eq(error: :confirm_balance_forfeit)
+        expect(balance.reload).to be_unpaid
+      end
+
+      it "goes through once the seller confirms, and forfeits the balance" do
+        confirmed = ActionController::Parameters.new(payment_address: "paypal@example.com", confirm_balance_forfeit: "$331")
 
         result = described_class.new(user_params: confirmed, seller: user).process
 
@@ -834,7 +856,7 @@ describe UpdatePayoutMethod do
         expect(user.reload.payment_address).to be_blank
         expect(balance.reload).to be_unpaid
 
-        confirmed = ActionController::Parameters.new(payment_address: "paypal@example.com", confirm_balance_forfeit: "true")
+        confirmed = ActionController::Parameters.new(payment_address: "paypal@example.com", confirm_balance_forfeit: "$331")
         expect(described_class.new(user_params: confirmed, seller: user).process).to eq(success: true)
         expect(user.reload.payment_address).to eq("paypal@example.com")
         expect(balance.reload).to be_forfeited

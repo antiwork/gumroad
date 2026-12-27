@@ -630,7 +630,7 @@ class Settings::PaymentsController < Settings::BaseController
                       when :paypal_switch_loses_bank_rail
                         "Switching to PayPal permanently removes bank payouts for your account. Please confirm the change to continue."
                       when :confirm_balance_forfeit
-                        "Switching to PayPal forfeits your existing balance. Please confirm the change to continue."
+                        "Switching to PayPal forfeits your existing balance. Click Update settings again to see the amount and confirm."
                       when :concurrent_payout_method_change
                         "Another change was submitted at the same time. Please try again."
       end

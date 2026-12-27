@@ -29,6 +29,10 @@ export const ConfirmBalanceForfeitOnPayoutMethodChangeModal = ({
   onConfirm,
 }: Props) => {
   const [confirmText, setConfirmText] = React.useState("");
+  // The page keeps this component mounted. Each opening can show a new amount, so it asks again.
+  React.useEffect(() => {
+    if (!open) setConfirmText("");
+  }, [open]);
   const payoutMethodChange =
     savedPayoutMethod === null
       ? "save PayPal as your payout method"

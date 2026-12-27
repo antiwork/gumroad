@@ -1407,7 +1407,7 @@ export default function PaymentsPage() {
     } else if (
       selectedPayoutMethod === "paypal" &&
       // With no address in the form (a connected PayPal account), the save changes no payout method.
-      form.data.payment_address !== null &&
+      form.data.payment_address &&
       (props.formatted_balance_to_forfeit_on_payout_method_change !== null || props.paypal_switch_loses_bank_rail) &&
       !isPayoutMethodChangeConfirmed
     ) {
@@ -1441,9 +1441,9 @@ export default function PaymentsPage() {
         if (data.payment_address !== null) transformed.payment_address = data.payment_address;
         // The server refuses a rail-losing switch without this (UpdatePayoutMethod).
         if (props.paypal_switch_loses_bank_rail) transformed.confirm_bank_rail_loss = isPayoutMethodChangeConfirmed;
-        // The server refuses a switch that forfeits an unpaid balance without the seller's confirmation.
-        if (props.formatted_balance_to_forfeit_on_payout_method_change !== null) {
-          transformed.confirm_balance_forfeit = isPayoutMethodChangeConfirmed;
+        // The server refuses a save that forfeits an unpaid balance unless this is still the amount.
+        if (isPayoutMethodChangeConfirmed && props.formatted_balance_to_forfeit_on_payout_method_change !== null) {
+          transformed.confirm_balance_forfeit = props.formatted_balance_to_forfeit_on_payout_method_change;
         }
       }
 
@@ -1456,6 +1456,8 @@ export default function PaymentsPage() {
         setCountryChangeWarning(cast<PaymentsPageProps>(page.props).country_change_warning);
         setSaveCounter((counter) => counter + 1);
       },
+      // A confirmation covers one save. The amount can be different the next time.
+      onFinish: () => setIsPayoutMethodChangeConfirmed(false),
     });
   });
 

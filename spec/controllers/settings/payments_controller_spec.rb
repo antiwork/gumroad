@@ -2336,7 +2336,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           put :update, params: params
 
           expect(response).to redirect_to(settings_payments_path)
-          expect(session[:inertia_errors][:base]).to include("Switching to PayPal forfeits your existing balance. Please confirm the change to continue.")
+          expect(session[:inertia_errors][:base]).to include("Switching to PayPal forfeits your existing balance. Click Update settings again to see the amount and confirm.")
         end
       end
 
