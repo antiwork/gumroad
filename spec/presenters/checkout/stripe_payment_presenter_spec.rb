@@ -1288,6 +1288,20 @@ describe Checkout::StripePaymentPresenter do
       expect(stripe_payment_props(add_products: [item])).to eq(payment_element_client_confirm_props(save_card_available: true))
     end
 
+    it "keeps Link on the card form for a signed-in buyer who can save the card, so Stripe hands over a card" do
+      item = confirm_flagged_seller_product
+      Feature.activate_user(Checkout::ClientConfirmSaveCard::FEATURE_NAME, User.find_by(external_id: item[:product][:creator][:id]))
+
+      props = stripe_payment_props(add_products: [item], buyer: create(:user))
+
+      expect(props).to eq(payment_element_client_confirm_props(save_card_available: true, stripe_link_enabled: true, payment_method_types: %w[card]))
+    end
+
+    it "leaves the methods of a signed-in buyer alone while the feature is off for the seller" do
+      expect(stripe_payment_props(add_products: [confirm_flagged_seller_product], buyer: create(:user)))
+        .to eq(payment_element_client_confirm_props)
+    end
+
     it "keeps an installment cart on the server-confirm element even with both flags" do
       # A deferred ConfirmationToken cannot fund later off-session installments.
       expect(stripe_payment_props(add_products: [confirm_flagged_seller_product(pay_in_installments: true)]))

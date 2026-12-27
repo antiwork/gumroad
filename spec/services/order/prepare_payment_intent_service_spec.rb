@@ -161,6 +161,12 @@ describe Order::PreparePaymentIntentService, :vcr do
         expect(create_args[:payment_method_options][:card]).to eq(request_three_d_secure: "any", setup_future_usage: "off_session")
       end
 
+      it "keeps a card that Link filled in" do
+        create_args, = intent_create_args(preview: { type: "card", card: { country: "US", wallet: { type: "link" } } })
+
+        expect(create_args[:payment_method_options][:card]).to eq(setup_future_usage: "off_session")
+      end
+
       shared_examples "does not save the card" do |**overrides|
         it "creates an ordinary intent without a customer" do
           create_args, = intent_create_args(**overrides)
@@ -181,6 +187,12 @@ describe Order::PreparePaymentIntentService, :vcr do
 
       context "when the buyer pays with a method that is not a card" do
         include_examples "does not save the card", preview: { type: "link", link: {} }
+      end
+
+      %w[apple_pay google_pay].each do |wallet|
+        context "when the buyer pays with #{wallet}" do
+          include_examples "does not save the card", preview: { type: "card", card: { country: "US", wallet: { type: wallet } } }
+        end
       end
 
       context "when the buyer is logged out but typed the email of an account" do
@@ -3124,6 +3136,17 @@ describe Order::PreparePaymentIntentService, :vcr do
           expect(responses["unique-id-0"][:success]).to eq(false)
           expect(responses["unique-id-0"][:error_message]).to eq(described_class::WALLET_UNAVAILABLE_MESSAGE)
           expect(purchase.reload).to be_failed
+        end
+
+        it "charges a card that Link filled in when the buyer-currency wallet flag is off, because Link opens no sheet" do
+          Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::WALLETS_FEATURE_NAME, seller)
+          order, params, = wallet_order
+          params.delete(:wallet_type)
+
+          create_args, responses = perform_with_direct_listed_card(order, params, wallet: "link")
+
+          expect(responses["unique-id-0"][:success]).to eq(true)
+          expect(create_args[:currency]).to eq(Currency::CAD)
         end
       end
 

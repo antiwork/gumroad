@@ -347,6 +347,12 @@ class Checkout::StripePaymentPresenter
         payment_method_types -= [Checkout::PaymentMethodResolver::KLARNA_PAYMENT_METHOD_TYPE,
                                  Checkout::PaymentMethodResolver::ALIPAY_PAYMENT_METHOD_TYPE]
       end
+      stripe_link_enabled = payment_method_types.include?(Checkout::PaymentMethodResolver::LINK_PAYMENT_METHOD_TYPE)
+      # Stripe runs Link in one of two ways. Listed as its own method, a payment through Link is a
+      # `link` payment method, which a saved card on Gumroad cannot charge again. Left off the list
+      # while the Element still allows it, Link stays on the card form and Stripe hands over a card.
+      # A signed-in buyer who can save the card needs the second.
+      payment_method_types -= [Checkout::PaymentMethodResolver::LINK_PAYMENT_METHOD_TYPE] if buyer.present? && save_card_available?
       signed_listed_rate = listed_currency ? listed_lane_rate(items) : nil
       elements_options = {
         stripe_elements_mode: STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
@@ -378,7 +384,7 @@ class Checkout::StripePaymentPresenter
           direct_listed_currency: listed_currency ? element_currency : nil,
           direct_listed_currency_rate: signed_listed_rate,
         ),
-        stripe_link_enabled: payment_method_types.include?(Checkout::PaymentMethodResolver::LINK_PAYMENT_METHOD_TYPE),
+        stripe_link_enabled:,
         stripe_connect_account_id: resolution.stripe_connect_account_id,
       }
       elements_options[:direct_listed_currency_rate] = signed_listed_rate if signed_listed_rate.present?

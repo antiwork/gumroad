@@ -7,6 +7,7 @@ class Order::PreparePaymentIntentService
 
   # The browser's resolved card country is more trustworthy than a client-supplied field.
   CARD_COUNTRY_SOURCE = "stripe"
+  LINK_WALLET_TYPE = "link"
   # The direct-listed amount token fields compared exactly at prepare: what the buyer agreed to
   # (price, tip) plus the deterministic shipping rate. Tax is deliberately absent; only the total
   # it feeds is checked, and only for increases. See #direct_listed_allocations_match?.
@@ -216,7 +217,10 @@ class Order::PreparePaymentIntentService
       # a method-forced local method (iDEAL/Bancontact) changes the currency the deferred
       # intent must be created in (see client_confirm_presentment_for).
       @previewed_payment_method_type = preview[:type]
-      @previewed_wallet = preview[:card]&.[](:wallet).present?
+      # Apple Pay or Google Pay. Link can also hand over a card and name itself as the wallet, but it
+      # sits on the card form and opens no payment sheet, so it is an ordinary card here.
+      wallet_type = preview[:card]&.[](:wallet)&.[](:type)
+      @previewed_wallet = preview[:card]&.[](:wallet).present? && wallet_type != LINK_WALLET_TYPE
       country = previewed_country(preview)
       purchases_to_charge.each do |purchase|
         purchase.card_country = country
@@ -1185,6 +1189,8 @@ class Order::PreparePaymentIntentService
     def save_card_for_buyer?
       return false unless @previewed_payment_method_type == Checkout::ClientConfirmSaveCard::PAYMENT_METHOD_TYPE
       return false if recurring_upi_registration? || order.purchaser.blank?
+      # Apple Pay and Google Pay hand over a card for this one payment, not one to keep on file.
+      return false if @previewed_wallet
 
       # Read the checkbox itself: Purchase#save_card is also true for purchases that always need a card.
       ActiveModel::Type::Boolean.new.cast(params[:save_card]) && Checkout::ClientConfirmSaveCard.available_for?(seller)

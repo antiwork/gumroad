@@ -837,20 +837,22 @@ describe("PaymentForm validation-failure feedback", () => {
         expect(await payAndReadChoice(view)).toBe(false);
       });
 
-      it.each(["upi", "pix", "ideal", "bancontact", "link", "cashapp", "klarna", "us_bank_account"])(
-        "hides the box while %s is selected and shows it again for a card",
-        (type) => {
-          renderClientConfirm({ loggedInUser: buyer, saveCardAvailable: true });
-          select(type);
-          expect(saveCard()).toBeNull();
-          select("card");
-          expect(saveCard()).not.toBeNull();
-        },
-      );
-
-      it.each(["apple_pay", "google_pay"])("keeps the box for %s, which pays with a card", (type) => {
+      it.each([
+        "upi",
+        "pix",
+        "ideal",
+        "bancontact",
+        "link",
+        "cashapp",
+        "klarna",
+        "us_bank_account",
+        "apple_pay",
+        "google_pay",
+      ])("hides the box while %s is selected and shows it again for a card", (type) => {
         renderClientConfirm({ loggedInUser: buyer, saveCardAvailable: true });
         select(type);
+        expect(saveCard()).toBeNull();
+        select("card");
         expect(saveCard()).not.toBeNull();
       });
 

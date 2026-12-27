@@ -703,12 +703,12 @@ const PayButton = ({
 };
 
 // Whether the payment method the buyer selected can be saved to their account. The client-confirm
-// lane lists methods that cannot be kept (UPI, Pix, iDEAL...), so only a card, typed or from a
-// wallet, qualifies there. The other lanes only take cards.
+// lane lists methods that cannot be kept (UPI, Pix, iDEAL...), and Apple Pay and Google Pay hand over
+// a card for that one payment only, so just a card from the card form qualifies there. The other
+// lanes only take cards.
 const canSaveSelectedPaymentMethod = (state: State, paymentElementType: string) =>
   !canUseStripePaymentElementClientConfirm(state) ||
-  (state.checkoutPayment.save_card_available &&
-    (paymentElementType === "card" || isWalletPaymentElementType(paymentElementType)));
+  (state.checkoutPayment.save_card_available && paymentElementType === "card");
 
 const CreditCardContent = ({
   onPaymentElementReadyChange,
