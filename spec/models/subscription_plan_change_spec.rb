@@ -100,4 +100,27 @@ describe SubscriptionPlanChange do
       expect(plan_change.formatted_display_price).to eq "$15.99 a month x 5"
     end
   end
+
+  describe "applying a price change to a fixed-length membership" do
+    let(:product) { create(:membership_product_with_preset_tiered_pricing) }
+    let(:tier) { product.tiers.first }
+    let(:subscription) { create(:membership_purchase, link: product, price_cents: 10_00, variant_attributes: [tier]).subscription }
+
+    before { subscription.update!(charge_occurrence_count: 12) }
+
+    def apply(**options)
+      subscription.update_current_plan!(new_variants: [tier], new_price: product.prices.is_buy.alive.find_by!(recurrence: "monthly"),
+                                        perceived_price_cents: 12_00, skip_preparing_for_charge: true, **options)
+    end
+
+    it "sets the new price and keeps the payment count" do
+      expect { apply(is_applying_plan_change: true) }.not_to change { subscription.remaining_charges_count }.from(11)
+
+      expect(subscription.reload.current_subscription_price_cents).to eq 12_00
+    end
+
+    it "still refuses a change that the member makes" do
+      expect { apply }.to raise_error(Subscription::UpdateFailed, /fixed-length/)
+    end
+  end
 end
