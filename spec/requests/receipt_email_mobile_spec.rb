@@ -15,9 +15,10 @@ describe "Receipt email on a phone", type: :system, js: true do
   end
 
   # The size comes after the visit: a driver that emulates a screen of its own sets it on every load.
+  # It is tall enough for the whole email, because on Linux a scrollbar takes 15px of the width.
   def open_email(html, width:, color_scheme: "light")
     visit "data:text/html;charset=utf-8,#{ERB::Util.url_encode(html)}"
-    page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride", width:, height: 812, deviceScaleFactor: 1, mobile: width <= 480)
+    page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride", width:, height: 3000, deviceScaleFactor: 1, mobile: width <= 480)
     page.driver.browser.execute_cdp("Emulation.setEmulatedMedia", features: [{ name: "prefers-color-scheme", value: color_scheme }])
   end
 
