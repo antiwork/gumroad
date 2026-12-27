@@ -22,13 +22,21 @@
     .email { padding: 32px 16px !important; }
     .email.post { padding: 24px 16px !important; }
     .email .header { margin-bottom: 20px !important; padding: 0 33px !important; }
+    .email .header .brand-name { max-width: 85% !important; }
     .email .main { padding: 32px !important; }
     .email.post .main { padding: 0 !important; }
   }
   @media only screen and (max-width: 480px) {
     .email .main { border-radius: 12px !important; }
-    .email table.details th { padding-right: 12px !important; font-size: 14px !important; }
-    .email table.order-meta th { font-size: 13px !important; }
+    .email table.details tr { display: block !important; overflow: hidden !important; }
+    .email table.details tr + tr { margin-top: 10px !important; padding-top: 10px !important; border-top: 1px solid #e4e4df !important; }
+    .email table.details tr.below { margin-top: 4px !important; padding-top: 0 !important; border-top: none !important; }
+    .email table.details th, .email table.details td { display: block !important; min-width: 0 !important; padding: 0 !important; border: none !important; }
+    .email table.details th { float: left !important; max-width: 70% !important; padding-right: 12px !important; font-size: 14px !important; }
+    .email table.details td { float: right !important; }
+    .email table.details .wide, .email table.details .above { float: none !important; max-width: none !important; }
+    .email table.order-meta th, .email table.order-meta td { font-size: 14px !important; }
+    .email table.order-meta td.wide a { display: inline-block !important; padding: 8px 0 !important; }
     .email .footer a { display: inline-block !important; padding: 8px 0 !important; }
     .email h1 { font-size: 28px !important; line-height: 36px !important; }
     .email .hero .eyebrow { font-size: 16px !important; line-height: 24px !important; }
@@ -72,6 +80,7 @@
       .email:not(.post) .product-card .rating { color: #a3a39d !important; }
       .email:not(.post) th, .email:not(.post) td, .email:not(.post) table.list thead th,
       .email:not(.post) .link-list li, .email:not(.post) hr { border-color: #3a3a37 !important; }
+      .email:not(.post) table.details tr + tr { border-top-color: #3a3a37 !important; }
       .email:not(.post) blockquote { border-left-color: #3a3a37 !important; }
       .email:not(.post) code, .email:not(.post) pre, .email:not(.post) .stat, .email:not(.post) .card,
       .email:not(.post) .code { background-color: #262624 !important; border-color: #3a3a37 !important; color: #e8e8e4 !important; }

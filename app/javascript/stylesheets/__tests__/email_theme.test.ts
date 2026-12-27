@@ -84,6 +84,24 @@ describe("email stylesheet", () => {
     expect(declarationsFor(css, ".email table.details th.nowrap")).toMatch(/min-width:\s*0/u);
   });
 
+  // An inline name that does not fit beside the avatar drops under it instead of wrapping there.
+  it("wraps a long seller name beside the avatar", () => {
+    const name = declarationsFor(css, ".email .header .brand-name");
+    expect(name).toMatch(/display:\s*inline-block/u);
+    expect(name).toMatch(/max-width:\s*78%/u);
+  });
+
+  it("styles the caption the editor saves, a paragraph with a class", () => {
+    const caption = declarationsFor(css, ".email .rich-text .figcaption");
+    expect(caption).toMatch(/margin-top:\s*8px/u);
+    expect(caption).toMatch(/font-size:\s*14px/u);
+    expect(caption).toMatch(/text-align:\s*center/u);
+  });
+
+  it("keeps a recommended product's rating on one line", () => {
+    expect(declarationsFor(css, ".email .product-card .rating")).toMatch(/white-space:\s*nowrap/u);
+  });
+
   // An opening hero's title is an <h1> and its amount a <p>, so each look has to come from the
   // class, not from the element.
   it("styles a hero's title and figure by class", () => {
