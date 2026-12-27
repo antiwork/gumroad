@@ -145,7 +145,7 @@ class PaypalRestApi
   def fetch_dispute(dispute_id:, merchant_account:)
     @request = new_request(path: "/v1/customer/disputes/#{dispute_id}", verb: "GET")
     @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(merchant_account.charge_processor_merchant_id)
-    execute_request
+    execute_with_token_retry
   end
 
   # Adds a written note to a dispute that is under review, on the seller's behalf.
@@ -154,7 +154,7 @@ class PaypalRestApi
     @request.headers["Content-Type"] = "multipart/form-data"
     @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(merchant_account.charge_processor_merchant_id)
     @request.body = { "input" => PayPalHttp::FormPart.new({ notes: }, { "Content-Type": "application/json" }) }
-    execute_request
+    execute_with_token_retry
   end
 
   # Answers a dispute that waits for the seller. `files` are open File objects whose names the
@@ -166,7 +166,7 @@ class PaypalRestApi
     @request.body = { "input" => PayPalHttp::FormPart.new({ evidences: }, { "Content-Type": "application/json" }) }
     files.each.with_index(1) { |file, i| @request.body["file#{i}"] = file }
     # The body carries the buyer's details and the seller's statement, which do not belong in the log.
-    execute_request(log_body: false)
+    execute_with_token_retry(log_body: false)
   end
 
   private
@@ -239,8 +239,20 @@ class PaypalRestApi
       { currency_code: currency.upcase, value: }
     end
 
-    def execute_with_token_check
-      response = execute_request
+    # A refused dispute response is final for the seller, so a lapsed partner token must not count as a
+    # refusal. PayPal took nothing with its 401: send the request once more with a new token.
+    def execute_with_token_retry(log_body: true)
+      response = execute_with_token_check(log_body:)
+      return response unless response.status_code == 401
+
+      @request.headers["Authorization"] = PaypalPartnerRestCredentials.new.auth_token
+      # The first attempt read the files to the end.
+      @request.body.each_value { |part| part.rewind if part.is_a?(File) }
+      execute_with_token_check(log_body:)
+    end
+
+    def execute_with_token_check(log_body: true)
+      response = execute_request(log_body:)
       if response.status_code == 401
         issue = PaypalChargeProcessor.paypal_rejection_issue(response)
         if %w[AUTHENTICATION_FAILURE INVALID_TOKEN].include?(issue) || response.result.try(:error) == "invalid_token"

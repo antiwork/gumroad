@@ -173,6 +173,12 @@ describe Charge::Disputable, :vcr do
           expect(charge.purchase_for_dispute_evidence).to eq @membership_purchase
         end
 
+        it "returns it if PayPal's dispute reason is a canceled recurring payment" do
+          charge.dispute.update!(reason: "CANCELED_RECURRING_BILLING")
+
+          expect(charge.purchase_for_dispute_evidence).to eq @membership_purchase
+        end
+
         it "returns the purchase with highest total amount if there are multiple" do
           membership_purchase = create(:membership_purchase, total_transaction_cents: 15_00)
           charge.purchases << membership_purchase

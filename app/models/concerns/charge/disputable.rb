@@ -25,7 +25,7 @@ module Charge::Disputable
         subscription_purchases_with_a_refund_policy = purchases_with_a_refund_policy & subscription_purchases
 
         selected_purchases = subscription_purchases_with_a_refund_policy.presence
-        selected_purchases ||= if dispute&.reason == Dispute::REASON_SUBSCRIPTION_CANCELED
+        selected_purchases ||= if dispute&.normalized_reason == Dispute::REASON_SUBSCRIPTION_CANCELED
           subscription_purchases.presence || purchases_with_a_refund_policy.presence
         else
           purchases_with_a_refund_policy.presence || subscription_purchases.presence

@@ -81,4 +81,46 @@ describe PaypalRestApi do
       end
     end
   end
+
+  describe "when the cached partner token has lapsed" do
+    let(:credentials) { PaypalPartnerRestCredentials }
+
+    before do
+      allow_any_instance_of(credentials).to receive(:auth_token).and_call_original
+      credentials::REDIS_KEY_STORAGE_NS.set(credentials::TOKEN_KEY, "Bearer lapsed")
+      allow(credentials).to receive(:post).and_return("token_type" => "Bearer", "access_token" => "new", "expires_in" => 300)
+    end
+
+    def refuse_token
+      raise PayPalHttp::HttpError.new(401, OpenStruct.new(error: "invalid_token"), {})
+    end
+
+    it "sends the evidence once more with a new token and the whole file" do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "response.pdf")
+        File.binwrite(path, "%PDF-1.4 the whole file")
+        file = File.open(path)
+        sent = []
+        allow(http_client).to receive(:execute) do |request|
+          sent << [request.headers["Authorization"], request.body["file1"].read]
+          refuse_token if sent.one?
+          OpenStruct.new(status_code: 200, result: OpenStruct.new)
+        end
+
+        response = api_object.provide_dispute_evidence(dispute_id: "PP-R-HDH-1", merchant_account:, evidences: [], files: [file])
+
+        expect(response.status_code).to eq(200)
+        expect(sent).to eq([["Bearer lapsed", "%PDF-1.4 the whole file"], ["Bearer new", "%PDF-1.4 the whole file"]])
+      ensure
+        file&.close
+      end
+    end
+
+    it "gives up after PayPal refuses the new token too" do
+      allow(http_client).to receive(:execute) { refuse_token }
+
+      expect(api_object.fetch_dispute(dispute_id: "PP-R-HDH-1", merchant_account:).status_code).to eq(401)
+      expect(http_client).to have_received(:execute).twice
+    end
+  end
 end
