@@ -42,6 +42,9 @@ class SendRemindersForOutstandingUserComplianceInfoRequestsWorker
         end
       end
 
+      # The first email about these requests is still waiting for a possible business type repair.
+      next if requests.requested.any?(&:email_held?)
+
       oldest_request = requests.first
 
       should_remind = (oldest_request.last_email_sent_at.nil? || oldest_request.last_email_sent_at < TIME_UNTIL_REQUEST_NEEDS_REMINDER.ago) &&
