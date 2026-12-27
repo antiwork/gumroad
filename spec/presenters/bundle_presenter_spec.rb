@@ -111,6 +111,13 @@ describe BundlePresenter do
       expect(described_class.new(bundle:).edit_product_props[:bundle][:hide_bundle_item_strikethrough]).to eq(true)
     end
 
+    it "enables the description image gallery only when the seller has the flag" do
+      expect(described_class.new(bundle:).edit_product_props).not_to have_key(:description_image_gallery_enabled)
+
+      Feature.activate_user(:description_image_gallery, bundle.user)
+      expect(described_class.new(bundle:).edit_product_props[:description_image_gallery_enabled]).to eq(true)
+    end
+
     it "lists the files the bundle itself still carries, so the editor can remove them" do
       file = create(
         :product_file,

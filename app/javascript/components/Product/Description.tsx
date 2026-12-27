@@ -3,6 +3,7 @@ import * as React from "react";
 
 import type { PublicFile } from "$app/components/Product";
 import { useRichTextEditor } from "$app/components/RichTextEditor";
+import { ImageGallery } from "$app/components/TiptapExtensions/ImageGallery";
 import { PublicFileEmbed, PublicFilesSettingsContext } from "$app/components/TiptapExtensions/PublicFileEmbed";
 import { ReviewCard } from "$app/components/TiptapExtensions/ReviewCard";
 import { UpsellCard } from "$app/components/TiptapExtensions/UpsellCard";
@@ -22,7 +23,7 @@ export const Description = ({
   // `preserveWhitespace`, which is how descriptions have always rendered.
   const editor = useRichTextEditor({
     initialValue: mounted ? html : null,
-    extensions: [UpsellCard, PublicFileEmbed, ReviewCard],
+    extensions: [UpsellCard, PublicFileEmbed, ReviewCard, ImageGallery],
     editable: false,
   });
   useRunOnce(() => setMounted(true));

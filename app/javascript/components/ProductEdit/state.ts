@@ -395,6 +395,7 @@ export const ProductEditContext = React.createContext<{
   receiptEmailFrom: string;
   priceCheckerEnabled: boolean;
   pdfReaderControlsEnabled?: boolean;
+  descriptionImageGalleryEnabled?: boolean;
   webBuildPlayerEnabled: boolean;
   hasWebBuilds: boolean;
   customHtmlPagesEnabled: boolean;

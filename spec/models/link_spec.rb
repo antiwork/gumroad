@@ -632,6 +632,15 @@ describe Link do
       product.html_safe_description
     end
 
+    it "keeps an image gallery with the link on each image" do
+      gallery = '<div class="image-gallery">' \
+        '<figure><a href="https://example.com/one" target="_blank" rel="noopener noreferrer nofollow"><img src="https://example.com/1.png"></a><p class="figcaption"></p></figure>' \
+        '<figure><img src="https://example.com/2.png"><p class="figcaption">Second</p></figure>' \
+        "</div>"
+
+      expect(scrubbed_description(gallery).delete("\n")).to eq(gallery)
+    end
+
     it "keeps a Heyzine shelf frame" do
       frame = %(<iframe src="https://heyzine.com/shelf/66f3c4fc1e.html" style="width: 100%; height: 800px;" allowfullscreen></iframe>)
 

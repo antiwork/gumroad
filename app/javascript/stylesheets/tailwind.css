@@ -303,7 +303,8 @@
 
 /* Tiptap placeholder plugin */
 .ProseMirror p.is-editor-empty:first-child::before,
-.ProseMirror .node-image.is-empty .figcaption::before {
+.ProseMirror .node-image.is-empty .figcaption::before,
+.ProseMirror .image-gallery .figcaption.is-empty::before {
   content: attr(data-placeholder);
   @apply pointer-events-none float-left h-0 text-muted;
 }

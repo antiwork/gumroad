@@ -148,3 +148,29 @@ describe("description image uploads", () => {
     expect(saveDisabled()).toBe(false);
   });
 });
+
+describe("description image gallery", () => {
+  const GALLERY =
+    '<p>Intro</p><div class="image-gallery"><figure><img src="https://cdn.example.com/1.png"><p class="figcaption"></p></figure></div>';
+  const renderEditor = (imageGalleryEnabled: boolean) =>
+    render(
+      <DescriptionEditor
+        id="product-1"
+        initialDescription={GALLERY}
+        onChange={() => {}}
+        publicFiles={[]}
+        updatePublicFiles={() => {}}
+        setImagesUploading={() => {}}
+        imageGalleryEnabled={imageGalleryEnabled}
+      />,
+    );
+
+  it.each([true, false])("keeps a stored gallery and offers a new one only when enabled: %s", async (enabled) => {
+    const { container } = renderEditor(enabled);
+    await waitFor(() => expect(container.querySelector(".image-gallery img")).toBeTruthy());
+
+    fireEvent.click(screen.getByText("Insert"));
+    expect(await screen.findByText("Divider")).toBeTruthy();
+    expect(Boolean(screen.queryByText("Image gallery"))).toBe(enabled);
+  });
+});
