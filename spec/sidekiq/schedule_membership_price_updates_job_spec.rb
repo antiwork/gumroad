@@ -165,6 +165,17 @@ describe ScheduleMembershipPriceUpdatesJob do
             expect(pending.reload).to be_deleted
           end
 
+          it "schedules the latest price for a member who bought from another country than their card's" do
+            subscription = create(:membership_purchase, price_cents: original_price, link: product, variant_attributes: [enabled_tier],
+                                                        country: "United States", ip_country: "Canada", card_country: "US").subscription
+            first_raise = create(:subscription_plan_change, subscription:, tier: enabled_tier, recurrence: "monthly", perceived_price_cents: new_price - 50, for_product_price_change: true)
+
+            described_class.new.perform(enabled_tier.id)
+
+            expect(first_raise.reload).to be_deleted
+            expect(subscription.reload.latest_plan_change).to have_attributes(perceived_price_cents: new_price, for_product_price_change: true)
+          end
+
           it "deletes existing plan changes for product price changes, but not user-initiated plan changes" do
             for_price_change = create(:subscription_plan_change, subscription: disabled_subscription, for_product_price_change: true, created_at: 1.minute.ago)
             by_user = create(:subscription_plan_change, subscription: disabled_subscription, tier: enabled_tier, perceived_price_cents: new_price - 1)
