@@ -1506,15 +1506,75 @@ describe PaypalPayoutProcessor do
       instance_double(HTTParty::Response, parsed_response: Rack::Utils.build_query(pairs))
     end
 
-    it "does not filter TransactionSearch by amount" do
-      expect(HTTParty).to receive(:post) do |_url, opts|
-        expect(opts[:body]["AMT"]).to be_nil
-        expect(opts[:body]["METHOD"]).to eq("TransactionSearch")
-        expect(opts[:body]["TRANSACTIONCLASS"]).to be_nil
+    def uncleared_transfer(txn_id, amount)
+      {
+        "L_TRANSACTIONID0" => txn_id,
+        "L_TIMESTAMP0" => "2026-09-10T12:00:00Z",
+        "L_TYPE0" => "Transfer",
+        "L_NAME0" => "Bank Account",
+        "L_STATUS0" => "Uncleared",
+        "L_AMT0" => amount
+      }
+    end
+
+    def stub_searches(funds_added:, unfiltered:)
+      allow(HTTParty).to receive(:post) do |_url, opts|
+        paypal_nvp(opts[:body]["TRANSACTIONCLASS"] == "FundsAdded" ? funds_added : unfiltered)
+      end
+    end
+
+    it "searches added funds and all transactions without an amount filter" do
+      bodies = []
+      allow(HTTParty).to receive(:post) do |_url, opts|
+        bodies << opts[:body]
         paypal_nvp("ACK" => "Success")
       end
 
       expect(described_class.topup_amount_in_transit).to eq(0)
+      expect(bodies.pluck("METHOD")).to eq(["TransactionSearch", "TransactionSearch"])
+      expect(bodies.pluck("TRANSACTIONCLASS")).to eq(["FundsAdded", nil])
+      expect(bodies.pluck("AMT")).to eq([nil, nil])
+      expect(bodies.pluck("STARTDATE").uniq.size).to eq(1)
+    end
+
+    it "finds a transfer that the unfiltered page walk leaves out" do
+      stub_searches(
+        funds_added: { "ACK" => "Success" }.merge(uncleared_transfer("txn_topup", "100000.00")),
+        unfiltered: { "ACK" => "Success" }
+      )
+
+      expect(described_class.topup_amount_in_transit).to eq(100_000)
+    end
+
+    it "finds a transfer that only the unfiltered page walk returns" do
+      stub_searches(
+        funds_added: { "ACK" => "Success" },
+        unfiltered: { "ACK" => "Success" }.merge(uncleared_transfer("txn_topup", "100000.00"))
+      )
+
+      expect(described_class.topup_amount_in_transit).to eq(100_000)
+    end
+
+    it "counts a transfer once when both searches return it, and adds different transfers" do
+      stub_searches(
+        funds_added: { "ACK" => "Success" }.merge(uncleared_transfer("txn_topup", "100000.00")),
+        unfiltered: { "ACK" => "Success" }.merge(uncleared_transfer("txn_topup", "100000.00"))
+      )
+      expect(described_class.topup_amount_in_transit).to eq(100_000)
+
+      stub_searches(
+        funds_added: { "ACK" => "Success" }.merge(uncleared_transfer("txn_topup", "100000.00")),
+        unfiltered: { "ACK" => "Success" }.merge(uncleared_transfer("txn_other", "100000.00"))
+      )
+      expect(described_class.topup_amount_in_transit).to eq(200_000)
+    end
+
+    it "raises when either search fails" do
+      stub_searches(funds_added: { "ACK" => "Failure" }, unfiltered: { "ACK" => "Success" })
+      expect { described_class.topup_amount_in_transit }.to raise_error(/ACK="Failure"/)
+
+      stub_searches(funds_added: { "ACK" => "Success" }, unfiltered: { "ACK" => "Failure" })
+      expect { described_class.topup_amount_in_transit }.to raise_error(/ACK="Failure"/)
     end
 
     it "sums uncleared bank-account transfers of any amount" do
@@ -1588,6 +1648,7 @@ describe PaypalPayoutProcessor do
         "L_STATUS0" => "Uncleared",
         "L_AMT0" => "100000.00"
       )
+      expect(HTTParty).to receive(:post).ordered.and_return(paypal_nvp("ACK" => "Success"))
       expect(HTTParty).to receive(:post).ordered do |_url, opts|
         expect(opts[:body]["ENDDATE"]).to be_nil
         first
@@ -1619,6 +1680,7 @@ describe PaypalPayoutProcessor do
         "L_STATUS0" => "Uncleared",
         "L_AMT0" => "25000.00"
       )
+      expect(HTTParty).to receive(:post).ordered.and_return(paypal_nvp("ACK" => "Success"))
       expect(HTTParty).to receive(:post).ordered.and_return(first)
       expect(HTTParty).to receive(:post).ordered.and_return(paypal_nvp("ACK" => "Failure"))
 
@@ -1651,6 +1713,7 @@ describe PaypalPayoutProcessor do
         "L_STATUS1" => "Uncleared",
         "L_AMT1" => "100000.00"
       )
+      expect(HTTParty).to receive(:post).ordered.and_return(paypal_nvp("ACK" => "Success"))
       expect(HTTParty).to receive(:post).ordered do |_url, opts|
         expect(opts[:body]["ENDDATE"]).to be_nil
         first
