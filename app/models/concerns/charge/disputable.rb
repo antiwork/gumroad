@@ -113,6 +113,12 @@ module Charge::Disputable
       is_a?(Charge) ? purchases.to_a : [self]
     end
 
+    # A combined charge can also hold free trials and preorder authorizations. The buyer paid
+    # nothing for them, so a dispute must not move the seller's balance for them.
+    def charged_in_dispute?(purchase)
+      charged_purchases.any? { _1.id == purchase.id }
+    end
+
     def multiple_purchases?
       disputed_purchases.count > 1
     end
@@ -280,8 +286,10 @@ module Charge::Disputable
 
       unless purchase.refunded?
         purchase.enqueue_update_sales_related_products_infos_job
-        flow_of_funds = build_flow_of_funds(event.flow_of_funds, purchase)
-        purchase.create_credit_for_dispute_won!(flow_of_funds)
+        if charged_in_dispute?(purchase)
+          flow_of_funds = build_flow_of_funds(event.flow_of_funds, purchase)
+          purchase.create_credit_for_dispute_won!(flow_of_funds)
+        end
         PostToPingEndpointsWorker.perform_in(5.seconds, purchase.id, purchase.url_parameters, ResourceSubscription::DISPUTE_WON_RESOURCE_NAME)
       end
     end
@@ -514,11 +522,13 @@ module Charge::Disputable
 
     def apply_chargeback_to_disputed_purchases!(event, dispute)
       disputed_purchases.each do |purchase|
-        flow_of_funds = build_flow_of_funds(event.flow_of_funds, purchase)
         # Replay-safe without a guard here: decrement_balance_for_refund_or_chargeback! checks
         # seller_balance_update_eligible? internally and returns early once the purchase already
         # has a purchase_chargeback_balance, so a replay never debits the seller twice.
-        purchase.decrement_balance_for_refund_or_chargeback!(flow_of_funds, dispute:)
+        if charged_in_dispute?(purchase)
+          flow_of_funds = build_flow_of_funds(event.flow_of_funds, purchase)
+          purchase.decrement_balance_for_refund_or_chargeback!(flow_of_funds, dispute:)
+        end
 
         # Read the purchase's own subscription: a seller converting a membership to a one-off flips
         # link.is_recurring_billing for every past sale, live ones included.

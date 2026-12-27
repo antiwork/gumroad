@@ -1000,6 +1000,42 @@ describe Charge::Disputable, :vcr do
             expect(seller.reload.unpaid_balance_cents).to eq balance_before_dispute
           end
         end
+
+        context "when a charge carries a free trial from the same cart" do
+          let!(:charge) do
+            charge = create(:charge, seller:, processor: StripeChargeProcessor.charge_processor_id,
+                                     processor_transaction_id: "ch_zitkxbhds3zqlt", amount_cents: 1_00)
+            charge.purchases << create(:purchase, link: create(:product, user: seller), seller:, email: "buyer@example.com",
+                                                  price_cents: 100, total_transaction_cents: 100, fee_cents: 30)
+            free_trial = create(:purchase, link: create(:product, user: seller), seller:, email: "buyer@example.com",
+                                           price_cents: 500, total_transaction_cents: 500, fee_cents: 80)
+            free_trial.update_columns(purchase_state: "not_charged", flags: free_trial.flags | Purchase.flag_mapping["flags"][:is_free_trial_purchase])
+            charge.purchases << free_trial
+            charge
+          end
+
+          before do
+            allow(DisputeEvidence::GenerateReceiptImageService).to receive(:perform)
+              .and_return(File.read(Rails.root.join("spec", "support", "fixtures", "test-small.jpg")))
+          end
+
+          it "debits and re-credits the seller only for the purchase the buyer paid for" do
+            paid, free_trial = charge.purchases.sort_by { _1.price_cents }
+            balance_before_dispute = seller.reload.unpaid_balance_cents
+
+            Purchase.handle_charge_event(event)
+
+            expect(seller.reload.unpaid_balance_cents).to eq(balance_before_dispute - paid.payment_cents)
+            expect(paid.reload.purchase_chargeback_balance_id).to be_present
+            expect(free_trial.reload.purchase_chargeback_balance_id).to be_nil
+            expect(free_trial.chargeback_date).to be_present
+
+            Purchase.handle_charge_event(won_event)
+
+            expect(seller.reload.unpaid_balance_cents).to eq balance_before_dispute
+            expect(free_trial.reload.chargeback_reversed).to be(true)
+          end
+        end
       end
 
       context "when the close was handled before the withdrawal" do
