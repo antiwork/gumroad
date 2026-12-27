@@ -5237,6 +5237,158 @@ describe StripeChargeProcessor, :vcr do
           end
         end
       end
+
+      describe "a repayment Stripe returned" do
+        let!(:merchant_account) { create(:merchant_account, user: creator, charge_processor_merchant_id: "acct_1JrazyS8k6Whriun", currency:) }
+        let(:currency) { "usd" }
+        let(:returned_at) { 1734800000 }
+        let(:source) { "flxlnpdrev_1Example" }
+        let(:reversal) { stripe_event["data"]["object"] }
+        let(:cancelling) { { net: -5000, source: "flxln_mpcf_1Example", description: "Minimum payment reversal of loan flxln_1Example" } }
+        let(:stripe_event) do
+          Stripe::Util.convert_to_stripe_object(
+            {
+              id: "evt_1Example", object: "event", created: returned_at + 4, type: "capital.financing_transaction.created",
+              data: {
+                object: {
+                  id: "cptxn_return", object: "capital.financing_transaction", account: "acct_1JrazyS8k6Whriun", created_at: returned_at,
+                  type: "reversal", legacy_balance_transaction_source: source, user_facing_description: "Paydown reversal of forced debit",
+                  details: { currency:, reason: "requested_by_user", reversed_transaction: "cptxn_repayment", total_amount: 5000 }
+                }
+              }
+            }, {}
+          )
+        end
+
+        before { stub_const("GUMROAD_ADMIN_ID", create(:admin_user).id) }
+
+        def deliver(id: "cptxn_return")
+          event = Stripe::Util.convert_to_stripe_object(stripe_event.to_hash.deep_merge(data: { object: { id: } }), {})
+          StripeChargeProcessor.handle_stripe_event(event)
+        end
+
+        def deduct_repayment(amount_cents: -5000)
+          Credit.create_for_manual_paydown_on_stripe_loan!(amount_cents:, merchant_account:, stripe_loan_paydown_id: "cptxn_repayment")
+        end
+
+        def stub_balance_transactions(*transactions)
+          allow(Stripe::BalanceTransaction).to receive(:list).with(
+            { type: "financing_paydown_reversal", created: { gte: returned_at - 300, lte: returned_at + 300 }, limit: 100 },
+            { stripe_account: "acct_1JrazyS8k6Whriun" }
+          ).and_return(double(auto_paging_each: transactions.map { |attrs| double(source:, net: 5000, description: "Paydown reversal", **attrs) }.each))
+        end
+
+        it "credits the seller once, however often the webhook arrives" do
+          deduct_repayment
+          stub_balance_transactions({ source: "flxlnpdrev_other", net: 300 }, {})
+
+          3.times { deliver }
+
+          credit = creator.credits.where(amount_cents: 1..).sole
+          expect(credit).to have_attributes(amount_cents: 5000, merchant_account:, stripe_loan_paydown_id: "cptxn_return",
+                                            stripe_loan_returned_paydown_id: "cptxn_repayment")
+          expect(credit.balance).to eq(credit.balance_transaction.balance)
+          expect(creator.balances.sum(:amount_cents)).to eq(0)
+          expect(creator.balances.sum(:holding_amount_cents)).to eq(0)
+        end
+
+        it "credits a returned withholding that was taken from a sale" do
+          purchase = create(:purchase, link: create(:product, user: creator), succeeded_at: Time.current)
+          Credit.create_for_financing_paydown!(purchase:, amount_cents: -5000, merchant_account:, stripe_loan_paydown_id: "cptxn_repayment", deducted_at: returned_at - 60)
+          stub_balance_transactions({})
+
+          expect { 2.times { deliver } }.to change { creator.balances.sum(:amount_cents) }.by(5000)
+        end
+
+        it "books nothing when a bank debit failed, because its two balance transactions cancel out" do
+          reversal["details"]["reason"] = "collection_failure"
+          stub_balance_transactions({ description: "Failure to collect your past due minimum payment" }, cancelling)
+
+          expect { deliver }.not_to change { [Credit.count, BalanceTransaction.count] }
+        end
+
+        it "raises until the repayment is deducted, then credits it" do
+          stub_balance_transactions({})
+          expect { deliver }.to raise_error(/cptxn_repayment is not deducted yet/)
+          expect(Credit.count).to eq(0)
+
+          deduct_repayment
+          expect { deliver }.to change { creator.balances.sum(:amount_cents) }.from(-5000).to(0)
+        end
+
+        it "raises when the repayment was saved but never reached the balance" do
+          deduct_repayment.update_columns(balance_id: nil)
+          stub_balance_transactions({})
+
+          expect { deliver }.to raise_error(/is not deducted yet/)
+        end
+
+        it "raises, booking nothing, when Stripe does not prove the money came back" do
+          deduct_repayment
+          [
+            ["requested_by_user", [], /has no balance transaction yet/],
+            ["requested_by_user", [{ source: "flxlnpdrev_other" }], /has no balance transaction yet/],
+            ["requested_by_user", [{ net: 4999 }], /does not match its balance transaction amount/],
+            ["requested_by_user", [{}, {}], /matches several balance transactions/],
+            ["requested_by_user", [{}, cancelling], /has a cancelling balance transaction/],
+            ["collection_failure", [{}], /no cancelling balance transaction yet/],
+            ["collection_failure", [{}, cancelling.merge(net: -4999)], /no cancelling balance transaction yet/],
+            ["something_new", [{}], /has an unknown reason/],
+          ].each do |reason, transactions, message|
+            reversal["details"]["reason"] = reason
+            stub_balance_transactions(*transactions)
+            expect { deliver }.to raise_error(message)
+          end
+
+          expect(creator.credits.count).to eq(1)
+        end
+
+        it "matches the balance transaction by amount when the return names no source" do
+          deduct_repayment
+          reversal["legacy_balance_transaction_source"] = nil
+          stub_balance_transactions({ source: nil, net: 300 }, { source: "flxlnpdrev_other" }, { source: nil })
+
+          expect { deliver }.to change { creator.balances.sum(:amount_cents) }.by(5000)
+        end
+
+        it "never credits more than was deducted" do
+          deduct_repayment(amount_cents: -8000)
+          stub_balance_transactions({})
+          deliver
+
+          expect { deliver(id: "cptxn_second_return") }.to raise_error(/does not fit the repayment/)
+          expect(creator.balances.sum(:amount_cents)).to eq(-3000)
+        end
+
+        it "finishes a return whose first delivery stopped before the balance changed" do
+          deduct_repayment
+          stub_balance_transactions({})
+          allow_any_instance_of(BalanceTransaction).to receive(:update_balance!).and_raise(ActiveRecord::LockWaitTimeout)
+          expect { deliver }.to raise_error(ActiveRecord::LockWaitTimeout)
+          allow_any_instance_of(BalanceTransaction).to receive(:update_balance!).and_call_original
+
+          expect { 2.times { deliver } }.to change { creator.balances.sum(:amount_cents) }.from(-5000).to(0)
+        end
+
+        describe "in another currency" do
+          let(:currency) { "gbp" }
+
+          it "uses the rate of the repayment, so partial returns add up to it exactly" do
+            allow_any_instance_of(Credit).to receive(:get_rate).and_return("0.7")
+            deduct_repayment(amount_cents: -10_000)
+            allow_any_instance_of(Credit).to receive(:get_rate).and_return("0.9")
+            stub_balance_transactions({})
+
+            deliver
+            expect(creator.credits.last.amount_cents).to eq(7143)
+            deliver(id: "cptxn_second_return")
+
+            expect(creator.credits.sum(:amount_cents)).to eq(0)
+            expect(creator.balances.sum(:amount_cents)).to eq(0)
+            expect(creator.balances.sum(:holding_amount_cents)).to eq(0)
+          end
+        end
+      end
     end
   end
 

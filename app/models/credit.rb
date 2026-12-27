@@ -40,6 +40,8 @@ class Credit < ApplicationRecord
   # Where Stripe took the money from; not a claim about which sale it repays.
   attr_json_data_accessor :stripe_loan_paydown_linked_payment_id
   attr_json_data_accessor :stripe_loan_paydown_linked_transfer_id
+  # Set on a credit that gives back a returned Capital repayment: the paydown id of that repayment.
+  attr_json_data_accessor :stripe_loan_returned_paydown_id
 
   AUTOMATIC_CAPITAL_WITHHOLDING = "automatic_withholding"
 
@@ -329,6 +331,50 @@ class Credit < ApplicationRecord
           merchant_account:,
           credit:,
           issued_amount: BalanceTransaction::Amount.new(currency: Currency::USD, gross_cents: credit.amount_cents, net_cents: credit.amount_cents),
+          holding_amount: BalanceTransaction::Amount.new(currency: merchant_account.currency, gross_cents: amount_cents, net_cents: amount_cents),
+          update_user_balance: false
+        )
+        credit
+      end
+
+      credit.finish_manual_capital_paydown!
+    end
+  end
+
+  # Gives back what we deducted for a repayment that Stripe later returned to the Stripe balance.
+  def self.create_for_returned_capital_repayment!(amount_cents:, merchant_account:, stripe_loan_paydown_id:, returned_paydown_id:, returned_at:)
+    raise ArgumentError, "A Capital return needs its Stripe id" if stripe_loan_paydown_id.blank?
+    raise ArgumentError, "A Capital return needs the id of its repayment" if returned_paydown_id.blank?
+    raise ArgumentError, "A Capital return must be positive" unless amount_cents.positive?
+
+    ApplicationRecord.connected_to(role: :writing) do
+      credit = merchant_account.with_lock do
+        credits = merchant_account.user.credits
+        existing_credit = credits.find_by("json_data->'$.stripe_loan_paydown_id' = ?", stripe_loan_paydown_id)
+        next existing_credit if existing_credit
+
+        # Stripe can deliver the return before its repayment. Let the event retry.
+        repayment = credits.find_by("json_data->'$.stripe_loan_paydown_id' = ?", returned_paydown_id)
+        raise "Capital repayment #{returned_paydown_id} is not deducted yet, so its return cannot be credited" if repayment&.balance_id.blank?
+
+        # Rate the return as its repayment was, so that a full return cancels it to the cent.
+        deducted = repayment.balance_transaction
+        already_returned = BalanceTransaction.where(credit: credits.where("json_data->'$.stripe_loan_returned_paydown_id' = ?", returned_paydown_id))
+        returned_cents = already_returned.sum(:holding_amount_net_cents) + amount_cents
+        unless deducted.merchant_account_id == merchant_account.id && deducted.holding_amount_currency == merchant_account.currency &&
+               returned_cents <= -deducted.holding_amount_net_cents
+          raise "Capital return #{stripe_loan_paydown_id} does not fit the repayment we deducted"
+        end
+        returned_usd_cents = (deducted.issued_amount_net_cents * Rational(returned_cents, deducted.holding_amount_net_cents)).round
+        usd_cents = returned_usd_cents - already_returned.sum(:issued_amount_net_cents)
+
+        credit = create!(user: merchant_account.user, merchant_account:, crediting_user: User.find(GUMROAD_ADMIN_ID), amount_cents: usd_cents,
+                         stripe_loan_paydown_id:, stripe_loan_paydown_deducted_at: returned_at, stripe_loan_returned_paydown_id: returned_paydown_id)
+        BalanceTransaction.create!(
+          user: credit.user,
+          merchant_account:,
+          credit:,
+          issued_amount: BalanceTransaction::Amount.new(currency: Currency::USD, gross_cents: usd_cents, net_cents: usd_cents),
           holding_amount: BalanceTransaction::Amount.new(currency: merchant_account.currency, gross_cents: amount_cents, net_cents: amount_cents),
           update_user_balance: false
         )

@@ -1359,13 +1359,14 @@ class StripeChargeProcessor
     return unless stripe_event["type"] == "capital.financing_transaction.created"
 
     data = stripe_event["data"]["object"]
-    return unless data["type"] == "payment"
+    return unless data["type"].in?(%w(payment reversal))
 
     currency = data["details"]["currency"]
     merchant_account = MerchantAccount.find_by(charge_processor_merchant_id: data["account"])
     return unless merchant_account&.currency == currency
     return if merchant_account.is_a_stripe_connect_account?
     return if merchant_account.is_managed_by_gumroad?
+    return handle_stripe_capital_repayment_return(stripe_event, data, merchant_account) if data["type"] == "reversal"
 
     stripe_loan_paydown_id = data["id"]
     amount_cents = -data["details"]["total_amount"].to_i
@@ -1408,15 +1409,58 @@ class StripeChargeProcessor
     end
   end
 
+  # Stripe returns a repayment when it undoes one, or when a bank debit it had counted as paid fails.
+  # Only the first puts money back into the Stripe balance.
+  def self.handle_stripe_capital_repayment_return(stripe_event, data, merchant_account)
+    amount_cents = -capital_withholding_amount_cents(data)
+    returned_at = capital_deduction_time(stripe_event, data)
+    return unless capital_return_paid_to_stripe_balance?(data, amount_cents:, returned_at:)
+
+    Credit.create_for_returned_capital_repayment!(amount_cents:, merchant_account:, stripe_loan_paydown_id: data["id"],
+                                                  returned_paydown_id: data["details"]["reversed_transaction"], returned_at:)
+  end
+  private_class_method :handle_stripe_capital_repayment_return
+
+  # A failed bank debit also has a balance transaction for the full amount, cancelled by a "Minimum
+  # payment reversal" for the same amount. When the pair and the reason disagree, raise so the event retries.
+  def self.capital_return_paid_to_stripe_balance?(data, amount_cents:, returned_at:)
+    source = data["legacy_balance_transaction_source"].presence
+    balance_transactions = capital_balance_transactions(data, type: "financing_paydown_reversal", around: returned_at)
+    cancelling, returned = balance_transactions.partition { _1.description.to_s.start_with?("Minimum payment reversal of ") }
+    returned.select! { _1.source.presence == source }
+    # Newer loans may name no source on either record, so the amount identifies the return.
+    returned.select! { _1.net == amount_cents } unless source
+
+    raise "Capital return #{data["id"]} has no balance transaction yet" if returned.empty?
+    raise "Capital return #{data["id"]} matches several balance transactions" if returned.many?
+    raise "Capital return #{data["id"]} does not match its balance transaction amount" if returned.first.net != amount_cents
+
+    cancelled = cancelling.any? { _1.net == -amount_cents }
+    case data["details"]["reason"]
+    when "collection_failure"
+      raise "Capital return #{data["id"]} is a failed debit with no cancelling balance transaction yet" unless cancelled
+      false
+    when "requested_by_user"
+      raise "Capital return #{data["id"]} has a cancelling balance transaction" if cancelled
+      true
+    else raise "Capital return #{data["id"]} has an unknown reason"
+    end
+  end
+  private_class_method :capital_return_paid_to_stripe_balance?
+
+  # Stripe returns nothing when a legacy source is used as a list filter, so search around the time.
+  def self.capital_balance_transactions(data, type:, around:)
+    created = { gte: around - CAPITAL_REPAYMENT_SEARCH_WINDOW.to_i, lte: around + CAPITAL_REPAYMENT_SEARCH_WINDOW.to_i }
+    Stripe::BalanceTransaction.list({ type:, created:, limit: 100 }, { stripe_account: data["account"] }).auto_paging_each
+  end
+  private_class_method :capital_balance_transactions
+
   # A seller can repay from her bank or from her Stripe balance, and the event does not say which.
   # Only the balance transaction does. Anything unrecognised raises, so the event retries and is seen.
   def self.capital_repayment_paid_from_stripe_balance?(data, amount_cents:, paid_at:)
     source = data["legacy_balance_transaction_source"].presence
-
-    # Stripe returns nothing when this source is used as a list filter, so search around the repayment time.
-    created = { gte: paid_at - CAPITAL_REPAYMENT_SEARCH_WINDOW.to_i, lte: paid_at + CAPITAL_REPAYMENT_SEARCH_WINDOW.to_i }
-    balance_transactions = Stripe::BalanceTransaction.list({ type: "financing_paydown", created:, limit: 100 }, { stripe_account: data["account"] })
-                                                     .auto_paging_each.select { _1.source.presence == source }
+    balance_transactions = capital_balance_transactions(data, type: "financing_paydown", around: paid_at)
+                           .select { _1.source.presence == source }
     # Newer loans name no source on either record. The amount identifies the repayment, once withholdings from sales are left out.
     balance_transactions.select! { _1.net == amount_cents && !_1.description.to_s.start_with?("Withheld funds from py_") } unless source
     raise "Capital repayment #{data["id"]} has no balance transaction yet" if balance_transactions.empty?
