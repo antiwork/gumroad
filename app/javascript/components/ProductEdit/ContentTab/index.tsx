@@ -1345,6 +1345,7 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
                       <ReactSortable
                         draggable="[role=tab]"
                         handle="[aria-grabbed]"
+                        fallbackOnBody
                         tag={isDesktop ? PageList : "div"}
                         className={isDesktop ? undefined : "grid border-t [&>:first-child]:rounded-t-none"}
                         list={pages.map((page) => ({ ...page, id: page.id }))}

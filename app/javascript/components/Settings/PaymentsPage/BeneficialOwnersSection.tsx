@@ -1,3 +1,4 @@
+import { AlertCircle } from "@boxicons/react";
 import * as React from "react";
 
 import {
@@ -764,7 +765,8 @@ const BeneficialOwnersSection = ({
                       : ""}
                   </span>
                   {owner.requirements_currently_due.length > 0 ? (
-                    <span className="text-sm text-warning">
+                    <span className="text-sm">
+                      <AlertCircle pack="filled" className="mr-1 inline-block size-4 align-text-bottom text-warning" />
                       Stripe needs:{" "}
                       {[...new Set(owner.requirements_currently_due.map(stripeRequirementLabel))].join(", ")}
                     </span>

@@ -386,9 +386,6 @@ export default function SettingsPage() {
               color: "rgb(var(--color))",
             }}
           >
-            <link rel="preconnect" href="https://fonts.googleapis.com" crossOrigin="anonymous" />
-            <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-            <link rel="stylesheet" href={seller_fonts_css_source} />
             <div inert>
               <ProfileLayout
                 creatorProfile={previewCreatorProfile}
@@ -411,6 +408,10 @@ export default function SettingsPage() {
 
   return (
     <>
+      {/* Outside the preview, which phones keep unmounted until it is opened. */}
+      <link rel="preconnect" href="https://fonts.googleapis.com" crossOrigin="anonymous" />
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+      <link rel="stylesheet" href={seller_fonts_css_source} />
       {isMobileAppWebView ? (
         <div className="border-b border-border p-4 md:p-8">{tabBar}</div>
       ) : (

@@ -3,6 +3,7 @@ import * as React from "react";
 
 import { SettingPage } from "$app/parsers/settings";
 import { cast } from "$app/utils/cast";
+import { classNames } from "$app/utils/classNames";
 
 import { Layout as SettingsLayout } from "$app/components/Settings/Layout";
 import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
@@ -110,13 +111,9 @@ export default function BillingSettingsPage() {
           </Fieldset>
 
           <div
-            style={{
-              display: "grid",
-              gap: "var(--spacer-2)",
-              gridTemplateColumns: isUsAddress ? "2fr 1fr 1fr" : "1fr 1fr",
-            }}
+            className={classNames("grid grid-cols-2 gap-2", isUsAddress && "max-sm:gap-y-4 sm:grid-cols-[2fr_1fr_1fr]")}
           >
-            <Fieldset state={fieldState("city")}>
+            <Fieldset state={fieldState("city")} className={isUsAddress ? "max-sm:col-span-2" : ""}>
               <Label htmlFor={`${uid}-city`}>City</Label>
               <Input
                 id={`${uid}-city`}

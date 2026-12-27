@@ -30,7 +30,9 @@ export const buttonVariants = cva(
   // mode (text color becomes rgb(221 221 221)) and renders a strange white button shadow.
   // Matching light mode's black keeps the neobrutalist look consistent across color schemes.
   // lift-halo has to grow by exactly the distance the lift moves, so it tracks the store's offset.
-  "inline-flex items-center justify-center gap-2 cursor-pointer border border-border rounded text-current font-[inherit] no-underline transition-transform hover:-translate-(--button-hover-offset) hover:shadow-[var(--button-hover-offset)_var(--button-hover-offset)_0_var(--color-black)] active:translate-0 active:shadow-none data-[state=open]:translate-0! data-[state=open]:shadow-none! lift-halo [--lift-halo-offset:var(--button-hover-offset)]",
+  // min-w-auto and wrap-break-word undo the global `min-width: 0` and `overflow-wrap: anywhere`: with
+  // those a tight row squeezes a button below its longest word, and the label reads "Remo/ve".
+  "inline-flex min-w-auto items-center justify-center gap-2 wrap-break-word cursor-pointer border border-border rounded text-current font-[inherit] no-underline transition-transform hover:-translate-(--button-hover-offset) hover:shadow-[var(--button-hover-offset)_var(--button-hover-offset)_0_var(--color-black)] active:translate-0 active:shadow-none data-[state=open]:translate-0! data-[state=open]:shadow-none! lift-halo [--lift-halo-offset:var(--button-hover-offset)]",
   {
     variants: {
       variant: {

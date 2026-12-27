@@ -58,6 +58,27 @@ describe("Button brand colors", () => {
   });
 });
 
+describe("Button label", () => {
+  // The global reset sets `min-width: 0` and `overflow-wrap: anywhere`, so without these two a tight
+  // row squeezes a button until its label breaks inside a word.
+  it("keeps a button as wide as its longest word", () => {
+    render(<Button>Remove</Button>);
+
+    const button = screen.getByRole("button", { name: "Remove" });
+
+    expect(button.className.split(" ")).toEqual(expect.arrayContaining(["min-w-auto", "wrap-break-word"]));
+  });
+
+  it("lets a caller that cuts its label shrink the button", () => {
+    render(<Button className="min-w-0">Remove</Button>);
+
+    const classes = screen.getByRole("button", { name: "Remove" }).className.split(" ");
+
+    expect(classes).toContain("min-w-0");
+    expect(classes).not.toContain("min-w-auto");
+  });
+});
+
 describe("Button hover halo", () => {
   const offsets = (className: string, prefixes: string[]) =>
     prefixes.map((prefix) => {

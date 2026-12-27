@@ -14,6 +14,7 @@ export const AnalyticsLayout = ({
   title = "Analytics",
   showTabs = true,
   empty,
+  headerClassName,
 }: {
   empty?: boolean;
   selectedTab: "following" | "sales" | "churn" | "utm_links";
@@ -21,12 +22,18 @@ export const AnalyticsLayout = ({
   actions?: React.ReactNode;
   title?: string;
   showTabs?: boolean;
+  headerClassName?: string;
 }) => {
   const user = assertDefined(useLoggedInUser());
 
   return (
     <div>
-      <PageHeader title={title} actions={actions} {...(empty && { empty })}>
+      <PageHeader
+        title={title}
+        actions={actions}
+        {...(empty && { empty })}
+        {...(headerClassName && { className: headerClassName })}
+      >
         {showTabs ? (
           <Tabs>
             <Tab asChild isSelected={selectedTab === "following"}>

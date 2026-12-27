@@ -47,7 +47,13 @@ const Header = ({
   actions?: React.ReactNode;
   empty?: boolean;
 }) => (
-  <PageHeader title="Checkout" actions={actions} {...(empty && { empty })}>
+  <PageHeader
+    title="Checkout"
+    actions={actions}
+    // The form is long, so on a phone its save button stays in reach. The other two pages are lists.
+    {...(currentPage === "form" && { className: "max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:bg-body" })}
+    {...(empty && { empty })}
+  >
     <Tabs>
       {pages.map((page) => (
         <Tab key={page} isSelected={page === currentPage} asChild>
