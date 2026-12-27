@@ -40,6 +40,23 @@ describe UserSignupMailer do
     end
   end
 
+  describe "#reset_password_instructions" do
+    it "links to the reset page without mentioning a suspension" do
+      mail = described_class.reset_password_instructions(create(:user), "reset-token")
+
+      expect(mail.body.encoded).to include("reset_password_token=reset-token")
+      expect(mail.body.encoded).not_to include("Your account is suspended")
+    end
+
+    it "links a suspended user to the reset page and says the suspension stays" do
+      user = create(:user, user_risk_state: "suspended_for_tos_violation")
+      mail = described_class.reset_password_instructions(user, "reset-token")
+
+      expect(mail.body.encoded).to include("reset_password_token=reset-token")
+      expect(mail.body.encoded).to include("Changing your password does not lift the suspension.")
+    end
+  end
+
   describe "#email_changed" do
     before do
       @user = create(:user, email: "original@example.com", unconfirmed_email: "new@example.com")
