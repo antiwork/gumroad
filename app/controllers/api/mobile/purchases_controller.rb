@@ -123,7 +123,8 @@ class Api::Mobile::PurchasesController < Api::Mobile::BaseController
             user: { avatar_attachment: :blob },
             thumbnail_alive: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } },
           } },
-          { subscription: { true_original_purchase: :product_review } }
+          { subscription: { true_original_purchase: :product_review } },
+          { bundle_purchase: :subscription },
         ]
       ).call
       Purchase.preload_product_updates_data!(purchases_array) if include_product_updates

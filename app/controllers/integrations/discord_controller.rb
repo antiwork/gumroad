@@ -121,7 +121,7 @@ class Integrations::DiscordController < ApplicationController
       return false if purchase.stripe_refunded
       return false if purchase.chargeback_date.present? && !purchase.chargeback_reversed
       return false if purchase.is_access_revoked
-      return false if purchase.subscription.present? && !purchase.subscription.grant_access_to_product?
+      return false unless purchase.subscription_grants_access?
 
       true
     end

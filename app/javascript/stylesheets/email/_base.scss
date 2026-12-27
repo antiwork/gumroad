@@ -67,11 +67,14 @@ body {
       margin-right: 10px;
     }
 
+    // Narrower than the space beside the avatar, so a long name wraps there and not under it.
     .brand-name {
+      display: inline-block;
+      max-width: 78%;
       color: $color-heading;
       font-size: 18px;
       font-weight: 600;
-      line-height: 40px;
+      line-height: 24px;
       vertical-align: middle;
     }
   }

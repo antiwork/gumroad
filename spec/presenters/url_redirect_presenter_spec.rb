@@ -629,6 +629,20 @@ describe UrlRedirectPresenter do
       )
     end
 
+    it "includes the bundle's installment plan for an included product, so its buyer can restart it" do
+      purchase = create(:installment_plan_purchase, link: create(:product, :bundle, :with_installment_plan))
+      purchase.create_artifacts_and_send_receipt!
+      purchase.subscription.unsubscribe_and_fail!
+
+      instance = described_class.new(url_redirect: purchase.product_purchases.first.url_redirect, logged_in_user: @user)
+      expect(instance.download_page_without_content_props[:purchase][:membership]).to include(
+        subscription_id: purchase.subscription.external_id,
+        has_active_subscription: false,
+        is_alive_or_restartable: true,
+        is_installment_plan: true,
+      )
+    end
+
     it "includes rich content in props" do
       product_content = [{ "content" => [{ "type" => "text", "text" => "Hello" }], "type" => "paragraph" }]
       rich_content = create(:rich_content, entity: @product, title: "Page title", description: product_content)
