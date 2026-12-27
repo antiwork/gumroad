@@ -278,7 +278,8 @@ module PayoutsHelper
       if paypal_address.present?
         { payout_method_type: "paypal", paypal_address: }
       else
-        if payment.present?
+        # The PayPal lookup above also comes back empty for a connected account when PayPal is down.
+        if payment.present? || user.has_payout_information? || user.stripe_connect_account.present?
           { payout_method_type: "legacy-na" }
         else
           { payout_method_type: "none" }

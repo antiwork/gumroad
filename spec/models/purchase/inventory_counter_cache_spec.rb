@@ -184,6 +184,34 @@ describe "Purchase inventory counter cache" do
     end
   end
 
+  describe "state transitions of a licensed product" do
+    let(:seller) { product.user }
+
+    before { product.update!(is_licensed: true) }
+
+    it "takes a test purchase back out of the count when it completes" do
+      purchase = create(:purchase, link: product, variant_attributes: [variant], purchaser: seller, purchase_state: "in_progress")
+      expect(product.reload.sales_count_for_inventory_cache).to eq(1)
+
+      purchase.mark_test_successful!
+
+      expect(purchase.license).to be_present
+      expect(variant.reload.sales_count_for_inventory_cache).to eq(0)
+      expect(product.reload.sales_count_for_inventory_cache).to eq(0)
+    end
+
+    it "takes the gift receiver purchase back out of the count when it completes" do
+      gift = create(:gift, gifter_email: "sender@example.com", giftee_email: "receiver@example.com", link: product)
+      receiver = create(:purchase, link: product, is_gift_receiver_purchase: true, gift_received: gift, purchase_state: "in_progress")
+      expect(product.reload.sales_count_for_inventory_cache).to eq(1)
+
+      receiver.mark_gift_receiver_purchase_successful!
+
+      expect(receiver.license).to be_present
+      expect(product.reload.sales_count_for_inventory_cache).to eq(0)
+    end
+  end
+
   describe "multi-save in a single outer transaction" do
     it "increments cache by quantity when purchase_state goes failed -> in_progress -> successful in one transaction" do
       purchase = create(:purchase, link: product, variant_attributes: [variant], purchase_state: "failed", quantity: 2)
@@ -210,6 +238,40 @@ describe "Purchase inventory counter cache" do
       end
 
       expect(variant.reload.sales_count_for_inventory_cache).to eq(0)
+      expect(product.reload.sales_count_for_inventory_cache).to eq(0)
+    end
+
+    it "counts a state change that is followed by an unrelated save in the same transaction" do
+      purchase = create(:purchase, link: product, variant_attributes: [variant], purchase_state: "successful", quantity: 2)
+
+      ActiveRecord::Base.transaction do
+        purchase.update!(purchase_state: "failed")
+        purchase.update!(email: "new@example.com")
+      end
+
+      expect(variant.reload.sales_count_for_inventory_cache).to eq(0)
+      expect(product.reload.sales_count_for_inventory_cache).to eq(0)
+    end
+
+    it "counts a state change that is followed by a reload in the same transaction" do
+      purchase = create(:purchase, link: product, purchase_state: "successful", quantity: 2)
+
+      ActiveRecord::Base.transaction do
+        purchase.update!(purchase_state: "failed")
+        purchase.reload
+      end
+
+      expect(product.reload.sales_count_for_inventory_cache).to eq(0)
+    end
+
+    it "does not subtract a purchase that was created and moved to a non-counting state in one transaction" do
+      purchase = nil
+      ActiveRecord::Base.transaction do
+        purchase = create(:purchase, link: product, purchase_state: "in_progress")
+        purchase.update!(purchase_state: "failed")
+      end
+      purchase.update!(email: "new@example.com")
+
       expect(product.reload.sales_count_for_inventory_cache).to eq(0)
     end
 

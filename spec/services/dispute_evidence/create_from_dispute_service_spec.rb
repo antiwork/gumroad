@@ -344,19 +344,21 @@ describe DisputeEvidence::CreateFromDisputeService, :vcr, :versioning do
         )
       end
 
-      context "when the purchase was paid into the seller's own PayPal account" do
-        let(:disputed_purchase) do
-          create(:physical_purchase, link: product, variant_attributes: [variant],
-                                     merchant_account: create(:merchant_account_paypal, user: product.user))
-        end
+      { "PayPal" => :merchant_account_paypal, "Stripe" => :merchant_account_stripe_connect }.each do |processor, merchant_account_factory|
+        context "when the purchase was paid into the seller's own #{processor} account" do
+          let(:disputed_purchase) do
+            create(:physical_purchase, link: product, variant_attributes: [variant],
+                                       merchant_account: create(merchant_account_factory, user: product.user))
+          end
 
-        it "leaves out the browser GUID, which the seller could read there" do
-          dispute_evidence = DisputeEvidence.create_from_dispute!(disputed_purchase.dispute)
+          it "leaves out the browser GUID, which the seller could read there" do
+            dispute_evidence = DisputeEvidence.create_from_dispute!(disputed_purchase.dispute)
 
-          expect(dispute_evidence.refund_policy_disclosure).to eq(
-            "The refund policy modal has been viewed by the customer 1 time before the purchase was made at #{disputed_purchase.created_at}.\n" \
-            "Timestamp information of the view: #{event.created_at}"
-          )
+            expect(dispute_evidence.refund_policy_disclosure).to eq(
+              "The refund policy modal has been viewed by the customer 1 time before the purchase was made at #{disputed_purchase.created_at}.\n" \
+              "Timestamp information of the view: #{event.created_at}"
+            )
+          end
         end
       end
     end

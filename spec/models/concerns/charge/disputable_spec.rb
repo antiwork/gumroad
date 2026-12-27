@@ -858,6 +858,27 @@ describe Charge::Disputable, :vcr do
           expect(seller.reload.unpaid_balance_cents).to eq initial_balance
         end
 
+        it "books the re-credit when the win is delivered again after a failed first run" do
+          Purchase.handle_charge_event(event)
+          attempts = 0
+          allow_any_instance_of(Purchase).to receive(:create_credit_for_dispute_won!).and_wrap_original do |original, *args|
+            attempts += 1
+            raise "database went away" if attempts == 1
+            original.call(*args)
+          end
+
+          expect { Purchase.handle_charge_event(won_event) }.to raise_error("database went away")
+          expect(purchase.reload.dispute).to be_formalized
+          expect(purchase.chargeback_reversed).to be(false)
+          expect(seller.reload.unpaid_balance_cents).to eq initial_balance - purchase.payment_cents
+
+          Purchase.handle_charge_event(won_event)
+          expect(purchase.reload.dispute).to be_won
+          expect(purchase.chargeback_reversed).to be(true)
+          expect(seller.reload.unpaid_balance_cents).to eq initial_balance
+          expect(Credit.where(chargebacked_purchase_id: purchase.id).count).to eq 1
+        end
+
         context "when the sale was refunded in full before the dispute" do
           before { refund_before_dispute(purchase, purchase.total_transaction_cents) }
 
@@ -1653,6 +1674,30 @@ describe Charge::Disputable, :vcr do
             expect(purchase.affiliate_credit.affiliate_user.credits.last.balance.amount_cents).to eq(1)
             expect(purchase.affiliate_credit.affiliate_user.credits.last.balance.merchant_account_id).to eq(MerchantAccount.gumroad(purchase.charge_processor_id).id)
             expect(purchase.affiliate_credit.affiliate_user.credits.last.balance.merchant_account_id).to eq(purchase.affiliate_credit.affiliate_credit_success_balance.merchant_account_id)
+          end
+
+          context "when the money could not be sent to the seller's Stripe account" do
+            let(:event_2_flow_of_funds) do
+              FlowOfFunds.new(
+                issued_amount: FlowOfFunds::Amount.new(currency: Currency::USD, cents: 100),
+                settled_amount: FlowOfFunds::Amount.new(currency: Currency::USD, cents: 100),
+                gumroad_amount: FlowOfFunds::Amount.new(currency: Currency::USD, cents: 30)
+              )
+            end
+
+            it "credits the seller on the balance that Gumroad holds, in USD" do
+              Purchase.handle_charge_event(event_2)
+
+              seller_share = purchase.payment_cents - purchase.affiliate_credit_cents
+              credit = user.credits.last
+              expect(purchase.reload.dispute.state).to eq("won")
+              expect(credit.amount_cents).to eq(seller_share)
+              expect(credit.merchant_account).to eq(MerchantAccount.gumroad(purchase.charge_processor_id))
+              expect(credit.balance_transaction.balance.merchant_account).to eq(MerchantAccount.gumroad(purchase.charge_processor_id))
+              expect(credit.balance_transaction.holding_amount_currency).to eq(Currency::USD)
+              expect(credit.balance_transaction.holding_amount_net_cents).to eq(seller_share)
+              expect(affiliate_user.credits.last.amount_cents).to eq(purchase.affiliate_credit_cents)
+            end
           end
 
           it "creates two balance transactions for the dispute won" do

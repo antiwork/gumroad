@@ -5,7 +5,7 @@ source "https://rubygems.org"
 ruby file: ".ruby-version"
 
 gem "rails", "8.1.4.1"
-gem "rake", "13.2.1"
+gem "rake", "13.4.2"
 gem "sentry-ruby"
 gem "sentry-rails"
 
@@ -19,7 +19,7 @@ group :development, :test do
   gem "bundler"
   gem "dotenv-rails", "~> 2.8"
   gem "knapsack_pro", "~> 10.0"
-  gem "pry-byebug", "~> 3.10"
+  gem "pry-byebug", "~> 3.12"
   gem "pry-rails", "~> 0.3", require: "pry-rails/console"
   gem "rubocop", "~> 1.79", require: false
   gem "rubocop-rails", "~> 2.32", require: false
@@ -66,7 +66,7 @@ group :test do
 end
 
 group :deployer do
-  gem "byebug", "~> 11.1"
+  gem "byebug", "~> 13.0"
   gem "colorize", "~> 1.0"
   gem "dotenv", "~> 2.8"
 end
@@ -92,6 +92,7 @@ gem "aws-sdk-dynamodb", "~> 1.100"
 gem "bootsnap", "~> 1.15", require: false
 gem "braintree", "~> 4.9"
 gem "builder", "~> 3.2"
+gem "cgi", "~> 0.5"
 gem "closure_tree", "~> 7.4"
 gem "countries", "~> 6.0"
 gem "csv", "~> 3.3"

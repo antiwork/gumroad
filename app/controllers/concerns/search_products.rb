@@ -61,10 +61,6 @@ module SearchProducts
         search_params[:taxonomy_attribute_filters] = search_params[:taxonomy_attribute_filters].values.filter_map { |filter| scalar_search_value(filter)&.to_s&.squish }
       end
 
-      if search_params[:ids].is_a?(String)
-        search_params[:ids] = search_params[:ids].split(",").map(&:strip)
-      end
-
       if search_params[:curated_product_ids].is_a?(String)
         # An empty string is the client encoding of `[]` (Discover pagination without
         # curation) — split yields [], which `.map` at the call site leaves as an empty
@@ -83,6 +79,18 @@ module SearchProducts
           search_params.delete(key)
         elsif value.is_a?(Array)
           search_params[key] = value.filter_map { |element| scalar_search_value(element)&.to_s }
+        end
+      end
+
+      # `ids` and `exclude_ids` reach Elasticsearch as `terms "_id"`, which rejects a bare
+      # scalar (`?exclude_ids=1` arrives as a String and `terms "_id" => "1"` is a parsing
+      # error) and rejects an empty string ("Ids can't be empty"). Split a comma-joined
+      # value and drop blank entries.
+      %i[ids exclude_ids].each do |key|
+        value = search_params[key]
+        value = value.split(",").map(&:strip) if value.is_a?(String)
+        if value.is_a?(Array)
+          search_params[key] = value.filter_map { |element| scalar_search_value(element)&.to_s.presence }
         end
       end
 

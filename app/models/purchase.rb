@@ -543,6 +543,9 @@ class Purchase < ApplicationRecord
   def sync_inventory_counter_caches_on_create
     Purchase.inventory_pending_create_commit_ids.delete(id)
     @inventory_new_in_txn = false
+    # The create counts the final state, so a snapshot from a later save in the same
+    # transaction must not become the baseline of the next one.
+    reset_inventory_pre_save_snapshot
     return if Purchase.skip_inventory_counter_callbacks?
     return unless counts_towards_inventory?
     delta = quantity.to_i
@@ -581,10 +584,14 @@ class Purchase < ApplicationRecord
   end
 
   def sync_inventory_counter_cache_for_state_change
-    return if Purchase.skip_inventory_counter_callbacks?
     snapshot = @inventory_pre_save_snapshot
+    reset_inventory_pre_save_snapshot
+    return if Purchase.skip_inventory_counter_callbacks?
     return unless snapshot
-    return unless previous_changes.keys.intersect?(%w[purchase_state flags subscription_id quantity])
+    # Compare with the snapshot, not previous_changes: a second save or a reload in the
+    # same transaction replaces previous_changes, and the state change would go uncounted.
+    current = { purchase_state:, flags:, subscription_id:, quantity: }
+    return if snapshot.slice(*current.keys) == current
 
     before_counted = Purchase.counts_towards_inventory_for?(
       purchase_state: snapshot[:purchase_state],
@@ -604,7 +611,6 @@ class Purchase < ApplicationRecord
     after_qty = after_counted ? quantity.to_i : 0
 
     delta = after_qty - before_qty
-    reset_inventory_pre_save_snapshot
     return if delta.zero?
 
     variant_ids = variant_attribute_ids
@@ -1338,6 +1344,11 @@ class Purchase < ApplicationRecord
 
   def charged_using_stripe_connect_account?
     merchant_account&.is_a_stripe_connect_account?
+  end
+
+  # The seller can read everything sent to the processor about such a sale, dispute evidence included.
+  def charged_using_sellers_own_account?
+    charged_using_stripe_connect_account? || charged_using_paypal_connect_account?
   end
 
   def update_user_balance_in_transaction_for_affiliate
@@ -2367,9 +2378,12 @@ class Purchase < ApplicationRecord
     return if holder.license.present?
 
     # Concurrent swaps can both observe the license as missing; the row lock
-    # reloads and re-checks so only one of them mints.
-    holder.with_lock do
-      next if holder.license.present?
+    # serializes them and the re-check lets only one mint. Lock without reloading the
+    # holder (no with_lock): this runs inside the state transition, and a reload clears
+    # the saved changes the after_commit callbacks read to see that the state changed.
+    holder.transaction do
+      Purchase.lock.where(id: holder.id).pick(:id)
+      next if holder.reload_license.present?
 
       license = holder.create_license
       link.licenses << license

@@ -81,15 +81,24 @@ describe DisputeEvidence::GenerateUncategorizedTextService, :vcr do
       expect(described_class.perform(disputed_purchase)).to_not include("Previous undisputed")
     end
 
-    # The seller reads this response in their own PayPal account.
-    it "lists only the same seller's sales when the purchase was paid into the seller's own PayPal account" do
-      disputed_purchase = create(:physical_purchase, link: product, stripe_fingerprint: "sample_fingerprint",
-                                                     merchant_account: create(:merchant_account_paypal, user: product.user))
-      create(:purchase, link: create(:product, user: product.user), email: "same_seller@example.com", stripe_fingerprint: "sample_fingerprint")
+    # The seller reads this evidence in their own account.
+    { "PayPal" => :merchant_account_paypal, "Stripe" => :merchant_account_stripe_connect }.each do |processor, merchant_account_factory|
+      it "lists only the same seller's sales when the purchase was paid into the seller's own #{processor} account" do
+        disputed_purchase = create(:physical_purchase, link: product, stripe_fingerprint: "sample_fingerprint",
+                                                       merchant_account: create(merchant_account_factory, user: product.user))
+        create(:purchase, link: create(:product, user: product.user), email: "same_seller@example.com", stripe_fingerprint: "sample_fingerprint")
 
-      text = described_class.perform(disputed_purchase)
-      expect(text).to include("Previous undisputed purchase on Gumroad:", "same_seller@example.com")
-      expect(text).to_not include("other_email@example.com")
+        text = described_class.perform(disputed_purchase)
+        expect(text).to include("Previous undisputed purchase on Gumroad:", "same_seller@example.com")
+        expect(text).to_not include("other_email@example.com")
+      end
+    end
+
+    it "lists other sellers' sales when the purchase was paid into a Stripe account that Gumroad manages for the seller" do
+      disputed_purchase = create(:physical_purchase, link: product, stripe_fingerprint: "sample_fingerprint",
+                                                     merchant_account: create(:merchant_account, user: product.user))
+
+      expect(described_class.perform(disputed_purchase)).to include("other_email@example.com")
     end
 
     context "when the purchase was shipped with a tracking URL" do
