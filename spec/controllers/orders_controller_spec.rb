@@ -1808,6 +1808,43 @@ describe OrdersController, :vcr do
           expect(response.parsed_body["success"]).to be(false)
         end
 
+        it "still requires reCAPTCHA, without 500ing, when a permalink arrives as a nested object" do
+          # A forged form body with a nested permalink gives the free-cart exemption
+          # an ActionController::Parameters to quote in Link.find_by, which raised
+          # TypeError instead of failing the exemption.
+          expect_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
+
+          expect do
+            post :create, params: { email: "test@test.com", line_items: [{ uid: "u0", permalink: { " " => "wescnu" }, perceived_price_cents: "0", quantity: 1 }] }
+          end.not_to raise_error
+
+          expect(response.parsed_body["success"]).to be(false)
+        end
+
+        it "still requires reCAPTCHA, without 500ing, when the email arrives as a nested object" do
+          # The same forged shape on the top-level email: the affiliate lookup and the
+          # sign-up check both used to hand the raw ActionController::Parameters to
+          # ActiveRecord, which cannot quote it.
+          expect_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
+
+          expect do
+            post :create, params: { email: { " " => "test@test.com" }, line_items: [{ uid: "u0", permalink: product_1.unique_permalink, perceived_price_cents: "0", quantity: 1 }] }
+          end.not_to raise_error
+
+          expect(response.parsed_body["success"]).to be(false)
+        end
+
+        it "ignores a line item's affiliate_id that arrives as a nested object" do
+          # The affiliate lookup calls #to_i on the id; a forged nested affiliate_id has no
+          # #to_i and used to raise NoMethodError instead of being ignored.
+          product_1.update!(price_cents: 0)
+          allow_any_instance_of(Link).to receive(:require_captcha?).and_return(false)
+
+          expect do
+            post :create, params: { email: "test@test.com", line_items: [{ uid: "u0", permalink: product_1.unique_permalink, perceived_price_cents: "0", quantity: 1, affiliate_id: { "a" => "1" } }] }
+          end.to change(Purchase.successful, :count).by(1)
+        end
+
         it "still requires reCAPTCHA, without 500ing, when a line item's permalink matches no product" do
           # The stale-checkout / deleted-product shape: a bogus permalink must fail the
           # free-cart exemption (not 500 on the nil deref, and not pass it -- a

@@ -508,10 +508,16 @@ class OrdersController < ApplicationController
       return false if line_items.blank?
 
       line_items.all? do |product|
-        product_link = Link.find_by(unique_permalink: product["permalink"])
+        # A forged nested permalink (an object or array) parses to ActionController::Parameters
+        # and cannot be quoted by the lookup; a non-String permalink is no permalink at all, so
+        # it fails the exemption instead of raising (GUMROAD-2JT).
+        permalink = scalar_string(product["permalink"])
+        return false if permalink.blank?
+
+        product_link = Link.find_by(unique_permalink: permalink)
         # A bogus permalink must fail the exemption, not 500 — and not pass it either:
         # `!product_link&.require_captcha?` would read `!nil` as captcha-free.
-        product_link.present? && !product_link.require_captcha? && product["perceived_price_cents"].to_s == "0"
+        product_link.present? && !product_link.require_captcha? && scalar_string(product["perceived_price_cents"]).to_s == "0"
       end
     end
 
@@ -552,13 +558,14 @@ class OrdersController < ApplicationController
     def fetch_affiliates
       line_items = params.fetch(:line_items, [])
       line_items.each do |line_item_params|
-        product = Link.find_by(unique_permalink: line_item_params[:permalink])
+        permalink = scalar_string(line_item_params[:permalink])
+        product = permalink.present? ? Link.find_by(unique_permalink: permalink) : nil
 
         # In the case a purchase is both recommended and has an affiliate, recommendation takes priority
         # so don't include the affiliate unless it is a global affiliate
         affiliate = fetch_affiliate(product, line_item_params)
         line_item_params.delete(:affiliate_id)
-        line_item_params[:affiliate_id] = affiliate.id if affiliate&.eligible_for_purchase_credit?(product:, was_recommended: line_item_params[:was_product_recommended] && line_item_params[:recommended_by] != RecommendationType::GUMROAD_MORE_LIKE_THIS_RECOMMENDATION, purchaser_email: params[:email])
+        line_item_params[:affiliate_id] = affiliate.id if affiliate&.eligible_for_purchase_credit?(product:, was_recommended: line_item_params[:was_product_recommended] && line_item_params[:recommended_by] != RecommendationType::GUMROAD_MORE_LIKE_THIS_RECOMMENDATION, purchaser_email: scalar_string(params[:email]))
       end
     end
 
@@ -571,6 +578,14 @@ class OrdersController < ApplicationController
     end
 
     def can_buyer_sign_up
-      !logged_in_user && User.alive.where(email: params[:email]).none?
+      email = scalar_string(params[:email])
+      !logged_in_user && (email.nil? || User.alive.where(email: email).none?)
+    end
+
+    # A String param, or nil. A forged nested param (`email[a]=x`, or a JSON object) parses to
+    # ActionController::Parameters or an Array, which ActiveRecord cannot quote and which `.to_i`
+    # raises on; only a String can carry a value here.
+    def scalar_string(value)
+      value if value.is_a?(String)
     end
 end
