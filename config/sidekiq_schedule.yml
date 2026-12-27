@@ -84,6 +84,10 @@ create_missing_dispute_evidence:
   cron: "20 */6 * * *" # Every 6 hours
   class: CreateMissingDisputeEvidenceJob
   description: Backstop for open disputes that ended up with no evidence record, so none reaches its deadline unanswered
+record_missed_stripe_dispute_outcomes:
+  cron: "40 7 * * *" # Every day at 7:40 UTC
+  class: RecordMissedStripeDisputeOutcomesJob
+  description: Backstop for disputes that Stripe has decided but we still hold as open, so a won one always returns the money to the creator
 sync_stuck_purchases:
   cron: "0 */6 * * *" # Every 6 hours
   class: SyncStuckPurchasesJob
@@ -312,6 +316,11 @@ auto_topup_negative_destination_balances:
   class: AutoTopUpNegativeDestinationBalancesJob
   queue: low
   description: Dry-run (flag-gated) top-up of the Stripe-side gap for negative destination balances; zeroing the internal ledger row stays a human decision
+recover_collected_negative_balances:
+  cron: "10 12 * * 1" # UTC 12:10 Monday, after the destination balance jobs above
+  class: RecoverCollectedNegativeBalancesJob
+  queue: low
+  description: Moves to Gumroad what Stripe collected from us for a seller's negative balance, once later sales are in their Stripe account; only reports while its flag is off
 alert_on_stalled_post_email_blasts:
   cron: "40 5,11,17,23 * * *" # every 6h — under daily scans, a blast requested in the 4h before the scan is below the stall threshold that day and past the 24h resume window the next, so it can never be auto-resumed
   class: AlertOnStalledPostEmailBlastsJob

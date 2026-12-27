@@ -13,6 +13,7 @@ class BaseVariant < ApplicationRecord
   include TouchesProductForPriceCache
 
   MINIMUM_DAYS_TIL_EXISTING_MEMBERSHIP_PRICE_CHANGE = 7
+  EFFECTIVE_DATE_TOO_SOON_MESSAGE = "The effective date must be at least #{MINIMUM_DAYS_TIL_EXISTING_MEMBERSHIP_PRICE_CHANGE} days from today"
   CLOSE_TO_NEW_BUYERS_FEATURE = :close_membership_tier_to_new_buyers
 
   has_and_belongs_to_many :purchases
@@ -162,6 +163,10 @@ class BaseVariant < ApplicationRecord
     end
   end
 
+  def subscription_price_change_effective_date_too_soon?
+    subscription_price_change_effective_date < MINIMUM_DAYS_TIL_EXISTING_MEMBERSHIP_PRICE_CHANGE.days.from_now.in_time_zone(user.timezone).to_date
+  end
+
   # +subscribed+: the viewer already holds this tier, so a close doesn't apply to them.
   def to_option(subscription_attrs: nil, subscribed: false)
     {
@@ -243,8 +248,8 @@ class BaseVariant < ApplicationRecord
       if apply_price_changes_to_existing_memberships?
         if !subscription_price_change_effective_date.present?
           errors.add(:base, "Effective date for existing membership price changes must be present")
-        elsif subscription_price_change_effective_date_changed? && subscription_price_change_effective_date < MINIMUM_DAYS_TIL_EXISTING_MEMBERSHIP_PRICE_CHANGE.days.from_now.in_time_zone(user.timezone).to_date
-          errors.add(:base, "The effective date must be at least 7 days from today")
+        elsif subscription_price_change_effective_date_changed? && subscription_price_change_effective_date_too_soon?
+          errors.add(:base, EFFECTIVE_DATE_TOO_SOON_MESSAGE)
         end
       end
     end

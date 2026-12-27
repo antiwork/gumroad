@@ -444,7 +444,7 @@ const ClickedUrlsModal = ({ installment, onClose }: { installment: PublishedInst
   }, [installment.external_id]);
 
   return (
-    <Modal open title="Clicked URLs" onClose={onClose} className="w-full max-w-2xl">
+    <Modal open title="Clicked URLs" onClose={onClose} className="w-full max-w-[min(42rem,100%-2rem)]">
       <p className="text-muted">{installment.name}</p>
       {clickedUrls ? (
         <Table>

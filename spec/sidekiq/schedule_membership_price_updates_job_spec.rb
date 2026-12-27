@@ -130,6 +130,16 @@ describe ScheduleMembershipPriceUpdatesJob do
               expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
             end
 
+            it "drops the pending raise when the tier goes back to the full price the member pays now" do
+              described_class.new.perform(enabled_tier.id)
+              pending = enabled_subscription.subscription_plan_changes.sole
+              enabled_tier.prices.alive.find_by(recurrence: "monthly").update!(price_cents: original_price)
+
+              expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
+
+              expect(pending.reload).to be_deleted
+            end
+
             context "when it still covers the next charge" do
               let(:billing_cycles) { 2 }
 
@@ -207,6 +217,26 @@ describe ScheduleMembershipPriceUpdatesJob do
             end
           end
 
+          it "drops the pending price change when the tier goes back to the price the member pays now" do
+            subscription = create(:membership_purchase, price_cents: new_price, link: product, variant_attributes: [enabled_tier]).subscription
+            pending = create(:subscription_plan_change, subscription:, tier: enabled_tier, recurrence: "monthly", perceived_price_cents: new_price + 2_00, for_product_price_change: true)
+
+            expect { described_class.new.perform(enabled_tier.id) }.not_to change { subscription.subscription_plan_changes.count }
+
+            expect(pending.reload).to be_deleted
+          end
+
+          it "schedules the latest price for a member who bought from another country than their card's" do
+            subscription = create(:membership_purchase, price_cents: original_price, link: product, variant_attributes: [enabled_tier],
+                                                        country: "United States", ip_country: "Canada", card_country: "US").subscription
+            first_raise = create(:subscription_plan_change, subscription:, tier: enabled_tier, recurrence: "monthly", perceived_price_cents: new_price - 50, for_product_price_change: true)
+
+            described_class.new.perform(enabled_tier.id)
+
+            expect(first_raise.reload).to be_deleted
+            expect(subscription.reload.latest_plan_change).to have_attributes(perceived_price_cents: new_price, for_product_price_change: true)
+          end
+
           it "deletes existing plan changes for product price changes, but not user-initiated plan changes" do
             for_price_change = create(:subscription_plan_change, subscription: disabled_subscription, for_product_price_change: true, created_at: 1.minute.ago)
             by_user = create(:subscription_plan_change, subscription: disabled_subscription, tier: enabled_tier, perceived_price_cents: new_price - 1)
@@ -227,6 +257,79 @@ describe ScheduleMembershipPriceUpdatesJob do
 
               expect(described_class.jobs.size).to eq(0)
             end
+          end
+        end
+
+        context "when the seller moves the effective date and keeps the price" do
+          let(:pending_change) { enabled_subscription.subscription_plan_changes.for_product_price_change.alive.sole }
+
+          before do
+            enabled_subscription
+            described_class.new.perform(enabled_tier.id)
+          end
+
+          def move_date_to(date)
+            enabled_tier.update!(subscription_price_change_effective_date: date)
+            described_class.new.perform(enabled_tier.id)
+          end
+
+          def current_change
+            enabled_subscription.subscription_plan_changes.for_product_price_change.alive.sole
+          end
+
+          it "moves a pending change to the first renewal on or after a later date" do
+            old_change = pending_change
+            new_date = 100.days.from_now.to_date
+
+            move_date_to(new_date)
+
+            expect(old_change.reload).to be_deleted
+            expect(current_change.perceived_price_cents).to eq(new_price)
+            expect(current_change.effective_on).to be >= new_date
+            expect(current_change.effective_on).to be < new_date + 32.days
+          end
+
+          it "moves a pending change back when the date becomes earlier again" do
+            first_date = pending_change.effective_on
+            move_date_to(100.days.from_now.to_date)
+            move_date_to(effective_on)
+
+            expect(current_change.effective_on).to eq(first_date)
+          end
+
+          it "holds the new price until a member who was already emailed is emailed again" do
+            pending_change.update!(notified_subscriber_at: Time.current)
+            old_date = pending_change.effective_on
+
+            move_date_to(100.days.from_now.to_date)
+
+            expect(current_change.notified_subscriber_at).to be_nil
+            travel_to(old_date + 1.day) do
+              expect(enabled_subscription.reload.latest_applicable_plan_change).to be_nil
+            end
+            travel_to(current_change.effective_on + 1.day) do
+              expect(enabled_subscription.reload.latest_applicable_plan_change).to be_nil
+              current_change.update!(notified_subscriber_at: Time.current)
+              expect(enabled_subscription.reload.latest_applicable_plan_change).to eq(current_change)
+            end
+          end
+
+          it "keeps the pending change and its notice when the new date leads to the same renewal" do
+            pending_change.update!(notified_subscriber_at: Time.current)
+
+            expect { move_date_to(effective_on + 1.day) }.not_to change { enabled_subscription.subscription_plan_changes.count }
+
+            expect(pending_change.reload).not_to be_deleted
+            expect(pending_change.notified_subscriber_at).to be_present
+          end
+
+          it "leaves a change the member asked for on its own schedule" do
+            pending_change.mark_deleted!
+            by_member = create(:subscription_plan_change, subscription: enabled_subscription, tier: enabled_tier, perceived_price_cents: new_price)
+
+            expect { move_date_to(100.days.from_now.to_date) }.not_to change { enabled_subscription.subscription_plan_changes.count }
+
+            expect(by_member.reload).not_to be_deleted
           end
         end
 

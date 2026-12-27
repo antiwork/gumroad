@@ -77,7 +77,7 @@ describe("trackProductEvent", () => {
     });
   });
 
-  it("also sends AddToCart on the buy click when enabled for the seller", () => {
+  it("sends only AddToCart on the buy click when enabled for the seller", () => {
     const enabled = { ...config, facebookAddToCart: true };
     trackProductEvent(enabled, { action: "viewed", permalink: "demo", product_name: "Demo" });
     trackProductEvent(enabled, {
@@ -91,8 +91,41 @@ describe("trackProductEvent", () => {
     const payload = { content_ids: ["demo"], content_type: "product", value: 26, currency: "USD" };
     expect(fbq.mock.calls).toEqual([
       ["trackSingle", "1234567890", "ViewContent", { content_ids: ["demo"], content_type: "product" }],
-      ["trackSingle", "1234567890", "InitiateCheckout", payload],
       ["trackSingle", "1234567890", "AddToCart", payload],
     ]);
+  });
+
+  describe("at checkout", () => {
+    const beginCheckout = {
+      action: "begin_checkout" as const,
+      seller_id: "seller-1",
+      price: 25,
+      products: [
+        { permalink: "demo", name: "Demo", quantity: 2, price: 10 },
+        { permalink: "other", name: "Other", quantity: 1, price: 5 },
+      ],
+    };
+
+    it("sends one InitiateCheckout for the seller's products when enabled for the seller", () => {
+      trackProductEvent({ ...config, facebookAddToCart: true }, beginCheckout);
+
+      expect(fbq).toHaveBeenCalledExactlyOnceWith("trackSingle", "1234567890", "InitiateCheckout", {
+        content_ids: ["demo", "other"],
+        content_type: "product",
+        contents: [
+          { id: "demo", quantity: 2 },
+          { id: "other", quantity: 1 },
+        ],
+        num_items: 3,
+        value: 25,
+        currency: "USD",
+      });
+    });
+
+    it("sends nothing when not enabled, because the buy click already sent InitiateCheckout", () => {
+      trackProductEvent(config, beginCheckout);
+
+      expect(fbq).not.toHaveBeenCalled();
+    });
   });
 });

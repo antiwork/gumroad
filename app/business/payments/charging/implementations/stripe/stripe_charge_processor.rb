@@ -34,6 +34,8 @@ class StripeChargeProcessor
   # refuses whichever reversal no longer fits, and that fee can still come from another transfer.
   REFUND_FEE_REVERSAL_CAPACITY_ERROR = /remaining to reverse|already fully reversed/i
   MAX_REFUND_FEE_REVERSAL_TRANSFERS = 3
+  # Stripe's refusals for a destination account that is restricted, rejected or closed. Retrying cannot fix them.
+  DESTINATION_CANNOT_RECEIVE_TRANSFERS_MESSAGE = /needs to have at least one of the following capabilities enabled|No such destination/
 
   MANDATE_PREFIX = "Mandate-"
   INDIA_CARD_MANDATE_RELIABILITY_FEATURE = :india_card_mandate_reliability
@@ -1777,6 +1779,13 @@ class StripeChargeProcessor
       raise notify_unrecognized_dispute_reinstatement(stripe_dispute, stripe_charge, event)
     end
 
+    # Stripe can deliver this event again after the win is booked. Sending the money then would pay the
+    # creator a second time when the first run left their share with Gumroad (see below).
+    if Dispute.exists?(state: "won", charge_processor_id:, charge_processor_dispute_id: stripe_dispute.id)
+      event.type = ChargeEvent::TYPE_INFORMATIONAL
+      return
+    end
+
     event.type = ChargeEvent::TYPE_DISPUTE_WON
     # NOTE: The application fee billed is the same application fee that was refunded to us when the chargeback occurred.
     # If for some reason the chargeback reversal returned to us a different amount than was originally chargedback (e.g. due to currency changes)
@@ -1805,16 +1814,11 @@ class StripeChargeProcessor
     # The idempotency key below only holds while Stripe remembers it (it may drop keys after 24 hours),
     # but this event can run again days later. Look for the transfer itself before sending.
     stripe_transfer = existing_dispute_won_transfer(stripe_dispute, stripe_charge, sent_after: chargeback_reversal_balance_transaction.try(:created))
-    stripe_transfer ||= StripeTransferInternallyToCreator.transfer_funds_to_account(
-      message_why: "Dispute #{stripe_dispute.id} won",
-      stripe_account_id: stripe_charge.destination,
-      currency: Currency::USD,
+    stripe_transfer ||= transfer_dispute_won_share_to_creator(
+      stripe_dispute,
+      stripe_charge,
       # Transfer Amount- Fees to Creator account. In future, we won't need to do this as we would have not sent fees at all before
-      amount_cents:,
-      related_charge_id: stripe_charge.id,
-      # HandleStripeEventWorker retries (`retry: 10`); without a key a retry after a lost response
-      # re-sends the whole creator share.
-      idempotency_key: "dispute_funds_reinstated_transfer_#{stripe_dispute.id}"
+      amount_cents:
     )
     issued_amount = FlowOfFunds::Amount.new(
       currency: stripe_dispute.currency,
@@ -1824,6 +1828,13 @@ class StripeChargeProcessor
       currency: chargeback_reversal_balance_transaction.currency,
       cents: chargeback_reversal_balance_transaction.amount
     )
+
+    # The account cannot receive the transfer, so the money stays with Gumroad. The missing
+    # merchant account amounts make the credit land on the balance that Gumroad holds for the creator.
+    if stripe_transfer.nil?
+      event.flow_of_funds = FlowOfFunds.new(issued_amount:, settled_amount:, gumroad_amount:)
+      return
+    end
 
     destination_payment = Stripe::Charge.retrieve(
       {
@@ -1849,6 +1860,27 @@ class StripeChargeProcessor
       merchant_account_net_amount:
     )
   end
+
+  # Returns nil when Stripe refuses the transfer because the creator's account is closed or may not receive
+  # transfers. Retrying cannot fix that, so the caller books the money on the balance Gumroad holds.
+  def self.transfer_dispute_won_share_to_creator(stripe_dispute, stripe_charge, amount_cents:)
+    StripeTransferInternallyToCreator.transfer_funds_to_account(
+      message_why: "Dispute #{stripe_dispute.id} won",
+      stripe_account_id: stripe_charge.destination,
+      currency: Currency::USD,
+      amount_cents:,
+      related_charge_id: stripe_charge.id,
+      # HandleStripeEventWorker retries (`retry: 10`); without a key a retry after a lost response
+      # re-sends the whole creator share.
+      idempotency_key: "dispute_funds_reinstated_transfer_#{stripe_dispute.id}"
+    )
+  rescue Stripe::InvalidRequestError => e
+    raise unless e.message.to_s.match?(DESTINATION_CANNOT_RECEIVE_TRANSFERS_MESSAGE)
+
+    Rails.logger.info("Dispute #{stripe_dispute.id}: #{stripe_charge.destination} cannot receive the transfer (#{e.message})")
+    nil
+  end
+  private_class_method :transfer_dispute_won_share_to_creator
 
   # Returns the transfer an earlier run already sent for this won dispute, matched on the description
   # StripeTransferInternallyToCreator writes. Raises when that transfer was reversed since: neither

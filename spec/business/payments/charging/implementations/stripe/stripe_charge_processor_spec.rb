@@ -4462,6 +4462,43 @@ describe StripeChargeProcessor, :vcr do
           StripeChargeProcessor.handle_stripe_event(stripe_event)
         end
 
+        [
+          "Your destination account needs to have at least one of the following capabilities enabled: transfers, crypto_transfers, legacy_payments",
+          "No such destination: 'acct_reinstated_under_review'"
+        ].each do |refusal|
+          it "reports the dispute as won with the money left at Gumroad when Stripe refuses the transfer with '#{refusal.first(30)}'" do
+            expect(StripeTransferInternallyToCreator).to receive(:transfer_funds_to_account).once.and_raise(Stripe::InvalidRequestError.new(refusal, nil))
+            expect(ChargeProcessor).to receive(:handle_event) do |charge_event|
+              expect(charge_event.type).to eq(ChargeEvent::TYPE_DISPUTE_WON)
+              expect(charge_event.flow_of_funds.issued_amount.cents).to eq(10_00)
+              expect(charge_event.flow_of_funds.settled_amount.cents).to eq(10_00)
+              expect(charge_event.flow_of_funds.gumroad_amount.cents).to eq(1_00)
+              expect(charge_event.flow_of_funds.merchant_account_gross_amount).to be_nil
+              expect(charge_event.flow_of_funds.merchant_account_net_amount).to be_nil
+            end
+
+            StripeChargeProcessor.handle_stripe_event(stripe_event)
+          end
+        end
+
+        it "raises without booking when Stripe refuses the transfer for a reason that can pass" do
+          allow(StripeTransferInternallyToCreator).to receive(:transfer_funds_to_account)
+            .and_raise(Stripe::InvalidRequestError.new("You have insufficient available funds in your Stripe account.", nil))
+          expect(ChargeProcessor).not_to receive(:handle_event)
+
+          expect { StripeChargeProcessor.handle_stripe_event(stripe_event) }.to raise_error(Stripe::InvalidRequestError, /insufficient/)
+        end
+
+        it "sends nothing when the win is already booked" do
+          create(:dispute, state: "won", charge_processor_id: "stripe", charge_processor_dispute_id: stripe_dispute_id, purchase: create(:free_purchase))
+          expect(StripeTransferInternallyToCreator).not_to receive(:transfer_funds_to_account)
+          expect(ChargeProcessor).to receive(:handle_event) do |charge_event|
+            expect(charge_event.type).to eq(ChargeEvent::TYPE_INFORMATIONAL)
+          end
+
+          StripeChargeProcessor.handle_stripe_event(stripe_event)
+        end
+
         describe "when the event runs again after the key expired" do
           def transfers(*data)
             Stripe::ListObject.construct_from(object: "list", data:, has_more: false, url: "/v1/transfers")

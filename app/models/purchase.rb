@@ -1346,6 +1346,11 @@ class Purchase < ApplicationRecord
     merchant_account&.is_a_stripe_connect_account?
   end
 
+  # The seller can read everything sent to the processor about such a sale, dispute evidence included.
+  def charged_using_sellers_own_account?
+    charged_using_stripe_connect_account? || charged_using_paypal_connect_account?
+  end
+
   def update_user_balance_in_transaction_for_affiliate
     if charged_using_gumroad_merchant_account? && using_gumroad_merchant_account_for_affiliate_user?
       true
@@ -2373,9 +2378,12 @@ class Purchase < ApplicationRecord
     return if holder.license.present?
 
     # Concurrent swaps can both observe the license as missing; the row lock
-    # reloads and re-checks so only one of them mints.
-    holder.with_lock do
-      next if holder.license.present?
+    # serializes them and the re-check lets only one mint. Lock without reloading the
+    # holder (no with_lock): this runs inside the state transition, and a reload clears
+    # the saved changes the after_commit callbacks read to see that the state changed.
+    holder.transaction do
+      Purchase.lock.where(id: holder.id).pick(:id)
+      next if holder.reload_license.present?
 
       license = holder.create_license
       link.licenses << license
@@ -4730,9 +4738,13 @@ class Purchase < ApplicationRecord
     # and #pending_buyer_presentment_settlement? both read it that way) instead of raising mid-split.
     return if combined_flow_of_funds.nil?
 
-    charge_purchases = charge.purchases.to_a.sort_by(&:id)
+    raise ArgumentError, "Purchase #{id} is not part of charge #{charge&.id}" unless charge.purchases.exists?(id:)
+
+    # The charge can also hold purchases that were not charged (free trials, preorder
+    # authorizations). Its amount excludes them, so weighing them would make the weights add up to
+    # more than the total and take cents from the charged purchases. They get a share of 0.
+    charge_purchases = charge.charged_purchases.sort_by(&:id)
     purchase_index = charge_purchases.index { |purchase| purchase.id == id }
-    raise ArgumentError, "Purchase #{id} is not part of charge #{charge&.id}" if purchase_index.nil?
 
     # The "portion" ratios use total_transaction_cents (whole charge), the
     # gumroad amount, and the seller (complement) amount respectively. Each
@@ -4757,6 +4769,8 @@ class Purchase < ApplicationRecord
     seller_weights = charge_purchases.map { |purchase| purchase.total_transaction_cents - purchase.total_transaction_amount_for_gumroad_cents }
 
     share = lambda do |total_cents, weights, weight_total|
+      next 0 if purchase_index.nil?
+
       Charge.allocate_by_largest_remainder(total_cents, weights, weight_total)[purchase_index]
     end
 

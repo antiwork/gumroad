@@ -130,6 +130,16 @@ describe SendRemindersForOutstandingUserComplianceInfoRequestsWorker do
     end
   end
 
+  it "sends no reminder while the first email is held, and reminds once the hold has passed" do
+    request = create(:user_compliance_info_request, email_held_until: 30.minutes.from_now.to_i)
+
+    expect { described_class.new.perform }.not_to have_enqueued_mail(ContactingCreatorMailer, :payouts_may_be_blocked)
+
+    travel_to(31.minutes.from_now) do
+      expect { described_class.new.perform }.to have_enqueued_mail(ContactingCreatorMailer, :payouts_may_be_blocked).with(request.user_id)
+    end
+  end
+
   describe "singapore identity verification requests", :vcr do
     before do
       @user = create(:user)

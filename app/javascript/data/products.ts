@@ -19,6 +19,8 @@ export type Membership = {
   revenue: number;
   revenue_pending: number;
   status: "preorder" | "published" | "unpublished";
+  // Absent while the products_dashboard_tags flag is off for the seller.
+  tags?: string[];
   thumbnail: { url: string } | null;
   url: string;
   url_without_protocol: string;
@@ -46,6 +48,8 @@ export type Product = {
   play_sessions_count?: number;
   average_play_session_seconds?: number | null;
   status: "preorder" | "published" | "unpublished";
+  // Absent while the products_dashboard_tags flag is off for the seller.
+  tags?: string[];
   thumbnail: { url: string } | null;
   url: string;
   url_without_protocol: string;

@@ -1442,7 +1442,7 @@ class Subscription < ApplicationRecord
 
   # creates a new original subscription purchase & archives the existing one.
   # Any changes to the subscription made here must be reverted in `Subscription::UpdaterService#restore_original_purchase`
-  def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, once_per_cart_discount_allocation: nil, purchasing_power_parity_country: nil)
+  def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, defer_tax_location_check: skip_preparing_for_charge, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, once_per_cart_discount_allocation: nil, purchasing_power_parity_country: nil)
     raise Subscription::UpdateFailed, "Installment plans cannot be updated." if is_installment_plan?
     raise Subscription::UpdateFailed, "Changing plans for fixed-length subscriptions is not currently supported." if has_fixed_length? && !is_applying_plan_change
 
@@ -1465,6 +1465,8 @@ class Subscription < ApplicationRecord
       # avoid preparing chargeable, in cases where we simply want to calculate the new price
       new_purchase.skip_preparing_for_charge = skip_preparing_for_charge
       new_purchase.assign_attributes(original_purchase.slice(CARD_ATTRIBUTES)) if skip_preparing_for_charge
+      # no card is loaded in that case, so the buyer's country is checked when the card is charged
+      new_purchase.tax_location_check_deferred = defer_tax_location_check
       new_purchase.variant_attributes = variants_for_plan_change(new_variants, scheduled: is_applying_plan_change)
       new_purchase.is_original_subscription_purchase = true
       new_purchase.perceived_price_cents = perceived_price_cents

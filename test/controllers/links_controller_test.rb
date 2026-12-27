@@ -6964,6 +6964,17 @@ class LinksControllerSearchTest < ActionController::TestCase
     assert_equal 1, response.parsed_body["total"]
   end
 
+  test "GET search ignores a plain string exclude_ids or ids param instead of 400ing" do
+    setting_and_ordering_setup
+    Link.import(force: true, refresh: true)
+
+    get :search, params: { exclude_ids: "1" }
+    assert_response :success
+
+    get :search, params: { exclude_ids: ["a", ""] }
+    assert_response :success
+  end
+
   test "GET search ignores crafted nested ids and boolean flag params instead of 400ing" do
     setting_and_ordering_setup
     Link.import(force: true, refresh: true)

@@ -459,7 +459,12 @@ class ApplicationController < ActionController::Base
     # the 'affiliate_id' or 'a' param (retrieved from the affiliate product's URL)
     # as a parameter in the request payload of the 'POST /purchases' request.
     def affiliate_from_params(product, product_params)
-      affiliate_id = product_params[:affiliate_id].to_i
+      # A forged nested param (`affiliate_id[a]=1`, or a JSON object) is not an id and has no
+      # #to_i: read the id only when it is a String or an Integer (GUMROAD-2JT).
+      affiliate_id = product_params[:affiliate_id]
+      return unless affiliate_id.is_a?(String) || affiliate_id.is_a?(Integer)
+
+      affiliate_id = affiliate_id.to_i
       return if affiliate_id.zero?
 
       Affiliate.valid_for_product(product).find_by_external_id_numeric(affiliate_id)

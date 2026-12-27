@@ -246,11 +246,13 @@ class Product::VariantCategoryUpdaterService
               errors.add(:base, "This save would remove content pages that weren't explicitly deleted. The content shown in the editor may be out of date — please refresh the page and try again.")
               raise Link::LinkInvalid
             end
+          # Read now: the saves below reset it.
+          effective_date_changed = variant.saved_change_to_subscription_price_change_effective_date?
           save_integrations(variant, option)
           visited_variant_external_ids << variant.external_id
           save_rich_content(variant, option)
           variant.product_files = ProductFile.find(variant.alive_rich_contents.flat_map { _1.embedded_product_file_ids_in_order }.uniq)
-          save_recurring_prices!(variant, option) if is_tiered_membership && has_variant_recurrences?
+          save_recurring_prices!(variant, option, effective_date_changed:) if is_tiered_membership && has_variant_recurrences?
         rescue Product::RichContentDeletionGuard::HiddenVariantContentConflict
           # Must reach the controller intact — it carries the hidden pages the
           # editor needs to offer the seller an explicit choice. The generic
@@ -433,10 +435,32 @@ class Product::VariantCategoryUpdaterService
       @has_variant_recurrences ||= category_params[:options].map { |variant| variant[:recurrence_price_values] }.any?
     end
 
-    def save_recurring_prices!(variant, option)
-      if option[:recurrence_price_values].present?
-        variant.save_recurring_prices!(option[:recurrence_price_values].to_h)
+    def save_recurring_prices!(variant, option, effective_date_changed:)
+      return if option[:recurrence_price_values].blank?
+
+      previous_prices = latest_price_cents_by_recurrence(variant)
+      variant.save_recurring_prices!(option[:recurrence_price_values].to_h)
+
+      # A new effective date already schedules the update in create_or_update_variant!.
+      return if effective_date_changed || !variant.apply_price_changes_to_existing_memberships?
+
+      price_changed = latest_price_cents_by_recurrence(variant).any? do |recurrence, price_cents|
+        previous_prices.key?(recurrence) && previous_prices[recurrence] != price_cents
       end
+      return unless price_changed
+
+      # Members get 7 days of notice, so a price change can't reuse a date that is closer than that or past.
+      if variant.subscription_price_change_effective_date_too_soon?
+        variant.errors.add(:base, BaseVariant::EFFECTIVE_DATE_TOO_SOON_MESSAGE)
+        raise Link::LinkInvalid
+      end
+
+      AfterCommitEverywhere.after_commit { ScheduleMembershipPriceUpdatesJob.perform_async(variant.id) }
+    end
+
+    # Includes deleted prices, so turning a billing period back on at another price counts as a change.
+    def latest_price_cents_by_recurrence(variant)
+      variant.prices.is_buy.where(currency: variant.price_currency_type).order(:id).pluck(:recurrence, :price_cents).to_h
     end
 
     # Integrations enabled on a VERSION, as opposed to on the product.

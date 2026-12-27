@@ -26,43 +26,28 @@ describe "Sales analytics", :js, :sidekiq_inline, :elasticsearch_wait_for_refres
       expect(page).to have_current_path(sales_dashboard_path(from: "2020-01-01", to: "2024-06-01"))
     end
 
-    # The stubbed 500s below are the scenario under test, not incidental breakage. Capybara stores
-    # the raised error and re-raises it at teardown, so each example turns that off and clears the
-    # error before turning it back on.
-    #
-    # Capybara.threadsafe is on, so a session copies its options when it is made: the switch has to
-    # be set on the session, since Capybara.raise_server_errors only reaches later sessions.
-    #
-    # The page loads several endpoints at once and the example ends as soon as one outcome shows, so
-    # a request can still be in flight then. Resetting the session leaves the page, waits for those
-    # requests and clears their error while raising is still off. A failing example keeps its page
-    # so the failure screenshot shows it.
-    def failing_analytics_loads(succeeds_within_days: nil)
-      session = Capybara.current_session
-      session.config.raise_server_errors = false
+    # Rails answers these errors itself (504 here, 400 for the export below), so Capybara never
+    # sees a server error it would raise at teardown.
+    def stub_failing_analytics_loads(succeeds_within_days: nil)
       allow_any_instance_of(CreatorAnalytics::CachingProxy).to receive(:data_for_dates).and_wrap_original do |original, start_date, end_date, **kwargs|
-        raise "boom" if succeeds_within_days.nil? || (end_date - start_date).to_i > succeeds_within_days
+        raise CreatorAnalytics::Pagination::BudgetExceeded if succeeds_within_days.nil? || (end_date - start_date).to_i > succeeds_within_days
         original.call(start_date, end_date, **kwargs)
       end
-      yield
-    ensure
-      $! ? session.server&.reset_error! : session.reset!
-      session.config.raise_server_errors = true
     end
 
     it "halves the range until a load succeeds and emails the full range as a CSV" do
-      failing_analytics_loads(succeeds_within_days: 400) do
-        expect do
-          visit sales_dashboard_path(from: "2020-01-01", to: "2024-01-01")
-          # The alert names the range that was exported, not "the full range" — by then the picker
-          # has moved to a narrower one.
-          expect(page).to have_text(%r{A CSV of .*2020.*2024.* is on its way to your email\.}, wait: 20)
-          # 1461 days fails, 730 fails, 365 loads.
-          expect(page).to have_current_path(/from=2023-01-01.*to=2024-01-01/, wait: 20)
-          expect(page).to have_no_text("Loading sales chart…", wait: 20)
-          # sidekiq_inline runs the export pipeline to completion, so assert on the delivered email.
-        end.to change { ActionMailer::Base.deliveries.size }.by(1)
-      end
+      stub_failing_analytics_loads(succeeds_within_days: 400)
+
+      expect do
+        visit sales_dashboard_path(from: "2020-01-01", to: "2024-01-01")
+        # The alert names the range that was exported, not "the full range" — by then the picker
+        # has moved to a narrower one.
+        expect(page).to have_text(%r{A CSV of .*2020.*2024.* is on its way to your email\.}, wait: 20)
+        # 1461 days fails, 730 fails, 365 loads.
+        expect(page).to have_current_path(/from=2023-01-01.*to=2024-01-01/, wait: 20)
+        expect(page).to have_no_text("Loading sales chart…", wait: 20)
+        # sidekiq_inline runs the export pipeline to completion, so assert on the delivered email.
+      end.to change { ActionMailer::Base.deliveries.size }.by(1)
 
       expect(ActionMailer::Base.deliveries.last.to).to eq([user_with_role_for_seller.email])
     end
@@ -70,31 +55,29 @@ describe "Sales analytics", :js, :sidekiq_inline, :elasticsearch_wait_for_refres
     # rangeDays counts the gap between two included dates, so the halving has to keep going at
     # rangeDays == 1 (two days) and actually try the single day before giving up.
     it "halves down to a single day when every load fails" do
-      failing_analytics_loads do
-        expect do
-          visit sales_dashboard_path(from: "2020-01-01", to: "2024-01-01")
-          # Nothing follows this alert, so it has to carry the CSV promise itself.
-          expect(page).to have_text(
-            %r{We couldn't load your analytics for this range\. A CSV of .*2020.*2024.* is on its way to your email\.},
-            wait: 30,
-          )
-          expect(page).to have_current_path(/from=2024-01-01.*to=2024-01-01/, wait: 20)
-        end.to change { ActionMailer::Base.deliveries.size }.by(1)
-      end
+      stub_failing_analytics_loads
+
+      expect do
+        visit sales_dashboard_path(from: "2020-01-01", to: "2024-01-01")
+        # Nothing follows this alert, so it has to carry the CSV promise itself.
+        expect(page).to have_text(
+          %r{We couldn't load your analytics for this range\. A CSV of .*2020.*2024.* is on its way to your email\.},
+          wait: 30,
+        )
+        expect(page).to have_current_path(/from=2024-01-01.*to=2024-01-01/, wait: 20)
+      end.to change { ActionMailer::Base.deliveries.size }.by(1)
     end
 
     it "does not promise an emailed CSV when the export cannot be enqueued" do
-      allow(Exports::PurchaseExportService).to receive(:export).and_raise("no export for you")
+      allow(Exports::PurchaseExportService).to receive(:export).and_raise(ActionController::BadRequest)
+      stub_failing_analytics_loads(succeeds_within_days: 400)
 
-      failing_analytics_loads(succeeds_within_days: 400) do
-        expect do
-          visit sales_dashboard_path(from: "2020-01-01", to: "2024-01-01")
-          expect(page).to have_text("This range couldn't load, so we're retrying with the most recent half.", wait: 20)
-          expect(page).to have_current_path(/from=2023-01-01.*to=2024-01-01/, wait: 20)
-        end.not_to change { ActionMailer::Base.deliveries.size }
-        # Checked in here: the helper leaves the page once the block ends.
-        expect(page).to have_no_text("on its way to your email")
-      end
+      expect do
+        visit sales_dashboard_path(from: "2020-01-01", to: "2024-01-01")
+        expect(page).to have_text("This range couldn't load, so we're retrying with the most recent half.", wait: 20)
+        expect(page).to have_current_path(/from=2023-01-01.*to=2024-01-01/, wait: 20)
+      end.not_to change { ActionMailer::Base.deliveries.size }
+      expect(page).to have_no_text("on its way to your email")
     end
 
     it "defaults to monthly aggregation for ranges wider than 366 days" do

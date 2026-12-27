@@ -103,6 +103,7 @@ class RecurringChargeWorker
                   perceived_price_cents: amount,
                   is_applying_plan_change: true,
                   skip_preparing_for_charge:,
+                  defer_tax_location_check: false, # this plan is kept, unlike a price lookup
                 )
                 latest_applicable_plan_change.update!(applied: true)
                 subscription.reload

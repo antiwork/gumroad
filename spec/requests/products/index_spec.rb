@@ -419,6 +419,23 @@ describe "Products Page Scenario", type: :system, js: true do
     end
   end
 
+  describe "tags" do
+    it "shows each product's tags, and says when a product has none" do
+      Feature.activate_user(:products_dashboard_tags, seller)
+      tagged = create(:product, user: seller, name: "Icon pack")
+      tagged.tag!("icons")
+      untagged = create(:product, user: seller, name: "Font pack")
+
+      visit products_path
+
+      within(find_product_row(tagged)) do
+        expect(page).to have_text("icons")
+        expect(page).not_to have_text("No tags")
+      end
+      within(find_product_row(untagged)) { expect(page).to have_text("No tags") }
+    end
+  end
+
   describe "status filter" do
     before { Feature.activate_user(:products_status_filter, seller) }
 

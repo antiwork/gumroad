@@ -31,6 +31,15 @@ describe RecurringChargeWorker, "when the card step of a plan change fails" do
     end
   end
 
+  it "does not move a member without a card whose country fails the location check" do
+    purchase.update_columns(country: "Germany", ip_country: "France", card_country: "US")
+
+    expect { renew_with_price(12_00) }.not_to change { subscription.reload.purchases.count }
+
+    expect(subscription.current_subscription_price_cents).to eq 10_00
+    expect(subscription.subscription_plan_changes.alive.sole).not_to be_applied
+  end
+
   it "does not give a member without a card a longer period" do
     create(:price, link: product, recurrence: "yearly", price_cents: 90_00)
     create(:subscription_plan_change, subscription:, tier:, recurrence: "yearly", perceived_price_cents: 90_00)

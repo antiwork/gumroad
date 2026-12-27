@@ -25,6 +25,7 @@ module Purchase::DisputeWinCredits
     return unless charged_using_gumroad_merchant_account?
 
     canonical_issued_amount = presentment_canonical_dispute_won_issued_amount
+    credited_merchant_account = dispute_won_merchant_account_for_seller(flow_of_funds)
 
     seller_issued_amount = BalanceTransaction::Amount.create_issued_amount_for_seller(
         flow_of_funds:,
@@ -36,17 +37,26 @@ module Purchase::DisputeWinCredits
         flow_of_funds:,
         issued_net_cents: amount_cents,
         canonical_issued_amount:,
-        merchant_account:
+        merchant_account: credited_merchant_account
     )
 
     Credit.create_for_dispute_won!(
-        merchant_account:,
+        merchant_account: credited_merchant_account,
         user: seller,
         dispute: charge.present? ? charge.dispute : dispute,
         chargedback_purchase: self,
         balance_transaction_issued_amount: seller_issued_amount,
         balance_transaction_holding_amount: seller_holding_amount
     )
+  end
+
+  # A dispute won on a charge into the seller's Stripe account normally sends their share back to that
+  # account. Without merchant account amounts no money was sent there, so Gumroad holds it.
+  def dispute_won_merchant_account_for_seller(flow_of_funds)
+    return merchant_account if flow_of_funds.merchant_account_gross_amount.present?
+    return merchant_account unless merchant_account.holder_of_funds == HolderOfFunds::STRIPE
+
+    MerchantAccount.gumroad(charge_processor_id)
   end
 
   def create_credit_for_dispute_won!(flow_of_funds)

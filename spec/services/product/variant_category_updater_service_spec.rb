@@ -138,6 +138,94 @@ describe Product::VariantCategoryUpdaterService do
       end
     end
 
+    describe "changing a tier's price without changing the effective date for existing members" do
+      let(:product) { create(:membership_product_with_preset_tiered_pricing, recurrence_price_values: [{ monthly: { enabled: true, price: 10 } }, { monthly: { enabled: true, price: 20 } }]) }
+      let(:tier) { product.tiers.first }
+      let(:effective_date) { 10.days.from_now.to_date }
+
+      def save_tier(price_cents:, recurrence: "monthly", effective_date: self.effective_date, enabled: true)
+        category_params = {
+          id: product.tier_category.external_id,
+          title: product.tier_category.title,
+          options: product.tiers.map do |current|
+            next { id: current.external_id, name: current.name, recurrence_price_values: { "monthly" => { enabled: true, price_cents: 20_00 }, recurrence => { enabled: true, price_cents: 20_00 } } } if current != tier
+
+            {
+              id: current.external_id,
+              name: current.name,
+              apply_price_changes_to_existing_memberships: enabled,
+              subscription_price_change_effective_date: enabled ? effective_date.iso8601 : nil,
+              recurrence_price_values: { "monthly" => { enabled: true, price_cents: 10_00 }, recurrence => { enabled: true, price_cents: } },
+            }
+          end
+        }
+        ActiveRecord::Base.transaction do
+          described_class.new(product: product.reload, category_params:).perform
+        end
+      end
+
+      context "when the setting is already on" do
+        before { tier.update!(apply_price_changes_to_existing_memberships: true, subscription_price_change_effective_date: effective_date) }
+
+        it "moves existing members to the second price", :sidekiq_inline do
+          subscription = create(:membership_purchase, link: product, variant_attributes: [tier], price_cents: 10_00).subscription
+          first_raise = create(:subscription_plan_change, subscription:, tier:, recurrence: "monthly", perceived_price_cents: 12_00, for_product_price_change: true, effective_on: 1.month.from_now.to_date)
+
+          save_tier(price_cents: 15_00)
+
+          expect(first_raise.reload).to be_deleted
+          expect(subscription.subscription_plan_changes.alive.sole).to have_attributes(for_product_price_change: true, perceived_price_cents: 15_00, notified_subscriber_at: nil)
+        end
+
+        it "schedules the update once, after the new price is committed" do
+          expect(ScheduleMembershipPriceUpdatesJob).to receive(:perform_async).with(tier.id).once do
+            expect(ActiveRecord::Base.connection.open_transactions).to eq(@open_transactions)
+          end
+          @open_transactions = ActiveRecord::Base.connection.open_transactions
+
+          save_tier(price_cents: 15_00)
+        end
+
+        it "schedules the update once when the date changes too" do
+          expect(ScheduleMembershipPriceUpdatesJob).to receive(:perform_async).with(tier.id).once
+
+          save_tier(price_cents: 15_00, effective_date: effective_date + 1.day)
+        end
+
+        it "schedules nothing when no price changed or a billing period was added" do
+          expect(ScheduleMembershipPriceUpdatesJob).not_to receive(:perform_async)
+
+          save_tier(price_cents: 10_00)
+          save_tier(price_cents: 100_00, recurrence: "yearly")
+        end
+
+        [["closer than 7 days", 5], ["past", -30]].each do |name, days|
+          context "when the effective date is #{name}" do
+            before { tier.update_columns(subscription_price_change_effective_date: days.days.from_now.to_date) }
+
+            it "refuses the price change and keeps the old price" do
+              expect(ScheduleMembershipPriceUpdatesJob).not_to receive(:perform_async)
+
+              expect { save_tier(price_cents: 15_00, effective_date: tier.subscription_price_change_effective_date) }.to raise_error(Link::LinkInvalid)
+
+              expect(product.errors.full_messages).to include("The effective date must be at least 7 days from today")
+              expect(tier.reload.prices.alive.sole.price_cents).to eq(10_00)
+            end
+
+            it "still saves when no price changed" do
+              expect { save_tier(price_cents: 10_00, effective_date: tier.subscription_price_change_effective_date) }.not_to raise_error
+            end
+          end
+        end
+      end
+
+      it "schedules nothing when the setting is off" do
+        expect(ScheduleMembershipPriceUpdatesJob).not_to receive(:perform_async)
+
+        save_tier(price_cents: 15_00, enabled: false)
+      end
+    end
+
     context "when associating files" do
       before do
         @product = create(:product)

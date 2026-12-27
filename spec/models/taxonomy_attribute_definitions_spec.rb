@@ -42,6 +42,12 @@ describe TaxonomyAttributeDefinitions do
         names.each { expect(_1).to match(/\A[a-z0-9_]+\z/) }
       end
     end
+
+    it "lets 3D assets be filtered by the C4D file format" do
+      definition = described_class::DEFINITIONS["3d/3d-assets"].find { _1[:name] == "file_format" }
+
+      expect(TaxonomyAttribute.new(definition).filter_token_for("C4D")).to eq("file_format:c4d")
+    end
   end
 
   describe ".each_taxonomy_with_definitions" do

@@ -13197,6 +13197,8 @@ describe StripeMerchantAccountManager, :vcr do
         end
 
         before do
+          user.alive_user_compliance_info&.mark_deleted!
+          create(:user_compliance_info_business, user:)
           expect(Stripe::Account).to receive(:list_persons).and_return([
                                                                          {
                                                                            "id" => "person_IRWHQ2ZRlwIh1j",
@@ -15943,6 +15945,76 @@ describe StripeMerchantAccountManager, :vcr do
 
       expect(user.user_compliance_info_requests.requested.count).to eq(1)
       expect(user.user_compliance_info_requests.requested.first.field_needed).to eq(UserComplianceInfoFields::Individual::STRIPE_IDENTITY_DOCUMENT_ID)
+    end
+  end
+
+  describe "more KYC email while Stripe has an individual seller as a company" do
+    let(:user) { create(:user) }
+    let(:merchant_account) { create(:merchant_account, user:) }
+
+    def stripe_event(business_type:, currently_due:)
+      {
+        "api_version" => API_VERSION,
+        "type" => "account.updated",
+        "id" => "stripe-event-id-flip",
+        "account" => merchant_account.charge_processor_merchant_id,
+        "user_id" => merchant_account.charge_processor_merchant_id,
+        "data" => {
+          "object" => {
+            "object" => "account",
+            "id" => merchant_account.charge_processor_merchant_id,
+            "business_type" => business_type,
+            "charges_enabled" => true,
+            "payouts_enabled" => true,
+            "requirements" => {
+              "current_deadline" => 14.days.from_now.to_i,
+              "currently_due" => currently_due,
+              "eventually_due" => [],
+              "past_due" => []
+            }
+          }
+        }
+      }
+    end
+
+    before { allow(Stripe::Account).to receive(:list_persons).and_return([]) }
+
+    it "holds the email and sends none once the type is set back to individual" do
+      create(:user_compliance_info, user:)
+
+      expect do
+        described_class.handle_stripe_event(stripe_event(business_type: "company", currently_due: %w[directors.email owners.email]))
+      end.not_to have_enqueued_mail(ContactingCreatorMailer, :more_kyc_needed)
+
+      requests = user.user_compliance_info_requests.requested
+      expect(requests.count).to eq(2)
+      expect(requests).to all(be_email_held)
+      expect(requests.flat_map(&:emails_sent_at)).to be_empty
+      expect(SendHeldMoreKycNeededEmailJob).to have_enqueued_sidekiq_job(user.id, false).in(30.minutes)
+
+      described_class.handle_stripe_event(stripe_event(business_type: "individual", currently_due: []))
+
+      expect do
+        SendHeldMoreKycNeededEmailJob.new.perform(user.id)
+      end.not_to have_enqueued_mail(ContactingCreatorMailer, :more_kyc_needed)
+    end
+
+    it "emails a business seller immediately" do
+      create(:user_compliance_info_business, user:)
+
+      expect do
+        described_class.handle_stripe_event(stripe_event(business_type: "company", currently_due: %w[directors.email]))
+      end.to have_enqueued_mail(ContactingCreatorMailer, :more_kyc_needed).with(user.id, %w[directors.email])
+      expect(SendHeldMoreKycNeededEmailJob.jobs).to be_empty
+    end
+
+    it "emails an individual seller immediately while Stripe has the right type" do
+      create(:user_compliance_info, user:)
+
+      expect do
+        described_class.handle_stripe_event(stripe_event(business_type: "individual", currently_due: %w[individual.id_number]))
+      end.to have_enqueued_mail(ContactingCreatorMailer, :more_kyc_needed)
+      expect(SendHeldMoreKycNeededEmailJob.jobs).to be_empty
     end
   end
 
