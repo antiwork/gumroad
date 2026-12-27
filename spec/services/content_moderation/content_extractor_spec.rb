@@ -325,6 +325,20 @@ RSpec.describe ContentModeration::ContentExtractor do
                                                                           ])
     end
 
+    it "keeps a srcset data: URL whole when its base64 payload contains / and +" do
+      payload = "data:image/webp;base64,UklGR/+/"
+      page = page_for(custom_html: <<~HTML)
+        <picture><source media="(prefers-color-scheme:dark)" srcset="#{payload}"></picture>
+      HTML
+
+      # The base64 alphabet includes `/`, which made the old split read the
+      # payload after `/` as a new candidate and left a truncated
+      # `data:image/webp;base64` (no comma) in the image list. The moderation
+      # endpoint cannot review that fragment, so a page with a dark-mode inline
+      # logo was blocked as carrying an unreviewable image.
+      expect(extractor.extract_from_page(page).image_urls).to eq([payload])
+    end
+
     it "re-encodes a percent-encoded raster data URL into the base64 form the classifier can review" do
       page = page_for(custom_html: <<~HTML)
         <style>.tile { background-image: url("data:image/png,%89PNG%0D%0A") }</style>
