@@ -306,6 +306,15 @@ class Subscription < ApplicationRecord
     end
   end
 
+  # What a plan change is compared with. Once a limited-duration code ends, a pay-what-you-want member renews above
+  # their discounted first payment, so comparing with that payment would charge them today for keeping or lowering it.
+  def price_cents_before_plan_change(authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED)
+    price_cents = original_purchase.displayed_price_cents
+    return price_cents unless tier&.customizable_price? && original_purchase.purchase_offer_code_discount&.duration_in_billing_cycles.present?
+
+    [price_cents, current_subscription_price_cents(authenticated_offer_code_buyer:)].max
+  end
+
   def update_last_payment_option
     self.last_payment_option = fetch_last_payment_option
     save! if persisted?
@@ -1448,7 +1457,7 @@ class Subscription < ApplicationRecord
 
   # creates a new original subscription purchase & archives the existing one.
   # Any changes to the subscription made here must be reverted in `Subscription::UpdaterService#restore_original_purchase`
-  def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, defer_tax_location_check: skip_preparing_for_charge, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, once_per_cart_discount_allocation: nil, purchasing_power_parity_country: nil)
+  def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, defer_tax_location_check: skip_preparing_for_charge, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, pre_discount_unit_price_cents: nil, once_per_cart_discount_allocation: nil, purchasing_power_parity_country: nil)
     raise Subscription::UpdateFailed, "Installment plans cannot be updated." if is_installment_plan?
     raise Subscription::UpdateFailed, "Changing plans for fixed-length subscriptions is not currently supported." if has_fixed_length? && !is_applying_plan_change
 
@@ -1477,6 +1486,7 @@ class Subscription < ApplicationRecord
       new_purchase.is_original_subscription_purchase = true
       new_purchase.perceived_price_cents = perceived_price_cents
       new_purchase.submitted_pre_discount_price_cents = submitted_pre_discount_price_cents
+      new_purchase.pre_discount_unit_price_cents = pre_discount_unit_price_cents
       new_purchase.once_per_cart_discount_allocation = once_per_cart_discount_allocation
       if purchasing_power_parity_country.present?
         new_purchase.is_purchasing_power_parity_discounted = true

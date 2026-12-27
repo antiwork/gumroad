@@ -1349,6 +1349,18 @@ const CartItemComponent = ({
   const option = item.product.options.find((option) => option.id === item.option_id);
   const freeTrial = !!hasFreeTrial(item, isGift);
   const price = freeTrial ? 0 : item.price * item.quantity;
+  const listedPrice =
+    presentmentPriceCents != null && buyerCurrencyDisplay
+      ? formatPresentmentCents(presentmentPriceCents, buyerCurrencyDisplay, { noCentsIfWhole })
+      : formatCheckoutPrice(convertToUSD(item, price), buyerCurrencyDisplay, { noCentsIfWhole });
+  const { discount: appliedDiscount, price: firstPayment } = getDiscountedPrice(cart, item);
+  // A free first payment saves no card, so it promises no renewal price.
+  const discountEndsAfterFirstPayment =
+    discountedPrice != null &&
+    firstPayment > 0 &&
+    !!appliedDiscount &&
+    appliedDiscount.type !== "ppp" &&
+    appliedDiscount.value.duration_in_billing_cycles === 1;
   // Rendered below the row, across the whole line: the details column is too
   // narrow for it at phone widths.
   const renewalNotice =
@@ -1487,27 +1499,21 @@ const CartItemComponent = ({
           second line on narrow viewports instead of squeezing the title column
           down to one letter per line. */}
       <CartItemEnd className="max-w-1/2 text-right">
-        {(() => {
-          const listedPrice =
-            presentmentPriceCents != null && buyerCurrencyDisplay
-              ? formatPresentmentCents(presentmentPriceCents, buyerCurrencyDisplay, { noCentsIfWhole })
-              : formatCheckoutPrice(convertToUSD(item, price), buyerCurrencyDisplay, { noCentsIfWhole });
-          return discountedPrice != null ? (
-            // Wraps the struck price under the discounted one when the half-width column is too narrow.
-            <span className="flex flex-wrap items-baseline justify-end gap-x-2">
-              <s className="text-sm font-normal text-muted" aria-label="Original price">
-                {listedPrice}
-              </s>
-              <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
-                {discountedPrice}
-              </span>
-            </span>
-          ) : (
-            <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
+        {discountedPrice != null ? (
+          // Wraps the struck price under the discounted one when the half-width column is too narrow.
+          <span className="flex flex-wrap items-baseline justify-end gap-x-2">
+            <s className="text-sm font-normal text-muted" aria-label="Original price">
               {listedPrice}
+            </s>
+            <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
+              {discountedPrice}
             </span>
-          );
-        })()}
+          </span>
+        ) : (
+          <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
+            {listedPrice}
+          </span>
+        )}
         {freeTrial && item.product.free_trial ? (
           <>
             <span className="text-sm">
@@ -1541,7 +1547,12 @@ const CartItemComponent = ({
             // charges exactly once, so "Yearly" would wrongly suggest renewals.
             <span className="text-sm">One-time payment</span>
           ) : (
-            <span className="text-sm">{recurrenceNames[item.recurrence]}</span>
+            <>
+              <span className="text-sm">{recurrenceNames[item.recurrence]}</span>
+              {discountEndsAfterFirstPayment ? (
+                <span className="text-sm">{formatAmountPerRecurrence(item.recurrence, listedPrice)} after</span>
+              ) : null}
+            </>
           )
         ) : null}
       </CartItemEnd>

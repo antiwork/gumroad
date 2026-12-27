@@ -61,6 +61,7 @@ class Subscription::RestartAtCheckoutService
         offer_code: new_offer_code,
         clear_discount: original_discount.present? && new_offer_code.blank?,
         submitted_pre_discount_price_cents: params[:submitted_pre_discount_price_cents],
+        pre_discount_unit_price_cents: picked_unit_price_cents,
         once_per_cart_discount_allocation: params[:once_per_cart_discount_allocation],
         charge_shown_in:,
         purchasing_power_parity_country:,
@@ -78,6 +79,12 @@ class Subscription::RestartAtCheckoutService
       return :quoted_currency if params[:buyer_currency_quote].present?
 
       :listed_currency if params[:direct_listed_currency_rate].present?
+    end
+
+    def picked_unit_price_cents
+      total = params.dig(:purchase, :price_cents).to_i
+      quantity = requested_quantity || subscription.original_purchase.quantity
+      total / quantity if total.positive? && (total % quantity).zero?
     end
 
     # Checkout (Order::CreateService#build_purchase_params) sends the chosen quantity inside

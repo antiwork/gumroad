@@ -908,6 +908,17 @@ describe("Checkout same-currency membership amounts", () => {
     expect(queryByText("US$26.29")).toBeNull();
   });
 
+  it("shows what the membership costs after a first-payment code in the listed currency", () => {
+    const { queryByText } = renderCheckout(membershipState(), {
+      items: [cartItem({ product: eurProduct({ has_offer_codes: true }), price: 2_000, recurrence: "monthly" })],
+      discountCodes: [
+        { code: "HALF", products: { test2: { ...percent(50), duration_in_billing_cycles: 1 } }, fromUrl: false },
+      ],
+    });
+
+    expect(queryByText("€20.00 monthly after")).not.toBeNull();
+  });
+
   it("falls back to canonical USD when the buyer switches to a saved card", () => {
     const { getAllByLabelText } = renderCheckout(membershipState({ usingSavedCard: true }), membershipCart());
 
@@ -1736,6 +1747,26 @@ describe("Checkout renewal reminder notice", () => {
 
     expect(view.queryByText(yearlyNotice)).toBeNull();
     expect(view.queryByText("We'll email you a reminder 1 day before each renewal.")).not.toBeNull();
+  });
+
+  it("shows the renewal price when the code only covers the first payment", () => {
+    const cart = (duration_in_billing_cycles: 1 | null, percents = 50): CartState => ({
+      ...membershipCart({ price: 5_000, recurrence: "monthly" }, { has_offer_codes: true }),
+      discountCodes: [
+        { code: "HALF", products: { prod: { ...percent(percents), duration_in_billing_cycles } }, fromUrl: false },
+      ],
+    });
+    const view = renderCheckout(buildState(), cart(1));
+
+    expect(view.getByLabelText("Price").textContent).toBe("US$25");
+    expect(view.queryByText("US$50 monthly after")).not.toBeNull();
+    view.unmount();
+
+    const unlimited = renderCheckout(buildState(), cart(null));
+    expect(unlimited.queryByText(/after$/u)).toBeNull();
+    unlimited.unmount();
+
+    expect(renderCheckout(buildState(), cart(1, 100)).queryByText(/after$/u)).toBeNull();
   });
 
   it("shows the full amount for an overdue restart without a trial reminder", () => {

@@ -140,6 +140,45 @@ describe ScheduleMembershipPriceUpdatesJob do
               expect(pending.reload).to be_deleted
             end
 
+            context "when the member picked their own price" do
+              let(:pending_changes) { enabled_subscription.subscription_plan_changes.alive }
+
+              before { enabled_tier.update!(customizable_price: true) }
+
+              def pick(price_cents)
+                enabled_subscription.original_purchase.purchase_offer_code_discount.update!(pre_discount_displayed_price_cents: price_cents)
+              end
+
+              def set_minimum(price_cents)
+                enabled_tier.prices.alive.find_by(recurrence: "monthly").update!(price_cents:)
+                described_class.new.perform(enabled_tier.id)
+              end
+
+              it "keeps a price that is above the new minimum" do
+                pick(new_price + 5_00)
+
+                expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
+              end
+
+              it "raises a price that is below the new minimum, and drops the raise when the minimum goes back" do
+                pick(new_price + 5_00)
+
+                set_minimum(new_price + 6_00)
+                expect(pending_changes.sole.perceived_price_cents).to eq new_price + 6_00
+
+                set_minimum(new_price)
+                expect(pending_changes).to be_empty
+              end
+
+              it "follows the minimum when the member picked the minimum" do
+                pick(original_price)
+
+                set_minimum(original_price - 50)
+
+                expect(pending_changes.sole.perceived_price_cents).to eq original_price - 50
+              end
+            end
+
             context "when the member also has an existing-customer code" do
               let(:discounted_new_price) { new_price - (new_price * 0.2).round }
 

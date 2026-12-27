@@ -27,13 +27,15 @@ class ScheduleMembershipPriceUpdatesJob
       selected_tier = plan_change.present? ? plan_change.tier : subscription.tier
       next if selected_tier.id != tier_id
 
-      # Every remaining charge is made at the old price, so there is no change to announce or keep.
-      if subscription.has_fixed_length? && subscription.remaining_charges_count <= charges_before
+      selected_recurrence = plan_change.present? ? plan_change.recurrence : subscription.recurrence
+      keeps_plan = plan_change.nil? || (plan_change.for_product_price_change? && selected_tier == subscription.tier && selected_recurrence == subscription.recurrence)
+
+      # There is no change to announce or keep when every remaining charge is made at the old price, or when a
+      # pay-what-you-want member picked more than the new minimum.
+      if (subscription.has_fixed_length? && subscription.remaining_charges_count <= charges_before) || (keeps_plan && picked_above_minimum?(original_purchase))
         subscription.subscription_plan_changes.for_product_price_change.alive.each(&:mark_deleted!)
         next
       end
-
-      selected_recurrence = plan_change.present? ? plan_change.recurrence : subscription.recurrence
 
       existing_price = plan_change.present? ? plan_change.perceived_price_cents : price_cents_on(effective_on, subscription, original_purchase, discount_ended:)
       new_price = nil
@@ -104,6 +106,15 @@ class ScheduleMembershipPriceUpdatesJob
   end
 
   private
+    # Known only for a member who bought with a code. One who picked the minimum follows it up and down.
+    def picked_above_minimum?(purchase)
+      discount = purchase.purchase_offer_code_discount
+      return false unless purchase.tier&.customizable_price? && discount&.pre_discount_displayed_price_cents.present?
+
+      minimum = [discount.pre_discount_minimum_price_cents, purchase.minimum_paid_price_cents_per_unit_before_discount].max
+      discount.pre_discount_displayed_price_cents > minimum * purchase.quantity
+    end
+
     def price_cents_on(date, subscription, purchase, discount_ended:)
       return purchase.displayed_price_cents unless discount_ended
 
