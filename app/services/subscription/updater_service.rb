@@ -102,7 +102,7 @@ class Subscription::UpdaterService
     seller_price_changed = is_resubscribing && price_changed?
     plan_or_price_changed = !same_plan_and_price? || seller_price_changed
     original_discount = subscription.original_purchase.purchase_offer_code_discount
-    discount_changed = if params[:once_per_cart_discount_allocation].present?
+    discount_changed = if params[:once_per_cart_discount_allocation].present? || purchasing_power_parity_restart?
       true
     elsif params[:clear_discount]
       true
@@ -179,6 +179,7 @@ class Subscription::UpdaterService
             authenticated_offer_code_buyer: logged_in_user,
             submitted_pre_discount_price_cents: params[:submitted_pre_discount_price_cents] || params[:price_range],
             once_per_cart_discount_allocation: params[:once_per_cart_discount_allocation],
+            purchasing_power_parity_country: (params[:purchasing_power_parity_country] if purchasing_power_parity_restart?),
           )
           subscription.reload
 
@@ -390,6 +391,16 @@ class Subscription::UpdaterService
       return params[:price_range] unless fixed_once_per_cart
 
       params[:perceived_price_cents]
+    end
+
+    # A restart that owes a payment can use the regional price that checkout shows. The server works out the
+    # price again, and `Subscription#update_current_plan!` checks the card's country before any charge.
+    def purchasing_power_parity_restart?
+      return false unless is_resubscribing && overdue_for_charge && params[:purchasing_power_parity_country].present?
+      return false if subscription.has_fixed_length? || !product.purchasing_power_parity_enabled?
+
+      country_code = Compliance::Countries.find_by_name(params[:purchasing_power_parity_country])&.alpha2
+      PurchasingPowerParityService.new.get_factor(country_code, product.user) < 1
     end
 
     def should_clear_original_discount?
