@@ -6,6 +6,26 @@ export type HeightMessage = { type: "height"; height: number };
 export const isHeightMessage = (data: unknown): data is HeightMessage =>
   hasType(data, "height") && isNumber(data.height);
 
+type ScrollIntoViewMessage = { type: "scroll-into-view"; top: number; bottom: number };
+
+export const isScrollIntoViewMessage = (data: unknown): data is ScrollIntoViewMessage =>
+  hasType(data, "scroll-into-view") && isNumber(data.top) && isNumber(data.bottom);
+
+const SCROLL_MARGIN = 16;
+
+// The frame is as tall as its content, so a position inside it is an offset from the top of the frame.
+export const scrollFramePartIntoView = (
+  scroller: Element | Window,
+  iframe: HTMLIFrameElement,
+  { top, bottom }: ScrollIntoViewMessage,
+) => {
+  const frameTop = iframe.getBoundingClientRect().top;
+  const above = frameTop + top - SCROLL_MARGIN;
+  const below = frameTop + bottom + SCROLL_MARGIN - window.innerHeight;
+  if (frameTop + top < 0) scroller.scrollBy({ top: above });
+  else if (frameTop + bottom > window.innerHeight) scroller.scrollBy({ top: Math.min(above, below) });
+};
+
 type TranslationsMessage = { type: "translations"; translations: Record<string, string> };
 
 export const isTranslationsMessage = (data: unknown): data is TranslationsMessage =>

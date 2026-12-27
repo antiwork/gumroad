@@ -351,6 +351,7 @@ export const Product = ({
   wishlists = [],
   disableAnalytics,
   hideSellerByline,
+  openRefundPolicyInNewTab = false,
   scaleLongTitle = true,
 }: {
   product: Product;
@@ -371,6 +372,8 @@ export const Product = ({
   // The storefront-wrapped product page renders the profile header directly above, which
   // already shows the same avatar and name — the byline is redundant there.
   hideSellerByline?: boolean | undefined;
+  // A widget frame is as tall as the whole product, so a dialog inside it can open off the screen.
+  openRefundPolicyInNewTab?: boolean;
   // Long titles step down to 32px (24px on phones) on standard product pages. Surfaces that reuse
   // this component under another heading, like the featured product on a profile, opt out.
   scaleLongTitle?: boolean;
@@ -981,7 +984,11 @@ export const Product = ({
           ) : null}
           {product.waitlist ? null : <ShareSection product={product} selection={selection} wishlists={wishlists} />}
           {product.refund_policy && !product.waitlist ? (
-            <RefundPolicyInfo refundPolicy={product.refund_policy} permalink={product.permalink} />
+            <RefundPolicyInfo
+              refundPolicy={product.refund_policy}
+              permalink={product.permalink}
+              newTabUrl={openRefundPolicyInNewTab ? product.long_url : null}
+            />
           ) : null}
         </section>
         {showsReviews ? <div ref={desktopReviewsSlot} className="max-lg:hidden" /> : null}
@@ -1319,7 +1326,15 @@ export const RatingsSummary = ({ ratings, className }: { ratings: Ratings; class
   </div>
 );
 
-const RefundPolicyInfo = ({ refundPolicy, permalink }: { refundPolicy: RefundPolicy; permalink: string }) => {
+const RefundPolicyInfo = ({
+  refundPolicy,
+  permalink,
+  newTabUrl,
+}: {
+  refundPolicy: RefundPolicy;
+  permalink: string;
+  newTabUrl: string | null;
+}) => {
   const HASH = "#refund-policy";
   const [viewingRefundPolicy, setViewingRefundPolicy] = React.useState(false);
   const userAgentInfo = useUserAgentInfo();
@@ -1348,7 +1363,11 @@ const RefundPolicyInfo = ({ refundPolicy, permalink }: { refundPolicy: RefundPol
   return (
     <>
       <div className="text-center">
-        {refundPolicy.fine_print ? (
+        {refundPolicy.fine_print && newTabUrl ? (
+          <a href={`${newTabUrl}${HASH}`} target="_blank" rel="noreferrer">
+            {refundPolicy.title}
+          </a>
+        ) : refundPolicy.fine_print ? (
           <a href={HASH} onClick={() => setViewingRefundPolicy(true)}>
             {refundPolicy.title}
           </a>
@@ -1356,7 +1375,7 @@ const RefundPolicyInfo = ({ refundPolicy, permalink }: { refundPolicy: RefundPol
           refundPolicy.title
         )}
       </div>
-      {refundPolicy.fine_print ? (
+      {refundPolicy.fine_print && !newTabUrl ? (
         <Modal
           open={viewingRefundPolicy}
           onClose={handleCloseModal}

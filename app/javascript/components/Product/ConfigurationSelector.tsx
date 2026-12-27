@@ -852,7 +852,13 @@ export const ConfigurationSelector = React.forwardRef<
       // option picker when there is one, else the first control inside.
       const root = rootRef.current;
       const target = root?.querySelector("[data-option-picker]") ?? root?.firstElementChild;
-      target?.scrollIntoView(arg ?? { block: "nearest" });
+      if (!target) return;
+      target.scrollIntoView(arg ?? { block: "nearest" });
+      // Safari doesn't scroll a host page from a cross-origin frame, so the widget scripts do it.
+      if (window.parent !== window) {
+        const { top, bottom } = target.getBoundingClientRect();
+        window.parent.postMessage({ type: "scroll-into-view", top, bottom }, "*");
+      }
     },
   }));
   // Fetched now, the calendar is ready when the buyer picks a duration.
@@ -895,12 +901,12 @@ export const ConfigurationSelector = React.forwardRef<
   if (product.native_type === "coffee") {
     if (product.options.length === 1)
       return (
-        <div ref={rootRef} className="contents">
+        <div ref={rootRef} className="contents max-sm:[&>*]:scroll-mt-28">
           {pwywInput}
         </div>
       );
     return (
-      <div ref={rootRef} className="contents">
+      <div ref={rootRef} className="contents max-sm:[&>*]:scroll-mt-28">
         <Tabs
           variant="buttons"
           role="radiogroup"
@@ -970,7 +976,7 @@ export const ConfigurationSelector = React.forwardRef<
     product.options.every((option) => option.quantity_left === 0);
 
   return (
-    <div ref={rootRef} className="contents">
+    <div ref={rootRef} className="contents max-sm:[&>*]:scroll-mt-28">
       {hasMultipleRecurrences && product.recurrences ? (
         <TypeSafeOptionSelect
           aria-label="Recurrence"
