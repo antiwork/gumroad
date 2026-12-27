@@ -268,6 +268,40 @@ describe FollowersController, inertia: true do
         expect(WaitlistEntry.last.product).to eq unpublished_product
       end
 
+      context "when a param arrives as a nested object instead of a string" do
+        it "answers like an unknown seller for a nested seller_id instead of raising" do
+          expect do
+            post :create, params: { email: "follower@example.com", seller_id: { "$eq" => seller.external_id } }, format: :json
+          end.not_to change { Follower.count }
+
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(response.parsed_body).to eq("success" => false, "message" => "Sorry, something went wrong.")
+        end
+
+        it "ignores a nested email and creates no follower" do
+          expect do
+            post :create, params: { email: { "$eq" => "follower@example.com" }, seller_id: seller.external_id }, format: :json
+          end.not_to change { Follower.count }
+
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(response.parsed_body).to eq("success" => false, "message" => "Sorry, something went wrong.")
+        end
+
+        it "ignores a nested product_id and still follows the seller" do
+          product = create(:product, user: seller, waitlist_enabled: true, purchase_disabled_at: Time.current)
+
+          expect do
+            post :create, params: { email: "follower@example.com", seller_id: seller.external_id, product_id: { "$eq" => product.external_id } }, format: :json
+          end.to change { Follower.count }.by(1).and not_change { WaitlistEntry.count }
+
+          expect(response.parsed_body["success"]).to be(true)
+        end
+
+        it "returns 404 for a nested id on cancel instead of raising" do
+          expect { get :cancel, params: { id: { "$eq" => "x" } } }.to raise_error(ActionController::RoutingError)
+        end
+      end
+
       it "redirects to subscribe page with alert when email is invalid" do
         post :create, params: { email: "invalid email", seller_id: seller.external_id }
         expect(response).to redirect_to(custom_domain_subscribe_path)

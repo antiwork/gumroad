@@ -582,6 +582,48 @@ describe WithProductFiles do
           end
         end
 
+        context "when the renamed file of a promoted web build is saved again with the build's URL" do
+          let(:build) { create(:product_build, product:).promote! }
+          let(:file) { build.product_file }
+          let(:build_url) { "#{S3_BASE_URL}#{build.storage_key}" }
+          let(:renamed_url) { "#{S3_BASE_URL}attachments/renamedguid/original/New name.zip" }
+
+          before do
+            allow(MultipartTransfer).to receive(:transfer_to_s3).and_return("attachments/renamedguid/original/New name.zip")
+            expect(file.url).to eq(build_url)
+            file.update!(display_name: "New name")
+            file.rename_in_storage
+            product.reload
+          end
+
+          it "keeps the stored URL and saves the other changes" do
+            expect(file.reload.url).to eq(renamed_url)
+
+            expect { product.save_files!([{ external_id: file.external_id, url: build_url, description: "Updated" }], delete_missing: false) }
+              .not_to change { product.product_files.alive.count }
+            expect(file.reload.url).to eq(renamed_url)
+            expect(file.description).to eq("Updated")
+            expect(product.errors).to be_empty
+          end
+
+          it "still rejects the build's URL for a new file or another file" do
+            other_file = create(:product_file, link: product, url: "#{S3_BASE_URL}attachments/#{product.user.external_id}/abc/original/own.pdf")
+            product.reload
+
+            expect { save_url(build_url) }.to raise_error(ActiveRecord::RecordInvalid, /Please provide a valid file URL/)
+            expect { product.save_files!([{ external_id: other_file.external_id, url: build_url }], delete_missing: false) }
+              .to raise_error(ActiveRecord::RecordInvalid, /Please provide a valid file URL/)
+          end
+
+          it "still rejects the URL of another product's build" do
+            other_build = create(:product_build, product: create(:product, user: other_seller))
+
+            expect { product.save_files!([{ external_id: file.external_id, url: "#{S3_BASE_URL}#{other_build.storage_key}" }], delete_missing: false) }
+              .to raise_error(ActiveRecord::RecordInvalid, /Please provide a valid file URL/)
+            expect(file.reload.url).to eq(renamed_url)
+          end
+        end
+
         it "rejects a key outside the attachments folders for an existing file" do
           file = create(:product_file, link: product, url: "#{S3_BASE_URL}attachments/#{product.user.external_id}/abc/original/own.pdf")
 
