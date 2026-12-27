@@ -247,6 +247,19 @@ describe SaveInstallmentService do
       expect(service.error).to eq(described_class::UNEXPECTED_ERROR_MESSAGE)
     end
 
+    it "asks the seller to try again, and saves nothing, when the profile row stays held" do
+      product
+      seller.seller_profile.save!
+      allow_any_instance_of(User).to receive(:lock_profile_row!).and_raise(ActiveRecord::LockWaitTimeout)
+      expect(ErrorNotifier).to receive(:notify).with(an_instance_of(User::ProfileSectionsLockTimeout))
+
+      params[:installment][:shown_in_profile_sections] = []
+      service = described_class.new(seller:, params:, installment: nil, preview_email_recipient:)
+
+      expect { service.process }.to_not change { Installment.count }
+      expect(service.error).to eq(User::PROFILE_SECTIONS_BUSY_MESSAGE)
+    end
+
     it "keeps a validation message a seller can act on" do
       invalid_installment = Installment.new
       invalid_installment.errors.add(:base, "Content contains invalid upsell data.")

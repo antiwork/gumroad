@@ -94,6 +94,41 @@ describe LinksController, type: :controller do
       end
     end
 
+    it "answers the retryable 409 inside the bound, writing nothing, when the seller's profile row is held" do
+      product
+      profile = seller.seller_profile.tap(&:save!)
+
+      lock_taken = Queue.new
+      release = Queue.new
+      holder = Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          ActiveRecord::Base.transaction do
+            SellerProfile.where(id: profile.id).lock.pluck(:id)
+            lock_taken << true
+            release.pop
+          end
+        end
+      end
+      Timeout.timeout(15) { lock_taken.pop }
+
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      patch :update, params: save_params.merge(name: "Renamed while busy"), as: :json
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body["error_code"]).to eq("product_save_busy")
+      expect(response.headers["Retry-After"]).to be_present
+      expect(elapsed).to be < 15
+      expect(product.reload.name).not_to eq("Renamed while busy")
+    ensure
+      release << true if defined?(release) && release
+      if holder && !holder.join(10)
+        holder.kill
+        holder.join
+      end
+      SellerProfile.where(seller_id: seller.id).delete_all
+    end
+
     it "answers the retryable 409, without counting contention, when the permalink moves while the save waits" do
       allow_any_instance_of(Link).to receive(:lock_for_permalink_claim!).and_raise(Link::PermalinkChangedDuringLock)
       expect_any_instance_of(described_class).not_to receive(:report_editor_save_lock_contention)

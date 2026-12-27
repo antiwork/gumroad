@@ -7,6 +7,9 @@ describe Api::V2::ProductSectionsWriter, "against a profile sections writer on a
   self.use_transactional_tests = false
 
   before do
+    # The holder lets go only once it sees the writer waiting, which a slow machine can take longer
+    # than the production bound to notice.
+    stub_const("Link::PROFILE_SECTIONS_LOCK_WAIT_TIMEOUT_SECONDS", 20)
     @seller = create(:user)
     create(:seller_profile, seller: @seller)
     @product = create(:product, user: @seller)

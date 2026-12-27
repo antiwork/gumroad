@@ -38,6 +38,9 @@ class Bundles::ShareController < Bundles::BaseController
   rescue ActiveRecord::RecordNotSaved, ActiveRecord::RecordInvalid, Link::LinkInvalid => e
     error_message = @bundle.errors.full_messages.first || e.message
     redirect_to edit_bundle_share_path(@bundle.external_id), alert: error_message
+  rescue User::ProfileSectionsLockTimeout => e
+    ErrorNotifier.notify(e, product_id: @bundle.id, seller_id: @bundle.user_id)
+    redirect_to edit_bundle_share_path(@bundle.external_id), alert: User::PROFILE_SECTIONS_BUSY_MESSAGE
   end
 
   private
