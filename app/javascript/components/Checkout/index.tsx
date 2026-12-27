@@ -1398,6 +1398,8 @@ const CartItemComponent = ({
 
   return (
     <CartItem
+      // Below sm the price moves to its own line when it would leave the name less than its min-w-24.
+      className="max-sm:[&>section:first-child]:flex-wrap"
       extra={
         alreadyOwned || renewalNotice || bundleContents ? (
           <>
@@ -1426,9 +1428,8 @@ const CartItemComponent = ({
 
       {/* From sm up, min-w-33 = two cartActionButtonClasses widths (w-15) plus the gap-3 between
           them. Without it, a wide CartItemEnd (long price strings on free-trial
-          memberships) squeezes this zero-basis column until the buttons stack. Below sm the floor is
-          dropped so the nowrap price keeps its width and the title truncates instead. */}
-      <CartItemMain className="min-w-0 sm:min-w-33">
+          memberships) squeezes this zero-basis column until the buttons stack. */}
+      <CartItemMain className="min-w-24 sm:min-w-33">
         <CartItemTitle>
           {/* dir="auto" lets RTL product names render right-to-left (gumroad-private#1259). */}
           <a href={item.product.url} className="no-underline" dir="auto">
@@ -1494,11 +1495,10 @@ const CartItemComponent = ({
           </CartItemActions>
         </CartItemFooter>
       </CartItemMain>
-      {/* Cap this column at half the row so a long price string (e.g.
+      {/* From sm up, cap this column at half the row so a long price string (e.g.
           "US$99.99 monthly after" on a free-trial membership) wraps onto a
-          second line on narrow viewports instead of squeezing the title column
-          down to one letter per line. */}
-      <CartItemEnd className="max-w-1/2 text-right">
+          second line instead of squeezing the title column. */}
+      <CartItemEnd className="text-right sm:max-w-1/2">
         {discountedPrice != null ? (
           // Wraps the struck price under the discounted one when the half-width column is too narrow.
           <span className="flex flex-wrap items-baseline justify-end gap-x-2">

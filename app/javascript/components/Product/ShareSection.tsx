@@ -183,7 +183,8 @@ export const ShareSection = ({
           <PopoverAnchor>
             <PopoverTrigger aria-label="Share" asChild>
               <Button>
-                <Share className="size-5" /> Share
+                {/* On a 320px screen the word takes the room that "Add to wishlist" needs. */}
+                <Share className="size-5" /> <span className="max-[360px]:hidden">Share</span>
               </Button>
             </PopoverTrigger>
           </PopoverAnchor>

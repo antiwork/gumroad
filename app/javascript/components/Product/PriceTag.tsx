@@ -64,20 +64,27 @@ export const PriceTag = ({
       {recurrenceLabel ? ` ${recurrenceLabel}` : null}
     </>
   );
-  const borderClasses = "border-r-transparent border-[calc(0.5lh+--spacing(1))] border-l-1";
+  // The borders draw the notch of a tag with one line. On phones a tag can wrap, so a clip path draws it at any height.
+  const notchClasses =
+    "border-r-transparent border-[calc(0.5lh+--spacing(1))] border-l-1 max-sm:w-4 max-sm:border-0 max-sm:[clip-path:polygon(0_0,100%_0,1px_50%,100%_100%,0_100%)]";
 
   return (
     <div itemScope itemProp="offers" itemType="https://schema.org/Offer" className="flex shrink-0 items-center">
       <div className="relative grid grid-flow-col border border-r-0 border-border">
         <div
-          className="bg-accent-with-text px-2 py-1 whitespace-nowrap text-accent-foreground"
+          className="bg-accent-with-text px-2 py-1 whitespace-nowrap text-accent-foreground max-sm:wrap-normal max-sm:whitespace-normal"
           itemProp="price"
           content={formatPriceCentsWithoutCurrencySymbolAndComma(currencyCode, price)}
         >
           {priceTag}
         </div>
-        <div className={classNames("border-border", borderClasses)} />
-        <div className={classNames("absolute top-0 right-px bottom-0 border-accent-with-text", borderClasses)} />
+        <div className={classNames("border-border max-sm:bg-border", notchClasses)} />
+        <div
+          className={classNames(
+            "absolute top-0 right-px bottom-0 border-accent-with-text max-sm:bg-accent-with-text",
+            notchClasses,
+          )}
+        />
       </div>
       <link itemProp="url" href={url} />
       <div itemProp="availability" className="hidden">

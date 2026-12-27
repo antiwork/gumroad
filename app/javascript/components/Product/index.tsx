@@ -334,6 +334,9 @@ export type Props = {
 // Past this many characters the 40px title wraps to three or more lines on a standard product page.
 export const LONG_TITLE_LENGTH = 60;
 
+// From this many letters a word of the 40px title can be wider than a phone.
+const LONG_WORD = /[\p{Lu}\p{Ll}]{10}/u;
+
 export const Product = ({
   product,
   purchase,
@@ -745,7 +748,11 @@ export const Product = ({
           dir="auto"
           className={classNames(
             "wrap-break-word",
-            scaleLongTitle && product.name.trim().length > LONG_TITLE_LENGTH && "text-[2rem] max-sm:text-[1.5rem]",
+            scaleLongTitle &&
+              (product.name.trim().length > LONG_TITLE_LENGTH
+                ? "text-[2rem] max-sm:text-[1.5rem]"
+                : // The title box is 5.25rem narrower than the phone; an eighth of it fits a word of 16 letters.
+                  LONG_WORD.test(product.name) && "max-sm:text-[clamp(1.5rem,calc((100vw-5.25rem)/8),2.5rem)]"),
           )}
         >
           {product.name}

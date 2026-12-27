@@ -604,8 +604,8 @@ const CustomerDetails = ({ className }: { className?: string }) => {
                   onChange={(e) => dispatch({ type: "set-value", address: e.target.value })}
                 />
               </Fieldset>
-              <div style={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: "1fr", gap: "var(--spacer-2)" }}>
-                <Fieldset state={errors.has("city") ? "danger" : undefined}>
+              <div className="grid gap-2 max-sm:grid-cols-2 max-sm:gap-y-4 sm:auto-cols-fr sm:grid-flow-col">
+                <Fieldset state={errors.has("city") ? "danger" : undefined} className="max-sm:col-span-2">
                   <FieldsetTitle>
                     <Label htmlFor={`${uid}city`}>City</Label>
                   </FieldsetTitle>
