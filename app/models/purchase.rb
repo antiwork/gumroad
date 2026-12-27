@@ -3187,7 +3187,19 @@ class Purchase < ApplicationRecord
   end
 
   def has_active_subscription?
-    subscription.alive?(include_pending_cancellation: false)
+    access_subscription.alive?(include_pending_cancellation: false)
+  end
+
+  # A bundle's included products have no subscription of their own: they follow the bundle's.
+  def access_subscription
+    is_bundle_product_purchase? ? bundle_purchase&.subscription : subscription
+  end
+
+  def subscription_grants_access?
+    return true if access_subscription.nil? || access_subscription.grant_access_to_product?
+
+    # Deleting the bundle cancels a plan that is paid in full but not ended yet.
+    is_bundle_product_purchase? && access_subscription.charges_completed?
   end
 
   def has_downloadable_pdf?

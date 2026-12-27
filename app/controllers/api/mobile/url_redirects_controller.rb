@@ -83,7 +83,7 @@ class Api::Mobile::UrlRedirectsController < Api::Mobile::BaseController
       if purchase.stripe_refunded ||
          (purchase.chargeback_date.present? && !purchase.chargeback_reversed) ||
          purchase.is_access_revoked ||
-         (purchase.subscription.present? && !purchase.subscription.grant_access_to_product?)
+         !purchase.subscription_grants_access?
         fetch_error("Could not find url redirect")
       end
     end
