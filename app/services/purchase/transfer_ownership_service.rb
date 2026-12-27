@@ -3,7 +3,8 @@
 # Moves purchases a buyer owns into another buyer's account, at the owner's request.
 # Purchase::ReassignByEmailService is support's tool: it matches by email and keeps the saved card.
 class Purchase::TransferOwnershipService
-  # Purchases that only make sense together: a bundle with its products, a membership with its charges.
+  # Purchases that only make sense together: a bundle with its products, a membership with its charges,
+  # a commission's deposit with its final payment.
   Group = Struct.new(:purchases, :subscriptions, :name, :refusal_reason, keyword_init: true)
   Result = Struct.new(:moved, :skipped, keyword_init: true)
 
@@ -55,6 +56,8 @@ class Purchase::TransferOwnershipService
     root = bundle && owned?(bundle) ? bundle : purchase
     purchases = [root]
     purchases += root.product_purchases.select { owned?(_1) } if root.is_bundle_purchase?
+    # The receipt of the final payment links to the deposit's files.
+    purchases += purchases.filter_map(&:commission).flat_map { [_1.deposit_purchase, _1.completion_purchase] }.compact.select { owned?(_1) }
 
     subscriptions = purchases.filter_map(&:subscription).uniq
     charges = Purchase.where(subscription_id: subscriptions.map(&:id)).not_is_gift_sender_purchase.select { owned?(_1) }
@@ -122,16 +125,20 @@ class Purchase::TransferOwnershipService
     end
 
     def owns_subscription?(subscription)
-      subscription.user_id ? subscription.user_id == @from.id : sender_email?(subscription.email)
+      return false unless subscription.user_id ? subscription.user_id == @from.id : sender_email?(subscription.email)
+
+      # Manage links are also mailed to the first purchase's address. A gift's first purchase stays the gifter's.
+      subscription.gift? || subscription.original_purchase.nil? || owned?(subscription.original_purchase)
     end
 
     def move_subscription(subscription)
       gift = subscription.true_original_purchase.gift_given if subscription.gift?
-      gift.update_columns(giftee_email: @to.email, updated_at: Time.current) if gift && sender_email?(gift.giftee_email)
+      gift&.update_columns(giftee_email: @to.email, updated_at: Time.current)
 
       # The sender's card and its mandate were authorized by the sender, so they never follow the membership.
       subscription.update!(
         user: @to,
+        is_transferred: true,
         credit_card: nil,
         stripe_mandate_id: nil,
         renewal_disabled_due_to_indian_card_mandate: false,
@@ -139,24 +146,32 @@ class Purchase::TransferOwnershipService
       )
       # Invalidates manage links already emailed to the sender.
       subscription.refresh_token
+      replace_links(UrlRedirect.where(subscription_id: subscription.id))
     end
 
     def move_purchase(purchase)
-      move_email = sender_email?(purchase.email)
-      purchase.email = @to.email if move_email
-      purchase.purchaser = @to
-      purchase.is_deleted_by_buyer = false
+      opted_out = Purchase.where(email: @to.email, seller_id: purchase.seller_id, can_contact: false).exists?
+      purchase.assign_attributes(
+        purchaser: @to,
+        # Even when the sender bought with another address: receipts, updates and manage links go to this one.
+        email: @to.email,
+        library_transferred_at: Time.current.iso8601,
+        is_deleted_by_buyer: false,
+        # Whether the seller may email them is the recipient's choice, not the sender's.
+        can_contact: !opted_out,
+        can_contact_reason: (Purchase::CAN_CONTACT_REASON_INHERITED if opted_out)
+      )
       # Older successful rows with incomplete charge fields fail validations unrelated to ownership.
       purchase.save!(validate: false)
 
-      gift = purchase.gift_received
-      gift.update_columns(giftee_email: @to.email, updated_at: Time.current) if gift && sender_email?(gift.giftee_email)
+      purchase.gift_received&.update_columns(giftee_email: @to.email, updated_at: Time.current)
       purchase.preorder.update!(purchaser: @to) if purchase.preorder&.purchaser_id == @from.id
+      replace_links(UrlRedirect.where(purchase_id: purchase.id))
+    end
 
-      # The old download link plus the purchase email is enough to claim a purchase, and the sender knows both.
-      # Another person's receipt email keeps its link.
-      return unless move_email
-      UrlRedirect.where(purchase_id: purchase.id).find_each { _1.update!(token: UrlRedirect.generate_new_token) }
+    # The sender has the old download links.
+    def replace_links(url_redirects)
+      url_redirects.find_each { _1.update!(token: UrlRedirect.generate_new_token) }
     end
 
     def record_notes(groups)

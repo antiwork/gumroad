@@ -81,6 +81,11 @@ describe Library::TransfersController, type: :controller, inertia: true do
       expect_refusal("confirm your email", to_email: "new@example.com", everything: true)
     end
 
+    it "refuses a sender whose first email address isn't confirmed yet" do
+      sender.update_columns(email: nil, unconfirmed_email: "sender@example.com")
+      expect_refusal("confirm your email", to_email: "new@example.com", everything: true)
+    end
+
     it "stops after the daily limit" do
       LibraryTransfer::DAILY_LIMIT.times { LibraryTransfer.reserve_daily_send(sender) }
       expect_refusal("too many transfers", to_email: "new@example.com", everything: true)
@@ -159,7 +164,7 @@ describe Library::TransfersController, type: :controller, inertia: true do
       expect(props[:status]).to eq("unavailable")
 
       sender.update_columns(user_risk_state: "compliant")
-      transfer.cancel!
+      LibraryTransfer.cancel_pending_for(sender)
       get :show, params: { token: transfer.token }
       expect(props[:status]).to eq("unavailable")
     end

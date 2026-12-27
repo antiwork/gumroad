@@ -122,6 +122,7 @@ export const TransferModal = ({
         <ul className="list-disc pl-5">
           <li>Nothing changes until they accept. Then it moves from your Library to theirs.</li>
           <li>Memberships renew on their card, not yours.</li>
+          <li>They also get the receipts, which can show your name, address and the last 4 digits of your card.</li>
           <li>A product bought in a bundle moves with the whole bundle.</li>
         </ul>
         {pendingTransfer ? (

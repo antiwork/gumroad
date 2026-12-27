@@ -8,7 +8,7 @@ class Library::TransfersController < Sellers::BaseController
 
   def create
     return render_error("Transfers aren't available on your account yet.") unless LibraryTransfer.enabled_for?(logged_in_user)
-    return render_error("Please confirm your email address before you transfer a product.") unless logged_in_user.confirmed?
+    return render_error("Please confirm your email address before you transfer a product.") if logged_in_user.email.blank? || !logged_in_user.confirmed?
 
     to_email = params[:to_email].to_s.strip.downcase
     return render_error("Please enter a valid email address.") unless EmailFormatValidator.valid?(to_email)
@@ -38,7 +38,7 @@ class Library::TransfersController < Sellers::BaseController
   end
 
   def destroy
-    LibraryTransfer.pending_for(logged_in_user)&.cancel!
+    LibraryTransfer.cancel_pending_for(logged_in_user)
     render json: { success: true }
   end
 
@@ -62,7 +62,7 @@ class Library::TransfersController < Sellers::BaseController
     return redirect_to library_path, notice: "Transfer accepted.", status: :see_other if result.moved.any?
 
     # Nothing moved, so the same link has to keep working once the reason is gone.
-    @transfer.store! if result.skipped.any?
+    @transfer.restore! if result.skipped.any?
     redirect_to library_transfer_path(params[:token]), alert: result.skipped.first&.refusal_reason, status: :see_other
   end
 

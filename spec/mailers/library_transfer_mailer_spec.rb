@@ -25,7 +25,7 @@ describe LibraryTransferMailer do
 
     it "sends nothing once the offer is cancelled" do
       transfer = offer
-      transfer.cancel!
+      LibraryTransfer.cancel_pending_for(sender)
 
       expect { described_class.invite(transfer.token).deliver_now }.not_to change(ActionMailer::Base.deliveries, :count)
     end

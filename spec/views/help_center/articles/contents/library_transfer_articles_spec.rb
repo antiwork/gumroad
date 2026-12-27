@@ -16,7 +16,7 @@ describe "help center articles about transferring purchases", type: :view do
     Feature.activate(LibraryTransfer::FEATURE)
 
     render partial: "help_center/articles/contents/252-multiple-accounts"
-    expect(rendered).to include(self_serve)
+    expect(rendered).to include(self_serve, "The new owner also gets the receipts")
     expect(rendered).not_to include(support_only)
   end
 

@@ -48,15 +48,52 @@ describe Purchase::TransferOwnershipService do
       expect(from.purchases).to be_empty
     end
 
-    it "keeps a different receipt email and its download link" do
+    it "replaces a different receipt email and its download link too" do
       purchase = owned_purchase
-      purchase.update_columns(email: "colleague@example.com")
+      purchase.update_columns(email: "old-address@example.com")
       url_redirect = create(:url_redirect, purchase:)
 
       transfer(purchase)
 
-      expect(purchase.reload).to have_attributes(purchaser: to, email: "colleague@example.com")
-      expect { url_redirect.reload }.not_to change(url_redirect, :token)
+      expect(purchase.reload).to have_attributes(purchaser: to, email: to.email)
+      expect { url_redirect.reload }.to change(url_redirect, :token)
+    end
+
+    it "marks the purchase as transferred for everyone but its new owner" do
+      purchase = owned_purchase
+      expect([from, to, nil].map { purchase.transferred_to_another_user?(_1) }).to eq([false, false, false])
+
+      transfer(purchase)
+
+      expect([from, to, nil].map { purchase.reload.transferred_to_another_user?(_1) }).to eq([true, false, true])
+    end
+
+    it "lets the new address claim the purchase when support moves it on to someone without an account" do
+      purchase = owned_purchase
+      transfer(purchase)
+
+      Purchase::ReassignByEmailService.new(from_email: to.email, to_email: "no-account@example.com").perform
+
+      expect(purchase.reload).to have_attributes(purchaser: nil, email: "no-account@example.com")
+      expect(purchase.transferred_to_another_user?(create(:user))).to be(false)
+    end
+
+    it "does not carry the sender's unsubscribe over to the recipient" do
+      purchase = owned_purchase(can_contact: false, can_contact_reason: Purchase::CAN_CONTACT_REASON_BUYER_UNSUBSCRIBE)
+
+      transfer(purchase)
+
+      expect(purchase.reload).to have_attributes(can_contact: true, can_contact_reason: nil)
+      expect(create(:purchase, link: purchase.link, purchaser: to, email: to.email).can_contact).to be(true)
+    end
+
+    it "keeps the recipient's own unsubscribe from the seller" do
+      purchase = owned_purchase
+      create(:purchase, link: purchase.link, purchaser: to, email: to.email, can_contact: false)
+
+      transfer(purchase)
+
+      expect(purchase.reload).to have_attributes(can_contact: false, can_contact_reason: Purchase::CAN_CONTACT_REASON_INHERITED)
     end
 
     it "leaves an audit note without emails on both accounts" do
@@ -152,6 +189,20 @@ describe Purchase::TransferOwnershipService do
         expect([purchase, charge].map { _1.reload.purchaser }).to eq([to, to])
       end
 
+      it "leaves the sender no address, link or cookie that opens the membership" do
+        purchase.update_columns(email: "old-address@example.com")
+        old_cookie_key = subscription.cookie_key
+        post_link = create(:installment_url_redirect, subscription:)
+        old_post_token = post_link.token
+
+        transfer(purchase)
+
+        subscription.reload
+        expect(subscription.emails.values.uniq).to eq([to.email])
+        expect(subscription.cookie_key).not_to eq(old_cookie_key)
+        expect(post_link.reload.token).not_to eq(old_post_token)
+      end
+
       it "renews on the recipient's saved card" do
         recipient_card = create(:indian_stripe_credit_card)
         to.update!(credit_card: recipient_card)
@@ -182,24 +233,57 @@ describe Purchase::TransferOwnershipService do
         expect(transfer(purchase).skipped.first.refusal_reason).to include("billed to a different account")
         expect(purchase.reload.purchaser).to eq(from)
       end
+
+      it "refuses when the first purchase of the subscription belongs to someone else" do
+        renewal = owned_purchase(link: purchase.link, subscription:, is_original_subscription_purchase: false)
+        purchase.update_columns(purchaser_id: nil, email: "someone-else@example.com")
+
+        expect(transfer(renewal).skipped.first.refusal_reason).to include("billed to a different account")
+        expect(renewal.reload.purchaser).to eq(from)
+      end
+    end
+
+    context "with a completed commission" do
+      it "moves the final payment with the deposit, because its receipt links to the same files" do
+        deposit = owned_purchase(:commission_deposit_purchase, credit_card: create(:indian_stripe_credit_card))
+        completion = owned_purchase(link: deposit.link, is_commission_completion_purchase: true)
+        create(:commission, deposit_purchase: deposit, completion_purchase: completion, status: Commission::STATUS_COMPLETED)
+
+        expect(described_class.new(from:).group_for(completion).purchases).to match_array([deposit, completion])
+        result = transfer(deposit)
+
+        expect(result.moved.flat_map(&:purchases)).to match_array([deposit, completion])
+        expect([deposit, completion].map { _1.reload.purchaser }).to eq([to, to])
+      end
     end
 
     context "with a gifted membership" do
-      it "moves the giftee's side and leaves the gifter's alone" do
-        gifter_email = "gifter@example.com"
-        product = create(:membership_product)
-        gift = create(:gift, link: product, gifter_email:, giftee_email: from.email)
-        subscription = create(:subscription, link: product, user: nil, credit_card: nil)
-        gifter_purchase = create(:membership_purchase, :gift_sender, link: product, subscription:, email: gifter_email, gift_given: gift)
-        giftee_purchase = create(:purchase, :gift_receiver, purchaser: from, email: from.email, link: product, subscription:, gift_received: gift, price_cents: 0, is_original_subscription_purchase: false)
-        gift.update!(gifter_purchase:, giftee_purchase:)
+      let(:product) { create(:membership_product) }
+      let(:gifter_email) { "gifter@example.com" }
+      let(:gift) { create(:gift, link: product, gifter_email:, giftee_email: from.email) }
+      let(:subscription) { create(:subscription, link: product, user: nil, credit_card: nil) }
+      let!(:gifter_purchase) { create(:membership_purchase, :gift_sender, link: product, subscription:, email: gifter_email, gift_given: gift) }
+      let!(:giftee_purchase) { create(:purchase, :gift_receiver, purchaser: from, email: from.email, link: product, subscription:, gift_received: gift, price_cents: 0, is_original_subscription_purchase: false) }
 
+      before { gift.update!(gifter_purchase:, giftee_purchase:) }
+
+      it "moves the giftee's side and leaves the gifter's alone" do
         transfer(giftee_purchase)
 
         expect(giftee_purchase.reload).to have_attributes(purchaser: to, email: to.email)
         expect(gift.reload).to have_attributes(giftee_email: to.email, gifter_email:)
         expect(subscription.reload.user).to eq(to)
         expect(gifter_purchase.reload.email).to eq(gifter_email)
+      end
+
+      it "replaces the address the gifter typed when it isn't the sender's account email" do
+        subscription.update!(user: from)
+        gift.update_columns(giftee_email: "old-address@example.com")
+
+        transfer(giftee_purchase)
+
+        expect(gift.reload.giftee_email).to eq(to.email)
+        expect(subscription.reload.emails.values.uniq).to eq([to.email])
       end
     end
   end

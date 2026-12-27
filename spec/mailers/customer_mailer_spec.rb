@@ -1449,6 +1449,20 @@ describe CustomerMailer do
         expect(mailer[:reply_to].value).to eq(charge.seller.support_or_form_email)
       end
     end
+
+    it "sends each owner only their own item after one was transferred to another account" do
+      allow(RecommendedProducts::CheckoutService).to receive(:fetch_for_receipt).and_return([])
+      purchase_two.update!(email: "new-owner@example.com", library_transferred_at: Time.current.iso8601)
+
+      { purchase_one => product_two, purchase_two => product }.each do |purchase, other_product|
+        mail = CustomerMailer.receipt(purchase.id)
+
+        expect(mail.to).to eq([purchase.email])
+        expect(mail.subject).to eq("You bought #{purchase.link.name}!")
+        expect(mail.html_body.decoded).to include(purchase.link.name)
+        expect(mail.html_body.decoded).not_to include(other_product.name)
+      end
+    end
   end
 
   describe "receipt with the graphics-light pilot" do
@@ -2292,6 +2306,18 @@ describe CustomerMailer do
       items = receipt_item_names(CustomerMailer.grouped_receipt([older.id] + purchases.map(&:id)).html_body.decoded)
 
       expect(items).to include("Older item")
+    end
+
+    it "leaves out the rest of the order for the new owner of one transferred item" do
+      kept = create(:purchase, link: create(:product, user: seller, name: "Kept item"), seller:)
+      transferred = create(:purchase, link: create(:product, user: seller, name: "Transferred item"), seller:,
+                                      email: "new-owner@example.com", library_transferred_at: Time.current.iso8601)
+      create(:charge, purchases: [kept, transferred], seller:)
+
+      mail = CustomerMailer.grouped_receipt([transferred.id])
+
+      expect(mail.to).to eq(["new-owner@example.com"])
+      expect(receipt_item_names(mail.html_body.decoded)).to eq(["Transferred item"])
     end
 
     it "does not let failed purchases consume the read budget" do

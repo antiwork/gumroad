@@ -16,7 +16,7 @@ class LibraryTransfer
 
     # A new offer replaces the sender's previous one, so at most one link works at a time.
     def create!(sender:, to_email:, purchase: nil)
-      pending_for(sender)&.cancel!
+      cancel_pending_for(sender)
 
       transfer = new(
         token: SecureRandom.urlsafe_base64(24),
@@ -46,6 +46,13 @@ class LibraryTransfer
       find($redis.get(RedisKey.library_transfer_pending(sender.id)))
     end
 
+    # Clears the sender's pointer too, so an offer that is being accepted right now can't come back with `restore!`.
+    def cancel_pending_for(sender)
+      pending_key = RedisKey.library_transfer_pending(sender.id)
+      token = $redis.get(pending_key)
+      $redis.del(pending_key, RedisKey.library_transfer(token)) if token
+    end
+
     def reserve_daily_send(sender)
       key = RedisKey.library_transfer_daily_count(sender.id, Date.current.iso8601)
       count, _ = $redis.multi do |redis|
@@ -65,18 +72,21 @@ class LibraryTransfer
   end
 
   def store!
-    payload = { sender_id:, to_email:, purchase_id:, requested_at: requested_at.to_i }.to_json
     $redis.multi do |redis|
       redis.set(RedisKey.library_transfer(token), payload, exat: expires_at.to_i)
       redis.set(RedisKey.library_transfer_pending(sender_id), token, exat: expires_at.to_i)
     end
   end
 
+  # Undoes `claim!`. The sender may have cancelled or sent another offer since; then `find` still ignores this one.
+  def restore!
+    $redis.set(RedisKey.library_transfer(token), payload, exat: expires_at.to_i)
+  end
+
   # True for only one caller, so a cancel and an accept, or two accepts, can't both win.
   def claim!
     $redis.del(RedisKey.library_transfer(token)).positive?
   end
-  alias_method :cancel!, :claim!
 
   def purchases
     Purchase::TransferOwnershipService.transferable_purchases(sender, purchase_id:, purchased_before: requested_at)
@@ -116,4 +126,9 @@ class LibraryTransfer
   def addressed_to?(user)
     user.email.to_s.casecmp?(to_email)
   end
+
+  private
+    def payload
+      { sender_id:, to_email:, purchase_id:, requested_at: requested_at.to_i }.to_json
+    end
 end

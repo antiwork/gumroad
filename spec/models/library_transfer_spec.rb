@@ -51,6 +51,39 @@ describe LibraryTransfer do
     expect(described_class.pending_for(sender)).to be_nil
   end
 
+  describe "#restore!" do
+    it "makes a claimed offer work again until its first expiry date" do
+      transfer = travel_to(2.days.ago) { create_transfer(purchase:) }
+      transfer.claim!
+
+      transfer.restore!
+
+      expect(described_class.pending_for(sender)).to have_attributes(token: transfer.token, to_email: "new@example.com", purchase_id: purchase.id)
+      expect($redis.ttl(RedisKey.library_transfer(transfer.token))).to be_within(5).of(5.days.to_i)
+    end
+
+    it "doesn't bring back an offer the sender cancelled while it was being accepted" do
+      transfer = create_transfer
+      transfer.claim!
+      described_class.cancel_pending_for(sender)
+
+      transfer.restore!
+
+      expect(described_class.find(transfer.token)).to be_nil
+    end
+
+    it "doesn't replace an offer the sender sent while it was being accepted" do
+      transfer = create_transfer
+      transfer.claim!
+      newer = create_transfer(purchase:)
+
+      transfer.restore!
+
+      expect(described_class.find(transfer.token)).to be_nil
+      expect(described_class.pending_for(sender)).to have_attributes(token: newer.token)
+    end
+  end
+
   it "limits sends per day" do
     results = Array.new(described_class::DAILY_LIMIT + 1) { described_class.reserve_daily_send(sender) }
 
