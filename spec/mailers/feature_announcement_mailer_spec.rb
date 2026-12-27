@@ -51,6 +51,7 @@ describe FeatureAnnouncementMailer do
       announcement_html = Nokogiri::HTML(mail.body.encoded)
       one_off_html = Nokogiri::HTML(one_off.body.encoded)
       expect(announcement_html.at_css(".main").to_html).to eq(one_off_html.at_css(".main").to_html)
+      expect(announcement_html.at_css("body").text.squish).to start_with("Hi creator, Found a pirated copy of your product?")
       expect(one_off_html.at_css(".footer").text).not_to include("Unsubscribe")
       expect(announcement_html.at_css(".footer a[href*='unsubscribe_feature_announcements']").text).to eq("Unsubscribe")
     end

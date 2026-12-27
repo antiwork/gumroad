@@ -72,6 +72,7 @@ class FeatureAnnouncementMailer < ApplicationMailer
 
     @subject = content.subject
     @body = content.body
+    @preheader = TextScrubber.format(@body, encode_special_chars: false).squish.truncate(250)
     @unsub_link = user_unsubscribe_feature_announcements_url(FeatureAnnouncementSubscription.unsubscribe_token(user, email))
     headers["List-Unsubscribe"] = "<#{@unsub_link}>"
     headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
