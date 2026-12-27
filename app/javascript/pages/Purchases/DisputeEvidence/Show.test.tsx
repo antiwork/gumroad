@@ -74,6 +74,7 @@ vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }
 const pageProps = {
   dispute_evidence: {
     dispute_reason: "product_not_received",
+    is_paypal: false,
     customer_email: "buyer@example.com",
     purchased_at: "2026-07-01T00:00:00Z",
     duration_left_to_submit_evidence_formatted: "15 days",
@@ -204,6 +205,34 @@ describe("DisputeEvidence Show", () => {
     await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));
     expect(mocks.put.mock.calls[0]?.[1]).toMatchObject({
       dispute_evidence: { reason_for_winning: "The cardholder received the product or service" },
+    });
+  });
+
+  it("names the buyer, not a cardholder, in a PayPal dispute", async () => {
+    mocks.usePage.mockReturnValue({
+      props: {
+        ...pageProps,
+        dispute_evidence: {
+          ...pageProps.dispute_evidence,
+          dispute_reason: "fraudulent",
+          is_paypal: true,
+          saved: { ...pageProps.dispute_evidence.saved, reason_for_winning: "The buyer was refunded" },
+        },
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText("The buyer claims they did not authorize the purchase.")).toBeTruthy();
+    expect(screen.queryByText(/cardholder/u)).toBe(null);
+    expect(asInput(screen.getByRole("radio", { name: "The buyer was refunded" })).checked).toBe(true);
+
+    act(() => screen.getByRole("radio", { name: "The purchase was made by the owner of the PayPal account" }).click());
+    act(() => submitButton().click());
+    act(() => screen.getByRole("button", { name: "Confirm and save" }).click());
+
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));
+    expect(mocks.put.mock.calls[0]?.[1]).toMatchObject({
+      dispute_evidence: { reason_for_winning: "The purchase was made by the owner of the PayPal account" },
     });
   });
 

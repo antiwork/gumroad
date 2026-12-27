@@ -36,6 +36,7 @@ describe DisputeEvidencePagePresenter do
       expect(presenter.props[:dispute_evidence]).to eq(
         {
           dispute_reason: Dispute::REASON_FRAUDULENT,
+          is_paypal: false,
           customer_email: dispute_evidence.customer_email,
           purchased_at: dispute_evidence.purchased_at,
           duration_left_to_submit_evidence_formatted: "71 hours",
@@ -87,9 +88,9 @@ describe DisputeEvidencePagePresenter do
     end
 
     it "shows a PayPal reason in the words the page knows" do
-      dispute_evidence.dispute.update!(reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED")
+      dispute_evidence.dispute.update!(charge_processor_id: PaypalChargeProcessor.charge_processor_id, reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED")
 
-      expect(presenter.props[:dispute_evidence][:dispute_reason]).to eq(Dispute::REASON_PRODUCT_NOT_RECEIVED)
+      expect(presenter.props[:dispute_evidence]).to include(dispute_reason: Dispute::REASON_PRODUCT_NOT_RECEIVED, is_paypal: true)
     end
 
     it "does not flag a dispute at the contest minimum as below it" do

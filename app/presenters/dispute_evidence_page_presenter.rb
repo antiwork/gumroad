@@ -31,6 +31,7 @@ class DisputeEvidencePagePresenter
     def dispute_evidence_props
       {
         dispute_reason: dispute_evidence.dispute.normalized_reason,
+        is_paypal: dispute_evidence.dispute.charge_processor_id == PaypalChargeProcessor.charge_processor_id,
         customer_email: dispute_evidence.customer_email,
         purchased_at: dispute_evidence.purchased_at,
         duration_left_to_submit_evidence_formatted:,

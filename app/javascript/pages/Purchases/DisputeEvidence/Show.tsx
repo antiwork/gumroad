@@ -6,6 +6,7 @@ import * as React from "react";
 import {
   CancellationRebuttalOption,
   getDisputeReason,
+  paypalReasonForWinningOptions,
   ReasonForWinningOption,
   reasonForWinningOptions,
   cancellationRebuttalOptions,
@@ -33,6 +34,7 @@ const ALLOWED_EXTENSIONS = ["jpeg", "jpg", "png", "pdf"];
 type Props = {
   dispute_evidence: {
     dispute_reason: string | null;
+    is_paypal: boolean;
     customer_email: string;
     purchased_at: string;
     duration_left_to_submit_evidence_formatted: string;
@@ -115,9 +117,10 @@ export default function Show() {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const userAgentInfo = useUserAgentInfo();
   const saved = dispute_evidence.saved;
+  const reasonOptions = dispute_evidence.is_paypal ? paypalReasonForWinningOptions : reasonForWinningOptions;
   const savedReasonForWinning = restoreChoice(
     saved.reason_for_winning,
-    reasonForWinningOptions,
+    reasonOptions,
     getDisputeReason(dispute_evidence.dispute_reason).reasonsForWinning,
   );
   const savedCancellationRebuttal = restoreChoice(
@@ -194,7 +197,7 @@ export default function Show() {
       reasonForWinningOption === "other"
         ? form.data.dispute_evidence.reason_for_winning
         : reasonForWinningOption !== null
-          ? reasonForWinningOptions[reasonForWinningOption]
+          ? reasonOptions[reasonForWinningOption]
           : "";
 
     const cancellationRebuttalText =
@@ -316,7 +319,9 @@ export default function Show() {
           </p>
         )}
         <p>
-          <strong>{disputeReason.message}</strong>
+          <strong>
+            {dispute_evidence.is_paypal ? disputeReason.message.replace("cardholder", "buyer") : disputeReason.message}
+          </strong>
         </p>
         {dispute_evidence.below_contest_minimum && dispute_evidence.seller_submitted ? (
           <>
@@ -380,7 +385,7 @@ export default function Show() {
                 checked={reasonForWinningOption === option}
                 onChange={(evt) => setReasonForWinningOption(cast<ReasonForWinningOption>(evt.target.value))}
               />
-              {reasonForWinningOptions[option]}
+              {reasonOptions[option]}
             </Label>
           ))}
           {reasonForWinningOption === "other" ? (
