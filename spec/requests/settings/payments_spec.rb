@@ -7136,6 +7136,25 @@ describe("Payments Settings Scenario", type: :system, js: true) do
       find("button[aria-label='Close']").click
       expect(page).to have_current_path(dashboard_path)
     end
+
+    it "opens fully on screen on a phone whose browser has no CSS translate property", :mobile_view do
+      visit settings_payments_path
+      expect(page).to have_content("Where are you located?")
+      # Chrome before 104 drops the declaration, so this is what those phones render.
+      page.execute_script(<<~JS)
+        const style = document.createElement("style");
+        style.textContent = "* { translate: none !important; }";
+        document.head.append(style);
+      JS
+
+      dialog, viewport = page.evaluate_script(<<~JS)
+        [document.querySelector("[role=dialog]").getBoundingClientRect().toJSON(), { width: window.innerWidth, height: window.innerHeight }]
+      JS
+      expect(dialog["left"]).to be >= 0
+      expect(dialog["top"]).to be >= 0
+      expect(dialog["right"]).to be <= viewport["width"]
+      expect(dialog["bottom"]).to be <= viewport["height"]
+    end
   end
 
   describe "Taxes collection section" do

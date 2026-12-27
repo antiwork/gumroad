@@ -17,7 +17,7 @@ export const Checkbox = React.forwardRef<
         type="checkbox"
         className={classNames(
           "appearance-none",
-          "size-[calc(1lh+0.125rem)]",
+          "size-6",
           "border border-border",
           "bg-background",
           "text-base leading-snug",

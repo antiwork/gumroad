@@ -1,6 +1,6 @@
 <%# Works without JavaScript: every row is a plain checkbox in the form, and the controls that need JavaScript start hidden. %>
 <% available, unavailable = @projects.partition { _1.unavailable_reason.blank? } %>
-<% checkbox_class = "peer size-[calc(1lh+0.125rem)] shrink-0 cursor-pointer appearance-none rounded-[min(var(--radius-lg),calc(var(--radius)*2))] border border-border bg-background text-base leading-snug checked:bg-accent-with-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indicator" %>
+<% checkbox_class = "peer size-6 shrink-0 cursor-pointer appearance-none rounded-[min(var(--radius-lg),calc(var(--radius)*2))] border border-border bg-background text-base leading-snug checked:bg-accent-with-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indicator" %>
 <% text_button_class = "min-h-11 cursor-pointer border-0 bg-transparent px-0 py-2 font-[inherit] text-base text-current underline" %>
 <% thumbnail_class = "h-12 w-15 shrink-0 rounded border border-border bg-active-bg object-cover" %>
 <%= form_tag itch_io_import_projects_path, method: :post, style: "display: contents", data: { itch_picker: true } do %>

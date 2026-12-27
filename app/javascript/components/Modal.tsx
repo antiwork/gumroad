@@ -29,8 +29,9 @@ export const Modal = ({
     <>
       <Dialog.Content
         aria-modal={modal}
+        // Centred with margins, not `translate`: browsers without that property left the dialog half off-screen.
         className={classNames(
-          "fixed top-[50%] left-[50%] z-51 flex max-h-[90vh] max-w-175 min-w-80 translate-[-50%] flex-col gap-4 overflow-y-auto rounded border border-border bg-background p-8 shadow-lg dark:shadow-none",
+          "fixed inset-0 z-51 m-auto flex h-fit max-h-[90%] w-fit max-w-[min(43.75rem,100%-2rem)] min-w-[min(20rem,100%-2rem)] flex-col gap-4 overflow-y-auto rounded border border-border bg-background p-8 shadow-lg dark:shadow-none",
           className,
         )}
         onOpenAutoFocus={(e) => {
