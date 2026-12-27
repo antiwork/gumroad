@@ -543,6 +543,9 @@ class Purchase < ApplicationRecord
   def sync_inventory_counter_caches_on_create
     Purchase.inventory_pending_create_commit_ids.delete(id)
     @inventory_new_in_txn = false
+    # The create counts the final state, so a snapshot from a later save in the same
+    # transaction must not become the baseline of the next one.
+    reset_inventory_pre_save_snapshot
     return if Purchase.skip_inventory_counter_callbacks?
     return unless counts_towards_inventory?
     delta = quantity.to_i
@@ -581,10 +584,14 @@ class Purchase < ApplicationRecord
   end
 
   def sync_inventory_counter_cache_for_state_change
-    return if Purchase.skip_inventory_counter_callbacks?
     snapshot = @inventory_pre_save_snapshot
+    reset_inventory_pre_save_snapshot
+    return if Purchase.skip_inventory_counter_callbacks?
     return unless snapshot
-    return unless previous_changes.keys.intersect?(%w[purchase_state flags subscription_id quantity])
+    # Compare with the snapshot, not previous_changes: a second save or a reload in the
+    # same transaction replaces previous_changes, and the state change would go uncounted.
+    current = { purchase_state:, flags:, subscription_id:, quantity: }
+    return if snapshot.slice(*current.keys) == current
 
     before_counted = Purchase.counts_towards_inventory_for?(
       purchase_state: snapshot[:purchase_state],
@@ -604,7 +611,6 @@ class Purchase < ApplicationRecord
     after_qty = after_counted ? quantity.to_i : 0
 
     delta = after_qty - before_qty
-    reset_inventory_pre_save_snapshot
     return if delta.zero?
 
     variant_ids = variant_attribute_ids
