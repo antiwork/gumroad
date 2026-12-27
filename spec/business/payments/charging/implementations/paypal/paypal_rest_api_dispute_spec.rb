@@ -30,7 +30,8 @@ describe PaypalRestApi do
   end
 
   describe "#provide_dispute_supporting_info" do
-    it "posts the notes as the multipart `input` part PayPal expects" do
+    it "posts the notes as the multipart `input` part PayPal expects, and keeps them out of the log" do
+      allow(Rails.logger).to receive(:info)
       expect(http_client).to receive(:execute) do |request|
         expect(request.verb).to eq("POST")
         expect(request.path).to eq("/v1/customer/disputes/PP-R-HDH-1/provide-supporting-info")
@@ -46,6 +47,9 @@ describe PaypalRestApi do
       end
 
       api_object.provide_dispute_supporting_info(dispute_id: "PP-R-HDH-1", merchant_account:, notes: "Downloaded at 19:35:53 UTC")
+
+      expect(Rails.logger).to have_received(:info).with("Making PayPal request:: POST /v1/customer/disputes/PP-R-HDH-1/provide-supporting-info")
+      expect(Rails.logger).not_to have_received(:info).with(a_string_including("Downloaded at"))
     end
   end
 

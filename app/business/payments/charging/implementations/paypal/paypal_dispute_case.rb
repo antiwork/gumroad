@@ -5,13 +5,27 @@
 # Two things decide whether we may: the seller granted us dispute updates when they connected
 # PayPal, and PayPal lists the action on the live case. We only ever send evidence. Accepting a
 # claim, offering money and refunding stay with the seller.
+#
+# PayPal opens a case under review and asks the seller for evidence minutes or days later. The
+# seller's window opens with the case, and our response waits for both: the end of that window and
+# PayPal's request.
 class PaypalDisputeCase
   FEATURE_FLAG = :submit_paypal_dispute_evidence
   UPDATE_SCOPE = "https://uri.paypal.com/services/disputes/update-seller"
   PROVIDE_EVIDENCE = "provide_evidence"
   PROVIDE_SUPPORTING_INFO = "provide_supporting_info"
+  PROOF_OF_FULFILLMENT = "PROOF_OF_FULFILLMENT"
+  # The types that fit our evidence, best first. PayPal refuses a type it did not ask for.
+  EVIDENCE_TYPES = ["OTHER", PROOF_OF_FULFILLMENT].freeze
+  UNDER_REVIEW = "UNDER_REVIEW"
+  # In these, PayPal waits for nothing from the seller. It may still ask later.
+  SELLER_NOT_ASKED_STATUSES = [UNDER_REVIEW, "OPEN", "WAITING_FOR_BUYER_RESPONSE"].freeze
+  # PayPal gives the seller at least this long, counted from its request.
+  RESPONSE_PERIOD = 10.days
   # Room between the end of the seller's window and PayPal's own deadline, for retries.
   DEADLINE_BUFFER = 2.days
+  # A response that still fails this close to PayPal's deadline goes back to the seller.
+  SELLER_TAKES_OVER = 1.day
   # PayPal rejects longer notes whole.
   MAX_NOTES_LENGTH = 2_000
   MAX_STATEMENT_LENGTH = 700
@@ -29,6 +43,9 @@ class PaypalDisputeCase
 
     def seller_must_respond? = @seller_must_respond
   end
+
+  # PayPal has not asked for our evidence yet. The same call can succeed later.
+  class NotAskedError < StandardError; end
 
   # Scopes the seller granted us, from PayPal's merchant-integration response. Empty when unreadable.
   def self.granted_scopes(details)
@@ -55,7 +72,11 @@ class PaypalDisputeCase
     response = api.fetch_dispute(dispute_id:, merchant_account:)
     return false unless api.successful_response?(response)
 
-    offered?(response.result, PROVIDE_EVIDENCE) && time_for_seller_window?(response.result)
+    live = response.result
+    # They are already handling it in PayPal.
+    return false if seller_responded?(live)
+
+    evidence_type(live) ? time_for_seller_window?(live) : may_still_ask?(live)
   rescue => e
     ErrorNotifier.notify(e, context: { dispute_id: dispute.id })
     false
@@ -69,17 +90,26 @@ class PaypalDisputeCase
     # A lost response looks like a failure, so the case itself says whether an earlier attempt landed.
     return if already_sent?(live)
 
-    if offered?(live, PROVIDE_EVIDENCE)
-      send_evidence!(dispute_evidence)
-    elsif offered?(live, PROVIDE_SUPPORTING_INFO)
-      # The case moved to review during the seller's window. PayPal still takes a note.
+    status = value(live, "status")
+    if evidence_type(live)
+      send_evidence!(live, dispute_evidence)
+    elsif seller_responded?(live) && offered?(live, PROVIDE_SUPPORTING_INFO)
+      # The seller responded in PayPal themselves. PayPal still takes our record as a note.
       check!(api.provide_dispute_supporting_info(dispute_id:, merchant_account:, notes: notes(dispute_evidence, attachment: false)))
+    elsif seller_responded?(live) || status == "RESOLVED"
+      raise NotAcceptedError.new("PayPal needs no response on this case (status: #{status}).", seller_must_respond: false)
+    elsif SELLER_NOT_ASKED_STATUSES.include?(status)
+      raise NotAskedError, "PayPal has not asked for evidence (status: #{status})."
     else
-      raise NotAcceptedError.new(
-        "PayPal does not accept a response on this case (status: #{value(live, "status")}).",
-        seller_must_respond: !(value(live, "status") == "RESOLVED" || seller_responded?(live))
-      )
+      raise NotAcceptedError, "PayPal does not accept our response on this case (status: #{status})."
     end
+  rescue NotAcceptedError, NotAskedError
+    raise
+  rescue => e
+    # Retry while there is time. After that, only the seller can still respond.
+    raise unless live && deadline_near?(live)
+
+    raise NotAcceptedError, "Our response still failed close to PayPal's deadline: #{e.message}"
   end
 
   private
@@ -106,8 +136,20 @@ class PaypalDisputeCase
     end
 
     def time_for_seller_window?(live)
-      due_at = value(live, "seller_response_due_date")
-      due_at.present? && DisputeEvidence.seller_response_due_at(Time.current) <= Time.zone.parse(due_at) - DEADLINE_BUFFER
+      due_at = time(live, "seller_response_due_date")
+      due_at.present? && DisputeEvidence.seller_response_due_at(Time.current) <= due_at - DEADLINE_BUFFER
+    end
+
+    # A case under review reads the same before PayPal's request and after a missed deadline. One
+    # younger than the response period cannot have missed a deadline.
+    def may_still_ask?(live)
+      created_at = time(live, "create_time")
+      value(live, "status") == UNDER_REVIEW && created_at.present? && created_at > RESPONSE_PERIOD.ago
+    end
+
+    def deadline_near?(live)
+      due_at = time(live, "seller_response_due_date")
+      due_at.present? && due_at < SELLER_TAKES_OVER.from_now
     end
 
     def read_case!
@@ -122,13 +164,16 @@ class PaypalDisputeCase
       status = response.status_code.to_i
       raise ChargeProcessorUnavailableError, "PayPal returned #{status} for dispute #{dispute.id}" if SubmitPaypalDisputeEvidenceJob.transient_status?(status)
 
-      raise NotAcceptedError, "PayPal refused the response (#{status})."
+      reason = [status, PaypalChargeProcessor.paypal_rejection_issue(response)].compact.join(" ")
+      raise NotAcceptedError, "PayPal refused the response (#{reason})."
     end
 
     # The SDK parses a body into a Hash or an OpenStruct, depending on the endpoint.
     def value(object, key)
       object.is_a?(Hash) ? object[key] : object&.[](key.to_sym)
     end
+
+    def time(live, key) = value(live, key).presence&.in_time_zone
 
     def offered?(live, action)
       Array.wrap(value(live, "links")).any? { |link| value(link, "rel") == action }
@@ -143,19 +188,32 @@ class PaypalDisputeCase
       Array.wrap(value(live, "evidences")).any? { |entry| value(entry, "source") == "SUBMITTED_BY_SELLER" }
     end
 
-    def send_evidence!(dispute_evidence)
+    # The type for our evidence, or nil when PayPal asks for none that we can give.
+    def evidence_type(live, tracked: false)
+      return unless offered?(live, PROVIDE_EVIDENCE)
+
+      requested = Array.wrap(value(live, "evidences")).filter_map do |entry|
+        value(entry, "evidence_type") if value(entry, "source") == "REQUESTED_FROM_SELLER"
+      end
+      # Only proof of fulfillment takes a tracking number.
+      types = tracked ? EVIDENCE_TYPES.reverse : EVIDENCE_TYPES
+      (types & requested).first
+    end
+
+    def send_evidence!(live, dispute_evidence)
       Dir.mktmpdir("paypal_dispute") do |dir|
         paths = write_documents(dispute_evidence, dir)
         files = paths.map { |path| File.open(path) }
-        evidences = [
-          {
-            evidence_type: "OTHER",
-            notes: notes(dispute_evidence, attachment: true),
-            documents: paths.map { |path| { name: File.basename(path) } },
-          },
-          tracking(dispute_evidence),
-        ].compact
-        check!(api.provide_dispute_evidence(dispute_id:, merchant_account:, evidences:, files:))
+        tracking = tracking(dispute_evidence)
+        evidence_type = evidence_type(live, tracked: tracking.present?)
+        # One entry with everything: PayPal wants an item ID on each entry when there are several.
+        evidence = {
+          evidence_type:,
+          evidence_info: (tracking if evidence_type == PROOF_OF_FULFILLMENT),
+          notes: notes(dispute_evidence, attachment: true),
+          documents: paths.map { |path| { name: File.basename(path) } },
+        }.compact
+        check!(api.provide_dispute_evidence(dispute_id:, merchant_account:, evidences: [evidence], files:))
       ensure
         files&.each(&:close)
       end
@@ -184,7 +242,7 @@ class PaypalDisputeCase
 
       code = carrier.upcase
       info = CARRIERS.include?(code) ? { carrier_name: code } : { carrier_name: "OTHER", carrier_name_other: carrier }
-      { evidence_type: "PROOF_OF_FULFILLMENT", evidence_info: { tracking_info: [info.merge(tracking_number: number)] } }
+      { tracking_info: [info.merge(tracking_number: number)] }
     end
 
     def notes(dispute_evidence, attachment:)

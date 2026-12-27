@@ -3106,6 +3106,7 @@ describe ContactingCreatorMailer do
       expect(body).to include "We will respond to this dispute for you. If you have anything to add, submit it by"
       expect(body).to include "Submit additional information"
       expect(body).to include "You do not need to respond in PayPal."
+      expect(body).to include "If PayPal asks for more after that, respond in your PayPal account."
       expect(body).not_to include "please respond to it there"
     end
 
@@ -3121,7 +3122,7 @@ describe ContactingCreatorMailer do
       create(:dispute_evidence, dispute:)
 
       expect(ContactingCreatorMailer.chargeback_evidence_due_soon(dispute.id).body.encoded)
-        .to include "We send your response and all supporting files to PayPal at the deadline"
+        .to include "We send your response and all supporting files to PayPal after the deadline"
     end
 
     it "tells the seller to respond in PayPal when our response could not be sent" do

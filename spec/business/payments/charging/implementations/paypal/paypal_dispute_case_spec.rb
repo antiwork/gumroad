@@ -22,9 +22,13 @@ describe PaypalDisputeCase do
   end
   let(:due_date) { 10.days.from_now.iso8601 }
 
-  def live(status: "WAITING_FOR_SELLER_RESPONSE", actions: %w[provide_evidence accept_claim], **fields)
+  def requested(*types) = types.map { |type| { "evidence_type" => type, "source" => "REQUESTED_FROM_SELLER" } }
+
+  def live(status: "WAITING_FOR_SELLER_RESPONSE", actions: %w[provide_evidence accept_claim],
+           evidences: requested("OTHER", "PROOF_OF_FULFILLMENT", "PROOF_OF_REFUND"), **fields)
     OpenStruct.new(status_code: 200, result: {
-      "status" => status, "seller_response_due_date" => due_date, "links" => actions.map { |rel| { "rel" => rel } }
+      "status" => status, "create_time" => 5.minutes.ago.iso8601, "seller_response_due_date" => due_date,
+      "evidences" => evidences, "links" => actions.map { |rel| { "rel" => rel } }
     }.merge(fields.stringify_keys))
   end
 
@@ -46,10 +50,31 @@ describe PaypalDisputeCase do
     end
 
     it "reads a case the SDK parsed into an OpenStruct" do
-      allow(api).to receive(:fetch_dispute).and_return(
-        OpenStruct.new(status_code: 200, result: OpenStruct.new(seller_response_due_date: due_date, links: [OpenStruct.new(rel: "provide_evidence")]))
-      )
+      allow(api).to receive(:fetch_dispute).and_return(OpenStruct.new(status_code: 200, result: OpenStruct.new(
+        seller_response_due_date: due_date, links: [OpenStruct.new(rel: "provide_evidence")],
+        evidences: [OpenStruct.new(evidence_type: "OTHER", source: "REQUESTED_FROM_SELLER")]
+      )))
       expect(can_respond).to be(true)
+    end
+
+    it "is true for a new case PayPal reviews before it asks the seller" do
+      allow(api).to receive(:fetch_dispute).and_return(live(status: "UNDER_REVIEW", actions: [], evidences: nil, seller_response_due_date: nil))
+      expect(can_respond).to be(true)
+    end
+
+    it "is false for a case under review whose deadline may have passed" do
+      allow(api).to receive(:fetch_dispute).and_return(live(status: "UNDER_REVIEW", actions: [], evidences: nil, seller_response_due_date: nil, create_time: 10.days.ago.iso8601))
+      expect(can_respond).to be(false)
+    end
+
+    it "is false when the seller already responded in PayPal" do
+      allow(api).to receive(:fetch_dispute).and_return(live(status: "UNDER_REVIEW", actions: [], evidences: [{ "source" => "SUBMITTED_BY_SELLER" }]))
+      expect(can_respond).to be(false)
+    end
+
+    it "is false when PayPal asks only for evidence we cannot give" do
+      allow(api).to receive(:fetch_dispute).and_return(live(evidences: requested("PROOF_OF_REFUND")))
+      expect(can_respond).to be(false)
     end
 
     it "is false without calling PayPal when the feature is off" do
@@ -115,6 +140,7 @@ describe PaypalDisputeCase do
       expect(sent[:dispute_id]).to eq("PP-R-ABC-1")
       expect(sent[:merchant_account]).to eq(merchant_account)
       entry = sent[:evidences].sole
+      expect(entry.keys).to eq(%i[evidence_type notes documents])
       expect(entry[:evidence_type]).to eq("OTHER")
       expect(entry[:notes]).to start_with(described_class::NOTES_HEADER)
       expect(entry[:notes]).to include("Seller's statement: The buyer <b>thanked</b> me – twice.")
@@ -149,28 +175,57 @@ describe PaypalDisputeCase do
       submit
     end
 
-    it "adds the tracking number as proof of fulfillment" do
+    it "sends everything as proof of fulfillment when the sale has a tracking number" do
       evidence.update!(shipping_carrier: "FedEx", shipping_tracking_number: "123")
       submit
-      expect(sent[:evidences].last).to eq(evidence_type: "PROOF_OF_FULFILLMENT",
-                                          evidence_info: { tracking_info: [{ carrier_name: "FEDEX", tracking_number: "123" }] })
+
+      entry = sent[:evidences].sole
+      expect(entry[:evidence_type]).to eq("PROOF_OF_FULFILLMENT")
+      expect(entry[:evidence_info]).to eq(tracking_info: [{ carrier_name: "FEDEX", tracking_number: "123" }])
+      expect(entry[:notes]).to start_with(described_class::NOTES_HEADER)
+      expect(entry[:documents].map { |document| document[:name] }).to eq(sent[:contents].keys)
     end
 
     it "names a carrier PayPal has no code for" do
       evidence.update!(shipping_carrier: "Evri", shipping_tracking_number: "123")
       submit
-      expect(sent[:evidences].last[:evidence_info][:tracking_info])
+      expect(sent[:evidences].sole[:evidence_info][:tracking_info])
         .to eq([{ carrier_name: "OTHER", carrier_name_other: "Evri", tracking_number: "123" }])
     end
 
+    it "keeps the tracking number in the PDF when PayPal does not ask for proof of fulfillment" do
+      evidence.update!(shipping_carrier: "FedEx", shipping_tracking_number: "123")
+      allow(api).to receive(:fetch_dispute).and_return(live(evidences: requested("OTHER", "PROOF_OF_REFUND")))
+      expect(PDFKit).to receive(:new).with(a_string_including("FedEx 123"), page_size: "Letter").and_call_original
+      submit
+
+      expect(sent[:evidences].sole.slice(:evidence_type, :evidence_info)).to eq(evidence_type: "OTHER")
+    end
+
+    it "sends proof of fulfillment without a tracking number when PayPal asks for nothing else" do
+      allow(api).to receive(:fetch_dispute).and_return(live(evidences: requested("PROOF_OF_FULFILLMENT")))
+      submit
+      expect(sent[:evidences].sole.slice(:evidence_type, :evidence_info)).to eq(evidence_type: "PROOF_OF_FULFILLMENT")
+    end
+
     it "does not send twice when an earlier attempt landed" do
-      allow(api).to receive(:fetch_dispute).and_return(live(evidences: [{ "notes" => "#{described_class::NOTES_HEADER} More." }]))
+      landed = { "source" => "SUBMITTED_BY_SELLER", "notes" => "#{described_class::NOTES_HEADER} More." }
+      allow(api).to receive(:fetch_dispute).and_return(live(evidences: requested("OTHER") + [landed]))
       submit
       expect(api).not_to have_received(:provide_dispute_evidence)
     end
 
-    it "sends a note when the case has moved to review" do
-      allow(api).to receive(:fetch_dispute).and_return(live(status: "UNDER_REVIEW", actions: %w[provide_supporting_info]))
+    %w[UNDER_REVIEW OPEN WAITING_FOR_BUYER_RESPONSE].each do |status|
+      it "sends nothing yet when PayPal has not asked the seller (#{status})" do
+        allow(api).to receive(:fetch_dispute).and_return(live(status:, actions: %w[provide_supporting_info], evidences: nil))
+        expect { submit }.to raise_error(described_class::NotAskedError)
+        expect(api).not_to have_received(:provide_dispute_evidence)
+      end
+    end
+
+    it "sends a note when the seller already responded in PayPal" do
+      allow(api).to receive(:fetch_dispute)
+        .and_return(live(status: "UNDER_REVIEW", actions: %w[provide_supporting_info], evidences: [{ "source" => "SUBMITTED_BY_SELLER" }]))
       expect(api).to receive(:provide_dispute_supporting_info) do |notes:, **|
         expect(notes).to start_with(described_class::NOTES_HEADER)
         expect(notes).not_to include("response.pdf")
@@ -185,8 +240,27 @@ describe PaypalDisputeCase do
       expect { submit }.to raise_error(ChargeProcessorUnavailableError)
     end
 
+    it "retries when the case cannot be read" do
+      allow(api).to receive(:fetch_dispute).and_raise(Net::ReadTimeout)
+      expect { submit }.to raise_error(Net::ReadTimeout)
+    end
+
+    it "hands the dispute back to the seller when our response still fails a day before PayPal's deadline" do
+      allow(api).to receive(:fetch_dispute).and_return(live(seller_response_due_date: 23.hours.from_now.iso8601))
+      allow(api).to receive(:provide_dispute_evidence).and_raise(Net::ReadTimeout)
+      expect { submit }.to raise_error(described_class::NotAcceptedError) { |error| expect(error.seller_must_respond?).to be(true) }
+    end
+
     it "hands the dispute back to the seller when PayPal refuses the evidence" do
-      allow(api).to receive(:provide_dispute_evidence).and_return(OpenStruct.new(status_code: 403))
+      refusal = OpenStruct.new(name: "INVALID_REQUEST", details: [OpenStruct.new(issue: "EVIDENCE_TYPE_IS_NOT_ALLOWED")])
+      allow(api).to receive(:provide_dispute_evidence).and_return(OpenStruct.new(status_code: 400, result: refusal))
+      expect { submit }.to raise_error(described_class::NotAcceptedError, "PayPal refused the response (400 EVIDENCE_TYPE_IS_NOT_ALLOWED).") { |error|
+        expect(error.seller_must_respond?).to be(true)
+      }
+    end
+
+    it "hands the dispute back to the seller when PayPal asks only for evidence we cannot give" do
+      allow(api).to receive(:fetch_dispute).and_return(live(evidences: requested("PROOF_OF_REFUND")))
       expect { submit }.to raise_error(described_class::NotAcceptedError) { |error| expect(error.seller_must_respond?).to be(true) }
     end
 
@@ -197,7 +271,7 @@ describe PaypalDisputeCase do
     end
 
     it "asks nothing of the seller when the case is resolved" do
-      allow(api).to receive(:fetch_dispute).and_return(live(status: "RESOLVED", actions: []))
+      allow(api).to receive(:fetch_dispute).and_return(live(status: "RESOLVED", actions: [], evidences: nil))
       expect { submit }.to raise_error(described_class::NotAcceptedError) { |error| expect(error.seller_must_respond?).to be(false) }
     end
 

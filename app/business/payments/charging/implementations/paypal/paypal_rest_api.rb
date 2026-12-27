@@ -154,7 +154,7 @@ class PaypalRestApi
     @request.headers["Content-Type"] = "multipart/form-data"
     @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(merchant_account.charge_processor_merchant_id)
     @request.body = { "input" => PayPalHttp::FormPart.new({ notes: }, { "Content-Type": "application/json" }) }
-    execute_with_token_retry
+    execute_with_token_retry(log_body: false)
   end
 
   # Answers a dispute that waits for the seller. `files` are open File objects whose names the
@@ -165,7 +165,6 @@ class PaypalRestApi
     @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(merchant_account.charge_processor_merchant_id)
     @request.body = { "input" => PayPalHttp::FormPart.new({ evidences: }, { "Content-Type": "application/json" }) }
     files.each.with_index(1) { |file, i| @request.body["file#{i}"] = file }
-    # The body carries the buyer's details and the seller's statement, which do not belong in the log.
     execute_with_token_retry(log_body: false)
   end
 
@@ -241,6 +240,8 @@ class PaypalRestApi
 
     # A refused dispute response is final for the seller, so a lapsed partner token must not count as a
     # refusal. PayPal took nothing with its 401: send the request once more with a new token.
+    # A dispute response passes log_body: false. The buyer's details and the seller's statement do not
+    # belong in the log.
     def execute_with_token_retry(log_body: true)
       response = execute_with_token_check(log_body:)
       return response unless response.status_code == 401

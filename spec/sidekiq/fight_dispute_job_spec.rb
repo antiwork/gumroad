@@ -378,8 +378,17 @@ describe FightDisputeJob do
         expect(dispute_evidence.reload.resolution).to eq(DisputeEvidence::RESOLUTION_SUBMITTED)
       end
 
+      it "leaves the evidence open until PayPal asks for it" do
+        allow_any_instance_of(PaypalDisputeCase).to receive(:submit!).and_raise(PaypalDisputeCase::NotAskedError)
+
+        expect { described_class.new.perform(dispute.id) }.not_to have_enqueued_mail
+
+        expect(dispute_evidence.reload).not_to be_resolved
+      end
+
       it "tells the seller to respond when PayPal does not accept ours" do
         allow_any_instance_of(PaypalDisputeCase).to receive(:submit!).and_raise(PaypalDisputeCase::NotAcceptedError, "PayPal refused the response (403).")
+        expect(ErrorNotifier).to receive(:notify).with(instance_of(PaypalDisputeCase::NotAcceptedError), context: { dispute_id: dispute.id })
 
         expect { described_class.new.perform(dispute.id) }
           .to have_enqueued_mail(ContactingCreatorMailer, :paypal_dispute_response_not_sent).with(dispute.id)
@@ -391,6 +400,7 @@ describe FightDisputeJob do
       it "sends no email when the seller has nothing left to do" do
         error = PaypalDisputeCase::NotAcceptedError.new("Closed.", seller_must_respond: false)
         allow_any_instance_of(PaypalDisputeCase).to receive(:submit!).and_raise(error)
+        expect(ErrorNotifier).not_to receive(:notify)
 
         expect { described_class.new.perform(dispute.id) }.not_to have_enqueued_mail(ContactingCreatorMailer, :paypal_dispute_response_not_sent)
 
