@@ -120,6 +120,11 @@ class DashboardProductsPagePresenter
       !archived? && Feature.active?(:products_status_filter, seller)
     end
 
+    def show_tags?
+      return @show_tags if defined?(@show_tags)
+      @show_tags = Feature.active?(:products_dashboard_tags, seller)
+    end
+
     def status_filter
       @status if status_filter_enabled? && STATUS_FILTERS.include?(@status)
     end
@@ -195,7 +200,7 @@ class DashboardProductsPagePresenter
     end
 
     def preload_rows(products)
-      ActiveRecord::Associations::Preloader.new(records: products, associations: [*ROW_INCLUDES, *THUMBNAIL_INCLUDES]).call
+      ActiveRecord::Associations::Preloader.new(records: products, associations: [*ROW_INCLUDES, *THUMBNAIL_INCLUDES, *(:tags if show_tags?)]).call
     end
 
     def memberships_data(memberships)
@@ -225,7 +230,7 @@ class DashboardProductsPagePresenter
     end
 
     def product_base_data(product, pundit_user:)
-      {
+      data = {
         "id" => product.id,
         "edit_url" => edit_link_path(product),
         "is_duplicating" => product.is_duplicating?,
@@ -247,5 +252,7 @@ class DashboardProductsPagePresenter
         "can_unarchive" => Pundit.policy!(pundit_user, [:products, :archived, product]).destroy?,
         "can_report_piracy" => Pundit.policy!(pundit_user, PiracyReport).new?,
       }
+      data["tags"] = product.tags.map(&:name) if show_tags?
+      data
     end
 end

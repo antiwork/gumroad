@@ -9,6 +9,7 @@ import { Pagination, PaginationProps } from "$app/components/Pagination";
 import { Tab } from "$app/components/ProductsLayout";
 import ActionsPopover from "$app/components/ProductsPage/ActionsPopover";
 import { ProductIconCell } from "$app/components/ProductsPage/ProductIconCell";
+import { ProductTags } from "$app/components/ProductsPage/ProductTags";
 import { StretchedLink } from "$app/components/ui/StretchedLink";
 import {
   Table,
@@ -130,6 +131,7 @@ export const ProductsPageMembershipsTable = (props: {
                 >
                   <small className="block">{membership.url_without_protocol}</small>
                 </a>
+                <ProductTags tags={membership.tags} />
               </TableCell>
 
               <TableCell className="whitespace-nowrap">
