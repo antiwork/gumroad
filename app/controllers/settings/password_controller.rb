@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 class Settings::PasswordController < Settings::BaseController
+  # A suspended user can still sign in, so they must be able to replace a compromised password.
+  skip_before_action :check_suspended, only: :update
+
   before_action :set_user
   before_action :authorize
 

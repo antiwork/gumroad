@@ -71,6 +71,9 @@ class ProductPresenter
     cache_key_digest = Digest::SHA256.hexdigest("#{product.cache_key}-#{product.price_cents}-#{latest_sale_id}")
     cache_key = "#{SALES_COUNT_CACHE_KEY_REFIX}_#{cache_key_digest}"
     Rails.cache.fetch(cache_key, expires_in: 1.minute) { product.successful_sales_count }
+  rescue Faraday::TimeoutError
+    # The page hides a missing count. Buyers must still be able to buy while search is slow.
+    nil
   end
 
   def product_props(**kwargs)
@@ -105,8 +108,13 @@ class ProductPresenter
       # query when accepting its id for pagination.
       # `omit_product` drops the product the buyer is already viewing from the catalog —
       # leading with it reads as a render bug (and wastes the first tile).
-      catalog_props = ProfileSectionsPresenter.new(seller: user, query: user.seller_profile_products_sections.on_profile)
-                                              .props(request:, pundit_user:, seller_custom_domain_url:, editing: false, include_default_products_section: true, omit_product: product)
+      begin
+        catalog_props = ProfileSectionsPresenter.new(seller: user, query: user.seller_profile_products_sections.on_profile)
+                                                .props(request:, pundit_user:, seller_custom_domain_url:, editing: false, include_default_products_section: true, omit_product: product)
+      rescue Faraday::TimeoutError
+        # The product can be bought without the rest of the store.
+        return props
+      end
       props[:sections] = catalog_props[:sections]
       props[:sections].each do |section|
         # The virtual catalog needs a label on product pages: with no heading it reads as

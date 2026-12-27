@@ -429,24 +429,15 @@ class Payment < ApplicationRecord
   end
 
   def successful_sales
-    Purchase.where(purchase_success_balance_id: balance_ids)
-            .includes(:link)
-            .distinct
-            .order(created_at: :desc, id: :desc)
+    sales_for_balance_column(:purchase_success_balance_id)
   end
 
   def refunded_sales
-    Purchase.where(purchase_refund_balance_id: balance_ids)
-            .includes(:link)
-            .distinct
-            .order(created_at: :desc, id: :desc)
+    sales_for_balance_column(:purchase_refund_balance_id)
   end
 
   def disputed_sales
-    Purchase.where(purchase_chargeback_balance_id: balance_ids)
-            .includes(:link)
-            .distinct
-            .order(created_at: :desc, id: :desc)
+    sales_for_balance_column(:purchase_chargeback_balance_id)
   end
 
   # The failed or returned payouts to this payment's destination that count toward the repeated-failure
@@ -507,8 +498,15 @@ class Payment < ApplicationRecord
       amount_cents * money_subunit_to_unit / stored_subunit_to_unit
     end
 
-    def balance_ids
-      @balance_ids ||= balances.pluck(:id)
+    # Reads the payout's sales through the index on the balance column, whatever MySQL estimates.
+    # Few purchases have a refund or chargeback balance, so the index statistics expect far too many
+    # rows for each balance, and MySQL scans the whole purchases table once a payout has enough of
+    # them (seen in production: 210 balances as a list of ids, 904 balances as this subquery).
+    def sales_for_balance_column(column)
+      Purchase.from("`purchases` FORCE INDEX (`index_#{column}`)")
+              .where(column => balances.select(:id))
+              .includes(:link)
+              .order(created_at: :desc, id: :desc)
     end
 
     def mark_balances_as_paid
