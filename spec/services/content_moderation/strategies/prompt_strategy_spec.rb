@@ -412,8 +412,28 @@ RSpec.describe ContentModeration::Strategies::PromptStrategy, :vcr do
       expect(image_message_counts).to eq([1, 0, 0])
       expect(ErrorNotifier).not_to have_received(:notify)
       expect(Rails.logger).to have_received(:warn).with(
-        a_string_including("could not fetch an image on preset:adult_content; retrying text-only")
+        a_string_including("could not use an image on preset:adult_content; retrying text-only")
       )
+    end
+
+    it "retries text-only when OpenAI rejects an image file as invalid" do
+      invalid_image_error = Faraday::BadRequestError.new(
+        "bad request",
+        { status: 400, body: { "error" => { "code" => "invalid_image", "message" => "File downloaded contains no data." } } }
+      )
+      call_count = 0
+      allow(client).to receive(:chat) do |_kwargs|
+        call_count += 1
+        raise invalid_image_error if call_count == 1
+        json_chat_response(flagged: false, reasoning: "")
+      end
+      allow(ErrorNotifier).to receive(:notify)
+
+      described_class.new(text: "moderate me", image_urls: ["https://cdn.example.com/empty.png"]).perform
+
+      # attempt 1: adult_content with image; attempt 2: text-only retry; attempt 3: spam
+      expect(call_count).to eq(3)
+      expect(ErrorNotifier).not_to have_received(:notify)
     end
 
     it "treats both presets as compliant and reports each rejection to Sentry" do

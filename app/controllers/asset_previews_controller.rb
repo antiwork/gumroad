@@ -29,7 +29,7 @@ class AssetPreviewsController < ApplicationController
     asset_preview.analyze_file
 
     if asset_preview.save
-      render(json: { success: true, asset_previews: @product.display_asset_previews, active_preview_id: asset_preview.guid })
+      render(json: { success: true, asset_previews: display_asset_previews, active_preview_id: asset_preview.guid })
     else
       asset_preview.file&.blob&.purge
       render(json: { success: false, error: asset_preview.errors.any? ? asset_preview.errors.full_messages.to_sentence : "Could not process your preview, please try again." })
@@ -52,7 +52,8 @@ class AssetPreviewsController < ApplicationController
     authorize asset_preview
 
     if mark_preview_deleted_under_product_lock(asset_preview)
-      render(json: { success: true, asset_previews: @product.display_asset_previews, active_preview_id: @product.main_preview && @product.main_preview.guid })
+      previews = display_asset_previews
+      render(json: { success: true, asset_previews: previews, active_preview_id: previews.first&.guid })
     else
       render(json: { success: false })
     end
@@ -65,6 +66,13 @@ class AssetPreviewsController < ApplicationController
     # first here too.
     def mark_preview_deleted_under_product_lock(asset_preview)
       @product.with_lock { asset_preview.mark_deleted! }
+    end
+
+    # Each cover's as_json reads file.attachment -> blob -> variant records (and the variant's
+    # image blob) to build its URLs. Load that chain for the whole set once, the way the product
+    # editor and product cards do, instead of once per cover.
+    def display_asset_previews
+      @product.display_asset_previews.includes(file_attachment: { blob: { variant_records: { image_attachment: :blob } } })
     end
 
     def find_product

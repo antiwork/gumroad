@@ -39,5 +39,14 @@ describe Pages::RichTextDocument do
       expect(html).to include("<title>Hand-lettered posters</title>")
       expect(html).to include(%(<h1 class="page-title">About</h1>))
     end
+
+    it "adds the script that sizes X posts only for a page that has one and a caller that can run it" do
+      tweet = %(<iframe src="https://platform.twitter.com/embed/Tweet.html?id=1"></iframe>)
+      with_post = build(:user_page, title: "About", content: tweet)
+
+      expect(described_class.render(page: with_post, seller_name: "Jane", nonce: "abc")).to include(%(<script nonce="abc"))
+      expect(described_class.render(page: with_post, seller_name: "Jane")).not_to include("<script")
+      expect(described_class.render(page:, seller_name: "Jane", nonce: "abc")).not_to include("<script")
+    end
   end
 end
