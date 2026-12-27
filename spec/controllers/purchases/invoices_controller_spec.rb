@@ -64,6 +64,40 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
         end
       end
 
+      context "when the purchase was transferred to another account" do
+        let(:new_owner) { create(:user) }
+
+        before { purchase.update!(purchaser: new_owner, email: new_owner.email, library_transferred_at: Time.current.iso8601) }
+
+        it "asks for a login even with the right email" do
+          get :new, params: params
+
+          expect(response).to redirect_to(login_url(next: new_purchase_invoice_path(purchase.external_id, email: new_owner.email), host: DOMAIN, protocol: PROTOCOL))
+        end
+
+        it "refuses the previous owner's account" do
+          sign_in create(:user)
+          get :new, params: params
+
+          expect(response).to redirect_to(confirm_purchase_invoice_path(purchase.external_id))
+          expect(flash[:alert]).to eq("This product was transferred to another account. Please log in to that account to use it.")
+        end
+
+        it "opens for the new owner" do
+          sign_in new_owner
+          get :new, params: params
+
+          expect(response).to be_successful
+        end
+
+        it "opens for the seller" do
+          sign_in purchase.seller
+          get :new, params: params
+
+          expect(response).to be_successful
+        end
+      end
+
       describe "for Charge" do
         let(:product_two) { create(:product, user: seller, name: "Product Two") }
         let(:purchase_two) { create(:purchase, created_at: date, link: product_two) }
@@ -78,6 +112,14 @@ describe Purchases::InvoicesController, :vcr, type: :controller, inertia: true d
         it "assigns the charge as the chargeable for the presenter" do
           get :new, params: params
           expect(assigns(:_new_invoice_presenter).send(:chargeable)).to eq(charge)
+        end
+
+        it "invoices only this purchase after the other one was transferred to another account" do
+          purchase_two.update!(email: "new-owner@example.com", library_transferred_at: Time.current.iso8601)
+
+          get :new, params: params
+
+          expect(assigns(:_new_invoice_presenter).send(:chargeable)).to eq(purchase_one)
         end
 
         context "when the charge has no purchases in a successful state" do

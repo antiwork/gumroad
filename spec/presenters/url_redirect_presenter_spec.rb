@@ -629,6 +629,20 @@ describe UrlRedirectPresenter do
       )
     end
 
+    it "includes the bundle's installment plan for an included product, so its buyer can restart it" do
+      purchase = create(:installment_plan_purchase, link: create(:product, :bundle, :with_installment_plan))
+      purchase.create_artifacts_and_send_receipt!
+      purchase.subscription.unsubscribe_and_fail!
+
+      instance = described_class.new(url_redirect: purchase.product_purchases.first.url_redirect, logged_in_user: @user)
+      expect(instance.download_page_without_content_props[:purchase][:membership]).to include(
+        subscription_id: purchase.subscription.external_id,
+        has_active_subscription: false,
+        is_alive_or_restartable: true,
+        is_installment_plan: true,
+      )
+    end
+
     it "includes rich content in props" do
       product_content = [{ "content" => [{ "type" => "text", "text" => "Hello" }], "type" => "paragraph" }]
       rich_content = create(:rich_content, entity: @product, title: "Page title", description: product_content)
@@ -1221,6 +1235,24 @@ describe UrlRedirectPresenter do
         title:,
         file_type: "pdf",
       )
+    end
+
+    it "adds the reader controls only when the seller has the feature, and limits only while downloads are off" do
+      product = create(:product)
+      product_file = create(:readable_document, link: product, stream_only: true, copy_word_limit: 200, print_limit: "none")
+      purchase = create(:free_purchase, link: product, purchaser: create(:user))
+      url_redirect = create(:url_redirect, purchase:)
+      presenter = described_class.new(url_redirect:, logged_in_user: purchase.purchaser)
+      props = -> { presenter.read_page_props(product_file:, read_url: "https://example.com/read/test.pdf", title: "Title") }
+
+      expect(props.call.keys).not_to include(:continuous_scroll_enabled, :copy_word_limit, :print_limit)
+
+      Feature.activate_user(:pdf_reader_controls, product.user)
+      expect(props.call).to include(continuous_scroll_enabled: true, copy_word_limit: 200, print_limit: "none")
+
+      product_file.stream_only = false
+      expect(props.call).to include(continuous_scroll_enabled: true)
+      expect(props.call.keys).not_to include(:copy_word_limit, :print_limit)
     end
 
     it "returns file_type epub for an EPUB file" do

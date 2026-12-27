@@ -1153,6 +1153,28 @@ describe UsersController do
       expect(response.parsed_body["error_message"]).to eq "This is your customer's purchase, so it can't be moved into your account."
     end
 
+    context "when the purchase was transferred to another account" do
+      let(:new_owner) { create(:user) }
+
+      before { @purchase.update!(purchaser: new_owner, library_transferred_at: Time.current.iso8601) }
+
+      it "does not move it into another signed-in account" do
+        sign_in(@user)
+        post :add_purchase_to_library, params: @params
+
+        expect(@purchase.reload.purchaser).to eq new_owner
+        expect(response.parsed_body["success"]).to eq false
+        expect(response.parsed_body["error_message"]).to eq "This product was transferred to another account. Please log in to that account to use it."
+      end
+
+      it "does not move it to another account that has the email now" do
+        post :add_purchase_to_library, params: @params
+
+        expect(@purchase.reload.purchaser).to eq new_owner
+        expect(response.parsed_body["success"]).to eq false
+      end
+    end
+
     it "doesn't associate the purchase with the user if the password is incorrect" do
       @params["user"]["password"] = "wrong password"
       post :add_purchase_to_library, params: @params

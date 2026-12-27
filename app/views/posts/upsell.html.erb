@@ -4,5 +4,5 @@
 <% price = format_price.(@offer_code ? price_cents - @offer_code.amount_off(price_cents) : price_cents) %>
 <% price = safe_join([tag.s(format_price.(price_cents)), price], " ") if @offer_code %>
 <div class="card">
-  <%= render("shared/mailers/product", product: { name: product_name, url: @upsell_url, thumbnail_url: @product.for_email_thumbnail_url }, price:) %>
+  <%= render("shared/mailers/product", product: { name: product_name, url: @upsell_url, thumbnail_url: @product.for_email_thumbnail_url }, byline: price) %>
 </div>

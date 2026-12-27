@@ -5,6 +5,9 @@ class Checkout::ReturnsController < ApplicationController
 
   layout "inertia"
 
+  # These GET requests finalize a payment, so a slow search must not stop them halfway.
+  skip_before_action :limit_search_time
+
   before_action :set_noindex_header
 
   # Stripe sends the buyer back here immediately after `orders#prepare` created the order.
@@ -33,6 +36,7 @@ class Checkout::ReturnsController < ApplicationController
     else
       restore_cart(order)
       flash[:alert] = failure_message(responses)
+      flash[:payment_failed] = true
       redirect_to checkout_path
     end
   end

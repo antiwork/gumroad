@@ -505,6 +505,19 @@ describe Integrations::DiscordController do
         expect(response.parsed_body).to eq({ "success" => false })
       end
 
+      it "rejects a buyer whose bundle's installment plan failed" do
+        bundle = create(:product, :bundle, :with_installment_plan, user: product.user, bundle_products: [build(:bundle_product, product:)])
+        bundle_purchase = create(:installment_plan_purchase, link: bundle, purchaser: buyer)
+        bundle_purchase.create_artifacts_and_send_receipt!
+        bundle_purchase.subscription.unsubscribe_and_fail!
+
+        expect do
+          post :join_server, format: :json, params: { code: "test_code", purchase_id: bundle_purchase.product_purchases.first.external_id }
+        end.not_to change { PurchaseIntegration.count }
+
+        expect(response.parsed_body).to eq({ "success" => false })
+      end
+
       it "rejects a signed-in purchaser with an inactive subscription" do
         subscription = create(:subscription, link: product, user: buyer, failed_at: Time.current)
         product.update_attribute(:block_access_after_membership_cancellation, true)

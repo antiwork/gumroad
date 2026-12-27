@@ -53,6 +53,22 @@ describe AutoTopUpNegativeDestinationBalancesJob do
     @destination_payments = {}
     allow(StripeTransferInternallyToCreator).to receive(:transfer_funds_to_account) { |**request| funded_transfer(request) }
     allow(Stripe::Charge).to receive(:retrieve) { |params, _options| @destination_payments.fetch(params.fetch(:id)) }
+    stub_stripe_balance { |account| ledger_backed_balance_cents(account) }
+  end
+
+  # By default Stripe is short exactly the negative rows: it holds what the positive rows say,
+  # less the negative ones, which is the whole unpaid ledger.
+  def ledger_backed_balance_cents(account)
+    Balance.unpaid.where(merchant_account_id: account.id).sum(:holding_amount_cents)
+  end
+
+  def stub_stripe_balance
+    allow(Stripe::Balance).to receive(:retrieve) do |_params, options|
+      account = MerchantAccount.find_by!(charge_processor_merchant_id: options.fetch(:stripe_account))
+      Stripe::Balance.construct_from(object: "balance",
+                                     available: [{ currency: account.currency, amount: yield(account) }],
+                                     pending: [{ currency: account.currency, amount: 0 }])
+    end
   end
 
   it "stays silent when nothing is payable" do
@@ -1463,5 +1479,87 @@ describe AutoTopUpNegativeDestinationBalancesJob do
     expect(InternalNotificationWorker).not_to have_received(:perform_async).with(anything, /ALL FAILED/, anything)
   ensure
     Feature.deactivate(:auto_topup_negative_destination_balances)
+  end
+
+  context "when checking what Stripe actually holds" do
+    let!(:row) { residue_row(-100_00) }
+    let(:dedupe_key) { RedisKey.auto_topup_negative_destination_balance_last_amount(merchant_account.id) }
+
+    before do
+      make_payable
+      Feature.activate(:auto_topup_negative_destination_balances)
+    end
+
+    after { Feature.deactivate(:auto_topup_negative_destination_balances) }
+
+    def expect_withheld(held:, short:)
+      expect(StripeTransferInternallyToCreator).not_to have_received(:transfer_funds_to_account)
+      expect($redis.keys("#{dedupe_key}*")).to be_empty
+      expect(InternalNotificationWorker).to have_received(:perform_async).with(
+        anything, "NEEDS HUMAN: Negative destination balance top-ups",
+        a_string_including("it holds #{held} php cents and is short #{short} of the 10000 the ledger shows, so nothing was sent")
+      )
+    end
+
+    it "sends nothing when Stripe already collected the whole hole and left the row behind" do
+      stub_stripe_balance { 0 }
+
+      described_class.new.perform
+
+      expect_withheld(held: 0, short: 0)
+    end
+
+    it "sends nothing when Stripe covers part of the hole" do
+      stub_stripe_balance { -40_00 }
+
+      described_class.new.perform
+
+      expect_withheld(held: -40_00, short: 40_00)
+    end
+
+    it "counts the pending balance as money Stripe holds" do
+      allow(Stripe::Balance).to receive(:retrieve).and_return(
+        Stripe::Balance.construct_from(object: "balance",
+                                       available: [{ currency: "php", amount: -100_00 }, { currency: "usd", amount: 999_00 }],
+                                       pending: [{ currency: "php", amount: 100_00 }])
+      )
+
+      described_class.new.perform
+
+      expect_withheld(held: 0, short: 0)
+    end
+
+    it "still tops up a positive Stripe balance that is short of the rest of the ledger" do
+      residue_row(300_00, date: User::PayoutSchedule.next_scheduled_payout_end_date + 1)
+      stub_stripe_balance { 200_00 }
+
+      described_class.new.perform
+
+      expect(StripeTransferInternallyToCreator).to have_received(:transfer_funds_to_account)
+        .with(hash_including(amount_cents: usd_for(100_00)))
+    end
+
+    it "tops up when the difference is too small to change the USD amount" do
+      stub_stripe_balance { -99_99 }
+
+      described_class.new.perform
+
+      expect(StripeTransferInternallyToCreator).to have_received(:transfer_funds_to_account)
+        .with(hash_including(amount_cents: usd_for(100_00)))
+    end
+
+    it "sends nothing and takes no claim when the balance cannot be read, so a later run can retry" do
+      allow(Stripe::Balance).to receive(:retrieve).and_raise(Stripe::RateLimitError.new("slow down"))
+
+      described_class.new.perform
+
+      expect(StripeTransferInternallyToCreator).not_to have_received(:transfer_funds_to_account)
+      expect($redis.keys("#{dedupe_key}*")).to be_empty
+
+      stub_stripe_balance { -100_00 }
+      described_class.new.perform
+
+      expect(StripeTransferInternallyToCreator).to have_received(:transfer_funds_to_account).once
+    end
   end
 end

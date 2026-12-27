@@ -100,6 +100,28 @@ describe Settings::PasswordController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    it "lets a suspended user change their password and keeps the suspension" do
+      user.update!(user_risk_state: "suspended_for_tos_violation")
+      new_password = "#{user.password}-new"
+
+      put :update, params: { user: { password: user.password, new_password: } }
+
+      expect(response).to redirect_to(settings_password_path)
+      expect(flash[:notice]).to eq("You have successfully changed your password.")
+      expect(user.reload.valid_password?(new_password)).to be(true)
+      expect(user).to be_suspended
+    end
+
+    it "still requires the current password from a suspended user" do
+      original_password = user.password
+      user.update!(user_risk_state: "suspended_for_tos_violation")
+
+      put :update, params: { user: { password: "wrong", new_password: "#{user.password}-new" } }
+
+      expect(flash[:alert]).to eq("Incorrect password.")
+      expect(user.reload.valid_password?(original_password)).to be(true)
+    end
+
     it "invalidates the user's active sessions and keeps the current session active" do
       travel_to(DateTime.current) do
         expect do

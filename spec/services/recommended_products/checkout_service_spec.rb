@@ -274,6 +274,54 @@ describe RecommendedProducts::CheckoutService do
         expect(product_infos.map(&:product)).to eq([paid_product])
       end
 
+      context "when the seller ranks free products alongside paid ones" do
+        before do
+          Feature.activate_user(:checkout_free_product_ranking, seller)
+          seller.update!(recommend_free_products: true)
+        end
+
+        def row(cart_products: [cart_product], limit: 1)
+          described_class.fetch_for_cart(
+            purchaser:,
+            cart_product_ids: cart_products.map(&:id),
+            recommender_model_name:,
+            limit:,
+            prefer_paid_products: true
+          ).map(&:product)
+        end
+
+        it "keeps the co-purchase order" do
+          allow(RecommendedProductsService).to receive(:fetch).and_return(Link.in_order_of(:id, [free_product.id, paid_product.id]))
+
+          expect(row).to eq([free_product])
+          expect(row(limit: 2)).to eq([free_product, paid_product])
+        end
+
+        it "keeps the featured order when there are no co-purchases" do
+          free_product.update!(created_at: 1.minute.from_now)
+          index_model_records(Link)
+          allow(RecommendedProductsService).to receive(:fetch).and_return(Link.none)
+
+          expect(row).to eq([free_product])
+        end
+
+        it "keeps paid products first while the feature is off" do
+          Feature.deactivate_user(:checkout_free_product_ranking, seller)
+          allow(RecommendedProductsService).to receive(:fetch).and_return(Link.in_order_of(:id, [free_product.id, paid_product.id]))
+
+          expect(row).to eq([paid_product])
+        end
+
+        it "still holds back the free products of another seller in the cart" do
+          other_cart_product = create(:product, user: seller2)
+          other_free = create(:product, user: seller2, price_cents: 0)
+          index_model_records(Link)
+          allow(RecommendedProductsService).to receive(:fetch).and_return(Link.in_order_of(:id, [other_free.id, free_product.id, paid_product.id]))
+
+          expect(row(cart_products: [cart_product, other_cart_product], limit: 2)).to eq([free_product, paid_product])
+        end
+      end
+
       it "leaves the receipt recommendations in their co-purchase order" do
         allow(RecommendedProductsService).to receive(:fetch).and_return(Link.in_order_of(:id, [free_product.id, paid_product.id]))
 

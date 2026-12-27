@@ -411,6 +411,27 @@ describe UrlRedirectsController, inertia: true do
           end
         end
 
+        it "closes an included product once the bundle's installment plan fails" do
+          buyer = create(:user)
+          plan_purchase = create(:installment_plan_purchase, link: create(:product, :bundle, :with_installment_plan), purchaser: buyer)
+          plan_purchase.create_artifacts_and_send_receipt!
+          included = plan_purchase.product_purchases.first
+          file = create(:readable_document, link: included.link)
+          token = included.url_redirect.token
+          sign_in buyer
+
+          get :download_page, params: { id: token }
+          expect(response).to be_successful
+
+          plan_purchase.subscription.unsubscribe_and_fail!
+
+          get :download_page, params: { id: token }
+          expect(response).to redirect_to(url_redirect_membership_inactive_page_path(token))
+
+          post :send_to_kindle, params: { id: token, email: "reader@kindle.com", file_external_id: file.external_id }
+          expect(response).to have_http_status(:not_found)
+        end
+
         it "shows the original content when the purchase was made before the product became a bundle" do
           purchase.create_artifacts_and_send_receipt!
           purchase.update_columns(created_at: 1.year.ago)
@@ -3667,6 +3688,19 @@ describe UrlRedirectsController, inertia: true do
 
       expect(response).to redirect_to(url_redirect_check_purchaser_path(@token, next: "/r/#{@token}"))
       expect(flash[:alert]).to eq("This is your customer's purchase, so it can't be moved into your account.")
+    end
+
+    it "does not let the previous owner take back a purchase they transferred" do
+      new_owner = create(:user)
+      @url_redirect.purchase.update!(purchaser: new_owner, email: new_owner.email, library_transferred_at: Time.current.iso8601)
+
+      expect do
+        sign_in create(:user)
+        post :change_purchaser, params: { id: @token, next: "/r/#{@token}", email: new_owner.email }
+      end.not_to change { @url_redirect.purchase.reload.purchaser }
+
+      expect(response).to redirect_to(url_redirect_check_purchaser_path(@token, next: "/r/#{@token}"))
+      expect(flash[:alert]).to eq("This product was transferred to another account. Please log in to that account to use it.")
     end
 
     it "does not let the seller take a buyer's purchase that was made with the seller's email" do

@@ -47,7 +47,7 @@ class Subscription::UpdaterService
 
   def perform(inventory_locked: false)
     # Keep checkout and Manage under the same lock until the inventory callbacks run after commit.
-    if !inventory_locked && product.is_legacy_subscription? && !product.allow_parallel_purchases?
+    if !inventory_locked && (product.is_legacy_subscription? || restarting_call?) && !product.allow_parallel_purchases?
       inventory = Purchase::CreateService.inventory_lock_for(product)
       token = inventory.lock
       return { success: false, error_message: "Sorry, something went wrong. Please try again." } unless token
@@ -254,6 +254,7 @@ class Subscription::UpdaterService
           )
         if is_resubscribing
           check_restart_inventory! if subscription.deactivated? && product.is_legacy_subscription?
+          raise Subscription::UpdateFailed, "Your call time has been booked by someone else, so this plan can't be restarted." if original_call&.resold?
           subscription.resubscribe!
         end
 
@@ -683,11 +684,14 @@ class Subscription::UpdaterService
     end
 
     def charge_user!
+      subscription.record_listed_currency_presentment! if params[:charge_shown_in] == :listed_currency
       purchase_params = {
         browser_guid: gumroad_guid,
         perceived_price_cents: amount_owed,
         prorated_discount_price_cents:,
-        is_upgrade_purchase: upgrade?
+        is_upgrade_purchase: upgrade?,
+        # The manage page shows dollars. Checkout can show the buyer's currency.
+        charge_shown_in: params[:charge_shown_in] || :usd
       }
 
       unless use_existing_card?
@@ -828,6 +832,14 @@ class Subscription::UpdaterService
       product_full = product.max_purchase_count && product.sales_count_for_inventory.to_i + purchase.quantity > product.max_purchase_count
       version_full = purchase.variant_attributes.any? { |version| version.max_purchase_count && version.quantity_left < purchase.quantity }
       raise Subscription::UpdateFailed, "Sold out, please go back and pick another option." if product_full || version_full
+    end
+
+    def original_call
+      subscription.original_purchase&.call
+    end
+
+    def restarting_call?
+      original_call.present? && !subscription.alive?(include_pending_cancellation: false)
     end
 
     def restart_tiers

@@ -453,6 +453,29 @@ describe Purchase::LaterChargePresentmentService do
       )
     end
 
+    it "charges the listed amount on every account type, without the quote Stripe refuses for its own settlement currency" do
+      create_gbp_fixing
+      drift_renewal
+      allow(StripeFxQuote).to receive(:create).and_return(nil)
+      allow(Checkout::BuyerCurrencyEligibility).to receive(:usd_settling_merchant_account?).and_return(false)
+
+      [merchant_account, create(:merchant_account, user: seller), MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id)].each do |account|
+        result = service(merchant_account: account, amount_cents: 4400, charge: nil).perform
+
+        expect(result).to have_attributes(processor_currency: Currency::GBP, processor_amount_cents: 3500, stripe_fx_quote_id: nil)
+      end
+    end
+
+    it "does not send a listed price that Gumroad and Stripe count in different units" do
+      product.update_column(:price_currency_type, Currency::KRW)
+      create(:later_charge_presentment, owner: subscription, presentment_currency: Currency::KRW,
+                                        presentment_price_cents: 15_000, canonical_price_cents: 1100, effective_from: 1.day.ago)
+      renewal_purchase.update!(displayed_price_currency_type: Currency::KRW, displayed_price_cents: 15_000_00,
+                               rate_converted_to_usd: BigDecimal("1500"))
+
+      expect(service.perform).to be_nil
+    end
+
     it "falls back to canonical dollars when the renewal was not priced in the listed currency" do
       create_gbp_fixing
       drift_renewal(displayed_price_currency_type: Currency::USD)

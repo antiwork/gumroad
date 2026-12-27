@@ -329,6 +329,11 @@ class UrlRedirectsController < ApplicationController
       return redirect_to url_redirect_check_purchaser_path({ id: @url_redirect.token, next: params[:next].presence }.compact)
     end
 
+    if purchase.transferred_to_another_user?(logged_in_user)
+      flash[:alert] = TransferredPurchaseAccess::TRANSFERRED_PURCHASE_ALERT
+      return redirect_to url_redirect_check_purchaser_path({ id: @url_redirect.token, next: params[:next].presence }.compact)
+    end
+
     # A purchaser-only claim must not re-run charge validation: `financial_transaction_validation`
     # is registered on the `:successful` state and would reject a success row whose charge fields
     # are incomplete (older/migrated or imported purchases), turning the claim into a 500. Save with
@@ -372,7 +377,7 @@ class UrlRedirectsController < ApplicationController
     end
     return e404_json if @url_redirect.rental_expired?
     return e404_json if purchase&.is_test_purchase? && !test_purchase_viewer?
-    return e404_json if purchase&.subscription && !purchase.subscription.grant_access_to_product?
+    return e404_json if purchase && !purchase.subscription_grants_access?
     if purchase && user_signed_in? && purchase.purchaser.present? && logged_in_user != purchase.purchaser && !viewer_owns_subscription?(purchase) && !logged_in_user.is_team_member?
       return e404_json
     end
@@ -682,7 +687,7 @@ class UrlRedirectsController < ApplicationController
 
       return redirect_to url_redirect_expired_page_path(@url_redirect.token) if purchase && purchase.is_access_revoked
 
-      if purchase&.subscription && !purchase.subscription.grant_access_to_product?
+      if purchase && !purchase.subscription_grants_access?
         return redirect_to url_redirect_membership_inactive_page_path(@url_redirect.token)
       end
 

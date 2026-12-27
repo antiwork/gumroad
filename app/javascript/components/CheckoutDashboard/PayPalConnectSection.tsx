@@ -27,6 +27,7 @@ export type PayPalConnect = {
   paypal_disconnect_blocks_publishing: boolean;
   payout_setup_method: "bank_account" | "paypal_email";
   adult_content_paypal_block: AdultContentPayPalBlock | null;
+  needs_dispute_permission: boolean;
 };
 
 // Set when checkout hides PayPal on every product because the store is rated as adult content.
@@ -149,6 +150,14 @@ const PayPalConnectSection = ({
                 <CheckCircle pack="filled" className="size-5 text-success" />
               </InputGroup>
             </Fieldset>
+            {paypalConnect.needs_dispute_permission ? (
+              <Alert role="status" variant="info">
+                <strong>Optional: add download records to PayPal disputes.</strong> If a buyer disputes a sale, we can
+                show PayPal when they opened the download page and downloaded the files. You still handle the dispute in
+                PayPal. To turn this on, reconnect the same PayPal account and allow Gumroad to update disputes.{" "}
+                <a href={Routes.connect_paypal_path({ referer: Routes.checkout_form_path() })}>Reconnect PayPal</a>
+              </Alert>
+            ) : null}
             <p>
               <Button
                 color="paypal"

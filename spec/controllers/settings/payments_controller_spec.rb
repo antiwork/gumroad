@@ -2324,6 +2324,22 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         end
       end
 
+      describe "switching to PayPal would forfeit the existing balance" do
+        let(:params) { { payment_address: "paypal@example.com" } }
+        let(:service) { instance_double(UpdatePayoutMethod, process: { error: :confirm_balance_forfeit }) }
+
+        before do
+          allow(UpdatePayoutMethod).to receive(:new).and_return(service)
+        end
+
+        it "asks the seller to confirm the forfeit" do
+          put :update, params: params
+
+          expect(response).to redirect_to(settings_payments_path)
+          expect(session[:inertia_errors][:base]).to include("PayPal was not saved as your payout method. Click Update settings again to see the balance you would forfeit, then confirm.")
+        end
+      end
+
       describe "concurrent payout method change" do
         let(:params) { { card: { token: "tok_123" } } }
         let(:service) { instance_double(UpdatePayoutMethod, process: { error: :concurrent_payout_method_change }) }
@@ -3222,6 +3238,29 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           expect(seller.reload.check_merchant_account_is_linked).to be(true)
 
           expect(response).to redirect_to(checkout_form_path)
+        end
+      end
+
+      context "when active subscriptions use the connected PayPal account" do
+        let!(:connected) { create(:merchant_account_paypal, user: seller, charge_processor_merchant_id: "B66YJBBNCRW6L", charge_processor_verified_at: Time.current) }
+
+        before { allow_any_instance_of(User).to receive(:paypal_disconnect_allowed?).and_return(false) }
+
+        it "refuses to replace it with a different PayPal account" do
+          expect_any_instance_of(PaypalMerchantAccountManager).not_to receive(:update_merchant_account)
+
+          get :paypal_connect, params: paypal_params(paypal_merchant_reference: "A8RLJ7R5E389A")
+
+          expect(response).to redirect_to(checkout_form_path)
+          expect(flash[:alert]).to include("Your PayPal account was not changed.")
+          expect(seller.merchant_accounts.alive.paypal).to eq([connected])
+        end
+
+        it "lets the seller reconnect the same PayPal account" do
+          get :paypal_connect, params: paypal_params(paypal_merchant_reference: "B66YJBBNCRW6L")
+
+          expect(flash[:notice]).to eq("You have successfully connected your PayPal account with Gumroad.")
+          expect(seller.merchant_accounts.alive.paypal).to eq([connected])
         end
       end
 

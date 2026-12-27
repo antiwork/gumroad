@@ -365,6 +365,18 @@ describe PostsController, type: :controller, inertia: true do
           expect(installment_event.event_id).to be(post_view_event.id)
         end
 
+        it "records the post view when referrer and view_url arrive as nested params" do
+          user_agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_7_3) AppleWebKit/535.19 (KHTML, like Gecko) Chrome/18.0.1025.165 Safari/535.19"
+          @request.env["HTTP_USER_AGENT"] = user_agent
+          installment = create(:installment)
+          post :increment_post_views, params: { id: installment.external_id, referrer: { "$eq" => "direct" }, view_url: { "$eq" => "/l/portraits" } }
+
+          expect(response).to have_http_status(:ok)
+          post_view_event = Event.post_view.last
+          expect(post_view_event).to be_present
+          expect(post_view_event.view_url).to eq request.env["PATH_INFO"]
+        end
+
         it "does not increment page views for bots" do
           @request.env["HTTP_USER_AGENT"] = "EventMachine HttpClient"
           installment = create(:installment)

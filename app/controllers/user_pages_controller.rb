@@ -9,7 +9,7 @@
 #
 # - Rich text pages (written in the in-app editor) render server-side into a
 #   minimal branded document — sanitized markup only, no seller scripts, so no
-#   sandbox is needed.
+#   sandbox is needed. Embedded players load from the allowlisted providers.
 # - Custom HTML pages (pushed by an agent or the CLI) render exactly like the
 #   custom-HTML profile: a trusted wrapper page embedding the seller's HTML in
 #   a sandboxed, strictly-CSP'd iframe served from /<slug>/landing/embed.
@@ -70,6 +70,11 @@ class UserPagesController < ApplicationController
       "#{PROTOCOL}://#{request.host_with_port}/#{@page.slug}"
     end
 
+    def canonical_page_url
+      domain_url = seller_canonical_domain_url(@user)
+      domain_url ? "#{domain_url}/#{@page.slug}" : page_url
+    end
+
     # Same shape as the profile's allowlist (see
     # UsersController#profile_store_hostnames): only hosts this seller controls,
     # so the sandboxed HTML can never navigate the visitor's tab to arbitrary
@@ -83,7 +88,7 @@ class UserPagesController < ApplicationController
 
     def page_meta_head
       title = ERB::Util.h(@page.seo_title || @page.title.to_s)
-      canonical = ERB::Util.h(page_url)
+      canonical = ERB::Util.h(canonical_page_url)
       favicon_url = ERB::Util.h(@user.avatar_url)
       description_tags = if @page.seo_description.present?
         description = ERB::Util.h(@page.seo_description)
@@ -107,8 +112,8 @@ class UserPagesController < ApplicationController
     def page_article_structured_data_tag
       return "" unless @page.article_structured_data_enabled?
 
-      data = Pages::ArticleStructuredData.build(page: @page, seller: @user, url: page_url,
-                                                profile_url: "#{PROTOCOL}://#{request.host_with_port}/",
+      data = Pages::ArticleStructuredData.build(page: @page, seller: @user, url: canonical_page_url,
+                                                profile_url: "#{seller_canonical_domain_url(@user) || "#{PROTOCOL}://#{request.host_with_port}"}/",
                                                 image_url: page_share_card&.url)
       %(<script type="application/ld+json">#{ERB::Util.json_escape(data.to_json)}</script>)
     end
@@ -131,7 +136,8 @@ class UserPagesController < ApplicationController
     # from Pages::RichTextDocument, shared with the API's pull render.
     def rich_text_page_document
       profile_href = @is_user_custom_domain ? "/" : @user.profile_url
-      Pages::RichTextDocument.render(page: @page, seller_name: @user.name_or_username, profile_href:, head_extra: page_meta_head)
+      Pages::RichTextDocument.render(page: @page, seller_name: @user.name_or_username, profile_href:, head_extra: page_meta_head,
+                                     nonce: SecureHeaders.content_security_policy_script_nonce(request))
     end
 
     # Mirrors UsersController#profile_custom_html_wrapper_document, scoped to a

@@ -18,6 +18,7 @@ describe Checkout::FormPresenter do
             user: {
               display_offer_code_field: false,
               recommendation_type: User::RecommendationType::OWN_PRODUCTS,
+              recommend_free_products: nil,
               tipping_enabled: false,
               ach_payments_enabled: false,
               gifting_disabled: false,
@@ -41,6 +42,7 @@ describe Checkout::FormPresenter do
               paypal_disconnect_blocks_publishing: false,
               payout_setup_method: "paypal_email",
               adult_content_paypal_block: nil,
+              needs_dispute_permission: false,
             },
             connect_account_fee_info: {
               summary: "Your fees depend on how buyers find your product:",
@@ -60,6 +62,17 @@ describe Checkout::FormPresenter do
 
       it "returns a 0% Gumroad fee with no fee items" do
         expect(presenter.form_props[:connect_account_fee_info]).to eq(summary: "You pay a 0% Gumroad fee on all sales.", items: [])
+      end
+    end
+
+    context "when the seller can rank free products at checkout" do
+      before { Feature.activate_user(:checkout_free_product_ranking, seller) }
+
+      it "returns the saved choice, off by default" do
+        expect(presenter.form_props[:user][:recommend_free_products]).to eq(false)
+
+        seller.update!(recommend_free_products: true)
+        expect(presenter.form_props[:user][:recommend_free_products]).to eq(true)
       end
     end
 
@@ -311,6 +324,49 @@ describe Checkout::FormPresenter do
 
             expect(owner_presenter.form_props[:paypal_connect][:paypal_disconnect_removes_payout_rail]).to eq(false)
           end
+        end
+      end
+
+      describe "needs_dispute_permission" do
+        let(:read_scope) { "https://uri.paypal.com/services/disputes/read-seller" }
+        let(:scopes) { [read_scope] }
+        let(:partner_client_id) { PAYPAL_PARTNER_CLIENT_ID }
+        let(:paypal_details) { { "oauth_integrations" => [{ "oauth_third_party" => [{ "partner_client_id" => partner_client_id, "scopes" => scopes }] }] } }
+        let(:needs_dispute_permission) { owner_presenter.form_props[:paypal_connect][:needs_dispute_permission] }
+
+        before do
+          create(:user_compliance_info, user: seller)
+          create(:merchant_account_paypal, user: seller, charge_processor_merchant_id: "B66YJBBNCRW6L", charge_processor_verified_at: Time.current)
+          allow_any_instance_of(PaypalPartnerRestCredentials).to receive(:auth_token).and_return("Bearer token")
+          allow_any_instance_of(PaypalIntegrationRestApi).to receive(:get_merchant_account_by_merchant_id).and_return(double(parsed_response: paypal_details))
+          Feature.activate(:submit_paypal_dispute_evidence)
+        end
+
+        it "is true when the grant only reads disputes" do
+          expect(needs_dispute_permission).to eq(true)
+        end
+
+        it "is false while dispute evidence is off" do
+          Feature.deactivate(:submit_paypal_dispute_evidence)
+          expect(needs_dispute_permission).to eq(false)
+        end
+
+        context "when the grant can update disputes" do
+          let(:scopes) { [read_scope, "https://uri.paypal.com/services/disputes/update-seller"] }
+
+          it { expect(needs_dispute_permission).to eq(false) }
+        end
+
+        context "when the only grant belongs to another partner" do
+          let(:partner_client_id) { "another-partner" }
+
+          it { expect(needs_dispute_permission).to eq(false) }
+        end
+
+        context "when PayPal returns an error body" do
+          let(:paypal_details) { { "name" => "INTERNAL_SERVER_ERROR" } }
+
+          it { expect(needs_dispute_permission).to eq(false) }
         end
       end
 

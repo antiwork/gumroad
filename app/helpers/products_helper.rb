@@ -84,6 +84,8 @@ module ProductsHelper
 
   def create_product_page_view(user_id:, referrer:, was_product_recommended:, view_url:, id: SecureRandom.uuid)
     geo = GeoIp.lookup(request.remote_ip)
+    referrer = nil unless referrer.is_a?(String)
+    view_url = nil unless view_url.is_a?(String)
     referrer = referrer.encode(Encoding.find("ASCII"), invalid: :replace, undef: :replace, replace: "")[0..190] if referrer.present?
     referrer_domain = was_product_recommended ? REFERRER_DOMAIN_FOR_GUMROAD_RECOMMENDED_PRODUCTS : Referrer.extract_domain(referrer)
     data = {

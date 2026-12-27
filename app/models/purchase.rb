@@ -124,6 +124,8 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :withdrawal_consent_version
   # What a non-USD PayPal capture charged, in that currency; see Purchase::PaypalChargeCurrencySnapshot.
   attr_json_data_accessor :paypal_charge_currency_amounts
+  # When a buyer gave this purchase to another account from their Library; see `transferred_to_another_user?`.
+  attr_json_data_accessor :library_transferred_at
 
   CAN_CONTACT_REASON_BUYER_UNSUBSCRIBE = "buyer_unsubscribe"
   CAN_CONTACT_REASON_SPAM_REPORT = "spam_report"
@@ -405,7 +407,7 @@ class Purchase < ApplicationRecord
     validates f.to_sym, presence: true, on: :update,
                         if: -> { !is_applying_plan_change && is_updated_original_subscription_purchase && (link.is_physical || link.require_shipping?) && !is_recurring_subscription_charge && !is_preorder_charge? }
   end
-  validates :call, presence: true, if: -> { link.native_type == Link::NATIVE_TYPE_CALL }
+  validates :call, presence: true, if: -> { link.native_type == Link::NATIVE_TYPE_CALL && !is_recurring_subscription_charge }
   validates_inclusion_of :recommender_model_name, in: RecommendedProductsService::MODELS, allow_nil: true
   validates :purchaser, presence: true, if: -> { is_gift_receiver_purchase && gift&.is_recipient_hidden? }
   validates :custom_fee_per_thousand, allow_nil: true, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 1000 }
@@ -712,7 +714,7 @@ class Purchase < ApplicationRecord
                 :discount_code, :purchaser_plugins, :is_automatic_charge, :sales_tax_country_code_election, :business_vat_id,
                 :save_shipping_address, :flow_of_funds, :prorated_discount_price_cents,
                 :original_variant_attributes, :original_price, :is_updated_original_subscription_purchase,
-                :is_applying_plan_change, :setup_intent, :charge_intent, :setup_future_charges, :skip_preparing_for_charge,
+                :is_applying_plan_change, :charge_shown_in, :setup_intent, :charge_intent, :setup_future_charges, :skip_preparing_for_charge,
                 :installment_plan, :authenticated_offer_code_buyer, :ip_location_inherited,
                 :submitted_pre_discount_price_cents, :once_per_cart_discount_allocation, :offer_code_cart_quantity,
                 :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase,
@@ -3187,7 +3189,19 @@ class Purchase < ApplicationRecord
   end
 
   def has_active_subscription?
-    subscription.alive?(include_pending_cancellation: false)
+    access_subscription.alive?(include_pending_cancellation: false)
+  end
+
+  # A bundle's included products have no subscription of their own: they follow the bundle's.
+  def access_subscription
+    is_bundle_product_purchase? ? bundle_purchase&.subscription : subscription
+  end
+
+  def subscription_grants_access?
+    return true if access_subscription.nil? || access_subscription.grant_access_to_product?
+
+    # Deleting the bundle cancels a plan that is paid in full but not ended yet.
+    is_bundle_product_purchase? && access_subscription.charges_completed?
   end
 
   def has_downloadable_pdf?
@@ -3257,6 +3271,13 @@ class Purchase < ApplicationRecord
     return false unless user.present? && link.user == user && !is_test_purchase?
 
     purchaser_id.present? || !email.to_s.casecmp?(user.email.to_s)
+  end
+
+  # The previous owner of a transferred purchase still knows its ID and typed the new owner's email. The pages that
+  # accept those two as proof of ownership (claim, receipt, invoice) have to ask for the new owner's session instead.
+  # Without a purchaser the email decides again, so support can move the purchase on to someone without an account.
+  def transferred_to_another_user?(user)
+    library_transferred_at.present? && purchaser_id.present? && purchaser_id != user&.id
   end
 
   # Public: Return json information about this purchase for the mobile api.
@@ -5542,7 +5563,7 @@ class Purchase < ApplicationRecord
     # Processor args for an off-session purchase whose buyer-currency price was fixed earlier.
     # UPI renewals require their stored INR terms; other rails retain the canonical-USD fallback.
     def later_charge_presentment_processor_args(off_session:)
-      return {} unless off_session
+      return {} unless off_session || charge_shown_in == :listed_currency
 
       upi_autopay = credit_card&.recurring_upi?
       indian_card_mandate_currency = if !upi_autopay && subscription&.india_card_mandate_reliability_enabled? &&
@@ -5556,6 +5577,8 @@ class Purchase < ApplicationRecord
       elsif indian_card_mandate_currency.present?
         indian_card_mandate_currency
       end
+      return {} if charge_shown_in == :usd && required_currency.blank?
+
       if upi_autopay
         if Feature.inactive?(Checkout::PaymentMethodResolver::UPI_RECURRING_SERVICING_FEATURE)
           defer_upi_recurring_renewal!("servicing flag inactive")

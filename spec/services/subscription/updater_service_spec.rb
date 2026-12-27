@@ -3904,7 +3904,7 @@ describe Subscription::UpdaterService, :vcr do
         allow(service).to receive(:success_message).and_return("Your membership has been updated.")
         allow(subscription).to receive(:credit_card_to_charge).and_return(nil)
         expect(subscription).to receive(:charge!).with(
-          override_params: hash_including(perceived_price_cents: 12_34, is_upgrade_purchase: true),
+          override_params: hash_including(perceived_price_cents: 12_34, is_upgrade_purchase: true, charge_shown_in: :usd),
           from_failed_charge_email: nil,
           off_session: true,
           authenticated_offer_code_buyer: logged_in_user,

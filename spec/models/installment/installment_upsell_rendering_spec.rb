@@ -19,6 +19,11 @@ describe Installment do
       expect(query).to include("accepted_offer_id" => upsell.external_id, "product" => product.unique_permalink, "option" => variant.external_id)
     end
 
+    it "puts the price under the name, where it leaves a long name the width of a phone" do
+      expect(card.at_css(".product-info .product-byline").text).to eq("$12")
+      expect(card.at_css(".product-price")).to be_nil
+    end
+
     context "with a fixed discount" do
       let(:offer_code) { create(:offer_code, user: seller, products: [product], amount_cents: 200) }
 

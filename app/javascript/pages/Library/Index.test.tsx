@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import * as React from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ResponseError } from "$app/utils/request";
+
 import { DomainSettingsProvider } from "$app/components/DomainSettings";
 import { LoggedInUserProvider } from "$app/components/LoggedInUser";
 import { showAlert } from "$app/components/server-components/Alert";
@@ -12,6 +14,8 @@ import { UserAgentProvider } from "$app/components/UserAgent";
 import LibraryPage, { Result, SearchParams } from "./Index";
 
 const mocks = vi.hoisted(() => ({
+  cancelLibraryTransfer: vi.fn(),
+  createLibraryTransfer: vi.fn(),
   getArchiveStatus: vi.fn(),
   getDownloadFiles: vi.fn(),
   routerGet: vi.fn(),
@@ -27,6 +31,8 @@ vi.mock("@inertiajs/react", () => ({
 }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 vi.mock("$app/data/library", () => ({
+  cancelLibraryTransfer: mocks.cancelLibraryTransfer,
+  createLibraryTransfer: mocks.createLibraryTransfer,
   deletePurchasedProduct: vi.fn(),
   getLibraryDownloadFiles: mocks.getDownloadFiles,
   setPurchaseArchived: vi.fn(),
@@ -88,6 +94,8 @@ const defaultProps = (): {
   unarchived_count: number;
   bulk_download?: { max_purchases: number } | null;
   search: SearchParams;
+  can_transfer: boolean;
+  pending_transfer: { to_email: string; product_name: string | null } | null;
   purchase_analytics: Record<string, unknown>;
   receipt_purchases: {
     id: string;
@@ -110,6 +118,8 @@ const defaultProps = (): {
   archived_count: 2,
   unarchived_count: 6,
   search: defaultSearch(),
+  can_transfer: false,
+  pending_transfer: null,
   purchase_analytics: {},
   receipt_purchases: [],
 });
@@ -649,6 +659,167 @@ describe("receipt alert", () => {
       "Your purchase was successful! We sent a receipt to buyer@example.com.",
       "success",
     );
+  });
+});
+
+describe("transfers", () => {
+  beforeEach(() => {
+    mocks.createLibraryTransfer.mockReset().mockResolvedValue(undefined);
+    mocks.cancelLibraryTransfer.mockReset().mockResolvedValue(undefined);
+    vi.mocked(showAlert).mockClear();
+  });
+
+  const transferProps = () => ({ ...defaultProps(), can_transfer: true });
+
+  const openMenu = () => {
+    const trigger = screen.getAllByRole("button", { name: "Open product action menu" })[0];
+    if (!trigger) throw new Error("expected a product card menu");
+    fireEvent.click(trigger);
+    return trigger;
+  };
+  const menuItems = () => screen.getAllByRole("menuitem").map((item) => item.textContent);
+
+  const openModal = () => {
+    const trigger = openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Transfer" }));
+    return trigger;
+  };
+  const emailField = () => screen.getByLabelText("Recipient's email");
+  const submit = (email: string) => {
+    fireEvent.change(emailField(), { target: { value: email } });
+    fireEvent.click(screen.getByRole("button", { name: "Send transfer" }));
+  };
+
+  it("offers Transfer between Archive and Remove only when the buyer can transfer", () => {
+    renderPage();
+    openMenu();
+    expect(menuItems()).toEqual(["Archive", "Remove from library"]);
+    cleanup();
+
+    renderPage(transferProps());
+    openMenu();
+    expect(menuItems()).toEqual(["Archive", "Transfer", "Remove from library"]);
+  });
+
+  it("shows only Transfer on Subscriptions cards, and no menu on billing-only rows", () => {
+    const props = transferProps();
+    props.search.subscriptions_only = true;
+    const subscription = { status_label: "Renews soon", manage_label: "Manage membership", manage_url: null };
+    props.results = [result("p1", "Alpha"), result("subscription:s1", "Beta")].map((card) => ({
+      ...card,
+      purchase: { ...card.purchase, subscription },
+    }));
+    renderPage(props);
+
+    expect(screen.getAllByRole("button", { name: "Open product action menu" })).toHaveLength(1);
+    openMenu();
+    expect(menuItems()).toEqual(["Transfer"]);
+  });
+
+  it("sends one product, then closes the modal and reloads", async () => {
+    renderPage(transferProps());
+    openModal();
+    submit("friend@example.com");
+
+    await waitFor(() => expect(mocks.routerReload).toHaveBeenCalledTimes(1));
+    expect(mocks.createLibraryTransfer).toHaveBeenCalledWith({ to_email: "friend@example.com", purchase_id: "p1" });
+    expect(showAlert).toHaveBeenCalledWith(
+      "Transfer sent. We emailed friend@example.com a link to accept it.",
+      "success",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("sends the whole Library", async () => {
+    renderPage(transferProps());
+    openModal();
+    fireEvent.click(screen.getByLabelText("Everything in my Library"));
+    submit("friend@example.com");
+
+    await waitFor(() =>
+      expect(mocks.createLibraryTransfer).toHaveBeenCalledWith({ to_email: "friend@example.com", everything: true }),
+    );
+  });
+
+  it("disables sending while the request runs", async () => {
+    let finish = () => {};
+    mocks.createLibraryTransfer.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    renderPage(transferProps());
+    openModal();
+    submit("friend@example.com");
+
+    expect(screen.getByRole("button", { name: "Sending..." }).hasAttribute("disabled")).toBe(true);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    finish();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps the modal open with the server's reason when a product can't move", async () => {
+    mocks.createLibraryTransfer.mockRejectedValue(new ResponseError("This product can't be transferred."));
+    renderPage(transferProps());
+    openModal();
+    submit("friend@example.com");
+
+    const error = await screen.findByRole("alert");
+    expect(error.textContent).toBe("This product can't be transferred.");
+    expect(emailField().getAttribute("aria-describedby")).toBe(error.id);
+    expect(screen.getByRole("button", { name: "Send transfer" }).hasAttribute("disabled")).toBe(false);
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(mocks.routerReload).not.toHaveBeenCalled();
+  });
+
+  it("focuses the email field, and returns focus to the card's menu on close", async () => {
+    renderPage(transferProps());
+    const trigger = openModal();
+    // Outlast the closing menu, which restores focus in a timeout.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(document.activeElement).toBe(emailField());
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("says a new transfer replaces the pending one", () => {
+    renderPage({ ...transferProps(), pending_transfer: { to_email: "old@example.com", product_name: "Beta" } });
+    openModal();
+
+    expect(screen.getByText("This replaces your pending transfer to old@example.com.")).toBeTruthy();
+  });
+
+  it("shows the pending transfer in an empty Library and cancels it", async () => {
+    renderPage({
+      ...transferProps(),
+      results: [],
+      archived_count: 0,
+      unarchived_count: 0,
+      pending_transfer: { to_email: "friend@example.com", product_name: null },
+    });
+    expect(
+      screen.getByText(/Your transfer of everything in your Library to friend@example.com is waiting/u),
+    ).toBeTruthy();
+
+    const button = screen.getByRole("button", { name: "Cancel transfer" });
+    fireEvent.click(button);
+    expect(button.hasAttribute("disabled")).toBe(true);
+
+    await waitFor(() => expect(mocks.routerReload).toHaveBeenCalledTimes(1));
+    expect(mocks.cancelLibraryTransfer).toHaveBeenCalledTimes(1);
+    expect(showAlert).toHaveBeenCalledWith("Transfer cancelled.", "success");
+  });
+
+  it("names the product in the pending transfer and lets a failed cancel be retried", async () => {
+    mocks.cancelLibraryTransfer.mockRejectedValue(new ResponseError());
+    renderPage({ ...transferProps(), pending_transfer: { to_email: "friend@example.com", product_name: "Beta" } });
+    expect(screen.getByText(/Your transfer of Beta to friend@example.com is waiting/u)).toBeTruthy();
+
+    const button = screen.getByRole("button", { name: "Cancel transfer" });
+    fireEvent.click(button);
+
+    await waitFor(() => expect(showAlert).toHaveBeenCalledWith("Something went wrong.", "error"));
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(mocks.routerReload).not.toHaveBeenCalled();
   });
 });
 

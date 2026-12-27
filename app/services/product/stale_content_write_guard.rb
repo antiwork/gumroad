@@ -179,7 +179,7 @@ class Product::StaleContentWriteGuard
       file = embedded[params[:id]]
       next false unless file
 
-      current = file.slice(:url, :folder_id, :position, :isbn, :description, :pdf_stamp_enabled, :hide_kindle_and_read_buttons)
+      current = file.slice(:url, :folder_id, :position, :isbn, :description, :pdf_stamp_enabled, :hide_kindle_and_read_buttons, :copy_word_limit, :print_limit)
       current.merge!(display_name: file.name_displayable, stream_only: file.stream_only?)
       next true if current.any? { |key, value| params.key?(key) && params[key].to_s != value.to_s }
       thumbnail_id = params.dig(:thumbnail, :signed_id)

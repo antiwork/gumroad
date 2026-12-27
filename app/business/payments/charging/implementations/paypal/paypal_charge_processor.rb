@@ -803,7 +803,9 @@ class PaypalChargeProcessor
       raise ChargeProcessorInvalidRequestError, "PayPal capture belongs to another invoice"
     end
     verify_order_unit!(unit, expected)
-    if capture["status"].casecmp?("COMPLETED") && !platform_fee_matches?(capture.dig("seller_receivable_breakdown", "platform_fees"), expected)
+    breakdown = capture["seller_receivable_breakdown"]
+    if capture["status"].casecmp?("COMPLETED") &&
+        !platform_fee_matches?(breakdown&.dig("platform_fees"), expected) && !platform_fee_capped?(breakdown, expected)
       raise ChargeProcessorInvalidRequestError, "PayPal order platform fee does not match the purchase being charged"
     end
   rescue ChargeProcessorError
@@ -833,10 +835,37 @@ class PaypalChargeProcessor
     return true if fees.blank? && BigDecimal(expected[:fee].to_s).zero?
 
     fee = Array(fees).first
-    payee = fee&.fetch("payee", nil)
-    partner = payee.present? && ((PAYPAL_PARTNER_ID.present? && payee["merchant_id"] == PAYPAL_PARTNER_ID) ||
+    Array(fees).one? && paid_to_partner?(fee) && money_matches?(fee["amount"], expected[:fee], expected[:currency])
+  end
+
+  # PayPal takes its own fee first. On a low-priced sale, what remains can be less than the platform
+  # fee we asked for: PayPal then pays us all of the remainder and the seller nets zero. That sale is
+  # paid in full, so it must not be refunded. Any other shortfall is still a mismatch.
+  def platform_fee_capped?(breakdown, expected)
+    return false if breakdown.blank? || expected[:fee].nil?
+
+    fees = Array(breakdown["platform_fees"])
+    return false unless fees.one? && paid_to_partner?(fees.first)
+
+    received = money_value(fees.first["amount"], expected[:currency])
+    paypal_fee = money_value(breakdown["paypal_fee"], expected[:currency])
+    return false if received.nil? || paypal_fee.nil?
+
+    received.positive? && received < BigDecimal(expected[:fee].to_s) &&
+      received == BigDecimal(expected[:total].to_s) - paypal_fee &&
+      money_matches?(breakdown["net_amount"], 0, expected[:currency])
+  end
+
+  def paid_to_partner?(fee)
+    payee = fee["payee"]
+    payee.present? && ((PAYPAL_PARTNER_ID.present? && payee["merchant_id"] == PAYPAL_PARTNER_ID) ||
       (PAYPAL_PARTNER_EMAIL.present? && PAYPAL_PARTNER_EMAIL.casecmp?(payee["email_address"].to_s)))
-    Array(fees).one? && partner && money_matches?(fee["amount"], expected[:fee], expected[:currency])
+  end
+
+  def money_value(amount, currency)
+    return unless amount.present? && amount["currency_code"].to_s.casecmp?(currency.to_s)
+
+    BigDecimal(amount["value"].to_s, exception: false)
   end
 
   def money_matches?(amount, expected_value, currency)

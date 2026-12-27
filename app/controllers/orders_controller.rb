@@ -62,14 +62,7 @@ class OrdersController < ApplicationController
     # The ConfirmationToken is deliberately absent from permitted_order_params: only this endpoint
     # accepts it, so #create requests can never carry one. It is merged here so purchase creation
     # can record the client-confirm lane in the purchase's payment-flow analytics row.
-    order_params = build_order_params.merge(
-      confirmation_token: params[:confirmation_token].presence,
-      payment_element_mount_currency: params[:payment_element_mount_currency].presence,
-      # The signed method list this checkout page mounted its Element with. Same reason as the
-      # ConfirmationToken above for keeping it out of permitted_order_params: only this endpoint
-      # accepts it. Verified (not trusted) in Order::PreparePaymentIntentService.
-      payment_method_list_token: params[:payment_method_list_token].presence,
-    )
+    order_params = build_order_params.merge(confirmation_token: params[:confirmation_token].presence)
     prepare_params = order_params.merge(
       # Surcharge calculation signs the amount that mounted the direct-listed Payment Element.
       # Keep this prepare-only so it can prove consent without becoming a purchase attribute.
@@ -539,6 +532,8 @@ class OrdersController < ApplicationController
         :billing_agreement_id, :paypal_order_id, :stripe_payment_method_id, :stripe_customer_id, :stripe_setup_intent_id,
         :braintree_transient_customer_store_key, :braintree_device_data, :use_existing_card, :paymentToken,
         :url_parameters, :is_gift, :giftee_email, :giftee_id, :gift_note, :hide_gifter, :referrer, :buyer_currency_quote,
+        # A membership listed in the buyer's own currency pays through #create, so both endpoints need these.
+        :payment_element_mount_currency, :payment_method_list_token,
         # The browser reports a client-side tokenization/setup failure (e.g. a failed 3DS on the
         # setup-intent lane) as a hash; permitting it as a scalar silently dropped it and every
         # such failure surfaced as the generic CREDIT_CARD_NOT_PROVIDED decline copy.
