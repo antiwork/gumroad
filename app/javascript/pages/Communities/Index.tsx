@@ -517,7 +517,7 @@ function CommunitiesIndex() {
 
   return (
     <CommunityViewContext.Provider value={contextValue}>
-      <div className="flex h-screen flex-col">
+      <div className="flex h-screen flex-col supports-[height:100dvh]:h-dvh">
         <GoBackHeader />
 
         {communities.length === 0 ? (

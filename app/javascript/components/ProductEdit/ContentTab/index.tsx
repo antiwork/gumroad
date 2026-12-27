@@ -968,7 +968,7 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
         disabled={fileInputHeld}
         onChange={(e) => uploadFileInput(e.target)}
       />
-      <div className="h-screen sm:h-full md:flex md:flex-col">
+      <div className="max-sm:min-h-screen sm:h-full md:flex md:flex-col">
         {fileActionResult ? (
           <div className="p-4 md:px-8">
             <Alert role="status" variant={fileActionResult.status}>

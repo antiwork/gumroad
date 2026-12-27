@@ -124,7 +124,7 @@ export const ChatMessage = ({
       />
       <div className="relative flex w-full flex-col gap-0.5">
         {isEditing ? null : (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:flex-wrap max-sm:gap-y-0">
             <span className="font-bold">{message.user.name}</span>
             {message.user.is_seller ? (
               <span className="rounded-sm border px-1 py-0.25 text-[10px] font-bold tracking-wider uppercase dark:text-gray">
@@ -298,7 +298,7 @@ const MessageEditor = ({ content: initialContent, isSaving, onCancel, onSave }: 
       <Textarea
         ref={textareaRef}
         placeholder="Edit message"
-        className="max-h-[300px] min-h-[80px] w-full resize-none overflow-y-auto border-none p-2 pb-14 text-sm outline-hidden"
+        className="max-h-[300px] min-h-[80px] w-full resize-none overflow-y-auto border-none p-2 pb-14 text-base outline-hidden sm:text-sm"
         value={editedContent}
         onChange={(e) => {
           setEditedContent(e.target.value);

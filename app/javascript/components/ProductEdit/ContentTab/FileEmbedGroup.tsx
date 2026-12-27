@@ -185,6 +185,8 @@ const FileEmbedGroupNodeView = ({
                     ),
                   },
                 ]}
+                // On phones, stays on the folder's own line: at the end of an open folder it looks like the last file's.
+                className="max-sm:bottom-0 max-sm:row-[2/3]"
               />
             ) : null}
             <RowContent onClick={() => setExpanded(!expanded)} contentEditable={false}>
@@ -275,7 +277,7 @@ const FileEmbedGroupNodeView = ({
             <RowDetails
               role="group"
               data-child-area
-              className={classNames({ hidden: !expanded }, editor.isEditable && "pl-6")}
+              className={classNames({ hidden: !expanded }, editor.isEditable && "sm:pl-6")}
             >
               {hasStreamable ? (
                 <NodeViewContent id={uid} />

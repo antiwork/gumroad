@@ -155,7 +155,7 @@ const VersionEditor = ({
     <Row role="listitem">
       <RowContent>
         <ReorderingHandle />
-        <LayersAlt pack="filled" className="size-5" />
+        <LayersAlt pack="filled" className="size-5 max-sm:shrink-0" />
         <h3>{version.name || "Untitled"}</h3>
       </RowContent>
       <RowActions>
