@@ -11,6 +11,8 @@
     const indicators = carousel.querySelectorAll('[data-carousel-indicator]');
     let currentSlide = 0;
     let autoplayInterval;
+    let touched = false;
+    let touchStart = null;
 
     function showSlide(index) {
       slides.style.transform = `translateX(-${index * 100}%)`;
@@ -35,6 +37,7 @@
     }
 
     function startAutoplay() {
+      if (touched) return;
       autoplayInterval = setInterval(nextSlide, 5000);
     }
 
@@ -62,6 +65,23 @@
         startAutoplay();
       });
     });
+
+    // Someone who touches a slide is reading it, so it must not move on by itself again.
+    carousel.addEventListener('touchstart', (event) => {
+      touched = true;
+      stopAutoplay();
+      touchStart = event.touches.length === 1 ? event.touches[0] : null;
+    }, { passive: true });
+
+    carousel.addEventListener('touchend', (event) => {
+      if (!touchStart) return;
+      const deltaX = event.changedTouches[0].clientX - touchStart.clientX;
+      const deltaY = event.changedTouches[0].clientY - touchStart.clientY;
+      touchStart = null;
+      if (Math.abs(deltaX) < 40 || Math.abs(deltaX) < Math.abs(deltaY)) return;
+      if (deltaX < 0) nextSlide();
+      else previousSlide();
+    }, { passive: true });
 
     showSlide(currentSlide);
     startAutoplay();

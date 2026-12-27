@@ -162,14 +162,46 @@
   <div data-html-block><iframe width="560" height="315" src="https://www.youtube.com/embed/KIUqBOR1tuQ" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></div>
   <p>Go to <a href="https://support.google.com/analytics/answer/12966437" target="_blank">this Google help doc</a> and follow the steps to create a conversion action in your Google Analytics account. </p>
   <p>Create a new snippet, set the “Location” to “Receipt”, choose the product you’re advertising, and paste this script into the Snippets code box:</p>
-  <pre>&lt;script async src="https://www.googletagmanager.com/gtag/js?id=YOUR_CONVERSION_ID"&gt;&lt;/script&gt; &lt;script&gt; window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'YOUR_CONVERSION_ID'); &lt;/script&gt; &lt;script&gt; gtag('event', 'conversion', { 'send_to': 'YOUR_CONVERSION_ID/YOUR_CONVERSION_LABEL', 'value': $VALUE, 'currency': '$CURRENCY', 'transaction_id': '$ORDER', }); &lt;/script&gt; </pre>
+  <pre>&lt;script async src="https://www.googletagmanager.com/gtag/js?id=YOUR_CONVERSION_ID"&gt;&lt;/script&gt;
+&lt;script&gt;
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'YOUR_CONVERSION_ID');
+&lt;/script&gt;
+&lt;script&gt;
+  gtag('event', 'conversion', {
+    'send_to': 'YOUR_CONVERSION_ID/YOUR_CONVERSION_LABEL',
+    'value': $VALUE,
+    'currency': '$CURRENCY',
+    'transaction_id': '$ORDER',
+  });
+&lt;/script&gt;</pre>
   <p><b>Note:</b> Replace YOUR_CONVERSION_ID and YOUR_CONVERSION_LABEL with your actual values. YOUR_CONVERSION_ID <b>must</b> be prefixed with "AW-" for conversion events to work correctly.</p>
   <p>All Gumroad snippets run from <a href="https://gumroad-analytics.com/" target="_blank" rel="noopener noreferrer">https://gumroad-analytics.com</a> rather than <a href="https://gumroad.com/" target="_blank" rel="noopener noreferrer">https://gumroad.com</a>, so if you're using the new web-based Google Tag Assistant for testing rather than the legacy Chrome extension, you'll miss any Google Tag events triggered by Gumroad snippets unless you're listening to events on <a href="https://gumroad-analytics.com/" target="_blank" rel="noopener noreferrer">https://gumroad-analytics.com</a>.</p>
   <p>If you want a custom conversion event to show up in both Google Analytics and Google Ads, you should set it up in Google Analytics (see <a href="https://support.google.com/analytics/answer/12966437" target="_blank">here</a>) and then link it to Google Ads (see <a href="https://support.google.com/analytics/answer/10632359?hl=en" target="_blank">here</a>).</p>
   <h3 id="Twitter-nU6Nz">𝕏 / Twitter</h3>
   <p>After creating a campaign, go to  "Events Manager" and get the id from "Universal Website Tag". If it doesn't appear, you can click "Add event source" to create it.</p>
   <p>In your Gumroad <a href="https://gumroad.com/settings/third_party_analytics">Third-party analytics settings</a>, click on 'Add snippet', set location to 'Receipt', and add the following code in the Code area (with your specific Pixel ID and Event ID):</p>
-  <pre>&lt;!-- Twitter conversion tracking base code --&gt; &lt;script&gt; !function(e,t,n,s,u,a){e.twq||(s=e.twq=function(){s.exe?s.exe.apply(s,arguments):s.queue.push(arguments); },s.version='1.1',s.queue=[],u=t.createElement(n),u.async=!0,u.src='https://static.ads-twitter.com/uwt.js', a=t.getElementsByTagName(n)[0],a.parentNode.insertBefore(u,a))}(window,document,'script'); twq('config','REPLACE_WITH_YOUR_TWITTER_PIXEL_ID'); // Twitter Pixel ID &lt;/script&gt; &lt;!-- End Twitter conversion tracking base code --&gt; &lt;!-- Twitter conversion tracking event code --&gt; &lt;script type="text/javascript"&gt; // Insert Twitter Event ID twq('event', 'REPLACE_WITH_YOUR_EVENT_ID', { value: $VALUE, currency: '$CURRENCY', conversion_id: '$ORDER' }); &lt;/script&gt; &lt;!-- End Twitter conversion tracking event code --&gt; </pre>
+  <pre>&lt;!-- Twitter conversion tracking base code --&gt;
+&lt;script&gt;
+  !function(e,t,n,s,u,a){e.twq||(s=e.twq=function(){s.exe?s.exe.apply(s,arguments):s.queue.push(arguments);
+  },s.version='1.1',s.queue=[],u=t.createElement(n),u.async=!0,u.src='https://static.ads-twitter.com/uwt.js',
+  a=t.getElementsByTagName(n)[0],a.parentNode.insertBefore(u,a))}(window,document,'script');
+  twq('config','REPLACE_WITH_YOUR_TWITTER_PIXEL_ID'); // Twitter Pixel ID
+&lt;/script&gt;
+&lt;!-- End Twitter conversion tracking base code --&gt;
+
+&lt;!-- Twitter conversion tracking event code --&gt;
+&lt;script type="text/javascript"&gt;
+  // Insert Twitter Event ID
+  twq('event', 'REPLACE_WITH_YOUR_EVENT_ID', {
+    value: $VALUE,
+    currency: '$CURRENCY',
+    conversion_id: '$ORDER'
+  });
+&lt;/script&gt;
+&lt;!-- End Twitter conversion tracking event code --&gt;</pre>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/63b8fd5cd0b6de7e3be2a86c/file-dAnYDRZjYu.png" %></figure>
   <p>You can learn more about Twitter Conversion tracking <a href=”https://business.twitter.com/en/help/campaign-measurement-and-analytics/conversion-tracking-for-websites.html” target=”_blank”>here</a>.</p>
 </div>
