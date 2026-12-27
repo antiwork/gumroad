@@ -116,6 +116,29 @@ describe Credit, "concurrent Capital withholdings without a provable sale" do
     User.where(id: admin.id).delete_all if admin
   end
 
+  it "creates one credit when two deliveries of a returned repayment race" do
+    admin = create(:admin_user)
+    stub_const("GUMROAD_ADMIN_ID", admin.id)
+    Credit.create_for_manual_paydown_on_stripe_loan!(amount_cents: -780, merchant_account: @merchant_account, stripe_loan_paydown_id: "cptxn_repayment")
+    event = capital_event(reason: "requested_by_user", description: "Return")
+    event["data"]["object"]["type"] = "reversal"
+    event["data"]["object"]["details"]["reversed_transaction"] = "cptxn_repayment"
+    allow(Stripe::BalanceTransaction).to receive(:list) do
+      double(auto_paging_each: [double(source: nil, net: 780, description: "Paydown reversal of manual payment")].each)
+    end
+
+    deliver_concurrently(pause_after_sql: "INSERT INTO `credits`", lock_table: "merchant_accounts", event:)
+
+    credit = @seller.credits.where("json_data->'$.stripe_loan_paydown_id' = ?", financing_id).sole
+    expect(BalanceTransaction.where(credit_id: credit.id).count).to eq(1)
+    expect(Balance.where(user: @seller).sum(:amount_cents)).to eq(0)
+    expect(Balance.where(user: @seller).sum(:holding_amount_cents)).to eq(0)
+  ensure
+    Comment.where(commentable: @seller).delete_all
+    Credit.where(user: @seller).update_all(crediting_user_id: nil)
+    User.where(id: admin.id).delete_all if admin
+  end
+
   it "creates one transaction when two retries of a saved credit race" do
     Credit.create!(user: @seller, merchant_account: @merchant_account, amount_cents: -780, stripe_loan_paydown_id: financing_id,
                    stripe_loan_paydown_reason: "automatic_withholding", stripe_loan_paydown_deducted_at: 1.day.ago.to_i,

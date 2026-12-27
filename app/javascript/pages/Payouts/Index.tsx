@@ -238,7 +238,11 @@ const Period = ({
         {payoutPeriodData.loan_repayment_cents !== 0 ? (
           <CardContent>
             <h4 className="grow font-bold">Loan repayments</h4>
-            <div>{formatNegativeDollarAmount(payoutPeriodData.loan_repayment_cents)}</div>
+            <div>
+              {payoutPeriodData.loan_repayment_cents > 0
+                ? formatDollarAmount(payoutPeriodData.loan_repayment_cents)
+                : formatNegativeDollarAmount(payoutPeriodData.loan_repayment_cents)}
+            </div>
           </CardContent>
         ) : null}
         {payoutPeriodData.affiliate_fees_cents !== 0 ? (

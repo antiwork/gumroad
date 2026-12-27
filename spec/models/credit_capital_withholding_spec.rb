@@ -488,5 +488,14 @@ describe Credit, "Capital withholdings without a provable sale" do
 
       expect(reported_loan_repayment_cents).to eq([-2780, 0])
     end
+
+    it "reports a returned repayment with the loan repayments, not with the credits" do
+      stub_const("GUMROAD_ADMIN_ID", create(:admin_user).id)
+      Credit.create_for_manual_paydown_on_stripe_loan!(amount_cents: -2000, merchant_account:, stripe_loan_paydown_id: "cptxn_manual_repayment")
+      Credit.create_for_returned_capital_repayment!(amount_cents: 500, merchant_account:, stripe_loan_paydown_id: "cptxn_return",
+                                                    returned_paydown_id: "cptxn_manual_repayment", returned_at: Time.current.to_i)
+
+      expect(reported_loan_repayment_cents).to eq([-1500, 0])
+    end
   end
 end
