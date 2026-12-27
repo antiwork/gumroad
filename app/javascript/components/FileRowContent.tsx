@@ -64,5 +64,5 @@ const FILE_KIND_ICONS: [React.ComponentType<BoxIconProps>, string[]][] = [
 export const FileKindIcon = ({ extension, className }: { extension: string | null; className?: string }) => {
   const match = extension && FILE_KIND_ICONS.find(([, exts]) => exts.includes(extension));
   const Component = match ? match[0] : FileDetail;
-  return <Component pack="filled" className={classNames("type-icon size-5", className)} />;
+  return <Component pack="filled" className={classNames("type-icon size-5 max-sm:shrink-0", className)} />;
 };

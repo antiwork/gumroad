@@ -224,7 +224,7 @@ const TierEditor = ({
     <Row role="listitem">
       <RowContent>
         <ReorderingHandle />
-        <LayersAlt pack="filled" className="size-5" />
+        <LayersAlt pack="filled" className="size-5 max-sm:shrink-0" />
         <div>
           <h3>{tier.name || "Untitled"}</h3>
           {tier.active_subscribers_count ? (

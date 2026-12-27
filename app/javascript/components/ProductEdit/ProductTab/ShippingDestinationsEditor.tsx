@@ -147,6 +147,7 @@ const ShippingExclusionRow = ({
             id={`${uid}-excluded-country`}
             aria-label="Excluded country"
             className="flex-1"
+            wrapperClassName="max-sm:flex-1"
             value={countryCode}
             onChange={(evt) => onChange(evt.target.value)}
           >
@@ -165,7 +166,7 @@ const ShippingExclusionRow = ({
               </option>
             ))}
           </Select>
-          <WithTooltip position="bottom" tip="Remove">
+          <WithTooltip position="bottom" tip="Remove" className="max-sm:shrink-0">
             <Button color="danger" size="icon" outline onClick={onRemove} aria-label="Remove excluded country">
               <Trash className="size-5" />
             </Button>
@@ -205,6 +206,7 @@ const ShippingDestinationRow = ({
             id={`${uid}-country`}
             aria-label="Country"
             className="flex-1"
+            wrapperClassName="max-sm:flex-1"
             value={shippingDestination.country_code}
             onChange={(evt) => updateDestination({ country_code: evt.target.value })}
           >
@@ -219,7 +221,7 @@ const ShippingDestinationRow = ({
               );
             })}
           </Select>
-          <WithTooltip position="bottom" tip="Remove">
+          <WithTooltip position="bottom" tip="Remove" className="max-sm:shrink-0">
             <Button color="danger" size="icon" outline onClick={onRemove} aria-label="Remove shipping destination">
               <Trash className="size-5" />
             </Button>

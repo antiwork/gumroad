@@ -148,9 +148,14 @@ const WorkflowRow = ({
   onDelete: () => void;
 }) => {
   const header = (
-    <div className="flex items-center">
-      <h3 style={{ marginRight: "auto" }}>{workflow.name}</h3>
-      <div style={{ display: "flex", gap: "var(--spacer-4)", alignItems: "center" }}>
+    <div className="flex items-center max-sm:flex-wrap max-sm:gap-x-4 max-sm:gap-y-2">
+      <h3 className="max-sm:grow max-sm:basis-24" style={{ marginRight: "auto" }}>
+        {workflow.name}
+      </h3>
+      <div
+        className="max-sm:ml-auto max-sm:shrink-0"
+        style={{ display: "flex", gap: "var(--spacer-4)", alignItems: "center" }}
+      >
         {workflow.published ? <small className="block">Published</small> : <small className="block">Unpublished</small>}
         <div className="flex flex-wrap gap-2">
           <Button asChild size="icon">

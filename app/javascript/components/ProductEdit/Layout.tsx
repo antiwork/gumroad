@@ -286,7 +286,7 @@ export const Layout = ({
       <Button color="primary" className="min-h-11 py-2" disabled={isBusy} onClick={() => void save()}>
         <span>
           {saving ? "Saving" : "Save"}
-          <span className={product.is_published ? undefined : "@max-4xl:sr-only"}> changes</span>
+          <span className={product.is_published ? "@max-xs:sr-only" : "@max-4xl:sr-only"}> changes</span>
           {saving ? "..." : null}
         </span>
       </Button>

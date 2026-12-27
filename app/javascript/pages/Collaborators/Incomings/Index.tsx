@@ -45,7 +45,7 @@ const IncomingCollaboratorsTableRow = ({
           alt={`Avatar of ${incomingCollaborator.seller_name || "Collaborator"}`}
         />
         <div>
-          <span className="whitespace-nowrap">{incomingCollaborator.seller_name || "Collaborator"}</span>
+          <span className="sm:whitespace-nowrap">{incomingCollaborator.seller_name || "Collaborator"}</span>
           <small className="line-clamp-1 block">{incomingCollaborator.seller_email}</small>
         </div>
       </div>
