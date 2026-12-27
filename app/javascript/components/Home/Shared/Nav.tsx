@@ -202,7 +202,7 @@ export const HomeNav = () => {
 
       {mobileMenuOpen ? (
         <div
-          className="override fixed top-20 right-0 left-0 z-50 flex flex-col justify-between border-b border-black bg-black dark:border-white/35"
+          className="override fixed top-20 right-0 left-0 z-50 flex max-h-[calc(100%-5rem)] flex-col justify-between overflow-y-auto overscroll-contain border-b border-black bg-black dark:border-white/35"
           id="mobile-menu"
         >
           <div className="flex flex-col items-center justify-center lg:flex-row lg:gap-1 lg:px-6">

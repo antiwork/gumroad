@@ -22,7 +22,7 @@
       <div class="text-xl md:text-2xl"><%== subtitle %></div>
     <% end %>
     <% if local_assigns[:title].present? %>
-      <h1 class="text-5xl font-medium md:text-6xl md:leading-[0.9] lg:text-8xl"><%== title %></h1>
+      <h1 class="text-[min(3rem,14vw)] leading-none font-medium md:text-6xl md:leading-[0.9] lg:text-8xl"><%== title %></h1>
     <% end %>
     <% if local_assigns[:description].present? %>
       <div class="text-xl md:text-2xl"><%== description %></div>
