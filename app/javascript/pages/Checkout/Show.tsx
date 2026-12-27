@@ -110,6 +110,8 @@ type CheckoutIndexPageProps = {
   // A /checkout?cart_id= link to this cart, for the in-app browser notice's "Copy link". Null while
   // the cart has no saved line yet (a guest's first render, before the first cart save).
   cart_share_url?: string | null;
+  // True when a payment that left the site to confirm (a bank redirect) came back failed.
+  payment_failed?: boolean;
   recommended_products?: CardProduct[]; // InertiaRails.optional prop, loaded after determining screen size
   recommendations_above_payment_form?: boolean;
   // Optional because partial reloads can omit a prop that full renders always include.
@@ -290,6 +292,7 @@ const CheckoutIndexPage = () => {
     // (100% enabled in production since 2025-08; see gumroad-private#1208).
     requireEmailTypoAcknowledgment: true,
     checkoutPayment: checkout_payment,
+    paymentFailed: props.payment_failed ?? false,
   });
   const [state, dispatch] = reducer;
   const isGift = !!state.gift;
@@ -945,7 +948,7 @@ const CheckoutIndexPage = () => {
       }
       assertResponseError(e);
       showAlert("Sorry, something went wrong. Please try again.", "error");
-      dispatch({ type: "cancel" });
+      dispatch({ type: "cancel", paymentFailed: true });
     }
   }
   React.useEffect(() => void pay(), [state.status]);
@@ -1221,7 +1224,12 @@ const CheckoutIndexPage = () => {
         ) ? (
           <TemporaryLibrary results={results} canBuyerSignUp={canBuyerSignUp} />
         ) : (
-          <Receipt results={results} discoverUrl={discover_url} canBuyerSignUp={canBuyerSignUp} />
+          <Receipt
+            results={results}
+            discoverUrl={discover_url}
+            canBuyerSignUp={canBuyerSignUp}
+            shareUrl={props.cart_share_url ?? arrivalUrl}
+          />
         )
       ) : (
         <CheckoutThemeProvider

@@ -237,6 +237,21 @@ class AutoTopUpNegativeDestinationBalancesJob
         return { entry:, verdict: :escalate, reason: "a top-up for this account and amount is already in flight" }
       end
 
+      # A negative row does not prove Stripe is short: Stripe can collect a negative Connect
+      # balance from the platform itself and leave the row behind. Once the hole is closed, the
+      # account should hold the rest of its unpaid ledger, so send only what it lacks of that.
+      currency = entry[:merchant_account].currency
+      begin
+        stripe_cents = destination_balance_cents(entry[:merchant_account])
+      rescue Stripe::StripeError => e
+        return { entry:, verdict: :error, reason: "could not read the destination Stripe balance, nothing sent (#{e.class}: #{e.message})" }
+      end
+      short_cents = whole_ledger_cents - current_total_cents - stripe_cents
+      # Compared in whole USD cents, so a difference too small to change the transfer does not hold it.
+      if short_cents <= 0 || usd_topup_cents_for(short_cents, currency).to_i < usd_topup_cents_for(to_transfer_cents, currency).to_i
+        return { entry:, verdict: :escalate, reason: "Stripe already covers this hole in part or in full: it holds #{stripe_cents} #{currency} cents and is short #{[short_cents, 0].max} of the #{to_transfer_cents} the ledger shows, so nothing was sent — the ledger row may be stale" }
+      end
+
       request_key = "#{transfer_key}:request"
       saved_request = $redis.get(request_key)
       if saved_request
@@ -352,6 +367,12 @@ class AutoTopUpNegativeDestinationBalancesJob
       { entry:, verdict: :error, reason: "#{e.class}: #{e.message}" }
     ensure
       $redis.eval(LOCK_RELEASE_SCRIPT, keys: [lock_key], argv: [lock_token]) if lock_token
+    end
+
+    # Available plus pending, raw: a negative pending amount is money on its way out.
+    def destination_balance_cents(merchant_account)
+      balance = Stripe::Balance.retrieve({}, { stripe_account: merchant_account.charge_processor_merchant_id })
+      [*balance.available, *balance.pending].sum { |entry| entry.currency == merchant_account.currency ? entry.amount : 0 }
     end
 
     def confirm_destination_funding(transfer, request)

@@ -654,3 +654,26 @@ it("offers a saved PDF a View link to the reader, and no other file one", async 
     rendered.unmount();
   }
 });
+
+it("offers copy and print limits only on a view-only PDF, and only when the feature is on", async () => {
+  const viewOnly: FileEntry = { ...documentFile, is_pdf: true, stream_only: true };
+  const openDrawer = async (file: FileEntry, enabled: boolean) => {
+    Object.assign(context, { pdfReaderControlsEnabled: enabled });
+    context.filesById = new Map([[FILE_ID, file]]);
+    render(<FileEmbedEditor config={{ filesById: context.filesById }} />);
+    await act(() => Promise.resolve());
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  };
+
+  await openDrawer(viewOnly, true);
+  expect(screen.getByLabelText("Words buyers can copy at a time")).toBeTruthy();
+  expect(screen.getByLabelText("Printing")).toBeTruthy();
+  cleanup();
+
+  await openDrawer({ ...viewOnly, stream_only: false }, true);
+  expect(screen.queryByLabelText("Printing")).toBeNull();
+  cleanup();
+
+  await openDrawer(viewOnly, false);
+  expect(screen.queryByLabelText("Printing")).toBeNull();
+});

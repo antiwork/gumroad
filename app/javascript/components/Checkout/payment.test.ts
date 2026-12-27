@@ -247,6 +247,7 @@ const state = (overrides: Partial<State> = {}): State => ({
   resumeSubmitAfterCheckoutPayment: false,
   validationFailedCount: 0,
   awaitingBuyerConfirmation: false,
+  paymentFailedCount: 0,
   status: { type: "input", errors: new Set() },
   recaptchaKey: null,
   recaptchaScoreBased: false,
@@ -390,6 +391,18 @@ describe("pay label while a confirmation holds the submit open", () => {
   it("is cleared by cancel, so a later charge cannot inherit the label", () => {
     const waiting = reduceCheckoutState(charging, { type: "set-awaiting-buyer-confirmation", awaiting: true });
     expect(reduceCheckoutState(waiting, { type: "cancel" }).awaitingBuyerConfirmation).toBe(false);
+  });
+});
+
+describe("paymentFailedCount", () => {
+  it("counts failed payments and ignores a plain cancel", () => {
+    const cancelled = reduceCheckoutState(state({}), { type: "cancel" });
+    expect(cancelled.paymentFailedCount).toBe(0);
+
+    const failed = reduceCheckoutState(cancelled, { type: "cancel", paymentFailed: true });
+    expect(failed.paymentFailedCount).toBe(1);
+    expect(reduceCheckoutState(failed, { type: "cancel" }).paymentFailedCount).toBe(1);
+    expect(reduceCheckoutState(failed, { type: "cancel", paymentFailed: true }).paymentFailedCount).toBe(2);
   });
 });
 
