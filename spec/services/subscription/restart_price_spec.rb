@@ -329,4 +329,91 @@ describe Subscription::UpdaterService do
       expect(subscription.original_purchase.variant_attributes).to contain_exactly(original)
     end
   end
+
+  context "when checkout shows a purchasing power parity price" do
+    let(:card) { create(:indian_stripe_credit_card, card_country: "ID") }
+    let(:price) { 400 }
+    let(:local_card_message) { /you must use a card issued in the country you are in/ }
+
+    before do
+      product.user.update!(purchasing_power_parity_enabled: true)
+      PurchasingPowerParityService.new.set_factor("ID", 0.4)
+      subscription.original_purchase.purchase_offer_code_discount.destroy!
+      subscription.original_purchase.update_columns(offer_code_id: nil, displayed_price_cents: 1000, price_cents: 1000, ip_country: "United States")
+      subscription.reload
+      params.merge!(variants: [original.external_id], purchasing_power_parity_country: "Indonesia")
+    end
+
+    def expect_refusal(message)
+      expect(subscription).not_to receive(:charge!)
+
+      expect(service.perform).to include(success: false, error_message: message)
+      expect(subscription.reload).not_to be_alive
+      expect(subscription.original_purchase.displayed_price_cents).to eq(1000)
+      expect(subscription.original_purchase).not_to be_is_purchasing_power_parity_discounted
+    end
+
+    it "charges the discounted price and keeps it for renewals" do
+      expect_reviewed_charge(versions: [original])
+
+      expect(service.perform).to include(success: true)
+      expect(subscription.reload).to be_alive
+      expect(subscription.current_subscription_price_cents).to eq(400)
+      expect(subscription.original_purchase).to be_is_purchasing_power_parity_discounted
+      expect(subscription.original_purchase.purchasing_power_parity_info.factor).to eq(0.4)
+      expect(subscription.original_purchase.ip_country).to eq("United States")
+    end
+
+    it "replaces the member's old discount code with the regional price" do
+      code = product.offer_codes.sole
+      subscription.original_purchase.update_columns(offer_code_id: code.id, displayed_price_cents: 800, price_cents: 800)
+      subscription.original_purchase.create_purchase_offer_code_discount!(offer_code: code, offer_code_amount: 20, offer_code_is_percent: true, pre_discount_minimum_price_cents: 1000)
+      params[:clear_discount] = true
+      expect_reviewed_charge(versions: [original])
+
+      expect(service.perform).to include(success: true)
+      expect(subscription.reload.original_purchase.offer_code).to be_nil
+      expect(subscription.current_subscription_price_cents).to eq(400)
+    end
+
+    context "with a card from another country" do
+      let(:card) { create(:indian_stripe_credit_card, card_country: "US") }
+
+      it "refuses the restart before charging" do
+        expect_refusal(local_card_message)
+      end
+
+      it "restarts when the seller turned off the card country check" do
+        product.user.update!(purchasing_power_parity_payment_verification_disabled: true)
+        expect_reviewed_charge(versions: [original])
+
+        expect(service.perform).to include(success: true)
+      end
+    end
+
+    it "uses the buyer's current country, not the one on the first purchase" do
+      subscription.original_purchase.update_columns(ip_country: "Indonesia")
+      params[:purchasing_power_parity_country] = "United States"
+
+      expect_refusal(/price just changed/)
+    end
+
+    it "refuses a price lower than the regional price" do
+      params.merge!(perceived_price_cents: 100, perceived_upgrade_price_cents: 100)
+
+      expect_refusal(/price just changed/)
+    end
+
+    it "refuses the regional price when the seller doesn't offer it" do
+      product.user.update!(purchasing_power_parity_enabled: false)
+
+      expect_refusal(/price just changed/)
+    end
+
+    it "refuses the regional price when checkout did not ask for it" do
+      params.delete(:purchasing_power_parity_country)
+
+      expect_refusal(/price just changed/)
+    end
+  end
 end

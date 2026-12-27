@@ -116,6 +116,18 @@ describe Bundles::ShareController, inertia: true do
       expect(bundle.reload.exclude_from_search?).to eq(false)
     end
 
+    it "asks the seller to try again, and saves nothing, when the profile row stays held" do
+      seller.seller_profile.save!
+      allow_any_instance_of(User).to receive(:lock_profile_row!).and_raise(ActiveRecord::LockWaitTimeout)
+
+      put :update, params: { bundle_id: bundle.external_id, section_ids: [profile_section2.external_id], taxonomy_id: taxonomy.id }
+
+      expect(response).to redirect_to(edit_bundle_share_path(bundle.external_id))
+      expect(flash[:alert]).to eq(User::PROFILE_SECTIONS_BUSY_MESSAGE)
+      expect(bundle.reload.taxonomy_id).to be_nil
+      expect(profile_section2.reload.shown_products).to be_empty
+    end
+
     context "when unpublishing" do
       it "unpublishes and redirects to content page" do
         expect do

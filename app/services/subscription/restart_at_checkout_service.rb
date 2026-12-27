@@ -63,7 +63,15 @@ class Subscription::RestartAtCheckoutService
         submitted_pre_discount_price_cents: params[:submitted_pre_discount_price_cents],
         once_per_cart_discount_allocation: params[:once_per_cart_discount_allocation],
         charge_shown_in:,
+        purchasing_power_parity_country:,
       }.compact
+    end
+
+    # The checkout's current location, set by the server. The flag only says which price the buyer was shown.
+    def purchasing_power_parity_country
+      return unless ActiveModel::Type::Boolean.new.cast(params.dig(:purchase, :is_purchasing_power_parity_discounted))
+
+      params.dig(:purchase, :ip_country).presence
     end
 
     def charge_shown_in

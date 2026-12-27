@@ -846,9 +846,9 @@ class LinksController < ApplicationController
         error_message = @product.errors.full_messages.first || e.message
       end
       return render json: { error_message: }, status: :unprocessable_entity
-    rescue ActiveRecord::LockWaitTimeout => e
-      # The transaction never committed, so nothing was written: another save of
-      # this product held `@product.lock!` past `innodb_lock_wait_timeout`. The
+    rescue ActiveRecord::LockWaitTimeout, User::ProfileSectionsLockTimeout => e
+      # The transaction never committed, so nothing was written: another request
+      # held the product's row, or the seller's profile row, past the bound. The
       # catch-all below tells the client to refresh, which is the one thing that
       # cannot work here — the reload queues behind the same lock.
       report_editor_save_lock_contention(e)
@@ -1704,8 +1704,8 @@ class LinksController < ApplicationController
       )
     end
 
-    # Bounds `innodb_lock_wait_timeout` around the product row lock, the save's only wait
-    # on a row a concurrent save holds. Lifted as soon as the lock resolves: the setting
+    # Bounds `innodb_lock_wait_timeout` around the product row lock. The profile row has its
+    # own bound in `Link#show_in_sections!`. Lifted as soon as the lock resolves: the setting
     # stays on the pooled connection, and a wider bound would fail unrelated writes at it.
     def with_editor_save_lock_wait_bound
       connection = ActiveRecord::Base.connection

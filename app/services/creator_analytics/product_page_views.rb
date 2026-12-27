@@ -1,6 +1,12 @@
 # frozen_string_literal: true
 
 class CreatorAnalytics::ProductPageViews
+  # Page views fill hundreds of shards, and old months are read from disk. One search over years
+  # of them holds most search threads of every node, and other searches wait. So search a year of
+  # months at a time, on few shards of a node at once.
+  MONTHS_PER_SEARCH = 12
+  MAX_CONCURRENT_SHARD_REQUESTS = 3
+
   def initialize(user:, products:, dates:, interval: "day")
     # Interval validation and the hourly range bound mirror CreatorAnalytics::Sales
     # so both halves of the analytics dashboard obey the same policy.
@@ -52,7 +58,8 @@ class CreatorAnalytics::ProductPageViews
         bucket["key"]["country"].presence,
         bucket["key"]["state"].presence,
       ]
-      result[key] = bucket["doc_count"]
+      # Each search covers some of the months, so the same place can come back more than once.
+      result[key] = (result[key] || 0) + bucket["doc_count"]
     end
   end
 
@@ -94,25 +101,38 @@ class CreatorAnalytics::ProductPageViews
     end
 
     def paginate(sources:)
-      after_key = nil
-      body = build_body(sources)
       buckets = []
-      pages = 0
-      loop do
-        # Out of budget means the walk cannot finish inside this request; stop rather than let
-        # Rack::Timeout SIGTERM the worker mid-page with the buckets half-converted.
-        raise CreatorAnalytics::Pagination::BudgetExceeded if CreatorAnalytics::Pagination.exhausted?(pages:)
+      full_pages = 0
+      ProductPageView.index_names_for_dates(@dates.first, @dates.last).each_slice(MONTHS_PER_SEARCH) do |indices|
+        body = build_body(sources)
+        loop do
+          # Out of budget means the walk cannot finish inside this request; stop rather than let
+          # Rack::Timeout SIGTERM the worker mid-page with the buckets half-converted.
+          raise CreatorAnalytics::Pagination::BudgetExceeded if CreatorAnalytics::Pagination.exhausted?(pages: full_pages)
 
-        body[:aggs][:composite_agg][:composite][:after] = after_key if after_key
-        response_agg = ProductPageView.search(body).aggregations.composite_agg
-        buckets += response_agg.buckets
-        pages += 1
-        break if response_agg.buckets.size < ES_MAX_BUCKET_SIZE
-        after_key = response_agg["after_key"]
+          # Nil when none of these months has an index yet.
+          response_agg = search(body, indices).aggregations.composite_agg
+          break if response_agg.nil?
+
+          buckets.concat(response_agg.buckets)
+          break if response_agg.buckets.size < ES_MAX_BUCKET_SIZE
+
+          full_pages += 1
+          body[:aggs][:composite_agg][:composite][:after] = response_agg["after_key"]
+        end
       end
       buckets
     rescue Elasticsearch::Transport::Transport::Errors::NotFound
       []
+    end
+
+    def search(body, indices)
+      ProductPageView.search(
+        body,
+        index: indices.join(","),
+        ignore_unavailable: true,
+        max_concurrent_shard_requests: MAX_CONCURRENT_SHARD_REQUESTS
+      )
     end
 
     def build_body(sources)
