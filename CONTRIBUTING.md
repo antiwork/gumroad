@@ -48,7 +48,7 @@ Explain the reasoning behind your changes, not just the change itself. Describe 
 - **Must**: Include a video for every PR. For user-facing changes, show before/after with light/dark mode and mobile/desktop. For non-user-facing changes, record a short walkthrough of the relevant existing functionality to demonstrate understanding and confirm nothing broke. Exception: PRs that only touch documentation or agent skill files need no video — the diff is the reviewable artifact.
 - Include updates to any tests, especially end-to-end tests!
 - Boot the branch locally and include QA steps with local-app evidence; preview deploys are optional. Exception: PRs that only touch documentation or agent skill files have nothing to boot — the diff is the QA evidence.
-- End the PR checklist at QA. After merge, open a growth issue for a seller or buyer feature only if no existing issue covers it.
+- End the PR checklist at QA. Open no issue to announce a feature: after the merge, gumclaw puts its posts and emails on the content calendar.
 - **Verification marker**: one `Verification: verified @ <head-sha> (ran: <command or flow>; saw: <what it printed or showed>)` line in the description, pinned to the head commit, so evidence gathered at one commit cannot vouch for the next. Docs- and agent-skill-only diffs write `Verification: exempt (<reason>) @ <head-sha>` instead. `.github/workflows/verification-readiness.yml` surfaces it as the `verification/ready` check (`bin/verification-marker-check`): after a push it is pending while the marker names an earlier commit of the same pull request, and red once `ci/green` passes without an update; the standard is `.agents/skills/verify-pr`.
 
 ### PR description structure
