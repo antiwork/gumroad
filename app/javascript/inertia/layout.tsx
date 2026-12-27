@@ -67,8 +67,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               id="inertia-shell"
               className={
                 loggedInUser?.headerNav
-                  ? "flex h-dvh flex-col lg:[--dashboard-header-height:7rem]"
-                  : "flex h-dvh flex-col lg:flex-row"
+                  ? "flex h-screen flex-col supports-[height:100dvh]:h-dvh lg:[--dashboard-header-height:7rem]"
+                  : "flex h-screen flex-col supports-[height:100dvh]:h-dvh lg:flex-row"
               }
             >
               {logged_in_user && !is_mobile_app_web_view ? <Nav title="Dashboard" /> : null}

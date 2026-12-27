@@ -87,9 +87,9 @@ const MobileHeaderRows: React.FC<HeaderRowElementsProps> = ({
   navElementWithFooter,
 }) => (
   <>
-    <div className="flex w-full items-center justify-between">
+    <div className="flex w-full items-center justify-between gap-4">
       {logoLink}
-      <div className="flex items-center gap-4">
+      <div className="flex shrink-0 items-center gap-4">
         {avatarElement}
         {cartButton}
       </div>
@@ -141,7 +141,7 @@ export const Layout: React.FC<{
   const userActionButtons = <UserActionButtons />;
 
   const logoLink = (
-    <a href={Routes.discover_url({ host: discoverDomain })} className="shrink-0" aria-label="Gumroad">
+    <a href={Routes.discover_url({ host: discoverDomain })} className="lg:shrink-0" aria-label="Gumroad">
       <Logo className="h-auto w-[245px]" />
     </a>
   );
@@ -152,7 +152,7 @@ export const Layout: React.FC<{
   );
   const cartButton = <CartNavigationButton className="link-button shrink-0" />;
   const avatarElement = currentSeller ? (
-    <a href={Routes.dashboard_url({ host: appDomain })} aria-label="Dashboard" className="shrink-0">
+    <a href={Routes.dashboard_url({ host: appDomain })} aria-label="Dashboard" className="-m-3 shrink-0 p-3">
       <Avatar src={currentSeller.avatarUrl} />
     </a>
   ) : null;

@@ -22,6 +22,10 @@ type Props = {
   isPlaying?: boolean;
 };
 
+// The icons are 20px. Below sm the padding makes each one a 44px target, and the toolbar takes a line of its own so that
+// the seek bar still gets a useful width.
+const toolbarButtonClassName = "shrink-0 cursor-pointer p-3 all-unset sm:-m-1 sm:p-1";
+
 export const AudioPlayer = (props: Props) => {
   const userAgentInfo = useUserAgentInfo();
   const [isPlaying, setIsPlaying] = React.useState(false);
@@ -118,7 +122,7 @@ export const AudioPlayer = (props: Props) => {
   });
 
   return (
-    <div className="flex items-center justify-center gap-3">
+    <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 sm:flex-nowrap sm:gap-3">
       <audio
         src={props.src}
         ref={ref}
@@ -133,15 +137,18 @@ export const AudioPlayer = (props: Props) => {
         <p className="text-[0.875rem] leading-[1.3]">This file couldn't be played.</p>
       ) : isLoaded ? (
         <>
-          <div role="toolbar" className="flex items-center gap-2 text-[1.25rem]">
+          <div
+            role="toolbar"
+            className="flex basis-full items-center justify-center text-[1.25rem] sm:basis-auto sm:gap-2"
+          >
             {isPlaying ? (
-              <button type="button" className="cursor-pointer all-unset" onClick={pauseAudio} aria-label="Pause">
+              <button type="button" className={toolbarButtonClassName} onClick={pauseAudio} aria-label="Pause">
                 <PauseCircle className="size-5" />
               </button>
             ) : (
               <button
                 type="button"
-                className="cursor-pointer all-unset"
+                className={toolbarButtonClassName}
                 onClick={() => {
                   props.onPlayRequest?.();
                   playAudio();
@@ -151,14 +158,14 @@ export const AudioPlayer = (props: Props) => {
                 <PlayCircle className="size-5" />
               </button>
             )}
-            <button type="button" className="cursor-pointer all-unset" onClick={rewind15} aria-label="Rewind15">
+            <button type="button" className={toolbarButtonClassName} onClick={rewind15} aria-label="Rewind15">
               <RotateCcw10 className="size-5" />
             </button>
-            <button type="button" className="cursor-pointer all-unset" onClick={skip30} aria-label="Skip30">
+            <button type="button" className={toolbarButtonClassName} onClick={skip30} aria-label="Skip30">
               <RotateCw10 className="size-5" />
             </button>
           </div>
-          <time aria-label="Progress" className="text-[0.875rem] leading-[1.3] tabular-nums">
+          <time aria-label="Progress" className="shrink-0 text-[0.875rem] leading-[1.3] whitespace-nowrap tabular-nums">
             {formattedTime(progress)}
           </time>
           <Range
@@ -172,7 +179,10 @@ export const AudioPlayer = (props: Props) => {
             progress={(progress * 100) / duration}
             className="grow"
           />
-          <time aria-label="Remaining" className="text-[0.875rem] leading-[1.3] tabular-nums">
+          <time
+            aria-label="Remaining"
+            className="shrink-0 text-[0.875rem] leading-[1.3] whitespace-nowrap tabular-nums"
+          >
             {formattedTime(duration - progress)}
           </time>
         </>

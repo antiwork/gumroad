@@ -5,6 +5,7 @@ import * as React from "react";
 import { addPurchaseToLibrary } from "$app/data/account";
 import { deletePurchasedProduct } from "$app/data/library";
 import { signupAndAddPurchaseToLibrary } from "$app/data/open_in_app";
+import { classNames } from "$app/utils/classNames";
 import { asyncVoid } from "$app/utils/promise";
 import { assertResponseError, RateLimitError, request, ResponseError } from "$app/utils/request";
 
@@ -290,8 +291,13 @@ export const Layout = ({
           <div
             className={`flex min-h-18 min-w-0 flex-1 items-center justify-between gap-2 py-3 pr-4 ${loggedInUser ? "pl-4" : "pl-8"}`}
           >
-            <h1 className="line-clamp-2 hidden! min-w-0 flex-1 text-2xl sm:block!">{purchase?.product_name}</h1>
-            {headerActions ? <div className="flex shrink-0 items-center gap-2">{headerActions}</div> : null}
+            {/* On a phone the buttons take the room of the name; a page without buttons still says what it is about. */}
+            <h1 className={classNames("line-clamp-2 min-w-0 flex-1 text-2xl sm:block!", headerActions && "hidden!")}>
+              {purchase?.product_name}
+            </h1>
+            {headerActions ? (
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:flex-nowrap">{headerActions}</div>
+            ) : null}
           </div>
         </header>
       )}

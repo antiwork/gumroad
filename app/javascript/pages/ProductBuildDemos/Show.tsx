@@ -18,7 +18,7 @@ const Show = () => {
   const canFullscreen = useCanFullscreen();
 
   return (
-    <div className="scoped-tailwind-preflight flex h-dvh flex-col bg-black">
+    <div className="scoped-tailwind-preflight flex h-screen flex-col bg-black supports-[height:100dvh]:h-dvh">
       <div className="flex items-center gap-2 bg-background p-2 text-sm">
         <h1 className="flex-1 truncate px-2">{title}</h1>
         {canFullscreen ? (
