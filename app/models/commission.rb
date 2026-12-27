@@ -50,6 +50,9 @@ class Commission < ApplicationRecord
     )
 
     completion_purchase = build_completion_purchase(completion_purchase_attributes)
+    # The deposit stores the VAT ID only after validating it. Without it the balance is charged VAT
+    # that checkout quoted as removed.
+    completion_purchase.business_vat_id = deposit_purchase.purchase_sales_tax_info&.business_vat_id
     completion_purchase.inherit_offer_code_from(deposit_purchase)
     completion_purchase.inherit_direct_affiliate_from(deposit_purchase, eligible: ->(direct_affiliate) { direct_affiliate.alive? })
 

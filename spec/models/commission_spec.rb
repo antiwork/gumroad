@@ -274,6 +274,36 @@ describe Commission, :vcr do
         expect(commission.reload.status).to eq(Commission::STATUS_COMPLETED)
       end
 
+      context "when the buyer is in a country where Gumroad collects VAT" do
+        before do
+          create(:zip_tax_rate, country: "GB", zip_code: nil, state: nil, combined_rate: 0.20, is_seller_responsible: false)
+          deposit_purchase.update!(country: "United Kingdom", ip_country: "United Kingdom", zip_code: nil)
+        end
+
+        it "charges no VAT on the completion purchase when the deposit has a valid VAT ID" do
+          deposit_purchase.create_purchase_sales_tax_info!(country_code: "GB", business_vat_id: "GB902194939")
+
+          commission.create_completion_purchase!
+
+          completion_purchase = commission.reload.completion_purchase
+          expect(completion_purchase).to be_successful
+          expect(completion_purchase.gumroad_tax_cents).to eq(0)
+          expect(completion_purchase.total_transaction_cents).to eq(completion_purchase.price_cents)
+          expect(completion_purchase.purchase_sales_tax_info.business_vat_id).to eq("GB902194939")
+        end
+
+        it "charges VAT on the completion purchase when the deposit has no VAT ID" do
+          deposit_purchase.create_purchase_sales_tax_info!(country_code: "GB")
+
+          commission.create_completion_purchase!
+
+          completion_purchase = commission.reload.completion_purchase
+          expect(completion_purchase).to be_successful
+          expect(completion_purchase.gumroad_tax_cents).to eq((completion_purchase.price_cents * 0.20).round)
+          expect(completion_purchase.purchase_sales_tax_info.business_vat_id).to be_nil
+        end
+      end
+
       context "when the completion purchase fails" do
         it "marks the purchase as failed" do
           expect(Stripe::PaymentIntent).to receive(:create).and_raise(Stripe::IdempotencyError)
