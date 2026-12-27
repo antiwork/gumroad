@@ -156,6 +156,15 @@ describe ScheduleMembershipPriceUpdatesJob do
             end
           end
 
+          it "drops the pending price change when the tier goes back to the price the member pays now" do
+            subscription = create(:membership_purchase, price_cents: new_price, link: product, variant_attributes: [enabled_tier]).subscription
+            pending = create(:subscription_plan_change, subscription:, tier: enabled_tier, recurrence: "monthly", perceived_price_cents: new_price + 2_00, for_product_price_change: true)
+
+            expect { described_class.new.perform(enabled_tier.id) }.not_to change { subscription.subscription_plan_changes.count }
+
+            expect(pending.reload).to be_deleted
+          end
+
           it "deletes existing plan changes for product price changes, but not user-initiated plan changes" do
             for_price_change = create(:subscription_plan_change, subscription: disabled_subscription, for_product_price_change: true, created_at: 1.minute.ago)
             by_user = create(:subscription_plan_change, subscription: disabled_subscription, tier: enabled_tier, perceived_price_cents: new_price - 1)

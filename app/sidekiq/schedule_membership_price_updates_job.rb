@@ -66,6 +66,13 @@ class ScheduleMembershipPriceUpdatesJob
         next
       end
 
+      # The seller set the price back to what the member pays now, so nothing is left to change or announce.
+      pending_changes = subscription.subscription_plan_changes.alive.not_applied
+      if new_price == original_purchase.displayed_price_cents && pending_changes.any? && pending_changes.all?(&:for_product_price_change?)
+        pending_changes.each(&:mark_deleted!)
+        next
+      end
+
       Rails.logger.info("Adding a plan change for membership price change - subscription_id: #{subscription.id}, tier_id: #{tier_id}, effective_on: #{effective_on}")
       new_plan_change = subscription.subscription_plan_changes.create!(tier: selected_tier,
                                                                        recurrence: selected_recurrence,
