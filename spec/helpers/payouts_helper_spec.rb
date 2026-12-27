@@ -576,6 +576,29 @@ describe PayoutsHelper do
       end
     end
 
+    describe "payout method for the upcoming payout" do
+      let(:user) { create(:user, payment_address: "") }
+
+      before { create(:balance, user:, amount_cents: 200_00, date: 1.month.ago) }
+
+      it "is none only when the seller has no payout method" do
+        expect(payout_period_data(user)[:payout_method_type]).to eq("none")
+      end
+
+      it "is not none for a connected PayPal account whose details PayPal does not return" do
+        create(:merchant_account_paypal, user:)
+        allow_any_instance_of(MerchantAccount).to receive(:paypal_account_details).and_return(nil)
+
+        expect(payout_period_data(user)[:payout_method_type]).to eq("legacy-na")
+      end
+
+      it "is not none for a connected Stripe account that payouts do not use" do
+        create(:merchant_account_stripe_connect, user:)
+
+        expect(payout_period_data(user)[:payout_method_type]).to eq("legacy-na")
+      end
+    end
+
     describe "payout currency for the upcoming payout" do
       # Regression coverage: the upcoming payout's currency must come from the
       # payout destination, not from the seller's selling currency. A seller
