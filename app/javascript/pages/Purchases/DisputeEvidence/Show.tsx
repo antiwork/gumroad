@@ -361,12 +361,19 @@ export default function Show() {
           </p>
         )}
         <Alert variant="warning">
-          <strong>You can keep adding to this until the deadline.</strong>{" "}
-          {dispute_evidence.is_paypal
-            ? "We hold your response and send it to PayPal once, after the deadline."
-            : "Our payment processor accepts one submission per dispute, so we hold your response and send it at the deadline."}{" "}
-          Come back any time before then to add files or revise what you wrote — after the deadline nothing more can be
-          added, not even by contacting support.
+          {dispute_evidence.is_paypal ? (
+            <>
+              <strong>You can add files or revise what you wrote until the deadline.</strong> After that, we send your
+              response to PayPal once, and we cannot change it.
+            </>
+          ) : (
+            <>
+              <strong>You can keep adding to this until the deadline.</strong> Our payment processor accepts one
+              submission per dispute, so we hold your response and send it at the deadline. Come back any time before
+              then to add files or revise what you wrote — after the deadline nothing more can be added, not even by
+              contacting support.
+            </>
+          )}
         </Alert>
         {hasSavedResponse ? (
           <Alert variant="info">

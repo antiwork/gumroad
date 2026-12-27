@@ -226,7 +226,7 @@ describe("DisputeEvidence Show", () => {
     expect(screen.queryByText(/cardholder/u)).toBe(null);
     expect(asInput(screen.getByRole("radio", { name: "The buyer was refunded" })).checked).toBe(true);
     expect(
-      screen.getByText(/We hold your response and send it to PayPal once, after the deadline\. Come back/u),
+      screen.getByText(/After that, we send your response to PayPal once, and we cannot change it\./u),
     ).toBeTruthy();
     expect(screen.queryByText(/our payment processor/iu)).toBe(null);
 
