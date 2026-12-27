@@ -190,8 +190,14 @@ const NotificationEndpointSection = ({
         <FieldsetTitle>
           <Label htmlFor={uid}>Ping endpoint</Label>
         </FieldsetTitle>
-        <InputGroup>
-          <Input type="url" id={uid} value={pingEndpoint} onChange={(e) => setPingEndpoint(e.target.value)} />
+        <InputGroup className="max-sm:flex-wrap max-sm:gap-y-0 max-sm:pb-3">
+          <Input
+            type="url"
+            id={uid}
+            value={pingEndpoint}
+            onChange={(e) => setPingEndpoint(e.target.value)}
+            className="max-sm:basis-full"
+          />
           <WithTooltip tip={isSendingPing ? null : "Send your most recent sale's JSON, with 'test' set to 'true'"}>
             <Pill asChild>
               <Button className="rounded-full! px-3! py-2!" onClick={sendTestPing} disabled={isSendingPing}>
