@@ -57,8 +57,8 @@ export const ConfirmBalanceForfeitOnPayoutMethodChangeModal = ({
             <>
               {balance ? (
                 <>
-                  Due to limitations with our payments provider, changing payout method from {savedPayoutMethodLabel} to
-                  PayPal means that you will have to forfeit your existing balance of <b>{balance}</b>.
+                  You will forfeit your existing balance of <b>{balance}</b> if you change your payout method from{" "}
+                  {savedPayoutMethodLabel} to PayPal.
                   <br />
                   <br />
                 </>

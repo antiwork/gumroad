@@ -1465,7 +1465,7 @@ describe("switching from a saved debit card to PayPal", () => {
 
     expect(mocks.put).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog");
-    expect(dialog.textContent).toContain("changing payout method from debit card to PayPal");
+    expect(dialog.textContent).toContain("change your payout method from debit card to PayPal");
     expect(dialog.textContent).toContain("forfeit your existing balance of $331.00");
     // The card has no bank account to name, so the modal must not mention one.
     expect(dialog.textContent).not.toMatch(/bank account/iu);
