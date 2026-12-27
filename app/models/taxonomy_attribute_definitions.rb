@@ -58,7 +58,7 @@ class TaxonomyAttributeDefinitions
   # and a 7th enum pushed the filter rail past what the other Discover categories carry.
   THREE_D_ASSETS_DEFINITIONS = [
     { name: "subject_category", label: "Category", value_type: "enum", values: ["Character", "Vehicle", "Architecture", "Furniture", "Nature", "Animal", "Weapon", "Food", "Prop", "Environment"], position: 0 },
-    { name: "file_format", label: "File format", value_type: "enum", values: ["FBX", "OBJ", "BLEND", "GLB", "VRM", "UnityPackage"], position: 1 },
+    { name: "file_format", label: "File format", value_type: "enum", values: ["FBX", "OBJ", "BLEND", "C4D", "GLB", "VRM", "UnityPackage"], position: 1 },
     { name: "textured_pbr", label: "Textured / PBR", value_type: "boolean", values: [], position: 2 },
     { name: "rigged", label: "Rigged", value_type: "boolean", values: [], position: 3 },
     { name: "animated", label: "Animated", value_type: "boolean", values: [], position: 4 },
