@@ -54,7 +54,11 @@ class ScheduleMembershipPriceUpdatesJob
         end
       end
 
-      if new_price.nil? || new_price <= 0 || existing_price == new_price
+      # The seller moved the date and kept the price. The replacement has no notice sent yet, so the member
+      # is told the new date before paying the new price.
+      moved_to_new_date = plan_change&.for_product_price_change? && plan_change.effective_on != effective_on.to_date
+
+      if new_price.nil? || new_price <= 0 || (existing_price == new_price && !moved_to_new_date)
         reason = if new_price.nil?
           "nil price"
         elsif new_price <= 0
