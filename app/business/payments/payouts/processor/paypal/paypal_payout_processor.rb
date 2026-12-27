@@ -684,21 +684,31 @@ class PaypalPayoutProcessor
     (response["L_AMT0"].to_d * 100).to_i
   end
 
-  # Bank-account top-ups are not searchable by type or amount. Do not
-  # send TRANSACTIONCLASS or AMT; keep Transfer / Bank Account /
-  # Uncleared in Ruby. If PayPal truncates (warning 11002), page older
-  # windows until the two-week range is complete.
+  # PayPal's unfiltered TransactionSearch can leave rows out of a page without
+  # any warning, so a complete page walk can still miss a top-up. Search the
+  # small FundsAdded class as well and count each transfer found by either.
   def self.topup_amount_in_transit
-    seen = {}
-    topup_amount = 0.to_d
     start_date = 2.weeks.ago
+    uncleared_topups(start_date, "TRANSACTIONCLASS" => "FundsAdded")
+      .merge(uncleared_topups(start_date))
+      .values
+      .sum(0.to_d)
+  end
+
+  # Returns { transaction ID => amount }. Do not send AMT: a top-up can be any
+  # amount. Keep Transfer / Bank Account / Uncleared in Ruby. If PayPal
+  # truncates (warning 11002), page older windows until the range is complete.
+  def self.uncleared_topups(start_date, filters = {})
+    seen = {}
+    topups = {}
     end_date = nil
     truncated = false
 
     TOPUP_SEARCH_PAGE_LIMIT.times do
       params = PAYPAL_API_PARAMS.merge(
         "METHOD" => "TransactionSearch",
-        "STARTDATE" => start_date.iso8601
+        "STARTDATE" => start_date.iso8601,
+        **filters
       )
       params["ENDDATE"] = end_date.iso8601 if end_date
       paypal_response = HTTParty.post(PAYPAL_ENDPOINT, body: params)
@@ -723,7 +733,7 @@ class PaypalPayoutProcessor
           response["L_NAME#{i}"] == "Bank Account" &&
           response["L_STATUS#{i}"] == "Uncleared"
 
-        topup_amount += response["L_AMT#{i}"].to_d
+        topups[txn_id] = response["L_AMT#{i}"].to_d
       end
 
       truncated = response.keys.any? { |k| k.start_with?("L_ERRORCODE") && response[k] == "11002" }
@@ -740,6 +750,7 @@ class PaypalPayoutProcessor
     if truncated
       raise "PayPal TransactionSearch truncated (11002); pagination budget exhausted"
     end
-    topup_amount
+    topups
   end
+  private_class_method :uncleared_topups
 end
