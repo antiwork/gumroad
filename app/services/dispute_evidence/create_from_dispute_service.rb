@@ -196,8 +196,8 @@ class DisputeEvidence::CreateFromDisputeService
       disclosure = "The refund policy modal has been viewed by the customer #{events.count} #{"time".pluralize(events.count)}" \
         " before the purchase was made at #{purchase.created_at}.\n" \
         "Timestamp information of the #{"view".pluralize(events.count)}: #{events.map(&:created_at).join(", ")}"
-      # The GUID is for our own use, and the seller can read a PayPal response in their PayPal account.
-      return disclosure if purchase.charged_using_paypal_connect_account?
+      # The GUID is for our own use, and the seller can read evidence sent to their own account.
+      return disclosure if purchase.charged_using_sellers_own_account?
 
       "#{disclosure}\n\nInternal browser GUID for reference: #{purchase.browser_guid}"
     end

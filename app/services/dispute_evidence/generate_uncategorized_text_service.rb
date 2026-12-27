@@ -116,9 +116,9 @@ class DisputeEvidence::GenerateUncategorizedTextService
         .not_chargedback
         .where(stripe_fingerprint: purchase.stripe_fingerprint)
         .where.not(id: purchase.id)
-      # A PayPal response is in the seller's own PayPal account, so it leaves out what the buyer
-      # bought from other sellers.
-      purchases = purchases.where(seller_id: purchase.seller_id) if purchase.charged_using_paypal_connect_account?
+      # The seller can read evidence sent to their own Stripe or PayPal account, so it leaves out
+      # what the buyer bought from other sellers.
+      purchases = purchases.where(seller_id: purchase.seller_id) if purchase.charged_using_sellers_own_account?
       purchases.order(created_at: :desc).limit(10)
     end
 end
