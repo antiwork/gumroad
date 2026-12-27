@@ -761,6 +761,10 @@ describe DiscoverController, type: :controller, inertia: true do
           { is_call: "not-a-flag" },
           { is_alive: [""] },
           { is_alive_on_profile: "b" },
+          { exclude_ids: "1" },
+          { ids: "1,2" },
+          { exclude_ids: ["a", ""] },
+          { ids: ["a", ""] },
         ].each do |crafted|
           it "answers 200 for #{crafted.keys.first}=#{crafted.values.first.inspect}" do
             get :index, params: crafted

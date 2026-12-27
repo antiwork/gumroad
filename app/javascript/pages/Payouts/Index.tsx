@@ -96,7 +96,9 @@ const Period = ({
       case "processing":
         return `Payout initiated on ${payoutDateFormatted}`;
       case "payable":
-        return `Next payout: ${payoutDateFormatted}`;
+        return payoutPeriodData.payout_method_type === "none"
+          ? "Next payout: needs a payout method"
+          : `Next payout: ${payoutDateFormatted}`;
       case "paused":
         if (hasEstimate) return `Estimated payout on ${payoutDateFormatted}`;
         if (hasReserve)
@@ -350,8 +352,9 @@ const Period = ({
                     />
                   );
                 case "legacy-na":
-                case "none":
                   return <PeriodNoAccount />;
+                case "none":
+                  return <PeriodMissingPayoutMethod />;
               }
             })()}
             <div className="payout-amount">
@@ -488,6 +491,15 @@ const PeriodPaypalAccount = ({
 );
 
 const PeriodNoAccount = () => <h4>Will be sent to:</h4>;
+
+const PeriodMissingPayoutMethod = () =>
+  useLoggedInUser()?.policies.settings_payments_user.show ? (
+    <h4>
+      <a href={Routes.settings_payments_path()}>Add a payout method</a>
+    </h4>
+  ) : (
+    <h4>Ask an account admin to add a payout method.</h4>
+  );
 
 // The server formats the minimum when it is defined in the seller's payout currency.
 const formatMinimumPayout = (
