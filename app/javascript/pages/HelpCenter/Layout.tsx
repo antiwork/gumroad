@@ -15,9 +15,9 @@ function HelpCenterHeader({ showSearchButton = false }: { showSearchButton?: boo
   const [contactOpen, setContactOpen] = React.useState(false);
 
   const renderActions = () => (
-    <div className="flex gap-2">
+    <>
       {showSearchButton ? (
-        <Button asChild>
+        <Button asChild className="max-sm:flex-none!">
           <Link href={Routes.help_center_root_path()} aria-label="Search">
             <Search className="size-5" aria-hidden="true" />
           </Link>
@@ -30,7 +30,7 @@ function HelpCenterHeader({ showSearchButton = false }: { showSearchButton?: boo
       <Button color="accent" onClick={() => setContactOpen(true)}>
         Contact support
       </Button>
-    </div>
+    </>
   );
 
   return (

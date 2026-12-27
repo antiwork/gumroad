@@ -306,9 +306,7 @@ export default function Churn() {
               <option value="monthly">Monthly</option>
             </Select>
             <ProductsPopover products={products} setProducts={setProducts} />
-            <div className="col-span-2">
-              <DateRangePicker {...dateRange} />
-            </div>
+            <DateRangePicker {...dateRange} />
           </>
         ) : null
       }

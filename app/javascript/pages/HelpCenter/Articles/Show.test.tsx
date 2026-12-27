@@ -184,6 +184,16 @@ describe("HelpCenterArticle", () => {
     expect(mocks.routerGet).not.toHaveBeenCalled();
   });
 
+  it("puts each table of an article in its own sideways scroll box", () => {
+    const { container } = renderArticle({
+      slug: "13-getting-paid",
+      content:
+        "<table><tbody><tr><td>Tuesday</td></tr></tbody></table><p>Fees</p><table><tbody><tr><td>PayPal</td></tr></tbody></table>",
+    });
+
+    expect(container.querySelectorAll(".overflow-x-auto > table:only-child")).toHaveLength(2);
+  });
+
   it("scrolls to the fragment target once the article HTML is in the document", async () => {
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;

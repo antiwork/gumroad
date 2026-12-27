@@ -292,14 +292,14 @@ export default function PagesEdit() {
   );
 
   const saveActions = (
-    <div className="flex items-center gap-2">
+    <>
       <Button disabled={isSaving} onClick={backToList}>
         Cancel
       </Button>
       <Button color="accent" disabled={isSaving || (isContentEditable && title.trim() === "")} onClick={save}>
         {isSaving ? "Saving..." : is_new ? "Create page" : "Save changes"}
       </Button>
-    </div>
+    </>
   );
 
   // Rich text previews render through the dashboard's same-origin preview
@@ -406,14 +406,14 @@ export default function PagesEdit() {
           // shouldn't change names between the list and its editor.
           title="Home"
           actions={
-            <div className="flex items-center gap-2">
+            <>
               <NavigationButton href={Routes.settings_profile_path()}>Open profile settings</NavigationButton>
               {canEdit ? (
                 <Button color="accent" disabled={isSaving} onClick={save}>
                   {isSaving ? "Saving..." : "Save changes"}
                 </Button>
               ) : null}
-            </div>
+            </>
           }
         />
         <WithPreviewSidebar className="flex-1">
