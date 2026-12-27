@@ -143,6 +143,12 @@ describe PaypalDisputeCase do
       submit
     end
 
+    it "wraps a long link in the PDF so the page does not cut it" do
+      evidence.update!(reason_for_winning: "https://example.com/#{"a" * 200}")
+      expect(PDFKit).to receive(:new).with(%r{word-wrap: break-word">https://example\.com/a{200}</p>}, page_size: "Letter").and_call_original
+      submit
+    end
+
     it "adds the tracking number as proof of fulfillment" do
       evidence.update!(shipping_carrier: "FedEx", shipping_tracking_number: "123")
       submit

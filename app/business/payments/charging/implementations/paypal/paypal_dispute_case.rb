@@ -220,8 +220,9 @@ class PaypalDisputeCase
         "Tracking" => [dispute_evidence.shipping_carrier, dispute_evidence.shipping_tracking_number].compact_blank.join(" "),
         "Other records" => dispute_evidence.uncategorized_text,
       }.compact_blank
+      # Without break-word, one long link runs off the page and shrinks the text of the whole document.
       sections = facts.map do |title, text|
-        "<h2>#{ERB::Util.html_escape(title)}</h2><p style=\"white-space: pre-wrap\">#{ERB::Util.html_escape(text)}</p>"
+        "<h2>#{ERB::Util.html_escape(title)}</h2><p style=\"white-space: pre-wrap; word-wrap: break-word\">#{ERB::Util.html_escape(text)}</p>"
       end
       html = <<~HTML
         <!DOCTYPE html>
