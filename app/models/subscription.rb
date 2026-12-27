@@ -1462,6 +1462,8 @@ class Subscription < ApplicationRecord
       new_purchase.is_applying_plan_change = is_applying_plan_change
       # avoid preparing chargeable, in cases where we simply want to calculate the new price
       new_purchase.skip_preparing_for_charge = skip_preparing_for_charge
+      # no card is loaded in that case, so the buyer's country is checked when the card is charged
+      new_purchase.tax_location_check_deferred = skip_preparing_for_charge
       new_purchase.variant_attributes = variants_for_plan_change(new_variants, scheduled: is_applying_plan_change)
       new_purchase.is_original_subscription_purchase = true
       new_purchase.perceived_price_cents = perceived_price_cents
