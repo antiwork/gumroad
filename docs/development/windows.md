@@ -9,7 +9,7 @@
   - [Running Locally](#running-locally)
 - [Development](#development)
   - [Logging in](#logging-in)
-  - [Resetting Elasticsearch Indices](#resetting-elasticsearch-indices)
+  - [Reset Elasticsearch Indices](#reset-elasticsearch-indices)
   - [Common Tasks](#common-tasks)
   - [Linting](#linting)
 
@@ -68,13 +68,13 @@ rbenv global 3.4.12
 
 ### Node.js
 
-Install the version specified in `.node-version` (e.g., 20.17.0) using `nvm`:
+Install the version specified in `.node-version` (e.g., 22.24.0) using `nvm`:
 
 ```bash
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
 source ~/.bashrc
-nvm install 20.17.0
-nvm use 20.17.0
+nvm install 22.24.0
+nvm use 22.24.0
 ```
 
 ### Docker
