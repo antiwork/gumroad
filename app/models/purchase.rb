@@ -718,7 +718,7 @@ class Purchase < ApplicationRecord
                 :installment_plan, :authenticated_offer_code_buyer, :ip_location_inherited,
                 :submitted_pre_discount_price_cents, :once_per_cart_discount_allocation, :offer_code_cart_quantity,
                 :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase,
-                :eur_native_usd_transfer_merchant_account
+                :eur_native_usd_transfer_merchant_account, :purchasing_power_parity_country
 
   delegate :email, :name, to: :seller, prefix: "seller"
   delegate :name, to: :link, prefix: "link", allow_nil: true
@@ -4864,7 +4864,7 @@ class Purchase < ApplicationRecord
   # True when PPP verification does not apply, or the card's country matches the buyer's IP country.
   def purchasing_power_parity_card_country_verified?(card_country_alpha2)
     return true if !is_purchasing_power_parity_discounted || seller.purchasing_power_parity_payment_verification_disabled?
-    card_country_alpha2 == Compliance::Countries.find_by_name(ip_country)&.alpha2
+    card_country_alpha2 == purchasing_power_parity_country_code
   end
 
   # Client-confirm checkout has no chargeable to drive Order::ChargeService's merchant-account setup.
@@ -6989,7 +6989,12 @@ class Purchase < ApplicationRecord
     end
 
     def purchasing_power_parity_factor
-      @_purchasing_power_parity_factor ||= PurchasingPowerParityService.new.get_factor(Compliance::Countries.find_by_name(ip_country)&.alpha2, seller)
+      @_purchasing_power_parity_factor ||= PurchasingPowerParityService.new.get_factor(purchasing_power_parity_country_code, seller)
+    end
+
+    # A restarted membership keeps the `ip_country` of its first purchase, so the restart passes where the buyer is now.
+    def purchasing_power_parity_country_code
+      Compliance::Countries.find_by_name(purchasing_power_parity_country.presence || ip_country)&.alpha2
     end
 
     def fetch_installment_plan
