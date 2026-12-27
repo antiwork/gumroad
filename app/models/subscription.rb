@@ -258,6 +258,12 @@ class Subscription < ApplicationRecord
     auto_renewal_discounted_total_cents(auto, pre_discount)
   end
 
+  # For a renewal after a limited code has run out. An existing-customer code can still apply to it.
+  def price_cents_after_limited_discount(pre_discount, as_of:)
+    auto = compute_auto_renewal_offer_code(user, as_of:, pre_discount:, limited_discount_ended: true)
+    auto ? auto_renewal_discounted_total_cents(auto, pre_discount) : pre_discount
+  end
+
   def renewal_pre_discount_total_cents
     return cached_tiered_pwyw_renewal_pre_discount_total_cents if cached_tiered_pwyw_renewal_pre_discount_total_cents.present?
 
@@ -2114,10 +2120,10 @@ class Subscription < ApplicationRecord
       PostToPingEndpointsWorker.perform_in(*args)
     end
 
-    def compute_auto_renewal_offer_code(offer_code_buyer, as_of: nil, pre_discount: nil, retained_code: nil)
+    def compute_auto_renewal_offer_code(offer_code_buyer, as_of: nil, pre_discount: nil, retained_code: nil, limited_discount_ended: false)
       return nil if is_installment_plan
       return nil if link.nil? || original_purchase.nil?
-      return nil if reuse_original_discount_on_next_charge?
+      return nil if !limited_discount_ended && reuse_original_discount_on_next_charge?
 
       product_codes = link.offer_codes.alive.renewal_eligible.includes(:ownership_products, :ownership_variants)
       universal_codes = link.universal_offer_codes.renewal_eligible.includes(:ownership_products, :ownership_variants)

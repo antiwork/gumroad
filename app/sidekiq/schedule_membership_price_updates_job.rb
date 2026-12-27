@@ -35,7 +35,7 @@ class ScheduleMembershipPriceUpdatesJob
 
       selected_recurrence = plan_change.present? ? plan_change.recurrence : subscription.recurrence
 
-      existing_price = plan_change.present? ? plan_change.perceived_price_cents : displayed_price_cents(original_purchase, discount_ended:)
+      existing_price = plan_change.present? ? plan_change.perceived_price_cents : price_cents_on(effective_on, subscription, original_purchase, discount_ended:)
       new_price = nil
       if plan_change.present?
         ActiveRecord::Base.transaction do
@@ -54,13 +54,18 @@ class ScheduleMembershipPriceUpdatesJob
             Rails.logger.info("ScheduleMembershipPriceUpdatesJob failed for #{subscription.id}: #{e.class} (#{e.message})")
             raise ActiveRecord::Rollback
           end
-          new_price = displayed_price_cents(subscription.reload.original_purchase, discount_ended:)
+          new_price = price_cents_on(effective_on, subscription, subscription.reload.original_purchase, discount_ended:)
           raise ActiveRecord::Rollback
         end
       else
         ActiveRecord::Base.transaction do
           original_purchase.set_price_and_rate
-          new_price = discount_ended ? original_purchase.minimum_paid_price_cents_per_unit_before_discount * original_purchase.quantity : original_purchase.displayed_price_cents
+          new_price = if discount_ended
+            full_price = original_purchase.minimum_paid_price_cents_per_unit_before_discount * original_purchase.quantity
+            subscription.price_cents_after_limited_discount(full_price, as_of: effective_on)
+          else
+            original_purchase.displayed_price_cents
+          end
           raise ActiveRecord::Rollback
         end
       end
@@ -83,7 +88,7 @@ class ScheduleMembershipPriceUpdatesJob
 
       # The seller set the price back to what the member pays now, so nothing is left to change or announce.
       pending_changes = subscription.subscription_plan_changes.alive.not_applied
-      if new_price == displayed_price_cents(original_purchase, discount_ended:) && pending_changes.any? && pending_changes.all?(&:for_product_price_change?)
+      if new_price == price_cents_on(effective_on, subscription, original_purchase, discount_ended:) && pending_changes.any? && pending_changes.all?(&:for_product_price_change?)
         pending_changes.each(&:mark_deleted!)
         next
       end
@@ -99,7 +104,9 @@ class ScheduleMembershipPriceUpdatesJob
   end
 
   private
-    def displayed_price_cents(purchase, discount_ended:)
-      discount_ended ? purchase.displayed_price_cents_before_offer_code(include_deleted: true) : purchase.displayed_price_cents
+    def price_cents_on(date, subscription, purchase, discount_ended:)
+      return purchase.displayed_price_cents unless discount_ended
+
+      subscription.price_cents_after_limited_discount(purchase.displayed_price_cents_before_offer_code(include_deleted: true), as_of: date)
     end
 end

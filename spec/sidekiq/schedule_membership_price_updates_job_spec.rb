@@ -140,6 +140,48 @@ describe ScheduleMembershipPriceUpdatesJob do
               expect(pending.reload).to be_deleted
             end
 
+            context "when the member also has an existing-customer code" do
+              let(:discounted_new_price) { new_price - (new_price * 0.2).round }
+
+              before do
+                buyer = create(:user)
+                enabled_subscription.update!(user: buyer)
+                enabled_subscription.original_purchase.update!(purchaser: buyer, email: buyer.email)
+                create(:percentage_offer_code, products: [product], code: "loyal", amount_percentage: 20, existing_customers_only: true, ownership_products: [product])
+              end
+
+              it "applies that code to the new price, and renewals keep it" do
+                described_class.new.perform(enabled_tier.id)
+                change = enabled_subscription.subscription_plan_changes.sole
+                expect(change.perceived_price_cents).to eq discounted_new_price
+
+                change.update!(notified_subscriber_at: Time.current)
+                travel_to(enabled_subscription.end_time_of_subscription + 1.minute)
+                RecurringChargeWorker.new.perform(enabled_subscription.id)
+                expect(Subscription.find(enabled_subscription.id).current_subscription_price_cents).to eq discounted_new_price
+              end
+
+              it "applies that code when a price change is already pending" do
+                create(:subscription_plan_change, subscription: enabled_subscription, tier: enabled_tier, recurrence: "monthly", perceived_price_cents: new_price + 1_00, for_product_price_change: true)
+
+                described_class.new.perform(enabled_tier.id)
+
+                expect(enabled_subscription.subscription_plan_changes.alive.sole.perceived_price_cents).to eq discounted_new_price
+              end
+
+              context "when the first code ends between now and the raise" do
+                let(:billing_cycles) { 2 }
+
+                it "applies the existing-customer code" do
+                  enabled_tier.update!(subscription_price_change_effective_date: 40.days.from_now.to_date)
+
+                  described_class.new.perform(enabled_tier.id)
+
+                  expect(enabled_subscription.subscription_plan_changes.sole.perceived_price_cents).to eq discounted_new_price
+                end
+              end
+            end
+
             context "when it still covers the next charge" do
               let(:billing_cycles) { 2 }
 
