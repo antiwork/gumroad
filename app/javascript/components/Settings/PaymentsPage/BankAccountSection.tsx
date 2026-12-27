@@ -864,7 +864,7 @@ const BankAccountSection = ({
   const usesIbanShapedAccountNumber = !!user.country_code && IBAN_SHAPED_COUNTRY_CODES.includes(user.country_code);
   const nonIbanAccountNumberInputProps: AccountNumberInputProps = (user.country_code
     ? COUNTRY_ACCOUNT_NUMBER_HINTS[user.country_code]
-    : undefined) ?? { placeholder: "1234567890", ...(user.country_code === "US" && { inputMode: "numeric" }) };
+    : undefined) ?? { placeholder: "1234567890" };
 
   const ibanPlaceholder = (user.country_code ? COUNTRY_IBAN_PLACEHOLDERS[user.country_code] : undefined) ?? "";
 
@@ -2597,6 +2597,7 @@ const BankAccountSection = ({
                     <Input
                       type="text"
                       id={`${uid}-account-number`}
+                      inputMode={user.country_code === "US" ? "numeric" : undefined}
                       {...nonIbanAccountNumberInputProps}
                       required
                       disabled={isFormDisabled}
@@ -2617,6 +2618,7 @@ const BankAccountSection = ({
                     <Input
                       type="text"
                       id={`${uid}-confirm-account-number`}
+                      inputMode={user.country_code === "US" ? "numeric" : undefined}
                       {...nonIbanAccountNumberInputProps}
                       required
                       disabled={isFormDisabled}
