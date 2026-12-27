@@ -1340,6 +1340,11 @@ class Purchase < ApplicationRecord
     merchant_account&.is_a_stripe_connect_account?
   end
 
+  # The seller can read everything sent to the processor about such a sale, dispute evidence included.
+  def charged_using_sellers_own_account?
+    charged_using_stripe_connect_account? || charged_using_paypal_connect_account?
+  end
+
   def update_user_balance_in_transaction_for_affiliate
     if charged_using_gumroad_merchant_account? && using_gumroad_merchant_account_for_affiliate_user?
       true
