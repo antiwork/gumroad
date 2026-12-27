@@ -2373,9 +2373,12 @@ class Purchase < ApplicationRecord
     return if holder.license.present?
 
     # Concurrent swaps can both observe the license as missing; the row lock
-    # reloads and re-checks so only one of them mints.
-    holder.with_lock do
-      next if holder.license.present?
+    # serializes them and the re-check lets only one mint. Lock without reloading the
+    # holder (no with_lock): this runs inside the state transition, and a reload clears
+    # the saved changes the after_commit callbacks read to see that the state changed.
+    holder.transaction do
+      Purchase.lock.where(id: holder.id).pick(:id)
+      next if holder.reload_license.present?
 
       license = holder.create_license
       link.licenses << license
