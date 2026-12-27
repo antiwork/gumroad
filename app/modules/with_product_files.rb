@@ -314,15 +314,17 @@ module WithProductFiles
 
     # ProductFile#rename_in_storage moves a file to a key under a random folder (attachments/<guid>/),
     # which the row then holds and the old URL no longer names. A URL the owner cannot use, sent for a
-    # row named by its id, is such a leftover when its key is in no account's upload folder: the row
-    # keeps the URL it has and the rest of the save goes through. A key in another account's folder,
-    # or outside attachments/, is never left by a rename and is still rejected.
+    # row named by its id, is such a leftover when its key is in no account's upload folder, or is the
+    # key of the web build the row was made for (ProductBuild#promote!): the row keeps the URL it has
+    # and the rest of the save goes through. A key in another account's folder, or any other key
+    # outside attachments/, is never left by a rename and is still rejected.
     def stale_storage_url?(url, product_file)
       return false unless url.is_a?(String) && url.start_with?(S3_BASE_URL)
       return false if product_file.url.blank? || same_storage_url?(product_file.url, url)
 
       owner = is_a?(Installment) ? user : link&.user
       return false if owner.nil? || storage_url_owned_by?(owner, url)
+      return true if ProductBuild.exists?(product_file_id: product_file.id, storage_key: url.delete_prefix(S3_BASE_URL))
 
       folder = storage_upload_folder(url)
       folder.present? && !User.exists?(external_id: folder)
