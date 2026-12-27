@@ -3105,8 +3105,8 @@ describe ContactingCreatorMailer do
       expect(body).to include "Reason given for the dispute: the buyer says they did not receive the product."
       expect(body).to include "We will respond to this dispute for you. If you have anything to add, submit it by"
       expect(body).to include "Submit additional information"
-      expect(body).to include "plus any statement or files you add. You do not need to respond in PayPal."
-      expect(body).to include "We respond once, after your deadline. PayPal may email you to ask for a response. Leave that first request to us. If PayPal asks for more later, answer in your PayPal account."
+      expect(body).to include "After your deadline, we send PayPal the receipt, your refund policy, and the download records, plus any statement or files you add."
+      expect(body).to include "PayPal may email you to ask for a response. Leave that first request to us. If you answer it, PayPal may not accept our response. If PayPal asks for more later, answer in your PayPal account."
       expect(body).not_to include "please respond to it there"
     end
 
@@ -3115,8 +3115,8 @@ describe ContactingCreatorMailer do
       body = ContactingCreatorMailer.chargeback_notice(dispute.id).body.encoded
 
       expect(body).to include "We will respond to this dispute for you."
-      expect(body).to include "and the download records. You do not need to respond in PayPal."
-      expect(body).to include "We respond once. PayPal may email you to ask for a response. Leave that first request to us."
+      expect(body).to include "We send PayPal the receipt, your refund policy, and the download records."
+      expect(body).to include "PayPal may email you to ask for a response. Leave that first request to us."
       expect(body).not_to include "Submit additional information"
     end
 
