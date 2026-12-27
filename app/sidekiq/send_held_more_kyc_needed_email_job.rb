@@ -10,7 +10,14 @@ class SendHeldMoreKycNeededEmailJob
   def perform(user_id, reconciled = false)
     user = User.find(user_id)
     return unless user.account_active?
-    return if held_requests(user).empty?
+
+    held = held_requests(user)
+    return if held.empty?
+
+    # The type changed again after this run was scheduled, so give that change its full wait.
+    if held.any?(&:email_held?)
+      return self.class.perform_at(held.map(&:email_held_until).max, user.id)
+    end
 
     # A seller who left the hosted form without returning still has the wrong type. Setting it back
     # makes Stripe send a new account.updated, which closes the requests, so check once more after that.

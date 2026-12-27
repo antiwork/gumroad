@@ -3734,6 +3734,10 @@ module StripeMerchantAccountManager
 
   # Marks the requests as waiting for their email and schedules the job that sends it if they are still open.
   def self.hold_more_kyc_needed_email(user, requests, reconciled: false)
+    # Requests on hold already have a job coming; extending them could put the email off for ever.
+    requests = requests.reject(&:email_held?)
+    return if requests.empty?
+
     held_until = MORE_KYC_NEEDED_EMAIL_HOLD.from_now.to_i
     requests.each { |request| request.update!(email_held_until: held_until) }
     SendHeldMoreKycNeededEmailJob.perform_in(MORE_KYC_NEEDED_EMAIL_HOLD, user.id, reconciled)

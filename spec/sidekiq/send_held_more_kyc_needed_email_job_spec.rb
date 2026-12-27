@@ -45,6 +45,18 @@ describe SendHeldMoreKycNeededEmailJob do
     expect { described_class.new.perform(user.id, true) }.to have_enqueued_mail(ContactingCreatorMailer, :more_kyc_needed)
   end
 
+  it "waits for the latest hold, without a repair or an email, when the type changed again" do
+    expect(StripeMerchantAccountManager).not_to receive(:reconcile_live_business_type)
+    held_until = 15.minutes.from_now.to_i
+    create(:user_compliance_info_request, user:, field_needed: "owners.email", email_held_until: held_until)
+
+    [false, true].each do |reconciled|
+      described_class.clear
+      expect { described_class.new.perform(user.id, reconciled) }.not_to have_enqueued_mail(ContactingCreatorMailer, :more_kyc_needed)
+      expect(described_class).to have_enqueued_sidekiq_job(user.id).at(Time.zone.at(held_until))
+    end
+  end
+
   it "does not send a second email for requests that were emailed when they opened" do
     request.record_email_sent!
 
