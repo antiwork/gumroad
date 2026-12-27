@@ -6420,6 +6420,27 @@ class LinksControllerIncrementViewsTest < ActionController::TestCase
            "Expected ElasticsearchIndexerWorker to index a ProductPageView"
   end
 
+  test "POST increment_views records page view when referrer is a nested param" do
+    sign_out @user
+    post :increment_views, params: { id: @increment_product.to_param, referrer: { "$eq" => "direct" } }
+
+    assert_response :success
+    job = ElasticsearchIndexerWorker.jobs.last
+    assert_equal "index", job["args"][0]
+    assert_nil job["args"][1]["body"]["referrer"]
+  end
+
+  test "POST increment_views records page view when view_url is a nested param" do
+    sign_out @user
+    post :increment_views, params: { id: @increment_product.to_param, referrer: "direct", view_url: { "$eq" => "/l/portraits" } }
+
+    assert_response :success
+    job = ElasticsearchIndexerWorker.jobs.last
+    assert_equal "index", job["args"][0]
+    assert_equal "/links/#{@increment_product.unique_permalink}/increment_views", job["args"][1]["body"]["url"]
+    assert_equal "direct", job["args"][1]["body"]["referrer"]
+  end
+
   test "POST increment_views records page view with a logged out visitor" do
     sign_out @user
     assert_page_view_recorded
