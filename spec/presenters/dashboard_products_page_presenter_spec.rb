@@ -50,6 +50,40 @@ describe DashboardProductsPagePresenter do
     end
   end
 
+  describe "tags" do
+    let!(:tagged) { create(:product, user: seller).tap { |product| %w[icons fonts].each { product.tag!(_1) } } }
+    let!(:untagged) { create(:product, user: seller) }
+    let!(:membership) { create(:membership_product, user: seller).tap { _1.tag!("community") } }
+
+    def membership_row
+      presenter.memberships_table_props[:memberships].find { _1["id"] == membership.id }
+    end
+
+    it "lists each row's tags when the flag is on" do
+      Feature.activate_user(:products_dashboard_tags, seller)
+
+      expect(row_for(tagged)["tags"]).to contain_exactly("icons", "fonts")
+      expect(row_for(untagged)["tags"]).to eq([])
+      expect(membership_row["tags"]).to eq(["community"])
+    end
+
+    it "loads the tags once for the page, not once per row" do
+      Feature.activate_user(:products_dashboard_tags, seller)
+      create_list(:product, 2, user: seller).each { _1.tag!("audio") }
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM `(tags|product_taggings)`/) }
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { presenter.products_table_props }
+
+      expect(queries.size).to eq(2)
+    end
+
+    it "leaves the key off when the flag is off" do
+      expect(row_for(tagged)).not_to include("tags")
+      expect(membership_row).not_to include("tags")
+    end
+  end
+
   describe "status filter" do
     let!(:published) { create(:product, user: seller) }
     let!(:preorder) { create(:product, user: seller, is_in_preorder_state: true) }
