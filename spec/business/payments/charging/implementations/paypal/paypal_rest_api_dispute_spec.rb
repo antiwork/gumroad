@@ -51,6 +51,19 @@ describe PaypalRestApi do
       expect(Rails.logger).to have_received(:info).with("Making PayPal request:: POST /v1/customer/disputes/PP-R-HDH-1/provide-supporting-info")
       expect(Rails.logger).not_to have_received(:info).with(a_string_including("Downloaded at"))
     end
+
+    it "sends files with the note" do
+      Tempfile.create(["response", ".pdf"]) do |file|
+        expect(http_client).to receive(:execute) do |request|
+          expect(request.path).to eq("/v1/customer/disputes/PP-R-HDH-1/provide-supporting-info")
+          expect(request.body.keys).to eq(%w[input file1])
+          expect(request.body["file1"]).to be(file)
+          OpenStruct.new(status_code: 200, result: OpenStruct.new)
+        end
+
+        api_object.provide_dispute_supporting_info(dispute_id: "PP-R-HDH-1", merchant_account:, notes: "See the file", files: [file])
+      end
+    end
   end
 
   describe "#provide_dispute_evidence" do
@@ -83,6 +96,16 @@ describe PaypalRestApi do
       ensure
         file&.close
       end
+    end
+
+    it "logs why PayPal refused, without the value PayPal repeats" do
+      details = [OpenStruct.new(issue: "INVALID_STRING_LENGTH", value: "Thanked me")]
+      allow(http_client).to receive(:execute)
+        .and_raise(PayPalHttp::HttpError.new(400, OpenStruct.new(name: "INVALID_REQUEST", details:), {}))
+      expect(Rails.logger).to receive(:error).with("PayPal request failed:: Status code: 400, Result: INVALID_STRING_LENGTH")
+
+      response = api_object.provide_dispute_evidence(dispute_id: "PP-R-HDH-1", merchant_account:, evidences: [], files: [])
+      expect(response.status_code).to eq(400)
     end
   end
 

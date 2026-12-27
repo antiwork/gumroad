@@ -95,15 +95,12 @@ class PaypalDisputeCase
     status = value(live, "status")
     if evidence_types(live).any?
       send_evidence!(live, dispute_evidence)
-    elsif seller_responded?(live) && offered?(live, PROVIDE_SUPPORTING_INFO)
-      # The seller responded in PayPal themselves. PayPal still takes our record as a note.
-      check!(api.provide_dispute_supporting_info(dispute_id:, merchant_account:, notes: notes(dispute_evidence, attachment: false)))
-    elsif seller_responded?(live) || status == "RESOLVED"
-      raise NotAcceptedError.new("PayPal needs no response on this case (status: #{status}).", seller_must_respond: false)
     elsif SELLER_NOT_ASKED_STATUSES.include?(status)
-      raise NotAskedError, "PayPal has not asked for evidence (status: #{status})."
+      raise NotAskedError, "PayPal has not asked for evidence (status: #{status})." unless seller_responded?(live)
+
+      send_supporting_info!(live, dispute_evidence)
     else
-      raise NotAcceptedError, "PayPal does not accept our response on this case (status: #{status})."
+      raise NotAcceptedError.new("PayPal does not accept our response on this case (status: #{status}).", seller_must_respond: status != "RESOLVED")
     end
   rescue NotAcceptedError, NotAskedError
     raise
@@ -159,14 +156,14 @@ class PaypalDisputeCase
       response.result
     end
 
-    def check!(response)
+    def check!(response, seller_must_respond: true)
       return if api.successful_response?(response)
 
       status = response.status_code.to_i
       raise ChargeProcessorUnavailableError, "PayPal returned #{status} for dispute #{dispute.id}" if SubmitPaypalDisputeEvidenceJob.transient_status?(status)
 
       reason = [status, PaypalChargeProcessor.paypal_rejection_issue(response)].compact.join(" ")
-      raise NotAcceptedError, "PayPal refused the response (#{reason})."
+      raise NotAcceptedError.new("PayPal refused the response (#{reason}).", seller_must_respond:)
     end
 
     # The SDK parses a body into a Hash or an OpenStruct, depending on the endpoint.
@@ -204,7 +201,7 @@ class PaypalDisputeCase
     def send_evidence!(live, dispute_evidence)
       Dir.mktmpdir("paypal_dispute") do |dir|
         paths = write_documents(dispute_evidence, dir)
-        notes = notes(dispute_evidence, attachment: true)
+        notes = notes(dispute_evidence)
         tracking = tracking(dispute_evidence)
         response = nil
         evidence_types(live, tracked: tracking.present?).each do |evidence_type|
@@ -216,8 +213,22 @@ class PaypalDisputeCase
       end
     end
 
+    # The seller responded in PayPal themselves. PayPal may still take our record, and a refusal asks
+    # nothing more of them.
+    def send_supporting_info!(live, dispute_evidence)
+      unless offered?(live, PROVIDE_SUPPORTING_INFO)
+        raise NotAcceptedError.new("PayPal needs no response on this case.", seller_must_respond: false)
+      end
+
+      Dir.mktmpdir("paypal_dispute") do |dir|
+        response = open_files(write_documents(dispute_evidence, dir)) do |files|
+          api.provide_dispute_supporting_info(dispute_id:, merchant_account:, notes: notes(dispute_evidence), files:)
+        end
+        check!(response, seller_must_respond: false)
+      end
+    end
+
     def provide_evidence(evidence_type, notes:, tracking:, paths:)
-      files = paths.map { |path| File.open(path) }
       # One entry with everything: PayPal wants an item ID on each entry when there are several.
       evidence = {
         evidence_type:,
@@ -225,7 +236,14 @@ class PaypalDisputeCase
         notes:,
         documents: paths.map { |path| { name: File.basename(path) } },
       }.compact
-      api.provide_dispute_evidence(dispute_id:, merchant_account:, evidences: [evidence], files:)
+      open_files(paths) do |files|
+        api.provide_dispute_evidence(dispute_id:, merchant_account:, evidences: [evidence], files:)
+      end
+    end
+
+    def open_files(paths)
+      files = paths.map { |path| File.open(path) }
+      yield files
     ensure
       files&.each(&:close)
     end
@@ -256,10 +274,9 @@ class PaypalDisputeCase
       { tracking_info: [info.merge(tracking_number: number)] }
     end
 
-    def notes(dispute_evidence, attachment:)
-      header = attachment ? "#{NOTES_HEADER} The attached response.pdf has the full details." : NOTES_HEADER
+    def notes(dispute_evidence)
       statement = statements(dispute_evidence).values.join(" ").squish
-      lines = [header]
+      lines = ["#{NOTES_HEADER} The attached response.pdf has the full details."]
       lines << "Seller's statement: #{statement.truncate(MAX_STATEMENT_LENGTH)}" if statement.present?
       room = MAX_NOTES_LENGTH - lines.join("\n").length - 1
       lines << SubmitPaypalDisputeEvidenceJob.evidence_notes(purchases, max_length: room)

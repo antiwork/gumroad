@@ -244,16 +244,38 @@ describe PaypalDisputeCase do
       end
     end
 
-    it "sends a note when the seller already responded in PayPal" do
-      allow(api).to receive(:fetch_dispute)
-        .and_return(live(status: "UNDER_REVIEW", actions: %w[provide_supporting_info], evidences: [{ "source" => "SUBMITTED_BY_SELLER" }]))
-      expect(api).to receive(:provide_dispute_supporting_info) do |notes:, **|
-        expect(notes).to start_with(described_class::NOTES_HEADER)
-        expect(notes).not_to include("response.pdf")
-        accepted
+    context "when the seller already responded in PayPal" do
+      let(:own_response) { [{ "source" => "SUBMITTED_BY_SELLER" }] }
+
+      it "adds our note and every file while PayPal reviews the case" do
+        allow(api).to receive(:fetch_dispute)
+          .and_return(live(status: "UNDER_REVIEW", actions: %w[provide_supporting_info], evidences: own_response))
+        expect(api).to receive(:provide_dispute_supporting_info) do |notes:, files:, **|
+          expect(notes).to start_with("#{described_class::NOTES_HEADER} The attached response.pdf has the full details.")
+          expect(files.map { |file| File.basename(file.path) }).to include("response.pdf", "receipt.png", "refund-policy.png")
+          expect(files.map { |file| file.read.bytesize }).to all(be_positive)
+          accepted
+        end
+        submit
+        expect(api).not_to have_received(:provide_dispute_evidence)
       end
-      submit
-      expect(api).not_to have_received(:provide_dispute_evidence)
+
+      it "asks nothing of them when PayPal refuses our note" do
+        allow(api).to receive(:fetch_dispute)
+          .and_return(live(status: "UNDER_REVIEW", actions: %w[provide_supporting_info], evidences: own_response))
+        allow(api).to receive(:provide_dispute_supporting_info).and_return(OpenStruct.new(status_code: 422, result: OpenStruct.new(name: "UNPROCESSABLE_ENTITY")))
+        expect { submit }.to raise_error(described_class::NotAcceptedError) { |error| expect(error.seller_must_respond?).to be(false) }
+      end
+
+      it "asks nothing of them when PayPal takes no note" do
+        allow(api).to receive(:fetch_dispute).and_return(live(status: "UNDER_REVIEW", actions: [], evidences: own_response))
+        expect { submit }.to raise_error(described_class::NotAcceptedError) { |error| expect(error.seller_must_respond?).to be(false) }
+      end
+
+      it "hands the dispute back when PayPal asks them again for evidence we cannot give" do
+        allow(api).to receive(:fetch_dispute).and_return(live(evidences: own_response + requested("PROOF_OF_REFUND")))
+        expect { submit }.to raise_error(described_class::NotAcceptedError) { |error| expect(error.seller_must_respond?).to be(true) }
+      end
     end
 
     it "retries when PayPal is unavailable" do
@@ -299,11 +321,6 @@ describe PaypalDisputeCase do
 
     it "asks nothing of the seller when the case is resolved" do
       allow(api).to receive(:fetch_dispute).and_return(live(status: "RESOLVED", actions: [], evidences: nil))
-      expect { submit }.to raise_error(described_class::NotAcceptedError) { |error| expect(error.seller_must_respond?).to be(false) }
-    end
-
-    it "asks nothing of a seller who already responded in PayPal" do
-      allow(api).to receive(:fetch_dispute).and_return(live(status: "UNDER_REVIEW", actions: [], evidences: [{ "source" => "SUBMITTED_BY_SELLER" }]))
       expect { submit }.to raise_error(described_class::NotAcceptedError) { |error| expect(error.seller_must_respond?).to be(false) }
     end
   end

@@ -108,12 +108,17 @@ class DisputeEvidence::GenerateUncategorizedTextService
     end
 
     def find_previous_purchases
-      Purchase.successful
+      # Sales without a fingerprint have nothing in common with each other.
+      return Purchase.none if purchase.stripe_fingerprint.blank?
+
+      purchases = Purchase.successful
         .not_fully_refunded
         .not_chargedback
         .where(stripe_fingerprint: purchase.stripe_fingerprint)
         .where.not(id: purchase.id)
-        .order(created_at: :desc)
-        .limit(10)
+      # A PayPal response is in the seller's own PayPal account, so it leaves out what the buyer
+      # bought from other sellers.
+      purchases = purchases.where(seller_id: purchase.seller_id) if purchase.charged_using_paypal_connect_account?
+      purchases.order(created_at: :desc).limit(10)
     end
 end
