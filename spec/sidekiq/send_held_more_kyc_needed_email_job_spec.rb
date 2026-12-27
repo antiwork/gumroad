@@ -53,8 +53,18 @@ describe SendHeldMoreKycNeededEmailJob do
     [false, true].each do |reconciled|
       described_class.clear
       expect { described_class.new.perform(user.id, reconciled) }.not_to have_enqueued_mail(ContactingCreatorMailer, :more_kyc_needed)
-      expect(described_class).to have_enqueued_sidekiq_job(user.id).at(Time.zone.at(held_until))
+      expect(described_class).to have_enqueued_sidekiq_job(user.id, false).at(Time.zone.at(held_until))
     end
+  end
+
+  it "sends nothing when the requests are put on hold again while it runs" do
+    allow(StripeMerchantAccountManager).to receive(:reconcile_live_business_type) do
+      UserComplianceInfoRequest.find(request.id).update!(email_held_until: 30.minutes.from_now.to_i)
+      false
+    end
+
+    expect { described_class.new.perform(user.id) }.not_to have_enqueued_mail(ContactingCreatorMailer, :more_kyc_needed)
+    expect(request.reload).to be_email_held
   end
 
   it "does not send a second email for requests that were emailed when they opened" do

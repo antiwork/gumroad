@@ -16,7 +16,8 @@ class SendHeldMoreKycNeededEmailJob
 
     # The type changed again after this run was scheduled, so give that change its full wait.
     if held.any?(&:email_held?)
-      return self.class.perform_at(held.map(&:email_held_until).max, user.id)
+      # Same arguments as the webhook's own run, so the lock keeps only one of them.
+      return self.class.perform_at(held.map(&:email_held_until).max, user.id, false)
     end
 
     # A seller who left the hosted form without returning still has the wrong type. Setting it back
@@ -27,7 +28,8 @@ class SendHeldMoreKycNeededEmailJob
 
     user.with_lock do
       held = held_requests(user)
-      next if held.empty?
+      # Requests put on hold again while this run waited have a run of their own coming.
+      next if held.empty? || held.any?(&:email_held?)
 
       fields_needed = open_requests(user).map(&:field_needed).uniq
       ContactingCreatorMailer.more_kyc_needed(user.id, fields_needed).deliver_later(queue: "critical")
