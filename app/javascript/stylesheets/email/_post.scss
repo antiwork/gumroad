@@ -99,7 +99,8 @@
 
   .footer {
     margin-top: 32px;
-    padding-top: 24px;
+    // The post's own inset is around it already.
+    padding: 24px 0 0;
     border-top: 1px solid $color-post-border;
     color: inherit;
 

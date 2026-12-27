@@ -182,7 +182,8 @@
   }
 
   // A tinted panel for a quote, a review, a product, a code. It always sits inside the bordered
-  // main card, so it takes a fill and no visible border of its own.
+  // main card, so it takes a fill and no visible border of its own. A phone has no room for a box
+  // in a box: layouts/mailers/_head draws its content flat there, on the email's one side inset.
   // Outlook on Windows paints a div's fill behind its paragraphs only, so the fill is dropped
   // there (mso-shading). It also draws a div's right border past the card's edge, so the panel
   // has no visible border there either: its border is the fill's colour, which cannot be seen on
@@ -195,9 +196,10 @@
     mso-shading: $color-surface;
   }
 
-  // Stacked cards, and the line that follows one.
+  // Stacked cards, and the line of text that follows one or a receipt's purchased items.
   .card + .card,
-  .card + p {
+  .card + p,
+  .items + p {
     margin-top: 16px;
   }
 

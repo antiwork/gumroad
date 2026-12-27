@@ -21,9 +21,11 @@ body {
 
 .email {
   margin: 0;
-  // The phone's spacing is the default, and layouts/mailers/_head widens it from 481px up: a client
-  // that drops <style> (Gmail on Android with an account that is not Google's) is a phone.
-  padding: 16px 8px;
+  // The phone's layout is the default, and layouts/mailers/_head makes the desktop's of it from
+  // 481px up: a client that drops <style> (Gmail on Android with an account that is not Google's)
+  // is a phone. On a phone nothing stands beside the content: the header on the page colour, a
+  // line, then a white area as wide as the screen, with one 16px inset for all three.
+  padding: 0;
   background-color: $color-page;
   color: $color-text;
   font-family: $font-family;
@@ -44,10 +46,7 @@ body {
   }
 
   .header {
-    // Side padding is the card's padding plus its border, so the mark sits on the content's edge.
-    // The gap under it is a margin: Outlook on Windows ignores padding on a div.
-    margin: 0 auto 16px;
-    padding: 0 21px;
+    padding: 16px;
 
     a {
       text-decoration: none;
@@ -80,10 +79,10 @@ body {
   }
 
   .main {
-    padding: 24px 20px;
+    padding: 24px 16px;
     background-color: $color-surface;
-    border: 1px solid $color-border;
-    border-radius: $radius-card;
+    border-top: 1px solid $color-border;
+    border-bottom: 1px solid $color-border;
 
     > * {
       margin-top: 0;
@@ -293,7 +292,7 @@ body {
   }
 
   .footer {
-    padding: 24px 0 0;
+    padding: 24px 16px;
     color: $color-muted;
     font-size: 13px;
     line-height: 20px;
@@ -301,7 +300,6 @@ body {
 
     p {
       margin: 0 0 8px;
-      padding: 0 16px;
     }
 
     // A receipt's test-purchase notice, as wide as the card above it.

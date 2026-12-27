@@ -10,11 +10,13 @@
 </div>
 
 <div>
-  <% @receipt_presenter.items_infos.each do |item_info| %>
-    <div class="card">
-      <%= render("customer_mailer/receipt/item", item_info: item_info) %>
-    </div>
-  <% end %>
+  <div class="items">
+    <% @receipt_presenter.items_infos.each do |item_info| %>
+      <div class="card">
+        <%= render("customer_mailer/receipt/item", item_info: item_info) %>
+      </div>
+    <% end %>
+  </div>
 
   <% if @receipt_presenter.giftee_manage_subscription.note.present? %>
     <p><%= @receipt_presenter.giftee_manage_subscription.note %></p>
