@@ -267,6 +267,9 @@ module Charge::Disputable
     # has already paid the seller, and a raise after mark_won! had committed would make every
     # redelivery die on InvalidTransition, so the credit would never be booked.
     ActiveRecord::Base.transaction do
+      # Two events can report the same returned money at once. The second one waits here, then finds the
+      # dispute won and raises instead of crediting the seller again.
+      dispute.lock! if dispute.persisted?
       dispute.mark_won!
       mark_as_dispute_reversed!(dispute_reversed_at: event.created_at)
 
@@ -291,8 +294,11 @@ module Charge::Disputable
       #
       # Skip installment plans, and skip anything already ended: resubscribe! does not clear
       # ended_at, so it would announce a restart that leaves the subscription non-alive.
+      #
+      # Skip a dispute the buyer's bank decided for the buyer: returned money must not start charging them again.
+      restart_allowed = !event.extras.try(:[], :returned_after_loss)
       subscription = Subscription.find_by(id: purchase.subscription_id)
-      if subscription.present? && !subscription.is_installment_plan? && !subscription.ended?
+      if restart_allowed && subscription.present? && !subscription.is_installment_plan? && !subscription.ended?
         logger.info("Chargeback event won; re-activating subscription: #{subscription.id}")
         terminated_or_scheduled_for_termination = subscription.termination_date.present?
         subscription.resubscribe!

@@ -4707,6 +4707,153 @@ describe StripeChargeProcessor, :vcr do
         end
       end
 
+      describe "event dispute lost on a charge that Gumroad holds" do
+        let(:purchase) { create(:purchase, stripe_transaction_id: "ch_returned", chargeback_date: 1.month.ago) }
+        let!(:dispute) do
+          create(:dispute_formalized, purchase:, charge_processor_id: "stripe", charge_processor_dispute_id: "du_returned")
+        end
+        let(:withdrawal) { { id: "txn_withdrawal", amount: -10_00, currency: "usd", description: "Chargeback withdrawal for ch_returned", fee: 15_00 } }
+        let(:reversal) { { id: "txn_reversal", amount: 9_60, currency: "usd", description: "Chargeback reversal for ch_returned", fee: 0 } }
+        let(:balance_transactions) { [withdrawal, reversal] }
+        let(:stripe_dispute_status) { "lost" }
+        let(:stripe_event_type) { "charge.dispute.funds_reinstated" }
+        let(:stripe_event_object) do
+          Stripe::Dispute.construct_from(
+            id: "du_returned", object: "dispute", charge: "ch_returned", status: stripe_dispute_status,
+            currency: "usd", amount: 10_00, balance_transactions:
+          )
+        end
+        let(:closed_event) { stripe_event.merge("id" => "evt_closed", "type" => "charge.dispute.closed") }
+
+        before do
+          allow(Stripe::Dispute).to receive(:retrieve).and_return(stripe_event_object)
+          allow(Stripe::Charge).to receive(:retrieve).and_return(Stripe::Charge.construct_from(id: "ch_returned", destination: nil, metadata: {}))
+        end
+
+        def expect_seller_credited_once
+          expect(Credit.where(dispute:).pluck(:user_id, :amount_cents)).to eq([[purchase.seller_id, purchase.payment_cents]])
+          expect(dispute.reload.state).to eq("won")
+          expect(purchase.reload.chargeback_reversed).to be(true)
+        end
+
+        it "credits the seller's full share when the money comes back after the loss was recorded" do
+          dispute.mark_lost!
+
+          StripeChargeProcessor.handle_stripe_event(stripe_event)
+
+          expect_seller_credited_once
+        end
+
+        it "credits the seller once when Stripe delivers the return again" do
+          dispute.mark_lost!
+
+          2.times { StripeChargeProcessor.handle_stripe_event(stripe_event) }
+
+          expect_seller_credited_once
+        end
+
+        it "credits the seller once when the return is handled before the close" do
+          StripeChargeProcessor.handle_stripe_event(stripe_event)
+          StripeChargeProcessor.handle_stripe_event(closed_event)
+
+          expect_seller_credited_once
+        end
+
+        it "credits the seller once when the close is handled before the return" do
+          StripeChargeProcessor.handle_stripe_event(closed_event)
+          StripeChargeProcessor.handle_stripe_event(stripe_event)
+
+          expect_seller_credited_once
+        end
+
+        it "does not credit a lost dispute that already has a credit" do
+          StripeChargeProcessor.handle_stripe_event(stripe_event)
+          dispute.reload.mark_lost!
+
+          expect { StripeChargeProcessor.handle_stripe_event(stripe_event) }.not_to change { Credit.count }
+          expect(dispute.reload.state).to eq("lost")
+        end
+
+        context "when the disputed sale is a membership" do
+          let(:purchase) do
+            create(:membership_purchase, stripe_transaction_id: "ch_returned", price_cents: 100, chargeback_date: 1.month.ago)
+          end
+
+          it "credits the seller and does not restart the membership" do
+            dispute.mark_lost!
+            purchase.subscription.cancel_effective_immediately!
+
+            StripeChargeProcessor.handle_stripe_event(stripe_event)
+
+            expect_seller_credited_once
+            expect(purchase.subscription.reload).not_to be_alive
+          end
+        end
+
+        context "when Stripe shows the dispute as won" do
+          let(:stripe_dispute_status) { "won" }
+
+          it "leaves the credit to the close" do
+            expect { StripeChargeProcessor.handle_stripe_event(stripe_event) }.not_to change { Credit.count }
+            expect(dispute.reload.state).to eq("formalized")
+
+            StripeChargeProcessor.handle_stripe_event(closed_event)
+            expect_seller_credited_once
+          end
+        end
+
+        {
+          "withdrew the returned money again" => -> { [withdrawal, reversal, withdrawal.merge(id: "txn_again", amount: -9_60, description: "Adjustment for incorrect credit")] },
+          "returned only its fee" => -> { [withdrawal, reversal.merge(amount: 0, description: nil, fee: -15_00)] },
+        }.each do |shape, transactions|
+          context "when Stripe #{shape}" do
+            let(:balance_transactions) { instance_exec(&transactions) }
+
+            it "records the loss without a credit or an alert" do
+              expect(ErrorNotifier).not_to receive(:notify)
+
+              StripeChargeProcessor.handle_stripe_event(stripe_event)
+              expect(dispute.reload.state).to eq("formalized")
+              StripeChargeProcessor.handle_stripe_event(closed_event)
+
+              expect(dispute.reload.state).to eq("lost")
+              expect(Credit.where(dispute:)).to be_empty
+            end
+          end
+        end
+
+        {
+          "returned a small part" => -> { [withdrawal, reversal.merge(amount: 2_00)] },
+          "returned just under the share that is credited" => -> { [withdrawal, reversal.merge(amount: 8_99)] },
+          "sent amounts in two currencies" => -> { [withdrawal, reversal.merge(currency: "eur")] },
+          "sent no amounts" => -> { [] },
+        }.each do |shape, transactions|
+          context "when Stripe #{shape}" do
+            let(:balance_transactions) { instance_exec(&transactions) }
+
+            it "alerts once and does not credit the seller" do
+              expect(ErrorNotifier).to receive(:notify).once.with(/Dispute du_returned .*not credited/, hash_including(dispute_status: "lost"))
+
+              StripeChargeProcessor.handle_stripe_event(closed_event)
+              StripeChargeProcessor.handle_stripe_event(stripe_event)
+
+              expect(dispute.reload.state).to eq("lost")
+              expect(Credit.where(dispute:)).to be_empty
+            end
+          end
+        end
+
+        it "stays quiet for a dispute that is not recorded here" do
+          dispute.destroy!
+          expect(ErrorNotifier).not_to receive(:notify)
+          expect(ChargeProcessor).to receive(:handle_event) do |charge_event|
+            expect(charge_event.type).to eq(ChargeEvent::TYPE_INFORMATIONAL)
+          end
+
+          StripeChargeProcessor.handle_stripe_event(stripe_event)
+        end
+      end
+
       describe "event dispute without charge id" do
         let(:stripe_event_type) { "charge.dispute.created" }
         let(:stripe_event_object) { { "object" => "dispute", "status" => "lost" } }
