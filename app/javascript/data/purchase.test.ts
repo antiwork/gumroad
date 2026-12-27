@@ -105,6 +105,7 @@ describe("getPaymentDetailsSource", () => {
       mountCurrency: "usd",
       methodListToken: null,
       selectedMethodType: "card",
+      keepOnFile: false,
     };
     expect(getPaymentDetailsSource(clientConfirmPaymentMethod, true)).toBe("payment_element");
     expect(getPaymentDetailsSource(clientConfirmPaymentMethod, false)).toBe("payment_element");
@@ -161,6 +162,7 @@ describe("createPurchasesRequestData wallet_type threading", () => {
         mountCurrency: "usd",
         methodListToken: null,
         selectedMethodType: "card",
+        keepOnFile: false,
       }),
       {},
     );
@@ -181,12 +183,31 @@ describe("createPurchasesRequestData wallet_type threading", () => {
         mountCurrency: "usd",
         methodListToken: "signed-method-list-token",
         selectedMethodType: "card",
+        keepOnFile: false,
       }),
       {},
     );
 
     expect(data.payment_method_list_token).toBe("signed-method-list-token");
     expect(data.payment_element_mount_currency).toBe("usd");
+  });
+
+  it.each([true, false])("sends the save-card choice on the client-confirm path (%s)", (keepOnFile) => {
+    const data = createPurchasesRequestData(
+      payloadWith({
+        type: "payment-element-client-confirm",
+        confirmationTokenId: "ctoken_123",
+        cardCountry: "GR",
+        walletType: null,
+        mountCurrency: "usd",
+        methodListToken: null,
+        selectedMethodType: "card",
+        keepOnFile,
+      }),
+      {},
+    );
+
+    expect(data.save_card).toBe(keepOnFile);
   });
 
   it("sends no method-list token when the page mounted without one", () => {
@@ -199,6 +220,7 @@ describe("createPurchasesRequestData wallet_type threading", () => {
         mountCurrency: "usd",
         methodListToken: null,
         selectedMethodType: "card",
+        keepOnFile: false,
       }),
       {},
     );
@@ -291,6 +313,7 @@ describe("createPurchasesRequestData wallet_type threading", () => {
           mountCurrency: "usd",
           methodListToken: null,
           selectedMethodType: "card",
+          keepOnFile: false,
         }),
         {},
       );

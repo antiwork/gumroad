@@ -702,6 +702,14 @@ const PayButton = ({
   return content;
 };
 
+// Whether the payment method the buyer selected can be saved to their account. The client-confirm
+// lane lists methods that cannot be kept (UPI, Pix, iDEAL...), and Apple Pay and Google Pay hand over
+// a card for that one payment only, so just a card from the card form qualifies there. The other
+// lanes only take cards.
+const canSaveSelectedPaymentMethod = (state: State, paymentElementType: string) =>
+  !canUseStripePaymentElementClientConfirm(state) ||
+  (state.checkoutPayment.save_card_available && paymentElementType === "card");
+
 const CreditCardContent = ({
   onPaymentElementReadyChange,
   walletClickSubmitRef,
@@ -985,6 +993,7 @@ const CreditCardContent = ({
           methodListToken:
             "payment_method_list_token" in mountedElementConfig ? mountedElementConfig.payment_method_list_token : null,
           selectedMethodType: paymentElementTypeRef.current,
+          keepOnFile: isLoggedIn && keepOnFile && canSaveSelectedPaymentMethod(state, paymentElementTypeRef.current),
         };
         if (tokenResult.wallet && !hasShipping(state)) {
           const taxLocationChanged = applyWalletBillingAddressToCheckout(
@@ -1266,7 +1275,10 @@ const CreditCardContent = ({
         />
       )}
       {paymentMethodsAppendix}
-      {!useSavedCard && isLoggedIn && (!flatPaymentMethodsList || state.paymentMethod === "card") ? (
+      {!useSavedCard &&
+      isLoggedIn &&
+      (!flatPaymentMethodsList || state.paymentMethod === "card") &&
+      canSaveSelectedPaymentMethod(state, state.paymentElementType) ? (
         <Label className="flex items-center gap-2">
           <Checkbox
             disabled={isProcessing(state)}

@@ -6,7 +6,8 @@ describe Purchase::FinalizeConfirmedChargeService do
   def charge_intent_double(succeeded: true, processing: false, card_country: "US",
                            card_last4: "4242", card_number_length: 16, card_type: "visa")
     processor_charge = double("StripeCharge", card_last4:, card_number_length:, card_type:, card_country:)
-    instance_double(StripeChargeIntent, succeeded?: succeeded, processing?: processing, charge: processor_charge)
+    payment_intent = Stripe::PaymentIntent.construct_from(id: "pi_1", payment_method_options: {})
+    instance_double(StripeChargeIntent, succeeded?: succeeded, processing?: processing, charge: processor_charge, payment_intent:)
   end
 
   describe "#perform" do
@@ -49,6 +50,155 @@ describe Purchase::FinalizeConfirmedChargeService do
 
         expect(result).to eq("Something went wrong.")
         expect(purchase.reload).to be_failed
+      end
+    end
+
+    context "when the buyer asked to save the card" do
+      let(:buyer) { create(:user, credit_card: nil) }
+      let(:seller) { create(:user) }
+      let(:order) { create(:order, purchaser: buyer) }
+      let(:purchase) { purchase_in_order }
+      let(:payment_method_options) { { card: { setup_future_usage: "off_session" } } }
+      let(:payment_method_type) { "card" }
+      let(:processor_charge) do
+        BaseProcessorCharge.new.tap do |charge|
+          charge.id = "ch_save"
+          charge.charge_processor_id = StripeChargeProcessor.charge_processor_id
+          charge.payment_method_type = payment_method_type
+          charge.card_instance_id = "pm_save"
+          charge.card_fingerprint = "fingerprint_save"
+          charge.card_last4 = "4242"
+          charge.card_number_length = 16
+          charge.card_type = CardType::VISA
+          charge.card_country = "US"
+          charge.card_expiry_month = 12
+          charge.card_expiry_year = 2040
+        end
+      end
+      let(:payment_intent) do
+        Stripe::PaymentIntent.construct_from(
+          id: "pi_save", customer: "cus_save", payment_method: "pm_save",
+          status: StripeIntentStatus::SUCCESS, payment_method_options:
+        )
+      end
+      let(:charge_intent) do
+        instance_double(StripeChargeIntent, succeeded?: true, processing?: false, charge: processor_charge, payment_intent:)
+      end
+
+      def purchase_in_order
+        create(:purchase_in_progress, link: create(:product, user: seller), purchaser: buyer).tap do |purchase|
+          order.purchases << purchase
+          allow(purchase).to receive(:save_charge_data)
+        end
+      end
+
+      def finalize(purchase)
+        described_class.new(purchase:, charge_intent:).perform
+      end
+
+      before do
+        allow_any_instance_of(described_class).to receive(:handle_purchase_success) do |service|
+          service.purchase.save!
+          service.purchase.update_column(:purchase_state, "successful")
+        end
+      end
+
+      it "saves the card to the purchase and to the buyer's account" do
+        expect(finalize(purchase)).to be_nil
+
+        credit_card = purchase.reload.credit_card
+        expect(buyer.reload.credit_card).to eq(credit_card)
+        expect(credit_card).to have_attributes(
+          stripe_customer_id: "cus_save",
+          processor_payment_method_id: "pm_save",
+          stripe_fingerprint: "fingerprint_save",
+          visual: "**** **** **** 4242",
+          card_type: CardType::VISA,
+          card_country: "US",
+          expiry_month: 12,
+          expiry_year: 2040,
+          charge_processor_id: StripeChargeProcessor.charge_processor_id
+        )
+      end
+
+      it "replaces the card the buyer had on file" do
+        buyer.update!(credit_card: CreditCard.create!(
+          charge_processor_id: StripeChargeProcessor.charge_processor_id, stripe_customer_id: "cus_old",
+          processor_payment_method_id: "pm_old", stripe_fingerprint: "fingerprint_old", visual: "**** **** **** 1111",
+          card_type: CardType::VISA, card_country: "US", expiry_month: 1, expiry_year: 2039
+        ))
+
+        finalize(purchase)
+
+        expect(purchase.reload.credit_card).to have_attributes(processor_payment_method_id: "pm_save")
+        expect(buyer.reload.credit_card).to eq(purchase.credit_card)
+      end
+
+      it "leaves the account alone when another finalizer already saved the card" do
+        finalize(purchase)
+        buyer.reload.update!(credit_card: nil)
+
+        expect { finalize(purchase) }.not_to change(CreditCard, :count)
+        expect(buyer.reload.credit_card).to be_nil
+      end
+
+      it "saves the card on the next run when the first one could not" do
+        allow(CreditCard).to receive(:create_from_client_confirmed_purchase!).and_raise(ActiveRecord::ConnectionTimeoutError)
+        finalize(purchase)
+        allow(CreditCard).to receive(:create_from_client_confirmed_purchase!).and_call_original
+
+        finalize(purchase)
+
+        expect(buyer.reload.credit_card).to eq(purchase.reload.credit_card)
+        expect(buyer.credit_card).to be_present
+      end
+
+      it "saves one card for all the purchases of a cart" do
+        sibling = purchase_in_order
+
+        expect { [purchase, sibling].each { finalize(_1) } }.to change(CreditCard, :count).by(1)
+        expect(sibling.reload.credit_card).to eq(purchase.reload.credit_card)
+      end
+
+      it "keeps the purchase successful and reports the error when the card cannot be saved" do
+        error = RuntimeError.new("no card")
+        allow(CreditCard).to receive(:create_from_client_confirmed_purchase!).and_raise(error)
+        expect(ErrorNotifier).to receive(:notify).with(error, context: { purchase_id: purchase.id })
+
+        expect(finalize(purchase)).to be_nil
+
+        expect(purchase.reload).to be_successful
+        expect(purchase.credit_card).to be_nil
+        expect(buyer.reload.credit_card).to be_nil
+      end
+
+      shared_examples "saves nothing" do
+        it "completes the purchase without saving a card" do
+          expect(ErrorNotifier).not_to receive(:notify)
+
+          expect { finalize(purchase) }.not_to change(CreditCard, :count)
+
+          expect(purchase.reload).to be_successful
+          expect(buyer.reload.credit_card).to be_nil
+        end
+      end
+
+      context "when the buyer did not tick the box" do
+        let(:payment_method_options) { { card: { request_three_d_secure: "automatic" } } }
+
+        include_examples "saves nothing"
+      end
+
+      context "when the buyer paid with a method that cannot be kept" do
+        let(:payment_method_type) { "ideal" }
+
+        include_examples "saves nothing"
+      end
+
+      context "when the order has no signed-in buyer" do
+        let(:order) { create(:order, purchaser: nil) }
+
+        include_examples "saves nothing"
       end
     end
 

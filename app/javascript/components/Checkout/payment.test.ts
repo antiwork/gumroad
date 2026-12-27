@@ -109,6 +109,7 @@ const paymentElementClientConfirmConfig: CheckoutPaymentConfig = {
   integration: "payment_element_client_confirm",
   fallback_reason: null,
   recurring_upi_registration: false,
+  save_card_available: false,
   disable_wallets: false,
   request_apple_pay_merchant_tokens: false,
   payment_element_wallets: false,
@@ -139,6 +140,7 @@ const buyerCurrencyClientConfirmConfig: CheckoutPaymentConfig = {
 const recurringUpiPaymentElementClientConfirmConfig: CheckoutPaymentConfig = {
   ...paymentElementClientConfirmConfig,
   recurring_upi_registration: true,
+  save_card_available: false,
   disable_wallets: true,
   flat_payment_methods: true,
   elements_options: {
@@ -1125,6 +1127,7 @@ describe("canUseStripePaymentElementClientConfirm", () => {
           checkoutPayment: {
             ...recurringUpiPaymentElementClientConfirmConfig,
             recurring_upi_registration: false,
+            save_card_available: false,
           },
         }),
       ),

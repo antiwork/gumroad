@@ -116,6 +116,98 @@ describe Order::PreparePaymentIntentService, :vcr do
       end
     end
 
+    context "when the buyer ticked the save-card box" do
+      let(:buyer) { create(:user) }
+
+      before do
+        create(:merchant_account, user: seller)
+        Feature.activate_user(Checkout::ClientConfirmSaveCard::FEATURE_NAME, seller)
+      end
+
+      def intent_create_args(save_card: true, purchaser: buyer, preview: { type: "card", card: { country: "US" } }, token: "ctoken_save")
+        allow(Stripe::ConfirmationToken).to receive(:retrieve)
+          .and_return(Stripe::StripeObject.construct_from(payment_method_preview: Stripe::StripeObject.construct_from(preview)))
+        create_args = nil
+        allow(StripeDeferredPaymentIntent).to receive(:create) do |**kwargs|
+          create_args = kwargs
+          instance_double(StripeChargeIntent, id: "pi_save", client_secret: "pi_save_secret")
+        end
+
+        params = { line_items: [line_item], save_card: }.merge(common_params)
+        order, = Order::CreateService.new(params:, buyer: purchaser).perform
+        described_class.new(order:, params:, confirmation_token: token).perform
+        [create_args, order]
+      end
+
+      it "keeps the card for later use and leaves the intent open to local payment methods" do
+        create_args, order = intent_create_args
+
+        expect(create_args[:payment_method_options][:card]).to eq(setup_future_usage: "off_session")
+        expect(create_args[:setup_future_usage]).to be_nil
+        expect(create_args[:customer_params]).to eq(description: buyer.id.to_s, email: buyer.email)
+        expect(create_args[:customer_idempotency_key]).to eq("save_card_customer_#{order.external_id}_ctoken_save")
+      end
+
+      it "accepts the choice as the string the checkout form posts" do
+        create_args, = intent_create_args(save_card: "true")
+
+        expect(create_args[:payment_method_options][:card]).to eq(setup_future_usage: "off_session")
+      end
+
+      it "keeps the card next to the authentication request" do
+        Feature.activate_user(Checkout::ThreeDSecure::FEATURE, seller)
+        create_args, = intent_create_args
+
+        expect(create_args[:payment_method_options][:card]).to eq(request_three_d_secure: "any", setup_future_usage: "off_session")
+      end
+
+      it "keeps a card that Link filled in" do
+        create_args, = intent_create_args(preview: { type: "card", card: { country: "US", wallet: { type: "link" } } })
+
+        expect(create_args[:payment_method_options][:card]).to eq(setup_future_usage: "off_session")
+      end
+
+      shared_examples "does not save the card" do |**overrides|
+        it "creates an ordinary intent without a customer" do
+          create_args, = intent_create_args(**overrides)
+
+          expect(create_args[:payment_method_options].to_h[:card]).to be_nil
+          expect(create_args[:customer_params]).to be_nil
+          expect(create_args[:customer_idempotency_key]).to be_nil
+        end
+      end
+
+      context "when the box is not ticked" do
+        include_examples "does not save the card", save_card: "false"
+      end
+
+      context "when the box was not sent" do
+        include_examples "does not save the card", save_card: nil
+      end
+
+      context "when the buyer pays with a method that is not a card" do
+        include_examples "does not save the card", preview: { type: "link", link: {} }
+      end
+
+      %w[apple_pay google_pay].each do |wallet|
+        context "when the buyer pays with #{wallet}" do
+          include_examples "does not save the card", preview: { type: "card", card: { country: "US", wallet: { type: wallet } } }
+        end
+      end
+
+      context "when the buyer is logged out but typed the email of an account" do
+        before { create(:user, email: common_params[:email]) }
+
+        include_examples "does not save the card", purchaser: nil
+      end
+
+      context "when the feature is off for the seller" do
+        before { Feature.deactivate_user(Checkout::ClientConfirmSaveCard::FEATURE_NAME, seller) }
+
+        include_examples "does not save the card"
+      end
+    end
+
     context "when the previewed card country does not satisfy the tax-location guard" do
       before { create(:merchant_account, user: seller, charge_processor_merchant_id: "acct_taxloc4959") }
 
@@ -3044,6 +3136,17 @@ describe Order::PreparePaymentIntentService, :vcr do
           expect(responses["unique-id-0"][:success]).to eq(false)
           expect(responses["unique-id-0"][:error_message]).to eq(described_class::WALLET_UNAVAILABLE_MESSAGE)
           expect(purchase.reload).to be_failed
+        end
+
+        it "charges a card that Link filled in when the buyer-currency wallet flag is off, because Link opens no sheet" do
+          Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::WALLETS_FEATURE_NAME, seller)
+          order, params, = wallet_order
+          params.delete(:wallet_type)
+
+          create_args, responses = perform_with_direct_listed_card(order, params, wallet: "link")
+
+          expect(responses["unique-id-0"][:success]).to eq(true)
+          expect(create_args[:currency]).to eq(Currency::CAD)
         end
       end
 

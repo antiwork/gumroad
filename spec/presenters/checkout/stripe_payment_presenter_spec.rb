@@ -82,12 +82,13 @@ describe Checkout::StripePaymentPresenter do
   # The Element's Link toggle and the intent's method list derive from the same resolver output, so
   # they move together; Link is always launched, and the US-locked methods (cashapp/us_bank_account)
   # are passed explicitly by the region-gate specs.
-  def payment_element_client_confirm_props(stripe_link_enabled: true, payment_method_types: %w[card link], stripe_connect_account_id: nil, currency: "usd", buyer_currency_presentment: false, presentment_amount_cents: nil, listed_currency_display: nil, recurring_upi_registration: false, direct_listed_card: false, disable_wallets: false, request_apple_pay_merchant_tokens: false, india_card_mandate_reliability: false, payment_element_wallets: false, flat_payment_methods: payment_element_wallets || disable_wallets, inr_local_methods: [], direct_listed_currency_rate: nil)
+  def payment_element_client_confirm_props(stripe_link_enabled: true, payment_method_types: %w[card link], stripe_connect_account_id: nil, currency: "usd", buyer_currency_presentment: false, presentment_amount_cents: nil, listed_currency_display: nil, recurring_upi_registration: false, save_card_available: false, direct_listed_card: false, disable_wallets: false, request_apple_pay_merchant_tokens: false, india_card_mandate_reliability: false, payment_element_wallets: false, flat_payment_methods: payment_element_wallets || disable_wallets, inr_local_methods: [], direct_listed_currency_rate: nil)
     signed_rate = direct_listed_currency_rate || (currency == "usd" ? nil : 0.8)
     {
       integration: described_class::STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_INTEGRATION,
       fallback_reason: nil,
       recurring_upi_registration:,
+      save_card_available:,
       disable_wallets:,
       request_apple_pay_merchant_tokens:,
       india_card_mandate_reliability:,
@@ -1280,6 +1281,27 @@ describe Checkout::StripePaymentPresenter do
         .to eq(payment_element_client_confirm_props)
     end
 
+    it "offers to save the card once the feature is on for the seller" do
+      item = confirm_flagged_seller_product
+      Feature.activate_user(Checkout::ClientConfirmSaveCard::FEATURE_NAME, User.find_by(external_id: item[:product][:creator][:id]))
+
+      expect(stripe_payment_props(add_products: [item])).to eq(payment_element_client_confirm_props(save_card_available: true))
+    end
+
+    it "keeps Link on the card form for a signed-in buyer who can save the card, so Stripe hands over a card" do
+      item = confirm_flagged_seller_product
+      Feature.activate_user(Checkout::ClientConfirmSaveCard::FEATURE_NAME, User.find_by(external_id: item[:product][:creator][:id]))
+
+      props = stripe_payment_props(add_products: [item], buyer: create(:user))
+
+      expect(props).to eq(payment_element_client_confirm_props(save_card_available: true, stripe_link_enabled: true, payment_method_types: %w[card]))
+    end
+
+    it "leaves the methods of a signed-in buyer alone while the feature is off for the seller" do
+      expect(stripe_payment_props(add_products: [confirm_flagged_seller_product], buyer: create(:user)))
+        .to eq(payment_element_client_confirm_props)
+    end
+
     it "keeps an installment cart on the server-confirm element even with both flags" do
       # A deferred ConfirmationToken cannot fund later off-session installments.
       expect(stripe_payment_props(add_products: [confirm_flagged_seller_product(pay_in_installments: true)]))
@@ -2092,6 +2114,8 @@ describe Checkout::StripePaymentPresenter do
       Feature.activate_user(:checkout_local_method_upi, seller)
       Feature.activate(Checkout::PaymentMethodResolver::UPI_RECURRING_SERVICING_FEATURE)
       Feature.activate_user(Checkout::PaymentMethodResolver::UPI_RECURRING_LAUNCH_FEATURE, seller)
+      # The signup keeps its card for the membership only, so the checkbox stays hidden.
+      Feature.activate_user(Checkout::ClientConfirmSaveCard::FEATURE_NAME, seller)
       allow(Stripe).to receive(:api_key).and_return("sk_live_currency")
       stub_geoip_country("203.0.113.13", "India")
 

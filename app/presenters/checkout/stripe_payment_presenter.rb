@@ -247,6 +247,14 @@ class Checkout::StripePaymentPresenter
       sellers.present? && sellers.all? { _1.present? && Feature.active?(APPLE_PAY_MERCHANT_TOKENS_FEATURE_NAME, _1) }
     end
 
+    # Seller-complete like the wallet flags. A UPI Autopay signup keeps its card for that membership
+    # only, not on the buyer's account, so it does not offer the checkbox.
+    def save_card_available?
+      return false if recurring_upi_registration_shape?(items)
+
+      sellers.present? && sellers.all? { Checkout::ClientConfirmSaveCard.available_for?(_1) }
+    end
+
     def india_card_mandate_reliability?
       return false unless items.one? && sellers.one?
 
@@ -339,6 +347,12 @@ class Checkout::StripePaymentPresenter
         payment_method_types -= [Checkout::PaymentMethodResolver::KLARNA_PAYMENT_METHOD_TYPE,
                                  Checkout::PaymentMethodResolver::ALIPAY_PAYMENT_METHOD_TYPE]
       end
+      stripe_link_enabled = payment_method_types.include?(Checkout::PaymentMethodResolver::LINK_PAYMENT_METHOD_TYPE)
+      # Stripe runs Link in one of two ways. Listed as its own method, a payment through Link is a
+      # `link` payment method, which a saved card on Gumroad cannot charge again. Left off the list
+      # while the Element still allows it, Link stays on the card form and Stripe hands over a card.
+      # A signed-in buyer who can save the card needs the second.
+      payment_method_types -= [Checkout::PaymentMethodResolver::LINK_PAYMENT_METHOD_TYPE] if buyer.present? && save_card_available?
       signed_listed_rate = listed_currency ? listed_lane_rate(items) : nil
       elements_options = {
         stripe_elements_mode: STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
@@ -370,7 +384,7 @@ class Checkout::StripePaymentPresenter
           direct_listed_currency: listed_currency ? element_currency : nil,
           direct_listed_currency_rate: signed_listed_rate,
         ),
-        stripe_link_enabled: payment_method_types.include?(Checkout::PaymentMethodResolver::LINK_PAYMENT_METHOD_TYPE),
+        stripe_link_enabled:,
         stripe_connect_account_id: resolution.stripe_connect_account_id,
       }
       elements_options[:direct_listed_currency_rate] = signed_listed_rate if signed_listed_rate.present?
@@ -380,6 +394,7 @@ class Checkout::StripePaymentPresenter
         integration: STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_INTEGRATION,
         fallback_reason: nil,
         recurring_upi_registration: recurring_upi_registration_shape?(items),
+        save_card_available: save_card_available?,
         disable_wallets:,
         request_apple_pay_merchant_tokens: request_apple_pay_merchant_tokens?,
         india_card_mandate_reliability: india_card_mandate_reliability?,

@@ -14,7 +14,7 @@ import {
 } from "$app/components/Checkout/payment";
 import type { PaymentElementController } from "$app/components/Checkout/PaymentElementInput";
 import { PaymentForm } from "$app/components/Checkout/PaymentForm";
-import { LoggedInUserProvider } from "$app/components/LoggedInUser";
+import { LoggedInUserProvider, parseLoggedInUser } from "$app/components/LoggedInUser";
 import { showAlert } from "$app/components/server-components/Alert";
 
 vi.stubGlobal("Routes", new Proxy({}, { get: () => () => "#" }));
@@ -227,7 +227,32 @@ type CheckoutDispatch = React.Dispatch<Parameters<typeof reduceCheckoutState>[1]
 type CheckoutAction = Parameters<typeof reduceCheckoutState>[1];
 type CheckoutHarness = { dispatch: CheckoutDispatch; actions: CheckoutAction[] };
 
-const StatefulPaymentForm = ({ initial, harness }: { initial: State; harness: CheckoutHarness }) => {
+const buyer = parseLoggedInUser({
+  id: "buyer-1",
+  email: "buyer@example.com",
+  name: "Buyer",
+  avatar_url: "",
+  team_memberships: [],
+  can_create_brand_account: false,
+  has_payout_setup_to_port: false,
+  can_port_bank_payout_setup: false,
+  will_copy_bank_payout: false,
+  policies: {},
+  promoted_nav_items: [],
+  confirmed: true,
+  lazy_load_offscreen_discover_images: false,
+  header_nav: false,
+});
+
+const StatefulPaymentForm = ({
+  initial,
+  harness,
+  loggedInUser = null,
+}: {
+  initial: State;
+  harness: CheckoutHarness;
+  loggedInUser?: ReturnType<typeof parseLoggedInUser>;
+}) => {
   const [checkoutState, rawDispatch] = React.useReducer(reduceCheckoutState, initial);
   const actionsRef = React.useRef(harness.actions);
   actionsRef.current = harness.actions;
@@ -241,7 +266,7 @@ const StatefulPaymentForm = ({ initial, harness }: { initial: State; harness: Ch
     [checkoutState, dispatch],
   );
   return (
-    <LoggedInUserProvider value={null}>
+    <LoggedInUserProvider value={loggedInUser}>
       <StateContext.Provider value={contextValue}>
         <PaymentForm />
       </StateContext.Provider>
@@ -694,7 +719,10 @@ describe("PaymentForm validation-failure feedback", () => {
   describe("client-confirm token errors", () => {
     const message =
       "We are experiencing issues connecting to our payments provider. Please check your internet connection.";
-    const renderClientConfirm = () => {
+    const renderClientConfirm = ({
+      loggedInUser = null,
+      saveCardAvailable = false,
+    }: { loggedInUser?: ReturnType<typeof parseLoggedInUser>; saveCardAvailable?: boolean } = {}) => {
       const submit = vi.fn().mockResolvedValue({});
       const createConfirmationToken = vi.fn().mockResolvedValue({ error: { type: "api_connection_error", message } });
       const stripe: Stripe = Object.create(null);
@@ -710,6 +738,7 @@ describe("PaymentForm validation-failure feedback", () => {
           integration: "payment_element_client_confirm",
           fallback_reason: null,
           recurring_upi_registration: false,
+          save_card_available: saveCardAvailable,
           disable_wallets: false,
           request_apple_pay_merchant_tokens: false,
           payment_element_wallets: true,
@@ -730,7 +759,7 @@ describe("PaymentForm validation-failure feedback", () => {
       if (initial.surcharges.type !== "loaded") throw new Error("Expected loaded surcharges");
       initial.surcharges.result.subtotal = 1000;
       const harness: CheckoutHarness = { dispatch: vi.fn(), actions: [] };
-      render(<StatefulPaymentForm initial={initial} harness={harness} />);
+      render(<StatefulPaymentForm initial={initial} harness={harness} loggedInUser={loggedInUser} />);
       const pay = () => {
         fireEvent.click(screen.getByRole("button", { name: "Pay" }));
         // Checkout normally advances the offer pipeline before PaymentForm validates.
@@ -760,6 +789,78 @@ describe("PaymentForm validation-failure feedback", () => {
       expect(submit).toHaveBeenCalledTimes(2);
       expect(createConfirmationToken).toHaveBeenCalledTimes(2);
       expect(showAlert).toHaveBeenCalledTimes(1);
+    });
+
+    describe("save card checkbox", () => {
+      const saveCard = () =>
+        screen.queryByRole<HTMLInputElement>("checkbox", { name: "Save card for future purchases" });
+      const select = (type: string) => act(() => paymentElementInputRender.onChange?.({ value: { type } }));
+      const payAndReadChoice = async ({
+        pay,
+        createConfirmationToken,
+        harness,
+      }: ReturnType<typeof renderClientConfirm>) => {
+        createConfirmationToken.mockResolvedValueOnce({
+          confirmationToken: { id: "ctoken_1", payment_method_preview: { card: { country: "US" } } },
+        });
+        pay();
+        await waitFor(() => expect(harness.actions.some((action) => action.type === "set-payment-method")).toBe(true));
+        const action = harness.actions.find((action) => action.type === "set-payment-method");
+        return action?.type === "set-payment-method" && action.paymentMethod.type === "payment-element-client-confirm"
+          ? action.paymentMethod.keepOnFile
+          : null;
+      };
+
+      it("shows a ticked box and asks to save the card", async () => {
+        const view = renderClientConfirm({ loggedInUser: buyer, saveCardAvailable: true });
+        expect(saveCard()?.checked).toBe(true);
+        expect(await payAndReadChoice(view)).toBe(true);
+      });
+
+      it("does not ask to save the card when the buyer unticks the box", async () => {
+        const view = renderClientConfirm({ loggedInUser: buyer, saveCardAvailable: true });
+        const box = saveCard();
+        if (!box) throw new Error("Expected the save-card box");
+        fireEvent.click(box);
+        expect(await payAndReadChoice(view)).toBe(false);
+      });
+
+      it("hides the box when the server cannot save the card", async () => {
+        const view = renderClientConfirm({ loggedInUser: buyer });
+        expect(saveCard()).toBeNull();
+        expect(await payAndReadChoice(view)).toBe(false);
+      });
+
+      it("hides the box for a logged-out buyer", async () => {
+        const view = renderClientConfirm({ saveCardAvailable: true });
+        expect(saveCard()).toBeNull();
+        expect(await payAndReadChoice(view)).toBe(false);
+      });
+
+      it.each([
+        "upi",
+        "pix",
+        "ideal",
+        "bancontact",
+        "link",
+        "cashapp",
+        "klarna",
+        "us_bank_account",
+        "apple_pay",
+        "google_pay",
+      ])("hides the box while %s is selected and shows it again for a card", (type) => {
+        renderClientConfirm({ loggedInUser: buyer, saveCardAvailable: true });
+        select(type);
+        expect(saveCard()).toBeNull();
+        select("card");
+        expect(saveCard()).not.toBeNull();
+      });
+
+      it("does not ask to save a method that cannot be kept", async () => {
+        const view = renderClientConfirm({ loggedInUser: buyer, saveCardAvailable: true });
+        select("ideal");
+        expect(await payAndReadChoice(view)).toBe(false);
+      });
     });
 
     describe("in-app browser notice", () => {
@@ -865,6 +966,7 @@ describe("PaymentForm validation-failure feedback", () => {
       integration: "payment_element_client_confirm",
       fallback_reason: null,
       recurring_upi_registration: true,
+      save_card_available: false,
       disable_wallets: true,
       request_apple_pay_merchant_tokens: false,
       payment_element_wallets: false,
@@ -913,6 +1015,7 @@ describe("PaymentForm validation-failure feedback", () => {
       integration: "payment_element_client_confirm",
       fallback_reason: null,
       recurring_upi_registration: false,
+      save_card_available: false,
       disable_wallets: false,
       request_apple_pay_merchant_tokens: false,
       payment_element_wallets: true,
@@ -977,6 +1080,7 @@ describe("PaymentForm validation-failure feedback", () => {
       integration: "payment_element_client_confirm",
       fallback_reason: null,
       recurring_upi_registration: false,
+      save_card_available: false,
       disable_wallets: false,
       request_apple_pay_merchant_tokens: false,
       payment_element_wallets: true,
@@ -1041,6 +1145,7 @@ describe("PaymentForm validation-failure feedback", () => {
       integration: "payment_element_client_confirm",
       fallback_reason: null,
       recurring_upi_registration: false,
+      save_card_available: false,
       disable_wallets: true,
       request_apple_pay_merchant_tokens: false,
       payment_element_wallets: true,
@@ -1110,6 +1215,7 @@ describe("PaymentForm validation-failure feedback", () => {
         integration: "payment_element_client_confirm",
         fallback_reason: null,
         recurring_upi_registration: false,
+        save_card_available: false,
         disable_wallets: disableWallets,
         request_apple_pay_merchant_tokens: false,
         payment_element_wallets: true,
@@ -1686,6 +1792,7 @@ describe("PaymentForm payment method visibility", () => {
       integration: "payment_element_client_confirm",
       fallback_reason: null,
       recurring_upi_registration: false,
+      save_card_available: false,
       disable_wallets: false,
       request_apple_pay_merchant_tokens: false,
       payment_element_wallets: false,
