@@ -21,6 +21,15 @@ describe ProductPresenter do
 
       expect(described_class.cached_sales_count(product, latest_sale_id: 123)).to eq(7)
     end
+
+    it "leaves the count out, and does not cache that, when search is too slow" do
+      product = instance_double(Link, should_show_sales_count?: true, cache_key: "links/1-#{SecureRandom.hex}", price_cents: 100)
+      allow(product).to receive(:successful_sales_count).and_raise(WebSearchLimits::BudgetExceeded)
+      expect(described_class.cached_sales_count(product, latest_sale_id: 123)).to be_nil
+
+      allow(product).to receive(:successful_sales_count).and_return(7)
+      expect(described_class.cached_sales_count(product, latest_sale_id: 123)).to eq(7)
+    end
   end
 
   describe ".new_page_props" do
@@ -306,6 +315,15 @@ describe ProductPresenter do
       expect(props[:sections].size).to eq(1)
       expect(props[:sections].first[:id]).to eq(ProfileSectionsPresenter::DEFAULT_PRODUCTS_SECTION_ID)
       expect(props[:main_section_index]).to eq(0)
+    end
+
+    it "still shows the product when search is too slow to list the catalog" do
+      allow_any_instance_of(ProfileSectionsPresenter).to receive(:section_search_results).and_raise(WebSearchLimits::BudgetExceeded)
+
+      props = described_class.new(product: membership, request:, pundit_user: visitor_pundit_user).product_page_props(seller_custom_domain_url: nil)
+
+      expect(props[:product][:name]).to eq(membership.name)
+      expect(props[:sections]).to eq([])
     end
 
     it "shows the catalog for non-membership products too" do
