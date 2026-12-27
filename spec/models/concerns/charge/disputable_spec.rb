@@ -1676,6 +1676,30 @@ describe Charge::Disputable, :vcr do
             expect(purchase.affiliate_credit.affiliate_user.credits.last.balance.merchant_account_id).to eq(purchase.affiliate_credit.affiliate_credit_success_balance.merchant_account_id)
           end
 
+          context "when the money could not be sent to the seller's Stripe account" do
+            let(:event_2_flow_of_funds) do
+              FlowOfFunds.new(
+                issued_amount: FlowOfFunds::Amount.new(currency: Currency::USD, cents: 100),
+                settled_amount: FlowOfFunds::Amount.new(currency: Currency::USD, cents: 100),
+                gumroad_amount: FlowOfFunds::Amount.new(currency: Currency::USD, cents: 30)
+              )
+            end
+
+            it "credits the seller on the balance that Gumroad holds, in USD" do
+              Purchase.handle_charge_event(event_2)
+
+              seller_share = purchase.payment_cents - purchase.affiliate_credit_cents
+              credit = user.credits.last
+              expect(purchase.reload.dispute.state).to eq("won")
+              expect(credit.amount_cents).to eq(seller_share)
+              expect(credit.merchant_account).to eq(MerchantAccount.gumroad(purchase.charge_processor_id))
+              expect(credit.balance_transaction.balance.merchant_account).to eq(MerchantAccount.gumroad(purchase.charge_processor_id))
+              expect(credit.balance_transaction.holding_amount_currency).to eq(Currency::USD)
+              expect(credit.balance_transaction.holding_amount_net_cents).to eq(seller_share)
+              expect(affiliate_user.credits.last.amount_cents).to eq(purchase.affiliate_credit_cents)
+            end
+          end
+
           it "creates two balance transactions for the dispute won" do
             Purchase.handle_charge_event(event_2)
             balance_transaction_1, balance_transaction_2 = BalanceTransaction.last(2)
