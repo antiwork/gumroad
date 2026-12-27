@@ -50,6 +50,13 @@ describe SubmitPaypalDisputeEvidenceJob do
     described_class.new.perform(dispute.id)
   end
 
+  it "leaves a dispute Gumroad answers for the seller to that response" do
+    create(:dispute_evidence, dispute:)
+    expect(api).not_to receive(:fetch_dispute)
+
+    described_class.new.perform(dispute.id)
+  end
+
   it "does nothing when PayPal does not offer the action" do
     allow(api).to receive(:fetch_dispute).and_return(not_offered)
     expect(api).not_to receive(:provide_dispute_supporting_info)

@@ -102,10 +102,9 @@ class CreateMissingDisputeEvidenceJob
       begin
         ApplicationRecord.transaction do
           # This re-checks the same conditions the formalization path checks, and returns nil
-          # rather than raising where we have no evidence surface at all: PayPal and Stripe
-          # Connect disputes. Most evidence-less disputes are exactly those, and for them
-          # having no record is the correct state, not a gap to fill. When the row already
-          # exists (the never-announced shape above) it is returned as is.
+          # rather than raising where we may not answer: PayPal disputes the seller has not let us
+          # respond to. For them having no record is the correct state, not a gap to fill. When the
+          # row already exists (the never-announced shape above) it is returned as is.
           dispute_evidence = disputable.create_dispute_evidence_if_needed!
 
           if dispute_evidence.present?
@@ -197,6 +196,9 @@ class CreateMissingDisputeEvidenceJob
         seller_contacted_at: window_start,
         resolved_at: nil
       )
+
+      # A seller who lets us respond while a PayPal dispute is open gets here with nothing broken.
+      return if dispute.charge_processor_id == PaypalChargeProcessor.charge_processor_id
 
       ErrorNotifier.notify(
         "CreateMissingDisputeEvidenceJob: dispute #{dispute.id} was never asked for evidence and has " \

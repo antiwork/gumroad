@@ -193,10 +193,13 @@ class DisputeEvidence::CreateFromDisputeService
     def generate_refund_policy_disclosure(purchase, events)
       return if events.none?
 
-      "The refund policy modal has been viewed by the customer #{events.count} #{"time".pluralize(events.count)}" \
-      " before the purchase was made at #{purchase.created_at}.\n" \
-      "Timestamp information of the #{"view".pluralize(events.count)}: #{events.map(&:created_at).join(", ")}\n\n" \
-      "Internal browser GUID for reference: #{purchase.browser_guid}"
+      disclosure = "The refund policy modal has been viewed by the customer #{events.count} #{"time".pluralize(events.count)}" \
+        " before the purchase was made at #{purchase.created_at}.\n" \
+        "Timestamp information of the #{"view".pluralize(events.count)}: #{events.map(&:created_at).join(", ")}"
+      # The GUID is for our own use, and the seller can read a PayPal response in their PayPal account.
+      return disclosure if purchase.charged_using_paypal_connect_account?
+
+      "#{disclosure}\n\nInternal browser GUID for reference: #{purchase.browser_guid}"
     end
 
     def attach_refund_policy_image(dispute_evidence, purchase, open_fine_print_modal:)

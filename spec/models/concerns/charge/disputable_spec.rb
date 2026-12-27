@@ -173,6 +173,12 @@ describe Charge::Disputable, :vcr do
           expect(charge.purchase_for_dispute_evidence).to eq @membership_purchase
         end
 
+        it "returns it if PayPal's dispute reason is a canceled recurring payment" do
+          charge.dispute.update!(reason: "CANCELED_RECURRING_BILLING")
+
+          expect(charge.purchase_for_dispute_evidence).to eq @membership_purchase
+        end
+
         it "returns the purchase with highest total amount if there are multiple" do
           membership_purchase = create(:membership_purchase, total_transaction_cents: 15_00)
           charge.purchases << membership_purchase
@@ -475,6 +481,20 @@ describe Charge::Disputable, :vcr do
 
       context "when the purchase was made with PayPal Connect" do
         before { purchase.update_columns(charge_processor_id: PaypalChargeProcessor.charge_processor_id) }
+
+        it "opens the seller's evidence window when we may respond for them" do
+          allow_any_instance_of(PaypalDisputeCase).to receive(:can_respond?).and_return(true)
+          Purchase.handle_charge_event(event)
+
+          expect(purchase.reload.dispute.dispute_evidence.seller_contacted_at).to be_present
+        end
+
+        it "leaves the dispute to the seller when we may not respond for them" do
+          allow_any_instance_of(PaypalDisputeCase).to receive(:can_respond?).and_return(false)
+          Purchase.handle_charge_event(event)
+
+          expect(purchase.reload.dispute.dispute_evidence).to be_nil
+        end
 
         it "records no processor amount" do
           Purchase.handle_charge_event(event)
@@ -836,6 +856,27 @@ describe Charge::Disputable, :vcr do
 
           Purchase.handle_charge_event(won_event)
           expect(seller.reload.unpaid_balance_cents).to eq initial_balance
+        end
+
+        it "books the re-credit when the win is delivered again after a failed first run" do
+          Purchase.handle_charge_event(event)
+          attempts = 0
+          allow_any_instance_of(Purchase).to receive(:create_credit_for_dispute_won!).and_wrap_original do |original, *args|
+            attempts += 1
+            raise "database went away" if attempts == 1
+            original.call(*args)
+          end
+
+          expect { Purchase.handle_charge_event(won_event) }.to raise_error("database went away")
+          expect(purchase.reload.dispute).to be_formalized
+          expect(purchase.chargeback_reversed).to be(false)
+          expect(seller.reload.unpaid_balance_cents).to eq initial_balance - purchase.payment_cents
+
+          Purchase.handle_charge_event(won_event)
+          expect(purchase.reload.dispute).to be_won
+          expect(purchase.chargeback_reversed).to be(true)
+          expect(seller.reload.unpaid_balance_cents).to eq initial_balance
+          expect(Credit.where(chargebacked_purchase_id: purchase.id).count).to eq 1
         end
 
         context "when the sale was refunded in full before the dispute" do

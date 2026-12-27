@@ -25,7 +25,7 @@ module Charge::Disputable
         subscription_purchases_with_a_refund_policy = purchases_with_a_refund_policy & subscription_purchases
 
         selected_purchases = subscription_purchases_with_a_refund_policy.presence
-        selected_purchases ||= if dispute&.reason == Dispute::REASON_SUBSCRIPTION_CANCELED
+        selected_purchases ||= if dispute&.normalized_reason == Dispute::REASON_SUBSCRIPTION_CANCELED
           subscription_purchases.presence || purchases_with_a_refund_policy.presence
         else
           purchases_with_a_refund_policy.presence || subscription_purchases.presence
@@ -262,15 +262,30 @@ module Charge::Disputable
     end
 
     dispute = find_or_build_dispute(event)
-    dispute.mark_won!
-    mark_as_dispute_reversed!(dispute_reversed_at: event.created_at)
 
+    # One transaction for the dispute state, the flags and the seller's credit: by now the processor
+    # has already paid the seller, and a raise after mark_won! had committed would make every
+    # redelivery die on InvalidTransition, so the credit would never be booked.
+    ActiveRecord::Base.transaction do
+      dispute.mark_won!
+      mark_as_dispute_reversed!(dispute_reversed_at: event.created_at)
+
+      disputed_purchases.each do |purchase|
+        purchase.update!(chargeback_reversed: true)
+        purchase.mark_giftee_purchase_as_chargeback_reversed if purchase.is_gift_sender_purchase
+
+        purchase.mark_product_purchases_as_chargeback_reversed!
+
+        next if purchase.refunded?
+        next unless charged_in_dispute?(purchase)
+
+        flow_of_funds = build_flow_of_funds(event.flow_of_funds, purchase)
+        purchase.create_credit_for_dispute_won!(flow_of_funds)
+      end
+    end
+
+    # Runs after the commit: a failure to restart a membership must not undo the seller's credit.
     disputed_purchases.each do |purchase|
-      purchase.update!(chargeback_reversed: true)
-      purchase.mark_giftee_purchase_as_chargeback_reversed if purchase.is_gift_sender_purchase
-
-      purchase.mark_product_purchases_as_chargeback_reversed!
-
       # Read the purchase's own subscription: a seller converting a membership to a one-off flips
       # link.is_recurring_billing for every past sale, live ones included.
       #
@@ -286,10 +301,6 @@ module Charge::Disputable
 
       unless purchase.refunded?
         purchase.enqueue_update_sales_related_products_infos_job
-        if charged_in_dispute?(purchase)
-          flow_of_funds = build_flow_of_funds(event.flow_of_funds, purchase)
-          purchase.create_credit_for_dispute_won!(flow_of_funds)
-        end
         PostToPingEndpointsWorker.perform_in(5.seconds, purchase.id, purchase.url_parameters, ResourceSubscription::DISPUTE_WON_RESOURCE_NAME)
       end
     end
@@ -403,13 +414,18 @@ module Charge::Disputable
   def create_dispute_evidence_if_needed!
     return dispute.dispute_evidence if dispute.dispute_evidence.present?
     return unless disputed?
-    return unless eligible_for_dispute_evidence?
+    return unless eligible_for_dispute_evidence? || gumroad_responds_to_paypal_dispute?
 
     DisputeEvidence.create_from_dispute!(dispute)
   end
 
   def eligible_for_dispute_evidence?
     charge_processor == StripeChargeProcessor.charge_processor_id
+  end
+
+  # Reads the live case from PayPal, so ask only when about to open the seller's evidence window.
+  def gumroad_responds_to_paypal_dispute?
+    charge_processor == PaypalChargeProcessor.charge_processor_id && PaypalDisputeCase.new(dispute).can_respond?
   end
 
   def fight_chargeback
@@ -445,8 +461,8 @@ module Charge::Disputable
       # All three shapes are reachable on a re-delivery, because losing the claim above does not
       # stop this path: CreateMissingDisputeEvidenceJob may have opened this window hours earlier
       # and backdated it past its own end, or had the evidence answered and submitted before the
-      # re-delivery arrived. A dispute with no evidence surface at all (PayPal) still gets the
-      # plain notice, as it always has.
+      # re-delivery arrived. A dispute with no evidence row (PayPal, when the seller
+      # answers it there) still gets the plain notice, as it always has.
       #
       # Read the columns rather than #reload: claim_seller_contacted_window! writes through
       # update_all and leaves this object stale, and reloading it here would reset the attachment

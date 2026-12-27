@@ -3954,6 +3954,7 @@ describe StripeChargeProcessor, :vcr do
           end
 
           before do
+            allow(Stripe::Transfer).to receive(:list).and_return(Stripe::ListObject.construct_from(object: "list", data: [], has_more: false, url: "/v1/transfers"))
             stripe_charge_transfer_reversal
             stripe_charge.refresh
             purchase
@@ -4050,6 +4051,7 @@ describe StripeChargeProcessor, :vcr do
           end
 
           before do
+            allow(Stripe::Transfer).to receive(:list).and_return(Stripe::ListObject.construct_from(object: "list", data: [], has_more: false, url: "/v1/transfers"))
             stripe_charge_transfer_reversal
             stripe_charge.refresh
             purchase
@@ -4141,6 +4143,7 @@ describe StripeChargeProcessor, :vcr do
         before do
           allow(Stripe::Dispute).to receive(:retrieve).and_return(stripe_dispute)
           allow(Stripe::Charge).to receive(:retrieve).and_return(stripe_charge)
+          allow(Stripe::Transfer).to receive(:list).and_return(Stripe::ListObject.construct_from(object: "list", data: [], has_more: false, url: "/v1/transfers"))
           allow(Charge::Chargeable).to receive(:find_by_processor_transaction_id!).and_return(chargeable)
         end
 
@@ -4252,6 +4255,7 @@ describe StripeChargeProcessor, :vcr do
         before do
           allow(Stripe::Dispute).to receive(:retrieve).and_return(stripe_dispute)
           allow(Stripe::Charge).to receive(:retrieve).and_return(stripe_charge)
+          allow(Stripe::Transfer).to receive(:list).and_return(Stripe::ListObject.construct_from(object: "list", data: [], has_more: false, url: "/v1/transfers"))
           allow(Charge::Chargeable).to receive(:find_by_processor_transaction_id!).and_return(chargeable)
         end
 
@@ -4434,6 +4438,7 @@ describe StripeChargeProcessor, :vcr do
           allow(Stripe::Charge).to receive(:retrieve) do |params, _options = nil|
             params[:id] == "py_reinstated_under_review" ? destination_payment : stripe_charge
           end
+          allow(Stripe::Transfer).to receive(:list).and_return(Stripe::ListObject.construct_from(object: "list", data: [], has_more: false, url: "/v1/transfers"))
           allow(Charge::Chargeable).to receive(:find_by_processor_transaction_id!).and_return(chargeable)
         end
 
@@ -4455,6 +4460,52 @@ describe StripeChargeProcessor, :vcr do
           end
 
           StripeChargeProcessor.handle_stripe_event(stripe_event)
+        end
+
+        describe "when the event runs again after the key expired" do
+          def transfers(*data)
+            Stripe::ListObject.construct_from(object: "list", data:, has_more: false, url: "/v1/transfers")
+          end
+
+          def sent_transfer(overrides = {})
+            { id: "tr_reinstated_under_review", object: "transfer", description: "Dispute #{stripe_dispute_id} won Related Charge ID: #{stripe_charge_id}.",
+              amount: 9_00, amount_reversed: 0, destination: "acct_reinstated_under_review", destination_payment: "py_reinstated_under_review" }.merge(overrides)
+          end
+
+          it "books the transfer an earlier run sent instead of paying the creator again" do
+            expect(Stripe::Transfer).to receive(:list)
+              .with(hash_including(destination: "acct_reinstated_under_review"))
+              .and_return(transfers(sent_transfer))
+            expect(StripeTransferInternallyToCreator).not_to receive(:transfer_funds_to_account)
+            expect(ChargeProcessor).to receive(:handle_event) do |charge_event|
+              expect(charge_event.type).to eq(ChargeEvent::TYPE_DISPUTE_WON)
+              expect(charge_event.flow_of_funds.merchant_account_net_amount.cents).to eq(9_00)
+            end
+
+            StripeChargeProcessor.handle_stripe_event(stripe_event)
+          end
+
+          it "sends the transfer when the only ones found belong to other disputes" do
+            allow(Stripe::Transfer).to receive(:list).and_return(
+              transfers(
+                sent_transfer(id: "tr_other", description: "Dispute #{stripe_dispute_id}x won Related Charge ID: ch_other."),
+                sent_transfer(id: "tr_no_description", description: nil)
+              )
+            )
+            expect(StripeTransferInternallyToCreator).to receive(:transfer_funds_to_account).once.and_return(stripe_transfer)
+            allow(ChargeProcessor).to receive(:handle_event)
+
+            StripeChargeProcessor.handle_stripe_event(stripe_event)
+          end
+
+          it "raises without sending or booking when the earlier transfer was reversed" do
+            allow(Stripe::Transfer).to receive(:list).and_return(transfers(sent_transfer(amount_reversed: 9_00)))
+            expect(StripeTransferInternallyToCreator).not_to receive(:transfer_funds_to_account)
+            expect(ChargeProcessor).not_to receive(:handle_event)
+
+            expect { StripeChargeProcessor.handle_stripe_event(stripe_event) }
+              .to raise_error(RuntimeError, /tr_reinstated_under_review .* already sent and then reversed/)
+          end
         end
       end
 

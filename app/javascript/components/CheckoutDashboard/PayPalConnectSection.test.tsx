@@ -76,7 +76,7 @@ describe("PayPalConnectSection dispute permission notice", () => {
       />,
     );
 
-    expect(screen.getByRole("status").textContent).toContain("Optional: add download records to PayPal disputes.");
+    expect(screen.getByRole("status").textContent).toContain("Let Gumroad respond to PayPal disputes for you.");
     expect(screen.getByRole("link", { name: "Reconnect PayPal" }).getAttribute("href")).toBe("/connect_paypal_path");
   });
 

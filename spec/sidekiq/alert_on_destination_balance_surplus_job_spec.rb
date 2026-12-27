@@ -35,8 +35,22 @@ describe AlertOnDestinationBalanceSurplusJob do
                          pending: [double(currency:, amount: pending)]))
   end
 
+  def stripe_collected(*account_ids)
+    transactions = account_ids.map { |id| Stripe::BalanceTransaction.construct_from(id: "txn_#{id}", description: "Collection for #{id} (seller)") }
+    allow(Stripe::BalanceTransaction).to receive(:list)
+      .with(hash_including(type: "connect_collection_transfer"))
+      .and_return(double(auto_paging_each: transactions.each))
+  end
+
+  def message
+    sent = nil
+    expect(InternalNotificationWorker).to have_received(:perform_async) { |_room, _subject, text| sent = text }
+    sent
+  end
+
   before do
     allow(InternalNotificationWorker).to receive(:perform_async)
+    stripe_collected
     create(:ach_account, user: seller)
     returned_payout
   end
@@ -56,6 +70,7 @@ describe AlertOnDestinationBalanceSurplusJob do
       expect(message).to include(merchant_account.charge_processor_merchant_id)
       expect(message).to include("holds 4441 usd minor units, ledger 77: gap 4364 (~4364 USD cents)")
       expect(message).to include("last payout never")
+      expect(message).to include("Checked because: returned payout")
     end
   end
 
@@ -166,6 +181,74 @@ describe AlertOnDestinationBalanceSurplusJob do
     expect(InternalNotificationWorker).to have_received(:perform_async) do |_room, _subject, message|
       expect(message).to include("No checked account holds more than the ledger.")
       expect(message).to include("1 Stripe balance read failed")
+    end
+  end
+
+  describe "sellers without a returned payout" do
+    before do
+      Payment.where(user: seller).delete_all
+      ledger_row(1_00)
+      stripe_holds(available: 100_00)
+    end
+
+    it "reads no Stripe balance when nothing could have moved one side alone" do
+      described_class.new.perform
+
+      expect(Stripe::Balance).not_to have_received(:retrieve)
+    end
+
+    it "reports a seller whose negative balance Stripe collected from Gumroad" do
+      stripe_collected(merchant_account.charge_processor_merchant_id)
+
+      described_class.new.perform
+
+      expect(message).to include("gap 9900", "Checked because: Stripe collected a negative balance from Gumroad")
+    end
+
+    it "reports a seller with a Stripe Capital deduction" do
+      credit = create(:credit, user: seller, merchant_account:, stripe_loan_paydown_id: "cptxn_1")
+      credit.update_columns(crediting_user_id: nil)
+
+      described_class.new.perform
+
+      expect(message).to include("Checked because: Stripe Capital deduction")
+    end
+
+    it "reports a seller with a credit made by hand, but not with an older one" do
+      credit = create(:credit, user: seller, crediting_user: create(:admin_user))
+
+      described_class.new.perform
+      expect(message).to include("Checked because: credit made by hand")
+
+      credit.update_columns(created_at: (described_class::EVENT_LOOKBACK + 1.day).ago)
+      expect(described_class.scan[:checked]).to eq(0)
+    end
+
+    it "reports a seller with a won dispute and a refund for fraud, naming both" do
+      purchase = create(:purchase, link: create(:product, user: seller))
+      create(:dispute, purchase:, seller:, charge_processor_id: "stripe", state: "won", won_at: 1.month.ago)
+      create(:refund, purchase:, seller:, is_for_fraud: true)
+
+      described_class.new.perform
+
+      expect(message).to include("Checked because: won dispute, refund for fraud")
+    end
+
+    it "includes suspended sellers, whose extra money can be Gumroad's" do
+      stripe_collected(merchant_account.charge_processor_merchant_id)
+      seller.update_columns(user_risk_state: "suspended_for_fraud")
+
+      expect(described_class.scan[:checked]).to eq(1)
+    end
+
+    it "reaches the sellers past the limit in the next weeks" do
+      stub_const("#{described_class}::MAX_SELLERS_CHECKED", 2)
+      reasons = (1..5).index_with { [described_class::REASON_DISPUTE_WON] }.merge(6 => [described_class::REASON_COLLECTED])
+
+      weeks = (0..4).map { |week| travel_to(week.weeks.from_now) { described_class.new.send(:user_ids_for_this_run, reasons) } }
+
+      expect(weeks).to all(include(6).and(have_attributes(size: 2)))
+      expect(weeks.flatten.uniq).to match_array((1..6).to_a)
     end
   end
 end
