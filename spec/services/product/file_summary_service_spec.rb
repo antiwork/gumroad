@@ -20,7 +20,7 @@ describe Product::FileSummaryService do
     file(filetype: "wav", size: 2_000)
     file(filetype: "mp3", size: 500)
 
-    expect(summary[:product]).to eq(formats: %w[MP3 WAV], total_size: 3_500, count: 3)
+    expect(summary[:product]).to eq(formats: %w[MP3 WAV], total_size: 3_500, count: 3, has_video: false)
   end
 
   it "omits the total when a size is unknown and ignores deleted files and external links" do
@@ -28,7 +28,7 @@ describe Product::FileSummaryService do
     file(filetype: "zip", size: 10, deleted_at: Time.current)
     create(:product_file, link: product, filetype: "link", url: "https://example.com", size: nil)
 
-    expect(summary[:product]).to eq(formats: %w[PDF], total_size: nil, count: 1)
+    expect(summary[:product]).to eq(formats: %w[PDF], total_size: nil, count: 1, has_video: false)
   end
 
   it "summarizes only the files embedded in the pages when there are any" do
@@ -36,7 +36,7 @@ describe Product::FileSummaryService do
     file(filetype: "mp3", size: 7)
     create(:rich_content, entity: product, description: [{ "type" => "fileEmbed", "attrs" => { "id" => kept.external_id, "uid" => SecureRandom.uuid } }])
 
-    expect(summary[:product]).to eq(formats: %w[WAV], total_size: 300, count: 1)
+    expect(summary[:product]).to eq(formats: %w[WAV], total_size: 300, count: 1, has_video: false)
   end
 
   it "returns nothing for physical products and bundles" do
@@ -52,7 +52,7 @@ describe Product::FileSummaryService do
     file(filetype: "pdf", size: 10)
     product.update!(has_same_rich_content_for_all_variants: true)
 
-    shared = { formats: %w[PDF], total_size: 10, count: 1 }
+    shared = { formats: %w[PDF], total_size: 10, count: 1, has_video: false }
     expect(summary).to eq(product: shared, options: versions.to_h { [_1.external_id, shared] })
   end
 
@@ -65,7 +65,7 @@ describe Product::FileSummaryService do
     create(:rich_content, entity: version, description: [{ "type" => "fileEmbed", "attrs" => { "id" => pdf.external_id, "uid" => SecureRandom.uuid } }])
     product.update!(has_same_rich_content_for_all_variants: true)
 
-    expect(summary).to eq(product: nil, options: { version.external_id => { formats: %w[PDF], total_size: 10, count: 1 } })
+    expect(summary).to eq(product: nil, options: { version.external_id => { formats: %w[PDF], total_size: 10, count: 1, has_video: false } })
   end
 
   context "with versions that have their own content" do
@@ -90,8 +90,17 @@ describe Product::FileSummaryService do
 
       expect(summary[:product]).to be_nil
       expect(summary[:options]).to eq(
-        small.external_id => { formats: %w[MP3], total_size: 6_600_000, count: 1 },
-        large.external_id => { formats: %w[WAV], total_size: 500_000_000, count: 2 },
+        small.external_id => { formats: %w[MP3], total_size: 6_600_000, count: 1, has_video: false },
+        large.external_id => { formats: %w[WAV], total_size: 500_000_000, count: 2, has_video: false },
+      )
+    end
+
+    it "says which options hold a video, and lists an option without files as nil" do
+      empty = create(:variant, variant_category: category, name: "License only")
+      large.product_files << create(:streamable_video, link: product)
+
+      expect(summary[:options].transform_values { _1&.fetch(:has_video) }).to eq(
+        small.external_id => false, large.external_id => true, empty.external_id => nil,
       )
     end
   end
