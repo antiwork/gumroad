@@ -3105,9 +3105,19 @@ describe ContactingCreatorMailer do
       expect(body).to include "Reason given for the dispute: the buyer says they did not receive the product."
       expect(body).to include "We will respond to this dispute for you. If you have anything to add, submit it by"
       expect(body).to include "Submit additional information"
-      expect(body).to include "You do not need to respond in PayPal."
-      expect(body).to include "If PayPal asks for more after that, respond in your PayPal account."
+      expect(body).to include "plus any statement or files you add. You do not need to respond in PayPal."
+      expect(body).to include "We respond once, after your deadline. PayPal may take a few days to ask for our response. If PayPal asks for more after that, respond in your PayPal account."
       expect(body).not_to include "please respond to it there"
+    end
+
+    it "does not name a deadline or ask for files when the seller's time is over" do
+      create(:dispute_evidence, dispute:, seller_contacted_at: 1.year.ago)
+      body = ContactingCreatorMailer.chargeback_notice(dispute.id).body.encoded
+
+      expect(body).to include "We will respond to this dispute for you."
+      expect(body).to include "and the download records. You do not need to respond in PayPal."
+      expect(body).to include "We respond once. PayPal may take a few days to ask for our response."
+      expect(body).not_to include "Submit additional information"
     end
 
     it "tells the seller to respond in PayPal when we do not respond for them" do
@@ -3122,7 +3132,7 @@ describe ContactingCreatorMailer do
       create(:dispute_evidence, dispute:)
 
       expect(ContactingCreatorMailer.chargeback_evidence_due_soon(dispute.id).body.encoded)
-        .to include "We send your response and all supporting files to PayPal after the deadline"
+        .to include "You can keep adding to your response until the deadline. After that, we send it to PayPal with all supporting files."
     end
 
     it "tells the seller to respond in PayPal when our response could not be sent" do

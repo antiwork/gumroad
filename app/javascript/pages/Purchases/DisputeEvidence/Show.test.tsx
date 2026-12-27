@@ -208,7 +208,7 @@ describe("DisputeEvidence Show", () => {
     });
   });
 
-  it("names the buyer, not a cardholder, in a PayPal dispute", async () => {
+  it("names the buyer and PayPal in a PayPal dispute", async () => {
     mocks.usePage.mockReturnValue({
       props: {
         ...pageProps,
@@ -225,9 +225,16 @@ describe("DisputeEvidence Show", () => {
     expect(await screen.findByText("The buyer claims they did not authorize the purchase.")).toBeTruthy();
     expect(screen.queryByText(/cardholder/u)).toBe(null);
     expect(asInput(screen.getByRole("radio", { name: "The buyer was refunded" })).checked).toBe(true);
+    expect(
+      screen.getByText(/We hold your response and send it to PayPal once, after the deadline\. Come back/u),
+    ).toBeTruthy();
+    expect(screen.queryByText(/our payment processor/iu)).toBe(null);
 
     act(() => screen.getByRole("radio", { name: "The purchase was made by the owner of the PayPal account" }).click());
     act(() => submitButton().click());
+    expect(
+      screen.getByText("You can come back and add to it until the deadline. After that, we send it to PayPal."),
+    ).toBeTruthy();
     act(() => screen.getByRole("button", { name: "Confirm and save" }).click());
 
     await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1));

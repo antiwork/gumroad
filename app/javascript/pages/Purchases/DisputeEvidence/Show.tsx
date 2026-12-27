@@ -361,9 +361,12 @@ export default function Show() {
           </p>
         )}
         <Alert variant="warning">
-          <strong>You can keep adding to this until the deadline.</strong> Our payment processor accepts one submission
-          per dispute, so we hold your response and send it at the deadline. Come back any time before then to add files
-          or revise what you wrote — after the deadline nothing more can be added, not even by contacting support.
+          <strong>You can keep adding to this until the deadline.</strong>{" "}
+          {dispute_evidence.is_paypal
+            ? "We hold your response and send it to PayPal once, after the deadline."
+            : "Our payment processor accepts one submission per dispute, so we hold your response and send it at the deadline."}{" "}
+          Come back any time before then to add files or revise what you wrote — after the deadline nothing more can be
+          added, not even by contacting support.
         </Alert>
         {hasSavedResponse ? (
           <Alert variant="info">
@@ -520,7 +523,9 @@ export default function Show() {
         }
       >
         <p>
-          We send this to our payment processor at the deadline, not now, so you can come back and add to it until then.
+          {dispute_evidence.is_paypal
+            ? "You can come back and add to it until the deadline. After that, we send it to PayPal."
+            : "We send this to our payment processor at the deadline, not now, so you can come back and add to it until then."}
         </p>
         {uploadedFiles.length > 0 ? (
           <p>

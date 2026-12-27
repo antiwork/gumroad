@@ -91,6 +91,7 @@ describe DisputeEvidencePagePresenter do
       dispute_evidence.dispute.update!(charge_processor_id: PaypalChargeProcessor.charge_processor_id, reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED")
 
       expect(presenter.props[:dispute_evidence]).to include(dispute_reason: Dispute::REASON_PRODUCT_NOT_RECEIVED, is_paypal: true)
+      expect(presenter.success_props).to include(is_paypal: true)
     end
 
     it "does not flag a dispute at the contest minimum as below it" do
