@@ -13,7 +13,10 @@
 #   * FIXED — the price. Read from the stored fixing, never re-derived at today's rate.
 #   * NOT FIXED — tip, tax, and shipping. They are converted at today's rate when present.
 #
-# A fresh quote is minted per charge even though the price does not move. The quote is what
+# A product listed in the stored currency is charged its listed price with no quote, as checkout does.
+# Stripe refuses a quote for a currency the account settles in, such as euros on the platform account.
+#
+# Otherwise a fresh quote is minted per charge even though the price does not move. The quote is what
 # makes Stripe settle the intent at a rate we know rather than at whatever rate applies when
 # the charge lands, and Stripe's quotes expire in 24 hours, so a stored one could never be
 # reused. The stored amount is what the quote CONVERTS, not a substitute for having one.
@@ -54,14 +57,20 @@ class Purchase::LaterChargePresentmentService
     currency = presentment.presentment_currency
     return fallback(:required_currency_mismatch) if required_currency.present? && currency != required_currency
     return fallback(:unsupported_currency) unless StripeChargeProcessor.charge_minor_units_compatible?(currency)
-    return fallback(:unsupported_charge_model) unless Checkout::BuyerCurrencyEligibility.supported_merchant_account?(merchant_account)
-    return fallback(:settlement_currency_mismatch) unless Checkout::BuyerCurrencyEligibility.usd_settling_merchant_account?(merchant_account, presentment_currency: currency)
+    if listed_in?(purchase, currency)
+      return fallback(:unsupported_charge_model) unless Checkout::BuyerCurrencyEligibility.supported_forced_currency_charge_model?(merchant_account)
+    else
+      return fallback(:unsupported_charge_model) unless Checkout::BuyerCurrencyEligibility.supported_merchant_account?(merchant_account)
+      return fallback(:settlement_currency_mismatch) unless Checkout::BuyerCurrencyEligibility.usd_settling_merchant_account?(merchant_account, presentment_currency: currency)
+    end
 
     canonical_price_cents = LaterChargePresentment.canonical_price_cents_for(purchase)
     if presentment.canonical_price_cents != canonical_price_cents
       presentment = refix_listed_currency_presentment(presentment, purchase, canonical_price_cents)
       return fallback(:stale_fixing) if presentment.blank? || presentment.canonical_price_cents != canonical_price_cents
     end
+
+    return charge_listed_price(currency) if listed_in?(purchase, currency)
 
     quote = mint_quote(currency)
     return fallback(:quote_unavailable, transient: true) if quote.blank?
@@ -139,13 +148,27 @@ class Purchase::LaterChargePresentmentService
       end
     end
 
+    def listed_in?(purchase, currency)
+      StripeChargeProcessor.listed_amount_matches_charge_units?(currency) &&
+        purchase.link.price_currency_type.to_s.downcase == currency &&
+        purchase.displayed_price_currency_type.to_s.downcase == currency
+    end
+
+    def charge_listed_price(currency)
+      result = Charge::DirectListedPresentment.new(charge:, purchases:, gumroad_amount_cents:, currency:).perform
+      Result.new(
+        processor_amount_cents: result.processor_amount_cents,
+        processor_currency: result.processor_currency,
+        processor_gumroad_amount_cents: result.processor_gumroad_amount_cents
+      )
+    end
+
     # A product listed in the stored presentment currency treats its listed price as the
     # authority on every rail, so a drifted canonical price re-fixes instead of falling back.
     def refix_listed_currency_presentment(presentment, purchase, canonical_price_cents)
       currency = presentment.presentment_currency
       return if required_currency.present? && currency != required_currency
-      return unless purchase.link.price_currency_type.to_s.downcase == currency
-      return unless purchase.displayed_price_currency_type.to_s.downcase == currency
+      return unless listed_in?(purchase, currency)
 
       presentment_price_cents = purchase.displayed_price_cents.to_i
       currency_units_per_usd = purchase.rate_converted_to_usd&.to_d

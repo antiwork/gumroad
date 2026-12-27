@@ -141,6 +141,15 @@ describe Subscription::RestartAtCheckoutService do
         )
       end
 
+      it "charges in the currency checkout showed" do
+        shown = [{}, { buyer_currency_quote: "token" }, { direct_listed_currency_rate: BigDecimal("0.85") }].map do |checkout|
+          described_class.new(subscription:, product:, params: base_params.merge(checkout), buyer:)
+            .send(:updater_service_params)[:charge_shown_in]
+        end
+
+        expect(shown).to eq([nil, :quoted_currency, :listed_currency])
+      end
+
       it "does not save the tax country election" do
         checkout_params = base_params.deep_merge(purchase: { perceived_price_cents: 500, sales_tax_country_code_election: "FR" })
 
