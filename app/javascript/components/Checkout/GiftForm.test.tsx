@@ -72,6 +72,7 @@ const state = (overrides: Partial<State> = {}): State => ({
   resumeSubmitAfterCheckoutPayment: false,
   validationFailedCount: 0,
   awaitingBuyerConfirmation: false,
+  paymentFailedCount: 0,
   status: { type: "input", errors: new Set() },
   recaptchaKey: null,
   recaptchaScoreBased: false,

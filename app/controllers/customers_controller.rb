@@ -215,7 +215,7 @@ class CustomersController < Sellers::BaseController
       search_options[:price_greater_than] = get_usd_cents(current_seller.currency_type, minimum_amount_cents) if numeric_amount?(minimum_amount_cents)
       search_options[:price_less_than] = get_usd_cents(current_seller.currency_type, maximum_amount_cents) if numeric_amount?(maximum_amount_cents)
 
-      search_options[:license_uses_greater_than_or_equal_to] = minimum_license_uses.to_i if minimum_license_uses.present?
+      search_options[:license_uses_greater_than_or_equal_to] = minimum_license_uses.to_i if minimum_license_uses.to_i.positive?
 
       if created_after.present? || created_before.present?
         timezone = ActiveSupport::TimeZone[current_seller.timezone]

@@ -207,12 +207,15 @@ jobs:
             fi
 
             # shellcheck disable=SC2086
+            # The image already holds node_modules. A second `npm ci` inside
+            # assets:precompile would put another copy into the committed layer.
             docker run \
               --network web_${{ github.run_id }}_${{ github.run_attempt }}_default \
               --entrypoint="" \
               --shm-size="2g" \
               --memory-swappiness="0" \
               -e RAILS_ENV="test" \
+              -e VITE_RUBY_SKIP_ASSETS_PRECOMPILE_INSTALL="true" \
               $VITE_CACHE_MOUNT \
               --label routes_compiled=true \
               --name worker_web_${{ github.run_id }}_${{ github.run_attempt }} \

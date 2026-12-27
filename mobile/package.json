@@ -1,0 +1,156 @@
+{
+  "name": "gumroad-mobile",
+  "main": "index.js",
+  "version": "1.0.0",
+  "lint-staged": {
+    "*": "true"
+  },
+  "scripts": {
+    "start": "expo start",
+    "rebuild": "expo prebuild --clean",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "web": "expo start --web",
+    "lint": "expo lint",
+    "format": "prettier --write .",
+    "typecheck": "tsc --noEmit",
+    "test": "jest",
+    "e2e:ios": "dotenv-flow -- npm run e2e:ios:run",
+    "e2e:ios:run": "maestro test -p ios --exclude-tags=android-only,proxy-only -e APP_ID=$IOS_BUNDLE_NAME",
+    "e2e:agent-turn-recovery:ios": "dotenv-flow -- node scripts/run-agent-turn-recovery-e2e.mjs",
+    "e2e:android": "dotenv-flow -- npm run e2e:android:run",
+    "e2e:android:run": "maestro test -p android --exclude-tags=ios-only,proxy-only -e APP_ID=$ANDROID_BUNDLE_NAME",
+    "eas": "dotenv-flow eas --",
+    "postinstall": "npx patch-package"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "setupFiles": [
+      "./jest.setup.ts"
+    ],
+    "moduleNameMapper": {
+      "\\.(ttf|otf)$": "<rootDir>/tests/asset-stub.js"
+    },
+    "transformIgnorePatterns": [
+      "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|@rn-primitives|uniwind|standard-navigation))",
+      "/node_modules/react-native-reanimated/plugin/"
+    ],
+    "fakeTimers": {
+      "doNotFake": [
+        "nextTick",
+        "queueMicrotask",
+        "setImmediate"
+      ]
+    }
+  },
+  "dependencies": {
+    "@boxicons/core": "^1.0.5",
+    "@expo/ui": "~58.0.25",
+    "@expo/vector-icons": "^15.0.2",
+    "@react-navigation/bottom-tabs": "^7.4.0",
+    "@react-navigation/elements": "^2.6.3",
+    "@react-navigation/native": "^7.1.8",
+    "@rn-primitives/checkbox": "^1.5.2",
+    "@rn-primitives/label": "^1.5.2",
+    "@rn-primitives/portal": "^1.5.3",
+    "@rn-primitives/radio-group": "^1.5.2",
+    "@rn-primitives/select": "^1.5.2",
+    "@rn-primitives/slot": "^1.5.2",
+    "@sentry/react-native": "~8.28.0",
+    "@tanstack/react-query": "^5.90.16",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "entities": "^4.5.0",
+    "expo": "^58.0.0",
+    "expo-application": "~58.1.2",
+    "expo-auth-session": "~58.0.16",
+    "expo-background-fetch": "~58.0.11",
+    "expo-constants": "~58.0.14",
+    "expo-crypto": "~58.0.7",
+    "expo-dev-client": "~58.0.17",
+    "expo-file-system": "~58.0.13",
+    "expo-font": "~58.0.11",
+    "expo-haptics": "~58.0.7",
+    "expo-image": "~58.0.18",
+    "expo-keep-awake": "~58.0.4",
+    "expo-linking": "~58.0.15",
+    "expo-navigation-bar": "~58.0.4",
+    "expo-notifications": "~58.1.7",
+    "expo-router": "~58.0.28",
+    "expo-screen-orientation": "~58.0.3",
+    "expo-secure-store": "~58.0.2",
+    "expo-sharing": "~58.0.21",
+    "expo-speech": "~58.0.4",
+    "expo-splash-screen": "~58.0.12",
+    "expo-status-bar": "~58.0.4",
+    "expo-symbols": "~58.0.4",
+    "expo-system-ui": "~58.0.7",
+    "expo-video": "~58.0.13",
+    "expo-web-browser": "~58.0.7",
+    "expo-widgets": "~58.0.25",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-android-widget": "^0.20.1",
+    "react-native-blob-util": "^0.25.1",
+    "react-native-context-menu-view": "^1.21.0",
+    "react-native-css": "^3.0.1",
+    "react-native-drawer-layout": "^4.2.1",
+    "react-native-gesture-handler": "~3.3.0",
+    "react-native-gifted-charts": "^1.4.70",
+    "react-native-linear-gradient": "^2.8.3",
+    "react-native-pdf": "7.0.4",
+    "react-native-reanimated": "4.7.1",
+    "react-native-safe-area-context": "~5.10.1",
+    "react-native-screens": "~4.30.0",
+    "react-native-svg": "15.16.0",
+    "react-native-track-player": "^5.0.0-alpha0-nightly-359af5a12d712d3b685530aed9b9625865a25d74",
+    "react-native-web": "~0.21.4",
+    "react-native-webview": "14.0.1",
+    "react-native-worklets": "0.13.0",
+    "tailwind-merge": "^3.4.0",
+    "tailwindcss-animate": "^1.0.7",
+    "uniwind": "^1.2.4"
+  },
+  "devDependencies": {
+    "@react-native/jest-preset": "^0.88.1",
+    "@tailwindcss/postcss": "^4.1.18",
+    "@testing-library/react-native": "^13.3.3",
+    "@types/jest": "^30.0.0",
+    "@types/react": "~19.3.0",
+    "dotenv-flow-cli": "^1.1.1",
+    "eslint": "^9.25.0",
+    "eslint-config-expo": "~58.0.4",
+    "jest": "^30.5.2",
+    "jest-expo": "~58.0.13",
+    "postcss": "^8.5.6",
+    "prettier": "^3.7.4",
+    "prettier-plugin-tailwindcss": "^0.7.2",
+    "react-test-renderer": "^19.3.0",
+    "tailwindcss": "^4.1.18",
+    "typescript": "~6.0"
+  },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-image",
+          "expo-speech",
+          "expo-web-browser"
+        ]
+      }
+    },
+    "doctor": {
+      "reactNativeDirectoryCheck": {
+        "exclude": [
+          "react-native-track-player"
+        ]
+      }
+    }
+  },
+  "overrides": {
+    "lightningcss": "1.30.1"
+  },
+  "private": true,
+  "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
+}

@@ -35,7 +35,8 @@ USER app
 # subsequent builds via `--cache-from $REPO:test-cache`.
 COPY --chown=app:app package.json package-lock.json ./
 COPY --chown=app:app patches ./patches
-RUN npm ci
+# The npm cache is only dead weight in an image every test shard pulls.
+RUN npm ci && rm -rf ~/.npm
 
 # Application source. COPY --chown sets ownership inline, so we no longer
 # need a recursive `chown -R app:app $APP_DIR` step (which previously

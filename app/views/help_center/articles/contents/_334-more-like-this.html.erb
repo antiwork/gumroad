@@ -9,6 +9,9 @@
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/64faaab126847651a7f546df/file-kOBfkPvf56.png" %></figure>
   <p>Now a grid of your products will be displayed on the buyer's checkout page. This won’t include products the buyer has already purchased or products currently in the buyer’s cart. </p>
   <p>Recommendations are based on purchases made by other buyers, so if the product has no purchasers in common with your other products, you won’t get any recommendations.</p>
+  <% if Feature.active?(:checkout_free_product_ranking) %>
+    <p>By default, paid products are recommended first. Your free products, including those discounted to $0, only fill any spots left. To give them an equal chance at every spot, turn on “Rank my free products alongside paid ones.” Free products you’re an affiliate of will still come after paid ones.</p>
+  <% end %>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/64df7fc8e3ee466b38a4daea/file-rxt3uxfu5A.png" %></figure>
   <p>Once a customer clicks on a recommended product, they will be directed to the product page where they can easily add it to their cart.</p>
   <h3>Recommending other products</h3>

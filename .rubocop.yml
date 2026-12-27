@@ -40,6 +40,7 @@ AllCops:
   Exclude:
     - "bin/**/*"
     - "db/schema.rb"
+    - "mobile/**/*"
     - "node_modules/**/*"
     - !ruby/regexp /nomad\/[^gumroad_deployer]/
     - "tmp/**/*"

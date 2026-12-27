@@ -482,6 +482,9 @@ export type State = {
   // on the status type alone never see it — PaymentForm keys its scroll-to-first-error effect
   // on this counter instead (gumroad-private#1703).
   validationFailedCount: number;
+  // Counts payments that failed while the buyer stays on the form. It never resets, so the in-app
+  // browser notice stays up, and each new failure brings the notice back into view.
+  paymentFailedCount: number;
   // True while a confirmation the submit itself raised is what the buyer owes — the large-tip and
   // duplicate-purchase modals. Those hold the status at `finished` so their retry can resubmit, and
   // nothing is in flight meanwhile, so Pay must not keep reading as a charge in progress.
@@ -592,7 +595,8 @@ type PublicAction =
   // refuses the retry with the CAPTCHA banner — on every attempt, however healthy the browser is.
   // Go back through the CAPTCHA step so the retry carries a token minted for it.
   | { type: "remint-recaptcha-for-duplicate-retry" }
-  | { type: "cancel" };
+  // `paymentFailed` separates a payment that failed from a buyer who backed out or a submit we stopped.
+  | { type: "cancel"; paymentFailed?: true };
 
 type Action =
   | PublicAction
@@ -1990,6 +1994,7 @@ function applyCheckoutAction(state: State, action: Action) {
       // submit, so a configuration refresh landing later must not restart it behind their back.
       state.resumeSubmitAfterCheckoutPayment = false;
       state.awaitingBuyerConfirmation = false;
+      if (action.paymentFailed) state.paymentFailedCount += 1;
       if (state.status.type === "input") return;
       state.status = { type: "input", errors: new Set() };
       break;
@@ -2209,6 +2214,7 @@ export function createReducer(initial: {
   gift: Gift | null;
   requireEmailTypoAcknowledgment: boolean;
   checkoutPayment?: CheckoutPaymentConfig;
+  paymentFailed?: boolean;
 }): readonly [State, React.Dispatch<PublicAction>] {
   const url = new URL(useOriginalLocation());
   const reducer = React.useReducer(reduceCheckoutState, null, (): State => {
@@ -2256,6 +2262,7 @@ export function createReducer(initial: {
       awaitingBuyerConfirmation: false,
       resumeSubmitAfterCheckoutPayment: false,
       validationFailedCount: 0,
+      paymentFailedCount: initial.paymentFailed ? 1 : 0,
       willSaveCard: false,
       // Matches PaymentForm's own default (`useState(!!state.savedCreditCard)`), so the summary is
       // correct on the very first render rather than only after PaymentForm mounts and syncs.

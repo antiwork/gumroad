@@ -674,6 +674,28 @@ class LinksControllerSellerAreaTest < ActionController::TestCase
     assert_equal "Sorry, the price entered is too large.", flash[:alert]
   end
 
+  test "POST create redirects with an error instead of raising when subscription_duration is not a valid duration" do
+    Rails.cache.clear
+
+    assert_no_difference -> { @seller.links.count } do
+      post :create, params: { link: { price_cents: 100, name: "test link", is_recurring_billing: true, subscription_duration: "year" } }
+    end
+
+    assert_redirected_to new_product_path
+    assert_equal "Invalid subscription duration 'year'. Valid values: monthly, yearly, quarterly, biannually, every_two_years.", flash[:alert]
+  end
+
+  test "POST create redirects with an error instead of raising when free_trial_duration_unit is not a valid unit" do
+    Rails.cache.clear
+
+    assert_no_difference -> { @seller.links.count } do
+      post :create, params: { link: { price_cents: 100, name: "test link", is_recurring_billing: true, subscription_duration: "monthly", free_trial_duration_unit: "week/one week" } }
+    end
+
+    assert_redirected_to new_product_path
+    assert_equal "Invalid free trial duration unit 'week/one week'. Valid values: week, month.", flash[:alert]
+  end
+
   test "POST create ignores is_in_preorder_state param" do
     Rails.cache.clear
     post :create, params: { link: { price_cents: 100, name: "preorder", is_in_preorder_state: true, release_at: 1.year.from_now.iso8601 } }
@@ -6396,6 +6418,27 @@ class LinksControllerIncrementViewsTest < ActionController::TestCase
     post :increment_views, params: { id: @increment_product.to_param }
     assert ElasticsearchIndexerWorker.jobs.any? { |job| job["args"][0] == "index" && job["args"][1]["class_name"] == "ProductPageView" },
            "Expected ElasticsearchIndexerWorker to index a ProductPageView"
+  end
+
+  test "POST increment_views records page view when referrer is a nested param" do
+    sign_out @user
+    post :increment_views, params: { id: @increment_product.to_param, referrer: { "$eq" => "direct" } }
+
+    assert_response :success
+    job = ElasticsearchIndexerWorker.jobs.last
+    assert_equal "index", job["args"][0]
+    assert_nil job["args"][1]["body"]["referrer"]
+  end
+
+  test "POST increment_views records page view when view_url is a nested param" do
+    sign_out @user
+    post :increment_views, params: { id: @increment_product.to_param, referrer: "direct", view_url: { "$eq" => "/l/portraits" } }
+
+    assert_response :success
+    job = ElasticsearchIndexerWorker.jobs.last
+    assert_equal "index", job["args"][0]
+    assert_equal "/links/#{@increment_product.unique_permalink}/increment_views", job["args"][1]["body"]["url"]
+    assert_equal "direct", job["args"][1]["body"]["referrer"]
   end
 
   test "POST increment_views records page view with a logged out visitor" do

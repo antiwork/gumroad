@@ -22,8 +22,8 @@ export const ProductsPopover = ({
   <Popover>
     <PopoverTrigger>
       <InputGroup className="whitespace-nowrap">
-        <div className="flex-1">Select products...</div>
-        <ChevronDown className="size-5" />
+        <div className="flex-1 truncate">Select products...</div>
+        <ChevronDown className="size-5 shrink-0" />
       </InputGroup>
     </PopoverTrigger>
     <PopoverContent matchTriggerWidth className="p-0">
