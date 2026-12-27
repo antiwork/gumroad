@@ -1034,8 +1034,8 @@ const AddressSection = ({
               onChange={(evt) => updateShipping({ street_address: evt.target.value })}
             />
           </Fieldset>
-          <div className="grid grid-cols-3 gap-2">
-            <Fieldset>
+          <div className="grid gap-2 max-sm:grid-cols-2 max-sm:gap-y-4 sm:grid-cols-3">
+            <Fieldset className="max-sm:col-span-2">
               <FieldsetTitle>
                 <Label htmlFor={`${uid}-city`}>City</Label>
               </FieldsetTitle>
@@ -1143,6 +1143,9 @@ const TrackingSection = ({
         <Fieldset>
           <Input
             type="text"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
             placeholder="Tracking URL (optional)"
             value={url}
             onChange={(evt) => setUrl(evt.target.value)}
@@ -1203,6 +1206,9 @@ const EmailSection = ({
             <Fieldset>
               <Input
                 type="text"
+                inputMode="email"
+                autoCapitalize="none"
+                autoCorrect="off"
                 value={email}
                 onChange={(evt) => setEmail(evt.target.value)}
                 disabled={isLoading}
@@ -2169,6 +2175,9 @@ const CallSection = ({ call, onChange }: { call: Call; onChange: (call: Call) =>
             <Fieldset>
               <Input
                 type="text"
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
                 value={callUrl}
                 onChange={(evt) => setCallUrl(evt.target.value)}
                 placeholder="Call URL"

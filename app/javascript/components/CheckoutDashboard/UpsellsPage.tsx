@@ -919,8 +919,12 @@ const Form = ({
                   />
                 </Fieldset>
                 {selectedProduct ? (
-                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2" aria-label="Upsell versions">
-                    <b>Version selected</b>
+                  <div
+                    // On a phone each version is above the one to offer for it, and so are the two headings.
+                    className="grid grid-cols-[auto_1fr] items-center gap-2 sm:grid-cols-[1fr_auto_1fr]"
+                    aria-label="Upsell versions"
+                  >
+                    <b className="max-sm:col-span-2">Version selected</b>
                     <div />
                     <b>Version to offer</b>
                     {selectedProduct.options.map((option) => {
@@ -931,7 +935,7 @@ const Form = ({
                       );
                       return (
                         <React.Fragment key={option.id}>
-                          <InputGroup>{option.name}</InputGroup>
+                          <InputGroup className="max-sm:col-span-2 max-sm:mt-4 max-sm:py-2">{option.name}</InputGroup>
                           <ArrowRightCircle className="size-5" />
                           <Select
                             options={selectedProduct.options.flatMap(({ id, name: label }) =>

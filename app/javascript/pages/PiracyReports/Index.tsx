@@ -71,7 +71,7 @@ export default function PiracyReportsIndex() {
                         {report.product_name}
                       </small>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="max-lg:basis-full">
                       <Pill size="small" color={status.color}>
                         {status.label}
                       </Pill>

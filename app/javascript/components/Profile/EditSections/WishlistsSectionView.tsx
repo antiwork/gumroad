@@ -74,7 +74,13 @@ export const WishlistsSectionView = ({
               >
                 <div className="flex flex-col gap-4 overflow-auto" style={{ maxHeight: "min(100vh, 500px)" }}>
                   {wishlists.length > 0 ? (
-                    <Sortable list={wishlists} setList={setWishlists} tag={ProductList} handle="[aria-grabbed]">
+                    <Sortable
+                      list={wishlists}
+                      setList={setWishlists}
+                      tag={ProductList}
+                      handle="[aria-grabbed]"
+                      fallbackOnBody
+                    >
                       {wishlists.map((wishlist) => (
                         <Row asChild key={wishlist.id}>
                           <Label role="listitem">

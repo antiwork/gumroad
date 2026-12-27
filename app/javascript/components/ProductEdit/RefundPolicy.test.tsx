@@ -37,10 +37,8 @@ describe("RefundPolicySelector", () => {
 
   // gumroad-private#6053: with the switch off the server never writes the terms, so an
   // editable refund period there let a save report success and keep nothing.
-  it("shows no editable terms while the policy is off, even when the row is opened", () => {
-    const { container } = render(<Harness initiallyEnabled={false} />);
-    const summary = container.querySelector("summary");
-    if (summary) fireEvent.click(summary);
+  it("shows no editable terms while the policy is off", () => {
+    render(<Harness initiallyEnabled={false} />);
 
     expect(screen.queryByLabelText("Refund period")).toBeNull();
     expect(screen.queryByLabelText("Fine print (optional)")).toBeNull();
@@ -49,6 +47,14 @@ describe("RefundPolicySelector", () => {
   it("shows the terms once the policy is turned on", () => {
     render(<Harness initiallyEnabled={false} />);
     fireEvent.click(screen.getByRole("switch"));
+
+    expect(screen.getByLabelText("Refund period")).toBeTruthy();
+  });
+
+  it("turns the policy on when the row is clicked beside the switch", () => {
+    const { container } = render(<Harness initiallyEnabled={false} />);
+    const summary = container.querySelector("summary");
+    if (summary) fireEvent.click(summary);
 
     expect(screen.getByLabelText("Refund period")).toBeTruthy();
   });

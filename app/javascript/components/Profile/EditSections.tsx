@@ -413,7 +413,7 @@ const ProductsSettings = ({ section }: { section: ProductsSection }) => {
         label="Load more products as the visitor scrolls"
       />
       {products.length > 0 ? (
-        <Sortable list={products} setList={setProducts} tag={ProductList} handle="[aria-grabbed]">
+        <Sortable list={products} setList={setProducts} tag={ProductList} handle="[aria-grabbed]" fallbackOnBody>
           {products.map((product) => {
             const productVisibilityUID = `${uid}-productVisibility-${product.id}`;
             return (

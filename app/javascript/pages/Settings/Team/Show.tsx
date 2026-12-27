@@ -159,6 +159,9 @@ const AddTeamMembersSection = ({
           <Input
             id={emailUID}
             type="text"
+            inputMode="email"
+            autoCapitalize="none"
+            autoCorrect="off"
             ref={emailFieldRef}
             className="required"
             value={teamInvitation.email}

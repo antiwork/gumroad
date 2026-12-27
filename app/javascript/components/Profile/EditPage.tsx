@@ -222,6 +222,7 @@ export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...pr
                       setList={setTabs}
                       tag={TabList}
                       handle="[aria-grabbed]"
+                      fallbackOnBody
                       onChoose={(e) => setDraggedTab(tabs[e.oldIndex ?? -1]?.id ?? null)}
                       onUnchoose={() => setDraggedTab(null)}
                     >

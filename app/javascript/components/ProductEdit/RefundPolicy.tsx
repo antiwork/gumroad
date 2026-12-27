@@ -90,8 +90,7 @@ export const RefundPolicySelector = ({
           }
         />
       </DetailsToggle>
-      {/* A click on the row outside the switch opens the native <details> without turning the
-          policy on; the terms only apply while it is on, so show them only then. */}
+      {/* The server keeps the terms only while the policy is on, so show them only then. */}
       {isEnabled ? (
         <Dropdown className="flex flex-col gap-4">
           <Fieldset>

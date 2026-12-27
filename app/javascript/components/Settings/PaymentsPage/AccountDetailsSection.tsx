@@ -830,6 +830,7 @@ const AccountDetailsSection = ({
                 <Input
                   id={`${uid}-${businessTaxIdConfig.idSuffix}`}
                   type="text"
+                  inputMode={complianceInfo.business_country === "US" ? "numeric" : undefined}
                   placeholder={businessTaxIdConfig.placeholder}
                   minLength={businessTaxIdConfig.minLength}
                   maxLength={businessTaxIdConfig.maxLength}
@@ -1402,6 +1403,7 @@ const AccountDetailsSection = ({
                 <Input
                   id={`${uid}-${individualTaxIdConfig.idSuffix}`}
                   type="text"
+                  inputMode={complianceInfo.country === "US" ? "numeric" : undefined}
                   minLength={individualTaxIdConfig.minLength}
                   maxLength={individualTaxIdConfig.maxLength}
                   placeholder={individualTaxIdConfig.placeholder}
