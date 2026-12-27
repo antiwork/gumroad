@@ -160,6 +160,27 @@ describe Purchase::TransferOwnershipService do
       end
     end
 
+    context "with a bundle sold in installments" do
+      let(:bundle) { create(:product, :bundle, :with_installment_plan) }
+      let(:bundle_purchase) { owned_purchase(:installment_plan_purchase, link: bundle) }
+      let(:plan) { bundle_purchase.subscription }
+      let(:included) { bundle_purchase.product_purchases.first }
+
+      before { bundle_purchase.create_artifacts_and_send_receipt! }
+
+      it "waits until the plan is paid, then moves whole and stays open for the recipient" do
+        expect(transfer(included).skipped.map(&:refusal_reason)).to eq(["This product can be transferred after its installments are paid."])
+        expect(included.reload.purchaser).to eq(from)
+
+        create_list(:purchase, plan.remaining_charges_count, link: bundle, subscription: plan, purchaser: from, email: from.email)
+        plan.end_subscription!
+
+        expect(transfer(included).moved.map(&:name)).to eq([bundle.name])
+        expect(Purchase.find(included.id)).to have_attributes(purchaser: to, subscription_grants_access?: true)
+        expect(plan.reload.user).to eq(to)
+      end
+    end
+
     context "with a membership" do
       let(:card) { create(:indian_stripe_credit_card) }
       let(:purchase) { owned_purchase(:membership_purchase) }
