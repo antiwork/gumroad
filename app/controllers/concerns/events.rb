@@ -70,7 +70,7 @@ module Events
       return if event_class == Event && Event::PERMITTED_NAMES.exclude?(args[:event_name]) && args[:user_id].nil?
 
       geo = GeoIp.lookup(request.remote_ip)
-      referrer = args[:referrer] || Array.wrap(params[:referrer]).select(&:present?).last || request.referrer
+      referrer = args[:referrer] || scalar_referrer_param || request.referrer
       referrer = referrer.encode(Encoding.find("ASCII"), invalid: :replace, undef: :replace, replace: "") if referrer.present?
       referrer = referrer[0..190] if referrer.present?
 
@@ -101,7 +101,7 @@ module Events
         price_cents: @product.try(:price_cents),
         referrer:,
         referrer_domain: Referrer.extract_domain(referrer),
-        view_url: params[:view_url] || request.env["PATH_INFO"],
+        view_url: scalar_string_param(:view_url) || request.env["PATH_INFO"],
         was_product_recommended: params[:was_product_recommended]
       }.merge(args)
       event_params.keys.each do |param|
@@ -113,6 +113,22 @@ module Events
       end
       event.save!
       event
+    end
+
+    # A referrer or view URL arrives from the browser as a query param. A forged nested
+    # param (`referrer[$eq]=direct`, or a JSON object) parses to ActionController::Parameters
+    # or an Array; only a String carries a value, so anything else reads as absent and the
+    # caller falls back to request.referrer / PATH_INFO. An Array keeps its last present
+    # String (`?referrer[]=a&referrer[]=b`).
+    def scalar_referrer_param
+      value = params[:referrer]
+      values = value.is_a?(Array) ? value : [value]
+      values.select { |v| v.is_a?(String) && v.present? }.last
+    end
+
+    def scalar_string_param(key)
+      value = params[key]
+      value if value.is_a?(String)
     end
 
     def seo_referrer?(referrer_domain)
