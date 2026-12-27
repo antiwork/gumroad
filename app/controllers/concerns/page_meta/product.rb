@@ -73,20 +73,19 @@ module PageMeta::Product
       end
     end
 
-    # nil unless the request really arrived on a seller-registered custom domain, so Link#long_url
-    # keeps its subdomain default everywhere else. Rails' url_for wants a bare host with no
-    # trailing slash; seller_custom_domain_url is a root_url.
+    # The host search engines should index this product under, or nil to keep Link#long_url's
+    # subdomain default.
     #
-    # @is_user_custom_domain is deliberately NOT enough on its own: it is also true on a seller's
-    # *.gumroad.com subdomain, where re-deriving the canonical from request.host_with_port instead
-    # of long_url only introduces ways for the two to disagree (a port, a www prefix) about a URL
-    # that was already correct.
+    # Off a custom domain that is the seller's own domain (see seller_canonical_domain_url).
     #
-    # The domain must also belong to THIS product's seller. /l/:permalink resolves globally, so a
+    # On a custom domain, @is_user_custom_domain is deliberately NOT enough on its own: the
+    # domain must also belong to THIS product's seller. /l/:permalink resolves globally, so a
     # product of seller A is reachable over seller B's domain — canonicalizing it onto B's domain
     # would hand B's domain Google's copy of A's page.
     def custom_domain_host_for_meta(product)
-      return unless CustomDomain.find_by_host(request.host)&.user_id == product.user_id
+      domain = CustomDomain.find_by_host(request.host)
+      return seller_canonical_domain_url(product.user) if domain.nil?
+      return unless domain.user_id == product.user_id
 
       seller_custom_domain_url&.chomp("/")
     end

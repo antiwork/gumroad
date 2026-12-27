@@ -37,9 +37,9 @@ module PageMeta::User
       return if @as_modal
 
       # Same URL the custom-HTML wrapper emits (profile_custom_html_wrapper_document),
-      # so the two render sites agree: the seller's custom domain when the request
-      # arrived on it, their subdomain otherwise.
-      canonical_url = seller_custom_domain_url&.chomp("/") || user.subdomain_with_protocol
+      # so the two render sites agree: the seller's custom domain when there is one to
+      # point at, their subdomain otherwise.
+      canonical_url = seller_canonical_domain_url(user) || seller_custom_domain_url&.chomp("/") || user.subdomain_with_protocol
       return if canonical_url.blank?
 
       set_meta_tag(tag_name: "link", rel: "canonical", href: canonical_url, head_key: "canonical")

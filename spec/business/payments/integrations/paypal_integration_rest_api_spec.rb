@@ -20,6 +20,17 @@ describe PaypalIntegrationRestApi, :vcr do
       end
     end
 
+    it "asks the seller for permission to read and update disputes" do
+      expect(described_class).to receive(:post) do |path, options|
+        expect(path).to eq("/v2/customer/partner-referrals")
+        operation = JSON.parse(options[:body])["operations"].first
+        features = operation.dig("api_integration_preference", "rest_api_integration", "third_party_details", "features")
+        expect(features).to include("READ_SELLER_DISPUTE", "UPDATE_SELLER_DISPUTE")
+      end
+
+      described_class.new(@creator, authorization_header: "header").create_partner_referral("http://example.com")
+    end
+
     context "invalid inputs" do
       before do
         api_object = PaypalIntegrationRestApi.new(@creator, authorization_header: "invalid header")
