@@ -247,6 +247,14 @@ class Checkout::StripePaymentPresenter
       sellers.present? && sellers.all? { _1.present? && Feature.active?(APPLE_PAY_MERCHANT_TOKENS_FEATURE_NAME, _1) }
     end
 
+    # Seller-complete like the wallet flags. A UPI Autopay signup keeps its card for that membership
+    # only, not on the buyer's account, so it does not offer the checkbox.
+    def save_card_available?
+      return false if recurring_upi_registration_shape?(items)
+
+      sellers.present? && sellers.all? { Checkout::ClientConfirmSaveCard.available_for?(_1) }
+    end
+
     def india_card_mandate_reliability?
       return false unless items.one? && sellers.one?
 
@@ -380,6 +388,7 @@ class Checkout::StripePaymentPresenter
         integration: STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_INTEGRATION,
         fallback_reason: nil,
         recurring_upi_registration: recurring_upi_registration_shape?(items),
+        save_card_available: save_card_available?,
         disable_wallets:,
         request_apple_pay_merchant_tokens: request_apple_pay_merchant_tokens?,
         india_card_mandate_reliability: india_card_mandate_reliability?,

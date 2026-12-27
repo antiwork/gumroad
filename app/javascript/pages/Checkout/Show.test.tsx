@@ -100,6 +100,7 @@ vi.mock("$app/components/Checkout", () => ({
                   type: "payment-element-client-confirm",
                   confirmationTokenId: "ct_test",
                   selectedMethodType: "card",
+                  keepOnFile: false,
                   cardCountry: "US",
                   walletType: null,
                   mountCurrency: state.checkoutPayment.elements_options.currency,
@@ -208,6 +209,7 @@ const config = (client: boolean): CheckoutPaymentConfig => {
         ...shared,
         integration: "payment_element_client_confirm",
         recurring_upi_registration: false,
+        save_card_available: false,
         elements_options: {
           ...options,
           presentment_amount_cents: null,
@@ -461,6 +463,7 @@ const listedConfig = (forced: boolean): CheckoutPaymentConfig => ({
   flat_payment_methods: true,
   integration: "payment_element_client_confirm",
   recurring_upi_registration: false,
+  save_card_available: false,
   elements_options: {
     stripe_elements_mode: "payment",
     currency: "eur",

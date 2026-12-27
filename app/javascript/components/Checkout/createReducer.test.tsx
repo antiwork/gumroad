@@ -118,6 +118,7 @@ describe("createReducer surcharge refetches", () => {
     integration: "payment_element_client_confirm" as const,
     fallback_reason: null,
     recurring_upi_registration: false,
+    save_card_available: false,
     disable_wallets: true,
     request_apple_pay_merchant_tokens: false,
     payment_element_wallets: false,

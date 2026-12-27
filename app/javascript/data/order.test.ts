@@ -56,6 +56,7 @@ const clientConfirmPaymentMethod = {
   mountCurrency: "usd",
   methodListToken: null,
   selectedMethodType: "card",
+  keepOnFile: false,
 } as const;
 
 const requestData: StartCartPurchaseRequestPayload = {

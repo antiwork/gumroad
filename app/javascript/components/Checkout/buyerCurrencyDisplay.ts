@@ -50,8 +50,8 @@ export type CheckoutLocalCurrencyFormat = Pick<CheckoutBuyerCurrencyDisplay, "cu
 // saving a card reroutes the charge to the canonical path, so the display must follow. On this
 // client-confirm lane the checkbox changes nothing about the charge: the submit branch runs on
 // "client-confirm and not a saved card" alone, the ConfirmationToken inherits the element's
-// mounted (listed) currency, and the client-confirm payload never carries `save_card`
-// (see buildStartCartPurchasePayload in $app/data/purchase.ts). Gating on it would re-show the
+// mounted (listed) currency, and saving the card only adds a card-only setup_future_usage to the
+// same PaymentIntent. Gating on it would re-show the
 // wrong USD summary for every logged-in buyer entering a new card, since the checkbox defaults
 // to checked while logged in.
 export type CheckoutListedCurrencyOptions = Pick<CheckoutBuyerCurrencyOptions, "paymentMethod"> & {

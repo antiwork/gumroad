@@ -489,6 +489,7 @@ class Order::PreparePaymentIntentService
         upi_payment_method_options(presentment),
         recurring_indian_card_payment_method_options(presentment),
         card_three_d_secure_payment_method_options,
+        (Checkout::ClientConfirmSaveCard::PAYMENT_METHOD_OPTIONS if save_card_for_buyer?),
         ach_payment_method_options(method_types),
       ].compact.reduce({}) do |options, method_options|
         options.deep_merge(method_options)
@@ -1094,8 +1095,8 @@ class Order::PreparePaymentIntentService
         metadata: deferred_intent_metadata(charge, presentment),
         payment_method_options: deferred_payment_method_options(presentment, method_types),
         setup_future_usage: ("off_session" if recurring_upi_registration?),
-        customer_params: recurring_upi_customer_params,
-        customer_idempotency_key: recurring_upi_customer_idempotency_key
+        customer_params: recurring_upi_customer_params || save_card_customer_params,
+        customer_idempotency_key: recurring_upi_customer_idempotency_key || save_card_customer_idempotency_key
       )
     rescue ChargeProcessorCardError => e
       # The seller-proceeds guard is an expected buyer-facing rejection, not a generic prepare
@@ -1177,6 +1178,29 @@ class Order::PreparePaymentIntentService
       return unless recurring_upi_registration?
 
       "upi_autopay_customer_#{order.external_id}_#{order.created_at.to_i}_#{order.created_at.usec}"
+    end
+
+    # Only a logged-in buyer can save a card. The order's purchaser is the signed-in account, while a
+    # purchase's purchaser can also be an account that merely shares the typed email.
+    def save_card_for_buyer?
+      return false unless @previewed_payment_method_type == Checkout::ClientConfirmSaveCard::PAYMENT_METHOD_TYPE
+      return false if recurring_upi_registration? || order.purchaser.blank?
+
+      # Read the checkbox itself: Purchase#save_card is also true for purchases that always need a card.
+      ActiveModel::Type::Boolean.new.cast(params[:save_card]) && Checkout::ClientConfirmSaveCard.available_for?(seller)
+    end
+
+    def save_card_customer_params
+      return unless save_card_for_buyer?
+
+      { description: order.purchaser.id.to_s, email: order.purchaser.email }.compact
+    end
+
+    # Per ConfirmationToken for the same reason as the intent's key above.
+    def save_card_customer_idempotency_key
+      return unless save_card_for_buyer?
+
+      "save_card_customer_#{order.external_id}_#{confirmation_token}"
     end
 
     def deferred_intent_metadata(charge, presentment)

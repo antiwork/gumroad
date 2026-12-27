@@ -28,6 +28,8 @@ export type PurchasePaymentMethod =
       // predates it, where the server re-resolves as before.
       methodListToken: string | null;
       selectedMethodType: string;
+      // The buyer saw the save-card box and left it ticked.
+      keepOnFile: boolean;
     };
 
 export type SuccessfulLineItemResult = {
@@ -368,6 +370,7 @@ export const createPurchasesRequestData = (
     data.payment_element_mount_currency = payload.paymentMethod.mountCurrency;
     if (payload.paymentMethod.methodListToken !== null)
       data.payment_method_list_token = payload.paymentMethod.methodListToken;
+    data.save_card = payload.paymentMethod.keepOnFile;
   }
 
   if (payload.serverConfirmDirectListed) {

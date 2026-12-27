@@ -264,6 +264,7 @@ describe("getCheckoutListedCurrencyDisplay", () => {
     integration: "payment_element_client_confirm",
     fallback_reason: null,
     recurring_upi_registration: false,
+    save_card_available: false,
     disable_wallets: true,
     request_apple_pay_merchant_tokens: false,
     payment_element_wallets: false,
@@ -294,6 +295,7 @@ describe("getCheckoutListedCurrencyDisplay", () => {
   const recurringUpiPayment = (): ClientConfirmPayment => ({
     ...listedCurrencyPayment({ currency: "inr", subunit_to_unit: 100 }),
     recurring_upi_registration: true,
+    save_card_available: false,
     elements_options: {
       ...listedCurrencyPayment().elements_options,
       currency: "inr",
