@@ -93,7 +93,7 @@ export const TableRow = ({
   }, [children, rowGroup]);
 
   const cellContexts = React.useMemo(
-    () => React.Children.map(children, (_, index) => ({ label: headers?.[index], primary: index === 0 })) ?? [],
+    () => React.Children.toArray(children).map((_, index) => ({ label: headers?.[index], primary: index === 0 })),
     [children, headers],
   );
 
@@ -109,8 +109,14 @@ export const TableRow = ({
       )}
       {...props}
     >
-      {React.Children.map(children, (child, index) => (
-        <TableCellContext.Provider value={cellContexts[index] ?? null}>{child}</TableCellContext.Provider>
+      {/* `toArray` skips a column that is not rendered, as the header labels do, so the two stay in step. */}
+      {React.Children.toArray(children).map((child, index) => (
+        <TableCellContext.Provider
+          key={React.isValidElement(child) ? child.key : index}
+          value={cellContexts[index] ?? null}
+        >
+          {child}
+        </TableCellContext.Provider>
       ))}
     </tr>
   );

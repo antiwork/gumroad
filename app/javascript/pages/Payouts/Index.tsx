@@ -628,10 +628,10 @@ export default function PayoutsIndex() {
         }
         actions={
           settingsAction || bulkExportAction ? (
-            <div className="flex gap-2">
+            <>
               {settingsAction}
               {bulkExportAction}
-            </div>
+            </>
           ) : undefined
         }
       >

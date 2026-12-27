@@ -155,10 +155,7 @@ const TaxCenterIndex = () => {
 
   return (
     <>
-      <PageHeader
-        title="Payouts"
-        actions={settingsAction ? <div className="flex gap-2">{settingsAction}</div> : undefined}
-      >
+      <PageHeader title="Payouts" actions={settingsAction}>
         <Tabs>
           <Tab isSelected={false} asChild>
             <Link href={Routes.balance_path()}>Payouts</Link>

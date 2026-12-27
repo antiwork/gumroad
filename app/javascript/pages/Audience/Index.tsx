@@ -45,7 +45,7 @@ function Audience() {
       selectedTab="following"
       actions={
         hasContent ? (
-          <div className="flex w-full gap-2">
+          <>
             <Popover>
               <PopoverAnchor>
                 <PopoverTrigger asChild>
@@ -59,10 +59,8 @@ function Audience() {
                 <ExportSubscribersPopover />
               </PopoverContent>
             </Popover>
-            <div className="flex-1">
-              <DateRangePicker {...dateRange} timeZone={seller_time_zone} />
-            </div>
-          </div>
+            <DateRangePicker {...dateRange} timeZone={seller_time_zone} />
+          </>
         ) : null
       }
     >
