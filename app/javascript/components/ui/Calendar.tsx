@@ -3,6 +3,11 @@ import { DayPicker, getDefaultClassNames } from "react-day-picker";
 
 import { classNames } from "$app/utils/classNames";
 
+// These buttons get no reset either (see `day_button`). On phones they take the type of the page and a 44px target:
+// the padding reaches into the edge of the calendar, the negative margin keeps the words in place.
+const navButtonClasses =
+  "max-sm:-m-3 max-sm:appearance-none max-sm:border-none max-sm:bg-transparent max-sm:p-3 max-sm:font-[inherit] max-sm:text-sm max-sm:text-inherit";
+
 export function Calendar({ defaultMonth, ...props }: React.ComponentProps<typeof DayPicker>) {
   const defaultClassNames = getDefaultClassNames();
   const [month, setMonth] = React.useState(defaultMonth ?? props.startMonth ?? new Date());
@@ -23,6 +28,8 @@ export function Calendar({ defaultMonth, ...props }: React.ComponentProps<typeof
         root: classNames("border rounded p-3", defaultClassNames.root),
         months: classNames("relative", defaultClassNames.months),
         nav: classNames("flex absolute top-0 inset-x-0 justify-between", defaultClassNames.nav),
+        button_previous: classNames(navButtonClasses, defaultClassNames.button_previous),
+        button_next: classNames(navButtonClasses, defaultClassNames.button_next),
         month_caption: classNames("text-center", defaultClassNames.month_caption),
         caption_label: classNames("!p-0 !border-0 font-bold", defaultClassNames.caption_label),
         month_grid: "grid",
@@ -55,8 +62,15 @@ export function Calendar({ defaultMonth, ...props }: React.ComponentProps<typeof
       components={{
         // Visible text, not icon-only: the aria-label alone doesn't help sighted keyboard users.
         Chevron: ({ className, orientation, disabled }) => (
-          <div className={classNames({ "cursor-not-allowed text-muted": disabled }, className)}>
-            {orientation === "left" ? "Previous" : "Next"}
+          <div className={classNames(disabled ? "cursor-not-allowed text-muted" : "max-sm:underline", className)}>
+            {orientation === "left" ? (
+              // The whole word runs into the name of the month on a 320px screen.
+              <>
+                Prev<span className="max-[360px]:hidden">ious</span>
+              </>
+            ) : (
+              "Next"
+            )}
           </div>
         ),
       }}

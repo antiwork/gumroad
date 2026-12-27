@@ -119,7 +119,13 @@ export const ComboBox = <Option extends unknown>({
               tabIndex: 0,
             }),
       })}
-      <div className={classNames(!open && "hidden")} onMouseDown={(e) => e.preventDefault()}>
+      <div
+        className={classNames(!open && "hidden")}
+        onMouseDown={(e) => {
+          // Keeps the focus where it is while an option is picked. A text field in the list has to take it, though.
+          if (!(e.target instanceof HTMLInputElement && e.target.type === "text")) e.preventDefault();
+        }}
+      >
         <div
           role="listbox"
           id={uid}

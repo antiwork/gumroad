@@ -181,8 +181,23 @@ describe("long product titles", () => {
     expect(renderTitle(`  ${"A".repeat(LONG_TITLE_LENGTH)}  `).className).not.toContain("text-[2rem]");
   });
 
+  it("shrinks a short title with a long word on phones only", () => {
+    const title = renderTitle("Documentary, rental only");
+
+    expect(title.className).toContain("max-sm:text-[clamp(");
+    expect(title.className).not.toContain("text-[2rem]");
+  });
+
+  it("keeps a short title without a long word at the stock size", () => {
+    expect(renderTitle("The field guide to calm work").className).not.toContain("max-sm:text-");
+  });
+
   it("leaves the heading at its stock size when the surface opts out", () => {
     expect(renderTitle(longName, { scaleLongTitle: false }).className).not.toContain("text-[2rem]");
+  });
+
+  it("leaves a long word at the stock size when the surface opts out", () => {
+    expect(renderTitle("Documentary, rental only", { scaleLongTitle: false }).className).not.toContain("max-sm:text-");
   });
 });
 

@@ -15,7 +15,8 @@ export const RatingSelector = ({ currentRating, onChangeCurrentRating, disabled 
   const name = React.useId();
 
   return (
-    <div className="flex shrink-0 items-center" role="radiogroup" aria-label="Your rating:">
+    // One tap saves the rating, so on phones each star is a 40px target. The negative margin keeps the row in place.
+    <div className="flex shrink-0 items-center max-sm:-m-2.5" role="radiogroup" aria-label="Your rating:">
       {[1, 2, 3, 4, 5].map((rating) => {
         const filled =
           (currentRating != null && currentRating >= rating) || (hoveredRating != null && hoveredRating >= rating);
@@ -23,7 +24,7 @@ export const RatingSelector = ({ currentRating, onChangeCurrentRating, disabled 
           <label
             key={rating}
             className={classNames(
-              "relative inline-flex rounded-sm has-focus-visible:outline-2 has-focus-visible:outline-offset-2",
+              "relative inline-flex rounded-sm has-focus-visible:outline-2 has-focus-visible:outline-offset-2 max-sm:p-2.5",
               disabled ? "opacity-30" : "cursor-pointer",
             )}
             onMouseOver={disabled ? undefined : () => setHoveredRating(rating)}
