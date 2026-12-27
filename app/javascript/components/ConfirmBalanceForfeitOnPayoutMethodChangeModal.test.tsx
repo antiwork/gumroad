@@ -9,14 +9,20 @@ const onClose = vi.fn();
 const onConfirm = vi.fn();
 
 const renderModal = (
-  props: { balance?: string | null; losesBankRail?: boolean; bankAccountNumberVisual?: string | null } = {},
+  props: {
+    balance?: string | null;
+    losesBankRail?: boolean;
+    bankAccountNumberVisual?: string | null;
+    savedPayoutMethod?: "bank" | "card" | null;
+  } = {},
 ) => {
-  const { balance = null, losesBankRail = false, bankAccountNumberVisual = null } = props;
+  const { balance = null, losesBankRail = false, bankAccountNumberVisual = null, savedPayoutMethod = "bank" } = props;
   render(
     <ConfirmBalanceForfeitOnPayoutMethodChangeModal
       balance={balance}
       losesBankRail={losesBankRail}
       bankAccountNumberVisual={bankAccountNumberVisual}
+      savedPayoutMethod={savedPayoutMethod}
       open
       onClose={onClose}
       onConfirm={onConfirm}
@@ -111,6 +117,34 @@ describe("balance-only confirmation", () => {
     expect(screen.getAllByText("******6789")).toHaveLength(1);
   });
 
+  it("names a saved debit card instead of a bank account when the saved method is a card", () => {
+    renderModal({ balance: "$331", savedPayoutMethod: "card" });
+
+    expect(screen.getByText(/forfeit your existing balance of/u)).toBeTruthy();
+    expect(screen.getByText("$331")).toBeTruthy();
+    expect(document.body.textContent).toContain("change your payout method from debit card to PayPal");
+    expect(document.body.textContent).not.toMatch(/bank account|Bank account/u);
+    expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.change(screen.getByLabelText('Type "I understand" to confirm'), { target: { value: "I understand" } });
+    expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("names a saved bank account", () => {
+    renderModal({ balance: "$123.45", savedPayoutMethod: "bank" });
+
+    expect(document.body.textContent).toContain("change your payout method from bank account to PayPal");
+  });
+
+  it("names no earlier payout method when the seller has none saved", () => {
+    renderModal({ balance: "$123.45", savedPayoutMethod: null });
+
+    expect(document.body.textContent).toContain(
+      "You will forfeit your existing balance of $123.45 if you save PayPal as your payout method.",
+    );
+    expect(document.body.textContent).not.toMatch(/bank account|debit card|null/iu);
+    expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(true);
+  });
+
   it("requires the typed acknowledgment before confirming", () => {
     renderModal({ balance: "$123.45" });
 
@@ -119,6 +153,29 @@ describe("balance-only confirmation", () => {
     fireEvent.change(screen.getByLabelText('Type "I understand" to confirm'), { target: { value: "I understand" } });
     fireEvent.click(confirm);
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("opening again", () => {
+  it("asks for the acknowledgment again, because the amount can be different", () => {
+    const modal = (balance: string, open: boolean) => (
+      <ConfirmBalanceForfeitOnPayoutMethodChangeModal
+        balance={balance}
+        savedPayoutMethod="card"
+        open={open}
+        onClose={onClose}
+        onConfirm={onConfirm}
+      />
+    );
+    const { rerender } = render(modal("$331", true));
+    fireEvent.change(screen.getByLabelText('Type "I understand" to confirm'), { target: { value: "I understand" } });
+    expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(false);
+
+    rerender(modal("$331", false));
+    rerender(modal("$531", true));
+
+    expect(screen.getByRole("dialog").textContent).toContain("forfeit your existing balance of $531");
+    expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(true);
   });
 });
 

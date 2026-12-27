@@ -329,6 +329,14 @@ class UpdatePayoutMethod
       if user.paypal_switch_loses_bank_rail? && !bank_rail_loss_confirmed?
         return { error: :paypal_switch_loses_bank_rail }
       end
+      # This save forfeits the unpaid balance held on the seller's own merchant account, also when they
+      # have no payout method saved. Terms §11.4: Gumroad tells the seller the amount and does not
+      # process the change until they confirm. The page sends back the amount the seller confirmed, so a
+      # balance that changed after the page loaded is refused and shown again.
+      balance_to_forfeit = user.formatted_balance_to_forfeit(:payout_method_change)
+      if balance_to_forfeit.present? && params[:confirm_balance_forfeit] != balance_to_forfeit
+        return { error: :confirm_balance_forfeit }
+      end
 
       user.payment_address = payment_address
       # The seller has chosen a payout method, so the record of the one we removed has done its job.
