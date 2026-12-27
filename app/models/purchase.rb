@@ -124,6 +124,8 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :withdrawal_consent_version
   # What a non-USD PayPal capture charged, in that currency; see Purchase::PaypalChargeCurrencySnapshot.
   attr_json_data_accessor :paypal_charge_currency_amounts
+  # When a buyer gave this purchase to another account from their Library; see `transferred_to_another_user?`.
+  attr_json_data_accessor :library_transferred_at
 
   CAN_CONTACT_REASON_BUYER_UNSUBSCRIBE = "buyer_unsubscribe"
   CAN_CONTACT_REASON_SPAM_REPORT = "spam_report"
@@ -3269,6 +3271,13 @@ class Purchase < ApplicationRecord
     return false unless user.present? && link.user == user && !is_test_purchase?
 
     purchaser_id.present? || !email.to_s.casecmp?(user.email.to_s)
+  end
+
+  # The previous owner of a transferred purchase still knows its ID and typed the new owner's email. The pages that
+  # accept those two as proof of ownership (claim, receipt, invoice) have to ask for the new owner's session instead.
+  # Without a purchaser the email decides again, so support can move the purchase on to someone without an account.
+  def transferred_to_another_user?(user)
+    library_transferred_at.present? && purchaser_id.present? && purchaser_id != user&.id
   end
 
   # Public: Return json information about this purchase for the mobile api.

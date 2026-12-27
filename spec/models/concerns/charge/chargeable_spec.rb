@@ -164,6 +164,29 @@ describe Charge::Chargeable do
           expect(Charge::Chargeable.find_by_purchase_or_charge!(purchase:)).to eq(charge)
         end
       end
+
+      it "returns the charge when its items went to different emails without a transfer" do
+        charge.purchases << create(:purchase, email: "another-buyer@example.com")
+
+        expect(Charge::Chargeable.find_by_purchase_or_charge!(purchase:)).to eq(charge)
+      end
+
+      context "when one of its items was transferred to another account" do
+        let(:transferred) { create(:purchase, email: "new-owner@example.com", library_transferred_at: Time.current.iso8601) }
+
+        before { charge.purchases << transferred }
+
+        it "returns the purchase, so each owner gets only their own item" do
+          expect(Charge::Chargeable.find_by_purchase_or_charge!(purchase:)).to eq(purchase)
+          expect(Charge::Chargeable.find_by_purchase_or_charge!(purchase: transferred)).to eq(transferred)
+        end
+
+        it "returns the charge once every item belongs to the same email" do
+          purchase.update!(email: "New-Owner@example.com")
+
+          expect(Charge::Chargeable.find_by_purchase_or_charge!(purchase: transferred)).to eq(charge)
+        end
+      end
     end
 
     context "when the purchase does not belong to a charge" do

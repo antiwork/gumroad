@@ -3690,6 +3690,19 @@ describe UrlRedirectsController, inertia: true do
       expect(flash[:alert]).to eq("This is your customer's purchase, so it can't be moved into your account.")
     end
 
+    it "does not let the previous owner take back a purchase they transferred" do
+      new_owner = create(:user)
+      @url_redirect.purchase.update!(purchaser: new_owner, email: new_owner.email, library_transferred_at: Time.current.iso8601)
+
+      expect do
+        sign_in create(:user)
+        post :change_purchaser, params: { id: @token, next: "/r/#{@token}", email: new_owner.email }
+      end.not_to change { @url_redirect.purchase.reload.purchaser }
+
+      expect(response).to redirect_to(url_redirect_check_purchaser_path(@token, next: "/r/#{@token}"))
+      expect(flash[:alert]).to eq("This product was transferred to another account. Please log in to that account to use it.")
+    end
+
     it "does not let the seller take a buyer's purchase that was made with the seller's email" do
       buyer = create(:user)
       @url_redirect.purchase.update!(email: @product.user.email, purchaser: buyer)

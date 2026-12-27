@@ -236,6 +236,7 @@ class UsersController < ApplicationController
 
       if logged_in_user.present?
         return render json: { success: false, error_message: "This is your customer's purchase, so it can't be moved into your account." } if purchase.claim_by_seller?(logged_in_user)
+        return render json: { success: false, error_message: TransferredPurchaseAccess::TRANSFERRED_PURCHASE_ALERT } if purchase.transferred_to_another_user?(logged_in_user)
 
         purchase.purchaser = logged_in_user
         # Same legacy charge-incomplete successful rows as change_purchaser: skip
@@ -244,7 +245,7 @@ class UsersController < ApplicationController
         return render json: { success: true, redirect_location: library_path }
       else
         user = User.alive.find_by(email: purchase.email)
-        if user.present? && user.valid_password?(user_params["password"])
+        if user.present? && user.valid_password?(user_params["password"]) && !purchase.transferred_to_another_user?(user)
           purchase.purchaser = user
           purchase.save!(validate: false)
 

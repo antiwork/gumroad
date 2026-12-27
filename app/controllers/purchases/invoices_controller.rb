@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Purchases::InvoicesController < ApplicationController
+  include TransferredPurchaseAccess
+
   LEGACY_INVOICE_FILE_URL_SESSION_KEY_PREFIX = "invoice_file_url_"
 
   layout "inertia", only: [:new, :confirm]
@@ -190,7 +192,14 @@ class Purchases::InvoicesController < ApplicationController
     end
 
     def require_email_confirmation
-      return if ActiveSupport::SecurityUtils.secure_compare(@purchase.email, params[:email].to_s)
+      if ActiveSupport::SecurityUtils.secure_compare(@purchase.email, params[:email].to_s)
+        return unless transferred_away?(@purchase)
+
+        return deny_transferred_purchase(
+          page_path: new_purchase_invoice_path(@purchase.external_id, email: params[:email]),
+          confirm_path: confirm_purchase_invoice_path(@purchase.external_id)
+        )
+      end
 
       redirect_to confirm_purchase_invoice_path(@purchase.external_id), **(params[:email].blank? ? { warning: "Please enter the purchase's email address to generate the invoice." } : { alert: "Incorrect email address. Please try again." })
     end

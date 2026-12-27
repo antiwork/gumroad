@@ -148,6 +148,30 @@ describe SubscriptionsController do
         end
       end
 
+      context "when the membership was transferred to another account" do
+        let(:new_owner) { create(:user) }
+
+        before do
+          cookies.encrypted[@subscription.cookie_key] = @subscription.external_id
+          @purchase.update!(purchaser: subscriber, email: subscriber.email)
+          Purchase::TransferOwnershipService.new(from: subscriber, to: new_owner).perform(subscriber.purchases)
+          @subscription.reload
+        end
+
+        it "ignores the cookie in the previous owner's browser" do
+          get :manage, params: { id: @subscription.external_id }
+
+          expect(response).to redirect_to(new_subscription_magic_link_path(@subscription.external_id))
+        end
+
+        it "renders the manage page for the new owner" do
+          sign_in new_owner
+          get :manage, params: { id: @subscription.external_id }
+
+          expect(response).to be_successful
+        end
+      end
+
       context "when subscription is a gift" do
         let(:gifter) { create(:user) }
         let(:giftee) { create(:user) }

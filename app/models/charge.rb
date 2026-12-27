@@ -284,6 +284,12 @@ class Charge < ApplicationRecord
     emails.any? && emails.all? { _1.to_s.strip.downcase == email }
   end
 
+  # A Library transfer can give one item of an order to someone else. From then on each owner may see only their own.
+  def split_by_transfer?
+    successful_purchases.pluck(:email).map { _1.to_s.strip.downcase }.uniq.many? &&
+      successful_purchases.any? { _1.library_transferred_at.present? }
+  end
+
   def split_receipt_mode?
     return false unless split_receipt_eligible?
 

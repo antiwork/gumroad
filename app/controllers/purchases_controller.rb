@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class PurchasesController < ApplicationController
-  include CurrencyHelper, PreorderHelper, RecommendationType, ValidateRecaptcha, ProcessRefund
+  include CurrencyHelper, PreorderHelper, RecommendationType, ValidateRecaptcha, ProcessRefund, TransferredPurchaseAccess
   include Order::ResponseHelpers
   include OptOutRetry
   SEARCH_RESULTS_PER_PAGE = 100
@@ -340,9 +340,14 @@ class PurchasesController < ApplicationController
   end
 
   def receipt
+    email_matches = params[:email].present? && ActiveSupport::SecurityUtils.secure_compare(@purchase.email.downcase, params[:email].to_s.strip.downcase)
+    if email_matches && transferred_away?(@purchase)
+      return deny_transferred_purchase(page_path: request.fullpath, confirm_path: confirm_receipt_email_purchase_path(@purchase.external_id))
+    end
+
     if (@purchase.purchaser && @purchase.purchaser == logged_in_user) ||
        (logged_in_user && logged_in_user.is_team_member?) ||
-       (params[:email].present? && ActiveSupport::SecurityUtils.secure_compare(@purchase.email.downcase, params[:email].to_s.strip.downcase))
+       email_matches
       return e404 if receipt_orderable_missing?(@purchase)
 
       whole_order_charge = @purchase.whole_order_receipt_charge
