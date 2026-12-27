@@ -94,6 +94,21 @@ class Dispute < ApplicationRecord
     self.const_set("REASON_#{stripe_reason.upcase}", stripe_reason)
   end
 
+  # PayPal's names for the same reasons, as webhooks store them.
+  PAYPAL_REASONS = {
+    "UNAUTHORISED" => REASON_FRAUDULENT,
+    "MERCHANDISE_OR_SERVICE_NOT_RECEIVED" => REASON_PRODUCT_NOT_RECEIVED,
+    "MERCHANDISE_OR_SERVICE_NOT_AS_DESCRIBED" => REASON_PRODUCT_UNACCEPTABLE,
+    "CREDIT_NOT_PROCESSED" => REASON_CREDIT_NOT_PROCESSED,
+    "DUPLICATE_TRANSACTION" => REASON_DUPLICATE,
+    "CANCELED_RECURRING_BILLING" => REASON_SUBSCRIPTION_CANCELED,
+  }.freeze
+
+  # The reason in one vocabulary, whichever processor sent it.
+  def normalized_reason
+    PAYPAL_REASONS.fetch(reason, reason)
+  end
+
   def disputable
     charge || purchase || service_charge
   end

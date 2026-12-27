@@ -74,6 +74,24 @@ describe DisputeEvidence::GenerateUncategorizedTextService, :vcr do
       end
     end
 
+    it "lists no previous purchases when a PayPal purchase has no fingerprint to match" do
+      other_undisputed_purchase.update!(stripe_fingerprint: nil, paypal_order_id: "sample_order_1")
+      disputed_purchase = create(:purchase, stripe_fingerprint: nil, paypal_order_id: "sample_order_2")
+
+      expect(described_class.perform(disputed_purchase)).to_not include("Previous undisputed")
+    end
+
+    # The seller reads this response in their own PayPal account.
+    it "lists only the same seller's sales when the purchase was paid into the seller's own PayPal account" do
+      disputed_purchase = create(:physical_purchase, link: product, stripe_fingerprint: "sample_fingerprint",
+                                                     merchant_account: create(:merchant_account_paypal, user: product.user))
+      create(:purchase, link: create(:product, user: product.user), email: "same_seller@example.com", stripe_fingerprint: "sample_fingerprint")
+
+      text = described_class.perform(disputed_purchase)
+      expect(text).to include("Previous undisputed purchase on Gumroad:", "same_seller@example.com")
+      expect(text).to_not include("other_email@example.com")
+    end
+
     context "when the purchase was shipped with a tracking URL" do
       before do
         other_undisputed_purchase.update!(stripe_fingerprint: "other_fintgerprint")

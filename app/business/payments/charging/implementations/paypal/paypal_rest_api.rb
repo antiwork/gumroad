@@ -145,19 +145,30 @@ class PaypalRestApi
   def fetch_dispute(dispute_id:, merchant_account:)
     @request = new_request(path: "/v1/customer/disputes/#{dispute_id}", verb: "GET")
     @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(merchant_account.charge_processor_merchant_id)
-    execute_request
+    execute_with_token_retry
   end
 
-  # Adds a written note to a dispute that is under review, on the seller's behalf.
-  def provide_dispute_supporting_info(dispute_id:, merchant_account:, notes:)
-    @request = new_request(path: "/v1/customer/disputes/#{dispute_id}/provide-supporting-info", verb: "POST")
-    @request.headers["Content-Type"] = "multipart/form-data"
-    @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(merchant_account.charge_processor_merchant_id)
-    @request.body = { "input" => PayPalHttp::FormPart.new({ notes: }, { "Content-Type": "application/json" }) }
-    execute_request
+  # Adds a written note, with any files, to a dispute that is under review, on the seller's behalf.
+  def provide_dispute_supporting_info(dispute_id:, merchant_account:, notes:, files: [])
+    post_to_dispute("provide-supporting-info", { notes: }, dispute_id:, merchant_account:, files:)
+  end
+
+  # Answers a dispute that waits for the seller. `files` are open File objects whose names the
+  # evidence entries list under `documents`.
+  def provide_dispute_evidence(dispute_id:, merchant_account:, evidences:, files:)
+    post_to_dispute("provide-evidence", { evidences: }, dispute_id:, merchant_account:, files:)
   end
 
   private
+    def post_to_dispute(action, input, dispute_id:, merchant_account:, files:)
+      @request = new_request(path: "/v1/customer/disputes/#{dispute_id}/#{action}", verb: "POST")
+      @request.headers["Content-Type"] = "multipart/form-data"
+      @request.headers["Paypal-Auth-Assertion"] = paypal_auth_assertion_header(merchant_account.charge_processor_merchant_id)
+      @request.body = { "input" => PayPalHttp::FormPart.new(input, { "Content-Type": "application/json" }) }
+      files.each.with_index(1) { |file, i| @request.body["file#{i}"] = file }
+      execute_with_token_retry(log_body: false)
+    end
+
     def purchase_unit(purchase_unit_info)
       currency = purchase_unit_info[:currency]
 
@@ -227,8 +238,22 @@ class PaypalRestApi
       { currency_code: currency.upcase, value: }
     end
 
-    def execute_with_token_check
-      response = execute_request
+    # A refused dispute response is final for the seller, so a lapsed partner token must not count as a
+    # refusal. PayPal took nothing with its 401: send the request once more with a new token.
+    # A dispute response passes log_body: false. The buyer's details and the seller's statement do not
+    # belong in the log.
+    def execute_with_token_retry(log_body: true)
+      response = execute_with_token_check(log_body:)
+      return response unless response.status_code == 401
+
+      @request.headers["Authorization"] = PaypalPartnerRestCredentials.new.auth_token
+      # The first attempt read the files to the end.
+      @request.body.each_value { |part| part.rewind if part.is_a?(File) }
+      execute_with_token_check(log_body:)
+    end
+
+    def execute_with_token_check(log_body: true)
+      response = execute_request(log_body:)
       if response.status_code == 401
         issue = PaypalChargeProcessor.paypal_rejection_issue(response)
         if %w[AUTHENTICATION_FAILURE INVALID_TOKEN].include?(issue) || response.result.try(:error) == "invalid_token"
@@ -238,11 +263,13 @@ class PaypalRestApi
       response
     end
 
-    def execute_request
-      Rails.logger.info "Making PayPal request:: #{LogRedactor.redact(@request)}"
+    def execute_request(log_body: true)
+      Rails.logger.info "Making PayPal request:: #{log_body ? LogRedactor.redact(@request) : "#{@request.verb} #{@request.path}"}"
       @paypal_client.execute(@request)
     rescue PayPalHttp::HttpError => e
-      Rails.logger.error "PayPal request failed:: Status code: #{e.status_code}, Result: #{e.result.inspect}"
+      # PayPal repeats a value it refuses in its answer.
+      result = log_body ? e.result.inspect : PaypalChargeProcessor.paypal_rejection_issue(e)
+      Rails.logger.error "PayPal request failed:: Status code: #{e.status_code}, Result: #{result}"
       OpenStruct.new(status_code: e.status_code, result: e.result)
     end
 end

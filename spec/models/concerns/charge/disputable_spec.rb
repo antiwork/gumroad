@@ -173,6 +173,12 @@ describe Charge::Disputable, :vcr do
           expect(charge.purchase_for_dispute_evidence).to eq @membership_purchase
         end
 
+        it "returns it if PayPal's dispute reason is a canceled recurring payment" do
+          charge.dispute.update!(reason: "CANCELED_RECURRING_BILLING")
+
+          expect(charge.purchase_for_dispute_evidence).to eq @membership_purchase
+        end
+
         it "returns the purchase with highest total amount if there are multiple" do
           membership_purchase = create(:membership_purchase, total_transaction_cents: 15_00)
           charge.purchases << membership_purchase
@@ -475,6 +481,20 @@ describe Charge::Disputable, :vcr do
 
       context "when the purchase was made with PayPal Connect" do
         before { purchase.update_columns(charge_processor_id: PaypalChargeProcessor.charge_processor_id) }
+
+        it "opens the seller's evidence window when we may respond for them" do
+          allow_any_instance_of(PaypalDisputeCase).to receive(:can_respond?).and_return(true)
+          Purchase.handle_charge_event(event)
+
+          expect(purchase.reload.dispute.dispute_evidence.seller_contacted_at).to be_present
+        end
+
+        it "leaves the dispute to the seller when we may not respond for them" do
+          allow_any_instance_of(PaypalDisputeCase).to receive(:can_respond?).and_return(false)
+          Purchase.handle_charge_event(event)
+
+          expect(purchase.reload.dispute.dispute_evidence).to be_nil
+        end
 
         it "records no processor amount" do
           Purchase.handle_charge_event(event)

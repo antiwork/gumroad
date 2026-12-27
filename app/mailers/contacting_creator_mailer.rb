@@ -122,7 +122,8 @@ class ContactingCreatorMailer < ApplicationMailer
     @disputable = dispute.disputable
     @is_paypal = @disputable.charge_processor == PaypalChargeProcessor.charge_processor_id
     @seller = @disputable.seller
-    @dispute_reason_copy = DISPUTE_REASON_COPY[dispute.reason]
+    @dispute_reason_copy = dispute_reason_copy(dispute)
+    @gumroad_responds = @is_paypal && dispute.dispute_evidence.present?
     # The "they don't recognize Gumroad" paragraph guesses a reason of its own, so it only
     # belongs when the email names no reason, or one that reads the same way.
     @explain_unrecognized_charge = @dispute_reason_copy.nil? || dispute.reason.in?([Dispute::REASON_FRAUDULENT, Dispute::REASON_UNRECOGNIZED])
@@ -154,7 +155,9 @@ class ContactingCreatorMailer < ApplicationMailer
       if asking_for_evidence
         due_at = format_dispute_evidence_due_at(dispute_evidence.seller_response_due_at)
         ask = \
-          if small_ask
+          if @gumroad_responds
+            "We will respond to this dispute for you. If you have anything to add, submit it by #{due_at} (in the next #{pluralize(hours_left, "hour")})."
+          elsif small_ask
             "Send us information about the sale by #{due_at} (in the next #{pluralize(hours_left, "hour")}) if you want us to respond to this dispute."
           else
             "Any additional information you can provide by #{due_at} (in the next #{pluralize(hours_left, "hour")}) will help us win on your behalf."
@@ -192,7 +195,8 @@ class ContactingCreatorMailer < ApplicationMailer
     dispute = Dispute.find(dispute_id)
     @disputable = dispute.disputable
     @seller = @disputable.seller
-    @dispute_reason_copy = DISPUTE_REASON_COPY[dispute.reason]
+    @is_paypal = @disputable.charge_processor == PaypalChargeProcessor.charge_processor_id
+    @dispute_reason_copy = dispute_reason_copy(dispute)
     @dispute_evidence = dispute.dispute_evidence
     return do_not_send unless @dispute_evidence&.accepting_evidence?
 
@@ -662,6 +666,13 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "Your dispute response was sent without your attached file"
   end
 
+  def paypal_dispute_response_not_sent(dispute_id)
+    dispute = Dispute.find(dispute_id)
+    @disputable = dispute.disputable
+    @seller = @disputable.seller
+    @subject = "Action needed: respond to a PayPal dispute now"
+  end
+
   def chargeback_not_contested(dispute_id)
     dispute = Dispute.find(dispute_id)
     @disputable = dispute.disputable
@@ -1107,6 +1118,11 @@ class ContactingCreatorMailer < ApplicationMailer
       sale = disputable.formatted_disputed_amount
       dispute_amount = disputable.formatted_processor_dispute_amount
       dispute_amount ? ". The sale was #{sale}, and the amount in dispute is #{dispute_amount}." : " for #{sale}."
+    end
+
+    def dispute_reason_copy(dispute)
+      copy = DISPUTE_REASON_COPY[dispute.normalized_reason]
+      dispute.charge_processor_id == PaypalChargeProcessor.charge_processor_id ? copy&.sub("the cardholder", "the buyer") : copy
     end
 
     # The bold ask states the condition itself; without it the reason has to carry it.

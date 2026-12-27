@@ -32,7 +32,11 @@
     </p>
   <% end %>
   <p>
-    We send your response and all supporting files to our payment processor at the deadline, not when you save, so you can keep adding to it until then.
+    <% if @is_paypal %>
+      You can keep adding to your response until the deadline. After that, we send it to PayPal with all supporting files.
+    <% else %>
+      We send your response and all supporting files to our payment processor at the deadline, not when you save, so you can keep adding to it until then.
+    <% end %>
   </p>
   <p>
     <%= link_to "Submit additional information",

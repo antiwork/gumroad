@@ -3089,6 +3089,62 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "PayPal disputes Gumroad answers" do
+    include_context "without the weekend window extension"
+
+    let(:seller) { create(:user) }
+    let(:purchase) { create(:purchase, seller:, link: create(:product, user: seller), merchant_account: create(:merchant_account_paypal, user: seller), charge_processor_id: PaypalChargeProcessor.charge_processor_id) }
+    let(:dispute) { create(:dispute_formalized, purchase:, charge_processor_id: PaypalChargeProcessor.charge_processor_id, reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED") }
+
+    it "tells the seller we respond for them and asks for what they can add" do
+      create(:dispute_evidence, dispute:)
+      mail = ContactingCreatorMailer.chargeback_notice(dispute.id)
+
+      expect(mail.subject).to eq "A PayPal sale has been disputed"
+      body = mail.body.encoded
+      expect(body).to include "Reason given for the dispute: the buyer says they did not receive the product."
+      expect(body).to include "We will respond to this dispute for you. If you have anything to add, submit it by"
+      expect(body).to include "Submit additional information"
+      expect(body).to include "After your deadline, we send PayPal the receipt, your refund policy, and the download records, plus any statement or files you add."
+      expect(body).to include "PayPal may email you to ask for a response. Leave that first request to us. If you answer it, PayPal may not accept our response. If PayPal asks for more later, answer in your PayPal account."
+      expect(body).not_to include "please respond to it there"
+    end
+
+    it "does not name a deadline or ask for files when the seller's time is over" do
+      create(:dispute_evidence, dispute:, seller_contacted_at: 1.year.ago)
+      body = ContactingCreatorMailer.chargeback_notice(dispute.id).body.encoded
+
+      expect(body).to include "We will respond to this dispute for you."
+      expect(body).to include "We send PayPal the receipt, your refund policy, and the download records."
+      expect(body).to include "PayPal may email you to ask for a response. Leave that first request to us."
+      expect(body).not_to include "Submit additional information"
+    end
+
+    it "tells the seller to respond in PayPal when we do not respond for them" do
+      body = ContactingCreatorMailer.chargeback_notice(dispute.id).body.encoded
+
+      expect(body).to include "please respond to it there"
+      expect(body).not_to include "We will respond to this dispute for you"
+      expect(body).not_to include "Submit additional information"
+    end
+
+    it "names PayPal in the reminder" do
+      create(:dispute_evidence, dispute:)
+
+      expect(ContactingCreatorMailer.chargeback_evidence_due_soon(dispute.id).body.encoded)
+        .to include "You can keep adding to your response until the deadline. After that, we send it to PayPal with all supporting files."
+    end
+
+    it "tells the seller to respond in PayPal when our response could not be sent" do
+      mail = ContactingCreatorMailer.paypal_dispute_response_not_sent(dispute.id)
+
+      expect(mail.to).to eq [seller.form_email]
+      expect(mail.subject).to eq "Action needed: respond to a PayPal dispute now"
+      expect(mail.body.encoded).to include "Open this dispute in your PayPal account and respond there now."
+      expect(mail.body.encoded).to include purchase.email
+    end
+  end
+
   describe "chargeback_not_contested" do
     let!(:seller) { create(:user) }
     let!(:purchase) { create(:purchase, seller:, link: create(:product, user: seller)) }
