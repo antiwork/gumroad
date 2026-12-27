@@ -50,6 +50,7 @@ describe Subscription::UpdaterService, "#charge_user! off_session behavior" do
 
     updater.original_purchase = subscription.original_purchase
     updater.original_price = subscription.price
+    updater.original_price_cents = subscription.original_purchase.displayed_price_cents
     updater.prorated_discount_price_cents = 0
     updater.overdue_for_charge = true
     updater.is_resubscribing = true
