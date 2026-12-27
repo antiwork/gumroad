@@ -51,6 +51,9 @@ class SaveInstallmentService
       # so it stays; the failure is still ours to see.
       @error ||= e.record&.errors&.full_messages&.first || UNEXPECTED_ERROR_MESSAGE
       ErrorNotifier.notify(e)
+    rescue User::ProfileSectionsLockTimeout => e
+      @error = User::PROFILE_SECTIONS_BUSY_MESSAGE
+      ErrorNotifier.notify(e)
     rescue => e
       @error ||= UNEXPECTED_ERROR_MESSAGE
       ErrorNotifier.notify(e)
@@ -92,7 +95,7 @@ class SaveInstallmentService
       # so the two cannot be folded together.
       return unless installment_params.key?(:shown_in_profile_sections)
 
-      seller.with_profile_sections_lock do
+      seller.with_profile_sections_lock(lock_wait_timeout_seconds: Link::PROFILE_SECTIONS_LOCK_WAIT_TIMEOUT_SECONDS) do
         seller.seller_profile_posts_sections.reload.each do |section|
           shown_posts = Set.new(section.shown_posts)
           if section.external_id.in?(installment_params[:shown_in_profile_sections])

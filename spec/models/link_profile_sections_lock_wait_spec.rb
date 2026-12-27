@@ -105,6 +105,31 @@ describe Link, "the profile row lock the after_create section write takes" do
       release_holder(thread, release)
     end
 
+    it "deletes the product inside the bound and queues the section cleanup the delete had to skip" do
+      product = create(:product, user: seller)
+      section = create(:seller_profile_products_section, seller:, shown_products: [product.id])
+      allow(ErrorNotifier).to receive(:notify)
+      thread, release = hold_row(SellerProfile.where(seller_id: seller.id))
+
+      began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      product.delete!
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - began
+
+      expect(elapsed).to be < 10
+      expect(product.reload).to be_deleted
+      expect(section.reload.shown_products).to eq([product.id])
+      expect(RemoveProductFromProfileSectionsJob).to have_enqueued_sidekiq_job(product.id)
+      expect { RemoveProductFromProfileSectionsJob.new.perform(product.id) }.to raise_error(User::ProfileSectionsLockTimeout)
+
+      release_holder(thread, release)
+      thread = release = nil
+      RemoveProductFromProfileSectionsJob.new.perform(product.id)
+
+      expect(section.reload.shown_products).to be_empty
+    ensure
+      release_holder(thread, release)
+    end
+
     it "uses the latest auto-add setting after acquiring the profile lock" do
       imported = create(:product, user: seller)
       section = create(:seller_profile_products_section, seller:, add_new_products: false)
