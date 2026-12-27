@@ -437,7 +437,8 @@ describe Exports::Payouts::Csv, :vcr do
 
     it "gives the seller the whole commission back for a full chargeback" do
       parsed_csv = CSV.parse(Exports::Payouts::Csv.new(payment: @seller_payout).perform)
-      chargeback_row = parsed_csv.find { |row| row.first == "Chargeback" && row.third == @fully_charged_back_sale.external_id }
+      # CsvSafe puts a quote before a cell that starts with "-", and an external id can start with one.
+      chargeback_row = parsed_csv.find { |row| row.first == "Chargeback" && row.third.delete_prefix("'") == @fully_charged_back_sale.external_id }
 
       expect(chargeback_row.last.to_f).to eq(-@fully_charged_back_sale.net_total)
       expect(affiliate_net(parsed_csv)).to be_within(0.001).of(-@kept_sale.affiliate_credit_cents / 100.0)
