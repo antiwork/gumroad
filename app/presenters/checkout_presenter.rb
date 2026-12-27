@@ -372,7 +372,7 @@ class CheckoutPresenter
         option_id: (tier || product.default_tier)&.external_id,
         recurrence: subscription.recurrence,
         price: subscription_price,
-        original_price: subscription.original_purchase.displayed_price_cents,
+        original_price: subscription.price_cents_before_plan_change(authenticated_offer_code_buyer: logged_in_user),
         # Display only: priced for the subscription's account, as the renewal charge is, not for whoever is viewing.
         # A fixed-length membership that has collected every charge never bills again.
         next_charge_price:,

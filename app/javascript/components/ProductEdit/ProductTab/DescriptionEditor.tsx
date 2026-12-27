@@ -18,6 +18,7 @@ import {
   useRichTextEditor,
 } from "$app/components/RichTextEditor";
 import { showAlert } from "$app/components/server-components/Alert";
+import { ImageGallery, ImageGalleryWithMenu } from "$app/components/TiptapExtensions/ImageGallery";
 import { MoveNode } from "$app/components/TiptapExtensions/MoveNode";
 import { PublicFileEmbed, PublicFilesSettingsContext } from "$app/components/TiptapExtensions/PublicFileEmbed";
 import { Fieldset } from "$app/components/ui/Fieldset";
@@ -120,6 +121,7 @@ export const DescriptionEditor = ({
   publicFiles,
   updatePublicFiles,
   setImagesUploading,
+  imageGalleryEnabled = false,
 }: {
   id: string;
   initialDescription: string;
@@ -127,6 +129,7 @@ export const DescriptionEditor = ({
   publicFiles: PublicFileWithStatus[];
   updatePublicFiles: (updater: (prev: PublicFileWithStatus[]) => void) => void;
   setImagesUploading: React.Dispatch<React.SetStateAction<Set<File>>>;
+  imageGalleryEnabled?: boolean;
 }) => {
   const uid = React.useId();
   const [isMounted, setIsMounted] = React.useState(false);
@@ -144,7 +147,7 @@ export const DescriptionEditor = ({
       if (!file) return;
       publicFilesSettings.onUpload({ file });
     },
-    extensions: [PublicFileEmbed, MoveNode],
+    extensions: [PublicFileEmbed, MoveNode, imageGalleryEnabled ? ImageGalleryWithMenu : ImageGallery],
   });
   const [activeUploaders, setActiveUploaders] = React.useState<Map<string, Uploader>>(new Map());
   const deleteActiveUploader = (id: string) =>

@@ -128,6 +128,7 @@ type Props = {
   receipt_email_from: string;
   price_checker_enabled: boolean;
   pdf_reader_controls_enabled?: boolean;
+  description_image_gallery_enabled?: boolean;
   web_build_player_enabled: boolean;
   has_web_builds: boolean;
   custom_html_pages_enabled: boolean;
@@ -191,6 +192,7 @@ const createContextValue = (props: Props) => ({
   receiptEmailFrom: props.receipt_email_from,
   priceCheckerEnabled: props.price_checker_enabled,
   pdfReaderControlsEnabled: props.pdf_reader_controls_enabled ?? false,
+  descriptionImageGalleryEnabled: props.description_image_gallery_enabled ?? false,
   webBuildPlayerEnabled: props.web_build_player_enabled,
   hasWebBuilds: props.has_web_builds,
   customHtmlPagesEnabled: props.custom_html_pages_enabled,

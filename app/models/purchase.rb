@@ -4133,7 +4133,7 @@ class Purchase < ApplicationRecord
         return discounted_product_price + discount.offer_code_amount
       end
 
-      return discount.pre_discount_minimum_price_cents * quantity
+      return discount.pre_discount_displayed_price_cents || discount.pre_discount_minimum_price_cents * quantity
     end
 
     price = offer_code_to_use.original_price(displayed_price_cents)
@@ -4141,7 +4141,7 @@ class Purchase < ApplicationRecord
   end
 
   def verified_pre_discount_displayed_price_cents
-    return unless once_per_cart_fixed_offer_code?
+    return verified_limited_discount_picked_price_cents unless once_per_cart_fixed_offer_code?
     return if submitted_pre_discount_price_cents.blank?
 
     minimum_total = minimum_paid_price_cents_per_unit_before_discount * quantity
@@ -5162,6 +5162,23 @@ class Purchase < ApplicationRecord
     def once_per_cart_fixed_offer_code?
       pricing_offer_code = offer_code_for_pricing
       pricing_offer_code&.is_cents? && pricing_offer_code.once_per_cart?
+    end
+
+    # What a pay-what-you-want member renews at once a limited-duration code ends.
+    def verified_limited_discount_picked_price_cents
+      return unless tier&.customizable_price? && offer_code&.duration_in_billing_cycles.present?
+
+      # A free first payment saves no card to charge the picked price to.
+      return unless perceived_price_cents.to_i.positive?
+
+      unit_price = pre_discount_unit_price_cents
+      return if unit_price.nil? || unit_price < minimum_paid_price_cents_per_unit_before_discount
+
+      # Checkout and Ruby can round the percentage a cent apart on each unit.
+      discounted_total = [unit_price - offer_amount_off(unit_price), 0].max * quantity
+      return if (discounted_total - perceived_price_cents).abs > quantity
+
+      unit_price * quantity
     end
 
     def transformed_once_per_cart_price_cents(pre_discount_price_cents)

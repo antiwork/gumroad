@@ -1005,6 +1005,13 @@ describe ProductPresenter do
       end
     end
 
+    it "enables the description image gallery only when the seller has the flag" do
+      expect(presenter.edit_props).not_to have_key(:description_image_gallery_enabled)
+
+      Feature.activate_user(:description_image_gallery, product.user)
+      expect(presenter.edit_props[:description_image_gallery_enabled]).to eq(true)
+    end
+
     context "when the price_checker feature flag is enabled for the seller" do
       before { Flipper.enable(:price_checker, product.user) }
 
