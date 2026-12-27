@@ -779,6 +779,26 @@ describe("Product Edit Memberships", type: :system, js: true) do
           expect(page).not_to have_text "The effective date must be at least 7 days from today"
         end
 
+        it "asks for a new effective date when the price changes after the old date has passed" do
+          tier.update_columns(flags: Variant.flag_mapping["flags"][:apply_price_changes_to_existing_memberships], subscription_price_change_effective_date: 30.days.ago.to_date)
+          original_price = tier.prices.alive.find_by(recurrence: "monthly").price_cents
+
+          visit edit_link_path(@product.unique_permalink)
+          within(tier_rows[0]) { fill_in "Amount monthly", with: original_price / 100 + 5 }
+          click_on "Save changes"
+
+          expect(page).to have_alert(text: "The effective date must be at least 7 days from today")
+          expect(tier.reload.prices.alive.find_by(recurrence: "monthly").price_cents).to eq original_price
+
+          within tier_rows[0] do
+            fill_in "Effective date for existing customers", with: "01-01-#{Date.today.year + 2}"
+            find("[aria-label='Custom message']").click
+          end
+          save_change
+
+          expect(tier.reload.prices.alive.find_by(recurrence: "monthly").price_cents).to eq original_price + 5_00
+        end
+
         it "allows turning off this setting" do
           tier.update!(apply_price_changes_to_existing_memberships: true,
                        subscription_price_change_effective_date: 7.days.from_now.to_date,
