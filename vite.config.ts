@@ -83,6 +83,9 @@ export default defineConfig(() => ({
     "process.env": "{}",
   },
   build: {
+    // Without a target the CSS minifier writes `@media (width>=40rem)`. Chrome before 104 and Safari
+    // before 16.4 skip such a rule, so on those phones no sm:, md:, lg: or max-sm: class works.
+    cssTarget: ["chrome99", "safari15"],
     // Stable content-hash filenames for long-lived CDN caching.
     // Rollup's default [hash] is already content-based, but we make the
     // pattern explicit so it survives Vite major bumps.

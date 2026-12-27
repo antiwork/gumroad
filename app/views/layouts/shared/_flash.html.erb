@@ -3,7 +3,7 @@
   <% if alert_text %>
     <% status = flash[:alert] ? "danger" : flash[:warning] ? "warning" : flash[:info] ? "info" : "success" %>
     <div id="flash-toast"
-         class="fixed top-4 left-1/2 z-100 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded bg-background shadow md:max-w-md"
+         class="fixed inset-x-0 top-4 z-100 mx-auto w-fit max-w-[calc(100%-2rem)] rounded bg-background shadow md:max-w-md"
          style="transition: all 0.3s ease-out 0.5s;">
       <%= render("layouts/shared/flash/#{status}", message: alert_text) %>
     </div>
@@ -11,7 +11,7 @@
       setTimeout(function() {
         var el = document.getElementById("flash-toast");
         if (el) {
-          el.style.transform = "translateX(-50%) translateY(calc(-100% - var(--spacer-4)))";
+          el.style.transform = "translateY(calc(-100% - 1rem))";
           setTimeout(function() { el.remove(); }, 900);
         }
       }, 5000);
