@@ -130,6 +130,11 @@ module StripeMerchantAccountManager
   # this much later, which is immaterial next to Stripe review timelines.
   PAYOUTS_PAUSE_EMAIL_DEBOUNCE_DELAY = 30.minutes
 
+  # Stripe's hosted form can briefly turn an individual into a company, which asks for directors and
+  # owners the seller does not have. The "more information" email waits this long for the type to be
+  # set back (see SendHeldMoreKycNeededEmailJob).
+  MORE_KYC_NEEDED_EMAIL_HOLD = 30.minutes
+
   # Stripe intervention categories (the middle segment of an `interv_*`
   # requirement, e.g. `interv_XXX.rejection_appeal.support`) that mean the
   # seller is inside an appeal window. These are actionable: the webhook
@@ -3714,6 +3719,9 @@ module StripeMerchantAccountManager
       ContactingCreatorMailer.stripe_identity_verification_failed(user.id, seller_facing_verification_reason(user, verification_errors.first[1])).deliver_later(queue: "critical")
     elsif skip_more_kyc_email
       nil
+    elsif LIVE_NON_INDIVIDUAL_BUSINESS_TYPES.include?(stripe_account["business_type"]) && live_business_type_reconcilable?(user)
+      hold_more_kyc_needed_email(user, new_requests.presence || user.user_compliance_info_requests.requested.where.not("field_needed like 'interv_%'"))
+      nil
     else
       ContactingCreatorMailer.more_kyc_needed(user.id, all_fields_needed).deliver_later(queue: "critical")
     end
@@ -3722,6 +3730,13 @@ module StripeMerchantAccountManager
       email_sent_at = Time.current
       new_requests.each { |request| request.record_email_sent!(email_sent_at) }
     end
+  end
+
+  # Marks the requests as waiting for their email and schedules the job that sends it if they are still open.
+  def self.hold_more_kyc_needed_email(user, requests, reconciled: false)
+    held_until = MORE_KYC_NEEDED_EMAIL_HOLD.from_now.to_i
+    requests.each { |request| request.update!(email_held_until: held_until) }
+    SendHeldMoreKycNeededEmailJob.perform_in(MORE_KYC_NEEDED_EMAIL_HOLD, user.id, reconciled)
   end
 
   # Clears a Stripe-sourced payout pause and leaves the audit comment. The caller must already hold

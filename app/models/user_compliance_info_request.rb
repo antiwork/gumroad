@@ -17,6 +17,8 @@ class UserComplianceInfoRequest < ApplicationRecord
   attr_json_data_writer :emails_sent_at
   attr_json_data_accessor :sg_verification_reminder_sent_at
   attr_json_data_accessor :verification_error
+  # Epoch seconds. Set while SendHeldMoreKycNeededEmailJob still owes this request its email.
+  attr_json_data_accessor :email_held_until
 
   state_machine :state, initial: :requested do
     before_transition any => :provided, :do => lambda { |user_compliance_info_request|
@@ -47,8 +49,13 @@ class UserComplianceInfoRequest < ApplicationRecord
     emails_sent_at.last
   end
 
+  def email_held?
+    email_held_until.present? && Time.zone.at(email_held_until).future?
+  end
+
   def record_email_sent!(email_sent_at = Time.current)
     self.emails_sent_at = emails_sent_at << email_sent_at
+    self.email_held_until = nil
     save!
   end
 
