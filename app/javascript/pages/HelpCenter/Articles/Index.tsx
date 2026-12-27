@@ -5,6 +5,7 @@ import { cast } from "$app/utils/cast";
 
 import { ArticleLink } from "$app/components/HelpCenterPage/types";
 import { NavigationButtonInertia } from "$app/components/NavigationButton";
+import { SUPPORT_EMAIL } from "$app/components/Support/ContactSupportModal";
 import { Input } from "$app/components/ui/Input";
 
 import { HelpCenterLayout } from "../Layout";
@@ -83,6 +84,11 @@ export default function HelpCenterIndex() {
         placeholder="Search articles..."
         className="w-full"
       />
+      {filteredCategories.every((category) => category.articles.length === 0) ? (
+        <p role="status" className="mt-12">
+          No articles match “{searchTerm}”. Try fewer words, or <a href={`mailto:${SUPPORT_EMAIL}`}>email support</a>.
+        </p>
+      ) : null}
       <div className="mt-12 space-y-12">
         {filteredCategories.map((category) => (
           <CategoryArticles key={category.url} category={category} searchTerm={searchTerm} />

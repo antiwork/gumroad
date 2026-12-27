@@ -48,13 +48,14 @@ function ShowPage() {
 
   return (
     <BlogLayout>
-      <div className="scoped-tailwind-preflight">
+      {/* The post body stays outside the reset, which would strip its links, headings and lists of their look. */}
+      <div>
         <div className="container mx-auto px-8 py-16 sm:px-6 md:py-24 lg:px-8">
           <div className="mx-auto max-w-3xl">
-            <div className="mb-12 hover:cursor-pointer">
+            <div className="scoped-tailwind-preflight mb-12 hover:cursor-pointer">
               <BackToBlog />
             </div>
-            <header className="mb-8">
+            <header className="scoped-tailwind-preflight mb-8">
               <h1 className="mb-4 text-[2.5rem] leading-[1.2] font-normal">{subject}</h1>
               <time className="text-lg text-dark-gray">{publishedAtFormatted}</time>
             </header>
