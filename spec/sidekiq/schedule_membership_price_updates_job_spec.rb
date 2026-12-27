@@ -255,6 +255,24 @@ describe ScheduleMembershipPriceUpdatesJob do
 
             expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
           end
+
+          it "drops the earlier plan change when the date moves past that charge" do
+            described_class.new.perform(enabled_tier.id)
+            enabled_tier.update!(subscription_price_change_effective_date: 40.days.from_now.to_date)
+
+            described_class.new.perform(enabled_tier.id)
+
+            expect(enabled_subscription.subscription_plan_changes.sole).to be_deleted
+          end
+
+          it "keeps a pending change to another tier" do
+            change = create(:subscription_plan_change, subscription: enabled_subscription, tier: disabled_tier, for_product_price_change: true)
+            enabled_tier.update!(subscription_price_change_effective_date: 40.days.from_now.to_date)
+
+            described_class.new.perform(enabled_tier.id)
+
+            expect(change.reload).not_to be_deleted
+          end
         end
 
         context "for a subscription that is inactive" do

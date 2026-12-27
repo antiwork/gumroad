@@ -20,14 +20,18 @@ class ScheduleMembershipPriceUpdatesJob
         effective_on += subscription.period
         charges_before += 1
       end
-      # Every remaining charge is made at the old price, so there is no change to announce.
-      next if subscription.has_fixed_length? && subscription.remaining_charges_count <= charges_before
 
       original_purchase = subscription.original_purchase
       discount_ended = !subscription.discount_applies_to_next_charge?(charges_before:)
       plan_change = subscription.latest_plan_change
       selected_tier = plan_change.present? ? plan_change.tier : subscription.tier
       next if selected_tier.id != tier_id
+
+      # Every remaining charge is made at the old price, so there is no change to announce or keep.
+      if subscription.has_fixed_length? && subscription.remaining_charges_count <= charges_before
+        subscription.subscription_plan_changes.for_product_price_change.alive.each(&:mark_deleted!)
+        next
+      end
 
       selected_recurrence = plan_change.present? ? plan_change.recurrence : subscription.recurrence
 

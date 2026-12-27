@@ -208,8 +208,7 @@ class RecurringChargeWorker
     # If the charge then fails, a longer period would look paid until it ends, and an Indian card
     # would have lost its mandate. Try those again on the next run instead.
     def apply_without_card?(subscription, change)
-      card = subscription.credit_card_to_charge
-      card.nil? || (change.recurrence == subscription.recurrence && !card.requires_mandate?)
+      change.recurrence == subscription.recurrence && !subscription.credit_card_to_charge&.requires_mandate?
     end
 
     def renewal_terms(subscription, change)

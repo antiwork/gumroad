@@ -31,6 +31,16 @@ describe RecurringChargeWorker, "when the card step of a plan change fails" do
     end
   end
 
+  it "does not give a member without a card a longer period" do
+    create(:price, link: product, recurrence: "yearly", price_cents: 90_00)
+    create(:subscription_plan_change, subscription:, tier:, recurrence: "yearly", perceived_price_cents: 90_00)
+    travel_to(subscription.end_time_of_subscription + 1.minute)
+
+    expect { described_class.new.perform(subscription.id) }.not_to change { subscription.reload.recurrence }.from("monthly")
+    expect(subscription).to be_overdue_for_charge
+    expect(subscription.subscription_plan_changes.alive.sole).not_to be_applied
+  end
+
   it "does not bill a fixed-length member whose code made the membership free" do
     offer_code = create(:percentage_offer_code, products: [product], amount_percentage: 100)
     purchase.update!(offer_code:, displayed_price_cents: 0)
