@@ -17,10 +17,11 @@ class PaypalDisputeCase
   PROOF_OF_FULFILLMENT = "PROOF_OF_FULFILLMENT"
   # The types that fit our evidence, best first. PayPal refuses a type it did not ask for.
   EVIDENCE_TYPES = ["OTHER", PROOF_OF_FULFILLMENT].freeze
+  TYPE_REFUSED = "EVIDENCE_TYPE_IS_NOT_ALLOWED"
   UNDER_REVIEW = "UNDER_REVIEW"
   # In these, PayPal waits for nothing from the seller. It may still ask later.
   SELLER_NOT_ASKED_STATUSES = [UNDER_REVIEW, "OPEN", "WAITING_FOR_BUYER_RESPONSE"].freeze
-  # PayPal gives the seller at least this long, counted from its request.
+  # PayPal gives the seller at least this long, counted from the start of the case.
   RESPONSE_PERIOD = 10.days
   # Room between the end of the seller's window and PayPal's own deadline, for retries.
   DEADLINE_BUFFER = 2.days
@@ -76,7 +77,8 @@ class PaypalDisputeCase
     # They are already handling it in PayPal.
     return false if seller_responded?(live)
 
-    evidence_type(live) ? time_for_seller_window?(live) : may_still_ask?(live)
+    deadline = response_deadline(live)
+    deadline.present? && DisputeEvidence.seller_response_due_at(Time.current) <= deadline - DEADLINE_BUFFER
   rescue => e
     ErrorNotifier.notify(e, context: { dispute_id: dispute.id })
     false
@@ -91,7 +93,7 @@ class PaypalDisputeCase
     return if already_sent?(live)
 
     status = value(live, "status")
-    if evidence_type(live)
+    if evidence_types(live).any?
       send_evidence!(live, dispute_evidence)
     elsif seller_responded?(live) && offered?(live, PROVIDE_SUPPORTING_INFO)
       # The seller responded in PayPal themselves. PayPal still takes our record as a note.
@@ -135,16 +137,15 @@ class PaypalDisputeCase
       response.success? && self.class.granted_scopes(response.parsed_response).include?(UPDATE_SCOPE)
     end
 
-    def time_for_seller_window?(live)
-      due_at = time(live, "seller_response_due_date")
-      due_at.present? && DisputeEvidence.seller_response_due_at(Time.current) <= due_at - DEADLINE_BUFFER
-    end
-
-    # A case under review reads the same before PayPal's request and after a missed deadline. One
-    # younger than the response period cannot have missed a deadline.
-    def may_still_ask?(live)
-      created_at = time(live, "create_time")
-      value(live, "status") == UNDER_REVIEW && created_at.present? && created_at > RESPONSE_PERIOD.ago
+    # PayPal's deadline for our response, or nil when we cannot respond. A case under review shows
+    # none, before PayPal's request and also after a missed deadline. The earliest one it can have
+    # then counts, which leaves out a case whose deadline has passed.
+    def response_deadline(live)
+      if evidence_types(live).any?
+        time(live, "seller_response_due_date")
+      elsif value(live, "status") == UNDER_REVIEW
+        time(live, "create_time")&.+(RESPONSE_PERIOD)
+      end
     end
 
     def deadline_near?(live)
@@ -188,35 +189,45 @@ class PaypalDisputeCase
       Array.wrap(value(live, "evidences")).any? { |entry| value(entry, "source") == "SUBMITTED_BY_SELLER" }
     end
 
-    # The type for our evidence, or nil when PayPal asks for none that we can give.
-    def evidence_type(live, tracked: false)
-      return unless offered?(live, PROVIDE_EVIDENCE)
+    # The types PayPal asks for that fit our evidence, best first.
+    def evidence_types(live, tracked: false)
+      return [] unless offered?(live, PROVIDE_EVIDENCE)
 
       requested = Array.wrap(value(live, "evidences")).filter_map do |entry|
         value(entry, "evidence_type") if value(entry, "source") == "REQUESTED_FROM_SELLER"
       end
       # Only proof of fulfillment takes a tracking number.
       types = tracked ? EVIDENCE_TYPES.reverse : EVIDENCE_TYPES
-      (types & requested).first
+      types & requested
     end
 
     def send_evidence!(live, dispute_evidence)
       Dir.mktmpdir("paypal_dispute") do |dir|
         paths = write_documents(dispute_evidence, dir)
-        files = paths.map { |path| File.open(path) }
+        notes = notes(dispute_evidence, attachment: true)
         tracking = tracking(dispute_evidence)
-        evidence_type = evidence_type(live, tracked: tracking.present?)
-        # One entry with everything: PayPal wants an item ID on each entry when there are several.
-        evidence = {
-          evidence_type:,
-          evidence_info: (tracking if evidence_type == PROOF_OF_FULFILLMENT),
-          notes: notes(dispute_evidence, attachment: true),
-          documents: paths.map { |path| { name: File.basename(path) } },
-        }.compact
-        check!(api.provide_dispute_evidence(dispute_id:, merchant_account:, evidences: [evidence], files:))
-      ensure
-        files&.each(&:close)
+        response = nil
+        evidence_types(live, tracked: tracking.present?).each do |evidence_type|
+          response = provide_evidence(evidence_type, notes:, tracking:, paths:)
+          # PayPal can refuse a type that the case asks for. It may still take the next one.
+          break unless PaypalChargeProcessor.paypal_rejection_issue(response) == TYPE_REFUSED
+        end
+        check!(response)
       end
+    end
+
+    def provide_evidence(evidence_type, notes:, tracking:, paths:)
+      files = paths.map { |path| File.open(path) }
+      # One entry with everything: PayPal wants an item ID on each entry when there are several.
+      evidence = {
+        evidence_type:,
+        evidence_info: (tracking if evidence_type == PROOF_OF_FULFILLMENT),
+        notes:,
+        documents: paths.map { |path| { name: File.basename(path) } },
+      }.compact
+      api.provide_dispute_evidence(dispute_id:, merchant_account:, evidences: [evidence], files:)
+    ensure
+      files&.each(&:close)
     end
 
     def write_documents(dispute_evidence, dir)

@@ -62,9 +62,11 @@ describe PaypalDisputeCase do
       expect(can_respond).to be(true)
     end
 
-    it "is false for a case under review whose deadline may have passed" do
-      allow(api).to receive(:fetch_dispute).and_return(live(status: "UNDER_REVIEW", actions: [], evidences: nil, seller_response_due_date: nil, create_time: 10.days.ago.iso8601))
-      expect(can_respond).to be(false)
+    { 4.days => true, 6.days => false }.each do |age, answer|
+      it "is #{answer} for a case under review for #{age.inspect}, by the earliest deadline PayPal can set" do
+        allow(api).to receive(:fetch_dispute).and_return(live(status: "UNDER_REVIEW", actions: [], evidences: nil, seller_response_due_date: nil, create_time: age.ago.iso8601))
+        expect(can_respond).to be(answer)
+      end
     end
 
     it "is false when the seller already responded in PayPal" do
@@ -122,6 +124,9 @@ describe PaypalDisputeCase do
                                 shipping_carrier: nil, shipping_tracking_number: nil)
     end
     let(:accepted) { OpenStruct.new(status_code: 200, result: {}) }
+    let(:type_refused) do
+      OpenStruct.new(status_code: 400, result: OpenStruct.new(name: "INVALID_REQUEST", details: [OpenStruct.new(issue: "EVIDENCE_TYPE_IS_NOT_ALLOWED")]))
+    end
     let(:sent) { {} }
 
     before do
@@ -208,6 +213,22 @@ describe PaypalDisputeCase do
       expect(sent[:evidences].sole.slice(:evidence_type, :evidence_info)).to eq(evidence_type: "PROOF_OF_FULFILLMENT")
     end
 
+    it "sends the next type PayPal asks for when it refuses the first" do
+      evidence.update!(shipping_carrier: "FedEx", shipping_tracking_number: "123")
+      attempts = []
+      allow(api).to receive(:provide_dispute_evidence) do |evidences:, files:, **|
+        attempts << [evidences.sole, files.map { |file| file.read.bytesize }]
+        attempts.one? ? type_refused : accepted
+      end
+      submit
+
+      (first, first_sizes), (second, second_sizes) = attempts
+      expect(attempts.size).to eq(2)
+      expect(first[:evidence_type]).to eq("PROOF_OF_FULFILLMENT")
+      expect(second).to eq(first.except(:evidence_info).merge(evidence_type: "OTHER"))
+      expect(second_sizes).to eq(first_sizes).and all(be_positive)
+    end
+
     it "does not send twice when an earlier attempt landed" do
       landed = { "source" => "SUBMITTED_BY_SELLER", "notes" => "#{described_class::NOTES_HEADER} More." }
       allow(api).to receive(:fetch_dispute).and_return(live(evidences: requested("OTHER") + [landed]))
@@ -251,12 +272,18 @@ describe PaypalDisputeCase do
       expect { submit }.to raise_error(described_class::NotAcceptedError) { |error| expect(error.seller_must_respond?).to be(true) }
     end
 
-    it "hands the dispute back to the seller when PayPal refuses the evidence" do
-      refusal = OpenStruct.new(name: "INVALID_REQUEST", details: [OpenStruct.new(issue: "EVIDENCE_TYPE_IS_NOT_ALLOWED")])
-      allow(api).to receive(:provide_dispute_evidence).and_return(OpenStruct.new(status_code: 400, result: refusal))
+    it "hands the dispute back to the seller when PayPal refuses every type it asks for" do
+      allow(api).to receive(:provide_dispute_evidence).and_return(type_refused)
       expect { submit }.to raise_error(described_class::NotAcceptedError, "PayPal refused the response (400 EVIDENCE_TYPE_IS_NOT_ALLOWED).") { |error|
         expect(error.seller_must_respond?).to be(true)
       }
+      expect(api).to have_received(:provide_dispute_evidence).twice
+    end
+
+    it "hands the dispute back to the seller at once when PayPal refuses for another reason" do
+      allow(api).to receive(:provide_dispute_evidence).and_return(OpenStruct.new(status_code: 422, result: OpenStruct.new(name: "UNPROCESSABLE_ENTITY")))
+      expect { submit }.to raise_error(described_class::NotAcceptedError, "PayPal refused the response (422 UNPROCESSABLE_ENTITY).")
+      expect(api).to have_received(:provide_dispute_evidence).once
     end
 
     it "hands the dispute back to the seller when PayPal asks only for evidence we cannot give" do
