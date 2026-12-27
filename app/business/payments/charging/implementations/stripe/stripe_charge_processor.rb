@@ -36,6 +36,9 @@ class StripeChargeProcessor
   MAX_REFUND_FEE_REVERSAL_TRANSFERS = 3
   # Stripe's refusals for a destination account that is restricted, rejected or closed. Retrying cannot fix them.
   DESTINATION_CANNOT_RECEIVE_TRANSFERS_MESSAGE = /needs to have at least one of the following capabilities enabled|No such destination/
+  # Stripe converts returned money at the rate of that day, so it can come back a few percent short. Below this
+  # share Stripe kept part of the disputed money, and the seller is not credited in full for it.
+  MIN_RETURNED_SHARE_TO_CREDIT_LOST_DISPUTE = 0.9
 
   MANDATE_PREFIX = "Mandate-"
   INDIA_CARD_MANDATE_RELIABILITY_FEATURE = :india_card_mandate_reliability
@@ -1547,7 +1550,16 @@ class StripeChargeProcessor
             event.flow_of_funds = FlowOfFunds.build_simple_flow_of_funds(stripe_dispute.currency, stripe_dispute.amount)
           when "lost"
             event.type = ChargeEvent::TYPE_DISPUTE_LOST
+            book_returned_money_of_lost_dispute(stripe_dispute, stripe_charge, event)
           end
+        when "charge.dispute.funds_reinstated"
+          event.type = ChargeEvent::TYPE_INFORMATIONAL
+          # charge.dispute.closed books a dispute that Stripe decided in the seller's favour.
+          book_returned_money_of_lost_dispute(stripe_dispute, stripe_charge, event) if stripe_dispute.status == "lost"
+        when "charge.dispute.funds_withdrawn"
+          event.type = ChargeEvent::TYPE_INFORMATIONAL
+          disputes = Dispute.where(charge_processor_id:, charge_processor_dispute_id: stripe_dispute.id)
+          notify_credited_dispute_money_withdrawn(stripe_dispute, stripe_charge, event) if credited_without_returned_money?(stripe_dispute, disputes)
         else
           event.type = ChargeEvent::TYPE_INFORMATIONAL
         end
@@ -1899,6 +1911,64 @@ class StripeChargeProcessor
   end
   private_class_method :existing_dispute_won_transfer
 
+  # Stripe can return the money of a dispute and still show it as lost, in the same minute or months after
+  # the close. The seller then gets their share back as for a won dispute. The caller has already set the
+  # event type for the case where no money came back.
+  def self.book_returned_money_of_lost_dispute(stripe_dispute, stripe_charge, event)
+    disputes = Dispute.where(charge_processor_id:, charge_processor_dispute_id: stripe_dispute.id)
+    return if disputes.none?
+
+    returned_share = returned_share_of_dispute(stripe_dispute)
+    if returned_share.nil? || returned_share < MIN_RETURNED_SHARE_TO_CREDIT_LOST_DISPUTE
+      if credited_without_returned_money?(stripe_dispute, disputes)
+        notify_credited_dispute_money_withdrawn(stripe_dispute, stripe_charge, event)
+        return
+      end
+
+      # Nothing for us to follow up on a connected account's own charge: Gumroad does not hold that money.
+      return if event.comment != "charge.dispute.funds_reinstated" || event.extras[:stripe_connect_account_id].present?
+
+      notify_uncredited_dispute_reinstatement(stripe_dispute, stripe_charge, event) unless returned_share&.zero?
+      return
+    end
+
+    # The close and the return are separate events, and Stripe can deliver each more than once.
+    if disputes.exists?(state: "won") || Credit.exists?(dispute_id: disputes.select(:id))
+      event.type = ChargeEvent::TYPE_INFORMATIONAL
+      return
+    end
+
+    event.type = ChargeEvent::TYPE_DISPUTE_WON
+    event.extras[:returned_after_loss] = true
+    event.flow_of_funds = FlowOfFunds.build_simple_flow_of_funds(stripe_dispute.currency, stripe_dispute.amount)
+  end
+  private_class_method :book_returned_money_of_lost_dispute
+
+  # Stripe can take returned money back after the seller was credited for it. The credit stays until a person
+  # decides, because the seller may already have been paid.
+  def self.credited_without_returned_money?(stripe_dispute, disputes)
+    returned_share = returned_share_of_dispute(stripe_dispute)
+    return false if returned_share.present? && returned_share >= MIN_RETURNED_SHARE_TO_CREDIT_LOST_DISPUTE
+
+    Credit.exists?(dispute_id: disputes.select(:id))
+  end
+  private_class_method :credited_without_returned_money?
+
+  # How much of the withdrawn money Stripe has given back, from 0 (nothing) to 1 (all of it). Adds up every
+  # movement, because Stripe can withdraw returned money again. Returns nil when the amounts cannot be read.
+  def self.returned_share_of_dispute(stripe_dispute)
+    balance_transactions = Array(stripe_dispute.balance_transactions)
+    return unless balance_transactions.all? { _1.amount.is_a?(Integer) }
+    return unless balance_transactions.map(&:currency).uniq.one?
+
+    withdrawn_cents = -balance_transactions.map(&:amount).min
+    return unless withdrawn_cents.positive?
+
+    kept_cents = -balance_transactions.sum(&:amount)
+    (1 - kept_cents.to_r / withdrawn_cents).clamp(0, 1)
+  end
+  private_class_method :returned_share_of_dispute
+
   def self.dispute_reinstatement_fee_refund(stripe_dispute)
     return unless stripe_dispute.status == "lost"
 
@@ -1921,6 +1991,26 @@ class StripeChargeProcessor
 
   # Sidekiq failures aren't reported to Sentry here; notify explicitly before propagating the error.
   def self.notify_unrecognized_dispute_reinstatement(stripe_dispute, stripe_charge, event)
+    message = "Dispute #{stripe_dispute.id} (#{stripe_dispute.status}) on charge #{stripe_charge.id} fired funds_reinstated " \
+              "without a recognized Chargeback reversal balance transaction; the creator's share was not transferred."
+    notify_dispute_reinstatement(message, stripe_dispute, event)
+  end
+
+  def self.notify_uncredited_dispute_reinstatement(stripe_dispute, stripe_charge, event)
+    message = "Dispute #{stripe_dispute.id} (#{stripe_dispute.status}) on charge #{stripe_charge.id} fired funds_reinstated, " \
+              "but Stripe did not return most of the disputed money; the seller was not credited."
+    notify_dispute_reinstatement(message, stripe_dispute, event)
+  end
+  private_class_method :notify_uncredited_dispute_reinstatement
+
+  def self.notify_credited_dispute_money_withdrawn(stripe_dispute, stripe_charge, event)
+    message = "Dispute #{stripe_dispute.id} (#{stripe_dispute.status}) on charge #{stripe_charge.id}: the seller was credited, " \
+              "but Stripe does not show the money as returned any more; the credit was not taken back."
+    notify_dispute_reinstatement(message, stripe_dispute, event)
+  end
+  private_class_method :notify_credited_dispute_money_withdrawn
+
+  def self.notify_dispute_reinstatement(message, stripe_dispute, event)
     balance_transactions = Array(stripe_dispute.balance_transactions).map do |balance_transaction|
       {
         id: balance_transaction.id,
@@ -1930,11 +2020,10 @@ class StripeChargeProcessor
         fee: balance_transaction[:fee]
       }
     end
-    message = "Dispute #{stripe_dispute.id} (#{stripe_dispute.status}) on charge #{stripe_charge.id} fired funds_reinstated " \
-              "without a recognized Chargeback reversal balance transaction; the creator's share was not transferred."
     ErrorNotifier.notify(message, stripe_event_id: event.charge_event_id, dispute_status: stripe_dispute.status, balance_transactions:)
     message
   end
+  private_class_method :notify_dispute_reinstatement
 
   # Gumroad's share of a disputed charge, expressed in the charge's own currency.
   #
