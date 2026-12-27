@@ -405,7 +405,8 @@ class Product::VariantCategoryUpdaterService
       variant.save!
 
       if notify_members_of_price_change
-        ScheduleMembershipPriceUpdatesJob.perform_async(variant.id)
+        # The new prices are saved after this, in the same transaction.
+        AfterCommitEverywhere.after_commit { ScheduleMembershipPriceUpdatesJob.perform_async(variant.id) }
       elsif variant.apply_price_changes_to_existing_memberships? && (price_change_setting_changed || variant.subscription_price_change_effective_date_previously_changed?)
         ErrorNotifier.notify("Not notifying subscribers of membership price change - tier: #{variant.id}; apply_price_changes_to_existing_memberships: #{variant.apply_price_changes_to_existing_memberships?}; subscription_price_change_effective_date: #{variant.subscription_price_change_effective_date}")
       end
