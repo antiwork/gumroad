@@ -1,6 +1,14 @@
 import { hasType } from "../utils/guards";
 
-import { isHeightMessage, isTranslationsMessage, isValidHost, onLoad, parseProductURL } from "./utils";
+import {
+  isHeightMessage,
+  isScrollIntoViewMessage,
+  isTranslationsMessage,
+  isValidHost,
+  onLoad,
+  parseProductURL,
+  scrollFramePartIntoView,
+} from "./utils";
 
 const script = document.querySelector<HTMLScriptElement>("script[src*='/js/gumroad.js']");
 const customDomain = script ? new URL(script.src).host : undefined;
@@ -14,7 +22,8 @@ content.className = "mx-auto max-w-product-page p-4 lg:px-8 lg:py-16";
 overlay.appendChild(content);
 
 const overlayCloseButton = document.createElement("button");
-overlayCloseButton.className = "gumroad-button-filled fixed right-3 top-3";
+overlayCloseButton.className =
+  "fixed right-3 top-3 inline-flex cursor-pointer items-center justify-center rounded border border-white bg-white px-4 py-3 text-black";
 overlayCloseButton.innerHTML =
   "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none'><path stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M6 18 18 6M6 6l12 12'/></svg>";
 overlay.appendChild(overlayCloseButton);
@@ -101,6 +110,8 @@ window.addEventListener("message", (evt) => {
     overlay.style.display = "";
   } else if (isHeightMessage(evt.data)) {
     overlayIframe.style.height = `${evt.data.height}px`;
+  } else if (isScrollIntoViewMessage(evt.data)) {
+    scrollFramePartIntoView(overlay, overlayIframe, evt.data);
   } else if (isTranslationsMessage(evt.data)) {
     overlayCloseButton.ariaLabel = evt.data.translations.close || "";
   }

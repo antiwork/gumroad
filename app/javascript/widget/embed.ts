@@ -1,4 +1,11 @@
-import { isHeightMessage, isValidHost, onLoad, parseProductURL } from "./utils";
+import {
+  isHeightMessage,
+  isScrollIntoViewMessage,
+  isValidHost,
+  onLoad,
+  parseProductURL,
+  scrollFramePartIntoView,
+} from "./utils";
 
 const script = document.querySelector<HTMLScriptElement>("script[src*='/js/gumroad-embed.js']");
 const customDomain = script ? new URL(script.src).host : undefined;
@@ -47,4 +54,5 @@ window.addEventListener("message", (evt) => {
   if (!iframe || !isValidHost(url, customDomain)) return;
 
   if (isHeightMessage(evt.data)) iframe.style.height = `${evt.data.height}px`;
+  else if (isScrollIntoViewMessage(evt.data)) scrollFramePartIntoView(window, iframe, evt.data);
 });
