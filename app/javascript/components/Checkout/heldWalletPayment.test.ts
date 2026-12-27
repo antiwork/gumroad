@@ -125,6 +125,7 @@ const state = (overrides: Partial<State> = {}): State => ({
   resumeSubmitAfterCheckoutPayment: false,
   validationFailedCount: 0,
   awaitingBuyerConfirmation: false,
+  paymentFailedCount: 0,
   ...overrides,
 });
 

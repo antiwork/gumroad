@@ -526,3 +526,20 @@ describe("FileRow web build actions", () => {
     });
   });
 });
+
+describe("the Read button in the mobile app", () => {
+  const readInApp = (extension: string) => {
+    const postMessage = mockReactNativeWebView();
+    renderFileRow(videoFile({ extension, stream_url: null, read_url: "#reader" }));
+    fireEvent.click(screen.getByText("Read"));
+    return postMessage;
+  };
+
+  it("opens an EPUB in the web reader instead of handing it to the app", () => {
+    expect(readInApp("EPUB")).not.toHaveBeenCalled();
+  });
+
+  it("still hands a PDF to the app's own viewer", () => {
+    expect(readInApp("PDF")).toHaveBeenCalledTimes(1);
+  });
+});
