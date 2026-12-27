@@ -70,7 +70,6 @@ lib/GeoIP2-City.mmdb
 nomad/
 docs/ssh.md
 test-branch-creation.log
-.vercel
 .claude/worktrees/
 autoresearch.*
 .codex/
