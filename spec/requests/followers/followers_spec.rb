@@ -103,7 +103,8 @@ describe("Followers", js: true, type: :system) do
       select_disclosure "Toggle Search" do
         fill_in("Search followers", with: "", fill_options: { clear: :backspace })
       end
-      expect(page).to have_selector(:table_row, text: "other")
+      # Read as one text: checking row by row can hit rows that are being replaced and use up the whole wait.
+      expect(page).to have_text("other#{@page_limit - 1}@example.com")
     end
   end
 
