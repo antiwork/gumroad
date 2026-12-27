@@ -26,6 +26,7 @@ beforeEach(() => {
     help_center_root_path: () => "/help",
     terms_path: () => "/terms",
     privacy_path: () => "/privacy",
+    sell_3d_path: () => "/sell/3d",
     alternative_path: (competitor: string) => `/${competitor}-alternative`,
   });
 });
@@ -37,6 +38,12 @@ it("links to the comparison pages", () => {
   expect(screen.getByRole("link", { name: "Lemon Squeezy alternative" }).getAttribute("href")).toBe(
     "/lemon-squeezy-alternative",
   );
+});
+
+it("links to the 3D creator page", () => {
+  render(<HomeFooter />);
+
+  expect(screen.getByRole("link", { name: "Sell 3D models" }).getAttribute("href")).toBe("/sell/3d");
 });
 
 it("names the newsletter controls and the five social destinations", () => {
