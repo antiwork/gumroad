@@ -7,6 +7,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import PaymentsPage from "$app/pages/Settings/Payments/Show";
 import type { ComplianceInfo, User } from "$app/types/payments";
 
+import { DesignContextProvider } from "$app/components/DesignSettings";
+
 const mocks = vi.hoisted(() => ({
   usePage: vi.fn(),
   put: vi.fn(),
@@ -34,9 +36,10 @@ vi.mock("@inertiajs/react", () => ({
       transform: (fn: (d: T) => unknown) => {
         transformRef.current = fn;
       },
-      put: (url: string, options: { onSuccess: (page: { props: unknown }) => void }) => {
+      put: (url: string, options: { onSuccess: (page: { props: unknown }) => void; onFinish: () => void }) => {
         const response = mocks.put(url, transformRef.current(data));
         if (response) options.onSuccess(response);
+        options.onFinish();
       },
     };
   },
@@ -1420,6 +1423,172 @@ describe("switching to PayPal where the bank rail cannot be re-created", () => {
       expect.objectContaining({ payment_address: "paypal@example.com" }),
     );
     expect(JSON.stringify(mocks.put.mock.calls[0])).not.toContain("confirm_bank_rail_loss");
+  });
+});
+
+describe("switching from a saved debit card to PayPal", () => {
+  // The saved payout method is a CardBankAccount: is_a_card true, account_number_visual nil.
+  // Switching to PayPal forfeits an unpaid balance on the connected account, so the same typed
+  // confirmation must fire as for a bank account (gumroad-private#6838).
+  const mockCardSeller = (balance: string | null) =>
+    mocks.usePage.mockReturnValue({
+      props: {
+        ...pageProps(),
+        saved_card: null,
+        paypal_address: null,
+        formatted_balance_to_forfeit_on_payout_method_change: balance,
+        paypal_switch_loses_bank_rail: false,
+        bank_account_details: {
+          show_bank_account: true,
+          show_paypal: true,
+          is_a_card: true,
+          routing_number: null,
+          account_number_visual: null,
+          card: { type: "visa", number: "**** **** **** 4431", expiration_date: "11/26", requires_mandate: false },
+          card_data_handling_mode: null,
+          bank_account: null,
+        },
+      },
+    });
+  const renderCardSeller = (balance: string | null) => {
+    mockCardSeller(balance);
+    // The card tab renders CreditCardInput, which reads the design font from this context.
+    render(
+      <DesignContextProvider value={{ font: { name: "Mabry Pro", url: "" } }}>
+        <PaymentsPage />
+      </DesignContextProvider>,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "PayPal" }));
+    fireEvent.change(screen.getByLabelText("PayPal Email"), { target: { value: "paypal@example.com" } });
+  };
+
+  it("names the card and the amount, waits for the typed confirmation, then sends the confirmed amount", () => {
+    renderCardSeller("$331");
+    save();
+
+    expect(mocks.put).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("change your payout method from debit card to PayPal");
+    expect(dialog.textContent).toContain("forfeit your existing balance of $331");
+    // The card has no bank account to name, so the modal must not mention one.
+    expect(dialog.textContent).not.toMatch(/bank account/iu);
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('Type "I understand" to confirm'), { target: { value: "I understand" } });
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(confirm);
+
+    expect(mocks.put).toHaveBeenCalledWith(
+      "/settings_payments",
+      expect.objectContaining({ payment_address: "paypal@example.com", confirm_balance_forfeit: "$331" }),
+    );
+  });
+
+  it("asks again with the new amount when the balance changed before the save", () => {
+    renderCardSeller("$331");
+    save();
+    fireEvent.change(screen.getByLabelText('Type "I understand" to confirm'), { target: { value: "I understand" } });
+    // The server refuses the old amount and the page gets the new one.
+    mocks.put.mockImplementationOnce(() => {
+      mockCardSeller("$531");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    save();
+
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog").textContent).toContain("forfeit your existing balance of $531");
+    expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.change(screen.getByLabelText('Type "I understand" to confirm'), { target: { value: "I understand" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(mocks.put).toHaveBeenCalledTimes(2);
+    expect(mocks.put.mock.lastCall?.[1]).toMatchObject({ confirm_balance_forfeit: "$531" });
+  });
+
+  it("saves straight away without an amount when no balance would be forfeited", () => {
+    renderCardSeller(null);
+    save();
+
+    expect(screen.queryByText("Confirm payout method change")).toBeNull();
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(mocks.put).toHaveBeenCalledWith(
+      "/settings_payments",
+      expect.objectContaining({ payment_address: "paypal@example.com" }),
+    );
+    expect(JSON.stringify(mocks.put.mock.calls[0])).not.toContain("confirm_balance_forfeit");
+  });
+});
+
+describe("saving PayPal with no payout method saved", () => {
+  // The save forfeits the balance on the seller's own merchant account here too, so it needs the same
+  // confirmation as a switch from a saved bank account or card.
+  const renderSellerWithoutPayoutMethod = (balance: string | null, paypalConnectEmail: string | null = null) => {
+    mocks.usePage.mockReturnValue({
+      props: {
+        ...pageProps(),
+        saved_card: null,
+        paypal_address: null,
+        paypal_connect_email: paypalConnectEmail,
+        formatted_balance_to_forfeit_on_payout_method_change: balance,
+        paypal_switch_loses_bank_rail: false,
+        bank_account_details: {
+          show_bank_account: true,
+          show_paypal: true,
+          is_a_card: false,
+          routing_number: null,
+          account_number_visual: null,
+          card: null,
+          card_data_handling_mode: null,
+          bank_account: null,
+        },
+      },
+    });
+    render(<PaymentsPage />);
+    fireEvent.click(screen.getByRole("radio", { name: "PayPal" }));
+  };
+  const enterPaypalEmail = () =>
+    fireEvent.change(screen.getByLabelText("PayPal Email"), { target: { value: "paypal@example.com" } });
+
+  it("shows the amount and waits for the typed confirmation, then sends the confirmed amount", () => {
+    renderSellerWithoutPayoutMethod("$331");
+    enterPaypalEmail();
+    save();
+
+    expect(mocks.put).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "You will forfeit your existing balance of $331 if you save PayPal as your payout method.",
+    );
+
+    fireEvent.change(screen.getByLabelText('Type "I understand" to confirm'), { target: { value: "I understand" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(mocks.put).toHaveBeenCalledWith(
+      "/settings_payments",
+      expect.objectContaining({ payment_address: "paypal@example.com", confirm_balance_forfeit: "$331" }),
+    );
+  });
+
+  it("saves straight away when no balance would be forfeited", () => {
+    renderSellerWithoutPayoutMethod(null);
+    enterPaypalEmail();
+    save();
+
+    expect(screen.queryByText("Confirm payout method change")).toBeNull();
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mocks.put.mock.calls[0])).not.toContain("confirm_balance_forfeit");
+  });
+
+  it("saves straight away when the page sends no PayPal address, because nothing is forfeited then", () => {
+    renderSellerWithoutPayoutMethod("$331", "connected@example.com");
+    save();
+
+    expect(screen.queryByText("Confirm payout method change")).toBeNull();
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mocks.put.mock.calls[0])).not.toContain("payment_address");
   });
 });
 

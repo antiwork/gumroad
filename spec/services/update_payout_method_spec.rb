@@ -758,6 +758,111 @@ describe UpdatePayoutMethod do
       end
     end
 
+    describe "saving a PayPal address when the saved payout method is a debit card and a balance would be forfeited" do
+      let(:user) { create(:named_user, payment_address: "") }
+      let(:params) { ActionController::Parameters.new(payment_address: "paypal@example.com") }
+      let!(:merchant_account) { create(:merchant_account, user:, charge_processor_merchant_id: "acct_#{SecureRandom.hex(6)}") }
+      let!(:card_bank_account) do
+        card = CreditCard.create!(
+          charge_processor_id: StripeChargeProcessor.charge_processor_id,
+          stripe_customer_id: "cus_card_#{SecureRandom.hex(4)}",
+          stripe_fingerprint: "fp_card_#{SecureRandom.hex(4)}",
+          visual: "**** **** **** 4431",
+          card_type: CardType::VISA,
+          card_country: Compliance::Countries::USA.alpha2,
+          funding_type: ChargeableFundingType::DEBIT,
+          expiry_month: 11,
+          expiry_year: Time.current.year + 2
+        )
+        CardBankAccount.create!(user:, credit_card: card)
+      end
+      let!(:merchant_account_paypal) { create(:merchant_account_paypal, user:, charge_processor_merchant_id: "B#{SecureRandom.hex(6).upcase}") }
+      let!(:balance) do
+        create(:balance,
+               user:,
+               merchant_account:,
+               currency: "usd",
+               amount_cents: 331_00,
+               holding_currency: "usd",
+               holding_amount_cents: 331_00)
+      end
+
+      before do
+        create(:user_compliance_info, user:, country: Compliance::Countries::USA.alpha2)
+        stub_const("GUMROAD_ADMIN_ID", create(:admin_user).id)
+      end
+
+      # The switch deletes the card's Connect account and forfeits the unpaid balance on it. Terms
+      # §11.4: the seller is told the amount and must confirm before the change is processed.
+      it "is refused without the seller's confirmation and leaves the card and balance alone" do
+        result = described_class.new(user_params: params, seller: user).process
+
+        expect(result).to eq(error: :confirm_balance_forfeit)
+        expect(user.reload.payment_address).to be_blank
+        expect(user.active_bank_account).to eq(card_bank_account)
+        expect(user.stripe_account).to eq(merchant_account)
+        expect(balance.reload).to be_unpaid
+      end
+
+      # The page showed $331, then another sale arrived before the seller confirmed.
+      it "is refused when the balance is no longer the amount the seller confirmed" do
+        new_balance = create(:balance, user:, merchant_account:, date: balance.date - 1, amount_cents: 200_00, holding_amount_cents: 200_00)
+        confirmed = ActionController::Parameters.new(payment_address: "paypal@example.com", confirm_balance_forfeit: "$331")
+
+        expect(described_class.new(user_params: confirmed, seller: user).process).to eq(error: :confirm_balance_forfeit)
+        expect(user.reload.payment_address).to be_blank
+        expect(user.active_bank_account).to eq(card_bank_account)
+        expect([balance.reload, new_balance.reload]).to all(be_unpaid)
+
+        confirmed[:confirm_balance_forfeit] = "$531"
+        expect(described_class.new(user_params: confirmed, seller: user).process).to eq(success: true)
+        expect([balance.reload, new_balance.reload]).to all(be_forfeited)
+      end
+
+      it "is refused when the confirmation carries no amount" do
+        confirmed = ActionController::Parameters.new(payment_address: "paypal@example.com", confirm_balance_forfeit: "true")
+
+        expect(described_class.new(user_params: confirmed, seller: user).process).to eq(error: :confirm_balance_forfeit)
+        expect(balance.reload).to be_unpaid
+      end
+
+      it "goes through once the seller confirms, and forfeits the balance" do
+        confirmed = ActionController::Parameters.new(payment_address: "paypal@example.com", confirm_balance_forfeit: "$331")
+
+        result = described_class.new(user_params: confirmed, seller: user).process
+
+        expect(result).to eq(success: true)
+        expect(user.reload.payment_address).to eq("paypal@example.com")
+        expect(user.active_bank_account).to be_nil
+        expect(user.stripe_account).to be_nil
+        expect(balance.reload).to be_forfeited
+        expect(user.comments.where(comment_type: Comment::COMMENT_TYPE_BALANCE_FORFEITED).last.content).to include("Balance of $331 has been forfeited. Reason: Payout method changed.")
+      end
+
+      it "needs no confirmation when nothing would be forfeited" do
+        balance.update!(state: "paid")
+
+        expect(described_class.new(user_params: params, seller: user).process).to eq(success: true)
+        expect(user.reload.payment_address).to eq("paypal@example.com")
+      end
+
+      # The balance is forfeited in this case too, so the amount has to be confirmed all the same.
+      it "needs the confirmation when the seller has no saved payout method" do
+        card_bank_account.mark_deleted!
+
+        result = described_class.new(user_params: params, seller: user.reload).process
+
+        expect(result).to eq(error: :confirm_balance_forfeit)
+        expect(user.reload.payment_address).to be_blank
+        expect(balance.reload).to be_unpaid
+
+        confirmed = ActionController::Parameters.new(payment_address: "paypal@example.com", confirm_balance_forfeit: "$331")
+        expect(described_class.new(user_params: confirmed, seller: user).process).to eq(success: true)
+        expect(user.reload.payment_address).to eq("paypal@example.com")
+        expect(balance.reload).to be_forfeited
+      end
+    end
+
     describe "saving a PayPal address in a native-bank country" do
       let(:user) { create(:named_user, payment_address: "") }
       let(:params) { ActionController::Parameters.new(payment_address: "paypal@example.com") }
