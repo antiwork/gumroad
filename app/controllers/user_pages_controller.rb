@@ -70,6 +70,11 @@ class UserPagesController < ApplicationController
       "#{PROTOCOL}://#{request.host_with_port}/#{@page.slug}"
     end
 
+    def canonical_page_url
+      domain_url = seller_canonical_domain_url(@user)
+      domain_url ? "#{domain_url}/#{@page.slug}" : page_url
+    end
+
     # Same shape as the profile's allowlist (see
     # UsersController#profile_store_hostnames): only hosts this seller controls,
     # so the sandboxed HTML can never navigate the visitor's tab to arbitrary
@@ -83,7 +88,7 @@ class UserPagesController < ApplicationController
 
     def page_meta_head
       title = ERB::Util.h(@page.seo_title || @page.title.to_s)
-      canonical = ERB::Util.h(page_url)
+      canonical = ERB::Util.h(canonical_page_url)
       favicon_url = ERB::Util.h(@user.avatar_url)
       description_tags = if @page.seo_description.present?
         description = ERB::Util.h(@page.seo_description)
@@ -107,8 +112,8 @@ class UserPagesController < ApplicationController
     def page_article_structured_data_tag
       return "" unless @page.article_structured_data_enabled?
 
-      data = Pages::ArticleStructuredData.build(page: @page, seller: @user, url: page_url,
-                                                profile_url: "#{PROTOCOL}://#{request.host_with_port}/",
+      data = Pages::ArticleStructuredData.build(page: @page, seller: @user, url: canonical_page_url,
+                                                profile_url: "#{seller_canonical_domain_url(@user) || "#{PROTOCOL}://#{request.host_with_port}"}/",
                                                 image_url: page_share_card&.url)
       %(<script type="application/ld+json">#{ERB::Util.json_escape(data.to_json)}</script>)
     end
