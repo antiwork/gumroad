@@ -445,21 +445,21 @@ export const WithContent = ({
           <WithTooltip
             position="top"
             tip={hasPreviousPage ? null : "No more pages"}
-            className="min-w-auto flex-1 sm:flex-none"
+            className="min-w-auto flex-auto sm:flex-none"
           >
             <Button disabled={!hasPreviousPage} onClick={() => handlePageChange(activePageIndex - 1)}>
-              <ArrowLeft className="size-5" />
+              <ArrowLeft className="size-5 shrink-0" />
               Previous
             </Button>
           </WithTooltip>
           <WithTooltip
             position="top"
             tip={hasNextPage ? null : "No more pages"}
-            className="min-w-auto flex-1 sm:flex-none"
+            className="min-w-auto flex-auto sm:flex-none"
           >
             <Button disabled={!hasNextPage} onClick={() => handlePageChange(activePageIndex + 1)}>
               Next
-              <ArrowRight className="size-5" />
+              <ArrowRight className="size-5 shrink-0" />
             </Button>
           </WithTooltip>
         </div>
