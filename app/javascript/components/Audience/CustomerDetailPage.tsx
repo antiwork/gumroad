@@ -1986,8 +1986,8 @@ const ChargeRow = ({
 
   return (
     <div className={className}>
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-4 max-sm:flex-wrap max-sm:gap-y-3">
+        <div className="flex items-center gap-2 max-sm:flex-wrap">
           <h5>
             {formatPrice(purchase.amount_refundable, purchase.currency_type)} on{" "}
             {new Date(purchase.created_at).toLocaleDateString(userAgentInfo.locale, {
@@ -2019,7 +2019,7 @@ const ChargeRow = ({
           ) : null}
           {purchase.chargedback ? <Pill size="small">Chargedback</Pill> : null}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-sm:flex-wrap">
           {canPing ? <PingButton purchaseId={purchase.id} /> : null}
           {!purchase.refunded && !purchase.chargedback && purchase.amount_refundable > 0 ? (
             <LinkButton className="text-sm" onClick={() => setIsRefunding((prev) => !prev)}>

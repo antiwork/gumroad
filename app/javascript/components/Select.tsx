@@ -330,7 +330,11 @@ const MenuList = <IsMulti extends boolean>(props: MenuListProps<Option, IsMulti>
 
 const MultiValue = <IsMulti extends boolean>(props: MultiValueProps<Option, IsMulti>) => (
   <div {...props.removeProps} className="max-w-full min-w-0">
-    <Pill asChild color="primary" className="max-w-full cursor-pointer text-left font-[inherit] text-[length:inherit]">
+    <Pill
+      asChild
+      color="primary"
+      className="max-w-full cursor-pointer text-left font-[inherit] text-[length:inherit] max-sm:rounded-3xl"
+    >
       <button type="button" disabled={props.isDisabled} onKeyDown={stopButtonActivationPropagation}>
         <span className="min-w-0 break-words whitespace-normal">{props.data.label}</span>
         <X className="ml-2 size-5 shrink-0" />
