@@ -6,6 +6,7 @@ import * as React from "react";
 import {
   CancellationRebuttalOption,
   getDisputeReason,
+  paypalReasonForWinningOptions,
   ReasonForWinningOption,
   reasonForWinningOptions,
   cancellationRebuttalOptions,
@@ -33,6 +34,7 @@ const ALLOWED_EXTENSIONS = ["jpeg", "jpg", "png", "pdf"];
 type Props = {
   dispute_evidence: {
     dispute_reason: string | null;
+    is_paypal: boolean;
     customer_email: string;
     purchased_at: string;
     duration_left_to_submit_evidence_formatted: string;
@@ -115,9 +117,10 @@ export default function Show() {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const userAgentInfo = useUserAgentInfo();
   const saved = dispute_evidence.saved;
+  const reasonOptions = dispute_evidence.is_paypal ? paypalReasonForWinningOptions : reasonForWinningOptions;
   const savedReasonForWinning = restoreChoice(
     saved.reason_for_winning,
-    reasonForWinningOptions,
+    reasonOptions,
     getDisputeReason(dispute_evidence.dispute_reason).reasonsForWinning,
   );
   const savedCancellationRebuttal = restoreChoice(
@@ -194,7 +197,7 @@ export default function Show() {
       reasonForWinningOption === "other"
         ? form.data.dispute_evidence.reason_for_winning
         : reasonForWinningOption !== null
-          ? reasonForWinningOptions[reasonForWinningOption]
+          ? reasonOptions[reasonForWinningOption]
           : "";
 
     const cancellationRebuttalText =
@@ -316,7 +319,9 @@ export default function Show() {
           </p>
         )}
         <p>
-          <strong>{disputeReason.message}</strong>
+          <strong>
+            {dispute_evidence.is_paypal ? disputeReason.message.replace("cardholder", "buyer") : disputeReason.message}
+          </strong>
         </p>
         {dispute_evidence.below_contest_minimum && dispute_evidence.seller_submitted ? (
           <>
@@ -356,9 +361,19 @@ export default function Show() {
           </p>
         )}
         <Alert variant="warning">
-          <strong>You can keep adding to this until the deadline.</strong> Our payment processor accepts one submission
-          per dispute, so we hold your response and send it at the deadline. Come back any time before then to add files
-          or revise what you wrote — after the deadline nothing more can be added, not even by contacting support.
+          {dispute_evidence.is_paypal ? (
+            <>
+              <strong>You can add files or revise what you wrote until the deadline.</strong> After that, we send your
+              response to PayPal once, and we cannot change it.
+            </>
+          ) : (
+            <>
+              <strong>You can keep adding to this until the deadline.</strong> Our payment processor accepts one
+              submission per dispute, so we hold your response and send it at the deadline. Come back any time before
+              then to add files or revise what you wrote — after the deadline nothing more can be added, not even by
+              contacting support.
+            </>
+          )}
         </Alert>
         {hasSavedResponse ? (
           <Alert variant="info">
@@ -380,7 +395,7 @@ export default function Show() {
                 checked={reasonForWinningOption === option}
                 onChange={(evt) => setReasonForWinningOption(cast<ReasonForWinningOption>(evt.target.value))}
               />
-              {reasonForWinningOptions[option]}
+              {reasonOptions[option]}
             </Label>
           ))}
           {reasonForWinningOption === "other" ? (
@@ -515,7 +530,9 @@ export default function Show() {
         }
       >
         <p>
-          We send this to our payment processor at the deadline, not now, so you can come back and add to it until then.
+          {dispute_evidence.is_paypal
+            ? "You can come back and add to it until the deadline. After that, we send it to PayPal."
+            : "We send this to our payment processor at the deadline, not now, so you can come back and add to it until then."}
         </p>
         {uploadedFiles.length > 0 ? (
           <p>

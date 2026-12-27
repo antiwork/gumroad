@@ -244,6 +244,90 @@ describe CreatorAnalytics::ProductPageViews do
     end
   end
 
+  context "when page views are stored in one index for each month" do
+    let(:alias_name) { "#{ProductPageView.index_name}-by-month" }
+    let(:service) { service_for(Date.new(2019, 6, 1)..Date.new(2021, 1, 31)) }
+
+    before do
+      stub_const("USE_ES_ALIASES", true)
+      allow(ProductPageView).to receive(:index_name).and_return(alias_name)
+
+      add_monthly_page_view(@products[0], "2019-05-31T23:30:00Z")
+      add_monthly_page_view(@products[0], "2019-06-01T00:00:00Z", country: "Japan")
+      add_monthly_page_view(@products[0], "2020-06-15T12:00:00Z", country: "United States", state: "CA")
+      add_monthly_page_view(@products[1], "2021-01-31T23:30:00Z", referrer_domain: "t.co")
+      add_monthly_page_view(@products[0], "2021-01-02T12:00:00Z", country: "United States", state: "CA")
+      EsClient.indices.refresh(index: "#{alias_name}-*")
+    end
+
+    after { EsClient.indices.delete(index: "#{alias_name}-*") }
+
+    def service_for(dates)
+      described_class.new(user: @user, products: @products, dates: dates.to_a)
+    end
+
+    def add_monthly_page_view(product, timestamp, **extra_body)
+      EsClient.indices.create(
+        index: "#{alias_name}-#{timestamp.first(7)}",
+        body: { settings: ProductPageView.settings.to_hash, mappings: ProductPageView.mappings.to_hash },
+        ignore: 400
+      )
+      EsClient.index(
+        index: ProductPageView.index_name_from_body({ "timestamp" => timestamp }),
+        body: { product_id: product.id, seller_id: product.user_id, timestamp:, referrer_domain: "direct" }.merge(extra_body)
+      )
+    end
+
+    it "searches at most a year of months at a time and adds the counts together" do
+      searched = []
+      allow(ProductPageView).to receive(:search).and_wrap_original do |search, body, **options|
+        searched << options
+        search.call(body, **options)
+      end
+
+      expect(service.by_product_and_country_and_state).to eq(
+        [@products[0].id, "Japan", nil] => 1,
+        [@products[0].id, "United States", "CA"] => 2,
+        [@products[1].id, nil, nil] => 1,
+      )
+      expect(searched.map { _1[:index].split(",").size }).to eq([12, 10])
+      expect(searched.first[:index]).to start_with("#{alias_name}-2019-05,")
+      expect(searched.last[:index]).to end_with(",#{alias_name}-2021-02")
+      expect(searched.map { _1[:max_concurrent_shard_requests] }.uniq).to eq([3])
+    end
+
+    it "returns every day and referrer of the range" do
+      expect(service.by_product_and_date).to eq(
+        [@products[0].id, "2019-06-01"] => 1,
+        [@products[0].id, "2020-06-15"] => 1,
+        [@products[0].id, "2021-01-02"] => 1,
+        [@products[1].id, "2021-01-31"] => 1,
+      )
+      expect(service.by_product_and_referrer_and_date).to include([@products[1].id, "t.co", "2021-01-31"] => 1)
+    end
+
+    it "finds a view whose index is named for the neighbouring month" do
+      # 2020-07-01 00:30 in Tokyo is still June 30 in UTC.
+      add_monthly_page_view(@products[0], "2020-07-01T00:30:00+09:00")
+      EsClient.indices.refresh(index: "#{alias_name}-*")
+
+      expect(service_for(Date.new(2020, 6, 30)..Date.new(2020, 6, 30)).by_product_and_date)
+        .to eq([@products[0].id, "2020-06-30"] => 1)
+    end
+
+    it "returns an empty hash when none of the months has an index" do
+      expect(service_for(Date.new(2018, 1, 1)..Date.new(2018, 1, 3)).by_product_and_date).to eq({})
+    end
+
+    it "does not count a finished group of months against the page cap" do
+      stub_const("CreatorAnalytics::Pagination::MAX_PAGES", 1)
+
+      CreatorAnalytics::Pagination.within_budget do
+        expect(service.by_product_and_date.values.sum).to eq(4)
+      end
+    end
+  end
+
   context "when the product_page_views Elasticsearch index does not exist" do
     before do
       allow(ProductPageView).to receive(:search).and_raise(Elasticsearch::Transport::Transport::Errors::NotFound)

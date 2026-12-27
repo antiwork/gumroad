@@ -38,4 +38,13 @@ describe Dispute do
       expect(create(:dispute_on_charge, charge: disputed_charge).disputable).to eq(disputed_charge)
     end
   end
+
+  describe "#normalized_reason" do
+    it "translates PayPal's reasons and leaves every other value as it is" do
+      expect(described_class.new(reason: "UNAUTHORISED").normalized_reason).to eq(described_class::REASON_FRAUDULENT)
+      expect(described_class.new(reason: "INCORRECT_AMOUNT").normalized_reason).to eq("INCORRECT_AMOUNT")
+      expect(described_class.new(reason: described_class::REASON_DUPLICATE).normalized_reason).to eq(described_class::REASON_DUPLICATE)
+      expect(described_class.new.normalized_reason).to be_nil
+    end
+  end
 end

@@ -69,8 +69,8 @@ class Link < ApplicationRecord
   REQUIRE_CAPTCHA_FOR_SELLERS_YOUNGER_THAN = 6.months
   UNPUBLISHED_BY_ADMIN_MESSAGE = "This product was unpublished by Gumroad and cannot be republished by the seller."
 
-  # The section write runs on every product create, inside whatever transaction the caller
-  # opened, so its wait for the seller_profiles row is bounded well below MySQL's 50s default.
+  # Product creates, saves and deletes write profile sections, often inside a transaction the caller
+  # opened, so their wait for the seller_profiles row is bounded well below MySQL's 50s default.
   PROFILE_SECTIONS_LOCK_WAIT_TIMEOUT_SECONDS = 1
 
   # Tax categories: https://developers.taxjar.com/api/reference/#get-list-tax-categories
@@ -573,7 +573,7 @@ class Link < ApplicationRecord
   def delete!(validate: true)
     mark_deleted!(validate:)
     clear_featured_product_sections!(validate:)
-    remove_from_profile_sections!(validate:)
+    remove_from_profile_sections(validate:)
     custom_domain&.mark_deleted!(validate:)
     alive_public_files.update_all(scheduled_for_deletion_at: 10.minutes.from_now)
     CancelSubscriptionsForProductWorker.perform_in(10.minutes, id) if subscriptions.active.present?
@@ -1828,11 +1828,13 @@ class Link < ApplicationRecord
   # `.on_profile`: a duplicate's own per-product section starts as a copy of the
   # original's shown_products, so an unscoped write here can silently strip products
   # from a sibling duplicate's section.
+  # Raises User::ProfileSectionsLockTimeout when the profile row stays held: the seller chose these
+  # sections in this save, so the caller fails the whole save as retryable rather than drop them.
   def show_in_sections!(section_external_ids)
     # The profile editor locks the seller, then the profile row. Take them in that order here too, ahead of
     # the profile lock below, so a save that also changes the permalink cannot deadlock with it.
     lock_seller_for_permalink_checks
-    user.with_profile_sections_lock do
+    user.with_profile_sections_lock(lock_wait_timeout_seconds: PROFILE_SECTIONS_LOCK_WAIT_TIMEOUT_SECONDS) do
       user.seller_profile_products_sections.on_profile.reload.each do |section|
         shown = section.shown_products.include?(id)
         selected = section_external_ids.include?(section.external_id)
@@ -1866,6 +1868,24 @@ class Link < ApplicationRecord
       sections.each do |section|
         next if section.shown_products.include?(id)
         section.update!(shown_products: section.shown_products + [id])
+      end
+    end
+  end
+
+  # When a product is soft-deleted, strip its id from any
+  # SellerProfileProductsSection.shown_products (a JSON array of product ids).
+  # Without this, the section keeps pointing at the dead product id and
+  # renders as an empty container the seller can't remove, since
+  # ProfileSectionsPresenter filters shown products by is_alive_on_profile.
+  # Deliberately unscoped: per-product sections list other products too
+  # (e.g. "Related"), so a dead id must be stripped from those as well.
+  # Raises User::ProfileSectionsLockTimeout when the profile row stays held.
+  def remove_from_profile_sections!(validate: true)
+    user.with_profile_sections_lock(lock_wait_timeout_seconds: PROFILE_SECTIONS_LOCK_WAIT_TIMEOUT_SECONDS) do
+      user.seller_profile_products_sections.reload.each do |section|
+        next unless section.shown_products.include?(id)
+        section.shown_products -= [id]
+        section.save!(validate:)
       end
     end
   end
@@ -2350,21 +2370,13 @@ class Link < ApplicationRecord
         end
     end
 
-    # When a product is soft-deleted, strip its id from any
-    # SellerProfileProductsSection.shown_products (a JSON array of product ids).
-    # Without this, the section keeps pointing at the dead product id and
-    # renders as an empty container the seller can't remove, since
-    # ProfileSectionsPresenter filters shown products by is_alive_on_profile.
-    # Deliberately unscoped: per-product sections list other products too
-    # (e.g. "Related"), so a dead id must be stripped from those as well.
-    def remove_from_profile_sections!(validate: true)
-      user.with_profile_sections_lock do
-        user.seller_profile_products_sections.reload.each do |section|
-          next unless section.shown_products.include?(id)
-          section.shown_products -= [id]
-          section.save!(validate:)
-        end
-      end
+    # A held profile row must not fail the delete, or abort an account closure that deletes every
+    # product: the pages already hide a deleted product, so the cleanup can finish in a job.
+    def remove_from_profile_sections(validate: true)
+      remove_from_profile_sections!(validate:)
+    rescue User::ProfileSectionsLockTimeout => e
+      ErrorNotifier.notify(e.cause || e, product_id: id, seller_id: user_id, profile_sections_lock_timeout: true)
+      AfterCommitEverywhere.after_commit { RemoveProductFromProfileSectionsJob.perform_async(id) }
     end
 
     def compute_ppp_prices(price_cents, factors, currency)

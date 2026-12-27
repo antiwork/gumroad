@@ -1,0 +1,16 @@
+<%= header_section(@subject) %>
+<div>
+  <p>
+    We could not send a response to PayPal for the dispute from <%= @disputable.customer_email %> about <%= @disputable.multiple_purchases? ? "the following items" : @disputable.purchase_for_dispute_evidence.link.name %> for <%= @disputable.formatted_disputed_amount %>.
+  </p>
+  <%= render("disputed_products", disputable: @disputable) %>
+  <p>
+    <strong>Open this dispute in your PayPal account and respond there now.</strong> PayPal has its own deadline. If you miss it, PayPal may decide for the buyer.
+  </p>
+  <p>
+    Include the receipt, your refund policy, and anything that shows the buyer received the product. If you need the download records, reply to this email and we will send them to you.
+  </p>
+  <p>
+    If you want to refund the buyer instead, you can do that in PayPal.
+  </p>
+</div>

@@ -1186,6 +1186,7 @@ class User < ApplicationRecord
   # Raised only when the bounded wait for the seller_profiles row itself runs out, so a caller can
   # tell a dropped acquisition from a write behind the lock that timed out and still raises.
   ProfileSectionsLockTimeout = Class.new(StandardError)
+  PROFILE_SECTIONS_BUSY_MESSAGE = "Your profile is being updated by another request. Please wait a few seconds, then try again."
 
   # Serializes profile-section writes on the seller_profile row: the profile editor, product
   # create/edit and post save all read-modify-write a section's shown_products/shown_posts and

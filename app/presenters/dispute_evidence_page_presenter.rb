@@ -20,6 +20,7 @@ class DisputeEvidencePagePresenter
   # way back to the form — nothing is sent until the window closes and they may keep revising.
   def success_props
     {
+      is_paypal: paypal?,
       seller_response_due_at_formatted: dispute_evidence.seller_response_due_at&.strftime("%B %-d, %Y at %-l:%M %p %Z"),
       purchase_for_dispute_evidence_id: purchase_route_id,
     }
@@ -28,9 +29,12 @@ class DisputeEvidencePagePresenter
   private
     attr_reader :dispute_evidence, :purchase, :purchase_route_id, :purchase_product_presenter
 
+    def paypal? = dispute_evidence.dispute.charge_processor_id == PaypalChargeProcessor.charge_processor_id
+
     def dispute_evidence_props
       {
-        dispute_reason: dispute_evidence.dispute.reason,
+        dispute_reason: dispute_evidence.dispute.normalized_reason,
+        is_paypal: paypal?,
         customer_email: dispute_evidence.customer_email,
         purchased_at: dispute_evidence.purchased_at,
         duration_left_to_submit_evidence_formatted:,

@@ -13,6 +13,14 @@ describe SendPaymentReminderWorker do
       end.to have_enqueued_mail(ContactingCreatorMailer, :remind).with(@user.id)
     end
 
+    it "notifies users whose saved payout address was cleared" do
+      @user.update!(payment_address: "")
+
+      expect do
+        described_class.new.perform
+      end.to have_enqueued_mail(ContactingCreatorMailer, :remind).with(@user.id)
+    end
+
     it "does not notify the user to update payment information if they have an active stripe connect account" do
       create(:merchant_account_stripe_connect, user: @user)
       expect do

@@ -44,6 +44,7 @@ RSpec.describe "Cart recovery", type: :system, js: true do
       expect(page).to have_text("Return to your workbook.")
       expect(page).to have_css("a:not([href])", text: "Unsafe link")
       expect(page.evaluate_script("window.unsafePreview === undefined")).to eq(true)
+      expect(find(".main")).to match_style("border-left-width" => "1px", "border-top-left-radius" => "16px")
     end
   end
 end

@@ -543,6 +543,9 @@ class Purchase < ApplicationRecord
   def sync_inventory_counter_caches_on_create
     Purchase.inventory_pending_create_commit_ids.delete(id)
     @inventory_new_in_txn = false
+    # The create counts the final state, so a snapshot from a later save in the same
+    # transaction must not become the baseline of the next one.
+    reset_inventory_pre_save_snapshot
     return if Purchase.skip_inventory_counter_callbacks?
     return unless counts_towards_inventory?
     delta = quantity.to_i
@@ -581,10 +584,14 @@ class Purchase < ApplicationRecord
   end
 
   def sync_inventory_counter_cache_for_state_change
-    return if Purchase.skip_inventory_counter_callbacks?
     snapshot = @inventory_pre_save_snapshot
+    reset_inventory_pre_save_snapshot
+    return if Purchase.skip_inventory_counter_callbacks?
     return unless snapshot
-    return unless previous_changes.keys.intersect?(%w[purchase_state flags subscription_id quantity])
+    # Compare with the snapshot, not previous_changes: a second save or a reload in the
+    # same transaction replaces previous_changes, and the state change would go uncounted.
+    current = { purchase_state:, flags:, subscription_id:, quantity: }
+    return if snapshot.slice(*current.keys) == current
 
     before_counted = Purchase.counts_towards_inventory_for?(
       purchase_state: snapshot[:purchase_state],
@@ -604,7 +611,6 @@ class Purchase < ApplicationRecord
     after_qty = after_counted ? quantity.to_i : 0
 
     delta = after_qty - before_qty
-    reset_inventory_pre_save_snapshot
     return if delta.zero?
 
     variant_ids = variant_attribute_ids
@@ -718,7 +724,7 @@ class Purchase < ApplicationRecord
                 :installment_plan, :authenticated_offer_code_buyer, :ip_location_inherited,
                 :submitted_pre_discount_price_cents, :once_per_cart_discount_allocation, :offer_code_cart_quantity,
                 :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase,
-                :eur_native_usd_transfer_merchant_account
+                :eur_native_usd_transfer_merchant_account, :purchasing_power_parity_country
 
   delegate :email, :name, to: :seller, prefix: "seller"
   delegate :name, to: :link, prefix: "link", allow_nil: true
@@ -4864,7 +4870,7 @@ class Purchase < ApplicationRecord
   # True when PPP verification does not apply, or the card's country matches the buyer's IP country.
   def purchasing_power_parity_card_country_verified?(card_country_alpha2)
     return true if !is_purchasing_power_parity_discounted || seller.purchasing_power_parity_payment_verification_disabled?
-    card_country_alpha2 == Compliance::Countries.find_by_name(ip_country)&.alpha2
+    card_country_alpha2 == purchasing_power_parity_country_code
   end
 
   # Client-confirm checkout has no chargeable to drive Order::ChargeService's merchant-account setup.
@@ -6989,7 +6995,12 @@ class Purchase < ApplicationRecord
     end
 
     def purchasing_power_parity_factor
-      @_purchasing_power_parity_factor ||= PurchasingPowerParityService.new.get_factor(Compliance::Countries.find_by_name(ip_country)&.alpha2, seller)
+      @_purchasing_power_parity_factor ||= PurchasingPowerParityService.new.get_factor(purchasing_power_parity_country_code, seller)
+    end
+
+    # A restarted membership keeps the `ip_country` of its first purchase, so the restart passes where the buyer is now.
+    def purchasing_power_parity_country_code
+      Compliance::Countries.find_by_name(purchasing_power_parity_country.presence || ip_country)&.alpha2
     end
 
     def fetch_installment_plan

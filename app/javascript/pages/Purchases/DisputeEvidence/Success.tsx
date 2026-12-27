@@ -5,12 +5,15 @@ import { NavigationButton } from "$app/components/Button";
 import { Card, CardContent } from "$app/components/ui/Card";
 
 type Props = {
+  is_paypal: boolean;
   seller_response_due_at_formatted: string | null;
   purchase_for_dispute_evidence_id: string;
 };
 
 export default function Success() {
-  const { seller_response_due_at_formatted, purchase_for_dispute_evidence_id } = usePage<Props>().props;
+  const { is_paypal, seller_response_due_at_formatted, purchase_for_dispute_evidence_id } = usePage<Props>().props;
+  const deadline =
+    seller_response_due_at_formatted === null ? "the deadline" : `the deadline, ${seller_response_due_at_formatted}`;
 
   return (
     <Card className="mx-auto my-8 max-w-2xl">
@@ -23,9 +26,9 @@ export default function Success() {
       <CardContent>
         <p>Thank you! We've saved your response.</p>
         <p>
-          {seller_response_due_at_formatted !== null
-            ? `We send it to our payment processor at the deadline, ${seller_response_due_at_formatted}. Until then you can come back and add files or revise what you wrote.`
-            : "We send it to our payment processor at the deadline. Until then you can come back and add files or revise what you wrote."}
+          {is_paypal
+            ? `You can come back and add files or revise what you wrote until ${deadline}. After that, we send it to PayPal.`
+            : `We send it to our payment processor at ${deadline}. Until then you can come back and add files or revise what you wrote.`}
         </p>
         <NavigationButton href={Routes.purchase_dispute_evidence_path(purchase_for_dispute_evidence_id)}>
           Add to your response

@@ -191,6 +191,19 @@ describe Api::V2::ProductSectionsWriter do
     end
   end
 
+  describe "a held profile row" do
+    it "answers with a retryable message and changes nothing" do
+      create(:seller_profile, seller:)
+      section = products_section
+      allow_any_instance_of(User).to receive(:lock_profile_row!).and_raise(ActiveRecord::LockWaitTimeout)
+
+      result = write!([{ "id" => section.external_id, "header" => "Renamed" }])
+
+      expect(result.error).to eq(User::PROFILE_SECTIONS_BUSY_MESSAGE)
+      expect(section.reload.header).to eq("Kept")
+    end
+  end
+
   describe "headers" do
     it "refuses a header longer than the column holds instead of raising" do
       section = products_section

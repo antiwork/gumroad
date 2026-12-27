@@ -144,6 +144,38 @@ describe("payout hold instructions", () => {
   });
 });
 
+describe("missing payout method", () => {
+  const period = {
+    status: "payable",
+    is_current_period: true,
+    payout_method_type: "none",
+    payout_date_formatted: "June 12",
+    payout_displayed_amount: "$120.00",
+  };
+
+  it("asks for a payout method instead of promising a payout date", () => {
+    renderPage({ payouts_status: "payable", next_payout_period_data: period });
+
+    expect(screen.getByRole("heading", { name: "Next payout: needs a payout method" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Add a payout method" }).getAttribute("href")).toBe("/settings_payments");
+    expect(screen.queryByText(/June 12|Will be sent to/u)).toBeNull();
+  });
+
+  it("keeps the paused heading while payouts are paused", () => {
+    renderPage({ next_payout_period_data: { ...period, status: "paused" } });
+
+    expect(screen.getByRole("heading", { name: "Next payout: paused" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Add a payout method" })).toBeTruthy();
+  });
+
+  it("directs teammates who cannot open settings to an account admin", () => {
+    renderPage({ payouts_status: "payable", next_payout_period_data: period }, false);
+
+    expect(screen.getByText("Ask an account admin to add a payout method.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Add a payout method" })).toBeNull();
+  });
+});
+
 describe("chargeback reserve progress", () => {
   const period = {
     status: "paused",

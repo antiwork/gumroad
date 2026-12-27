@@ -23,11 +23,17 @@
     .email.post { padding: 24px 16px !important; }
     .email .header { margin-bottom: 20px !important; padding: 0 33px !important; }
     .email .header .brand-name { max-width: 85% !important; }
-    .email .main { padding: 32px !important; }
-    .email.post .main { padding: 0 !important; }
+    .email .main { padding: 32px !important; border: 1px solid #e4e4df !important; border-radius: 16px !important; }
+    .email.post .main { padding: 0 !important; border: none !important; border-radius: 0 !important; }
+    .email .footer { padding: 24px 0 0 !important; }
+    .email .footer p { padding: 0 16px !important; }
   }
   @media only screen and (max-width: 480px) {
-    .email .main { border-radius: 12px !important; }
+    .email .card { padding: 0 !important; background-color: transparent !important; border: none !important; border-radius: 0 !important; }
+    .email .card + .card, .email .card .card { margin-top: 24px !important; padding-top: 24px !important; border-top: 1px solid #e4e4df !important; }
+    .email.post .card + .card { border-top-color: #9a9a95 !important; }
+    .email .items { margin-bottom: 24px !important; padding-bottom: 24px !important; border-bottom: 1px solid #e4e4df !important; }
+    .email .item-details .code { padding: 12px 8px !important; font-size: 14px !important; }
     .email table.details tr { display: block !important; overflow: hidden !important; }
     .email table.details tr + tr { margin-top: 10px !important; padding-top: 10px !important; border-top: 1px solid #e4e4df !important; }
     .email table.details tr.below { margin-top: 4px !important; padding-top: 0 !important; border-top: none !important; }
@@ -46,7 +52,7 @@
     .email .button { display: inline-block !important; width: 100% !important; }
     .email .actions .button { margin: 0 0 8px !important; }
     .email .stat { padding: 12px 8px !important; }
-    .email .product-card { padding: 8px !important; }
+    .email table.product-grid + table.product-grid { margin-top: 20px !important; }
     .email .product-card .product-name { font-size: 14px !important; line-height: 20px !important; }
     .email .product-price s { display: block !important; margin: 0 !important; }
   }
@@ -80,9 +86,10 @@
       .email:not(.post) .product-card .rating { color: #a3a39d !important; }
       .email:not(.post) th, .email:not(.post) td, .email:not(.post) table.list thead th,
       .email:not(.post) .link-list li, .email:not(.post) hr { border-color: #3a3a37 !important; }
-      .email:not(.post) table.details tr + tr { border-top-color: #3a3a37 !important; }
+      .email:not(.post) table.details tr + tr, .email:not(.post) .card + .card, .email:not(.post) .card .card { border-top-color: #3a3a37 !important; }
+      .email:not(.post) .items { border-bottom-color: #3a3a37 !important; }
       .email:not(.post) blockquote { border-left-color: #3a3a37 !important; }
-      .email:not(.post) code, .email:not(.post) pre, .email:not(.post) .stat, .email:not(.post) .card,
+      .email:not(.post) code, .email:not(.post) pre, .email:not(.post) .stat,
       .email:not(.post) .code { background-color: #262624 !important; border-color: #3a3a37 !important; color: #e8e8e4 !important; }
       .email:not(.post) .callout, .email:not(.post) .pill { background-color: #262624 !important; color: #e8e8e4 !important; }
       .email:not(.post) .callout.warning { background-color: #3d3516 !important; }
@@ -91,6 +98,9 @@
       .email:not(.post) .button.accent { background-color: #ff90e8 !important; border-color: #ff90e8 !important; color: #000000 !important; }
       .email .wordmark-light { display: none !important; }
       .email .wordmark-dark { display: inline-block !important; }
+    }
+    @media (prefers-color-scheme: dark) and (min-width: 481px) {
+      .email:not(.post) .card { background-color: #262624 !important; border-color: #3a3a37 !important; color: #e8e8e4 !important; }
     }
   </style>
 <% end %>

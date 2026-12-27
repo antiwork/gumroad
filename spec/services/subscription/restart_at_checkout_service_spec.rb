@@ -74,6 +74,21 @@ describe Subscription::RestartAtCheckoutService do
         ).perform
       end
 
+      it "passes the buyer's current country only when checkout applied a purchasing power parity discount" do
+        passed = []
+        allow(Subscription::UpdaterService).to receive(:new) do |params:, **|
+          passed << params[:purchasing_power_parity_country]
+          instance_double(Subscription::UpdaterService, perform: { success: true })
+        end
+
+        [true, false].each do |discounted|
+          purchase = base_params[:purchase].merge(ip_country: "Indonesia", is_purchasing_power_parity_discounted: discounted)
+          described_class.new(subscription:, product:, params: base_params.merge(purchase:), buyer:).perform
+        end
+
+        expect(passed).to eq(["Indonesia", nil])
+      end
+
       it "passes the manage cookie check to UpdaterService" do
         updater_service = instance_double(Subscription::UpdaterService, perform: { success: true })
         expect(Subscription::UpdaterService).to receive(:new)

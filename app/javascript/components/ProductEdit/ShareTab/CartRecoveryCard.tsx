@@ -12,10 +12,11 @@ import { Details, DetailsToggle } from "$app/components/ui/Details";
 import { LinkButton } from "$app/components/ui/LinkButton";
 import { Switch } from "$app/components/ui/Switch";
 
-// The email stylesheet carries no media queries (see layouts/mailers/_head.html.erb), and this pane
-// is narrower than a mail client, so the page padding around the card is dropped here. The card
-// padding repeats that file's phone value; the shell below repeats layouts/email.html.erb.
-const previewStyles = ".email { padding: 0; } .email .main { padding: 24px 20px; }";
+// The email stylesheet carries no media queries, so on its own it is the phone's layout: a white area
+// as wide as the screen. The pane is a box on a page, so the message gets the desktop card's border
+// and corners back (see layouts/mailers/_head.html.erb), with less padding because the pane is
+// narrow. The shell below repeats layouts/email.html.erb.
+const previewStyles = ".email .main { padding: 24px 20px; border: 1px solid #e4e4df; border-radius: 16px; }";
 
 const EmailPreview = ({ message }: { message: string }) => {
   const [height, setHeight] = React.useState(320);

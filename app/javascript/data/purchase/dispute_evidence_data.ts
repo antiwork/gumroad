@@ -31,6 +31,16 @@ export const reasonForWinningOptions = {
 };
 export type ReasonForWinningOption = keyof typeof reasonForWinningOptions;
 
+// A PayPal buyer may have paid without a card, so these name the buyer.
+export const paypalReasonForWinningOptions: Record<ReasonForWinningOption, string> = {
+  ...reasonForWinningOptions,
+  cardholder_withdrew_dispute: "The buyer withdrew the dispute",
+  cardholder_refunded: "The buyer was refunded",
+  cardholder_received_credit: "The buyer received a credit or voucher",
+  cardholder_received_product: "The buyer received the product or service",
+  purchase_made_by_cardholder: "The purchase was made by the owner of the PayPal account",
+};
+
 export const disputeReasons = {
   credit_not_processed: {
     message: "The cardholder claims you have not yet refunded their return or cancellation.",

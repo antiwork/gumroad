@@ -71,7 +71,7 @@ class Api::V2::ProductSectionsWriter
     # editor's save take them, so the two cannot deadlock. The profile lock serializes this with the
     # other section json_data writers.
     with_seller_then_product_lock do
-      @seller.with_profile_sections_lock do
+      @seller.with_profile_sections_lock(lock_wait_timeout_seconds: Link::PROFILE_SECTIONS_LOCK_WAIT_TIMEOUT_SECONDS) do
         # The ownership and staleness checks run under the product lock so a concurrent writer cannot
         # add, remove or steal a section between the check and the destroy below. The dashboard's
         # section editor can still add or delete a section row without it: one added after this
@@ -127,6 +127,9 @@ class Api::V2::ProductSectionsWriter
     Result.new
   rescue ActiveRecord::RecordInvalid => e
     failure(e.record.errors.full_messages.to_sentence.presence || "The sections could not be saved.")
+  rescue User::ProfileSectionsLockTimeout => e
+    ErrorNotifier.notify(e, product_id: @product.id, seller_id: @seller.id)
+    failure(User::PROFILE_SECTIONS_BUSY_MESSAGE)
   end
 
   private
