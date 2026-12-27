@@ -86,12 +86,12 @@ class Purchase::FinalizeConfirmedChargeService < Purchase::BaseService
       processor_charge.try(:currency).to_s.casecmp?(expected_currency) && processor_charge.try(:amount_cents) == expected_cents
     end
 
-    # #build_flow_of_funds_from_combined_charge splits the capture across every purchase on the
-    # charge by these totals. When they add up to what was charged, each purchase books only its
+    # #build_flow_of_funds_from_combined_charge splits the capture across every charged purchase on
+    # the charge by these totals. When they add up to what was charged, each purchase books only its
     # own share, so reviving one cannot book more than was captured, whatever its peers' states.
     def charge_split_matches_capture?
       charge = purchase.charge
-      charge.purchases.sum(&:total_transaction_cents) == charge.amount_cents
+      charge.charged_purchases.sum(&:total_transaction_cents) == charge.amount_cents
     end
 
     def restore_failed_purchase_after_late_success!

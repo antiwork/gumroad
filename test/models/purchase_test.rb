@@ -6070,6 +6070,43 @@ class PurchaseTest < ActiveSupport::TestCase
     assert_equal 112_51, flows.sum { |flow| flow.merchant_account_net_amount.cents }
   end
 
+  %i[is_free_trial_purchase is_preorder_authorization].each do |uncharged_flag|
+    test "#build_flow_of_funds_from_combined_charge gives the whole charge to the charged purchases when the cart also holds a purchase with #{uncharged_flag}" do
+      charge = create_charge(amount_cents: 575_00, gumroad_amount_cents: 74_98)
+
+      uncharged = create_purchase(total_transaction_cents: 90_00)
+      uncharged.update!(fee_cents: 9_00)
+      uncharged.update_columns(purchase_state: "not_charged", flags: uncharged.flags | Purchase.flag_mapping["flags"][uncharged_flag])
+      charged = create_purchase(total_transaction_cents: 575_00)
+      charged.update!(fee_cents: 74_98)
+
+      charge.purchases << uncharged
+      charge.purchases << charged
+
+      combined_flow_of_funds = FlowOfFunds.new(
+        issued_amount: FlowOfFunds::Amount.new(currency: Currency::USD, cents: 575_00),
+        settled_amount: FlowOfFunds::Amount.new(currency: Currency::USD, cents: 575_00),
+        gumroad_amount: FlowOfFunds::Amount.new(currency: Currency::USD, cents: 74_98),
+        merchant_account_gross_amount: FlowOfFunds::Amount.new(currency: Currency::USD, cents: 500_02),
+        merchant_account_net_amount: FlowOfFunds::Amount.new(currency: Currency::USD, cents: 500_02)
+      )
+
+      amounts = ->(flow) { [flow.issued_amount, flow.settled_amount, flow.gumroad_amount, flow.merchant_account_gross_amount, flow.merchant_account_net_amount].map(&:cents) }
+      assert_equal [575_00, 575_00, 74_98, 500_02, 500_02], amounts.call(charged.build_flow_of_funds_from_combined_charge(combined_flow_of_funds))
+      assert_equal [0, 0, 0, 0, 0], amounts.call(uncharged.build_flow_of_funds_from_combined_charge(combined_flow_of_funds))
+    end
+  end
+
+  test "#build_flow_of_funds_from_combined_charge raises for a purchase of another charge" do
+    purchase = create_purchase
+    charge = create_charge
+    purchase.stubs(:charge).returns(charge)
+
+    assert_raises(ArgumentError) do
+      purchase.build_flow_of_funds_from_combined_charge(FlowOfFunds.build_simple_flow_of_funds(Currency::USD, 1_00))
+    end
+  end
+
   # ---- #mandate_options_for_stripe ------------------------------------------
 
   test "#mandate_options_for_stripe returns nil for PayPal and Braintree purchases" do

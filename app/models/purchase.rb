@@ -4738,9 +4738,13 @@ class Purchase < ApplicationRecord
     # and #pending_buyer_presentment_settlement? both read it that way) instead of raising mid-split.
     return if combined_flow_of_funds.nil?
 
-    charge_purchases = charge.purchases.to_a.sort_by(&:id)
+    raise ArgumentError, "Purchase #{id} is not part of charge #{charge&.id}" unless charge.purchases.exists?(id:)
+
+    # The charge can also hold purchases that were not charged (free trials, preorder
+    # authorizations). Its amount excludes them, so weighing them would make the weights add up to
+    # more than the total and take cents from the charged purchases. They get a share of 0.
+    charge_purchases = charge.charged_purchases.sort_by(&:id)
     purchase_index = charge_purchases.index { |purchase| purchase.id == id }
-    raise ArgumentError, "Purchase #{id} is not part of charge #{charge&.id}" if purchase_index.nil?
 
     # The "portion" ratios use total_transaction_cents (whole charge), the
     # gumroad amount, and the seller (complement) amount respectively. Each
@@ -4765,6 +4769,8 @@ class Purchase < ApplicationRecord
     seller_weights = charge_purchases.map { |purchase| purchase.total_transaction_cents - purchase.total_transaction_amount_for_gumroad_cents }
 
     share = lambda do |total_cents, weights, weight_total|
+      next 0 if purchase_index.nil?
+
       Charge.allocate_by_largest_remainder(total_cents, weights, weight_total)[purchase_index]
     end
 

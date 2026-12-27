@@ -149,6 +149,21 @@ describe Purchase::FinalizeConfirmedChargeService, "late success after an earlie
       expect(ledger_cents(purchases)).to eq(charge.amount_cents)
     end
 
+    it "completes a failed purchase next to a free trial that the capture does not cover" do
+      _order, charge, (paid, free_trial) = build_cart(items: 2)
+      free_trial.update_columns(purchase_state: "not_charged", flags: free_trial.flags | Purchase.flag_mapping["flags"][:is_free_trial_purchase])
+      charge.update!(amount_cents: paid.total_transaction_cents,
+                     gumroad_amount_cents: paid.total_transaction_amount_for_gumroad_cents)
+      paid.update_columns(purchase_state: "failed")
+
+      deliver(charge, "payment_intent.succeeded")
+
+      expect(paid.reload).to be_successful
+      expect(ledger_cents([paid])).to eq(charge.amount_cents)
+      expect(free_trial.reload).to be_not_charged
+      expect(free_trial.balance_transactions).to be_empty
+    end
+
     # A charge whose capture excludes a failed purchase: booking it would split more than Stripe took.
     [[:first, "a sibling not finalized yet"], [:last, "an already booked sibling"]].each do |failed_position, sibling|
       it "leaves a failed purchase the capture does not cover failed, next to #{sibling}" do
