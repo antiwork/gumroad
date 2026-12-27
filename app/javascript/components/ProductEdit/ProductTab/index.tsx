@@ -71,6 +71,7 @@ export const ProductTab = () => {
     seller_refund_policy_enabled,
     cancellationDiscountsEnabled,
     priceCheckerEnabled,
+    descriptionImageGalleryEnabled,
     aiGenerated,
     customAttributeNameSuggestions,
     seller,
@@ -154,6 +155,7 @@ export const ProductTab = () => {
                   setImagesUploading={setImagesUploading}
                   publicFiles={product.public_files}
                   updatePublicFiles={(updater) => updateProduct((product) => updater(product.public_files))}
+                  imageGalleryEnabled={descriptionImageGalleryEnabled ?? false}
                 />
                 <CustomPermalinkInput
                   value={product.custom_permalink}

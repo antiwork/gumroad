@@ -83,6 +83,7 @@ type ProductPageProps = {
   ratings: RatingsWithPercentages;
   refund_policies: OtherRefundPolicy[];
   seller_refund_policy_enabled: boolean;
+  description_image_gallery_enabled?: boolean;
   seller_refund_policy: Pick<RefundPolicy, "title" | "fine_print">;
 };
 
@@ -125,6 +126,7 @@ export default function BundlesProductEdit() {
     ratings,
     refund_policies,
     seller_refund_policy_enabled,
+    description_image_gallery_enabled,
     seller_refund_policy,
   } = props;
 
@@ -330,6 +332,7 @@ export default function BundlesProductEdit() {
             setImagesUploading={setImagesUploading}
             publicFiles={publicFiles}
             updatePublicFiles={updatePublicFiles}
+            imageGalleryEnabled={description_image_gallery_enabled ?? false}
           />
           <CustomPermalinkInput
             value={form.data.custom_permalink}

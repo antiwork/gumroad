@@ -76,6 +76,40 @@
     }
   }
 
+  // Direct children are figures in stored HTML, and node view wrappers once Tiptap has mounted.
+  .image-gallery {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: spacer(2);
+    align-items: start;
+
+    figure:not(.tailwind-override) {
+      margin-bottom: 0;
+
+      a {
+        display: block;
+      }
+
+      img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1;
+        object-fit: cover;
+      }
+
+      .figcaption {
+        margin-top: spacer(1);
+        margin-bottom: spacer(2);
+        font-size: 0.875rem;
+        overflow-wrap: anywhere;
+      }
+    }
+
+    > figure > .figcaption:empty {
+      display: none;
+    }
+  }
+
   pre {
     border: $border;
     border-radius: border-radius(1);

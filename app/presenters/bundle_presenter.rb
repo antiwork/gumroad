@@ -27,6 +27,7 @@ class BundlePresenter
         title: bundle.user.refund_policy.title,
         fine_print: bundle.user.refund_policy.fine_print,
       },
+      **(Feature.active?(:description_image_gallery, bundle.user) ? { description_image_gallery_enabled: true } : {}),
     )
   end
 

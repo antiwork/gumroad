@@ -433,6 +433,7 @@ class ProductPresenter
       receipt_email_from: from_address_with_name(product.user.name, "noreply@#{CUSTOMERS_MAIL_DOMAIN}"),
       price_checker_enabled: Feature.active?(:price_checker, product.user),
       **(Feature.active?(:pdf_reader_controls, product.user) ? { pdf_reader_controls_enabled: true } : {}),
+      **(Feature.active?(:description_image_gallery, product.user) ? { description_image_gallery_enabled: true } : {}),
       web_build_player_enabled: product.build_player_enabled?,
       has_web_builds: product.build_player_enabled? && product.product_builds.exists?,
       custom_html_pages_enabled: Feature.active?(:custom_html_pages, product.user),
