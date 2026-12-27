@@ -170,6 +170,16 @@ describe ScheduleMembershipPriceUpdatesJob do
                 expect(pending_changes).to be_empty
               end
 
+              it "raises a lower price the member asked for, also when the job runs again" do
+                pick(new_price + 5_00)
+                own_change = create(:subscription_plan_change, subscription: enabled_subscription, tier: enabled_tier, recurrence: "monthly", perceived_price_cents: original_price - 50)
+
+                2.times { described_class.new.perform(enabled_tier.id) }
+
+                expect(pending_changes).to include(own_change)
+                expect(pending_changes.for_product_price_change.sole.perceived_price_cents).to eq new_price
+              end
+
               it "follows the minimum when the member picked the minimum" do
                 pick(original_price)
 

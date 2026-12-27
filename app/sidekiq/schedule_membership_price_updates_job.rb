@@ -27,15 +27,15 @@ class ScheduleMembershipPriceUpdatesJob
       selected_tier = plan_change.present? ? plan_change.tier : subscription.tier
       next if selected_tier.id != tier_id
 
-      selected_recurrence = plan_change.present? ? plan_change.recurrence : subscription.recurrence
-      keeps_plan = plan_change.nil? || (plan_change.for_product_price_change? && selected_tier == subscription.tier && selected_recurrence == subscription.recurrence)
-
       # There is no change to announce or keep when every remaining charge is made at the old price, or when a
-      # pay-what-you-want member picked more than the new minimum.
-      if (subscription.has_fixed_length? && subscription.remaining_charges_count <= charges_before) || (keeps_plan && picked_above_minimum?(original_purchase))
+      # pay-what-you-want member picked more than the new minimum and did not ask for another plan or price since.
+      if (subscription.has_fixed_length? && subscription.remaining_charges_count <= charges_before) ||
+        (picked_above_minimum?(original_purchase) && subscription.subscription_plan_changes.alive.not_for_product_price_change.none?)
         subscription.subscription_plan_changes.for_product_price_change.alive.each(&:mark_deleted!)
         next
       end
+
+      selected_recurrence = plan_change.present? ? plan_change.recurrence : subscription.recurrence
 
       existing_price = plan_change.present? ? plan_change.perceived_price_cents : price_cents_on(effective_on, subscription, original_purchase, discount_ended:)
       new_price = nil

@@ -1546,13 +1546,13 @@ const CartItemComponent = ({
             // A fixed-length membership whose duration is one recurrence period
             // charges exactly once, so "Yearly" would wrongly suggest renewals.
             <span className="text-sm">One-time payment</span>
-          ) : (
+          ) : discountEndsAfterFirstPayment ? (
             <>
-              <span className="text-sm">{recurrenceNames[item.recurrence]}</span>
-              {discountEndsAfterFirstPayment ? (
-                <span className="text-sm">{formatAmountPerRecurrence(item.recurrence, listedPrice)} after</span>
-              ) : null}
+              <span className="text-sm">First payment</span>
+              <span className="text-sm">{formatAmountPerRecurrence(item.recurrence, listedPrice)} after</span>
             </>
+          ) : (
+            <span className="text-sm">{recurrenceNames[item.recurrence]}</span>
           )
         ) : null}
       </CartItemEnd>

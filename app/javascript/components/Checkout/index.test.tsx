@@ -1759,10 +1759,12 @@ describe("Checkout renewal reminder notice", () => {
     const view = renderCheckout(buildState(), cart(1));
 
     expect(view.getByLabelText("Price").textContent).toBe("US$25");
+    expect(view.queryByText("First payment")).not.toBeNull();
     expect(view.queryByText("US$50 monthly after")).not.toBeNull();
     view.unmount();
 
     const unlimited = renderCheckout(buildState(), cart(null));
+    expect(unlimited.queryByText("Monthly")).not.toBeNull();
     expect(unlimited.queryByText(/after$/u)).toBeNull();
     unlimited.unmount();
 
