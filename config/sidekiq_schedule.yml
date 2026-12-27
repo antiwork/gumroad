@@ -312,6 +312,11 @@ auto_topup_negative_destination_balances:
   class: AutoTopUpNegativeDestinationBalancesJob
   queue: low
   description: Dry-run (flag-gated) top-up of the Stripe-side gap for negative destination balances; zeroing the internal ledger row stays a human decision
+recover_collected_negative_balances:
+  cron: "10 12 * * 1" # UTC 12:10 Monday, after the destination balance jobs above
+  class: RecoverCollectedNegativeBalancesJob
+  queue: low
+  description: Moves to Gumroad what Stripe collected from us for a seller's negative balance, once later sales are in their Stripe account; only reports while its flag is off
 alert_on_stalled_post_email_blasts:
   cron: "40 5,11,17,23 * * *" # every 6h — under daily scans, a blast requested in the 4h before the scan is below the stall threshold that day and past the 24h resume window the next, so it can never be auto-resumed
   class: AlertOnStalledPostEmailBlastsJob
