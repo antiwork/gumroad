@@ -764,7 +764,13 @@ const MembershipLengthSelector = ({
   return (
     <section>
       <h4 className="mb-2">Membership length</h4>
-      <Tabs variant="buttons" role="radiogroup" aria-label="Membership length">
+      <Tabs
+        variant="buttons"
+        role="radiogroup"
+        aria-label="Membership length"
+        // Side by side only where "automatically" fits on one line; the column is narrowest just above the lg breakpoint.
+        className="md:grid-flow-row md:grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))]"
+      >
         <Tab isSelected={!renews} asChild>
           <Button
             role="radio"

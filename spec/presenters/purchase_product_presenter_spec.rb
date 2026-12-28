@@ -52,6 +52,7 @@ describe PurchaseProductPresenter, :versioning do
             permalink: "test",
             preorder: nil,
             duration_in_months: nil,
+            membership_length_choice: nil,
             quantity_remaining: nil,
             ratings: {
               count: 1,
@@ -178,19 +179,29 @@ describe PurchaseProductPresenter, :versioning do
     end
 
     context "when the membership ends after a set number of months" do
-      let(:product) { travel_to(product_created_at) { create(:membership_product, user: seller, duration_in_months: 12) } }
+      let(:length_settings) { {} }
+      let(:product) { travel_to(product_created_at) { create(:membership_product, user: seller, duration_in_months: 12, **length_settings) } }
 
-      def duration_shown_for(subscription)
+      before { Feature.activate_user(:membership_length_choice, seller) }
+
+      def length_shown_for(charge_occurrence_count:)
+        subscription = create(:subscription, link: product, charge_occurrence_count:)
         purchase = create(:membership_purchase, link: product, subscription:)
-        described_class.new(purchase).product_props[:product][:duration_in_months]
+        described_class.new(purchase).product_props[:product].slice(:duration_in_months, :membership_length_choice)
       end
 
-      it "returns the duration for a membership that ends" do
-        expect(duration_shown_for(create(:subscription, link: product, charge_occurrence_count: 12))).to eq(12)
+      it "returns the duration unless this buyer's membership renews" do
+        expect(length_shown_for(charge_occurrence_count: 12)).to eq(duration_in_months: 12, membership_length_choice: nil)
+        expect(length_shown_for(charge_occurrence_count: nil)).to eq(duration_in_months: nil, membership_length_choice: nil)
       end
 
-      it "leaves out the duration for a membership the buyer chose to keep renewing" do
-        expect(duration_shown_for(create(:subscription, link: product, charge_occurrence_count: nil))).to be_nil
+      context "when the seller let the buyer choose" do
+        let(:length_settings) { { membership_length_choice_enabled: true, membership_renews_by_default: true } }
+
+        it "marks the option the buyer picked, not the one the seller preselects" do
+          expect(length_shown_for(charge_occurrence_count: 12)).to eq(duration_in_months: 12, membership_length_choice: { renews_by_default: false })
+          expect(length_shown_for(charge_occurrence_count: nil)).to eq(duration_in_months: 12, membership_length_choice: { renews_by_default: true })
+        end
       end
     end
 
@@ -225,6 +236,7 @@ describe PurchaseProductPresenter, :versioning do
             permalink: "test",
             preorder: nil,
             duration_in_months: nil,
+            membership_length_choice: nil,
             quantity_remaining: nil,
             ratings: {
               count: 1,
