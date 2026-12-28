@@ -70,10 +70,11 @@ class PurchaseRefundRequest < ApplicationRecord
     deadline.end_of_day
   end
 
-  def self.purchase_eligible?(purchase) = ineligibility(purchase).nil?
+  def self.purchase_eligible?(purchase) = buyer_ineligibility(purchase).nil?
 
-  # The buyer flow is still behind its flag. A product whose seller turned on the approval hold
-  # uses the flow anyway, because the hold routes support-issued refunds through a request.
+  # The buyer flow has been on for every seller since 2026-12-24; its flag stays as an off switch.
+  # A product whose seller turned on the approval hold uses the flow even with the flag off,
+  # because the hold routes support-issued refunds through a request.
   def self.flow_enabled?(purchase)
     Feature.active?(:buyer_refund_requests, purchase.seller) || seller_approval_required?(purchase)
   end
@@ -108,6 +109,12 @@ class PurchaseRefundRequest < ApplicationRecord
     return "outside_window" if max_days && purchase.created_at <= max_days.days.ago
 
     nil
+  end
+
+  # What stops the buyer from asking. Support's approval hold checks `ineligibility` instead, so it
+  # can still open a request for a seller who turned the receipt link off.
+  def self.buyer_ineligibility(purchase)
+    ineligibility(purchase) || ("seller_disabled" unless purchase.seller.takes_buyer_refund_requests?)
   end
 
   def self.refund_window_end(purchase)

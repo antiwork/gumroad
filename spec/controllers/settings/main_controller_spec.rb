@@ -422,6 +422,18 @@ describe Settings::MainController, type: :controller, inertia: true do
       expect(seller.reload.review_reminder_message).to be_nil
     end
 
+    it "turns buyer refund requests off and on, and leaves the choice alone when the form does not send it" do
+      put :update, params: { user: user_params.merge(disable_buyer_refund_requests: true) }
+      expect(flash[:notice]).to eq("Your account has been updated!")
+      expect(seller.reload.disable_buyer_refund_requests?).to be(true)
+
+      put :update, params: { user: user_params }
+      expect(seller.reload.disable_buyer_refund_requests?).to be(true)
+
+      put :update, params: { user: user_params.merge(disable_buyer_refund_requests: false) }
+      expect(seller.reload.disable_buyer_refund_requests?).to be(false)
+    end
+
     it "updates the show_nsfw_products flag correctly" do
       expect do
         put :update, params: { user: user_params.merge(show_nsfw_products: true) }
