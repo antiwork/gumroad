@@ -14,7 +14,7 @@ export const AccountButton = () => {
       accessibilityLabel="Settings"
       hitSlop={8}
       className={Platform.OS === "android" ? "mr-4" : undefined}
-      onPress={() => router.push("/settings")}
+      onPress={() => router.navigate("/settings")}
     >
       <Avatar name={user?.name} url={user?.profile_picture_url} />
     </TouchableOpacity>

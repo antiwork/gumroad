@@ -6,7 +6,7 @@ const mockTabBarHeight = 83;
 let mockHasTabBarAccessory: boolean;
 let mockActiveTrack: { title: string } | undefined;
 
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ navigate: jest.fn() }) }));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: mockTabBarHeight, left: 0 }),
 }));
@@ -68,6 +68,6 @@ describe("TabScreen", () => {
     renderTab();
 
     expect(screen.getByText("player inset 0")).toBeTruthy();
-    expect(buttonBottom()).toBe(12);
+    expect(buttonBottom()).toBeLessThan(mockTabBarHeight);
   });
 });

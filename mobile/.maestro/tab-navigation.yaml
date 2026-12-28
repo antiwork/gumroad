@@ -22,9 +22,9 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: ".*Mobile Test Product 1.*"
     timeout: 15000
-# Every tab except Search has the add button, so the button going away proves the tab changed
-- assertVisible: New product
 - tapOn: Search
+# The library list going away proves the tab changed
 - extendedWaitUntil:
-    notVisible: New product
+    notVisible: ".*Mobile Test Product 1.*"
     timeout: 15000
+- assertVisible: New product

@@ -4,6 +4,17 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
 const mockSearchBar = jest.fn();
 const mockFocus = jest.fn();
+const mockIsFocused = jest.fn();
+const mockTabListeners: Record<string, () => void> = {};
+const mockNavigation = {
+  isFocused: mockIsFocused,
+  getParent: () => ({
+    addListener: (event: string, listener: () => void) => {
+      mockTabListeners[event] = listener;
+      return jest.fn();
+    },
+  }),
+};
 
 jest.mock("expo-router", () => {
   const { useImperativeHandle } = jest.requireActual("react");
@@ -12,7 +23,7 @@ jest.mock("expo-router", () => {
     mockSearchBar(props);
     return null;
   };
-  return { Stack: { SearchBar } };
+  return { Stack: { SearchBar }, useNavigation: () => mockNavigation };
 });
 jest.mock("@/components/tab-screen", () => ({ TabScreen: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock("@/components/account-button", () => ({ AccountButton: () => null }));
@@ -27,6 +38,7 @@ const lastSearch = () => jest.mocked(SearchResults).mock.lastCall?.[0];
 beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
+  mockIsFocused.mockReturnValue(true);
 });
 afterEach(() => jest.useRealTimers());
 
@@ -63,6 +75,18 @@ describe("Search", () => {
 
     expect(searchBar().placeholder).toBe("Search sales");
     expect(mockFocus).toHaveBeenCalledTimes(2);
+  });
+
+  it("puts the cursor in the field on a second tap on the Search tab, not on the tap that opens it", () => {
+    render(<Search />);
+
+    mockIsFocused.mockReturnValue(false);
+    act(() => mockTabListeners.tabPress!());
+    expect(mockFocus).not.toHaveBeenCalled();
+
+    mockIsFocused.mockReturnValue(true);
+    act(() => mockTabListeners.tabPress!());
+    expect(mockFocus).toHaveBeenCalledTimes(1);
   });
 
   it("goes back to searching everything after Cancel", () => {

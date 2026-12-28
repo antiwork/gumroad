@@ -2,11 +2,12 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import { FlatList } from "react-native";
 
 const mockPush = jest.fn();
+const mockNavigate = jest.fn();
 const mockRefetch = jest.fn();
 const mockMutate = jest.fn();
 
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ push: mockPush }),
+  useRouter: () => ({ push: mockPush, navigate: mockNavigate }),
   useFocusEffect: jest.fn(),
   useIsFocused: () => true,
 }));
@@ -89,7 +90,7 @@ describe("Products", () => {
 
     fireEvent.press(screen.getByLabelText("New product"));
 
-    expect(mockPush).toHaveBeenCalledWith("/create-product");
+    expect(mockNavigate).toHaveBeenCalledWith("/create-product");
   });
 
   it("shows the getting-started empty state", () => {

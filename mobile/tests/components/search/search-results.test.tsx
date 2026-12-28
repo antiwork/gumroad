@@ -8,7 +8,6 @@ const mockSaleDetailModal = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/lib/auth-context", () => ({ useAuth: () => ({ isCreator: true }) }));
 jest.mock("@/components/styled", () => ({ StyledImage: () => null }));
-jest.mock("@/components/ui/segmented-control", () => ({ SegmentedControl: () => null }));
 jest.mock("@/components/search/use-search-results", () => ({ useSearchResults: jest.fn() }));
 jest.mock("@/components/dashboard/sale-detail-modal", () => ({
   SaleDetailModal: (props: { saleId: string | null }) => {

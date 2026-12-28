@@ -4,13 +4,24 @@ import { searchPlaceholder, type SearchScope, type SearchSectionId } from "@/com
 import { SearchSuggestions } from "@/components/search/search-suggestions";
 import { useDebouncedValue } from "@/components/search/use-debounced-value";
 import { TabScreen } from "@/components/tab-screen";
-import { useCallback, useRef, useState } from "react";
+import { useNavigation } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export default function Search() {
   const field = useRef<SearchFieldHandle>(null);
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SearchScope>("all");
   const query = useDebouncedValue(text.trim());
+  const navigation = useNavigation();
+
+  // A second tap on the Search tab goes to the field.
+  useEffect(
+    () =>
+      navigation.getParent()?.addListener("tabPress" as never, () => {
+        if (navigation.isFocused()) field.current?.focus();
+      }),
+    [navigation],
+  );
 
   const searchIn = (section: SearchSectionId) => {
     setScope(section);
@@ -23,7 +34,7 @@ export default function Search() {
   }, []);
 
   return (
-    <TabScreen showNewProductButton={false}>
+    <TabScreen>
       <SearchField
         ref={field}
         value={text}

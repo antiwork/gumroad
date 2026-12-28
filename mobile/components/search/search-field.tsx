@@ -25,6 +25,7 @@ interface SearchFieldProps {
 const HeaderSearchField = ({ ref, value, placeholder, onChangeText, onCancel }: SearchFieldProps) => {
   const searchBar = useRef<SearchBarCommands>(null);
   const focusRequestedAt = useRef(0);
+  const fill = useCSSVariable("--color-body-bg") as string;
   useImperativeHandle(ref, () => {
     const focus = () => {
       focusRequestedAt.current = Date.now();
@@ -46,7 +47,8 @@ const HeaderSearchField = ({ ref, value, placeholder, onChangeText, onCancel }: 
       placeholder={placeholder}
       autoCapitalize="none"
       hideWhenScrolling={false}
-      placement={isPad ? "stacked" : undefined}
+      placement="stacked"
+      barTintColor={fill}
       hideNavigationBar={!isPad}
       onChangeText={(event) => onChangeText(event.nativeEvent.text)}
       onCancelButtonPress={handleCancel}
@@ -61,7 +63,7 @@ const InlineSearchField = ({ ref, value, placeholder, onChangeText, onCancel }: 
   useImperativeHandle(ref, () => ({ focus: () => input.current?.focus() }), []);
 
   return (
-    <View className="flex-row items-center px-4 pb-2" style={{ paddingTop: insets.top + 8 }}>
+    <View className="flex-row items-center px-4 pb-1" style={{ paddingTop: insets.top + 4 }}>
       <AccountButton />
       <View className="h-12 flex-1 flex-row items-center gap-2 rounded-full bg-body-bg px-4">
         <LineIcon name="search" size={20} className="text-muted" />

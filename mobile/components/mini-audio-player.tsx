@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { Pressable, TouchableOpacity, View } from "react-native";
 import TrackPlayer, { State, useActiveTrack, usePlaybackState, useProgress } from "react-native-track-player";
 
-type MiniAudioPlayerPlacement = "docked" | "regular" | "inline";
+type MiniAudioPlayerPlacement = "docked" | "tab-bar";
 
 const MiniAudioPlayerBase = ({
   placement = "docked",
@@ -98,17 +98,17 @@ const MiniAudioPlayerBase = ({
             <SolidIcon name={isPlaying ? "pause" : "play"} size={30} className="text-foreground" />
           </TouchableOpacity>
 
-          {placement === "inline" ? null : (
-            <TouchableOpacity
-              onPress={handleSkipForward}
-              accessibilityRole="button"
-              accessibilityLabel="Skip forward 30 seconds"
-              hitSlop={8}
-              className="size-7 items-center justify-center rounded-full border-2 border-foreground"
-            >
-              <Text className="text-xs font-bold">+30</Text>
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            onPress={handleSkipForward}
+            accessibilityRole="button"
+            accessibilityLabel="Skip forward 30 seconds"
+            hitSlop={8}
+            className="size-7 items-center justify-center rounded-full border-2 border-foreground"
+          >
+            <Text allowFontScaling={false} className="text-xs font-bold">
+              +30
+            </Text>
+          </TouchableOpacity>
         </View>
       </View>
       <FullAudioPlayer visible={isFullPlayerVisible} onClose={() => setFullPlayerVisible(false)} />

@@ -3,15 +3,16 @@ import { SaleItem } from "@/components/dashboard/sale-item";
 import { LibraryItem } from "@/components/library/library-item";
 import { useOpenPurchase } from "@/components/library/use-open-purchase";
 import { ListLoading, ListLoadingMore, ListMessage, ListRetry } from "@/components/list-message";
+import { NEW_PRODUCT_BUTTON_CLEARANCE } from "@/components/new-product-button";
 import { ProductItem } from "@/components/products/product-item";
 import { useEditProduct } from "@/components/products/use-edit-product";
 import { type SearchScope, searchSectionsFor } from "@/components/search/search-sections";
 import { type SearchResult, useSearchResults } from "@/components/search/use-search-results";
 import { SectionHeader } from "@/components/section-header";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { UnderlineTabs } from "@/components/ui/underline-tabs";
 import { useAuth } from "@/lib/auth-context";
 import { useState } from "react";
-import { SectionList, View } from "react-native";
+import { SectionList } from "react-native";
 
 const resultKey = (result: SearchResult, index: number) => {
   if (result.kind === "product") return `product-${result.product.id}`;
@@ -69,22 +70,21 @@ export const SearchResults = ({
         }
         stickySectionHeadersEnabled={false}
         contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{ paddingBottom: NEW_PRODUCT_BUTTON_CLEARANCE }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         onEndReached={fetchNextPage}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
           searchableSections.length > 1 ? (
-            <View className="px-4 pt-2 pb-1">
-              <SegmentedControl<SearchScope>
-                options={[
-                  { label: "All", value: "all" },
-                  ...searchableSections.map(({ id, title }) => ({ label: title, value: id })),
-                ]}
-                value={scope}
-                onChange={onScopeChange}
-              />
-            </View>
+            <UnderlineTabs<SearchScope>
+              options={[
+                { label: "All", value: "all" },
+                ...searchableSections.map(({ id, title }) => ({ label: title, value: id })),
+              ]}
+              value={scope}
+              onChange={onScopeChange}
+            />
           ) : undefined
         }
         ListEmptyComponent={

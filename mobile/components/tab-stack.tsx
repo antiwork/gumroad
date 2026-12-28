@@ -1,6 +1,6 @@
 import { AccountButton } from "@/components/account-button";
 import { LineIcon, type LineIconName } from "@/components/icon";
-import { headerOptions, largeTitleHeaderOptions } from "@/lib/header-options";
+import { headerOptions } from "@/lib/header-options";
 import { Stack } from "expo-router";
 import { ComponentProps } from "react";
 import { Platform, TouchableOpacity } from "react-native";
@@ -13,15 +13,7 @@ export interface HeaderAction {
   onPress: () => void;
 }
 
-export const TabStack = ({
-  title,
-  largeTitle = true,
-  action,
-}: {
-  title: string;
-  largeTitle?: boolean;
-  action?: HeaderAction;
-}) => {
+export const TabStack = ({ title, action }: { title: string; action?: HeaderAction }) => {
   const background = useCSSVariable("--color-background") as string;
   const isAndroid = Platform.OS === "android";
 
@@ -29,7 +21,7 @@ export const TabStack = ({
     <Stack
       screenOptions={{
         ...headerOptions,
-        ...(largeTitle ? largeTitleHeaderOptions : {}),
+        headerTitleAlign: "center",
         headerStyle: isAndroid ? { backgroundColor: background } : undefined,
       }}
     >

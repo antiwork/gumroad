@@ -8,8 +8,8 @@ import { useSales } from "@/components/sales/use-sales";
 import { TabScreen } from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Text } from "@/components/ui/text";
+import { UnderlineTabs } from "@/components/ui/underline-tabs";
 import { useHasBeenOpened } from "@/components/use-has-been-opened";
 import { usePullToRefresh } from "@/components/use-pull-to-refresh";
 import { useAuth } from "@/lib/auth-context";
@@ -71,8 +71,9 @@ export default function Dashboard() {
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
           !hasBeenOpened || isAuthLoading || isCreator === false ? undefined : (
-            <View className="gap-5 px-4 pt-3 pb-3">
-              <View className="min-h-20 justify-center">
+            <>
+              <UnderlineTabs options={TIME_RANGES} value={totals.timeRange} onChange={totals.setTimeRange} />
+              <View className="min-h-28 justify-center px-4 pt-5 pb-3">
                 {totals.isLoading ? (
                   <LoadingSpinner size="small" />
                 ) : totals.isLoadingError ? (
@@ -91,8 +92,7 @@ export default function Dashboard() {
                   </>
                 )}
               </View>
-              <SegmentedControl options={TIME_RANGES} value={totals.timeRange} onChange={totals.setTimeRange} />
-            </View>
+            </>
           )
         }
         ListEmptyComponent={

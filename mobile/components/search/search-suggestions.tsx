@@ -1,4 +1,5 @@
 import { LineIcon } from "@/components/icon";
+import { NEW_PRODUCT_BUTTON_CLEARANCE } from "@/components/new-product-button";
 import { type SearchSectionId, searchSectionsFor } from "@/components/search/search-sections";
 import { Text } from "@/components/ui/text";
 import { useAuth } from "@/lib/auth-context";
@@ -10,6 +11,7 @@ export const SearchSuggestions = ({ onSelect }: { onSelect: (section: SearchSect
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={{ paddingBottom: NEW_PRODUCT_BUTTON_CLEARANCE }}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >

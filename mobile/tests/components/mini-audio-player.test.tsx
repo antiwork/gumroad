@@ -49,14 +49,11 @@ describe("MiniAudioPlayer", () => {
     expect(mockFullAudioPlayer).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true }));
   });
 
-  it("offers play and skip above the tab bar, and only play in the minimized tab bar", async () => {
-    render(<MiniAudioPlayer placement="regular" />);
+  it("offers play and skip inside the tab bar too", async () => {
+    render(<MiniAudioPlayer placement="tab-bar" />);
+
     expect(await screen.findByLabelText("Pause")).toBeTruthy();
     expect(screen.getByLabelText("Skip forward 30 seconds")).toBeTruthy();
-
-    screen.rerender(<MiniAudioPlayer placement="inline" />);
-    expect(screen.getByLabelText("Pause")).toBeTruthy();
-    expect(screen.queryByLabelText("Skip forward 30 seconds")).toBeNull();
   });
 
   it("extends below its controls into the system gesture area when asked", async () => {

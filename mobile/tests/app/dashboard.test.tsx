@@ -12,7 +12,6 @@ jest.mock("@/components/dashboard/use-sales-analytics", () => ({ useSalesAnalyti
 jest.mock("@/components/mini-audio-player", () => ({ MiniAudioPlayer: () => null }));
 jest.mock("@/components/sales/use-sales", () => ({ useSales: jest.fn() }));
 jest.mock("@/components/styled", () => ({ StyledImage: () => null }));
-jest.mock("@/components/ui/segmented-control", () => ({ SegmentedControl: () => null }));
 
 const sale = {
   id: "sale-1",
