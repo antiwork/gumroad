@@ -38,12 +38,24 @@ class PostResendApi
       if Rails.application.config.action_mailer.perform_deliveries != false && !Rails.env.test?
         Resend.api_key = GlobalConfig.get("RESEND_CREATORS_API_KEY")
         duration = Benchmark.realtime do
-          response = TransientDeliveryRetry.call(context: "PostResendApi post_id=#{@post.id}") do
-            if emails.size == 1
-              Resend::Emails.send(emails.first)
-            else
-              Resend::Batch.send(emails)
+          response = begin
+            TransientDeliveryRetry.call(context: "PostResendApi post_id=#{@post.id}") do
+              if emails.size == 1
+                Resend::Emails.send(emails.first)
+              else
+                Resend::Batch.send(emails)
+              end
             end
+          rescue Resend::Error::InvalidRequestError => e
+            # Resend rejects a bad payload (400/422, e.g. a From header over its 320-character
+            # limit) by raising instead of returning a non-success response. Report it as a
+            # rejected payload so callers such as Installment#send_preview_email show the
+            # seller an error instead of 500ing. The gem also raises this class for 401 and
+            # 404, which are account or routing failures and must stay visible, so only the
+            # payload rejections are converted.
+            raise unless [400, 422].include?(e.instance_variable_get(:@code))
+
+            raise ResendApiResponseError.new(e.message)
           end
           unless response.success?
             raise ResendApiResponseError.new(response.body)
