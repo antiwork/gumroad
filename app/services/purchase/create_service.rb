@@ -626,9 +626,11 @@ class Purchase::CreateService < Purchase::BaseService
       return if product.renews_after_duration?(params[:renews_after_duration]) == restart_renews
 
       if restart_renews
-        "You weren't charged. This restarts your earlier membership, which renews until you cancel. Choose that option to restart it."
+        "You weren't charged. Your earlier membership renews until you cancel. To restart it, choose \"Renews automatically\"."
       else
-        "You weren't charged. This restarts your earlier membership, which ends after a set number of payments. Choose that option to restart it."
+        months = product.duration_in_months
+        length = months == 1 ? "one month" : "#{months} months"
+        "You weren't charged. Your earlier membership has a fixed length. To restart it, choose \"Ends after #{length}\"."
       end
     end
 

@@ -5592,8 +5592,8 @@ describe Purchase::CreateService, :vcr do
         end
 
         [
-          [6, true, "You weren't charged. This restarts your earlier membership, which ends after a set number of payments. Choose that option to restart it."],
-          [nil, false, "You weren't charged. This restarts your earlier membership, which renews until you cancel. Choose that option to restart it."],
+          [6, true, 'You weren\'t charged. Your earlier membership has a fixed length. To restart it, choose "Ends after 6 months".'],
+          [nil, false, 'You weren\'t charged. Your earlier membership renews until you cancel. To restart it, choose "Renews automatically".'],
         ].each do |charge_occurrence_count, choice, message|
           it "refuses a restart when the buyer picked #{choice ? "renewing" : "ending"} and the earlier membership differs" do
             subscription.update!(charge_occurrence_count:)
