@@ -34,7 +34,7 @@
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/62469212c1e53608cf9ef35d/file-Hq8M9GB3iH.png" %></figure>
   <h3>Selecting the date range</h3>
   <p>By default, analytics shows data from the past month; however, it's often necessary to view sales data over a more extended period. From the date picker in the top right, you can access any range of data you'd like to view, going back to your first sale.</p>
-  <p>The date range applies to the sales chart, checkout funnel, referrers, and locations.</p>
+  <p>The date range applies to the sales chart, checkout funnel, returning customers, referrers, and locations.</p>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/64bf9636a9d61472afe09529/file-5EEqngjHHA.png" %></figure>
   <p>You can also toggle between daily and monthly views to get the best of both analytic worlds: the close-up and the big picture. When your selected date range is 7 days or less, an hourly view is available too, so you can follow how a launch performs hour by hour. If you widen the range past 7 days while in the hourly view, the chart switches back to daily automatically.</p>
   <h3>Sales chart</h3>
@@ -55,6 +55,15 @@
   <p>The funnel uses the date of the checkout visit. Suppose a buyer opens checkout at 23:55 UTC on Monday and buys ten minutes later. That purchase counts toward Monday.</p>
   <p>Your history starts with your first recorded checkout visit. We update counts daily. Today's and yesterday's counts can still change as purchases come in.</p>
   <p>Choose <strong>Download daily CSV</strong> to get counts by product and UTC date for the products and dates you selected.</p>
+  <h3 id="returning-customers">Returning customers</h3>
+  <p>Returning customers in <%= link_to "Analytics → Sales", sales_dashboard_path %> shows how many people buy from you more than once, and which products they come back after.</p>
+  <ul>
+    <li>A <strong>customer</strong> is one email address. Someone who buys with two addresses counts as two customers.</li>
+    <li>A customer <strong>comes back</strong> when they pay for another order on a later day in your time zone. Several products bought on the same day count as one visit.</li>
+    <li>Membership renewals, installment payments, free orders, and fully refunded orders don't count.</li>
+  </ul>
+  <p>The totals cover all your products for the dates you selected. A customer is returning if they had already bought from you on an earlier day, even before those dates.</p>
+  <p>The table covers the products you selected. For each one, it shows how many of its customers bought anything from you again within 30, 60, and 90 days. For example, if 50 people buy your first book and 10 of them buy another product within 30 days, the 30-day figure is 20%. Recent figures can still rise until 90 days have passed.</p>
   <h3 id="churn">Churn</h3>
   <p>If you sell <a href="82-membership-products">membership or subscription products</a>, the Churn tab helps you understand how many subscribers cancel over time. Go to <%= link_to "Analytics → Churn", churn_dashboard_path %> to access it.</p>
   <figure><%= image_tag(image_path("help_center/churn-dashboard.png"), alt: "Churn dashboard") %></figure>
