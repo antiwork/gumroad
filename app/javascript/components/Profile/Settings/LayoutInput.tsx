@@ -101,8 +101,7 @@ export const LayoutInput = ({
       })}
     </div>
     <FieldsetDescription>
-      Rearranges what is already on your profile. Your pages and sections stay as they are, so you can switch back any
-      time.
+      Changes how your profile looks, not what's on it. You can switch back any time.
     </FieldsetDescription>
   </Fieldset>
 );
