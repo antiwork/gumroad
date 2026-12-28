@@ -11,7 +11,7 @@ export const AccountButton = () => {
     <TouchableOpacity
       testID="settings-button"
       accessibilityRole="button"
-      accessibilityLabel="Settings"
+      accessibilityLabel="Account"
       hitSlop={8}
       className={Platform.OS === "android" ? "mr-4" : undefined}
       onPress={() => router.navigate("/settings")}

@@ -1,111 +1,97 @@
 import { Avatar } from "@/components/avatar";
 import { SettingsGroup } from "@/components/settings/settings-group";
 import { SettingsRow } from "@/components/settings/settings-row";
+import { SettingsScrollView } from "@/components/settings/settings-scroll-view";
+import { WebPageRow } from "@/components/settings/web-page-row";
 import { SwitchAccountSection } from "@/components/switch-account-section";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { Screen } from "@/components/ui/screen";
 import { Text } from "@/components/ui/text";
 import { useUser } from "@/components/use-user";
 import { useAuth } from "@/lib/auth-context";
 import { env } from "@/lib/env";
 import { safeOpenURL } from "@/lib/open-url";
+import { ACCOUNT_PAGE_GROUPS, isWebPageShown } from "@/lib/web-pages";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
-import { ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { View } from "react-native";
 
 const version = `Version ${Constants.expoConfig?.version ?? "unknown"} (${Application.nativeBuildVersion ?? "dev"})`;
 
 export default function Settings() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const { logout } = useAuth();
+  const { isCreator, logout } = useAuth();
   const { data: user, isLoading: isUserLoading } = useUser();
 
+  const groups = ACCOUNT_PAGE_GROUPS.map(({ title, pages }) => ({
+    title,
+    pages: pages.filter((id) => isWebPageShown(id, isCreator)),
+  }));
+
   return (
-    <Screen className="bg-body-bg dark:bg-background">
-      <ScrollView
-        testID="settings-scroll-view"
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24, gap: 24 }}
-      >
-        {user || isUserLoading ? (
-          <SettingsGroup>
-            <View className="min-h-22 flex-row items-center gap-4 p-4">
-              {user ? (
-                <>
-                  <Avatar name={user.name} url={user.profile_picture_url} className="size-14" />
-                  <View className="min-w-0 flex-1">
-                    <Text className="text-lg font-bold" numberOfLines={1}>
-                      {user.name}
-                    </Text>
-                    <Text className="text-muted" numberOfLines={1}>
-                      {user.email}
-                    </Text>
-                  </View>
-                </>
-              ) : (
-                <LoadingSpinner size="small" />
-              )}
-            </View>
-          </SettingsGroup>
-        ) : null}
-
+    <SettingsScrollView testID="settings-scroll-view">
+      {user || isUserLoading ? (
         <SettingsGroup>
-          <SettingsRow
-            icon="package"
-            label="Create a product"
-            opens="screen"
-            onPress={() => router.push("/create-product")}
-          />
-          <SettingsRow
-            icon="user-circle"
-            label="Edit profile"
-            opens="screen"
-            onPress={() => router.push("/settings/profile")}
-          />
-          <SettingsRow
-            icon="dollar-circle"
-            label="Payout settings"
-            opens="screen"
-            onPress={() => router.push("/settings/payments")}
-          />
+          <View className="min-h-22 flex-row items-center gap-4 p-4">
+            {user ? (
+              <>
+                <Avatar name={user.name} url={user.profile_picture_url} className="size-14" />
+                <View className="min-w-0 flex-1">
+                  <Text className="text-lg font-bold" numberOfLines={1}>
+                    {user.name}
+                  </Text>
+                  <Text className="text-muted" numberOfLines={1}>
+                    {user.email}
+                  </Text>
+                </View>
+              </>
+            ) : (
+              <LoadingSpinner size="small" />
+            )}
+          </View>
         </SettingsGroup>
+      ) : null}
 
-        <SwitchAccountSection />
+      <SettingsGroup>
+        <WebPageRow id="payouts" />
+        <SettingsRow icon="cog" label="Settings" opens="screen" onPress={() => router.push("/settings/preferences")} />
+      </SettingsGroup>
 
-        <SettingsGroup>
-          <SettingsRow
-            icon="plug-connect"
-            label="Connect Claude or ChatGPT"
-            opens="browser"
-            onPress={() => safeOpenURL(`${env.EXPO_PUBLIC_GUMROAD_URL}/mcp`)}
-          />
-          <SettingsRow
-            icon="message-bubble-dots"
-            label="Send feedback"
-            opens="browser"
-            onPress={() => safeOpenURL(`${env.EXPO_PUBLIC_GUMROAD_URL}/help?new_ticket=1`)}
-          />
-          <SettingsRow icon="arrow-out-right-square-half" label="Log out" onPress={() => void logout()} />
+      {groups.map(({ title, pages }) => (
+        <SettingsGroup key={title} title={title}>
+          {title === "Products" ? (
+            <SettingsRow
+              icon="plus"
+              label="Create a product"
+              opens="screen"
+              onPress={() => router.push("/create-product")}
+            />
+          ) : null}
+          {pages.map((id) => (
+            <WebPageRow key={id} id={id} />
+          ))}
         </SettingsGroup>
+      ))}
 
-        <SettingsGroup
-          title="Danger zone"
-          footnote="Deleting your account will delete all of your products and product files, as well as any credit card and payout information."
-        >
-          <SettingsRow
-            icon="trash"
-            label="Go to account deletion page"
-            opens="browser"
-            destructive
-            onPress={() => safeOpenURL(`${env.EXPO_PUBLIC_GUMROAD_URL}/settings/advanced`)}
-          />
-        </SettingsGroup>
+      <SwitchAccountSection />
 
-        <Text className="text-center text-sm text-muted">{version}</Text>
-      </ScrollView>
-    </Screen>
+      <SettingsGroup>
+        <SettingsRow
+          icon="plug-connect"
+          label="Connect Claude or ChatGPT"
+          opens="browser"
+          onPress={() => safeOpenURL(`${env.EXPO_PUBLIC_GUMROAD_URL}/mcp`)}
+        />
+        <SettingsRow
+          icon="message-bubble-dots"
+          label="Send feedback"
+          opens="browser"
+          onPress={() => safeOpenURL(`${env.EXPO_PUBLIC_GUMROAD_URL}/help?new_ticket=1`)}
+        />
+        <SettingsRow icon="arrow-out-right-square-half" label="Log out" onPress={() => void logout()} />
+      </SettingsGroup>
+
+      <Text className="text-center text-sm text-muted">{version}</Text>
+    </SettingsScrollView>
   );
 }

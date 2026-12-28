@@ -25,6 +25,8 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockRouterPush }),
 }));
 
+jest.mock("@/components/library/purchase-menu", () => ({ PurchaseMenu: () => null }));
+
 jest.mock("expo-file-system", () => ({
   File: { downloadFileAsync: jest.fn() },
   Paths: { cache: "/cache" },

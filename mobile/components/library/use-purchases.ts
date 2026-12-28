@@ -42,11 +42,12 @@ export interface Purchase {
   thumbnail_url: string | null;
   url_redirect_external_id?: string;
   url_redirect_token: string;
-  purchase_email: string;
+  purchase_email?: string;
   purchase_id?: string;
   is_archived?: boolean;
   content_updated_at?: string;
   purchased_at?: string;
+  subscription_data?: { id: string };
   file_data?: PostFile[];
   product_updates_data?: Post[];
 }
@@ -230,6 +231,22 @@ export const usePurchase = (url_redirect_external_id: string | undefined): Purch
   });
 
   return detailQuery.data?.product;
+};
+
+/** The purchase with its email and membership, which the product screen's own request leaves out. */
+export const useOwnedPurchase = (purchase: Purchase): Purchase => {
+  const { accessToken } = useAuth();
+  const { purchase_id: purchaseId, purchase_email: email } = purchase;
+  const { data } = useQuery({
+    queryKey: ["purchase-attributes", purchaseId],
+    queryFn: () =>
+      requestAPI<{ product: Purchase }>(
+        `mobile/purchases/purchase_attributes/${encodeURIComponent(assertDefined(purchaseId))}`,
+        { accessToken: assertDefined(accessToken) },
+      ),
+    enabled: !!accessToken && !!purchaseId && !email,
+  });
+  return email || !data ? purchase : { ...purchase, ...data.product };
 };
 
 const removePurchaseFromCache = (queryClient: ReturnType<typeof useQueryClient>, purchaseId: string) => {

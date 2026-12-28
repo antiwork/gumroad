@@ -46,6 +46,11 @@ const RootLayout = () => {
   const navigationTheme = useNavigationTheme();
   const settingsBackground = navigationTheme.dark ? background : bodyBg;
 
+  const settingsOptions = {
+    headerStyle: Platform.OS === "android" ? { backgroundColor: settingsBackground } : undefined,
+    contentStyle: { backgroundColor: settingsBackground },
+  };
+
   recordFocusedRoutePattern(useSegments());
 
   useEffect(() => {
@@ -91,16 +96,11 @@ const RootLayout = () => {
               <Stack.Screen name="(tabs)" options={{ title: "Back", headerShown: false, animation: "none" }} />
               <Stack.Screen name="purchase/[token]" options={{ title: "" }} />
               <Stack.Screen name="sales-export" options={{ title: "Export all sales" }} />
-              <Stack.Screen
-                name="settings/index"
-                options={{
-                  title: "Settings",
-                  headerStyle: Platform.OS === "android" ? { backgroundColor: settingsBackground } : undefined,
-                  contentStyle: { backgroundColor: settingsBackground },
-                }}
-              />
-              <Stack.Screen name="settings/profile" options={{ title: "Profile" }} />
-              <Stack.Screen name="settings/payments" options={{ title: "Payouts" }} />
+              <Stack.Screen name="settings/index" options={{ ...settingsOptions, title: "Account" }} />
+              <Stack.Screen name="settings/preferences" options={{ ...settingsOptions, title: "Settings" }} />
+              <Stack.Screen name="web/[page]" options={{ title: "" }} />
+              <Stack.Screen name="settings/profile" options={{ title: "Edit profile" }} />
+              <Stack.Screen name="settings/payments" options={{ title: "Payout settings" }} />
               <Stack.Screen
                 name="create-product"
                 options={{

@@ -1,4 +1,5 @@
 import { ContentPageNav, TocPage } from "@/components/content-page-nav";
+import { PurchaseMenu } from "@/components/library/purchase-menu";
 import { fetchPurchaseDetail, usePurchase } from "@/components/library/use-purchases";
 import { MiniAudioPlayer } from "@/components/mini-audio-player";
 import { PurchaseAudioFiles } from "@/components/purchase-audio-files";
@@ -329,6 +330,7 @@ export default function DownloadScreen() {
   return (
     <Screen>
       <Stack.Screen options={{ title: purchase?.name ?? "" }} />
+      {purchase ? <PurchaseMenu purchase={purchase} /> : null}
       <StyledWebView
         key={`${webViewKey}-${reloadCount}`}
         ref={webViewRef}

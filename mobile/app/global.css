@@ -15,6 +15,7 @@
   --color-accent-foreground: #000000;
   --color-destructive: #dc341e;
   --color-destructive-foreground: #ffffff;
+  --text-color-destructive: #dc341e;
   --color-info: #90a8ed;
   --color-info-foreground: #000000;
   --color-border: #000000;
@@ -48,6 +49,7 @@
       --color-accent-foreground: #000000;
       --color-destructive: #dc341e;
       --color-destructive-foreground: #ffffff;
+      --text-color-destructive: #dc341e;
       --color-info: #90a8ed;
       --color-info-foreground: #000000;
       --color-border: #000000;
@@ -72,11 +74,12 @@
       --color-foreground: #dedede;
       --color-primary: #dedede;
       --color-primary-foreground: #000000;
-      --color-muted: #797979;
+      --color-muted: #9d9d98;
       --color-accent: #ff90e8;
       --color-accent-foreground: #000000;
       --color-destructive: #dc341e;
       --color-destructive-foreground: #ffffff;
+      --text-color-destructive: #ff6b57;
       --color-info: #90a8ed;
       --color-info-foreground: #000000;
       --color-border: #555555;

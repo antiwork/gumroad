@@ -15,6 +15,7 @@ import { shareFile } from "@/lib/share";
 import { useCallback, useState } from "react";
 import { Alert, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useCSSVariable } from "uniwind";
 import type { WebViewHttpErrorEvent } from "react-native-webview/lib/WebViewTypes";
 
 const gumroadOrigin = new URL(env.EXPO_PUBLIC_GUMROAD_URL).origin;
@@ -37,6 +38,21 @@ const isGumroadUrl = (url: string) => {
 const SALES_CSV_FILE_NAME = "sales.csv";
 const HTML_TAG_OPEN_BYTE = "<".charCodeAt(0);
 const LARGE_EXPORT_MESSAGE = "Large exports arrive by email.";
+
+// iOS draws the CSV as a table of tiny black text, unreadable on a dark background: give it the color
+// of the app and a size that can be read and scrolled sideways. The document refuses new style tags,
+// so the rules go into the one it has. A page of gumroad.com is left as it is.
+// Android draws nothing and runs no script, so `showsPage` stays false and the note stays.
+const pageScript = (color: string) => `
+  if (document.body.firstElementChild?.tagName === "TABLE") {
+    const sheet = document.styleSheets[0];
+    sheet?.insertRule("body, td { color: ${color}; font-family: -apple-system; font-size: 14px; }", sheet.cssRules.length);
+    sheet?.insertRule("td { border-color: rgba(128, 128, 128, 0.35); padding: 10px 12px; }", sheet.cssRules.length);
+    document.querySelector('meta[name="viewport"]')?.setAttribute("content", "width=device-width, initial-scale=1");
+  }
+  window.ReactNativeWebView.postMessage("page");
+  true;
+`;
 
 const readFirstByte = async (file: File) => {
   const handle = file.open();
@@ -83,6 +99,8 @@ const downloadSalesExportFile = async (url: string) => {
 export default function SalesExportScreen() {
   const { bottom } = useSafeAreaInsets();
   const [isDownloading, setIsDownloading] = useState(false);
+  const foreground = useCSSVariable("--color-foreground");
+  const [showsPage, setShowsPage] = useState(false);
   const {
     accessToken,
     handleAuthenticationHttpError,
@@ -138,10 +156,19 @@ export default function SalesExportScreen() {
   return (
     <Screen>
       <Stack.Screen options={{ title: "Export all sales" }} />
+      {!showsPage && (
+        <View className="absolute inset-0 items-center justify-center gap-2 px-8">
+          <Text className="text-center text-lg text-foreground">All your sales in one file</Text>
+          <Text className="text-center text-muted">Download the CSV to save it or open it in another app.</Text>
+        </View>
+      )}
       <StyledWebView
         key={webViewKey}
         source={{ uri: url }}
         className="flex-1 bg-transparent"
+        containerStyle={showsPage ? undefined : { opacity: 0 }}
+        injectedJavaScript={pageScript(String(foreground))}
+        onMessage={() => setShowsPage(true)}
         webviewDebuggingEnabled
         incognito
         pullToRefreshEnabled

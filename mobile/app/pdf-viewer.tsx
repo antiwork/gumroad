@@ -356,5 +356,7 @@ const styles = StyleSheet.create({
   pdf: {
     // Fills Screen's rail-inset content box; window dimensions would run under the rail.
     flex: 1,
+    // The viewer is light gray by default, which glares around the page in dark mode.
+    backgroundColor: "transparent",
   },
 });

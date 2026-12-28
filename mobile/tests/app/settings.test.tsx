@@ -9,6 +9,7 @@ const mockLogout = jest.fn();
 const mockSwitchAccount = jest.fn();
 const mockSafeOpenURL = jest.fn();
 const mockUseUser = jest.fn();
+let mockIsCreator: boolean | null = true;
 
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, back: mockBack }),
@@ -42,6 +43,7 @@ jest.mock("@/lib/auth-context", () => ({
       ...mockBrandAccounts,
     ],
     activeAccountId: "member",
+    isCreator: mockIsCreator,
     isSwitchingAccount: false,
     switchAccount: mockSwitchAccount,
     logout: mockLogout,
@@ -49,10 +51,15 @@ jest.mock("@/lib/auth-context", () => ({
 }));
 
 import Settings from "@/app/settings";
+import type { WebPageId } from "@/lib/web-pages";
+import type { Href } from "expo-router";
+
+const webPageHref = (page: WebPageId): Href => ({ pathname: "/web/[page]", params: { page } });
 
 describe("Settings", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockIsCreator = true;
     mockUseUser.mockReturnValue({ data: { name: "Member", email: "member@example.com" }, isLoading: false });
   });
 
@@ -64,7 +71,7 @@ describe("Settings", () => {
     expect(scrollView.getByText("Send feedback")).toBeTruthy();
     expect(scrollView.getByTestId("switch-account-brand-0")).toBeTruthy();
     expect(scrollView.getByTestId(`switch-account-brand-${BRAND_ACCOUNT_COUNT - 1}`)).toBeTruthy();
-    expect(scrollView.getByText("Danger zone")).toBeTruthy();
+    expect(scrollView.getByText("Log out")).toBeTruthy();
   });
 
   it("does not navigate again after an account switch, which already resets the screens", async () => {
@@ -79,10 +86,13 @@ describe("Settings", () => {
     expect(mockBack).not.toHaveBeenCalled();
   });
 
-  it.each([
+  it.each<[string, Href]>([
     ["Create a product", "/create-product"],
-    ["Edit profile", "/settings/profile"],
-    ["Payout settings", "/settings/payments"],
+    ["Settings", "/settings/preferences"],
+    ["Payouts", webPageHref("payouts")],
+    ["Workflows", webPageHref("workflows")],
+    ["Discounts", webPageHref("discounts")],
+    ["Wishlists", webPageHref("wishlists")],
   ])("opens %s inside the app", (label, route) => {
     render(<Settings />);
 
@@ -94,7 +104,6 @@ describe("Settings", () => {
   it.each([
     ["Connect Claude or ChatGPT", "https://example.com/mcp"],
     ["Send feedback", "https://example.com/help?new_ticket=1"],
-    ["Go to account deletion page", "https://example.com/settings/advanced"],
   ])("opens %s in the browser", (label, url) => {
     render(<Settings />);
 
@@ -109,8 +118,20 @@ describe("Settings", () => {
     render(<Settings />);
 
     expect(screen.queryByText("member@example.com")).toBeNull();
-    expect(screen.getByText("Payout settings")).toBeTruthy();
+    expect(screen.getByText("Payouts")).toBeTruthy();
     expect(screen.getByText("Log out")).toBeTruthy();
+  });
+
+  it("shows a buyer only what a buyer can use", () => {
+    mockIsCreator = false;
+
+    render(<Settings />);
+
+    expect(screen.queryByText("Workflows")).toBeNull();
+    expect(screen.queryByText("Discounts")).toBeNull();
+    expect(screen.getByText("Wishlists")).toBeTruthy();
+    expect(screen.getByText("Reviews")).toBeTruthy();
+    expect(screen.getByText("Settings")).toBeTruthy();
   });
 
   it("logs out", () => {

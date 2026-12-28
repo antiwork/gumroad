@@ -88,12 +88,15 @@
     }
   }
 
-  body:not(.mac) *::-webkit-scrollbar {
-    @apply w-3 bg-active-bg;
-  }
+  /* Touch screens keep the thin scrollbar of the system, which fades out and takes no space. */
+  @media not (pointer: coarse) {
+    body:not(.mac) *::-webkit-scrollbar {
+      @apply w-3 bg-active-bg;
+    }
 
-  body:not(.mac) *::-webkit-scrollbar-thumb {
-    @apply rounded-lg bg-muted;
+    body:not(.mac) *::-webkit-scrollbar-thumb {
+      @apply rounded-lg bg-muted;
+    }
   }
 }
 
