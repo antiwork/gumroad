@@ -164,6 +164,7 @@ class LinkPolicy < ApplicationPolicy
         :customizable_price,
         :apply_price_changes_to_existing_memberships,
         :closed_to_new_purchases,
+        :is_printed_edition,
         :subscription_price_change_effective_date,
         :subscription_price_change_message,
         recurrence_price_values: BasePrice::Recurrence::PERMITTED_PARAMS,

@@ -357,6 +357,7 @@ class Subscription < ApplicationRecord
     # not a location signal sanctions screening may act on.
     purchase.ip_location_inherited = override_params[:ip_address].blank?
     purchase.variant_attributes = original_purchase.variant_attributes
+    purchase.is_printed_edition_purchase = original_purchase.is_printed_edition_purchase?
     unless authenticated_offer_code_buyer.equal?(AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED)
       purchase.authenticated_offer_code_buyer = authenticated_offer_code_buyer
     end

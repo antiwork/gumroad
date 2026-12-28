@@ -81,6 +81,7 @@ export const updateProfileSettings = async (
 ) => {
   const {
     profile_picture_blob_id,
+    banner_blob_id,
     tabs,
     sections,
     displayedPostIds,
@@ -105,6 +106,7 @@ export const updateProfileSettings = async (
     data: {
       user,
       profile_picture_blob_id,
+      banner_blob_id,
       ...(hasSellerProfileChanges ? { seller_profile: sellerProfile } : {}),
       // Omit pages/sections entirely when the caller didn't pass them, so a settings-only save
       // doesn't replace (and prune) the server's section list. When they are sent, profile_version

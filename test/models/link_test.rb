@@ -74,19 +74,19 @@ class LinkTest < ActiveSupport::TestCase
 
   # --- price_must_be_within_range validation ---------------------------------
 
-  test "allows products over $1000 for verified users" do
-    assert build_product(user: create_user(verified: true), price_cents: 100_100).valid?
+  test "allows products over $5,000 for unverified users" do
+    assert build_product(user: create_user, price_cents: 5_000_01).valid?
   end
 
   test "price is valid within acceptable bounds" do
     assert build_product(price_cents: 1_00).valid?
-    assert build_product(price_cents: 5000_00).valid?
+    assert build_product(price_cents: 999_999_99).valid?
   end
 
   test "price fails when too high" do
-    product = build_product(price_cents: 5000_01)
+    product = build_product(price_cents: 1_000_000_00)
     assert_not product.valid?
-    assert_includes product.errors.full_messages, "Sorry, we don't support pricing products above $5,000."
+    assert_includes product.errors.full_messages, "Sorry, we don't support pricing products above $999,999.99."
   end
 
   test "price fails when it exceeds the maximum storable value" do

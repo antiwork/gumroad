@@ -18,10 +18,10 @@
 module HelpCenter::ArticleText
   # Upper bound on the plain text RETURNED for one article. Applied when the text is handed out,
   # not when it is cached, so a term deep in a long article is still findable by search (see
-  # #search) even though a reader gets a capped excerpt. The longest articles are long because of
-  # embedded images, which we drop, so real prose lands well below this; the cap only guards
-  # against an unusually long article filling the agent's context.
-  MAX_LENGTH = 12_000
+  # #search). Every article is meant to fit (the longest is about 21,000 characters): an agent
+  # that gets a cut article answers as if Gumroad had not documented the rest. The cap only guards
+  # against a runaway article filling the agent's context.
+  MAX_LENGTH = 30_000
 
   # Elements whose text is noise (or enormous) once the page is reduced to prose.
   IGNORED_SELECTORS = "script, style, figure, img, svg, iframe, video, source"

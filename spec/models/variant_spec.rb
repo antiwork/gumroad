@@ -105,16 +105,16 @@ describe Variant do
       context "for a variant with live prices" do
         it "succeeds if prices are within acceptable bounds" do
           create(:variant_price, variant:, price_cents: 1_00)
-          create(:variant_price, variant:, price_cents: 5000_00)
+          create(:variant_price, variant:, price_cents: 999_999_99)
 
           expect(variant).to be_valid
         end
 
         it "fails if a price is too high" do
-          create(:variant_price, variant:, price_cents: 5000_01)
+          create(:variant_price, variant:, price_cents: 1_000_000_00)
 
           expect(variant).not_to be_valid
-          expect(variant.errors.full_messages).to include "Sorry, we don't support pricing products above $5,000."
+          expect(variant.errors.full_messages).to include "Sorry, we don't support pricing products above $999,999.99."
         end
 
         it "fails if a price is too low" do
@@ -129,6 +129,29 @@ describe Variant do
         it "succeeds" do
           create(:variant_price, variant:, price_cents: 98, deleted_at: Time.current)
           expect(variant).to be_valid
+        end
+      end
+
+      context "when the product is off sale and a stored variant price is above the $999,999.99 maximum" do
+        let(:product) { create(:product, price_cents: 9_900) }
+        let(:category) { create(:variant_category, link: product) }
+        let(:variant) { create(:variant, variant_category: category) }
+
+        before do
+          create(:variant_price, variant:, price_cents: 1_00)
+          product.unpublish!
+          VariantPrice.where(variant_id: variant.id).update_all(price_cents: 100_000_000)
+          variant.reload
+        end
+
+        it "lets the variant be saved" do
+          expect { variant.update!(name: "Renamed") }.not_to raise_error
+        end
+
+        it "still rejects writing a variant price above the maximum" do
+          expect do
+            variant.save_recurring_prices!({ "monthly" => { enabled: "true", price_cents: 100_000_001 } })
+          end.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
         end
       end
     end
@@ -864,7 +887,7 @@ describe Variant do
 
     context "with price that is too high" do
       it "raises an error" do
-        @recurrence_price_values[BasePrice::Recurrence::MONTHLY][:price] = "5000.01"
+        @recurrence_price_values[BasePrice::Recurrence::MONTHLY][:price] = "1000000"
 
         expect do
           @variant.save_recurring_prices!(@recurrence_price_values)

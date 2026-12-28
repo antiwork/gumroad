@@ -1562,6 +1562,39 @@ describe GdprDataErasureService do
       expect(installment.reload.deleted?).to eq(true)
     end
 
+    it "purges every image on the seller's profile" do
+      profile = create(:seller_profile, seller: user)
+      SellerProfile.reflect_on_all_attachments.each do |attachment|
+        profile.public_send(attachment.name).attach(
+          io: file_fixture("smilie.png").open,
+          filename: "#{attachment.name}.png",
+          content_type: "image/png",
+        )
+      end
+      blobs = ActiveStorage::Blob.where(id: ActiveStorage::Attachment.where(record: profile).select(:blob_id)).to_a
+      expect(blobs.size).to eq(SellerProfile.reflect_on_all_attachments.size)
+      expect(blobs).to be_present
+
+      described_class.new(user, performed_by: admin).perform!
+
+      expect(ActiveStorage::Attachment.where(record: profile)).to be_empty
+      expect(ActiveStorage::Blob.where(id: blobs.map(&:id))).to be_empty
+      expect(blobs.map { _1.service.exist?(_1.key) }).to all(be(false))
+    end
+
+    it "still purges the public media files when a profile image cannot be purged" do
+      profile = create(:seller_profile, seller: user)
+      profile.share_image.attach(io: file_fixture("smilie.png").open, filename: "share.png", content_type: "image/png")
+      public_file = PublicFile.new(seller: user, resource: user, display_name: "Logo")
+      public_file.file.attach(io: file_fixture("smilie.png").open, filename: "smilie.png", content_type: "image/png")
+      public_file.save!
+      allow_any_instance_of(ActiveStorage::Attached::One).to receive(:purge).and_raise("boom")
+
+      described_class.new(user, performed_by: admin).perform!
+
+      expect(public_file.reload).to be_deleted
+    end
+
     it "deletes the user's public media files and purges their blobs from public storage" do
       public_file = PublicFile.new(seller: user, resource: user, display_name: "Logo")
       public_file.file.attach(

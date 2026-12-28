@@ -28,6 +28,7 @@ class Settings::ProfilePolicy < ApplicationPolicy
     user_attributes = [:name, :bio, :custom_html, :product_page_storefront_enabled, :hide_follow_form]
     [
       :profile_picture_blob_id,
+      :banner_blob_id,
       :profile_version,
       :known_product_id_limit,
       {

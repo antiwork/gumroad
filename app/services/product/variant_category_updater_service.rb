@@ -131,6 +131,7 @@ class Product::VariantCategoryUpdaterService
       variant.description.present? ||
       variant.apply_price_changes_to_existing_memberships? ||
       variant.closed_to_new_purchases? ||
+      variant.is_printed_edition? ||
       variant.active_integrations.exists? ||
       (variant.respond_to?(:prices) && variant.prices.alive.where("price_cents > 0").exists?)
   end
@@ -235,7 +236,8 @@ class Product::VariantCategoryUpdaterService
                                         apply_price_changes_to_existing_memberships: !!option[:apply_price_changes_to_existing_memberships],
                                         subscription_price_change_effective_date: option[:subscription_price_change_effective_date],
                                         subscription_price_change_message: option[:subscription_price_change_message],
-                                        **closed_to_new_purchases_param(option))
+                                        **closed_to_new_purchases_param(option),
+                                        **printed_edition_param(option))
             rescue StaleVariantReferenceError
               # Raised only by the lookup inside `create_or_update_variant!`
               # (via `find_by_external_id!`), never by anything downstream —
@@ -423,6 +425,14 @@ class Product::VariantCategoryUpdaterService
 
       closed = ActiveModel::Type::Boolean.new.cast(option[:closed_to_new_purchases])
       closed.nil? ? {} : { closed_to_new_purchases: closed }
+    end
+
+    # Same rule as closing tiers: an omitted value leaves the stored bit alone.
+    def printed_edition_param(option)
+      printed = ActiveModel::Type::Boolean.new.cast(option[:is_printed_edition])
+      return {} if printed.nil? || !BaseVariant.printed_editions_allowed?(product)
+
+      { is_printed_edition: printed }
     end
 
     def closing_tiers_enabled?

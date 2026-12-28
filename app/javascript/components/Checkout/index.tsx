@@ -79,6 +79,7 @@ import {
   convertToUSD,
   hasFreeTrial,
   getDiscountedPrice,
+  itemRequiresShipping,
   type CartItem as CartItemProps,
   findCartItem,
 } from "./cartState";
@@ -529,7 +530,7 @@ export const Checkout = ({
           usingSavedCard: displayedUsingSavedCard,
           paymentMethod: state.paymentMethod,
           hasTip: computeTip(state) > 0,
-          hasShipping: cart.items.some((item) => item.product.require_shipping),
+          hasShipping: cart.items.some(itemRequiresShipping),
         });
   // The per-line bases the ORDER submits its tip from: Show.tsx hands computeTipsForLines each
   // line's `getDiscountedPrice(...)`, in the product's own minor units. Passing the same bases to

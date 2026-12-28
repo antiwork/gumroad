@@ -147,6 +147,8 @@ module ChargeProcessor
                                             processor_amount_cents: nil, processor_currency: nil,
                                             processor_gumroad_amount_cents: nil, stripe_fx_quote_id: nil,
                                             idempotency_key: nil, seller: nil)
+    ensure_within_maximum_charge!(chargeable, amount_cents)
+
     charge_processor = get_charge_processor(merchant_account.charge_processor_id)
     chargeable_for_charge_processor = chargeable.get_chargeable_for(merchant_account.charge_processor_id)
     charge_options = {
@@ -173,6 +175,19 @@ module ChargeProcessor
                                                       description,
                                                       **charge_options)
   end
+
+  # PayPal's maximum follows the buyer's PayPal account, so it holds for PayPal taken through
+  # Braintree too.
+  def self.ensure_within_maximum_charge!(chargeable, amount_cents)
+    return if amount_cents <= PaypalChargeProcessor::MAX_CHARGE_USD_CENTS
+
+    if chargeable.card_type == CardType::PAYPAL
+      raise ChargeProcessorCardError.new(PurchaseErrorCode::PRICE_TOO_HIGH, "PayPal payments are limited to $60,000. Please pay with a card instead.")
+    elsif amount_cents > StripeChargeProcessor::MAX_CHARGE_USD_CENTS
+      raise ChargeProcessorCardError.new(PurchaseErrorCode::PRICE_TOO_HIGH, "Sorry, we limit purchases to $999,999.99.")
+    end
+  end
+  private_class_method :ensure_within_maximum_charge!
 
   def self.confirm_payment_intent!(merchant_account, charge_intent_id)
     return unless StripeChargeProcessor.charge_processor_id == merchant_account.charge_processor_id

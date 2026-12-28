@@ -11,6 +11,7 @@ const settings = (overrides: Partial<ProfileSettingsForm> = {}): ProfileSettings
   name: "Seller",
   bio: "Original bio",
   profile_picture_blob_id: "avatar-1",
+  banner_blob_id: "banner-1",
   font: "ABC Favorit",
   background_color: "#ffffff",
   highlight_color: "#ff90e8",
@@ -46,6 +47,20 @@ describe("profile settings synchronization", () => {
     expect(rebaseProfileSettings(current, baseline, incoming)).toEqual({
       ...incoming,
       background_color: "#123456",
+    });
+  });
+
+  it("includes a removed banner among dirty settings", () => {
+    expect(changedProfileSettings(settings({ banner_blob_id: null }), settings())).toEqual({ banner_blob_id: null });
+  });
+
+  it("keeps a local banner while adopting a refreshed avatar", () => {
+    const current = settings({ banner_blob_id: "banner-2" });
+    const incoming = settings({ banner_blob_id: "banner-3", profile_picture_blob_id: "avatar-2" });
+
+    expect(rebaseProfileSettings(current, settings(), incoming)).toEqual({
+      ...incoming,
+      banner_blob_id: "banner-2",
     });
   });
 

@@ -2963,6 +2963,16 @@ describe Api::V2::LinksController do
         expect(response.parsed_body["product"]).to eq(@product.reload.as_json(api_scopes: ["edit_products"]))
       end
 
+      it "disables a product whose stored price is above the $999,999.99 maximum" do
+        Price.where(link_id: @product.id).update_all(price_cents: 100_000_000)
+        @product.reload
+
+        put @action, params: @params
+
+        expect(response.parsed_body["success"]).to be(true)
+        expect(@product.reload.purchase_disabled_at).to_not be(nil)
+      end
+
       context "when a variant category has no alive variants" do
         before do
           category = create(:variant_category, link: @product)
@@ -3139,6 +3149,26 @@ describe Api::V2::LinksController do
         delete @action, params: @params
         expect(@product.reload.deleted_at).to_not be(nil)
         expect(response.parsed_body["success"]).to be(true)
+      end
+
+      it "deletes a product whose stored price is above the $999,999.99 maximum" do
+        Price.where(link_id: @product.id).update_all(price_cents: 100_000_000)
+        @product.reload
+
+        delete @action, params: @params
+
+        expect(response.parsed_body["success"]).to be(true)
+        expect(@product.reload).to be_deleted
+      end
+
+      it "deletes an already deleted product whose stored price is above the $999,999.99 maximum" do
+        Price.where(link_id: @product.id).update_all(price_cents: 100_000_000)
+        @product.reload.delete!
+
+        delete @action, params: @params
+
+        expect(response.parsed_body["success"]).to be(true)
+        expect(@product.reload).to be_deleted
       end
 
       it "tells you if a product can't be found" do
