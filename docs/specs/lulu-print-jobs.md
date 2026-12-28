@@ -81,7 +81,7 @@ Lulu charges us the same for every copy, also for one that was sold with a disco
 ## Address and phone number
 
 - `street_address` is one field at checkout and has no limit of 60 characters. Split it at a space into two lines of 30. Checkout has to refuse one that does not fit, because after the sale it is too late.
-- Start with the US, Canada and the UK, the countries that physical products ship to (`physical_shipping_us_ca_uk_only`). A printed edition is not held to them yet. Checkout saves a state code for the US and Canada only, and these countries need no tax ID.
+- Start with the US, Canada and the UK, where Gumroad collects the tax on physical goods (`Product::Shipping::SUPPORTED_COUNTRY_CODES`). A printed edition can be sold to any country today, so checkout has to refuse the others for a book that Lulu prints. Checkout saves a state code for the US and Canada only, and none of the three needs a tax ID of the buyer.
 - Checkout asks for no phone number. Put ours in the profile of the Lulu account, or ask the buyer for one.
 
 ## Files
