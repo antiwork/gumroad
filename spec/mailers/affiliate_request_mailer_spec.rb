@@ -123,4 +123,44 @@ describe AffiliateRequestMailer do
       expect(described_class.notify_seller_of_new_request(affiliate_request.id).to).to eq([creator.email])
     end
   end
+
+  describe "a request to offer a product as an upsell" do
+    let(:requester) { create(:user, email: requester_email) }
+    let(:product) { create(:product, user: creator, name: "Poster pack") }
+    let(:affiliate_request) { create(:affiliate_request, seller: creator, requester:, email: requester_email, product:, affiliate_basis_points: 3000) }
+
+    it "shows the seller the product and the commission, and says what approving does" do
+      mail = described_class.notify_seller_of_new_request(affiliate_request.id)
+
+      expect(mail.subject).to eq("John Doe wants to offer Poster pack as an upsell")
+      body = mail.body.encoded.squish
+      expect(body).to include("<th>Product</th>", product.long_url, "<th>Commission</th> <td>30%</td>")
+      expect(body).to include("30% of each sale they refer")
+      expect(body).to include(approve_affiliate_request_url(affiliate_request), ignore_affiliate_request_url(affiliate_request), "Decline")
+      expect(body).not_to include("<blockquote>")
+    end
+
+    it "tells the requester that the upsell waits for the owner, and when it is declined" do
+      submission = described_class.notify_requester_of_request_submission(affiliate_request.id)
+      expect(submission.subject).to eq("We sent your request to #{creator.display_name}")
+      expect(submission.body.encoded).to include("an affiliate for Poster pack. Your upsell will appear at checkout once they approve.")
+      expect(described_class.notify_requester_of_ignored_request(affiliate_request.id).body.encoded).to include("offer Poster pack as an upsell")
+    end
+
+    it "sends the requester the commission and link of that product once approved" do
+      affiliate_request.approve!
+      mail = described_class.notify_requester_of_upsell_approval(affiliate_request.id)
+
+      expect(mail.to).to eq([requester_email])
+      expect(mail.subject).to eq("You can now offer Poster pack as an upsell")
+      expect(mail.body.encoded).to include("30% commission", creator.direct_affiliates.last.referral_url_for_product(product))
+    end
+
+    it "sends no approval when the affiliation has already ended" do
+      affiliate_request.approve!
+      creator.direct_affiliates.last.mark_deleted!
+
+      expect(described_class.notify_requester_of_upsell_approval(affiliate_request.id).to).to be_nil
+    end
+  end
 end

@@ -6,9 +6,12 @@ class SaveUpsellService
     { offer_code: [:amount_cents, :amount_percentage, :code], product_ids: [], upsell_variants: [:selected_variant_id, :offered_variant_id] }
   ].freeze
 
-  def initialize(seller:, params:, upsell: nil)
+  # `affiliate_request` asks another seller for permission to offer their product, given as
+  # { product_url:, commission_percentage: }. It takes the place of a product_id.
+  def initialize(seller:, params:, upsell: nil, affiliate_request: nil)
     @seller = seller
     @params = params
+    @cross_sell_request = RequestAffiliateCrossSellService.new(seller:, url: affiliate_request[:product_url], commission_percentage: affiliate_request[:commission_percentage]) if affiliate_request
     @existing_upsell = upsell
   end
 
@@ -20,10 +23,20 @@ class SaveUpsellService
       return upsell
     end
 
+    return upsell if cross_sell_request && !cross_sell_requestable?
+
     # On a persisted upsell, HABTM assignments and mark_deleted! write
     # immediately — before save runs the validations — so a failed save must
     # roll those writes back too.
     ActiveRecord::Base.transaction do
+      if cross_sell_request
+        cross_sell_request.request!
+        if cross_sell_request.error
+          upsell.errors.add(:base, cross_sell_request.error)
+          raise ActiveRecord::Rollback
+        end
+      end
+
       assign_upsell_attributes
 
       if existing_upsell
@@ -45,11 +58,22 @@ class SaveUpsellService
       end
     end
 
+    cross_sell_request&.approve_automatically if upsell.errors.empty?
+
     upsell
   end
 
   private
-    attr_reader :seller, :params, :existing_upsell, :upsell
+    attr_reader :seller, :params, :existing_upsell, :upsell, :cross_sell_request
+
+    def cross_sell_requestable?
+      if !ActiveModel::Type::Boolean.new.cast(upsell_params[:cross_sell])
+        upsell.errors.add(:base, "Another seller's product can only be offered in a cross-sell.")
+      elsif cross_sell_request.product.nil?
+        upsell.errors.add(:base, cross_sell_request.error)
+      end
+      upsell.errors.empty?
+    end
 
     def upsell_params
       @upsell_params ||= params.permit(*PERMITTED_PARAMS)
@@ -60,6 +84,8 @@ class SaveUpsellService
     end
 
     def find_product!
+      return cross_sell_request.product if cross_sell_request
+
       external_id = upsell_params[:product_id]
       # The seller keeps editing an upsell whose affiliation has since ended.
       return existing_upsell.product if existing_upsell && existing_upsell.product.external_id == external_id

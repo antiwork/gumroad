@@ -2151,7 +2151,7 @@ class User < ApplicationRecord
       return if pre_signup_affiliate_request_processed? || email.blank?
 
       AffiliateRequest.approved
-                      .where(email:)
+                      .where(email:, product_id: nil)
                       .each(&:make_requester_an_affiliate!)
 
       # Confirmation can commit a record that fails validation, so don't re-validate here.

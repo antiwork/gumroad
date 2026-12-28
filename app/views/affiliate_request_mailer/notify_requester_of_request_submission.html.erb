@@ -1,6 +1,10 @@
 <%= header_section(@subject) %>
 <div>
-  <p><%= @affiliate_request.seller.display_name %> is now reviewing your application and once they approve you, you will receive a confirmation email, along with some helpful tips to get started as an affiliate.</p>
+  <% if @affiliate_request.product %>
+    <p>We've asked <%= @affiliate_request.seller.display_name %> to make you an affiliate for <%= @affiliate_request.product.name %>. Your upsell will appear at checkout once they approve. We'll email you when they answer.</p>
+  <% else %>
+    <p><%= @affiliate_request.seller.display_name %> is now reviewing your application and once they approve you, you will receive a confirmation email, along with some helpful tips to get started as an affiliate.</p>
+  <% end %>
   <%= render("affiliate_request_mailer/request", affiliate_request: @affiliate_request) %>
 </div>
 

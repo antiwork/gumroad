@@ -451,4 +451,38 @@ describe Checkout::UpsellsController do
       expect(owner_code.reload).to be_alive
     end
   end
+
+  describe "GET affiliate_product" do
+    let(:owner) { create(:user, name: "Owner") }
+    let(:requested_product) { create(:product, user: owner, name: "Poster pack") }
+
+    it_behaves_like "authorize called for action", :get, :affiliate_product do
+      let(:policy_klass) { Checkout::UpsellPolicy }
+      let(:record) { Upsell }
+    end
+
+    it "returns the product at the URL with the terms to offer it" do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+
+      get :affiliate_product, params: { url: requested_product.long_url }
+      expect(response.parsed_body).to include("success" => true, "status" => "available", "commission_percentage" => nil)
+      expect(response.parsed_body["product"]).to include("id" => requested_product.external_id, "name" => "Poster pack", "affiliate_offer" => { "seller_name" => "Owner" })
+      expect(response.parsed_body["cart_item"]["product"]["id"]).to eq(requested_product.external_id)
+    end
+
+    it "returns the reason when there is no product to offer" do
+      get :affiliate_product, params: { url: requested_product.long_url }
+      expect(response.parsed_body["success"]).to be(false)
+      expect(response.parsed_body["error"]).to start_with("We couldn't find a product")
+    end
+
+    it "sends the request when the upsell is created" do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+
+      post :create, params: { name: "Together", text: "Add this", cross_sell: true, universal: true, affiliate_request: { product_url: requested_product.long_url, commission_percentage: 30 } }, as: :json
+      expect(response.parsed_body["success"]).to be(true)
+      expect(seller.upsells.last.product).to eq(requested_product)
+      expect(owner.affiliate_requests.last).to have_attributes(requester: seller, affiliate_basis_points: 3000)
+    end
+  end
 end

@@ -16,6 +16,10 @@ class Checkout::UpsellPolicy < ApplicationPolicy
     index?
   end
 
+  def affiliate_product?
+    create?
+  end
+
   def statistics?
     index?
   end

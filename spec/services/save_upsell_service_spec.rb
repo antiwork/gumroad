@@ -271,4 +271,63 @@ describe SaveUpsellService do
       expect { save }.to raise_error(ActiveRecord::RecordNotFound)
     end
   end
+
+  describe "requesting another seller's product" do
+    let(:owner) { create(:user, name: "Owner") }
+    let(:requested_product) { create(:product, user: owner, price_cents: 1000) }
+
+    before { Feature.activate_user(:affiliate_cross_sells, seller) }
+
+    def save(upsell: nil, affiliate_request: { product_url: requested_product.long_url, commission_percentage: 30 }, **overrides)
+      described_class.new(
+        seller:,
+        upsell:,
+        params: params(name: "Together", text: "Add this", cross_sell: true, product_ids: [product.external_id], **overrides),
+        affiliate_request:
+      ).perform
+    end
+
+    it "saves the upsell with a request, and offers it once the owner approves" do
+      upsell = save
+      expect(upsell.errors).to be_empty
+      expect(upsell.reload).to have_attributes(product: requested_product, affiliate_offer_status: "pending", offerable?: false)
+
+      owner.affiliate_requests.last.approve!
+      expect(Upsell.find(upsell.id)).to have_attributes(affiliate_offer_status: "active", offerable?: true)
+    end
+
+    it "offers the product at the URL, whatever product_id says" do
+      expect(save(product_id: create(:product, user: owner).external_id).product).to eq(requested_product)
+    end
+
+    it "sends no request when the upsell can't be saved" do
+      expect do
+        upsell = save(offer_code: { code: "nope" })
+        expect(upsell.errors.full_messages).to eq(["Enter a discount code that the product's owner created for this product."])
+      end.to not_change(AffiliateRequest, :count).and not_change(Upsell, :count)
+    end
+
+    it "saves nothing when the request can't be sent" do
+      expect do
+        upsell = save(affiliate_request: { product_url: requested_product.long_url, commission_percentage: 90 })
+        expect(upsell.errors.full_messages).to eq(["Enter a commission between 1% and 75%."])
+        expect(save(affiliate_request: { product_url: "https://example.org" }).errors).to be_present
+        expect(save(cross_sell: false).errors.full_messages).to eq(["Another seller's product can only be offered in a cross-sell."])
+      end.to not_change(AffiliateRequest, :count).and not_change(Upsell, :count)
+    end
+
+    it "moves an existing upsell to the requested product" do
+      upsell = save(affiliate_request: nil, product_id: other_product.external_id)
+
+      expect(save(upsell:).errors).to be_empty
+      expect(upsell.reload).to have_attributes(product: requested_product, affiliate_offer_status: "pending")
+    end
+
+    it "is live at once when the owner approves affiliates automatically at a published rate" do
+      Feature.activate_user(:auto_approve_affiliates, owner)
+      create(:self_service_affiliate_product, enabled: true, seller: owner, product: requested_product, affiliate_basis_points: 1500)
+
+      expect(Upsell.find(save.id)).to be_offerable
+    end
+  end
 end

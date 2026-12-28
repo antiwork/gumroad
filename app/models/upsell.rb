@@ -63,6 +63,17 @@ class Upsell < ApplicationRecord
     affiliate if affiliate&.eligible_for_purchase_credit?(product:)
   end
 
+  # "pending" and "declined" are the owner's answer to this seller's request to become an affiliate.
+  def affiliate_offer_status
+    return "active" if offerable?
+
+    case affiliate_request&.state
+    when "created" then "pending"
+    when "ignored" then "declined"
+    else "unavailable"
+    end
+  end
+
   # The offer code this seller made for the upsell. An affiliated product's code belongs to its
   # owner and sells outside this upsell too, so nothing here may edit or delete it.
   def owned_offer_code
@@ -122,7 +133,7 @@ class Upsell < ApplicationRecord
       end,
     }
     if offers_affiliated_product?
-      json[:affiliate_offer] = { active: offerable?, seller_name: product.user.display_name, discount_code: offer_code&.code }
+      json[:affiliate_offer] = { status: affiliate_offer_status, seller_name: product.user.display_name, discount_code: offer_code&.code }
     end
     json
   end
@@ -156,8 +167,14 @@ class Upsell < ApplicationRecord
       end
     end
 
+    def affiliate_request
+      return unless offers_affiliated_product? && cross_sell? && not_is_content_upsell?
+
+      AffiliateRequest.where(requester_id: seller_id, product_id:, seller_id: product.user_id).last
+    end
+
     def product_belongs_to_seller
-      return if offerable?
+      return if offerable? || affiliate_request&.created?
       # An affiliation can end at any time, and its upsell must still pause, edit and delete.
       return if persisted? && !product_id_changed? && !seller_id_changed? && !cross_sell_changed?
 

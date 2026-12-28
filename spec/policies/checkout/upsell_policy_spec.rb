@@ -45,7 +45,7 @@ describe Checkout::UpsellPolicy do
     end
   end
 
-  permissions :create? do
+  permissions :create?, :affiliate_product? do
     it "grants access to owner" do
       seller_context = SellerContext.new(user: seller, seller:)
       expect(subject).to permit(seller_context, Upsell)

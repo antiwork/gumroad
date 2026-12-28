@@ -28,6 +28,7 @@ describe Checkout::UpsellsPresenter do
         .to eq({
                  pages: ["discounts", "form", "upsells"],
                  pagination: nil,
+                 can_offer_other_sellers_products: false,
                  upsells: [
                    {
                      description: "This offer will only last for a few weeks.",

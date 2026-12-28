@@ -3,8 +3,10 @@ import cx from "classnames";
 import * as React from "react";
 
 import {
+  AffiliateProduct,
   createUpsell,
   deleteUpsell,
+  findAffiliateProduct,
   getCartItem,
   getPagedUpsells,
   getStatistics,
@@ -31,6 +33,7 @@ import { Layout, Page } from "$app/components/CheckoutDashboard/Layout";
 import { Dropdown } from "$app/components/Dropdown";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Modal } from "$app/components/Modal";
+import { NumberInput } from "$app/components/NumberInput";
 import { Pagination, PaginationProps } from "$app/components/Pagination";
 import { WithPreviewSidebar } from "$app/components/PreviewSidebar";
 import { applySelection } from "$app/components/Product/ConfigurationSelector";
@@ -46,6 +49,7 @@ import { Input } from "$app/components/ui/Input";
 import { InputGroup } from "$app/components/ui/InputGroup";
 import { Label } from "$app/components/ui/Label";
 import { PageHeader } from "$app/components/ui/PageHeader";
+import { Pill } from "$app/components/ui/Pill";
 import { Placeholder, PlaceholderImage } from "$app/components/ui/Placeholder";
 import { Radio } from "$app/components/ui/Radio";
 import { Sheet, SheetHeader } from "$app/components/ui/Sheet";
@@ -85,10 +89,16 @@ export type Upsell = {
     selected_variant: Variant;
     offered_variant: Variant;
   }[];
-  affiliate_offer?: { active: boolean; seller_name: string; discount_code: string | null };
+  affiliate_offer?: AffiliateOffer;
 };
 
-type Product = {
+type AffiliateOffer = {
+  status: "active" | "pending" | "declined" | "unavailable";
+  seller_name: string;
+  discount_code: string | null;
+};
+
+export type Product = {
   id: string;
   name: string;
   has_multiple_versions: boolean;
@@ -111,17 +121,43 @@ const formatProductOption = ({ id, name, affiliate_offer }: Pick<Product, "id" |
   label: affiliate_offer ? `${name} (by ${affiliate_offer.seller_name})` : name,
 });
 
-const getStatus = ({ paused, affiliate_offer }: Upsell) =>
-  paused ? "Paused" : affiliate_offer?.active === false ? "Unavailable" : "Live";
+const AFFILIATE_OFFER_STATUS_LABELS = {
+  active: "Live",
+  pending: "Waiting for approval",
+  declined: "Declined",
+  unavailable: "Unavailable",
+};
 
-const getUnavailableMessage = (sellerName: string) =>
-  `You can't offer this product by ${sellerName} as an affiliate right now, so this upsell won't appear at checkout.`;
+const getStatus = ({ paused, affiliate_offer }: Upsell) =>
+  paused ? "Paused" : AFFILIATE_OFFER_STATUS_LABELS[affiliate_offer?.status ?? "active"];
+
+const getAffiliateOfferMessage = ({ status, seller_name }: Pick<AffiliateOffer, "status" | "seller_name">) =>
+  ({
+    active: `${seller_name} makes the sale, and you earn your affiliate commission.`,
+    pending: `This upsell will appear at checkout once ${seller_name} approves your request.`,
+    declined: `${seller_name} declined your request, so this upsell won't appear at checkout.`,
+    unavailable: `You can't offer this product by ${seller_name} as an affiliate right now, so this upsell won't appear at checkout.`,
+  })[status];
+
+const getFoundProductMessage = ({ product, status, commission_percentage }: AffiliateProduct) => {
+  if (status === "affiliated") return `You're already an affiliate and earn a ${commission_percentage}% commission.`;
+  if (status === "pending")
+    return `You asked for a ${commission_percentage}% commission. ${getAffiliateOfferMessage({ status, seller_name: product.affiliate_offer.seller_name })}`;
+  return commission_percentage === null ? null : `The commission is ${commission_percentage}%.`;
+};
+
+const getSavedMessage = ({ affiliateRequest }: UpsellPayload, message: string) =>
+  affiliateRequest ? "Upsell saved. It will appear at checkout once the product's owner approves." : message;
+
+const MIN_COMMISSION_PERCENTAGE = 1;
+const MAX_COMMISSION_PERCENTAGE = 75;
 
 export type UpsellsPageProps = {
   pages: Page[];
   upsells: Upsell[];
   products: Product[];
   pagination: PaginationProps;
+  can_offer_other_sellers_products: boolean;
 };
 
 const UpsellsPage = (props: UpsellsPageProps) => {
@@ -195,7 +231,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setState(await createUpsell(upsellPayload));
       setView("list");
       setSelectedUpsellId(null);
-      showAlert("Successfully created upsell!", "success");
+      showAlert(getSavedMessage(upsellPayload, "Successfully created upsell!"), "success");
     } catch (e) {
       assertResponseError(e);
       showAlert(e.message, "error");
@@ -210,7 +246,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setState(await updateUpsell(selectedUpsellId, upsellPayload));
       setView("list");
       setSelectedUpsellId(null);
-      showAlert("Successfully updated upsell!", "success");
+      showAlert(getSavedMessage(upsellPayload, "Successfully updated upsell!"), "success");
     } catch (e) {
       assertResponseError(e);
       showAlert(e.message, "error");
@@ -238,9 +274,10 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setIsLoading(true);
       if (selectedUpsell.paused) {
         await resumeUpsell(selectedUpsell.id);
+        const { affiliate_offer } = selectedUpsell;
         showAlert(
-          selectedUpsell.affiliate_offer?.active === false
-            ? "Upsell resumed. It will appear at checkout once its product is available again."
+          affiliate_offer && affiliate_offer.status !== "active"
+            ? `Upsell resumed. ${getAffiliateOfferMessage(affiliate_offer)}`
             : "Upsell resumed and will appear at checkout.",
           "success",
         );
@@ -374,6 +411,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
     <Form
       title="Create an upsell"
       products={props.products}
+      canOfferOtherSellersProducts={props.can_offer_other_sellers_products}
       upsell={selectedUpsell ? { ...selectedUpsell, name: `${selectedUpsell.name} (copy)` } : undefined}
       onCancel={handleCancel}
       onSave={handleCreate}
@@ -383,6 +421,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
     <Form
       title="Edit upsell"
       products={props.products}
+      canOfferOtherSellersProducts={props.can_offer_other_sellers_products}
       onCancel={handleCancel}
       upsell={selectedUpsell}
       onSave={handleUpdate}
@@ -464,8 +503,10 @@ const UpsellDrawer = ({
           <CardContent>
             <h5 className="grow font-bold">Status</h5>
             <span>{status}</span>
-            {status === "Unavailable" && selectedUpsell.affiliate_offer ? (
-              <p>{getUnavailableMessage(selectedUpsell.affiliate_offer.seller_name)}</p>
+            {!selectedUpsell.paused &&
+            selectedUpsell.affiliate_offer &&
+            selectedUpsell.affiliate_offer.status !== "active" ? (
+              <p>{getAffiliateOfferMessage(selectedUpsell.affiliate_offer)}</p>
             ) : null}
           </CardContent>
         </section>
@@ -525,7 +566,10 @@ const UpsellDrawer = ({
                 <p>Offers the version the buyer selected, matched by name.</p>
               ) : null}
               {selectedUpsell.affiliate_offer ? (
-                <p>Sold by {selectedUpsell.affiliate_offer.seller_name}. You earn your affiliate commission.</p>
+                <p>
+                  Sold by {selectedUpsell.affiliate_offer.seller_name}.
+                  {selectedUpsell.affiliate_offer.status === "active" ? " You earn your affiliate commission." : null}
+                </p>
               ) : null}
             </CardContent>
           </section>
@@ -569,6 +613,7 @@ const Form = ({
   upsell,
   onSave,
   products,
+  canOfferOtherSellersProducts,
   onCancel,
   isLoading,
 }: {
@@ -576,6 +621,7 @@ const Form = ({
   upsell?: Upsell | undefined;
   onSave: (upsell: UpsellPayload) => void;
   products: Product[];
+  canOfferOtherSellersProducts: boolean;
   onCancel: () => void;
   isLoading: boolean;
 }) => {
@@ -646,6 +692,21 @@ const Form = ({
   const [offeredProductId, setOfferedProductId] = React.useState<{ value: null | string; error?: boolean }>({
     value: upsell?.cross_sell ? upsell.product.id : null,
   });
+
+  const [productLookup, setProductLookup] = React.useState<{
+    url: string;
+    isLoading?: boolean;
+    error?: string;
+    result?: AffiliateProduct;
+  }>({ url: "" });
+  const latestProductLookup = React.useRef(0);
+  const [requestedCommission, setRequestedCommission] = React.useState<{ value: number | null; error?: boolean }>({
+    value: null,
+  });
+  const [askOwner, setAskOwner] = React.useState<{ value: boolean; error?: boolean }>({ value: false });
+  const foundProduct = productLookup.result;
+  const isFindingProduct = isCrossSell && !!productLookup.isLoading;
+
   // Once an affiliation ends, its product is missing from `products` but its upsell can still be edited.
   const unlistedAffiliatedProduct =
     upsell?.affiliate_offer && !products.some(({ id }) => id === upsell.product.id)
@@ -655,6 +716,7 @@ const Form = ({
   const offeredProduct = offeredCartItem?.product;
   const offeredOption =
     products.find(({ id }) => id === offeredProductId.value) ??
+    foundProduct?.product ??
     (unlistedAffiliatedProduct?.id === offeredProductId.value ? unlistedAffiliatedProduct : null);
   const offerableProducts = [
     ...products.filter(({ native_type }) => native_type !== "call"),
@@ -669,6 +731,47 @@ const Form = ({
   });
   const offeredVariant = offeredProduct?.options.find(({ id }) => id === offeredVariantId.value);
 
+  const offerProduct = (productId: string | null) => {
+    if (productId !== offeredProductId.value) {
+      setOfferedVariantId({ value: null });
+      setOfferMatchingVersion(false);
+      setDiscountCode(null);
+    }
+    setOfferedProductId({ value: productId });
+  };
+
+  const resetProductLookup = (url: string) => {
+    latestProductLookup.current += 1;
+    setProductLookup({ url });
+    setRequestedCommission({ value: null });
+    setAskOwner({ value: false });
+  };
+
+  const findProduct = asyncVoid(async (url: string) => {
+    if (!url.trim()) return;
+    const lookup = ++latestProductLookup.current;
+    setProductLookup({ url, isLoading: true });
+    try {
+      const result = await findAffiliateProduct(url.trim());
+      if (lookup !== latestProductLookup.current) return;
+      setProductLookup({ url, result });
+      setCartItems((prev) => ({ ...prev, [result.product.id]: result.cart_item }));
+      offerProduct(result.product.id);
+    } catch (e) {
+      assertResponseError(e);
+      if (lookup === latestProductLookup.current) setProductLookup({ url, error: e.message });
+    }
+  });
+
+  const needsRequest = isCrossSell && foundProduct?.status === "available";
+  const proposesCommission = needsRequest && foundProduct.commission_percentage === null;
+  const hasInvalidCommission =
+    proposesCommission &&
+    (requestedCommission.value === null ||
+      requestedCommission.value < MIN_COMMISSION_PERCENTAGE ||
+      requestedCommission.value > MAX_COMMISSION_PERCENTAGE);
+  const hasUntickedRequest = needsRequest && !askOwner.value;
+
   const hasMissingDiscount = affiliateOffer ? enteredDiscountCode === "" : discount?.value === null;
 
   const handleSubmit = () => {
@@ -676,6 +779,8 @@ const Form = ({
       name.value === "" ||
       offerText.value === "" ||
       hasMissingDiscount ||
+      hasInvalidCommission ||
+      hasUntickedRequest ||
       (isCrossSell &&
         ((!universal && selectedProductIds.value.length === 0) ||
           !offeredProduct ||
@@ -691,7 +796,12 @@ const Form = ({
             ...selectedProductIds,
             error: selectedProductIds.value.length === 0,
           }));
-        setOfferedProductId((offeredProductId) => ({ ...offeredProductId, error: offeredProductId.value === null }));
+        setOfferedProductId((offeredProductId) => ({
+          ...offeredProductId,
+          error: offeredProductId.value === null && !productLookup.error,
+        }));
+        setRequestedCommission((requestedCommission) => ({ ...requestedCommission, error: hasInvalidCommission }));
+        setAskOwner((askOwner) => ({ ...askOwner, error: hasUntickedRequest }));
         if (offeredProduct && offeredProduct.options.length > 0)
           setOfferedVariantId((offeredVariantId) => ({ ...offeredVariantId, error: offeredVariantId.value === null }));
       } else {
@@ -729,6 +839,13 @@ const Form = ({
       upsellVariants: !isCrossSell ? variants : [],
       offerMatchingVersion: isCrossSell && offerMatchingVersion && (offeredProduct?.options.length ?? 0) > 0,
       paused,
+      affiliateRequest:
+        isCrossSell && foundProduct && foundProduct.status !== "affiliated"
+          ? {
+              productUrl: productLookup.url.trim(),
+              commissionPercentage: foundProduct.commission_percentage ?? requestedCommission.value,
+            }
+          : null,
     });
   };
 
@@ -770,7 +887,7 @@ const Form = ({
               <XSquare className="size-5" />
               Cancel
             </Button>
-            <Button type="submit" color="accent" onClick={handleSubmit} disabled={isLoading}>
+            <Button type="submit" color="accent" onClick={handleSubmit} disabled={isLoading || isFindingProduct}>
               {isLoading ? "Saving..." : "Save"}
             </Button>
           </>
@@ -903,25 +1020,114 @@ const Form = ({
                     options={offerableProducts.map(formatProductOption)}
                     value={offeredOption ? formatProductOption(offeredOption) : null}
                     onChange={(selectedOption) => {
-                      if (selectedOption?.id !== offeredProductId.value) {
-                        setOfferedVariantId({ value: null });
-                        setOfferMatchingVersion(false);
-                        setDiscountCode(null);
-                      }
-                      setOfferedProductId({ value: selectedOption?.id ?? null });
+                      resetProductLookup("");
+                      offerProduct(selectedOption?.id ?? null);
                     }}
                     isMulti={false}
                     isClearable
                     aria-invalid={offeredProductId.error}
                   />
-                  {affiliateOffer ? (
+                  {affiliateOffer && !foundProduct ? (
                     <FieldsetDescription>
-                      {isSavedProduct && upsell.affiliate_offer?.active === false
-                        ? getUnavailableMessage(affiliateOffer.seller_name)
-                        : `${affiliateOffer.seller_name} makes the sale, and you earn your affiliate commission.`}
+                      {getAffiliateOfferMessage({
+                        status: (isSavedProduct && upsell.affiliate_offer?.status) || "active",
+                        seller_name: affiliateOffer.seller_name,
+                      })}
                     </FieldsetDescription>
                   ) : null}
                 </Fieldset>
+                {canOfferOtherSellersProducts ? (
+                  <Fieldset state={productLookup.error ? "danger" : undefined}>
+                    <FieldsetTitle>Upsell someone else's product and earn a commission</FieldsetTitle>
+                    <Label htmlFor={`${uid}productUrl`}>Product URL</Label>
+                    <Input
+                      type="url"
+                      id={`${uid}productUrl`}
+                      placeholder="https://seller.gumroad.com/l/product"
+                      value={productLookup.url}
+                      onChange={(evt) => {
+                        const url = evt.target.value;
+                        resetProductLookup(url);
+                        offerProduct(null);
+                        if (evt.nativeEvent instanceof InputEvent && evt.nativeEvent.inputType === "insertFromPaste")
+                          findProduct(url);
+                      }}
+                      onBlur={() => {
+                        if (!productLookup.isLoading && !productLookup.error && !foundProduct)
+                          findProduct(productLookup.url);
+                      }}
+                      onKeyDown={(evt) => {
+                        if (evt.key !== "Enter") return;
+                        evt.preventDefault();
+                        if (!productLookup.isLoading && !foundProduct) findProduct(productLookup.url);
+                      }}
+                      aria-invalid={!!productLookup.error}
+                      aria-describedby={`${uid}productUrlDescription`}
+                    />
+                    <FieldsetDescription id={`${uid}productUrlDescription`} aria-live="polite">
+                      {productLookup.error ??
+                        (productLookup.isLoading ? (
+                          "Looking for the product..."
+                        ) : foundProduct ? (
+                          <>
+                            <b>{foundProduct.product.name}</b> by {foundProduct.product.affiliate_offer.seller_name}.{" "}
+                            {getFoundProductMessage(foundProduct)}
+                          </>
+                        ) : (
+                          "Paste the link to another seller's product page."
+                        ))}
+                    </FieldsetDescription>
+                    {needsRequest ? (
+                      <Dropdown className="gap-4">
+                        {proposesCommission ? (
+                          <Fieldset state={requestedCommission.error ? "danger" : undefined}>
+                            <FieldsetTitle>
+                              <Label htmlFor={`${uid}commission`}>Your commission</Label>
+                            </FieldsetTitle>
+                            <InputGroup>
+                              <NumberInput
+                                value={requestedCommission.value}
+                                onChange={(value) => setRequestedCommission({ value })}
+                              >
+                                {(inputProps) => (
+                                  <Input
+                                    type="text"
+                                    id={`${uid}commission`}
+                                    autoComplete="off"
+                                    aria-invalid={requestedCommission.error}
+                                    aria-describedby={`${uid}commissionDescription`}
+                                    {...inputProps}
+                                  />
+                                )}
+                              </NumberInput>
+                              <Pill className="-mr-2 shrink-0">%</Pill>
+                            </InputGroup>
+                            <FieldsetDescription id={`${uid}commissionDescription`}>
+                              Choose the share of each sale to ask for, from {MIN_COMMISSION_PERCENTAGE}% to{" "}
+                              {MAX_COMMISSION_PERCENTAGE}%.
+                            </FieldsetDescription>
+                          </Fieldset>
+                        ) : null}
+                        <Fieldset state={askOwner.error ? "danger" : undefined}>
+                          <Label>
+                            <Checkbox
+                              checked={askOwner.value}
+                              onChange={(evt) => setAskOwner({ value: evt.target.checked })}
+                              aria-invalid={askOwner.error}
+                              aria-describedby={`${uid}askOwnerDescription`}
+                            />
+                            Ask {foundProduct.product.affiliate_offer.seller_name} to make me an affiliate for this
+                            product
+                          </Label>
+                          <FieldsetDescription id={`${uid}askOwnerDescription`}>
+                            We'll send the request when you save. The upsell will appear at checkout once they approve
+                            it.
+                          </FieldsetDescription>
+                        </Fieldset>
+                      </Dropdown>
+                    ) : null}
+                  </Fieldset>
+                ) : null}
                 {offeredProduct && offeredProduct.options.length > 0 ? (
                   <Fieldset state={offeredVariantId.error ? "danger" : undefined}>
                     <FieldsetTitle>

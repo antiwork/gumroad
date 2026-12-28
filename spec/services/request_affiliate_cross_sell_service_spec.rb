@@ -1,0 +1,143 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+describe RequestAffiliateCrossSellService do
+  let(:seller) { create(:user, name: "Offering seller") }
+  let(:owner) { create(:user, name: "Owner") }
+  let(:product) { create(:product, user: owner, name: "Poster pack") }
+
+  before { Feature.activate_user(:affiliate_cross_sells, seller) }
+
+  def service(url: product.long_url, commission_percentage: 30)
+    described_class.new(seller:, url:, commission_percentage:)
+  end
+
+  describe "#product" do
+    it "is another seller's published product" do
+      expect(service.product).to eq(product)
+      expect(service.error).to be_nil
+    end
+
+    it "is nil, with the reason, when the product can't be offered" do
+      own = create(:product, user: seller)
+      call = create(:call_product, user: create(:user, :eligible_for_service_products))
+      not_found = "We couldn't find a product at this URL. Paste the link to its Gumroad product page."
+      {
+        "https://example.org" => not_found,
+        create(:product, user: owner, purchase_disabled_at: Time.current).long_url => not_found,
+        create(:product, user: owner, archived: true).long_url => not_found,
+        create(:product, user: create(:user, user_risk_state: "suspended_for_fraud")).long_url => not_found,
+        own.long_url => "This is your own product. Choose it from the list instead.",
+        call.long_url => "Calls cannot be offered as upsells.",
+      }.each do |url, error|
+        request = service(url:)
+        expect(request.product).to be_nil
+        expect(request.error).to eq(error)
+      end
+    end
+
+    it "is nil when the feature is off" do
+      Feature.deactivate_user(:affiliate_cross_sells, seller)
+
+      expect(service.product).to be_nil
+    end
+
+    it "is nil after the owner declined, until they add the seller themselves" do
+      create(:affiliate_request, seller: owner, requester: seller, email: seller.email, product:, affiliate_basis_points: 3000).ignore!
+
+      expect(service.product).to be_nil
+      request = service.tap(&:product)
+      expect(request.error).to eq("Owner declined your request for this product. They can still add you as an affiliate themselves.")
+
+      create(:direct_affiliate, seller: owner, affiliate_user: seller, products: [product])
+      expect(service.product).to eq(product)
+    end
+  end
+
+  describe "#terms" do
+    it "lets the seller propose a rate unless the owner publishes one" do
+      expect(service.terms).to eq(status: "available", commission_percentage: nil)
+
+      create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 1500)
+      expect(service.terms).to eq(status: "available", commission_percentage: 15)
+    end
+
+    it "shows an open request and an existing affiliation" do
+      service.request!
+      expect(service.terms).to eq(status: "pending", commission_percentage: 30)
+
+      AffiliateRequest.last.approve!
+      expect(service.terms).to eq(status: "affiliated", commission_percentage: 30)
+    end
+  end
+
+  describe "#request!" do
+    it "asks the owner for that product at the proposed rate" do
+      expect { service.request! }.to change { owner.affiliate_requests.count }.by(1)
+
+      expect(owner.affiliate_requests.last).to have_attributes(
+        requester: seller,
+        product:,
+        affiliate_basis_points: 3000,
+        state: "created",
+        email: seller.email,
+        name: "Offering seller",
+        promotion_text: "I'd like to offer Poster pack as an upsell at my checkout for a 30% commission."
+      )
+    end
+
+    it "uses the owner's published rate over a proposed one" do
+      create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 1500)
+
+      service(commission_percentage: 75).request!
+      expect(AffiliateRequest.last.affiliate_basis_points).to eq(1500)
+    end
+
+    it "rejects a rate that is not a whole percentage from 1 to 75" do
+      [nil, "", 0, 76, -5, "12.5", "abc"].each do |commission_percentage|
+        request = service(commission_percentage:)
+        expect { request.request! }.not_to change(AffiliateRequest, :count)
+        expect(request.error).to eq("Enter a commission between 1% and 75%.")
+      end
+    end
+
+    it "reuses an open request and needs none from an affiliate" do
+      service.request!
+      expect { service(commission_percentage: 50).request! }.not_to change(AffiliateRequest, :count)
+
+      AffiliateRequest.last.approve!
+      expect { service.request! }.not_to change(AffiliateRequest, :count)
+    end
+
+    it "stops at the daily limit" do
+      stub_const("#{described_class}::DAILY_REQUEST_LIMIT", 1)
+      service(url: create(:product).long_url).request!
+
+      request = service
+      expect { request.request! }.not_to change(AffiliateRequest, :count)
+      expect(request.error).to eq("You can send up to 1 affiliate requests a day. Please try again tomorrow.")
+
+      travel_to(25.hours.from_now) { expect { service.request! }.to change(AffiliateRequest, :count).by(1) }
+    end
+  end
+
+  describe "#approve_automatically" do
+    before { Feature.activate_user(:auto_approve_affiliates, owner) }
+
+    it "approves at the owner's published rate" do
+      create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 1500)
+
+      service.tap(&:request!).approve_automatically
+      expect(AffiliateRequest.last).to be_approved
+      expect(seller.products_to_cross_sell_as_affiliate).to eq([product])
+    end
+
+    it "leaves a rate the seller proposed for the owner to answer" do
+      service.tap(&:request!).approve_automatically
+
+      expect(AffiliateRequest.last).to be_created
+      expect(owner.direct_affiliates).to be_empty
+    end
+  end
+end

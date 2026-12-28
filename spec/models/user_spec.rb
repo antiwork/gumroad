@@ -3525,6 +3525,13 @@ describe User, :vcr do
       end
     end
 
+    it "leaves out a request for one product, which its approval already settled" do
+      product = create(:product)
+      approved_affiliate_request_one.update!(seller: product.user, requester: create(:user), product:, affiliate_basis_points: 3000)
+
+      expect { user.confirm }.not_to change(DirectAffiliate, :count)
+    end
+
     context "when there are no approved affiliate requests matching the email of the confirmed user" do
       it "does nothing" do
         expect_any_instance_of(AffiliateRequest).to_not receive(:make_requester_an_affiliate!)

@@ -10,7 +10,11 @@ class AffiliateRequestMailer < ApplicationMailer
     @affiliate_request = AffiliateRequest.find(affiliate_request_id)
     return if promotion_text_held?
 
-    @subject = "Your application request to #{@affiliate_request.seller.display_name} was submitted!"
+    @subject = if @affiliate_request.product
+      "We sent your request to #{@affiliate_request.seller.display_name}"
+    else
+      "Your application request to #{@affiliate_request.seller.display_name} was submitted!"
+    end
     @requester_has_existing_account = User.exists?(email: @affiliate_request.email)
     mail to: @affiliate_request.email,
          subject: @subject,
@@ -42,6 +46,22 @@ class AffiliateRequestMailer < ApplicationMailer
          delivery_method_options: MailerInfo.random_delivery_method_options(domain: :customers, seller: @affiliate_request.seller, to: @affiliate_request.email)
   end
 
+  def notify_requester_of_upsell_approval(affiliate_request_id)
+    @affiliate_request = AffiliateRequest.find(affiliate_request_id)
+    product = @affiliate_request.product
+    requester = @affiliate_request.requester
+    affiliate = product.direct_affiliates.alive.find_by(affiliate_user: requester)
+    return if affiliate.nil?
+
+    @commission_percentage = affiliate.basis_points(product_id: product.id) / 100
+    @referral_url = affiliate.referral_url_for_product(product)
+    @subject = "You can now offer #{product.name} as an upsell"
+
+    mail to: requester.email,
+         subject: @subject,
+         delivery_method_options: MailerInfo.random_delivery_method_options(domain: :customers, seller: @affiliate_request.seller, to: requester.email)
+  end
+
   def notify_requester_of_ignored_request(affiliate_request_id)
     @affiliate_request = AffiliateRequest.find(affiliate_request_id)
     return if promotion_text_held?
@@ -66,7 +86,11 @@ class AffiliateRequestMailer < ApplicationMailer
     @affiliate_request = AffiliateRequest.find(affiliate_request_id)
     return if promotion_text_held?
 
-    @subject = "#{@affiliate_request.name} has applied to be an affiliate"
+    @subject = if @affiliate_request.product
+      "#{@affiliate_request.name} wants to offer #{@affiliate_request.product.name} as an upsell"
+    else
+      "#{@affiliate_request.name} has applied to be an affiliate"
+    end
 
     mail to: @affiliate_request.seller.email,
          subject: @subject,
