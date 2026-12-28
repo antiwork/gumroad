@@ -1799,10 +1799,10 @@ class Link < ApplicationRecord
       Feature.active?(:membership_length_choice, user)
   end
 
-  # What the buyer asked for, honoured only while the seller offers the choice. A missing choice
-  # means the membership ends: a buyer is never put on open-ended billing they did not pick.
+  # What the buyer asked for, honoured only while the seller offers the choice. Anything but a clear
+  # "true" means the membership ends: a buyer is never put on open-ended billing they did not pick.
   def renews_after_duration?(requested)
-    ActiveModel::Type::Boolean.new.cast(requested) == true && offers_membership_length_choice?
+    requested.to_s == "true" && offers_membership_length_choice?
   end
 
   def renews_after_duration_by_default?

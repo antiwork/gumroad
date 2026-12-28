@@ -775,6 +775,11 @@ describe Link do
       expect(product.cart_item(renews_after_duration: "true")[:renews_after_duration]).to be(true)
     end
 
+    it "ends the membership when a link carries a value it does not know" do
+      expect(product.cart_item(renews_after_duration: "no")[:renews_after_duration]).to be(false)
+      expect(product.renews_after_duration?("no")).to be(false)
+    end
+
     it "leaves the choice out of the cart line while it is not offered" do
       product.update!(membership_length_choice_enabled: false)
 

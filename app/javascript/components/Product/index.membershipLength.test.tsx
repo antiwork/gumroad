@@ -4,6 +4,7 @@ import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Product, useSelectionFromUrl, type Product as ProductData } from "$app/components/Product";
+import { FeaturedProductView } from "$app/components/Profile/Sections";
 
 const location = vi.hoisted(() => ({ url: "https://example.com/l/membership" }));
 
@@ -144,6 +145,22 @@ describe("product page membership length choice", () => {
 
     show(product, "?renews_after_duration=false");
     expect(picked()).toContain("Ends after 12 months");
+  });
+
+  it("starts a profile's featured product on the seller's default too", () => {
+    render(
+      <FeaturedProductView
+        props={{
+          product: membership({ membership_length_choice: { renews_by_default: true } }),
+          purchase: null,
+          discount_code: null,
+          wishlists: [],
+        }}
+      />,
+    );
+
+    expect(picked()).toContain("Renews automatically");
+    expect(checkoutChoice()).toBe("true");
   });
 
   it("offers nothing and sends nothing when the seller does not offer the choice", () => {

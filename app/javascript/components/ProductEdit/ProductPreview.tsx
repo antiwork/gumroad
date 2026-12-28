@@ -29,6 +29,7 @@ export const ProductPreview = ({ showRefundPolicyModal }: { showRefundPolicyModa
     customHtmlStoreHostnames,
     customHtmlGlobalNavHosts,
     customHtmlGlobalNavPaths,
+    membershipLengthChoiceAvailable,
   } = useProductEditContext();
 
   const url = useProductUrl();
@@ -56,6 +57,11 @@ export const ProductPreview = ({ showRefundPolicyModal }: { showRefundPolicyModa
 
   const showsWaitlist = product.waitlist_enabled && !product.is_published;
 
+  const membershipLengthChoice =
+    membershipLengthChoiceAvailable && product.membership_length_choice_enabled && product.duration_in_months
+      ? { renews_by_default: !!product.membership_renews_by_default }
+      : null;
+
   const serializedProduct: Product = {
     id,
     name: product.name,
@@ -73,7 +79,8 @@ export const ProductPreview = ({ showRefundPolicyModal }: { showRefundPolicyModa
       product.max_purchase_count !== null ? Math.max(product.max_purchase_count - salesCountForInventory, 0) : null,
     currency_code: currencyType,
     long_url: url,
-    duration_in_months: null,
+    duration_in_months: membershipLengthChoice ? product.duration_in_months : null,
+    membership_length_choice: membershipLengthChoice,
     is_sales_limited: product.max_purchase_count !== null,
     price_cents: product.price_cents,
     pwyw: product.customizable_price ? { suggested_price_cents: product.suggested_price_cents } : null,
@@ -223,6 +230,7 @@ export const ProductPreview = ({ showRefundPolicyModal }: { showRefundPolicyModa
             rent: false,
             callStartTime: null,
             payInInstallments: false,
+            renewsAfterDuration: !!membershipLengthChoice?.renews_by_default,
           }}
           disableAnalytics
         />

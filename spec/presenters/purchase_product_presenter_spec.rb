@@ -177,6 +177,23 @@ describe PurchaseProductPresenter, :versioning do
       end
     end
 
+    context "when the membership ends after a set number of months" do
+      let(:product) { travel_to(product_created_at) { create(:membership_product, user: seller, duration_in_months: 12) } }
+
+      def duration_shown_for(subscription)
+        purchase = create(:membership_purchase, link: product, subscription:)
+        described_class.new(purchase).product_props[:product][:duration_in_months]
+      end
+
+      it "returns the duration for a membership that ends" do
+        expect(duration_shown_for(create(:subscription, link: product, charge_occurrence_count: 12))).to eq(12)
+      end
+
+      it "leaves out the duration for a membership the buyer chose to keep renewing" do
+        expect(duration_shown_for(create(:subscription, link: product, charge_occurrence_count: nil))).to be_nil
+      end
+    end
+
     context "when the product is not a membership" do
       before do
         travel_to product_created_at do

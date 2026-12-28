@@ -46,7 +46,7 @@ class PurchaseProductPresenter
         description_html: product.html_safe_description,
         is_compliance_blocked: false,
         is_published: !product.draft && product.alive?,
-        duration_in_months: product.duration_in_months,
+        duration_in_months:,
         rental: product.rental,
         is_stream_only: product.has_stream_only_files?,
         is_quantity_enabled: product.quantity_enabled,
@@ -85,6 +85,12 @@ class PurchaseProductPresenter
       .where("created_at < ?", purchase.created_at)
       .where("deleted_at IS NULL OR deleted_at > ?", purchase.created_at)
       .order(:position)
+  end
+
+  # The page tells the reader that the membership ends by itself, which is wrong for a buyer who
+  # chose to keep renewing.
+  def duration_in_months
+    product.duration_in_months if purchase.subscription.nil? || purchase.subscription.has_fixed_length?
   end
 
   # Similar to Link#options, only that it builds the options that were available at the time of purchase
